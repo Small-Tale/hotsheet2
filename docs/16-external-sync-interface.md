@@ -466,7 +466,9 @@ Sheet and their organization's tracker.
 Queries can target one connection or aggregate all connections in a project. The host
 fans out, normalizes, applies capability-aware filters, and returns a stable page with
 qualified ids. Mutations always route to exactly one connection. New tickets use the
-explicit connection or the project's configured default; ambiguity is an error.
+explicit connection or the project's configured default; ambiguity is an error. A requested source names one linked connection by its connection id; a locator
+names it only when exactly one linked connection has that locator, and a locator two connections
+share is refused as `ambiguous_source`, naming them (HS2-TTPF14).
 An unqualified id is resolved against local git sources first. A remote provider is asked only
 when the id has that provider's native shape, checked offline from the linked source without
 building a client or reading a credential (`hotsheet_extsync::unqualified_native_id`,

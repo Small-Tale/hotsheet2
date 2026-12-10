@@ -131,6 +131,45 @@ fn settle_created_follow_up_link(
         }
     }
 }
+/// HS2-TTPF14: the one linked source a requested id names (docs/16 §16.7: "Mutations always
+/// route to exactly one connection … ambiguity is an error"). An exact connection id wins; a
+/// locator names a source only when exactly one linked source has it, because two
+/// connections can reach one locator (a Jira project key on two sites).
+pub(crate) fn pick_linked_source(
+    sources: Vec<hotsheet_ticketing::checkouts::TicketSource>,
+    id: &str,
+) -> Result<hotsheet_ticketing::checkouts::TicketSource, ApiError> {
+    if let Some(exact) = sources.iter().find(|source| source.connection_id == id) {
+        return Ok(exact.clone());
+    }
+    let mut matching: Vec<_> = sources
+        .into_iter()
+        .filter(|source| source.locator == id)
+        .collect();
+    match matching.len() {
+        0 => Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "requested source is not linked to checkout",
+        )),
+        1 => Ok(matching.remove(0)),
+        _ => {
+            let ids = matching
+                .iter()
+                .map(|source| source.connection_id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Err(ApiError::new(
+                StatusCode::CONFLICT,
+                format!(
+                    "source '{id}' is ambiguous: {} linked connections use it ({ids}); pass the connection id",
+                    matching.len()
+                ),
+            )
+            .with_code("ambiguous_source"))
+        }
+    }
+}
+
 pub(crate) fn checkout_source_for_create(
     state: &AppState,
     reference: &str,
@@ -142,16 +181,7 @@ pub(crate) fn checkout_source_for_create(
         .map_err(checkout_lookup_error)?;
     let requested = requested.or(checkout.default_source.as_deref());
     if let Some(id) = requested {
-        return checkout
-            .sources
-            .into_iter()
-            .find(|source| source.connection_id == id || source.locator == id)
-            .ok_or_else(|| {
-                ApiError::new(
-                    StatusCode::BAD_REQUEST,
-                    "requested source is not linked to checkout",
-                )
-            });
+        return pick_linked_source(checkout.sources, id);
     }
     Err(ApiError::new(
         StatusCode::CONFLICT,
@@ -1182,4 +1212,55 @@ pub(crate) async fn assign_checkout_ticket(
             &settings,
         )?,
     }))
+}
+
+#[cfg(test)]
+mod linked_source_tests {
+    use super::*;
+
+    fn linked(connection_id: &str, locator: &str) -> hotsheet_ticketing::checkouts::TicketSource {
+        hotsheet_ticketing::checkouts::TicketSource {
+            connection_id: connection_id.into(),
+            provider: "jira".into(),
+            locator: locator.into(),
+        }
+    }
+
+    /// HS2-TTPF14: two connections to one locator (Jira project `ENG` on two sites) make the
+    /// locator ambiguous; an exact connection id always wins, even over another source whose
+    /// locator spells it; an unknown id is not linked.
+    #[test]
+    fn hs2_ttpf14_a_locator_shared_by_two_connections_is_ambiguous() {
+        let sources = vec![
+            linked("jira-eng", "ENG"),
+            linked("jira-eng-2", "ENG"),
+            linked("jira-ops", "jira-eng-2"),
+        ];
+        let error = pick_linked_source(sources.clone(), "ENG").unwrap_err();
+        assert_eq!(error.status, StatusCode::CONFLICT);
+        assert!(error.has_code("ambiguous_source"));
+        assert!(
+            error.message.contains("jira-eng, jira-eng-2"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            pick_linked_source(sources.clone(), "jira-eng-2")
+                .unwrap()
+                .connection_id,
+            "jira-eng-2",
+            "the exact connection id wins over a locator that spells it"
+        );
+        assert_eq!(
+            pick_linked_source(vec![linked("jira-eng", "ENG")], "ENG")
+                .unwrap()
+                .connection_id,
+            "jira-eng",
+            "a locator one source has still names it"
+        );
+        assert_eq!(
+            pick_linked_source(sources, "OPS").unwrap_err().status,
+            StatusCode::BAD_REQUEST
+        );
+    }
 }
