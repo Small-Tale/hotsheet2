@@ -44,6 +44,13 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   reader. Its Status, Category, Priority and other controls are the route to the
   card's single-ticket actions. Multi-select bulk actions stay pointer and keyboard
   only on phones.
+- Selectable settings lists take the same deviation (HS2-CK4088, HS2-D66S3D, maintainer
+  review HS2-3WS0Z5 #2 and #3). Their rows have no "…" button. The workspace toolbar's "…"
+  is the visible route to the actions for the page's primary selection, and it names that
+  selection ("More Actions for Selected Groups"). The same menu opens from a right-click and
+  from the keyboard context-menu key. A page joins through `settings-selection.ts`,
+  `settings-selection-state.ts` (`SELECTABLE_SETTINGS_PAGES`) and `wireSettingsSelection`,
+  and renders its rows in the shared `SettingsItemList`. Ticket groups is the first page.
 - Correcting a note's metadata (timeline summary, type, confidence, response link)
   deviates from the blur-save rule above and from Kerf's "Actions, feedback, and
   dialogs" preference for direct editing (HS2-K7CZR2, maintainer decision A). The

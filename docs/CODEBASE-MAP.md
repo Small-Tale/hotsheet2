@@ -698,8 +698,11 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/ticket-groups.ts     #   Ticket group ids and names, clustering, and list/column segments (HS2-3XNTSD, HS2-9KZSD4); requirements in docs/35-ticket-groups.md
     src/ticket-group-state.ts #  Device-local group state: persisted collapse preference, drag target, open name dialog, server-reported names
     src/features/ticket-groups.ts # Group controller shared by the menu, dialog, header, and drag and drop
-    src/features/ticket-group-settings.ts # Project Settings › Ticket groups: every group, rename, merge into (removing the source), delete, and the running-operation banner (HS2-GXKX1Q)
-    src/components/ticket-group-settings.tsx # Ticket groups settings list; ticket-group-merge-dialog.tsx and ticket-group-operation-banner.tsx beside it (HS2-GXKX1Q)
+    src/features/ticket-group-settings.ts # Project Settings › Ticket groups: every group, rename, merge into (removing the source), delete, batch Merge Groups…/Delete Groups… over the selection (HS2-4RBNTY), and the running-operation banner (HS2-GXKX1Q)
+    src/components/ticket-group-settings.tsx # Ticket groups settings list; ticket-group-settings-menu.tsx (selection menu), ticket-group-merge-dialog.tsx, and ticket-group-operation-banner.tsx beside it (HS2-GXKX1Q, HS2-CK4088, HS2-4RBNTY)
+    src/settings-selection.ts # Selectable settings lists: Kerf applySelection gestures, context-menu target rule, refresh pruning (HS2-BR75V8); signals in settings-selection-state.ts (SELECTABLE_SETTINGS_PAGES, the settings-selection menu surface)
+    src/components/settings-selection-interactions.ts # wireSettingsSelection: row click/modifier selection, double-click open, right-click and Shift+F10 menu, the workspace toolbar "…" (HS2-CK4088, HS2-D66S3D)
+    src/components/settings-item-list.tsx # SettingsItemList: the shared white framed settings list with separators (HS2-MM4VN2)
     src/features/automation-rules-settings.ts # Project Settings › Automation controller: read, whole-list PUT writes, Edit Automation Rule dialog state (HS2-Q60S9A); pure helpers in src/automation-rules.ts
     src/components/automation-settings.tsx # Automation rule list (built-in Group new tickets first); automation-rule-dialog.tsx and automation-settings-interactions.ts beside it (HS2-Q60S9A)
     src/components/ticket-guidance-settings.tsx # Project Settings › Ticket guidance (auto_context); ticket-guidance-dialog.tsx, -interactions.ts beside it; model src/ticket-guidance.ts, controller src/features/ticket-guidance-settings.ts (HS2-6HNKGA)

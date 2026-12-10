@@ -116,6 +116,7 @@ import { unavailableProjectKind, unavailableProjectShell } from '../project-unav
 import type { DesktopRemoteServer } from '../remote-projects/client';
 import { parseRemoteProjectId } from '../remote-projects/identity';
 import { remotePlaceholderTabId, type RemoteTabPlaceholder } from '../remote-projects/reconnect';
+import { settingsPageSelection } from '../settings-selection-state';
 import { showsStaleSourceNotice } from '../source-stale-notice';
 import { interleaveByRank } from '../tab-order';
 import type { TerminalVisibilityState } from '../terminal-visibility';
@@ -946,6 +947,9 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             }
             selectedTicketsUpNextDisabledReason={ticketUpNextDisabledReason(selection, capabilitiesFor, sourceNameFor)}
             selectedTicketsMutable={canBulkUpdate(selection, capabilitiesFor)}
+            pageSelection={
+              viewMode.value === 'settings' ? settingsPageSelection(current.id, settingsCategory()) : undefined
+            }
           />
         }
         projectTabAction={

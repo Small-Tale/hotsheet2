@@ -2991,6 +2991,29 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "settings-item-list",
+      "name": "SettingsItemList",
+      "kind": "component",
+      "purpose": "The white, framed list with separators that settings collections share: a Kerf List of ListItem or ListActionRow rows inside one bordered card, with an optional tall density for rows with detail lines.",
+      "useWhen": [
+        "A settings page lists a collection of items (groups, sources, commands) as selectable or actionable rows in one white framed card with separators."
+      ],
+      "avoidWhen": [
+        "The rows are settings controls rather than collection items; use Kerf FramedList."
+      ],
+      "publicClasses": [
+        "settings-item-list"
+      ],
+      "publicTokens": [],
+      "source": "src/components/settings-item-list.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "self",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "settings-navigation",
       "name": "SettingsNavigation",
       "kind": "component",

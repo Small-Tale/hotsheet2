@@ -1,4 +1,5 @@
 import type { Api } from '../api';
+import { ticketGroupMergeSources } from '../components/ticket-group-merge-dialog';
 import type { ConfirmationOptions } from '../confirmation';
 import type { Project } from '../interactions/types';
 import type { CheckoutGroupSummary } from '../server-response-parsers';
@@ -23,6 +24,10 @@ export interface TicketGroupSettingsDependencies {
   openRenameGroup: (group: string, name: string) => void;
   /** Show the project's tickets in a group (View tickets). */
   viewGroupTickets: (group: CheckoutGroupSummary) => void;
+  /** The page's selected group ids in one project (HS2-BR75V8). */
+  selectedIds: (projectId: string) => readonly string[];
+  /** Keep only the listed groups selected after a read changed the list. */
+  pruneSelection: (projectId: string, listed: readonly string[]) => void;
   showToast: (message: string) => void;
 }
 
@@ -30,12 +35,14 @@ export type TicketGroupSettingsController = ReturnType<typeof createTicketGroupS
 
 const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 const tickets = (count: number) => `${count} ticket${count === 1 ? '' : 's'}`;
+const quoted = (names: readonly string[]) => names.map((name) => `“${name}”`).join(', ');
 
 /**
  * Project Settings › Ticket groups (HS2-GXKX1Q): the project's whole group list, and Rename, Merge
- * into…, and Delete group… over it. Merge and delete rewrite every member on the server, in one
- * write per source; while one runs, a non-blocking banner says so and its group's row is busy.
- * Each read keeps only the newest answer for a project, so a slow earlier read cannot replace it.
+ * into…, and Delete group… over it, plus Merge Groups… and Delete Groups… over a multi-selection
+ * (HS2-4RBNTY). Merge and delete rewrite every member on the server, in one write per source and
+ * group; while one runs, a non-blocking banner says so and its groups' rows are busy. Each read keeps
+ * only the newest answer for a project, so a slow earlier read cannot replace it.
  */
 export function createTicketGroupSettingsController(dependencies: TicketGroupSettingsDependencies) {
   const { project, api, confirm, refreshProject, refreshTicketGroups, showToast } = dependencies;
@@ -49,6 +56,11 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     return ticketGroupSettingsByProject.value[projectId]?.groups ?? [];
   }
   const find = (projectId: string, id: string) => listed(projectId).find((group) => group.id === id);
+  /** The selected groups the page still lists, in display order. */
+  const selectedGroups = (projectId: string) => {
+    const ids = new Set(dependencies.selectedIds(projectId));
+    return listed(projectId).filter((group) => ids.has(group.id));
+  };
 
   /** Read every group of the shown project; a failed read keeps the last list with its message. */
   function refresh(current = project()): Promise<void> {
@@ -58,7 +70,12 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     return api()
       .allCheckoutGroups(current.id)
       .then((result) => {
-        if (latestRead.get(current.id) === read) store(current.id, { groups: result.groups });
+        if (latestRead.get(current.id) !== read) return;
+        store(current.id, { groups: result.groups });
+        dependencies.pruneSelection(
+          current.id,
+          result.groups.map((group) => group.id),
+        );
       })
       .catch((reason: unknown) => {
         if (latestRead.get(current.id) !== read) return;
@@ -67,9 +84,9 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
   }
 
   /** Run one member-rewriting operation with the banner up, then re-read everything it changed. */
-  async function run(current: Project, groupId: string, title: string, operation: () => Promise<string>) {
+  async function run(current: Project, groupIds: readonly string[], title: string, operation: () => Promise<string>) {
     if (ticketGroupOperation.value) return false;
-    ticketGroupOperation.value = { projectId: current.id, groupId, title };
+    ticketGroupOperation.value = { projectId: current.id, groupIds, title };
     try {
       showToast(await operation());
       return true;
@@ -94,17 +111,36 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     if (group) dependencies.openRenameGroup(group.id, group.name);
   }
 
+  const summary = ({ id, name, count }: CheckoutGroupSummary) => ({ id, name, count });
+  const destination = ({ id, name, duplicate }: CheckoutGroupSummary) => ({ id, name, duplicate });
+
+  /** Merge into…: move one group's members into any other group. */
   function openMerge(id: string): void {
     const current = project(),
       group = current && find(current.id, id);
     if (!current || !group || ticketGroupOperation.value) return;
     const destinations = listed(current.id)
       .filter((other) => other.id !== group.id && !other.legacy)
-      .map(({ id: value, name, duplicate }) => ({ id: value, name, duplicate }));
+      .map(destination);
     if (destinations.length === 0) return;
     ticketGroupMergeDialog.value = {
       projectId: current.id,
-      group: { id: group.id, name: group.name, count: group.count },
+      groups: [summary(group)],
+      destinations,
+      into: destinations[0].id,
+      session: ++session,
+    };
+  }
+  /** Merge Groups… (HS2-4RBNTY): merge every selected group into the one chosen among them. */
+  function openMergeSelected(): void {
+    const current = project();
+    if (!current || ticketGroupOperation.value) return;
+    const groups = selectedGroups(current.id),
+      destinations = groups.filter((group) => !group.legacy).map(destination);
+    if (groups.length < 2 || destinations.length === 0) return;
+    ticketGroupMergeDialog.value = {
+      projectId: current.id,
+      groups: groups.map(summary),
       destinations,
       into: destinations[0].id,
       session: ++session,
@@ -122,14 +158,42 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     const dialog = ticketGroupMergeDialog.value,
       current = project();
     if (!dialog || dialog.busy || current?.id !== dialog.projectId) return;
-    const into = dialog.destinations.find((group) => group.id === dialog.into);
-    if (!into) return;
+    const into = dialog.destinations.find((group) => group.id === dialog.into),
+      sources = ticketGroupMergeSources(dialog);
+    if (!into || sources.length === 0) return;
     // The dialog closes at once; the banner carries the running merge, so the page stays usable.
     ticketGroupMergeDialog.value = undefined;
-    await run(current, dialog.group.id, `Merging ${dialog.group.name} into ${into.name}`, async () => {
-      const result = await api().mergeCheckoutGroups(current.id, dialog.group.id, into.id, true);
-      return `Moved ${tickets(result.updated)} into “${into.name}” and removed “${dialog.group.name}”.`;
-    });
+    const title =
+      sources.length === 1
+        ? `Merging ${sources[0].name} into ${into.name}`
+        : `Merging ${sources.length} groups into ${into.name}`;
+    await run(
+      current,
+      dialog.groups.map((group) => group.id),
+      title,
+      async () => {
+        let moved = 0,
+          merged = 0;
+        try {
+          // One group at a time, so a failure leaves the rest untouched and says how far it got.
+          for (const source of sources) {
+            moved += (await api().mergeCheckoutGroups(current.id, source.id, into.id, true)).updated;
+            merged++;
+          }
+        } catch (reason) {
+          throw new Error(
+            merged > 0
+              ? `${failureMessage(reason)} (${merged} of ${sources.length} groups were merged first)`
+              : failureMessage(reason),
+            { cause: reason },
+          );
+        }
+        const removed = quoted(sources.map((source) => source.name));
+        return moved > 0
+          ? `Moved ${tickets(moved)} into “${into.name}” and removed ${removed}.`
+          : `Removed ${removed}; ${sources.length === 1 ? 'it had' : 'they had'} no tickets to move into “${into.name}”.`;
+      },
+    );
   }
 
   async function remove(id: string): Promise<void> {
@@ -146,12 +210,59 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
       tone: 'danger',
     });
     if (!confirmed) return;
-    await run(current, group.id, `Deleting ${group.name}`, async () => {
+    await run(current, [group.id], `Deleting ${group.name}`, async () => {
       const result = await api().deleteCheckoutGroup(current.id, group.id);
       return result.updated > 0
         ? `Deleted “${result.name}”; ${tickets(result.updated)} no longer have a group.`
         : `Deleted “${result.name}”.`;
     });
+  }
+
+  /** Delete Groups… (HS2-4RBNTY): one confirmation, then every selected group, one at a time. */
+  async function removeSelected(): Promise<void> {
+    const current = project();
+    if (!current || ticketGroupOperation.value) return;
+    const groups = selectedGroups(current.id);
+    if (groups.length < 2) {
+      if (groups.length === 1) await remove(groups[0].id);
+      return;
+    }
+    const members = groups.reduce((sum, group) => sum + group.count, 0);
+    const confirmed = await confirm({
+      title: `Delete ${groups.length} groups?`,
+      message:
+        members > 0
+          ? `${quoted(groups.map((group) => group.name))} will be deleted. ${tickets(members)} will stay in their sources without a group.`
+          : `${quoted(groups.map((group) => group.name))} will be deleted. No tickets are in these groups.`,
+      confirmLabel: 'Delete groups',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    await run(
+      current,
+      groups.map((group) => group.id),
+      `Deleting ${groups.length} groups`,
+      async () => {
+        let updated = 0,
+          deleted = 0;
+        try {
+          for (const group of groups) {
+            updated += (await api().deleteCheckoutGroup(current.id, group.id)).updated;
+            deleted++;
+          }
+        } catch (reason) {
+          throw new Error(
+            deleted > 0
+              ? `${failureMessage(reason)} (${deleted} of ${groups.length} groups were deleted first)`
+              : failureMessage(reason),
+            { cause: reason },
+          );
+        }
+        return updated > 0
+          ? `Deleted ${groups.length} groups; ${tickets(updated)} no longer have a group.`
+          : `Deleted ${groups.length} groups.`;
+      },
+    );
   }
 
   return {
@@ -162,9 +273,13 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     viewTickets,
     rename,
     openMerge,
+    openMergeSelected,
     chooseMergeDestination,
     cancelMerge,
     submitMerge,
     remove,
+    removeSelected,
+    /** The listed group ids in display order, for the page's selection (HS2-BR75V8). */
+    listedIds: (projectId: string) => listed(projectId).map((group) => group.id),
   };
 }

@@ -22,8 +22,9 @@ export const TICKET_GROUP_ACTIONS = {
 } as const;
 
 /**
- * Project Settings › Ticket groups (HS2-GXKX1Q): each row's View tickets and its "…" menu, the Merge
- * dialog, and the toolbar's New group. Menu items carry the group's id as `data-group-id`.
+ * Project Settings › Ticket groups (HS2-GXKX1Q): the selection menu's commands, the Merge dialog, and
+ * the toolbar's New group. A one-group command carries the group's id as `data-group-id`; the
+ * many-group commands act on the page's selection (HS2-4RBNTY).
  */
 export const TICKET_GROUP_SETTINGS_ACTIONS = {
   newSettingsGroup: action('new-settings-group'),
@@ -31,6 +32,8 @@ export const TICKET_GROUP_SETTINGS_ACTIONS = {
   renameSettingsGroup: action('rename-settings-group'),
   mergeSettingsGroup: action('merge-settings-group'),
   deleteSettingsGroup: action('delete-settings-group'),
+  mergeSelectedGroups: action('merge-selected-settings-groups'),
+  deleteSelectedGroups: action('delete-selected-settings-groups'),
   submitGroupMerge: action('submit-group-merge'),
   cancelGroupMerge: action('cancel-group-merge'),
 } as const;

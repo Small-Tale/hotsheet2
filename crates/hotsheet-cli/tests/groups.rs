@@ -417,3 +417,74 @@ fn hs2_9kzsd4_migrate_rewrites_legacy_names_once() {
     );
     assert_eq!(p.group_of(&a), Some(board));
 }
+
+#[test]
+fn hs2_4rbnty_merge_and_delete_take_several_groups_headlessly() {
+    let p = project();
+    let (a, _) = p.new_ticket(&["--title", "a", "--group", "Alpha"]);
+    let (b, _) = p.new_ticket(&["--title", "b", "--group", "Beta"]);
+    let (c, _) = p.new_ticket(&["--title", "c", "--group", "Gamma"]);
+    let (d, _) = p.new_ticket(&["--title", "d", "--group", "Delta"]);
+    let gamma = p.group_of(&c).unwrap();
+    let (alpha, beta) = (p.group_of(&a).unwrap(), p.group_of(&b).unwrap());
+
+    // Merge Groups…: Alpha and Beta (named twice) into Gamma, removing both sources.
+    let merged = p.stdout(&[
+        "group",
+        "merge",
+        "Alpha",
+        "beta",
+        "Alpha",
+        "Gamma",
+        "--remove-source",
+    ]);
+    assert_eq!(
+        merged.matches("Merged 1 ticket(s) into 'Gamma'").count(),
+        2,
+        "{merged}"
+    );
+    for slug in [&a, &b, &c] {
+        assert_eq!(p.group_of(slug), Some(gamma.clone()));
+    }
+    assert_eq!(p.registry_name(&alpha), None);
+    assert_eq!(p.registry_name(&beta), None);
+
+    // A failing step stops the rest and says how far the command got.
+    p.hs()
+        .args(["group", "merge", "Delta", "missing", "Gamma"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "could not merge group 'missing' after 1 of 2 group(s) succeeded",
+        ));
+    assert_eq!(p.group_of(&d), Some(gamma.clone()));
+
+    // Delete Groups…: every named group, one at a time; the tickets stay ungrouped.
+    // An empty group has no members to resolve a name through, so it is deleted by id.
+    let created = p.stdout(&["group", "create", "Empty"]);
+    let empty = created
+        .split_once('(')
+        .and_then(|(_, rest)| rest.trim().strip_suffix(")."))
+        .unwrap()
+        .to_string();
+    let deleted = p.stdout(&["group", "delete", "Gamma", &empty]);
+    assert!(
+        deleted.contains("Deleted group 'Gamma'; removed it from 4 ticket(s)."),
+        "{deleted}"
+    );
+    assert!(
+        deleted.contains("Deleted group 'Empty'; removed it from 0 ticket(s)."),
+        "{deleted}"
+    );
+    for slug in [&a, &b, &c, &d] {
+        assert_eq!(p.group_of(slug), None);
+    }
+    // A single group keeps its plain error.
+    p.hs()
+        .args(["group", "delete", "Gamma"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no group named 'Gamma'"))
+        .stderr(predicate::str::contains("succeeded").not());
+    p.hs().args(["group", "delete"]).assert().failure();
+}

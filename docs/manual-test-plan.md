@@ -364,6 +364,13 @@ Then focus the primary control of a command settings row, an App Settings → Pr
 Settings → Devices row and a repository status file row, and press Shift+F10 on each. Confirm the
 row's "…" menu opens once below the focused control and Escape returns focus to it (HS2-JJQNTW).
 
+In the Mac app, open Project Settings → Ticket groups. Select a group with a trackpad click,
+add one with Cmd-click and a range with Shift-click, then open the selection menu with a
+two-finger click, a Control-click, Shift+F10 on the focused row, and the toolbar's "…". Confirm
+each opens one menu for the whole selection (Merge Groups… and Delete Groups… for several),
+the menu stays on screen near the window's right and bottom edges, and Escape returns focus to
+the row or button (HS2-BR75V8, HS2-CK4088, HS2-D66S3D).
+
 ### Codex terminal MCP attribution (HS2-MRR6Z0)
 
 CI uses fake Codex parents; this checks an installed Codex against the user's own daemon, which automated runs must not start or stop.

@@ -38,6 +38,7 @@ import {
   markProjectTabDropTarget,
   projectTabDroppedFiles,
 } from '../project-tab-file-drop';
+import { SETTINGS_SELECTION_MENU_SURFACE, settingsSelectionMenu } from '../settings-selection-state';
 import { cycleTabId } from '../tab-cycle';
 import { terminalClearKeyTarget } from '../terminal-clear';
 import { TERMINAL_DRAWER_RESIZE_END_EVENT, TERMINAL_RAIL_RESIZE_END_EVENT } from '../terminal-viewport';
@@ -968,6 +969,8 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
     ['saved-view', savedViewMenu],
     ['drive-options', driveOptionsOpen],
     ['repository-file', repositoryFileMenu],
+    // A settings page's selection menu (HS2-CK4088, HS2-D66S3D).
+    [SETTINGS_SELECTION_MENU_SURFACE, settingsSelectionMenu],
   ] as const;
   for (const [surface, menu] of contextMenus)
     effect(() => {
@@ -1032,6 +1035,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
       dismissible('terminal-visibility-group', terminalVisibilityContextMenu, { escape: false }),
       dismissible('repository-file', repositoryFileMenu),
       dismissible('attachment', attachmentMenu),
+      dismissible(SETTINGS_SELECTION_MENU_SURFACE, settingsSelectionMenu),
     ]),
   );
   // A held command button opens its run history. The release's timestamp also counts, so a busy page

@@ -39,11 +39,13 @@ pub(crate) enum GroupCmd {
         /// The group's id or name (case and spacing do not matter).
         group: String,
     },
-    /// Move every member of one group into another, as after two clones each created a
-    /// group with the same name.
+    /// Move every member of one or more groups into another, as after two clones each
+    /// created a group with the same name. Several sources merge one at a time, as Project
+    /// Settings' Merge Groups… does (HS2-4RBNTY); the first failure stops the rest.
     Merge {
-        /// The group whose members move (an id, or a name that is not a duplicate).
-        from: String,
+        /// The groups whose members move (ids, or names that are not duplicates).
+        #[arg(required = true, num_args = 1..)]
+        from: Vec<String>,
         /// The group they join.
         into: String,
         /// Also delete the source group's registry entry once its members moved, as
@@ -51,11 +53,14 @@ pub(crate) enum GroupCmd {
         #[arg(long)]
         remove_source: bool,
     },
-    /// Delete a group: remove it from every ticket, then delete its registry entry. The
-    /// tickets stay. An empty group is deleted by its id.
+    /// Delete one or more groups: remove each from every ticket, then delete its registry
+    /// entry. The tickets stay. An empty group is deleted by its id. Several groups are
+    /// deleted one at a time, as Project Settings' Delete Groups… does (HS2-4RBNTY); the
+    /// first failure stops the rest.
     Delete {
-        /// The group's id, or the name of a group with members.
-        group: String,
+        /// The groups' ids, or the names of groups with members.
+        #[arg(required = true, num_args = 1..)]
+        groups: Vec<String>,
     },
     /// Rewrite every ticket that still stores a group *name* (written before group ids)
     /// to a registry id, creating one registry entry per distinct name. Safe to rerun.
@@ -197,6 +202,32 @@ pub(crate) fn cmd_groups(path: &Path, json: bool, all: bool) -> Result<()> {
     Ok(())
 }
 
+/// The requested groups in order, each once, so a repeated argument is not changed twice.
+fn distinct(requested: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    requested
+        .into_iter()
+        .filter(|group| seen.insert(group.clone()))
+        .collect()
+}
+
+/// One step of a merge or delete over `total` groups: a single group's error as is, and a
+/// several-group step's error with what the earlier steps already did (HS2-4RBNTY).
+fn within<T>(
+    step: Result<T, groups::GroupError>,
+    verb: &str,
+    group: &str,
+    done: usize,
+    total: usize,
+) -> Result<T> {
+    if total == 1 {
+        return Ok(step?);
+    }
+    step.with_context(|| {
+        format!("could not {verb} group '{group}' after {done} of {total} group(s) succeeded")
+    })
+}
+
 pub(crate) fn cmd_group(path: &Path, cmd: GroupCmd) -> Result<()> {
     let store = FsStore::open(path)?;
     let stores = [&store];
@@ -238,35 +269,49 @@ pub(crate) fn cmd_group(path: &Path, cmd: GroupCmd) -> Result<()> {
             into,
             remove_source,
         } => {
-            let directory = GroupDirectory::scan(&store)?;
             let merge = if remove_source {
                 groups::merge_groups_removing
             } else {
                 groups::merge_groups
             };
-            let merged = merge(
-                &stores,
-                &directory,
-                registry_for(&store).as_ref(),
-                &from,
-                &into,
-            )?;
-            println!(
-                "Merged {} ticket(s) into '{}' ({}).",
-                merged.updated,
-                merged.name.unwrap_or_default(),
-                merged.id.unwrap_or_default()
-            );
+            let from = distinct(from);
+            let registry = registry_for(&store);
+            for (done, source) in from.iter().enumerate() {
+                // Rescan per source: the previous merge moved members and may have removed a group.
+                let directory = GroupDirectory::scan(&store)?;
+                let merged = within(
+                    merge(&stores, &directory, registry.as_ref(), source, &into),
+                    "merge",
+                    source,
+                    done,
+                    from.len(),
+                )?;
+                println!(
+                    "Merged {} ticket(s) into '{}' ({}).",
+                    merged.updated,
+                    merged.name.unwrap_or_default(),
+                    merged.id.unwrap_or_default()
+                );
+            }
         }
-        GroupCmd::Delete { group } => {
-            let directory = GroupDirectory::scan(&store)?;
-            let deleted =
-                groups::delete_group(&stores, &directory, registry_for(&store).as_ref(), &group)?;
-            println!(
-                "Deleted group '{}'; removed it from {} ticket(s).",
-                deleted.name.unwrap_or_default(),
-                deleted.updated
-            );
+        GroupCmd::Delete { groups: targets } => {
+            let targets = distinct(targets);
+            let registry = registry_for(&store);
+            for (done, group) in targets.iter().enumerate() {
+                let directory = GroupDirectory::scan(&store)?;
+                let deleted = within(
+                    groups::delete_group(&stores, &directory, registry.as_ref(), group),
+                    "delete",
+                    group,
+                    done,
+                    targets.len(),
+                )?;
+                println!(
+                    "Deleted group '{}'; removed it from {} ticket(s).",
+                    deleted.name.unwrap_or_default(),
+                    deleted.updated
+                );
+            }
         }
         GroupCmd::Migrate => {
             let Ok(registry) = require_registry(&store) else {

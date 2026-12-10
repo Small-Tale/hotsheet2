@@ -4,6 +4,7 @@ import type { CheckoutGroupSummary } from '../server-response-parsers';
 import { TicketGroupMergeDialog } from './ticket-group-merge-dialog';
 import { TicketGroupOperationBanner } from './ticket-group-operation-banner';
 import { TicketGroupSettings, ticketGroupShortId } from './ticket-group-settings';
+import { TicketGroupSettingsMenu } from './ticket-group-settings-menu';
 
 const group = (id: string, name: string, count: number, extra: Partial<CheckoutGroupSummary> = {}) => ({
   id,
@@ -21,7 +22,7 @@ const groups = [
 ];
 
 describe('TicketGroupSettings (HS2-GXKX1Q)', () => {
-  it('lists every group with its icon, a count chip after the name, and a row menu', () => {
+  it('lists every group with its icon and a count chip after the name, as selectable list items', () => {
     const markup = String(TicketGroupSettings({ groups }));
     expect(markup).toContain('data-component="ticket-group-settings"');
     expect(markup).toContain('All project groups appear here, including empty ones.');
@@ -33,19 +34,39 @@ describe('TicketGroupSettings (HS2-GXKX1Q)', () => {
       /data-lucide="folder-kanban"[\s\S]*>Launch readiness<[\s\S]*data-group-count="18"[^>]*>[\s\S]*18/,
     );
     expect(markup).toMatch(/>Future work<[\s\S]*data-group-count="0"/);
-    // The row's primary action views the group's tickets; its menu offers the four commands.
-    expect(markup).toContain('data-action="view-group-tickets"');
-    expect(markup).toContain('aria-label="View tickets in Launch readiness"');
-    expect(markup).toContain('Launch readiness Group Actions');
-    for (const action of [
-      'view-group-tickets',
-      'rename-settings-group',
-      'merge-settings-group',
-      'delete-settings-group',
-    ])
-      expect(markup).toContain(action);
+    // HS2-BR75V8: a row's action selects it; the accessible name carries the count.
+    expect(markup.match(/data-action="select-settings-item"/g) ?? []).toHaveLength(3);
+    expect(markup).toContain('aria-label="Launch readiness, 18 tickets"');
+    expect(markup).toContain('aria-label="Design system, 7 tickets"');
+    expect(markup).toContain('data-settings-page="groups"');
+    expect(markup).toContain('data-settings-item-id="01M7P6B000"');
+    // HS2-CK4088: no row "…" menu; the selection menu is closed.
+    expect(markup).not.toContain('Group Actions');
+    expect(markup).not.toContain('data-action="view-group-tickets"');
+    expect(markup).not.toContain('data-context-menu');
+    // HS2-MM4VN2: the shared white settings list, with a separator before every row but the first.
+    expect(markup).toContain('class="settings-item-list"');
+    expect(markup.match(/data-divider="before"/g) ?? []).toHaveLength(2);
     // No duplicate: no short id.
     expect(markup).not.toContain('01M7P6A<');
+  });
+
+  it('HS2-BR75V8 paints the selected rows pressed', () => {
+    const markup = String(TicketGroupSettings({ groups, selectedIds: ['01M7P6A000', '01M7P6C000'] }));
+    const row = (id: string) => new RegExp(`<[^>]*data-group-id="${id}"[^>]*>`).exec(markup)?.[0] ?? '';
+    expect(row('01M7P6A000')).toContain('aria-pressed="true"');
+    expect(row('01M7P6B000')).not.toContain('aria-pressed="true"');
+    expect(row('01M7P6C000')).toContain('aria-pressed="true"');
+  });
+
+  it('HS2-CK4088 renders the selection menu only while it is open on a selection', () => {
+    const menu = { x: 10, y: 20 };
+    expect(String(TicketGroupSettings({ groups, menu }))).not.toContain('data-context-menu');
+    const open = String(TicketGroupSettings({ groups, selectedIds: ['01M7P6B000'], menu }));
+    expect(open).toContain('data-context-menu="settings-selection"');
+    expect(open).toContain('Design system Group Actions');
+    // A selected id the list no longer has is ignored.
+    expect(String(TicketGroupSettings({ groups, selectedIds: ['gone'], menu }))).not.toContain('data-context-menu');
   });
 
   it('tells same-named groups apart by short id', () => {
@@ -71,21 +92,62 @@ describe('TicketGroupSettings (HS2-GXKX1Q)', () => {
     expect(failed).toMatch(/role="alert"[^>]*>[\s\S]*The server is unreachable\./);
     expect(failed).toContain('data-group-row');
     // A running merge or delete disables its own row only.
-    const busy = String(TicketGroupSettings({ groups, busyGroup: '01M7P6B000' }));
+    const busy = String(TicketGroupSettings({ groups, busyGroups: ['01M7P6B000'] }));
     const row = (id: string) => new RegExp(`data-group-id="${id}"[^>]*>`).exec(busy)?.[0] ?? '';
     expect(busy.match(/aria-busy="true"/g) ?? []).toHaveLength(1);
     expect(row('01M7P6A000')).not.toContain('aria-busy');
   });
+});
 
-  it('disables Merge into… when there is no other group', () => {
-    const markup = String(TicketGroupSettings({ groups: [group('01M7P6A000', 'Only', 2)] }));
-    expect(markup).toContain('There is no other group to merge into.');
+describe('TicketGroupSettingsMenu (HS2-CK4088, HS2-4RBNTY)', () => {
+  const at = { x: 10, y: 20 };
+  it('offers the one-group commands for a single selection, each naming its group', () => {
+    const markup = String(TicketGroupSettingsMenu({ ...at, groups, selected: [groups[1]] }));
+    expect(markup).toContain('Design system Group Actions');
+    for (const action of [
+      'view-group-tickets',
+      'rename-settings-group',
+      'merge-settings-group',
+      'delete-settings-group',
+    ])
+      expect(markup).toMatch(
+        new RegExp(
+          `data-action="${action}"[^>]*data-group-id="01M7P6B000"|data-group-id="01M7P6B000"[^>]*data-action="${action}"`,
+        ),
+      );
+    for (const icon of ['list', 'pencil', 'git-merge', 'trash-2']) expect(markup).toContain(`data-lucide="${icon}"`);
+    expect(markup).not.toContain('Merge Groups…');
+  });
+
+  it('disables Merge into… when there is no other group, and every change while one runs', () => {
+    const only = group('01M7P6A000', 'Only', 2);
+    expect(String(TicketGroupSettingsMenu({ ...at, groups: [only], selected: [only] }))).toContain(
+      'There is no other group to merge into.',
+    );
+    const busy = String(TicketGroupSettingsMenu({ ...at, groups, selected: [groups[0]], busy: true }));
+    expect(busy.match(/Wait for the running group change to finish\./g) ?? []).toHaveLength(2);
+  });
+
+  it('offers Merge Groups… and Delete Groups… for several selected groups', () => {
+    const markup = String(TicketGroupSettingsMenu({ ...at, groups, selected: [groups[0], groups[2]] }));
+    expect(markup).toContain('Actions for 2 Selected Groups');
+    expect(markup).toContain('Merge Groups…');
+    expect(markup).toContain('data-action="merge-selected-settings-groups"');
+    expect(markup).toContain('Delete Groups…');
+    expect(markup).toContain('data-action="delete-selected-settings-groups"');
+    expect(markup).not.toContain('Rename…');
+    expect(markup).not.toContain('View tickets');
+    // Only name-stored (legacy) groups cannot receive members.
+    const legacy = [group('a', 'Old a', 1, { legacy: true }), group('b', 'Old b', 1, { legacy: true })];
+    expect(String(TicketGroupSettingsMenu({ ...at, groups: legacy, selected: legacy }))).toContain(
+      'Select a group that can receive tickets.',
+    );
   });
 });
 
 describe('TicketGroupMergeDialog (HS2-GXKX1Q)', () => {
   const state = {
-    group: { id: '01M7P6A000', name: 'Launch readiness', count: 18 },
+    groups: [{ id: '01M7P6A000', name: 'Launch readiness', count: 18 }],
     destinations: [
       { id: '01M7P6B000', name: 'Design system' },
       { id: '01M7P6D000', name: 'Design system', duplicate: true },
@@ -106,9 +168,52 @@ describe('TicketGroupMergeDialog (HS2-GXKX1Q)', () => {
     expect(markup).toContain('data-action="submit-group-merge"');
     expect(markup).toContain('data-action="cancel-group-merge"');
     expect(markup).toContain('Merge Groups');
-    expect(String(TicketGroupMergeDialog({ state: { ...state, group: { ...state.group, count: 1 } } }))).toContain(
-      'Move 1 ticket from',
+    expect(
+      String(TicketGroupMergeDialog({ state: { ...state, groups: [{ ...state.groups[0], count: 1 }] } })),
+    ).toContain('Move 1 ticket from');
+  });
+  it('HS2-4RBNTY merges several selected groups into the one chosen among them', () => {
+    const markup = String(
+      TicketGroupMergeDialog({
+        state: {
+          groups: [
+            { id: 'a', name: 'Alpha', count: 4 },
+            { id: 'b', name: 'Beta', count: 3 },
+            { id: 'c', name: 'Gamma', count: 2 },
+          ],
+          destinations: [
+            { id: 'a', name: 'Alpha' },
+            { id: 'b', name: 'Beta' },
+            { id: 'c', name: 'Gamma' },
+          ],
+          into: 'b',
+          session: 2,
+        },
+      }),
     );
+    expect(markup).toContain('Merge groups');
+    // The chosen destination stays; the other two groups' 6 tickets move.
+    expect(markup).toContain(
+      'Move 6 tickets from the other 2 selected groups into the group you choose. They will be removed.',
+    );
+    expect(markup).toContain('Merge Into');
+    expect(markup).not.toContain('data-group-id=');
+    // Empty groups say so rather than moving "0 tickets".
+    const empty = String(
+      TicketGroupMergeDialog({
+        state: {
+          groups: [
+            { id: 'a', name: 'Alpha', count: 4 },
+            { id: 'b', name: 'Beta', count: 0 },
+          ],
+          destinations: [{ id: 'a', name: 'Alpha' }],
+          into: 'a',
+          session: 3,
+        },
+      }),
+    );
+    expect(empty).toContain('The other selected group has no tickets. It will be removed.');
+    expect(empty).not.toContain('Move 0');
   });
   it('disables its controls while busy and shows a failure', () => {
     const busy = String(TicketGroupMergeDialog({ state: { ...state, busy: true, error: 'Merge failed.' } }));

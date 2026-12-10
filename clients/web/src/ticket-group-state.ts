@@ -150,14 +150,19 @@ export interface TicketGroupSettingsState {
 }
 export const ticketGroupSettingsByProject = signal<Readonly<Partial<Record<string, TicketGroupSettingsState>>>>({});
 
-/** The open Merge into… dialog (HS2-GXKX1Q). */
+/** The open Merge into… or Merge Groups… dialog (HS2-GXKX1Q, HS2-4RBNTY). */
 export interface TicketGroupMergeSession extends TicketGroupMergeDialogState {
   projectId: string;
 }
 export const ticketGroupMergeDialog = signal<TicketGroupMergeSession | undefined>(undefined);
 
-/** The merge or delete running from Ticket groups, shown as a non-blocking banner (HS2-GXKX1Q). */
-export const ticketGroupOperation = signal<(TicketGroupOperation & { groupId: string }) | undefined>(undefined);
+/**
+ * The merge or delete running from Ticket groups, shown as a non-blocking banner (HS2-GXKX1Q), with
+ * every group it changes (HS2-4RBNTY).
+ */
+export const ticketGroupOperation = signal<(TicketGroupOperation & { groupIds: readonly string[] }) | undefined>(
+  undefined,
+);
 
 /** Clear every transient group surface, as when the project or view changes. */
 export function resetTicketGroupSurfaces(): void {

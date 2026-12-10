@@ -67,8 +67,8 @@ through that checkout's registry; elsewhere it takes ids.
 | Create a group                | `hotsheet-cli group create <name>`                                  | `hotsheet_groups` with `action: "create"`                          |
 | Rename a group                | `hotsheet-cli group rename <id or name> <to>`                       | `hotsheet_groups` with `action: "rename"`                          |
 | Ungroup every member          | `hotsheet-cli group ungroup <id or name>`                           | `hotsheet_groups` with `action: "ungroup"`                         |
-| Merge two groups              | `hotsheet-cli group merge <from> <into> [--remove-source]`          | `hotsheet_groups` `action: "merge"`, `remove_source: true`         |
-| Delete a group                | `hotsheet-cli group delete <id or name>`                            | `hotsheet_groups` with `action: "delete"` and `group`              |
+| Merge groups                  | `hotsheet-cli group merge <from>... <into> [--remove-source]`       | `hotsheet_groups` `action: "merge"`, `remove_source: true`         |
+| Delete groups                 | `hotsheet-cli group delete <id or name>...`                         | `hotsheet_groups` with `action: "delete"` and `group`              |
 | Migrate legacy names to ids   | `hotsheet-cli group migrate`                                        | `hotsheet_groups` with `action: "migrate"`                         |
 
 Rename is one registry edit and changes no ticket. Ungroup, merge, and delete update every
@@ -286,14 +286,29 @@ context menu exposes the same commands.
 Project Settings has a **Ticket groups** category (Lucide `folder-kanban`) after Ticket
 sources. It lists every group of the project, including empty groups, which ticket views
 leave out, sorted by name. A quiet line above the list says so; a quiet line below says
-that deleting keeps the tickets and merging moves members. Each row is a Kerf
-`ListActionRow`: the folder icon, the name, the live ticket count as a chip after the
-name (0 for an empty group), and, for a name several groups share, each group's 7-character
-short id. Selecting a row opens its tickets; its trailing **…** menu offers **View
-tickets**, **Rename…**, **Merge into…** (disabled with a reason when there is no other
-group), and **Delete group…** (danger). The workspace toolbar's **New group** pill, on the
-project tab row like "+ Data Source…", opens the New Group dialog for no tickets and creates
-an empty group.
+that deleting keeps the tickets and merging moves members. The rows sit in the shared
+white settings list with separators that Ticket sources uses (`SettingsItemList`,
+HS2-MM4VN2). Each row is a Kerf `ListItem`: the folder icon, the name, the live ticket count
+as a chip after the name (0 for an empty group), and, for a name several groups share, each
+group's 7-character short id. The workspace toolbar's **New group** pill, on the project tab
+row like "+ Data Source…", opens the New Group dialog for no tickets and creates an empty
+group.
+
+Rows select like any desktop list (HS2-BR75V8): a click selects one group, Cmd-click (Ctrl
+elsewhere) adds or removes one, and Shift-click selects the range from the last clicked
+row; Enter and Space do the same with the keyboard's modifiers. Selected rows show Kerf's
+pressed paint. Double-clicking a row views its tickets. Rows have no **…** button
+(HS2-CK4088). The selection's commands open from a right-click on a row, from Shift+F10 or
+the context-menu key on a focused row, and from the workspace toolbar's **…** ("More
+Actions for Selected Groups"; at narrow widths the toolbar overflow's "Show Selected Groups
+Actions…"), which is disabled while nothing is selected (HS2-D66S3D). A right-click on an
+unselected row first selects just that row; on a selected row it keeps the selection. A
+refresh drops groups that no longer exist from the selection.
+
+- **One selected group:** **View tickets**, **Rename…**, **Merge into…** (disabled with a
+  reason when there is no other group), and **Delete group…** (danger).
+- **Two or more selected groups (HS2-4RBNTY):** **Merge Groups…** and **Delete Groups…**
+  (danger). While a merge or delete runs, both wait with a reason.
 
 - **View tickets** leaves Settings for the ticket view with a `group:` chip across All
   Tickets; a shared name filters by id.
@@ -303,10 +318,20 @@ an empty group.
   other non-legacy group (a shared name shows its short id), Cancel, and **Merge groups**.
 - **Delete group…** asks first in the shared confirmation: "Delete "_name_"?", with "_n_
   tickets will stay in their sources without a group." (or "No tickets are in this group.").
+- **Merge Groups…** opens the same dialog titled "Merge groups" with a **Merge Into** Select
+  of the selected groups (a name-stored legacy group can move but cannot receive). The
+  chosen group stays; every other selected group's members move into it and those groups
+  are removed, one group at a time. The menu entry is disabled when only legacy groups are
+  selected.
+- **Delete Groups…** asks once ("Delete _n_ groups?", naming them and how many tickets stay
+  without a group), then deletes the selected groups one at a time.
+- A failure part-way through a batch stops the remaining groups, and the toast says how many
+  had already been merged or deleted.
 
-While a merge or delete runs, the merge dialog has closed, the group's row is busy, and a
-non-blocking info banner in the project shell (`ShellBanner` with an indeterminate Kerf
-`ProgressRing`) says "Merging _a_ into _b_…" or "Deleting _name_…"; the person can keep
+While a merge or delete runs, the merge dialog has closed, every group it changes shows a
+busy row, and a non-blocking info banner in the project shell (`ShellBanner` with an
+indeterminate Kerf `ProgressRing`) says "Merging _a_ into _b_…", "Merging _n_ groups into
+_b_…", "Deleting _name_…", or "Deleting _n_ groups…"; the person can keep
 working or leave the page. One operation runs at a time. Afterwards a toast reports the
 result or the failure, and the settings list, the ticket views' group summaries, and the
 tickets are read again. The page also rereads when another client changes the registry.

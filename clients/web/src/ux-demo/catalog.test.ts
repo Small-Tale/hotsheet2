@@ -511,6 +511,10 @@ describe('UX demo catalog', () => {
     // Helpers, sub-components, context menus, transient banners, and states rendered only within a
     // demoed parent are not standalone catalog surfaces. Keep each reason accurate.
     const EXEMPT: Record<string, string> = {
+      'settings-item-list':
+        'White framed list with separators that frames the cataloged TicketGroupSettings rows (HS2-MM4VN2, demoed in every list state).',
+      'ticket-group-settings-menu':
+        'Selection menu of the cataloged TicketGroupSettings (HS2-CK4088, HS2-4RBNTY), demoed by right-clicking its One Selected and Several Selected states.',
       'job-details-body':
         'Job details (steps, fields, Output) rendered within the cataloged Job Inspector and a ticket linked Job row (HS2-XNTFMT).',
       'prompt-minimize-button':

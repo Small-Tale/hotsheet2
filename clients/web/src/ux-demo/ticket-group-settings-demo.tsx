@@ -4,10 +4,19 @@ import { Select } from '@kerfjs/ui/select';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import { wireContextMenuDismissal } from '../components/context-menu-dismissal';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
 import type { TicketGroupMergeDialogState } from '../components/ticket-group-merge-dialog';
-import { TicketGroupSettings, type TicketGroupSettingsProps } from '../components/ticket-group-settings';
+import {
+  TICKET_GROUP_SETTINGS_PAGE,
+  TicketGroupSettings,
+  type TicketGroupSettingsProps,
+} from '../components/ticket-group-settings';
 import { wireTicketGroupSettings } from '../components/ticket-group-settings-interactions';
+import { revealContextPopupMenu, type TriggeredMenuState } from '../context-menu-position';
 import type { CheckoutGroupSummary } from '../server-response-parsers';
+import { EMPTY_SETTINGS_SELECTION, type SettingsSelection } from '../settings-selection';
+import { SETTINGS_SELECTION_MENU_SURFACE } from '../settings-selection-state';
 import { DemoEvent } from './components/demo-event';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
@@ -39,13 +48,21 @@ const STATES = {
       group('01M7P6D000', 'Future work', 0),
     ],
   },
-  busy: { label: 'Merge Running', groups: LIST, busyGroup: '01M7P6A000' },
+  selected: { label: 'One Selected', groups: LIST, selected: ['01M7P6B000'] },
+  multiple: { label: 'Several Selected', groups: LIST, selected: ['01M7P6A000', '01M7P6C000'] },
+  busy: { label: 'Merge Running', groups: LIST, busyGroups: ['01M7P6A000', '01M7P6C000'] },
   error: { label: 'Read Failed', groups: LIST, error: 'Could not read the ticket groups: the server is unreachable.' },
   empty: { label: 'No Groups', groups: [] },
   loading: { label: 'Loading', groups: undefined },
 } as const satisfies Record<
   string,
-  { label: string; groups?: readonly CheckoutGroupSummary[]; busyGroup?: string; error?: string }
+  {
+    label: string;
+    groups?: readonly CheckoutGroupSummary[];
+    busyGroups?: readonly string[];
+    selected?: readonly string[];
+    error?: string;
+  }
 >;
 type DemoState = keyof typeof STATES;
 
@@ -57,12 +74,24 @@ export function ticketGroupSettingsWorkspaceFixture(): TicketGroupSettingsProps 
 export const ticketGroupSettingsDemo = {
   state: signal<DemoState>('list'),
   merge: signal<TicketGroupMergeDialogState | undefined>(undefined),
+  /** The rows' selection and the open selection menu (HS2-BR75V8, HS2-CK4088). */
+  selection: signal<SettingsSelection>(EMPTY_SETTINGS_SELECTION),
+  menu: signal<TriggeredMenuState | undefined>(undefined),
   event: signal(''),
+};
+
+/** A state preset's selection. */
+const presetSelection = (state: DemoState): SettingsSelection => {
+  const preset = STATES[state],
+    selected = 'selected' in preset ? preset.selected : undefined;
+  return selected ? { ids: selected, anchor: selected[0] } : EMPTY_SETTINGS_SELECTION;
 };
 
 export function resetTicketGroupSettingsDemo(root?: ParentNode): void {
   ticketGroupSettingsDemo.state.value = 'list';
   ticketGroupSettingsDemo.merge.value = undefined;
+  ticketGroupSettingsDemo.selection.value = EMPTY_SETTINGS_SELECTION;
+  ticketGroupSettingsDemo.menu.value = undefined;
   ticketGroupSettingsDemo.event.value = '';
   if (root) syncSettingsControls(root, 'ticket-group-settings', { values: { state: 'list' } });
 }
@@ -85,12 +114,18 @@ export function TicketGroupSettingsSettings() {
 
 /** The settings page over fixtures; its commands report what production would do. */
 export function TicketGroupSettingsDemo() {
-  const state: { groups?: readonly CheckoutGroupSummary[]; busyGroup?: string; error?: string } =
+  const state: { groups?: readonly CheckoutGroupSummary[]; busyGroups?: readonly string[]; error?: string } =
     STATES[ticketGroupSettingsDemo.state.value];
   return (
     <>
       <CatalogExample label="Ticket Groups" viewport={{ width: 'full' }}>
-        <TicketGroupSettings groups={state.groups} busyGroup={state.busyGroup} error={state.error} />
+        <TicketGroupSettings
+          groups={state.groups}
+          busyGroups={state.busyGroups}
+          error={state.error}
+          selectedIds={ticketGroupSettingsDemo.selection.value.ids}
+          menu={ticketGroupSettingsDemo.menu.value}
+        />
       </CatalogExample>
       <DemoEvent>{ticketGroupSettingsDemo.event.value}</DemoEvent>
     </>
@@ -99,13 +134,16 @@ export function TicketGroupSettingsDemo() {
 
 /** The Merge into… dialog over the fixture groups, opened from the list or the dialog demo (HS2-3QQK5Q). */
 export const ticketGroupMergeDemoState = (): TicketGroupMergeDialogState => ({
-  group: { id: LIST[0].id, name: LIST[0].name, count: LIST[0].count },
+  groups: [{ id: LIST[0].id, name: LIST[0].name, count: LIST[0].count }],
   destinations: LIST.slice(1).map(({ id, name }) => ({ id, name })),
   into: LIST[1].id,
   session: Date.now(),
 });
 
 const name = (id: string) => LIST.find((item) => item.id === id)?.name ?? id;
+const names = (ids: readonly string[]) => ids.map((id) => `“${name(id)}”`).join(', ');
+const shownGroups = () =>
+  (STATES[ticketGroupSettingsDemo.state.value] as { groups?: readonly CheckoutGroupSummary[] }).groups ?? [];
 
 function wireTicketGroupSettingsDemo(root: HTMLElement): () => void {
   const scope = createScope();
@@ -124,13 +162,26 @@ function wireTicketGroupSettingsDemo(root: HTMLElement): () => void {
         report(`Rename: opens Rename Group for “${name(id)}”.`);
       },
       merge: (id) => {
+        const source = LIST.find((item) => item.id === id) ?? LIST[0];
         ticketGroupSettingsDemo.merge.value = {
           ...ticketGroupMergeDemoState(),
-          group: { ...ticketGroupMergeDemoState().group, id },
+          groups: [{ id: source.id, name: source.name, count: source.count }],
+          destinations: LIST.filter((item) => item.id !== source.id).map(({ id: value, name: label }) => ({
+            id: value,
+            name: label,
+          })),
         };
+        report(`Merge into: opens the Merge dialog for “${source.name}”.`);
       },
       remove: (id) => {
         report(`Delete group: asks to confirm deleting “${name(id)}”.`);
+      },
+      mergeSelected: () => {
+        const ids = ticketGroupSettingsDemo.selection.value.ids;
+        report(`Merge Groups: opens the Merge dialog to merge ${names(ids)} into one of them.`);
+      },
+      removeSelected: () => {
+        report(`Delete Groups: asks once to confirm deleting ${names(ticketGroupSettingsDemo.selection.value.ids)}.`);
       },
       chooseMergeDestination: (id) => {
         const dialog = ticketGroupSettingsDemo.merge.value;
@@ -139,7 +190,10 @@ function wireTicketGroupSettingsDemo(root: HTMLElement): () => void {
       submitMerge: () => {
         const dialog = ticketGroupSettingsDemo.merge.value;
         ticketGroupSettingsDemo.merge.value = undefined;
-        if (dialog) report(`Merge: moves “${dialog.group.name}” into “${name(dialog.into)}” and removes it.`);
+        if (dialog)
+          report(
+            `Merge: moves ${names(dialog.groups.filter((item) => item.id !== dialog.into).map((item) => item.id))} into “${name(dialog.into)}” and removes ${dialog.groups.length > 2 ? 'them' : 'it'}.`,
+          );
       },
       cancelMerge: () => {
         ticketGroupSettingsDemo.merge.value = undefined;
@@ -147,10 +201,44 @@ function wireTicketGroupSettingsDemo(root: HTMLElement): () => void {
       },
     }),
   );
+  // The production selection wiring over the demo's own selection and menu signals (HS2-BR75V8).
+  scope.add(
+    wireSettingsSelection(root, {
+      items: () => shownGroups().map((item) => item.id),
+      selection: () => ticketGroupSettingsDemo.selection.value,
+      select: (_page, next) => {
+        ticketGroupSettingsDemo.selection.value = next;
+      },
+      openMenu: (_page, at) => {
+        ticketGroupSettingsDemo.menu.value = at;
+        revealContextPopupMenu(SETTINGS_SELECTION_MENU_SURFACE, at, root);
+      },
+      currentPage: () => TICKET_GROUP_SETTINGS_PAGE,
+      open: (_page, id) => {
+        report(`Double-click: shows the tickets in “${name(id)}”.`);
+      },
+    }),
+  );
+  scope.add(
+    wireContextMenuDismissal(root, [
+      {
+        surface: SETTINGS_SELECTION_MENU_SURFACE,
+        isOpen: () => Boolean(ticketGroupSettingsDemo.menu.value),
+        stateToken: () => ticketGroupSettingsDemo.menu.value,
+        close: () => {
+          ticketGroupSettingsDemo.menu.value = undefined;
+        },
+        hide: true,
+      },
+    ]),
+  );
   scope.add(
     delegate(root, 'change', '[data-settings="ticket-group-settings"] [name="state"]', (_event, target) => {
       const value = (target as FormControl).value;
-      if (Object.hasOwn(STATES, value)) ticketGroupSettingsDemo.state.value = value as DemoState;
+      if (!Object.hasOwn(STATES, value)) return;
+      ticketGroupSettingsDemo.state.value = value as DemoState;
+      ticketGroupSettingsDemo.selection.value = presetSelection(value as DemoState);
+      ticketGroupSettingsDemo.menu.value = undefined;
     }),
   );
   return () => {

@@ -5,6 +5,7 @@ import type { TrashRetentionDraft, TrashRetentionFeedback } from '../components/
 import type { Project } from '../interactions/types';
 import type { ProjectTicketSources } from '../new-ticket-source';
 import { PERMISSION_DELAYS } from '../permission-notifications';
+import { settingsSelectionMenu, settingsSelectionOf } from '../settings-selection-state';
 import type { ThemePreference } from '../theme-preference';
 import { ticketGroupOperation, ticketGroupSettingsByProject } from '../ticket-group-state';
 
@@ -233,8 +234,13 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
         groups={{
           groups: ticketGroupSettingsByProject.value[current.id]?.groups,
           error: ticketGroupSettingsByProject.value[current.id]?.error,
-          busyGroup:
-            ticketGroupOperation.value?.projectId === current.id ? ticketGroupOperation.value.groupId : undefined,
+          busyGroups:
+            ticketGroupOperation.value?.projectId === current.id ? ticketGroupOperation.value.groupIds : undefined,
+          selectedIds: settingsSelectionOf(current.id, 'groups').ids,
+          menu:
+            settingsSelectionMenu.value?.projectId === current.id && settingsSelectionMenu.value.page === 'groups'
+              ? settingsSelectionMenu.value
+              : undefined,
         }}
         commands={{
           commands: commandSettingsDefinitions(current.id),

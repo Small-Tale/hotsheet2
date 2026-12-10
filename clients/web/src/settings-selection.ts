@@ -1,0 +1,65 @@
+import { applySelection, selectionGesture, type SelectionModifiers } from '@kerfjs/ui/selection';
+
+/**
+ * The multi-selection of one settings collection page (HS2-BR75V8): the selected item ids in display
+ * order and the anchor a Shift range starts from. Settings pages share this model so their lists
+ * select, open context menus, and feed the workspace toolbar's "…" the same way (HS2-D66S3D).
+ */
+export interface SettingsSelection {
+  readonly ids: readonly string[];
+  readonly anchor?: string;
+}
+
+export const EMPTY_SETTINGS_SELECTION: SettingsSelection = { ids: [] };
+
+/**
+ * Apply one click or key activation to a selection, the conventional desktop list model through Kerf's
+ * `applySelection`: plain replaces, Cmd (Apple) or Ctrl toggles, Shift selects the range from the anchor.
+ * `items` are the selectable ids in display order; a target outside them leaves the selection alone.
+ */
+export function selectSettingsItem(
+  selection: SettingsSelection,
+  items: readonly string[],
+  target: string,
+  modifiers: SelectionModifiers,
+  apple?: boolean,
+): SettingsSelection {
+  if (!items.includes(target)) return selection;
+  const next = applySelection({
+    items,
+    selected: selection.ids,
+    anchor: selection.anchor,
+    target,
+    gesture: selectionGesture(modifiers, apple),
+  });
+  return { ids: next.selected, anchor: next.anchor };
+}
+
+/**
+ * The selection a context menu opened on `target` acts on (Kerf "Lists and selection"): a menu opened on
+ * a selected row keeps the whole selection; one opened elsewhere selects just that row.
+ */
+export function settingsContextSelection(
+  selection: SettingsSelection,
+  items: readonly string[],
+  target: string,
+): SettingsSelection {
+  if (selection.ids.includes(target)) return selection;
+  return items.includes(target) ? { ids: [target], anchor: target } : selection;
+}
+
+/**
+ * Keep only ids the page still lists, in display order, after a refresh removed or reordered items. The
+ * anchor survives only while it is still listed. Returns the same object when nothing changed.
+ */
+export function pruneSettingsSelection(selection: SettingsSelection, items: readonly string[]): SettingsSelection {
+  const kept = items.filter((id) => selection.ids.includes(id));
+  const anchor = selection.anchor !== undefined && items.includes(selection.anchor) ? selection.anchor : undefined;
+  if (
+    kept.length === selection.ids.length &&
+    kept.every((id, index) => id === selection.ids[index]) &&
+    anchor === selection.anchor
+  )
+    return selection;
+  return anchor === undefined ? { ids: kept } : { ids: kept, anchor };
+}

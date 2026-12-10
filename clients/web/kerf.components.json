@@ -10124,6 +10124,71 @@
       }
     },
     {
+      "id": "settings-item-list",
+      "name": "SettingsItemList",
+      "kind": "component",
+      "purpose": "The white, framed list with separators that settings collections share: a Kerf List of ListItem or ListActionRow rows inside one bordered card, with an optional tall density for rows with detail lines.",
+      "source": "src/components/settings-item-list.tsx",
+      "publicExports": [
+        {
+          "name": "SettingsItemList"
+        }
+      ],
+      "sourceLinks": ["src/components/settings-item-list.tsx", "src/components/settings-item-list.css"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["structure"],
+          "geometry": {
+            "margin": "none",
+            "border": "self",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": ["settings-item-list"],
+        "publicTokens": [],
+        "placeableClasses": ["settings-item-list"]
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/settings-item-list.tsx",
+        "composition": "src/components/settings-item-list.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "A settings page lists a collection of items (groups, sources, commands) as selectable or actionable rows in one white framed card with separators."
+        ],
+        "avoidWhen": ["The rows are settings controls rather than collection items; use Kerf FramedList."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "ticket-group-settings",
       "name": "TicketGroupSettings",
       "kind": "component",

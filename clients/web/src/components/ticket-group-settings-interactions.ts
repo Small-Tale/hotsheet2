@@ -10,6 +10,9 @@ export interface TicketGroupSettingsBindings {
   rename(group: string): void;
   merge(group: string): void;
   remove(group: string): void;
+  /** Merge Groups… and Delete Groups… act on the page's selection (HS2-4RBNTY). */
+  mergeSelected(): void;
+  removeSelected(): void;
   chooseMergeDestination(group: string): void;
   submitMerge(): void;
   cancelMerge(): void;
@@ -21,9 +24,9 @@ function groupOf(target: Element): string | undefined {
 }
 
 /**
- * Wire Project Settings › Ticket groups (HS2-GXKX1Q): the toolbar's New group, each row's View tickets
- * and "…" menu commands, and the Merge into… dialog. Shared by the app and its UX demo; returns a
- * disposer.
+ * Wire Project Settings › Ticket groups (HS2-GXKX1Q): the toolbar's New group, the selection menu's
+ * commands (HS2-CK4088, HS2-4RBNTY), and the Merge dialog. Row selection and opening the menu are the
+ * shared `wireSettingsSelection`. Shared by the app and its UX demo; returns a disposer.
  */
 export function wireTicketGroupSettings(root: HTMLElement, bindings: TicketGroupSettingsBindings): () => void {
   const lifetime = createScope();
@@ -52,6 +55,16 @@ export function wireTicketGroupSettings(root: HTMLElement, bindings: TicketGroup
   each(TICKET_GROUP_SETTINGS_ACTIONS.deleteSettingsGroup.selector, (group) => {
     bindings.remove(group);
   });
+  lifetime.add(
+    delegate(root, 'click', TICKET_GROUP_SETTINGS_ACTIONS.mergeSelectedGroups.selector, () => {
+      bindings.mergeSelected();
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', TICKET_GROUP_SETTINGS_ACTIONS.deleteSelectedGroups.selector, () => {
+      bindings.removeSelected();
+    }),
+  );
   lifetime.add(
     delegate(root, 'change', TICKET_GROUP_TARGETS.groupMergeInto.selector, (_event, target) => {
       bindings.chooseMergeDestination((target as HTMLSelectElement).value);

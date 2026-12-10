@@ -32,6 +32,7 @@ import {
 
 import { viewModeShown } from '../feature-areas';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { type WorkersLive, workersLiveTitle } from '../project-live-summary';
 import { createTicketSearchModel } from '../ticket-search-model';
@@ -102,6 +103,13 @@ function previewSearchModel(): SearchFieldModel {
   return inertSearchModel;
 }
 
+/** A settings page's selection as the workspace toolbar's "…" names and targets it (HS2-D66S3D). */
+export interface WorkspacePageSelection {
+  /** The selected items' plural noun, title case: "Groups". */
+  readonly noun: string;
+  readonly count: number;
+}
+
 export interface WorkspaceHeaderProps {
   projectName: string;
   mode: WorkspaceViewMode;
@@ -139,6 +147,12 @@ export interface WorkspaceHeaderProps {
    */
   selectedTicketsUpNextDisabledReason?: string;
   selectedTicketsMutable?: boolean;
+  /**
+   * The shown settings page's selectable items (HS2-D66S3D): the toolbar "…" and its overflow entry act
+   * on that page's selection instead of the tickets', named with `noun` ("Groups"). Absent on pages
+   * without a selectable list, where the "…" stays disabled.
+   */
+  pageSelection?: WorkspacePageSelection;
   /**
    * The selected project is not ready (HS2-H0QGK7): every control stays in place but is disabled, and
    * this reason is its tooltip.
@@ -256,9 +270,11 @@ function WorkspaceOverflowControls({
   presentation,
   orchestration,
   unavailableReason,
+  pageSelection,
 }: {
   orchestration: boolean;
   unavailableReason?: string;
+  pageSelection?: WorkspacePageSelection;
   mode: WorkspaceViewMode;
   sortDisabled: boolean;
   searchDisabled: boolean;
@@ -322,15 +338,25 @@ function WorkspaceOverflowControls({
             'data-workspace-overflow-state': selectedTicketsUpNext,
           },
         },
-        {
-          label: 'Show Selected Ticket Actions…',
-          disabled: selectedActionsDisabled,
-          icon: overflowIcon(MoreHorizontal, 'ellipsis'),
-          attributes: {
-            'data-workspace-overflow-kind': 'utility',
-            'data-workspace-overflow-action': 'open-selected-ticket-actions',
-          },
-        },
+        pageSelection
+          ? {
+              label: `Show Selected ${pageSelection.noun} Actions…`,
+              disabled: Boolean(unavailableReason) || pageSelection.count === 0,
+              icon: overflowIcon(MoreHorizontal, 'ellipsis'),
+              attributes: {
+                'data-workspace-overflow-kind': 'utility',
+                'data-workspace-overflow-action': 'open-settings-selection-actions',
+              },
+            }
+          : {
+              label: 'Show Selected Ticket Actions…',
+              disabled: selectedActionsDisabled,
+              icon: overflowIcon(MoreHorizontal, 'ellipsis'),
+              attributes: {
+                'data-workspace-overflow-kind': 'utility',
+                'data-workspace-overflow-action': 'open-selected-ticket-actions',
+              },
+            },
         { kind: 'divider' },
         ...visibleSortOptions.map((option): PopupMenuItem => {
           const direction = option.value === sort ? sortDirection : defaultWorkspaceSortDirection(option.value),
@@ -433,6 +459,7 @@ export function WorkspaceControls({
   selectedTicketsUpNextEligible = false,
   selectedTicketsUpNextDisabledReason,
   selectedTicketsMutable = true,
+  pageSelection,
   unavailableReason,
 }: Omit<WorkspaceHeaderProps, 'projectName' | 'controlsVisible'>) {
   const unavailable = Boolean(unavailableReason);
@@ -506,15 +533,28 @@ export function WorkspaceControls({
         >
           <WorkspaceUpNextIcon state={selectedTicketsUpNext} />
         </button>
-        <button
-          type="button"
-          disabled={selectedActionsDisabled}
-          {...TICKET_SELECTION_ACTIONS.openSelectedTicketActions.attrs}
-          aria-label="More Actions for Selected Tickets"
-          title={unavailableReason ?? 'More actions for selected tickets'}
-        >
-          <LucideIcon icon={MoreHorizontal} name="ellipsis" />
-        </button>
+        {pageSelection ? (
+          // On a settings page with a selectable list, "…" acts on that page's selection (HS2-D66S3D).
+          <button
+            type="button"
+            disabled={unavailable || pageSelection.count === 0}
+            {...SETTINGS_SELECTION_ACTIONS.openSettingsSelectionActions.attrs}
+            aria-label={`More Actions for Selected ${pageSelection.noun}`}
+            title={unavailableReason ?? `More actions for selected ${pageSelection.noun.toLowerCase()}`}
+          >
+            <LucideIcon icon={MoreHorizontal} name="ellipsis" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={selectedActionsDisabled}
+            {...TICKET_SELECTION_ACTIONS.openSelectedTicketActions.attrs}
+            aria-label="More Actions for Selected Tickets"
+            title={unavailableReason ?? 'More actions for selected tickets'}
+          >
+            <LucideIcon icon={MoreHorizontal} name="ellipsis" />
+          </button>
+        )}
       </>
     );
   // Both toolbars give search and More one app-owned flex slot; other groups yield as needed.
@@ -554,6 +594,7 @@ export function WorkspaceControls({
       presentation={presentation}
       orchestration={orchestration}
       unavailableReason={unavailableReason}
+      pageSelection={pageSelection}
     />
   );
   return (

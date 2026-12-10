@@ -1764,11 +1764,11 @@ test('HS2-GXKX1Q manages every group from Project Settings: new, rename, view, m
     const all = await server.request<{ groups: { id: string; name: string }[] }>(`${checkout}/groups?all=true`);
     const futureId = all.groups.find((group) => group.name === 'Future work')!.id;
 
-    // Rename the empty group through its row menu.
+    // HS2-CK4088: rows have no "…" button; a right-click opens the selection menu, selecting the row.
+    await expect(settings.getByRole('button', { name: /Group Actions/ })).toHaveCount(0);
     const menu = async (name: string, item: string) => {
-      await row(name)
-        .getByRole('button', { name: `${name} Group Actions` })
-        .click();
+      await row(name).click({ button: 'right' });
+      await expect(row(name)).toHaveAttribute('aria-pressed', 'true');
       await page.getByRole('menuitem', { name: item }).click();
     };
     await menu('Future work', 'Rename…');
@@ -1777,10 +1777,8 @@ test('HS2-GXKX1Q manages every group from Project Settings: new, rename, view, m
     await expect(row('Later')).toBeVisible();
     await expect(row('Future work')).toHaveCount(0);
 
-    // View tickets leaves Settings for the group's tickets.
-    await row(SEARCH)
-      .getByRole('button', { name: `View tickets in ${SEARCH}` })
-      .click();
+    // View tickets (double-click) leaves Settings for the group's tickets.
+    await row(SEARCH).dblclick();
     await expect(page.locator('[data-component="ticket-group-settings"]')).toHaveCount(0);
     await expect(group(list(page), SEARCH).locator('[data-ticket-slug]')).toHaveCount(2);
     await expect(group(list(page), BOARD)).toHaveCount(0);
@@ -1826,6 +1824,120 @@ test('HS2-GXKX1Q manages every group from Project Settings: new, rename, view, m
       expect(box.width).toBeGreaterThan(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
       await capture(page, `hs2-gxkx1q-list-dark-${width}`);
+    }
+  }, page);
+});
+
+test('HS2-BR75V8 HS2-D66S3D HS2-4RBNTY selects groups and merges or deletes several from the toolbar "…"', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await withServer(async (server) => {
+    await open(page, server);
+    const checkout = `/checkouts/${server.checkoutId}`;
+    const ids: Record<string, string> = {};
+    for (const name of ['Zeta one', 'Zeta two', 'Zeta three', 'Zeta four'])
+      ids[name] = (await server.request<{ id: string }>(`${checkout}/groups`, 'POST', { name })).id;
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'Ticket groups' })
+      .click();
+    const settings = page.locator('[data-component="ticket-group-settings"]'),
+      row = (name: string) => settings.locator('[data-group-row]').filter({ hasText: name }),
+      pressed = async () =>
+        settings
+          .locator('[data-group-row][aria-pressed="true"]')
+          .evaluateAll((rows) => rows.map((element) => element.textContent.replace(/\d+$/, '').trim())),
+      more = page.getByRole('button', { name: 'More Actions for Selected Groups' });
+    await expect(row('Zeta four')).toBeVisible();
+    // HS2-MM4VN2: one white framed list holds every row.
+    await expect(settings.locator('.settings-item-list [data-group-row]')).toHaveCount(6);
+    // HS2-D66S3D: the toolbar "…" names the groups and waits for a selection.
+    await expect(more).toBeDisabled();
+    await row('Zeta one').click();
+    expect(await pressed()).toEqual(['Zeta one']);
+    await expect(more).toBeEnabled();
+    await more.click();
+    await expect(page.getByRole('menu', { name: 'Zeta one Group Actions' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Rename…' })).toBeVisible();
+    await capture(page, 'hs2-d66s3d-toolbar-menu-light-1440');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'Zeta one Group Actions' })).toBeHidden();
+    // HS2-BR75V8: Cmd (macOS) or Ctrl toggles; Shift extends from the last toggled row.
+    await row('Zeta three').click({ modifiers: ['ControlOrMeta'] });
+    expect(await pressed()).toEqual(['Zeta one', 'Zeta three']);
+    await row('Zeta one').click({ modifiers: ['ControlOrMeta'] });
+    expect(await pressed()).toEqual(['Zeta three']);
+    // Rows sort by name (four, one, three, two); the anchor is Zeta one, the last toggled row.
+    await row('Zeta four').click({ modifiers: ['Shift'] });
+    expect(await pressed()).toEqual(['Zeta four', 'Zeta one']);
+    // A right-click on an unselected row selects just it; on a selected row it keeps the selection.
+    await row('Zeta two').click({ button: 'right' });
+    expect(await pressed()).toEqual(['Zeta two']);
+    await page.keyboard.press('Escape');
+    await row('Zeta one').click();
+    await row('Zeta two').click({ modifiers: ['ControlOrMeta'] });
+    await row('Zeta three').click({ modifiers: ['ControlOrMeta'] });
+    await row('Zeta two').click({ button: 'right' });
+    expect((await pressed()).length).toBe(3);
+    await expect(page.getByRole('menu', { name: 'Actions for 3 Selected Groups' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    // The keyboard menu key opens the same menu from the focused row.
+    await row('Zeta two').focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(page.getByRole('menu', { name: 'Actions for 3 Selected Groups' })).toBeVisible();
+    await capture(page, 'hs2-ck4088-selection-menu-light-1440');
+    await page.keyboard.press('Escape');
+
+    // HS2-4RBNTY: Merge Groups… merges the selection into the group chosen among them.
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Merge Groups…' }).click();
+    const mergeDialog = page.locator('[data-dialog-component="ticket-group-merge-dialog"]');
+    await expect(mergeDialog).toContainText('The other 2 selected groups have no tickets. They will be removed.');
+    await mergeDialog.getByRole('combobox', { name: 'Merge Into' }).click();
+    await page.getByRole('option', { name: 'Zeta two' }).click();
+    await capture(page, 'hs2-4rbnty-merge-light-1440');
+    await mergeDialog.getByRole('button', { name: 'Merge Groups' }).click();
+    await expect(mergeDialog).toHaveCount(0);
+    await expect(row('Zeta one')).toHaveCount(0);
+    await expect(row('Zeta three')).toHaveCount(0);
+    await expect(row('Zeta two')).toBeVisible();
+    // The removed groups leave the selection.
+    expect(await pressed()).toEqual(['Zeta two']);
+    const listed = async () =>
+      (await server.request<{ groups: { id: string }[] }>(`${checkout}/groups?all=true`)).groups.map((g) => g.id);
+    expect(await listed()).not.toContain(ids['Zeta one']);
+    expect(await listed()).not.toContain(ids['Zeta three']);
+
+    // Delete Groups… asks once, then deletes every selected group; at narrow widths the toolbar's
+    // overflow menu carries the same entry.
+    await row('Zeta four').click({ modifiers: ['ControlOrMeta'] });
+    await page.setViewportSize({ width: 460, height: 900 });
+    await settle(page);
+    await page.getByRole('button', { name: 'More Workspace Controls' }).click();
+    await page.getByRole('menuitem', { name: 'Show Selected Groups Actions…' }).click();
+    await page.getByRole('menuitem', { name: 'Delete Groups…' }).click();
+    const confirm = page.locator('[data-confirmation-dialog="true"]');
+    await expect(confirm).toContainText('Delete 2 groups?');
+    await capture(page, 'hs2-4rbnty-delete-light-460');
+    await confirm.getByRole('button', { name: 'Delete groups' }).click();
+    await expect(row('Zeta two')).toHaveCount(0);
+    await expect(row('Zeta four')).toHaveCount(0);
+    expect(await listed()).not.toContain(ids['Zeta two']);
+
+    // Wide, medium, narrow, and wide again, both schemes: the list stays inside the page.
+    await row(BOARD).click();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const width of [1440, 900, 420, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settle(page);
+        const box = (await settings.locator('.settings-item-list').boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        await capture(page, `hs2-mm4vn2-list-${scheme}-${width}`);
+      }
     }
   }, page);
 });

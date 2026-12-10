@@ -1183,7 +1183,9 @@ hotsheet group rename "Board drag" "Board DnD"   # one registry edit, no ticket 
 hotsheet group ungroup "Board DnD"        # remove every member (the registry entry stays)
 hotsheet group merge <from-id> <into-id>  # fold a duplicate name created in another clone (HS2-9KZSD4);
                                            # --remove-source also deletes the source's registry entry (HS2-GXKX1Q)
-hotsheet group delete <id or name>        # unassign every member, then delete the registry entry (HS2-GXKX1Q)
+                                           # several <from> groups merge one at a time (HS2-4RBNTY)
+hotsheet group delete <id or name>...     # unassign every member, then delete the registry entry (HS2-GXKX1Q);
+                                           # several groups are deleted one at a time (HS2-4RBNTY)
 hotsheet milestones [--all] [--json]      # the checkout's milestones (HS2-9PYNCN, docs/38); --all adds closed ones
 hotsheet milestone create "Toolchain 2.0" --due 2026-12-04 [--description-file notes.md]
 hotsheet milestone edit <id or title> [--title …] [--due … | --clear-due] [--description-file …]

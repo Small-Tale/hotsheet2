@@ -1726,9 +1726,12 @@ commands`, and the server's command saves). Switching between Archive and Delete
   HS2-M1T6KN), + Add Project, each project's detail in the inspector
   and the limits-only policy; it is absent for a Software project (HS2-W27N1D, see
   [26-orchestration-projects.md](26-orchestration-projects.md) §26.27).
-  **Project Settings → Ticket groups** lists every group of the project, including empty ones, with
-  View tickets, Rename…, Merge into…, and Delete group…, and a New group pill on the project tab row
-  (HS2-GXKX1Q; [35-ticket-groups.md](35-ticket-groups.md) §35.5.1).
+  **Project Settings → Ticket groups** lists every group of the project, including empty ones, in the
+  shared white settings list, with a New group pill on the project tab row. Rows multi-select; the
+  selection's View tickets, Rename…, Merge into…, and Delete group… (or, for several groups, Merge
+  Groups… and Delete Groups…) open from a right-click, the keyboard menu key, and the workspace
+  toolbar's "…" (HS2-GXKX1Q, HS2-BR75V8, HS2-CK4088, HS2-D66S3D, HS2-4RBNTY;
+  [35-ticket-groups.md](35-ticket-groups.md) §35.5.1).
   **Project Settings → Automation**, after Milestones, lists the built-in Group new tickets rule
   (moved from General) and the project's own automation rules, each a switch with a "…" menu, with
   New Rule… in the heading and the Edit Automation Rule dialog (HS2-Q60S9A;

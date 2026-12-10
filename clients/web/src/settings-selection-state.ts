@@ -1,0 +1,57 @@
+import { signal } from 'kerfjs';
+
+import type { TriggeredMenuState } from './context-menu-position';
+import { EMPTY_SETTINGS_SELECTION, type SettingsSelection } from './settings-selection';
+
+/**
+ * Device-local selection of each selectable settings collection (HS2-BR75V8), keyed by project and
+ * settings page, so switching projects never carries a selection across. Nothing here is persisted.
+ */
+export const settingsSelections = signal<Readonly<Partial<Record<string, SettingsSelection>>>>({});
+
+const selectionKey = (projectId: string, page: string) => `${projectId}\u0000${page}`;
+
+export function settingsSelectionOf(projectId: string, page: string): SettingsSelection {
+  return settingsSelections.value[selectionKey(projectId, page)] ?? EMPTY_SETTINGS_SELECTION;
+}
+
+export function setSettingsSelection(projectId: string, page: string, next: SettingsSelection): void {
+  const key = selectionKey(projectId, page);
+  if (settingsSelections.value[key] === next) return;
+  settingsSelections.value = { ...settingsSelections.value, [key]: next };
+}
+
+/** The shell context surface (`data-context-menu`) every settings page's selection menu renders as (HS2-CK4088). */
+export const SETTINGS_SELECTION_MENU_SURFACE = 'settings-selection';
+
+/**
+ * The open selection context menu of a settings page (HS2-CK4088, HS2-D66S3D): where it opened (a
+ * pointer point, or the row or toolbar button it opened from), and for which project and page.
+ */
+export interface SettingsSelectionMenuState extends TriggeredMenuState {
+  readonly projectId: string;
+  readonly page: string;
+}
+export const settingsSelectionMenu = signal<SettingsSelectionMenuState | undefined>(undefined);
+
+/**
+ * The settings pages whose list is selectable, with the plural noun the workspace toolbar's "…" names
+ * their selection by (HS2-D66S3D). A page joins by rendering rows `wireSettingsSelection` handles and
+ * its selection menu under `SETTINGS_SELECTION_MENU_SURFACE`.
+ */
+export const SELECTABLE_SETTINGS_PAGES: Readonly<Partial<Record<string, string>>> = { groups: 'Groups' };
+
+/** The toolbar's view of the shown settings page's selection, or undefined for a page without one. */
+export function settingsPageSelection(
+  projectId: string,
+  page: string,
+): { readonly noun: string; readonly count: number } | undefined {
+  const noun = SELECTABLE_SETTINGS_PAGES[page];
+  return noun ? { noun, count: settingsSelectionOf(projectId, page).ids.length } : undefined;
+}
+
+/** Clear every selection and the open menu. */
+export function resetSettingsSelections(): void {
+  settingsSelections.value = {};
+  settingsSelectionMenu.value = undefined;
+}

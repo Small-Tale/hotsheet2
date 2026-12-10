@@ -1,24 +1,33 @@
 import { Chip } from '@kerfjs/ui/chip';
-import { uiColor } from '@kerfjs/ui/css-values';
 import { EmptyState } from '@kerfjs/ui/empty-state';
 import { List } from '@kerfjs/ui/list';
-import { ListActionRow } from '@kerfjs/ui/list-action-row';
 import { ListInsetText } from '@kerfjs/ui/list-inset-text';
+import { ListItem } from '@kerfjs/ui/list-item';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { Text } from '@kerfjs/ui/text';
-import { Ellipsis, FolderKanban, GitMerge, List as ListIcon, Pencil, Trash2 } from 'lucide';
+import { FolderKanban } from 'lucide';
 
-import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-groups';
+import type { ContextMenuPosition } from '../context-menu-position';
+import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
 import type { CheckoutGroupSummary } from '../server-response-parsers';
+import { SettingsItemList } from './settings-item-list';
+import { TicketGroupSettingsMenu } from './ticket-group-settings-menu';
+
+/** The settings page id Ticket groups' selection is kept under (HS2-BR75V8). */
+export const TICKET_GROUP_SETTINGS_PAGE = 'groups';
 
 export interface TicketGroupSettingsProps {
   /** Every registry group of the project, empty ones included; undefined until the first read answers. */
   groups?: readonly CheckoutGroupSummary[];
   /** A failed read's message, shown with the last list. */
   error?: string;
-  /** While a merge or delete runs, its group's actions are disabled. */
-  busyGroup?: string;
+  /** While a merge or delete runs, its groups are busy and every group action waits (HS2-4RBNTY). */
+  busyGroups?: readonly string[];
+  /** The selected groups' ids (HS2-BR75V8). */
+  selectedIds?: readonly string[];
+  /** The open selection menu's anchor (HS2-CK4088, HS2-D66S3D); absent while it is closed. */
+  menu?: ContextMenuPosition;
 }
 
 /** The short id a duplicate name shows to tell its groups apart (the design's "01M7P6A"). */
@@ -26,16 +35,26 @@ export function ticketGroupShortId(id: string): string {
   return id.slice(0, 7);
 }
 
+const tickets = (count: number) => `${count} ticket${count === 1 ? '' : 's'}`;
+
 /**
- * Project Settings › Ticket groups (HS2-GXKX1Q, Design v6): every group of the project, including
- * groups with no tickets, which ticket views leave out. A row opens its tickets; its "…" menu offers
- * View tickets, Rename…, Merge into…, and Delete group…. Each row shows the group's live ticket count
- * as a chip after its name, and a name several groups share also shows each group's short id. The
- * page's New group action sits in the workspace toolbar, as "+ Data Source…" does for ticket sources.
+ * Project Settings › Ticket groups (HS2-GXKX1Q): every group of the project, including groups with no
+ * tickets, which ticket views leave out, in the shared white settings list (HS2-MM4VN2). Rows select
+ * like any desktop list: click, Cmd/Ctrl-click, Shift-click (HS2-BR75V8). The selection's actions open
+ * from right-click, the keyboard menu key, and the workspace toolbar's "…" (HS2-CK4088, HS2-D66S3D);
+ * double-click views a group's tickets. Each row shows the group's live ticket count as a chip after
+ * its name, and a name several groups share also shows each group's short id. The page's New group
+ * action sits in the workspace toolbar, as "+ Data Source…" does for ticket sources.
  */
-export function TicketGroupSettings({ groups, error, busyGroup }: TicketGroupSettingsProps) {
-  const others = (group: CheckoutGroupSummary) =>
-    (groups ?? []).filter((other) => other.id !== group.id && !other.legacy);
+export function TicketGroupSettings({
+  groups,
+  error,
+  busyGroups = [],
+  selectedIds = [],
+  menu,
+}: TicketGroupSettingsProps) {
+  const selected = new Set(selectedIds),
+    selectedGroups = (groups ?? []).filter((group) => selected.has(group.id));
   return (
     <div class="ticket-group-settings" data-component="ticket-group-settings">
       <List gap="l">
@@ -63,71 +82,39 @@ export function TicketGroupSettings({ groups, error, busyGroup }: TicketGroupSet
             icon={<LucideIcon icon={FolderKanban} name="folder-kanban" />}
           />
         ) : (
-          <List>
-            {groups.map((group) => {
-              const busy = busyGroup === group.id,
-                attributes = { 'data-group-id': group.id };
-              return (
-                <ListActionRow
-                  action={TICKET_GROUP_SETTINGS_ACTIONS.viewGroupTickets.value}
-                  itemId={group.id}
-                  accessibleLabel={`View tickets in ${group.name}`}
-                  disabled={busy}
-                  busy={busy}
-                  icon={<LucideIcon icon={FolderKanban} name="folder-kanban" />}
-                  label={
-                    <Row gap="xs" vAlign="middle" wrap={false}>
-                      <span>{group.name}</span>
-                      <Chip size="compact" rootAttributes={{ 'data-group-count': String(group.count) }}>
-                        {group.count}
-                      </Chip>
-                      {group.duplicate && (
-                        <Text tone="quiet" size="compact" flush>
-                          {ticketGroupShortId(group.id)}
-                        </Text>
-                      )}
-                    </Row>
-                  }
-                  rootAttributes={{ 'data-group-row': '', ...attributes }}
-                  trailingMenu={{
-                    label: `${group.name} Group Actions`,
-                    icon: <LucideIcon icon={Ellipsis} name="ellipsis" />,
-                    disabled: busy,
-                    items: [
-                      {
-                        label: 'View tickets',
-                        action: TICKET_GROUP_SETTINGS_ACTIONS.viewGroupTickets.value,
-                        icon: <LucideIcon icon={ListIcon} name="list" />,
-                        attributes,
-                      },
-                      {
-                        label: 'Rename…',
-                        action: TICKET_GROUP_SETTINGS_ACTIONS.renameSettingsGroup.value,
-                        icon: <LucideIcon icon={Pencil} name="pencil" />,
-                        attributes,
-                      },
-                      {
-                        label: 'Merge into…',
-                        action: TICKET_GROUP_SETTINGS_ACTIONS.mergeSettingsGroup.value,
-                        icon: <LucideIcon icon={GitMerge} name="git-merge" />,
-                        attributes,
-                        ...(others(group).length === 0
-                          ? { disabled: true, disabledReason: 'There is no other group to merge into.' }
-                          : {}),
-                      },
-                      {
-                        label: 'Delete group…',
-                        action: TICKET_GROUP_SETTINGS_ACTIONS.deleteSettingsGroup.value,
-                        icon: <LucideIcon icon={Trash2} name="trash-2" color={uiColor('danger-on-quiet')} />,
-                        tone: 'danger',
-                        attributes,
-                      },
-                    ],
-                  }}
-                />
-              );
-            })}
-          </List>
+          <SettingsItemList rootAttributes={{ 'data-ticket-group-list': '' }}>
+            {groups.map((group, index) => (
+              <ListItem
+                action={SETTINGS_SELECTION_ACTIONS.selectSettingsItem.value}
+                itemId={group.id}
+                accessibleLabel={`${group.name}, ${tickets(group.count)}`}
+                pressed={selected.has(group.id)}
+                busy={busyGroups.includes(group.id)}
+                divider={index > 0 ? 'before' : 'none'}
+                icon={<LucideIcon icon={FolderKanban} name="folder-kanban" />}
+                label={
+                  <Row gap="xs" vAlign="middle" wrap={false}>
+                    <span>{group.name}</span>
+                    <Chip size="compact" rootAttributes={{ 'data-group-count': String(group.count) }}>
+                      {group.count}
+                    </Chip>
+                    {group.duplicate && (
+                      <Text tone="quiet" size="compact" flush>
+                        {ticketGroupShortId(group.id)}
+                      </Text>
+                    )}
+                  </Row>
+                }
+                rootAttributes={{
+                  'data-group-row': '',
+                  'data-group-id': group.id,
+                  'data-settings-selectable': 'true',
+                  'data-settings-page': TICKET_GROUP_SETTINGS_PAGE,
+                  'data-settings-item-id': group.id,
+                }}
+              />
+            ))}
+          </SettingsItemList>
         )}
         <ListInsetText sides="rl">
           <Text tone="quiet" size="compact" flush>
@@ -136,6 +123,17 @@ export function TicketGroupSettings({ groups, error, busyGroup }: TicketGroupSet
           </Text>
         </ListInsetText>
       </List>
+      {menu && selectedGroups.length > 0 ? (
+        <TicketGroupSettingsMenu
+          x={menu.x}
+          y={menu.y}
+          groups={groups ?? []}
+          selected={selectedGroups}
+          busy={busyGroups.length > 0}
+        />
+      ) : (
+        <></>
+      )}
     </div>
   );
 }

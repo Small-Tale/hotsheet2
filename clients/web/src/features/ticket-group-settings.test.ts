@@ -36,6 +36,7 @@ function setup(list: CheckoutGroupSummary[] = [launch, design, future, legacy]) 
     mergeCheckoutGroups: vi.fn(() => Promise.resolve({ id: design.id, name: design.name, updated: 18 })),
     deleteCheckoutGroup: vi.fn(() => Promise.resolve({ name: launch.name, updated: 18 })),
   };
+  let selected: readonly string[] = [];
   const dependencies = {
     project: () => current,
     api: () => api as unknown as Api,
@@ -45,9 +46,16 @@ function setup(list: CheckoutGroupSummary[] = [launch, design, future, legacy]) 
     openNewGroup: vi.fn(),
     openRenameGroup: vi.fn(),
     viewGroupTickets: vi.fn(),
+    selectedIds: (projectId: string) => (projectId === 'project' ? selected : []),
+    pruneSelection: vi.fn((_projectId: string, listed: readonly string[]) => {
+      selected = selected.filter((id) => listed.includes(id));
+    }),
     showToast: vi.fn(),
   };
-  return { current, api, dependencies, controller: createTicketGroupSettingsController(dependencies) };
+  const select = (...ids: string[]) => {
+    selected = ids;
+  };
+  return { current, api, dependencies, select, controller: createTicketGroupSettingsController(dependencies) };
 }
 
 beforeEach(() => {
@@ -99,7 +107,7 @@ describe('Ticket groups settings controller (HS2-GXKX1Q)', () => {
     controller.openMerge(launch.id);
     // Every other non-legacy group is a destination; the first is chosen.
     expect(ticketGroupMergeDialog.value).toMatchObject({
-      group: { id: launch.id, name: 'Launch readiness', count: 18 },
+      groups: [{ id: launch.id, name: 'Launch readiness', count: 18 }],
       destinations: [
         { id: design.id, name: 'Design system' },
         { id: future.id, name: 'Future work' },
@@ -118,7 +126,7 @@ describe('Ticket groups settings controller (HS2-GXKX1Q)', () => {
     expect(ticketGroupMergeDialog.value).toBeUndefined();
     expect(ticketGroupOperation.value).toEqual({
       projectId: 'project',
-      groupId: launch.id,
+      groupIds: [launch.id],
       title: 'Merging Launch readiness into Design system',
     });
     expect(api.mergeCheckoutGroups).toHaveBeenCalledWith('project', launch.id, design.id, true);
@@ -184,5 +192,147 @@ describe('Ticket groups settings controller (HS2-GXKX1Q)', () => {
     api.deleteCheckoutGroup.mockRejectedValueOnce(new Error('Gone.'));
     await controller.remove(design.id);
     expect(dependencies.showToast).toHaveBeenLastCalledWith('Deleting Design system failed: Gone.');
+  });
+
+  it('HS2-BR75V8 prunes the selection to the groups a read still lists', async () => {
+    const { dependencies, select, controller } = setup();
+    select(launch.id, 'gone');
+    await controller.refresh();
+    expect(dependencies.pruneSelection).toHaveBeenLastCalledWith('project', [
+      launch.id,
+      design.id,
+      future.id,
+      legacy.id,
+    ]);
+    expect(dependencies.selectedIds('project')).toEqual([launch.id]);
+    expect(controller.listedIds('project')).toEqual([launch.id, design.id, future.id, legacy.id]);
+  });
+});
+
+describe('Ticket groups batch actions (HS2-4RBNTY)', () => {
+  it('merges every selected group into the one chosen among them, one source at a time', async () => {
+    const { api, dependencies, select, controller } = setup();
+    await controller.refresh();
+    // Fewer than two selected groups is not a batch.
+    select(launch.id);
+    controller.openMergeSelected();
+    expect(ticketGroupMergeDialog.value).toBeUndefined();
+    // The dialog lists the selection in display order; a legacy group can move but cannot receive.
+    select(future.id, launch.id, legacy.id);
+    controller.openMergeSelected();
+    expect(ticketGroupMergeDialog.value).toMatchObject({
+      groups: [
+        { id: launch.id, name: 'Launch readiness', count: 18 },
+        { id: future.id, name: 'Future work', count: 0 },
+        { id: legacy.id, name: 'Old name', count: 1 },
+      ],
+      destinations: [
+        { id: launch.id, name: 'Launch readiness' },
+        { id: future.id, name: 'Future work' },
+      ],
+      into: launch.id,
+    });
+    controller.chooseMergeDestination(legacy.id);
+    expect(ticketGroupMergeDialog.value?.into).toBe(launch.id);
+    controller.chooseMergeDestination(future.id);
+    api.mergeCheckoutGroups
+      .mockResolvedValueOnce({ id: future.id, name: future.name, updated: 18 })
+      .mockResolvedValueOnce({ id: future.id, name: future.name, updated: 1 });
+    await controller.submitMerge();
+    expect(api.mergeCheckoutGroups.mock.calls).toEqual([
+      ['project', launch.id, future.id, true],
+      ['project', legacy.id, future.id, true],
+    ]);
+    expect(dependencies.showToast).toHaveBeenCalledWith(
+      'Moved 19 tickets into “Future work” and removed “Launch readiness”, “Old name”.',
+    );
+    expect(ticketGroupOperation.value).toBeUndefined();
+    // Merging only empty groups says nothing moved.
+    await controller.refresh();
+    select(future.id, design.id);
+    controller.openMergeSelected();
+    controller.chooseMergeDestination(design.id);
+    api.mergeCheckoutGroups.mockResolvedValueOnce({ id: design.id, name: design.name, updated: 0 });
+    await controller.submitMerge();
+    expect(dependencies.showToast).toHaveBeenLastCalledWith(
+      'Removed “Future work”; it had no tickets to move into “Design system”.',
+    );
+  });
+
+  it('stops a batch merge at the first failure and says how far it got', async () => {
+    const { api, dependencies, select, controller } = setup();
+    await controller.refresh();
+    select(launch.id, design.id, future.id);
+    controller.openMergeSelected();
+    let running: unknown;
+    api.mergeCheckoutGroups
+      .mockImplementationOnce(() => {
+        running = ticketGroupOperation.value;
+        return Promise.resolve({ id: launch.id, name: launch.name, updated: 7 });
+      })
+      .mockRejectedValueOnce(new Error('A source refused the write.'));
+    await controller.submitMerge();
+    // Every selected group is busy while it runs.
+    expect(running).toEqual({
+      projectId: 'project',
+      groupIds: [launch.id, design.id, future.id],
+      title: 'Merging 2 groups into Launch readiness',
+    });
+    expect(api.mergeCheckoutGroups).toHaveBeenCalledTimes(2);
+    expect(dependencies.showToast).toHaveBeenCalledWith(
+      'Merging 2 groups into Launch readiness failed: A source refused the write. (1 of 2 groups were merged first)',
+    );
+    // Only listed groups count: a selection of one id group and nothing else cannot merge.
+    select(legacy.id, 'gone');
+    controller.openMergeSelected();
+    expect(ticketGroupMergeDialog.value).toBeUndefined();
+  });
+
+  it('deletes every selected group after one confirmation', async () => {
+    const { api, dependencies, select, controller } = setup();
+    await controller.refresh();
+    select(launch.id, future.id);
+    dependencies.confirm.mockResolvedValueOnce(false);
+    await controller.removeSelected();
+    expect(dependencies.confirm).toHaveBeenCalledWith({
+      title: 'Delete 2 groups?',
+      message:
+        '“Launch readiness”, “Future work” will be deleted. 18 tickets will stay in their sources without a group.',
+      confirmLabel: 'Delete groups',
+      tone: 'danger',
+    });
+    expect(api.deleteCheckoutGroup).not.toHaveBeenCalled();
+    api.deleteCheckoutGroup
+      .mockResolvedValueOnce({ name: launch.name, updated: 18 })
+      .mockResolvedValueOnce({ name: future.name, updated: 0 });
+    await controller.removeSelected();
+    expect(api.deleteCheckoutGroup.mock.calls).toEqual([
+      ['project', launch.id],
+      ['project', future.id],
+    ]);
+    expect(dependencies.showToast).toHaveBeenLastCalledWith('Deleted 2 groups; 18 tickets no longer have a group.');
+    // Empty groups say so; a failure part-way reports progress.
+    select(design.id, future.id);
+    dependencies.confirm.mockClear();
+    api.deleteCheckoutGroup
+      .mockResolvedValueOnce({ name: design.name, updated: 0 })
+      .mockRejectedValueOnce(new Error('Gone.'));
+    await controller.removeSelected();
+    expect(dependencies.showToast).toHaveBeenLastCalledWith(
+      'Deleting 2 groups failed: Gone. (1 of 2 groups were deleted first)',
+    );
+  });
+
+  it('treats a single selected group as Delete group… and an empty selection as nothing', async () => {
+    const { api, dependencies, select, controller } = setup();
+    await controller.refresh();
+    select();
+    await controller.removeSelected();
+    expect(dependencies.confirm).not.toHaveBeenCalled();
+    select(future.id);
+    api.deleteCheckoutGroup.mockResolvedValueOnce({ name: future.name, updated: 0 });
+    await controller.removeSelected();
+    expect(dependencies.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delete “Future work”?' }));
+    expect(dependencies.showToast).toHaveBeenLastCalledWith('Deleted “Future work”.');
   });
 });

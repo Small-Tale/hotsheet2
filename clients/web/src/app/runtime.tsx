@@ -134,6 +134,7 @@ import { SavedViewContextMenu } from '../components/saved-view-context-menu';
 import { ServerBusyBars } from '../components/server-busy-bars';
 import { ServerBusyMessage } from '../components/server-busy-message';
 import { type SettingsCategory, settingsCategoryShown } from '../components/settings-navigation';
+import { wireSettingsSelection } from '../components/settings-selection-interactions';
 import type { StatsDashboardState } from '../components/stats-dashboard';
 import type { TicketStatus } from '../components/status-badge';
 import { type TerminalCopyState } from '../components/terminal-copy-dialog';
@@ -410,6 +411,13 @@ import {
   TIME_ZONE_KEY,
   TRASH_CLEANUP_DAYS_KEY,
 } from '../setting-scopes';
+import { pruneSettingsSelection } from '../settings-selection';
+import {
+  SELECTABLE_SETTINGS_PAGES,
+  setSettingsSelection,
+  settingsSelectionMenu,
+  settingsSelectionOf,
+} from '../settings-selection-state';
 import { createSidebarHostCpu, createSidebarHostFeed, sidebarCpuHostKey } from '../sidebar-host-cpu';
 import { systemJobColumns } from '../system-jobs';
 import { interleaveByRank, type TabDropPosition } from '../tab-order';
@@ -8015,6 +8023,14 @@ export async function startHotSheetWebClient() {
       searchOpen.value = true;
       setAllTicketsSearch(true);
     },
+    selectedIds: (projectId) => settingsSelectionOf(projectId, 'groups').ids,
+    pruneSelection: (projectId, listed) => {
+      setSettingsSelection(
+        projectId,
+        'groups',
+        pruneSettingsSelection(settingsSelectionOf(projectId, 'groups'), listed),
+      );
+    },
     showToast,
   });
   // Add to Group › Automatic asks the project's default AI tool (ai.defaults) in a private one-shot
@@ -8753,11 +8769,43 @@ export async function startHotSheetWebClient() {
     remove: (group) => {
       void ticketGroupSettings.remove(group);
     },
+    mergeSelected: ticketGroupSettings.openMergeSelected,
+    removeSelected: () => {
+      void ticketGroupSettings.removeSelected();
+    },
     chooseMergeDestination: ticketGroupSettings.chooseMergeDestination,
     submitMerge: () => {
       void ticketGroupSettings.submitMerge();
     },
     cancelMerge: ticketGroupSettings.cancelMerge,
+  });
+  // Selectable settings lists (HS2-BR75V8): row selection, the selection menu from right-click or the
+  // keyboard menu key (HS2-CK4088), and the workspace toolbar's "…" (HS2-D66S3D).
+  const shownSettingsPage = () => {
+    const page = viewMode.value === 'settings' ? settingsCategory() : undefined;
+    return page && SELECTABLE_SETTINGS_PAGES[page] ? page : undefined;
+  };
+  const disposeSettingsSelection = wireSettingsSelection(document.body, {
+    items: (page) => {
+      const current = project();
+      return current && page === 'groups' ? ticketGroupSettings.listedIds(current.id) : [];
+    },
+    selection: (page) => {
+      const current = project();
+      return current ? settingsSelectionOf(current.id, page) : { ids: [] };
+    },
+    select: (page, next) => {
+      const current = project();
+      if (current) setSettingsSelection(current.id, page, next);
+    },
+    openMenu: (page, at) => {
+      const current = project();
+      if (current) settingsSelectionMenu.value = { ...at, projectId: current.id, page };
+    },
+    currentPage: shownSettingsPage,
+    open: (page, id) => {
+      if (page === 'groups') ticketGroupSettings.viewTickets(id);
+    },
   });
   const disposeMilestoneSettings = wireMilestoneSettings(appRoot, {
     projectKey: () => {
@@ -10096,6 +10144,7 @@ export async function startHotSheetWebClient() {
       remoteStreamDownTimers.clear();
       disposeToolbarVisibility();
       disposeTicketGroupSettings();
+      disposeSettingsSelection();
       disposeAutomationSettings();
       automationRules.reset();
       disposeTicketGuidanceSettings();
