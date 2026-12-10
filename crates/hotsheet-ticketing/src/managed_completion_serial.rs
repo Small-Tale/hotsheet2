@@ -44,6 +44,13 @@ pub enum SerialCompletionError {
     ProviderUnavailable,
     #[error("the paired acquisition is beyond the bounded code-owner history")]
     ReadyHistoryLimit,
+    /// HS2-09V69C: the code origin still names the acquisition's predecessor, so the acquisition
+    /// was never published. Its bytes lived only in the issuer's checkout; the Pending fence stays
+    /// terminal until an operator recovers it (docs/34-development-strategies.md).
+    #[error(
+        "the paired acquisition was never published: the code origin still names its predecessor, so the pending owner stays fenced until an operator recovers it"
+    )]
+    UnpublishedAcquisition,
     #[error("managed owner transfer requires the installed code pre-push hook")]
     TransferHook,
 }

@@ -595,9 +595,10 @@ fn hs2_p0g8xn_paired_pending_recovers_from_code_origin_after_the_local_anchor_is
         incoming.prepare_owner(Ulid::new(), Some(&pending)),
         Err(CompletionError::OwnerChanged)
     ));
+    // HS2-09V69C: before the code CAS the origin still names the predecessor.
     assert!(matches!(
         incoming.recover_paired_owner(&pending, operation, &fresh, repository_id),
-        Err(SerialCompletionError::Evidence)
+        Err(SerialCompletionError::UnpublishedAcquisition)
     ));
 
     let sent = guarded_code_update(&issuer, &acquisition);
@@ -676,6 +677,94 @@ fn hs2_p0g8xn_paired_pending_recovers_from_code_origin_after_the_local_anchor_is
         incoming.owner(acquisition.epoch()).unwrap().1.state,
         OwnerState::Pending
     );
+    fixture.assert_pending(&fixture.request.claim);
+}
+
+/// HS2-09V69C: an issuer checkout lost before its guarded code CAS takes the only copy of the
+/// acquisition with it. The Pending fence stays terminal (maintainer choice C, until HS2-K4NXF9):
+/// a fresh clone reports the untouched predecessor as an unpublished acquisition, any other code
+/// owner as conflicting evidence, and neither activates or changes the ticket or its claim.
+#[test]
+fn hs2_09v69c_a_checkout_lost_before_the_code_cas_keeps_the_pending_fence() {
+    let fixture = Fixture::new();
+    let root = fixture._root.path();
+    let remote = root.join("paired-code.git");
+    let issuer = root.join("paired-issuer");
+    let recovery = root.join("paired-recovery");
+    command(
+        root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            remote.to_str().unwrap(),
+        ],
+    );
+    configure_code(&issuer, &remote);
+    configure_code(&recovery, &remote);
+    let code = GithubCodeOrigin::fixture(issuer.clone());
+    let fresh = GithubCodeOrigin::fixture(recovery.clone());
+    let operation = Ulid::new();
+    let repository_id = 4913;
+    prepare_script(&issuer, operation, None);
+    let acquisition = code.prepared_acquisition(operation).unwrap();
+    let store = fixture.store();
+    let prior = store.refs(&[OWNER_REF]).unwrap()[OWNER_REF].clone();
+    let pending = store
+        .prepare_paired_owner(&code, repository_id, &acquisition, Some(&prior))
+        .unwrap();
+    let ticket_snapshot = fixture.snapshot();
+    let incoming = CompletionStore::new(&fixture.successor, BRANCH).unwrap();
+
+    // Every issuer object is gone before the code CAS: the code origin still has no owner, the
+    // acquisition's own predecessor, and no clone holds the acquisition.
+    std::fs::remove_dir_all(issuer.join(".git")).unwrap();
+    assert!(fresh.prepared_acquisition(operation).is_err());
+    for _ in 0..2 {
+        assert!(matches!(
+            incoming.recover_paired_owner(&pending, operation, &fresh, repository_id),
+            Err(SerialCompletionError::UnpublishedAcquisition)
+        ));
+    }
+    assert!(matches!(
+        incoming.activate_owner(acquisition.epoch(), &pending),
+        Err(CompletionError::OwnerChanged)
+    ));
+    assert!(matches!(
+        incoming.prepare_owner(Ulid::new(), Some(&pending)),
+        Err(CompletionError::OwnerChanged)
+    ));
+
+    // Another clone publishes its own acquisition over the same predecessor: that conflicting
+    // code owner is evidence against this operation, not an unpublished acquisition.
+    let conflicting = Ulid::new();
+    prepare_script(&recovery, conflicting, None);
+    let other = fresh.prepared_acquisition(conflicting).unwrap();
+    assert_ne!(other.oid(), acquisition.oid());
+    let sent = guarded_code_update(&recovery, &other);
+    assert!(
+        sent.status.success(),
+        "{}",
+        String::from_utf8_lossy(&sent.stderr)
+    );
+    assert_eq!(
+        command(&remote, &["rev-parse", CODE_OWNER_REF]),
+        other.oid()
+    );
+    assert!(matches!(
+        incoming.recover_paired_owner(&pending, operation, &fresh, repository_id),
+        Err(SerialCompletionError::Evidence)
+    ));
+
+    // Nothing moved: the ticket, its claim and the Pending owner are exactly as prepared.
+    assert_eq!(fixture.snapshot(), ticket_snapshot);
+    assert_eq!(
+        incoming.owner(acquisition.epoch()).unwrap().1.state,
+        OwnerState::Pending
+    );
+    assert_eq!(incoming.refs(&[OWNER_REF]).unwrap()[OWNER_REF], pending);
     fixture.assert_pending(&fixture.request.claim);
 }
 

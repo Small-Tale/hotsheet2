@@ -293,7 +293,17 @@ impl GithubCodeOrigin {
         self.require_reviewed_pair(binding, repository_id)?;
         let refs = authority_refs(&self.root, ORIGIN, &[CODE_OWNER])?;
         if refs.get(CODE_OWNER) != Some(&binding.acquisition) {
-            return Err(SerialCompletionError::Evidence);
+            // HS2-09V69C: the predecessor still in place means the code CAS never ran; any other
+            // value is a conflicting owner. Both fail closed, but only the first is recoverable
+            // by an operator, so they are reported apart.
+            return Err(
+                if refs.get(CODE_OWNER).map(String::as_str) == binding.object.predecessor.as_deref()
+                {
+                    SerialCompletionError::UnpublishedAcquisition
+                } else {
+                    SerialCompletionError::Evidence
+                },
+            );
         }
         fetch_authority_commit(&self.root, ORIGIN, CODE_OWNER, &binding.acquisition)?;
         if self.acquisition_object(&binding.acquisition)? != binding.object

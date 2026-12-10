@@ -236,6 +236,27 @@ the local anchor. A confirmed Ready successor can also be returned again.
 Production rollout requires receiver or writer permissions that limit owner
 transfers to this supervised path.
 
+**Checkout lost before the code CAS (HS2-09V69C).** The acquisition commit
+exists only in the issuer's clone until the guarded code update publishes it.
+If every copy of that clone is lost first, the Pending fence is terminal for
+now: no command publishes or abandons it. Finish and recovery from any other
+clone report _the paired acquisition was never published_ while code origin
+still names the acquisition's predecessor, and report the conflicting-owner
+evidence error when code origin names some other owner. Neither activates the
+Pending epoch or changes the ticket or its claim. Operator steps:
+
+1. Run the same `finish --pending <marker>` from a surviving clone, if any. A
+   clone that still holds the acquisition completes the handover normally.
+2. Otherwise leave the Pending marker in place. Do not move
+   `refs/hotsheet/integration-owner` on code origin or the ticket owner ref by
+   hand, and do not start another handover for that ticket branch.
+3. Record the operation id, the Pending marker and the code owner ref value on
+   the affected ticket and raise it with the maintainer.
+
+Retaining the acquisition before Pending, and a remote-enforced abandonment,
+wait on the protected receiving remote (HS2-K4NXF9); the maintainer chose to
+keep the fence terminal until then.
+
 ### First paired owner (HS2-12BEFV)
 
 The supervised first adoption is available only when the reviewed ticket origin
@@ -269,7 +290,8 @@ Older readers refuse the sealed pairing. Once the first epoch is Ready, ordinary
 successor handover follows the existing paired authority rules. The two origin
 comparisons remain cooperative and independent. Live commissioning requires
 the protected receiving remote tracked by HS2-K4NXF9. Pre-publication object loss
-remains under HS2-09V69C.
+keeps the Pending fence terminal, as described for successor handover above
+(HS2-09V69C).
 
 The native paired continuation (HS2-6S70BY) keeps the version 2 code association
 through Ready, Reserved and Ready again. Admission checks the locally held

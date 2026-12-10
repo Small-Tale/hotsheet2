@@ -1971,6 +1971,12 @@ The paired Pending fixture discards the issuing clone's Git data after the
 code CAS, reads the exact current acquisition from a fresh checkout, rejects a
 wrong repository ID, same-object fork and stale ticket or code owner, and
 verifies that legacy owner calls cannot advance the paired Pending record.
+HS2-09V69C discards the issuing clone's Git data before the code CAS instead
+(`hs2_09v69c_a_checkout_lost_before_the_code_cas_keeps_the_pending_fence`):
+a fresh checkout repeatedly reports the untouched predecessor as an
+unpublished acquisition, a conflicting code owner published by another clone
+as evidence, and neither activates nor changes the ticket, claim or Pending
+marker.
 The activation fixture checks the exact Pending CAS after fresh-checkout
 recovery, refusal of a moved ticket origin or a superseded code owner, stale
 proof refusal after Ready, and no legacy terminal reservation for that owner.
