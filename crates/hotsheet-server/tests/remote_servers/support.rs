@@ -36,6 +36,57 @@ impl SecretStore for Memory {
     }
 }
 
+/// HS2-QH2H88: a fleet's scratch root. A test that panics never reaches its drain, so
+/// its servers' background work (store autocommits, followers, session-exit monitors)
+/// keeps running while the unwinding fixture would delete the stores under it. Git then
+/// reported `invalid object` / `unable to read tree entries HEAD` / `cannot change to`
+/// for a store that was merely being deleted, which read like store corruption. On a
+/// panic the root is kept, for inspection, instead of removed under live writers.
+#[cfg(unix)] // only the unix-only e2e fleet uses it
+pub(super) struct ScratchRoot(Option<tempfile::TempDir>);
+
+#[cfg(unix)] // only the unix-only e2e fleet uses it
+impl ScratchRoot {
+    pub(super) fn new() -> Self {
+        Self(Some(tempfile::tempdir().expect("fleet scratch root")))
+    }
+
+    /// Remove the root after a completed drain.
+    pub(super) fn close(mut self) -> std::io::Result<()> {
+        self.0.take().map_or(Ok(()), tempfile::TempDir::close)
+    }
+}
+
+#[cfg(unix)] // only the unix-only e2e fleet uses it
+impl std::ops::Deref for ScratchRoot {
+    type Target = tempfile::TempDir;
+    fn deref(&self) -> &tempfile::TempDir {
+        self.0.as_ref().expect("scratch root is open until closed")
+    }
+}
+
+#[cfg(unix)] // only the unix-only e2e fleet uses it
+impl std::ops::DerefMut for ScratchRoot {
+    fn deref_mut(&mut self) -> &mut tempfile::TempDir {
+        self.0.as_mut().expect("scratch root is open until closed")
+    }
+}
+
+#[cfg(unix)] // only the unix-only e2e fleet uses it
+impl Drop for ScratchRoot {
+    fn drop(&mut self) {
+        if std::thread::panicking()
+            && let Some(root) = self.0.as_mut()
+        {
+            root.disable_cleanup(true);
+            eprintln!(
+                "fleet scratch root kept after a panic: {}",
+                root.path().display()
+            );
+        }
+    }
+}
+
 /// The scratch owner can finish stopping its external helpers before checking the
 /// result. If a drain exceeded its grace, the root remains for diagnosis.
 #[must_use]

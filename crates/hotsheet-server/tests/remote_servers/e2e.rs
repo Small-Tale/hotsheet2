@@ -385,7 +385,7 @@ pub(super) enum Side {
 }
 
 pub(super) struct Fleet {
-    pub(super) root: tempfile::TempDir,
+    pub(super) root: ScratchRoot,
     pub(super) paths: Paths,
     pub(super) memory: Arc<Memory>,
     pub(super) provider: Provider,
@@ -605,7 +605,7 @@ impl Fleet {
     ) -> Self {
         assert!(hotsheet_aitools::test_permission_vault_available());
         hotsheet_aitools::enable_test_permission_vault();
-        let root = tempfile::tempdir().unwrap();
+        let root = ScratchRoot::new();
         let reports = root.path().join("reports");
         // HS2-ZRPZJJ: written before anything starts a process, so no child holds it open.
         let auth_status = (sign_in != SignIn::Unreported).then(|| sign_in_status(root.path()));
