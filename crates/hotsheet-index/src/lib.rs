@@ -1366,7 +1366,10 @@ impl Index {
             args.push(Box::new(c.clone()));
         }
         if q.up_next_only {
-            wheres.push("t.up_next = 1".into());
+            // HS2-HT20XB: Up Next is an active-work queue only, as the file scan
+            // (`ops::matches`) and the summary counts enforce: a legacy or hand-edited
+            // closed ticket that still carries the flag is not in it.
+            wheres.push("(t.up_next = 1 AND t.status IN ('not_started','started'))".into());
         }
         if q.open_only {
             wheres.push(

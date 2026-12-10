@@ -502,6 +502,60 @@ fn structured_filters_match_the_file_scan() {
     }
 }
 
+/// HS2-HT20XB: a hand-edited file can carry `up_next: true` on a closed ticket (the
+/// writer clears it, a person or an older build may not). The index's Up Next filter
+/// excludes it, exactly as the file scan does, for every non-active status.
+#[test]
+fn hs2_ht20xb_up_next_excludes_closed_tickets_like_the_file_scan() {
+    let (_d, store, ix) = seeded();
+    let statuses = [
+        Status::Backlog,
+        Status::Completed,
+        Status::Verified,
+        Status::Archive,
+        Status::Deleted,
+    ];
+    for (index, status) in statuses.into_iter().enumerate() {
+        let id = Ulid::from_string(&format!("01ARZ3NDEKTSV4RRFFQ69G5FC{index}")).unwrap();
+        let mut ticket = hotsheet_model::Ticket::new(
+            id,
+            hotsheet_model::derive_slug(&id, "HS"),
+            "Hand-edited closed ticket",
+            "bug",
+            "2026-08-19T00:00:00Z",
+            "2026-08-19T00:00:00Z",
+        );
+        ticket.status = status;
+        ticket.up_next = true;
+        let path = store.ticket_path(&id);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Written raw: the store's writer would clear the flag on a closed ticket.
+        std::fs::write(&path, hotsheet_model::to_file_string(&ticket)).unwrap();
+    }
+    ix.rebuild_from_store(&store).unwrap();
+    for collection in [
+        None,
+        Some(TicketCollection::All),
+        Some(TicketCollection::Archive),
+        Some(TicketCollection::Trash),
+    ] {
+        let q = TicketQuery {
+            up_next_only: true,
+            collection,
+            ..Default::default()
+        };
+        let expected = ops_ids(&store, &q);
+        assert_eq!(index_ids(&ix.query(&q).unwrap()), expected, "{q:?}");
+        if collection.is_none() {
+            assert_eq!(
+                expected,
+                HashSet::from(["01ARZ3NDEKTSV4RRFFQ69G5FB0".to_string()]),
+                "only the active Up Next ticket"
+            );
+        }
+    }
+}
+
 #[test]
 fn limit_caps_the_sql_result() {
     let (_d, _s, ix) = seeded();

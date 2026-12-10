@@ -623,7 +623,8 @@ One query API, consumed by the server (REST/WS) and the CLI:
 query(filter, sort, text?, paging) -> TicketRow[]
 ```
 
-- **filter:** status set, priority set, category, tags (any/all), up_next,
+- **filter:** status set, priority set, category, tags (any/all), up_next (active
+  statuses only, so a closed ticket still carrying the flag is not in it; HS2-HT20XB),
   claimed/unclaimed, blocked/unblocked, **store (by `store_id`)**,
   **`close_reason`** (§2.6a — e.g. "closed as not_planned"), **assignee /
   review-requested (by person, incl. "me")** (§10.2), date ranges. These are the
