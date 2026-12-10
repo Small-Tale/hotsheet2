@@ -551,6 +551,27 @@ impl Index {
                 Ok(value.map(|raw| Timestamp::new(raw).compare_bound(&bound) as i64))
             },
         )?;
+        // HS2-CC8MBX: rules the file scan applies in Rust, so both paths agree. A blocked
+        // reason counts once any whitespace is trimmed (SQLite's trim() strips spaces only);
+        // a category key folds Unicode case and collapses runs of spaces or hyphens.
+        conn.create_scalar_function(
+            "hotsheet_has_text",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let value = context.get::<Option<String>>(0)?;
+                Ok(i64::from(value.is_some_and(|text| !text.trim().is_empty())))
+            },
+        )?;
+        conn.create_scalar_function(
+            "hotsheet_category_key",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let value = context.get::<Option<String>>(0)?;
+                Ok(value.map(|category| hotsheet_ticketing::saved_views::category_key(&category)))
+            },
+        )?;
         // HS2-7TYHES: the file scan's text rule (`ops::matches_text`) for a search FTS
         // tokens cannot express. Arguments: the lowercased needle, then the FTS row's
         // slug, title, tags, details, notes, and attachments; multi-valued columns keep
@@ -1669,7 +1690,8 @@ impl Index {
         // Blocked / unblocked: a non-empty user-facing reason is the source of truth.
         // Structured dependency edges are context and never create an invisible blocked state.
         if let Some(want) = q.blocked {
-            let is_blocked = "(t.blocked_reason IS NOT NULL AND trim(t.blocked_reason) <> '')";
+            // HS2-CC8MBX: the file scan's rule, any whitespace trimmed (`ops::is_blocked`).
+            let is_blocked = "hotsheet_has_text(t.blocked_reason) = 1";
             wheres.push(if want {
                 is_blocked.into()
             } else {
@@ -2280,7 +2302,8 @@ fn expression_sql(
             }
             T::Type(key) => {
                 args.push(Box::new(key.clone()));
-                "lower(replace(replace(t.category,' ','_'),'-','_')) = ?".into()
+                // HS2-CC8MBX: `saved_views::category_key`, the documented rule, in Rust.
+                "hotsheet_category_key(t.category) = ?".into()
             }
             T::Is(state) => {
                 if *state == TicketLifecycle::Active {

@@ -648,7 +648,7 @@ query(filter, sort, text?, paging) -> TicketRow[]
   **Timestamp ranges (HS2-7T5YT7).** Git-backed created, updated, completed and
   verified bounds include the boundary and compare valid RFC3339 values by instant, including
   fractional seconds and equivalent UTC offsets. Date-only and malformed values
-  retain their text comparison. A missing lifecycle timestamp fails a range on
+  retain their text comparison, in the index and the in-memory search terms alike (HS2-CC8MBX). A missing lifecycle timestamp fails a range on
   that field. The shared provider fallback uses the same comparison for creation
   and update times, and so do the direct GitHub, GitLab and Jira listings
   (HS2-6QJ59C). Their native pushdown only narrows to a superset of the matching
@@ -667,7 +667,8 @@ query(filter, sort, text?, paging) -> TicketRow[]
   filters explicitly, because their list reads carry no comment-derived score. Every list
   row carries `latest_confidence` when present.
   Blocked/unblocked uses the normalized, non-empty `blocked_reason` as its single source
-  of truth. `blocked_by` edges remain indexed dependency context, but never create a
+  of truth: a reason of only whitespace (spaces, tabs or newlines) is not blocked, on the index
+  and the file scan alike (HS2-CC8MBX). `blocked_by` edges remain indexed dependency context, but never create a
   blocked state without visible explanatory text.
   **Groups (HS2-PDSHNN, HS2-44W3TP, HS2-9KZSD4):** `group=<id or name>` matches the
   tickets of one group and `has_group=true|false` matches grouped or ungrouped tickets.
@@ -694,7 +695,8 @@ query(filter, sort, text?, paging) -> TicketRow[]
   `tag:`, `has:group` matches any grouped ticket, and `NOT has:group` finds ungrouped
   tickets. Every list row carries `group` when set.
   **Ticket type (HS2-Q5RDD1):** `type:bug` (alias `category:bug`) matches a category id.
-  The value is lowercased, and each run of spaces or hyphens becomes one underscore, so
+  The value is lowercased, and each run of spaces or hyphens becomes one underscore (the
+  stored category gets the same key, computed in Rust on both paths, HS2-CC8MBX), so
   `type:requirement-change` and `type:"Requirement change"` both name `requirement_change`.
   The web search sends it as the indexed `category=` filter (the last `type:` chip wins,
   like `group:`). Boolean expressions and the saved-view and notification language
@@ -954,7 +956,8 @@ id}` for a Git store (`store:{id}` for legacy metadata) or `connection:{connecti
   - **Local stores** use `TicketQuery::after_key`, an exact SQL predicate that mirrors
     `checkout_order::compare` term by term, including the `{connection}:{id}` qualified-id
     tiebreaker against keys from other sources. Title order folds ASCII case only, matching
-    SQLite's built-in `lower()`, so SQL keysets and the in-memory merge agree byte for byte.
+    SQLite's built-in `lower()`, so SQL keysets and the in-memory merge agree byte for byte. The
+    file scan's title sort folds the same way (HS2-CC8MBX).
   - **Providers** implement `TicketProvider::query_after(query, after, resume, limit)`. The
     default reads the full filtered result and keeps rows strictly after the key. GitHub and
     GitLab walk native pages for ascending `created` order, and Jira for ascending

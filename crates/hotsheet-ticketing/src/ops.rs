@@ -614,9 +614,13 @@ fn sort_tickets(tickets: &mut [Ticket], key: SortKey, descending: bool) {
                 .then_with(|| b.updated_at.sort_key().cmp(&a.updated_at.sort_key()))
                 .then(a.id.cmp(&b.id))
         }),
+        // HS2-CC8MBX: title order folds ASCII case only (docs/03), like the index's
+        // SQLite lower() and `checkout_order`, so a page and its keyset agree.
         SortKey::Title => tickets.sort_by(|a, b| {
             directed_order(
-                a.title.to_lowercase().cmp(&b.title.to_lowercase()),
+                a.title
+                    .to_ascii_lowercase()
+                    .cmp(&b.title.to_ascii_lowercase()),
                 descending,
             )
             .then_with(|| b.updated_at.sort_key().cmp(&a.updated_at.sort_key()))

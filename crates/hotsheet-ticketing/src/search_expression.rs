@@ -381,10 +381,17 @@ impl SearchTerm {
                     SearchDateField::Completed => subject.completed_at,
                     SearchDateField::Verified => subject.verified_at,
                 };
+                // HS2-CC8MBX: the index's `hotsheet_compare_timestamp_bound` rule (docs/03): by
+                // instant when the stored value parses, else by text, against the same bound.
+                let bound = Timestamp::new(
+                    at.format(&time::format_description::well_known::Rfc3339)
+                        .unwrap_or_default(),
+                );
                 status.is_none_or(|status| subject.lifecycle.status == status)
-                    && stamp
-                        .and_then(|raw| Timestamp::new(raw).instant())
-                        .is_some_and(|value| if *after { value >= *at } else { value <= *at })
+                    && stamp.is_some_and(|raw| {
+                        let order = Timestamp::new(raw).compare_bound(&bound);
+                        if *after { order.is_ge() } else { order.is_le() }
+                    })
             }
             Self::Text(text) => {
                 let needle = text.to_lowercase();

@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use crate::search_expression::{DueComparison as DueOp, SearchDueBound};
-use hotsheet_model::{Status, Ticket};
+use hotsheet_model::{Status, Ticket, Timestamp};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -893,10 +893,17 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
                 DateField::Started => (Some(&t.updated_at), Some(Status::Started)),
                 DateField::Archived => (Some(&t.updated_at), Some(Status::Archive)),
             };
+            // HS2-CC8MBX: the index's `hotsheet_compare_timestamp_bound` rule (docs/03): by
+            // instant when the stored value parses, else by text, against the same bound.
+            let bound = Timestamp::new(
+                at.format(&time::format_description::well_known::Rfc3339)
+                    .unwrap_or_default(),
+            );
             status.is_none_or(|s| t.status == s)
-                && stamp
-                    .and_then(|s| s.instant())
-                    .is_some_and(|value| if after { value >= at } else { value <= at })
+                && stamp.is_some_and(|value| {
+                    let order = value.compare_bound(&bound);
+                    if after { order.is_ge() } else { order.is_le() }
+                })
         }
         Term::Text(text) => {
             let needle = text.to_lowercase();
@@ -907,7 +914,7 @@ fn term_matches(raw: &str, at: &At<'_>) -> bool {
 
 /// A category id as the web `ticketTypeKey` writes it (HS2-Q5RDD1): lower case, with each
 /// run of whitespace or hyphens as one underscore.
-pub(crate) fn category_key(value: &str) -> String {
+pub fn category_key(value: &str) -> String {
     let mut key = String::new();
     let mut gap = false;
     for ch in value.trim().chars() {

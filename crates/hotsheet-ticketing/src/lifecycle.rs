@@ -135,7 +135,8 @@ impl TicketLifecycle {
             Self::NeedsReview => {
                 "(t.feedback_needed = 1 OR EXISTS (SELECT 1 FROM reviews WHERE store_id=t.store_id AND ticket_id=t.id))"
             }
-            Self::Blocked => "(t.blocked_reason IS NOT NULL AND trim(t.blocked_reason) <> '')",
+            // HS2-CC8MBX: `ops::is_blocked` (any whitespace trimmed), registered by the index.
+            Self::Blocked => "hotsheet_has_text(t.blocked_reason) = 1",
             Self::Open => "t.status IN ('not_started','started')",
             Self::Closed => {
                 "(t.close_reason IS NOT NULL OR t.status IN ('completed','verified','archive'))"

@@ -556,6 +556,144 @@ fn hs2_ht20xb_up_next_excludes_closed_tickets_like_the_file_scan() {
     }
 }
 
+/// HS2-CC8MBX: the index and the file scan follow one documented rule for title order
+/// (ASCII case folding only), a blocked reason (any whitespace trimmed), `type:` (Unicode
+/// lowercase, runs of spaces or hyphens become one underscore) and lifecycle date bounds (by
+/// instant, else by text for a date-only or malformed stored value). Synthetic data.
+#[test]
+fn hs2_cc8mbx_index_and_file_scan_agree_on_sort_blocked_type_and_dates() {
+    use hotsheet_ticketing::saved_views::search_expression;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let now = Timestamp::new("2026-08-19T00:00:00Z");
+    let create = |id: &str, title: &str, category: &str| {
+        let created = ops::create(
+            &store,
+            ulid(id),
+            "HS",
+            now.clone(),
+            NewTicket {
+                title: title.into(),
+                category: category.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        store.read_ticket(&created.id).unwrap()
+    };
+    let mut a = create("01ARZ3NDEKTSV4RRFFQ69G5FE0", "Élan", "Requirement - change");
+    a.blocked_reason = Some("\n".into());
+    a.status = Status::Completed;
+    a.completed_at = Some(Timestamp::new("2026-05-01"));
+    store.write_ticket(&a).unwrap();
+    let mut b = create("01ARZ3NDEKTSV4RRFFQ69G5FE1", "àla", "requirement_change");
+    b.blocked_reason = Some("\t ".into());
+    store.write_ticket(&b).unwrap();
+    let mut c = create("01ARZ3NDEKTSV4RRFFQ69G5FE2", "Zebra", "Bug");
+    c.blocked_reason = Some(" waits on a release ".into());
+    c.status = Status::Completed;
+    c.completed_at = Some(Timestamp::new("not a date"));
+    store.write_ticket(&c).unwrap();
+    let mut d = create("01ARZ3NDEKTSV4RRFFQ69G5FE3", "apple", "REQUIREMENT  CHANGE");
+    d.status = Status::Completed;
+    d.completed_at = Some(Timestamp::new("2026-03-01T00:00:00Z"));
+    store.write_ticket(&d).unwrap();
+    let index = Index::open_in_memory("s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+
+    // Title order, both directions: the same sequence row for row.
+    for descending in [false, true] {
+        let q = TicketQuery {
+            sort: SortKey::Title,
+            descending,
+            ..Default::default()
+        };
+        let indexed: Vec<String> = index
+            .query(&q)
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        let scanned: Vec<String> = ops::query(&store, &q)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id.to_string())
+            .collect();
+        assert_eq!(indexed, scanned, "title order, descending={descending}");
+    }
+
+    let ids = |list: &[&str]| {
+        list.iter()
+            .map(|id| (*id).to_string())
+            .collect::<HashSet<_>>()
+    };
+    // Blocked: whitespace-only reasons are not blocked on either path.
+    for (blocked, expected) in [
+        (true, ids(&["01ARZ3NDEKTSV4RRFFQ69G5FE2"])),
+        (
+            false,
+            ids(&[
+                "01ARZ3NDEKTSV4RRFFQ69G5FE0",
+                "01ARZ3NDEKTSV4RRFFQ69G5FE1",
+                "01ARZ3NDEKTSV4RRFFQ69G5FE3",
+            ]),
+        ),
+    ] {
+        let q = TicketQuery {
+            blocked: Some(blocked),
+            ..Default::default()
+        };
+        let indexed = index_ids(&index.query(&q).unwrap());
+        assert_eq!(indexed, ops_ids(&store, &q), "blocked={blocked}");
+        assert_eq!(indexed, expected, "blocked={blocked}");
+    }
+
+    // Expression terms: `type:`, `is:blocked` and date bounds against odd stored values.
+    let at = now.instant().unwrap();
+    for (text, expected) in [
+        (
+            "type:requirement-change",
+            ids(&[
+                "01ARZ3NDEKTSV4RRFFQ69G5FE0",
+                "01ARZ3NDEKTSV4RRFFQ69G5FE1",
+                "01ARZ3NDEKTSV4RRFFQ69G5FE3",
+            ]),
+        ),
+        (
+            "type:\"Requirement change\"",
+            ids(&[
+                "01ARZ3NDEKTSV4RRFFQ69G5FE0",
+                "01ARZ3NDEKTSV4RRFFQ69G5FE1",
+                "01ARZ3NDEKTSV4RRFFQ69G5FE3",
+            ]),
+        ),
+        ("type:bug", ids(&["01ARZ3NDEKTSV4RRFFQ69G5FE2"])),
+        ("is:blocked", ids(&["01ARZ3NDEKTSV4RRFFQ69G5FE2"])),
+        // A date-only stored value compares as text: "2026-05-01" >= "2026-04-01T…".
+        (
+            "completed-after:2026-04-01",
+            ids(&["01ARZ3NDEKTSV4RRFFQ69G5FE0", "01ARZ3NDEKTSV4RRFFQ69G5FE2"]),
+        ),
+        (
+            "completed-before:2026-04-01",
+            ids(&["01ARZ3NDEKTSV4RRFFQ69G5FE3"]),
+        ),
+    ] {
+        let q = TicketQuery {
+            expression: Some((
+                text.to_owned(),
+                search_expression(text, at).unwrap_or_else(|error| panic!("{text}: {error}")),
+            )),
+            lifecycle_now: Some(at),
+            ..Default::default()
+        };
+        let indexed = index_ids(&index.query(&q).unwrap());
+        assert_eq!(indexed, ops_ids(&store, &q), "expr={text}");
+        assert_eq!(indexed, expected, "expr={text}");
+    }
+}
+
 /// HS2-7TYHES: text FTS tokens cannot express (Japanese, mixed-script, accented, or
 /// punctuation-only) finds exactly what the file scan finds, through both the `text`
 /// filter and an `expr` text term, and never widens to the whole store. Synthetic text.
