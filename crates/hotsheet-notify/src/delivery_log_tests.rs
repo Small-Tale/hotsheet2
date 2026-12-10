@@ -582,3 +582,62 @@ fn hs2_mfd44d_notifier_reentry_skips_busy_flush_but_keeps_the_write() {
     assert_eq!(transports(home.path()), 2);
     assert!(Journal::open(&path).unwrap().held("synthetic").is_empty());
 }
+
+/// HS2-5YSTV3: a delivery line written before HS2-KXT6T5 whose error still holds an
+/// e-mail address and a phone number (synthetic) never surfaces either: not in the
+/// listing, not in the journal's own records, and compaction rewrites it redacted.
+/// Status and provider codes stay.
+#[test]
+fn hs2_5ystv3_a_legacy_line_with_recipients_is_redacted_when_read_and_compacted() {
+    const LEGACY: &str = "SMTP 550 rejected someone@example.test; Twilio 21211 for +1 555 010 0199";
+    let assert_redacted = |error: &str| {
+        assert!(!error.contains('@'), "{error}");
+        assert!(!error.contains("example.test"), "{error}");
+        assert!(!error.contains("010 0199"), "{error}");
+        for kept in ["[address]", "[number]", "550", "21211"] {
+            assert!(error.contains(kept), "{kept}: {error}");
+        }
+    };
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join(LOG_FILE);
+    let legacy = DeliveryRecord {
+        outcome: Outcome::Failed,
+        error: Some(LEGACY.into()),
+        ..record("legacy", "sms", false)
+    };
+    // Enough older history that the next append compacts, with the legacy line kept.
+    let mut seeded: Vec<DeliveryRecord> = (0..COMPACT_AT - 1)
+        .map(|n| record(&format!("old-{n}"), "push", false))
+        .collect();
+    seeded.push(legacy);
+    seed(&path, &seeded);
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("someone@example.test")
+    );
+    // Listed.
+    let listed = crate::dispatch::recent_deliveries(home.path(), 5);
+    assert_eq!(listed[0].id, "legacy");
+    assert_redacted(listed[0].error.as_deref().unwrap());
+    // The journal's own records, which held summaries and compaction read.
+    let journal = Journal::open(&path).unwrap();
+    let mine = journal
+        .records()
+        .into_iter()
+        .find(|record| record.id == "legacy")
+        .unwrap();
+    assert_redacted(mine.error.as_deref().unwrap());
+    drop(journal);
+    // Compaction rewrites the kept legacy line redacted.
+    append_record(&path, &record("new", "push", false)).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.lines().count() <= KEEP, "compacted");
+    let line = text
+        .lines()
+        .find(|line| line.contains("\"legacy\""))
+        .expect("the legacy line is kept");
+    let rewritten: DeliveryRecord = serde_json::from_str(line).unwrap();
+    assert_redacted(rewritten.error.as_deref().unwrap());
+    assert!(!text.contains("someone@example.test"));
+}

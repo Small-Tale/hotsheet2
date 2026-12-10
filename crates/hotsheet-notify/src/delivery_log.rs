@@ -115,7 +115,10 @@ fn decode(line: &str) -> io::Result<Entry> {
                 "invalid held-summary reservation; refusing to resend",
             ));
         }
-        return Ok(Entry::Reservation(reservation));
+        return Ok(Entry::Reservation(Reservation {
+            record: scrubbed(reservation.record),
+            ..reservation
+        }));
     }
     if value
         .as_ref()
@@ -131,8 +134,16 @@ fn decode(line: &str) -> io::Result<Entry> {
             ));
     }
     Ok(serde_json::from_str(line)
-        .map(Entry::Record)
+        .map(|record| Entry::Record(scrubbed(record)))
         .unwrap_or_else(|_| Entry::Other(line.to_owned())))
+}
+
+/// HS2-5YSTV3: a record as read from the log, with any recipient a line written before
+/// HS2-KXT6T5 still holds redacted. Every read, listing and compaction goes through
+/// here, so an old line never surfaces a recipient and compaction rewrites it redacted.
+fn scrubbed(mut record: DeliveryRecord) -> DeliveryRecord {
+    record.error = record.error.as_deref().map(crate::privacy::redact);
+    record
 }
 
 fn lock_file(path: &Path, suffix: &str) -> io::Result<std::fs::File> {
@@ -476,6 +487,7 @@ pub(crate) fn read_records(path: &Path) -> io::Result<Vec<DeliveryRecord>> {
     Ok(text
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
+        .map(scrubbed)
         .collect())
 }
 
