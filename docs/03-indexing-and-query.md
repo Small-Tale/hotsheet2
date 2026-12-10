@@ -50,8 +50,11 @@ their original top alignment and the project tabs and work area move down intact
 surface accepts `has:attachment`,
 `has:media-annotation`, `has:commit`, `attachment:<name-or-*-wildcard>`, and inclusive
 lifecycle bounds such as `created-after:<local-date>` or
-`completed-before:<local-date-and-time>`. Attachment and media-annotation presence are
-indexed fields; commit presence is evaluated against the selected checkout's git history.
+`completed-before:<local-date-and-time>`. An `attachment:` value without `*` matches part of a
+file name; with `*`, the text before the first `*` is a prefix, the text after the last one a
+suffix, and the parts between appear in order, case-insensitively, so `*o` matches `photo`. The
+index and the file scan call the same matcher (HS2-QZCX05). Attachment and media-annotation
+presence are indexed fields; commit presence is evaluated against the selected checkout's git history.
 `is:ai-created` matches only a recorded AI ticket creator acting on its own initiative;
 missing or unknown creator provenance does not match, nor does an AI creator recorded with
 `on_behalf_of: human` (HS2-BZQ5V6). A lone positive term filters local indexed rows before

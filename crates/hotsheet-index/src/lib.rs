@@ -572,6 +572,20 @@ impl Index {
                 Ok(value.map(|category| hotsheet_ticketing::saved_views::category_key(&category)))
             },
         )?;
+        // HS2-QZCX05: attachment globs use the file scan's matcher (Unicode case folding,
+        // `*` only), where SQLite `LIKE` folds ASCII only and treats `_` specially.
+        conn.create_scalar_function(
+            "hotsheet_filename_glob",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let pattern = context.get::<String>(0)?;
+                let name = context.get::<Option<String>>(1)?.unwrap_or_default();
+                Ok(i64::from(hotsheet_ticketing::ops::filename_glob_matches(
+                    &pattern, &name,
+                )))
+            },
+        )?;
         // HS2-7TYHES: the file scan's text rule (`ops::matches_text`) for a search FTS
         // tokens cannot express. Arguments: the lowercased needle, then the FTS row's
         // slug, title, tags, details, notes, and attachments; multi-valued columns keep
@@ -1803,17 +1817,9 @@ impl Index {
             wheres.push(format!("t.has_media_annotation = {}", i64::from(want)));
         }
         for pattern in &q.attachment_patterns {
-            let sql_pattern = pattern
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-                .replace('*', "%");
-            wheres.push("EXISTS (SELECT 1 FROM json_each(t.attachment_names_json) WHERE lower(value) LIKE lower(?) ESCAPE '\\')".into());
-            args.push(Box::new(if pattern.contains('*') {
-                sql_pattern
-            } else {
-                format!("%{sql_pattern}%")
-            }));
+            // HS2-QZCX05: the file scan's matcher, so both paths agree name for name.
+            wheres.push(ATTACHMENT_GLOB_SQL.into());
+            args.push(Box::new(pattern.clone()));
         }
         if !q.tags.is_empty() {
             let placeholders = vec!["?"; q.tags.len()].join(",");
@@ -2315,18 +2321,9 @@ fn expression_sql(
             T::HasAttachment => "t.attachment_names_json <> '[]'".into(),
             T::HasMediaAnnotation => "t.has_media_annotation = 1".into(),
             T::Attachment(pattern) => {
-                let sql_pattern = pattern
-                    .replace('\\', "\\\\")
-                    .replace('%', "\\%")
-                    .replace('_', "\\_")
-                    .replace('*', "%");
-                args.push(Box::new(if pattern.contains('*') {
-                    sql_pattern
-                } else {
-                    format!("%{sql_pattern}%")
-                }));
-                "EXISTS (SELECT 1 FROM json_each(t.attachment_names_json) WHERE lower(value) LIKE lower(?) ESCAPE '\\')"
-                    .into()
+                // HS2-QZCX05: one matcher for the index and the file scan.
+                args.push(Box::new(pattern.clone()));
+                ATTACHMENT_GLOB_SQL.into()
             }
             T::Date {
                 field,
@@ -2391,6 +2388,8 @@ fn effective_deadline_sql(
 
 /// The SQL function behind [`TextMatch::Substring`] (HS2-7TYHES).
 const TEXT_CONTAINS: &str = "hotsheet_text_contains";
+/// HS2-QZCX05: an attachment glob, by `ops::filename_glob_matches` for any attachment name.
+const ATTACHMENT_GLOB_SQL: &str = "EXISTS (SELECT 1 FROM json_each(t.attachment_names_json) WHERE hotsheet_filename_glob(?, value) = 1)";
 
 /// Joins the values of a multi-valued FTS column (tags, notes, attachments). The FTS
 /// tokenizer treats it as a separator, and the substring match splits on it so a needle

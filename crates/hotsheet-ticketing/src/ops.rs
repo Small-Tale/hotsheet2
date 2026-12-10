@@ -486,19 +486,30 @@ pub fn filename_glob_matches(pattern: &str, filename: &str) -> bool {
     if !pattern.contains('*') {
         return filename.contains(&pattern);
     }
-    let mut remainder = filename.as_str();
-    let mut first = true;
-    for part in pattern.split('*').filter(|part| !part.is_empty()) {
+    // HS2-QZCX05: like SQL `LIKE` with `*` as `%`. The text before the first `*` is a
+    // prefix and the text after the last one a suffix (they may not overlap); the parts in
+    // between appear in order in what is left. Anchoring the last part at its first
+    // occurrence wrongly refused `*o` for "photo".
+    let parts: Vec<&str> = pattern.split('*').collect();
+    let (Some((first, rest)), true) = (parts.split_first(), parts.len() >= 2) else {
+        return false;
+    };
+    let Some((last, middle)) = rest.split_last() else {
+        return false;
+    };
+    let Some(remainder) = filename.strip_prefix(first) else {
+        return false;
+    };
+    let Some(mut remainder) = remainder.strip_suffix(last) else {
+        return false;
+    };
+    for part in middle.iter().filter(|part| !part.is_empty()) {
         let Some(index) = remainder.find(part) else {
             return false;
         };
-        if first && !pattern.starts_with('*') && index != 0 {
-            return false;
-        }
         remainder = &remainder[index + part.len()..];
-        first = false;
     }
-    pattern.ends_with('*') || remainder.is_empty()
+    true
 }
 
 /// A shareable ULID-or-slug lookup for one store (HS2-HEKMKH). A caller that holds the
@@ -5627,6 +5638,37 @@ mod tests {
             "server-details-narrow.png"
         ));
         assert!(!filename_glob_matches("*.svg", "server-details-narrow.png"));
+    }
+
+    /// HS2-QZCX05: the last part anchors at the end of the name, not at its first
+    /// occurrence, so globs behave like SQL `LIKE` with `*` as `%`.
+    #[test]
+    fn hs2_qzcx05_globs_anchor_the_last_part_at_the_end() {
+        for (pattern, name, expected) in [
+            ("*o", "photo", true),
+            ("*.png", "shot.png.png", true),
+            ("p*o", "photo", true),
+            ("ph*t*o", "photo", true),
+            ("*", "anything", true),
+            ("**", "", true),
+            ("photo*", "photo", true),
+            ("*photo", "photo", true),
+            ("*o*o", "photo", true),
+            ("pho*oto", "photo", false),
+            ("*x", "photo", false),
+            ("p*", "xphoto", false),
+            ("*.PNG", "SHOT.png", true),
+            ("Ä*", "äpfel.png", true),
+            ("a_c*", "abc.png", false),
+            ("a_c*", "a_c.png", true),
+            ("to", "photo", true),
+        ] {
+            assert_eq!(
+                filename_glob_matches(pattern, name),
+                expected,
+                "{pattern} vs {name}"
+            );
+        }
     }
 
     #[test]

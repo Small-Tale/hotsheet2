@@ -556,6 +556,89 @@ fn hs2_ht20xb_up_next_excludes_closed_tickets_like_the_file_scan() {
     }
 }
 
+/// HS2-QZCX05: `attachment:` globs (the filter and the expression term) match the same
+/// tickets in the index and the file scan. Synthetic file names only.
+#[test]
+fn hs2_qzcx05_attachment_globs_match_like_the_file_scan() {
+    use hotsheet_ticketing::saved_views::search_expression;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let now = Timestamp::new("2026-08-19T00:00:00Z");
+    let named = |id: &str, files: &[&str]| {
+        let created = ops::create(
+            &store,
+            ulid(id),
+            "HS",
+            now.clone(),
+            NewTicket {
+                title: format!("files {id}"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut ticket = store.read_ticket(&created.id).unwrap();
+        for file in files {
+            ticket.attachments.push(
+                serde_json::from_value(serde_json::json!({
+                    "id": Ulid::new().to_string(),
+                    "filename": file,
+                    "created_at": "2026-08-19T00:00:00Z",
+                }))
+                .unwrap(),
+            );
+        }
+        store.write_ticket(&ticket).unwrap();
+    };
+    named("01ARZ3NDEKTSV4RRFFQ69G5FF0", &["photo"]);
+    named("01ARZ3NDEKTSV4RRFFQ69G5FF1", &["shot.png.png"]);
+    named("01ARZ3NDEKTSV4RRFFQ69G5FF2", &["Äpfel.txt", "a_c.md"]);
+    named("01ARZ3NDEKTSV4RRFFQ69G5FF3", &["abc.md"]);
+    let index = Index::open_in_memory("s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+    let at = now.instant().unwrap();
+    let ids = |list: &[&str]| {
+        list.iter()
+            .map(|id| (*id).to_string())
+            .collect::<HashSet<_>>()
+    };
+
+    for (pattern, expected) in [
+        ("*o", ids(&["01ARZ3NDEKTSV4RRFFQ69G5FF0"])),
+        ("*.png", ids(&["01ARZ3NDEKTSV4RRFFQ69G5FF1"])),
+        ("ph*", ids(&["01ARZ3NDEKTSV4RRFFQ69G5FF0"])),
+        ("äpfel*", ids(&["01ARZ3NDEKTSV4RRFFQ69G5FF2"])),
+        ("a_c*", ids(&["01ARZ3NDEKTSV4RRFFQ69G5FF2"])),
+        (
+            "*.md",
+            ids(&["01ARZ3NDEKTSV4RRFFQ69G5FF2", "01ARZ3NDEKTSV4RRFFQ69G5FF3"]),
+        ),
+        ("png", ids(&["01ARZ3NDEKTSV4RRFFQ69G5FF1"])),
+        ("*x", ids(&[])),
+    ] {
+        let filter = TicketQuery {
+            attachment_patterns: vec![pattern.to_owned()],
+            ..Default::default()
+        };
+        let indexed = index_ids(&index.query(&filter).unwrap());
+        assert_eq!(indexed, ops_ids(&store, &filter), "filter {pattern}");
+        assert_eq!(indexed, expected, "filter {pattern}");
+
+        let text = format!("attachment:\"{pattern}\"");
+        let term = TicketQuery {
+            expression: Some((
+                text.clone(),
+                search_expression(&text, at).unwrap_or_else(|error| panic!("{text}: {error}")),
+            )),
+            lifecycle_now: Some(at),
+            ..Default::default()
+        };
+        let indexed = index_ids(&index.query(&term).unwrap());
+        assert_eq!(indexed, ops_ids(&store, &term), "expr {text}");
+        assert_eq!(indexed, expected, "expr {text}");
+    }
+}
+
 /// HS2-CC8MBX: the index and the file scan follow one documented rule for title order
 /// (ASCII case folding only), a blocked reason (any whitespace trimmed), `type:` (Unicode
 /// lowercase, runs of spaces or hyphens become one underscore) and lifecycle date bounds (by
