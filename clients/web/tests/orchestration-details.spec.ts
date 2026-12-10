@@ -1079,6 +1079,10 @@ test('HS2-QDARNW Why It Is Not Running names the chosen site and each site passe
     const directory = join('target', 'visual-captures', 'hs2-qdarnw');
     await mkdir(directory, { recursive: true });
     const settle = () => waitForSettledMotion(page);
+    // HS2-Y7JC52: crossing the compact breakpoint moves the inspector between the workbench rail and the
+    // compact view, which builds a new section. Kerf swaps them shortly after the resize, so the old
+    // section can still match an assertion and then detach. Wait for it to go before reading the new one.
+    let compact = false;
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [index, [width, height]] of (
@@ -1089,7 +1093,11 @@ test('HS2-QDARNW Why It Is Not Running names the chosen site and each site passe
           [1440, 900],
         ] as const
       ).entries()) {
+        const crossing = (width === 390) !== compact;
+        const outgoing = crossing && (await why.count()) === 1 ? await why.elementHandle() : null;
         await page.setViewportSize({ width, height });
+        compact = width === 390;
+        if (outgoing) await page.waitForFunction((node) => !node.isConnected, outgoing);
         if (width === 390) await card.click();
         await expect(why).toContainText('Not on Self');
         await why.scrollIntoViewIfNeeded();
