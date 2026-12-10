@@ -74,13 +74,12 @@ test('resizes the AI conversation bottom sheet and restores its opening size (HS
         control.dispatchEvent(new Event('change', { bubbles: true }));
       });
     await expect(handle).toHaveCount(1);
-    // The re-render keeps the resized sheet and its focused grabber. Since Kerf beta.158 the grabber
-    // re-asserts its morphed-away values before the dialog restores its resized height, so
-    // aria-valuenow reads the opening height until the next resize step (KF-M9V59M, HS2-98MV1W).
-    // Pin the kept height on the box, and the separator value through the next step.
+    // The re-render keeps the resized sheet and its focused grabber. Once the kept height is back, the
+    // grabber already reports it: read aria-valuenow once, without polling (KF-M9V59M, HS2-QDS6E1).
     await expect
       .poll(async () => Math.round((await sheet.boundingBox())!.height))
       .toBe(Math.round(short!.height) + resized - minimum);
+    expect(await handle.getAttribute('aria-valuenow')).toBe(String(resized));
     await expect(handle).toBeFocused();
     await page.keyboard.press('ArrowUp');
     await expect(handle).toHaveAttribute('aria-valuenow', String(resized + 16));
