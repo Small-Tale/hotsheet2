@@ -535,6 +535,10 @@ pub fn register_merge_driver(
             MERGE_ATTR_LINE,
         ),
         (
+            "# Hot Sheet people roster merge (HS2-WWH6Q3)",
+            hotsheet_ticketing::merge_driver::ROSTER_ATTRIBUTE_LINE,
+        ),
+        (
             "# Hot Sheet store files are byte-exact, never converted to CRLF (HS2-WNPX98)",
             hotsheet_ticketing::line_endings::COMMITTED_LINE,
         ),

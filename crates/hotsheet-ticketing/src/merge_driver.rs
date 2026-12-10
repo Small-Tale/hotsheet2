@@ -22,6 +22,46 @@ pub const DRIVER_NAME: &str = "hotsheet-ticket";
 /// The attribute line, relative to the store root.
 pub const ATTRIBUTE_LINE: &str = "tickets/**/*.md merge=hotsheet-ticket";
 
+/// HS2-WWH6Q3: the roster merge driver's name in Git config and attributes.
+pub const ROSTER_DRIVER_NAME: &str = "hotsheet-roster";
+
+/// HS2-WWH6Q3: the roster's attribute line, relative to the store root.
+pub const ROSTER_ATTRIBUTE_LINE: &str = "people.json merge=hotsheet-roster";
+
+/// One semantic merge driver a store registers.
+struct Driver {
+    name: &'static str,
+    label: &'static str,
+    line: &'static str,
+    comment: &'static str,
+    command: fn(&Path) -> String,
+}
+
+/// Every semantic driver, tickets first. A store registered before a driver existed gets
+/// it at the next [`ensure_registered`] (every sync, store open, `doctor`).
+const DRIVERS: [Driver; 2] = [
+    Driver {
+        name: DRIVER_NAME,
+        label: "Hot Sheet semantic ticket merge",
+        line: ATTRIBUTE_LINE,
+        comment: "# Hot Sheet semantic ticket merge (HS2-9TV6A2)",
+        command: driver_command,
+    },
+    Driver {
+        name: ROSTER_DRIVER_NAME,
+        label: "Hot Sheet people roster merge",
+        line: ROSTER_ATTRIBUTE_LINE,
+        comment: "# Hot Sheet people roster merge (HS2-WWH6Q3)",
+        command: roster_driver_command,
+    },
+];
+
+/// HS2-WWH6Q3: the roster driver's Git config value for `program`.
+#[must_use]
+pub fn roster_driver_command(program: &Path) -> String {
+    format!("\"{}\" merge-driver --roster %O %A %B", program.display())
+}
+
 static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
 
 /// Record the `hotsheet-cli` executable that implements `merge-driver`. The CLI and the
@@ -85,7 +125,14 @@ impl MergeDriverStatus {
 
 struct Layout {
     attributes: PathBuf,
-    line: String,
+    /// The repository-relative prefix of the store (empty for an owned store).
+    prefix: String,
+}
+
+impl Layout {
+    fn line(&self, driver: &Driver) -> String {
+        format!("{}{}", self.prefix, driver.line)
+    }
 }
 
 /// The store's `info/attributes` path and the store's prefix within its repository (empty
@@ -107,19 +154,26 @@ pub(crate) fn info_attributes(store: &Path) -> Option<(PathBuf, String)> {
 /// root (a designated root's tickets live under its prefix).
 fn layout(store: &Path) -> Option<Layout> {
     let (attributes, prefix) = info_attributes(store)?;
-    Some(Layout {
-        attributes,
-        line: format!("{prefix}{ATTRIBUTE_LINE}"),
-    })
+    Some(Layout { attributes, prefix })
 }
 
-fn has_attribute(layout: &Layout) -> bool {
+fn has_attribute(layout: &Layout, driver: &Driver) -> bool {
+    let wanted = layout.line(driver);
     std::fs::read_to_string(&layout.attributes)
-        .is_ok_and(|text| text.lines().any(|line| line.trim() == layout.line))
+        .is_ok_and(|text| text.lines().any(|line| line.trim() == wanted))
 }
 
+fn configured(store: &Path, driver: &Driver) -> bool {
+    configured_command(store, driver.name).is_some_and(|command| runnable(&command))
+}
+
+#[cfg(test)]
 fn configured_driver(store: &Path) -> Option<String> {
-    let key = format!("merge.{DRIVER_NAME}.driver");
+    configured_command(store, DRIVER_NAME)
+}
+
+fn configured_command(store: &Path, name: &str) -> Option<String> {
+    let key = format!("merge.{name}.driver");
     let value = crate::git::stdout_at(store, &["config", "--get", &key])?
         .trim()
         .to_string();
@@ -150,53 +204,56 @@ fn runnable(command: &str) -> bool {
     !path.is_absolute() || path.is_file()
 }
 
-/// The driver's status without changing anything.
+/// The drivers' status without changing anything: registered only when every semantic
+/// driver (tickets and, HS2-WWH6Q3, the people roster) has its attribute and a runnable
+/// command.
 #[must_use]
 pub fn status(store: &Path) -> MergeDriverStatus {
     let Some(layout) = layout(store) else {
         return MergeDriverStatus::Missing;
     };
-    let config = configured_driver(store).is_some_and(|command| runnable(&command));
-    if config && has_attribute(&layout) {
+    if DRIVERS
+        .iter()
+        .all(|driver| configured(store, driver) && has_attribute(&layout, driver))
+    {
         MergeDriverStatus::Registered
     } else {
         MergeDriverStatus::Missing
     }
 }
 
-/// Register the local attribute in `info/attributes` and replace a missing, vanished,
-/// or known unsupported driver command. `program` defaults to [`program`]. This is
-/// idempotent and leaves the repository history alone.
+/// Register each driver's local attribute in `info/attributes` and replace a missing,
+/// vanished, or known unsupported driver command. `program` defaults to [`program`]. This
+/// is idempotent and leaves the repository history alone. A store registered before a
+/// driver existed (HS2-WWH6Q3's roster driver) gets it here.
 pub fn ensure_registered(store: &Path, program_override: Option<&Path>) -> MergeDriverStatus {
     let Some(layout) = layout(store) else {
         return MergeDriverStatus::Missing;
     };
+    let program = program_override.map(Path::to_path_buf).or_else(program);
     let mut repaired = false;
-    let config_ok = configured_driver(store).is_some_and(|command| runnable(&command));
-    let config_ok = config_ok || {
-        let program = program_override.map(Path::to_path_buf).or_else(program);
-        match program {
-            Some(program) => {
-                let name_set = git_config(store, &format!("merge.{DRIVER_NAME}.name"), {
-                    "Hot Sheet semantic ticket merge"
-                });
+    let mut applies = true;
+    for driver in &DRIVERS {
+        let config_ok = configured(store, driver)
+            || program.as_deref().is_some_and(|program| {
+                let name_set =
+                    git_config(store, &format!("merge.{}.name", driver.name), driver.label);
                 let driver_set = git_config(
                     store,
-                    &format!("merge.{DRIVER_NAME}.driver"),
-                    &driver_command(&program),
+                    &format!("merge.{}.driver", driver.name),
+                    &(driver.command)(program),
                 );
-                repaired = name_set && driver_set;
-                repaired
-            }
-            None => false,
+                repaired |= name_set && driver_set;
+                name_set && driver_set
+            });
+        // The attribute is harmless without a driver command (Git then text-merges), so
+        // it is written either way and the driver applies once a command is configured.
+        if !has_attribute(&layout, driver) && append_attribute(&layout, driver) {
+            repaired = true;
         }
-    };
-    // The attribute is harmless without a driver command (Git then text-merges), so it is
-    // written either way and the driver applies as soon as a command is configured.
-    if !has_attribute(&layout) && append_attribute(&layout) {
-        repaired = true;
+        applies &= config_ok && has_attribute(&layout, driver);
     }
-    match (config_ok && has_attribute(&layout), repaired) {
+    match (applies, repaired) {
         (false, _) => MergeDriverStatus::Missing,
         (true, true) => MergeDriverStatus::Repaired,
         (true, false) => MergeDriverStatus::Registered,
@@ -207,7 +264,7 @@ fn git_config(store: &Path, key: &str, value: &str) -> bool {
     crate::git::succeeds_at(store, &["config", key, value])
 }
 
-fn append_attribute(layout: &Layout) -> bool {
+fn append_attribute(layout: &Layout, driver: &Driver) -> bool {
     if let Some(dir) = layout.attributes.parent()
         && std::fs::create_dir_all(dir).is_err()
     {
@@ -217,8 +274,9 @@ fn append_attribute(layout: &Layout) -> bool {
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
-    text.push_str("# Hot Sheet semantic ticket merge (HS2-9TV6A2)\n");
-    text.push_str(&layout.line);
+    text.push_str(driver.comment);
+    text.push('\n');
+    text.push_str(&layout.line(driver));
     text.push('\n');
     crate::store::write_file_atomically(&layout.attributes, text.as_bytes()).is_ok()
 }
@@ -269,6 +327,80 @@ mod tests {
         assert_eq!(configured_driver(&store).unwrap(), driver_command(&program));
         // Nothing is committed or added to the working tree.
         assert!(!store.join(".gitattributes").exists());
+    }
+
+    /// HS2-WWH6Q3: a store registers the `people.json` roster driver beside the ticket
+    /// driver, and a store registered before the roster driver existed (only the ticket
+    /// attribute and command) reads as missing and gets it at the next registration,
+    /// keeping its ticket command.
+    #[test]
+    fn hs2_wwh6q3_the_roster_driver_is_registered_and_added_on_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = fake_program(dir.path());
+        let fresh = dir.path().join("fresh");
+        std::fs::create_dir(&fresh).unwrap();
+        assert!(git(&fresh, &["init", "--quiet"]));
+        assert_eq!(
+            ensure_registered(&fresh, Some(&program)),
+            MergeDriverStatus::Repaired
+        );
+        let attributes = std::fs::read_to_string(fresh.join(".git/info/attributes")).unwrap();
+        assert_eq!(
+            attributes.matches(ROSTER_ATTRIBUTE_LINE).count(),
+            1,
+            "{attributes}"
+        );
+        assert_eq!(
+            configured_command(&fresh, ROSTER_DRIVER_NAME).unwrap(),
+            roster_driver_command(&program)
+        );
+
+        // An older store: only the ticket driver, as registrations before HS2-WWH6Q3 left it.
+        let old = dir.path().join("old");
+        std::fs::create_dir(&old).unwrap();
+        assert!(git(&old, &["init", "--quiet"]));
+        let older_program = fake_program(&old);
+        assert!(git_config(
+            &old,
+            "merge.hotsheet-ticket.driver",
+            &driver_command(&older_program)
+        ));
+        std::fs::create_dir_all(old.join(".git/info")).unwrap();
+        std::fs::write(
+            old.join(".git/info/attributes"),
+            format!("# Hot Sheet semantic ticket merge (HS2-9TV6A2)\n{ATTRIBUTE_LINE}\n"),
+        )
+        .unwrap();
+        assert_eq!(status(&old), MergeDriverStatus::Missing);
+        assert_eq!(
+            ensure_registered(&old, Some(&program)),
+            MergeDriverStatus::Repaired
+        );
+        assert_eq!(status(&old), MergeDriverStatus::Registered);
+        assert_eq!(
+            configured_driver(&old).unwrap(),
+            driver_command(&older_program),
+            "a working ticket command is kept"
+        );
+        assert_eq!(
+            configured_command(&old, ROSTER_DRIVER_NAME).unwrap(),
+            roster_driver_command(&program)
+        );
+        let attributes = std::fs::read_to_string(old.join(".git/info/attributes")).unwrap();
+        assert_eq!(
+            attributes.matches(ATTRIBUTE_LINE).count(),
+            1,
+            "{attributes}"
+        );
+        assert_eq!(
+            attributes.matches(ROSTER_ATTRIBUTE_LINE).count(),
+            1,
+            "{attributes}"
+        );
+        assert_eq!(
+            ensure_registered(&old, Some(&program)),
+            MergeDriverStatus::Registered
+        );
     }
 
     #[test]

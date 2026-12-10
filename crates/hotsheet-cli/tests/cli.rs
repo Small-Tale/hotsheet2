@@ -18431,3 +18431,80 @@ fn hs2_50zv9p_merge_driver_unions_two_diverged_additions_of_one_ticket() {
     assert!(conflicted.contains("only on the older side"));
     assert!(conflicted.contains("only on the newer side"));
 }
+
+/// HS2-WWH6Q3: two clones each add a person to the committed `people.json` roster and
+/// sync. The roster's semantic driver merges both adds instead of stopping the sync with a
+/// conflict, so both people reach both clones. Clone B starts as a store registered before
+/// the roster driver existed (no roster attribute or command); its sync adds the driver.
+#[test]
+fn hs2_wwh6q3_concurrent_roster_adds_merge_across_clones() {
+    fn git(dir: &Path, args: &[&str]) -> bool {
+        hotsheet_ticketing::git::command()
+            .current_dir(dir)
+            .args(args)
+            .status()
+            .unwrap()
+            .success()
+    }
+    let bare = tempfile::tempdir().unwrap();
+    assert!(git(bare.path(), &["init", "--bare", "--quiet"]));
+    let bare_url = bare.path().to_str().unwrap();
+    let a = tempfile::tempdir().unwrap();
+    hs(a.path()).arg("init").assert().success();
+    git(a.path(), &["config", "user.email", "a@example.com"]);
+    git(a.path(), &["config", "user.name", "A"]);
+    git(a.path(), &["remote", "add", "origin", bare_url]);
+    hs(a.path())
+        .args(["people", "add", "seed@example.com", "--name", "Seed"])
+        .assert()
+        .success();
+    hs(a.path()).arg("sync").assert().success();
+
+    let bwrap = tempfile::tempdir().unwrap();
+    let b = bwrap.path().join("clone");
+    assert!(git(
+        bwrap.path(),
+        &["clone", "--quiet", bare_url, b.to_str().unwrap()]
+    ));
+    git(&b, &["config", "user.email", "b@example.com"]);
+    git(&b, &["config", "user.name", "B"]);
+    // An older registration: no roster driver in config or info/attributes.
+    git(
+        &b,
+        &["config", "--unset-all", "merge.hotsheet-roster.driver"],
+    );
+    let info = b.join(".git/info/attributes");
+    if let Ok(text) = std::fs::read_to_string(&info) {
+        let kept: String = text
+            .lines()
+            .filter(|line| !line.contains("hotsheet-roster") && !line.contains("HS2-WWH6Q3"))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        std::fs::write(&info, kept).unwrap();
+    }
+
+    hs(a.path())
+        .args(["people", "add", "dana@example.com", "--name", "Dana"])
+        .assert()
+        .success();
+    hs(&b)
+        .args(["people", "add", "sam@example.com", "--name", "Sam"])
+        .assert()
+        .success();
+    hs(a.path()).arg("sync").assert().success();
+    hs(&b).arg("sync").assert().success();
+    hs(a.path()).arg("sync").assert().success();
+    for clone in [a.path(), b.as_path()] {
+        let listed = hs(clone).args(["people", "list"]).assert().success();
+        let out = String::from_utf8(listed.get_output().stdout.clone()).unwrap();
+        for who in ["seed@example.com", "dana@example.com", "sam@example.com"] {
+            assert!(
+                out.contains(who),
+                "{who} missing in {}: {out}",
+                clone.display()
+            );
+        }
+    }
+    let info = std::fs::read_to_string(b.join(".git/info/attributes")).unwrap();
+    assert!(info.contains("people.json merge=hotsheet-roster"), "{info}");
+}

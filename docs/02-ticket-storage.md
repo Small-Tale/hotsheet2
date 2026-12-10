@@ -797,6 +797,18 @@ and JSON. A sync or `doctor` repairs that registration with `hotsheet-cli`
 (HS2-TGPE3J). A store can configure another valid merge command, and Git invokes
 it when a merge needs it.
 
+**The people roster has its own driver (HS2-WWH6Q3).** The committed `people.json`
+([10](10-assignment-and-collaboration.md) §10.2) is registered the same two ways as
+`people.json merge=hotsheet-roster`, whose command is `hotsheet-cli merge-driver
+--roster`. It merges entries keyed by email: adds from both sides are kept, a delete on
+one side of an untouched entry stays deleted, a delete against an edit keeps the edit,
+and a field changed differently on both sides takes the same value on every clone (a
+value over none, else the greater text). So two teammates adding people never stop a
+sync. A side that is not a readable roster falls back to Git's text merge, and the
+sync's conflict reason then names `people.json`, not a ticket. A store registered
+before this driver existed reads `merge_driver: missing` until its next sync, store
+open or `doctor` adds it.
+
 **Line endings are byte-exact (HS2-WNPX98).** Hot Sheet writes every store file with LF.
 Git must carry those bytes unchanged, whatever the user's `core.autocrlf` or `core.eol`
 say. Git for Windows sets `core.autocrlf=true` system-wide, and without a pin every

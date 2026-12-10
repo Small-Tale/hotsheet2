@@ -515,7 +515,7 @@ fn integrate(root: &Path, limits: SyncLimits) -> Result<(), (SyncReport, CycleDe
         // HS2-ADHFKZ: the same divergence already failed to merge; replaying thousands
         // of local commits again cannot change the answer.
         if heads.is_some() && recorded_conflict(root) == heads {
-            return Err(conflict(heads));
+            return Err(conflict(heads, &[]));
         }
         if !isolated {
             return live_rebase(root, heads);
@@ -533,7 +533,7 @@ fn integrate(root: &Path, limits: SyncLimits) -> Result<(), (SyncReport, CycleDe
                     BranchMove::Refused => {}
                 }
             }
-            Err(ReplayError::Conflict) => return Err(conflict(heads)),
+            Err(ReplayError::Conflict(paths)) => return Err(conflict(heads, &paths)),
             Err(ReplayError::Unsupported(_)) => return live_rebase(root, heads),
         }
     }
@@ -603,6 +603,7 @@ fn live_rebase(
         };
     }
     // Unresolved conflict → abort so the tree stays clean, surface it to the user.
+    let paths = unmerged_paths(root);
     git_ok(root, &["rebase", "--abort"]);
     if integration_in_progress(root).is_some() {
         return Err(failed(
@@ -611,17 +612,32 @@ fn live_rebase(
              is finished or aborted",
         ));
     }
-    Err(conflict(heads))
+    Err(conflict(heads, &paths))
 }
 
-fn conflict(heads: Option<(String, String)>) -> (SyncReport, CycleDetail) {
+/// HS2-WWH6Q3: the conflict report names what changed on both sides. A ticket's prose is
+/// the usual cause; any other path (the `people.json` roster when its driver could not
+/// read a side, or a file outside Hot Sheet's merge drivers) is named instead.
+fn conflict(heads: Option<(String, String)>, paths: &[String]) -> (SyncReport, CycleDetail) {
+    let others: Vec<String> = paths
+        .iter()
+        .filter(|path| {
+            !(path.ends_with(".md") && (path.starts_with("tickets/") || path.contains("/tickets/")))
+        })
+        .map(|path| format!("`{path}`"))
+        .collect();
+    let reason = if others.is_empty() {
+        "a ticket body changed on both sides and could not be merged automatically".to_string()
+    } else {
+        format!(
+            "{} changed on both sides and could not be merged automatically",
+            others.join(", ")
+        )
+    };
     (
         SyncReport::Conflict,
         CycleDetail {
-            reason: Some(
-                "a ticket body changed on both sides and could not be merged automatically"
-                    .to_string(),
-            ),
+            reason: Some(reason),
             conflict_heads: heads,
             ..CycleDetail::default()
         },

@@ -120,7 +120,15 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             older_than_days,
             dry_run,
         } => cmd_purge_trash(path, &ctx.cwd, older_than_days, dry_run),
-        Cmd::MergeDriver { base, ours, theirs } => cmd_merge_driver(&base, &ours, &theirs),
+        Cmd::MergeDriver {
+            roster: true,
+            base,
+            ours,
+            theirs,
+        } => cmd_merge_roster(&base, &ours, &theirs),
+        Cmd::MergeDriver {
+            base, ours, theirs, ..
+        } => cmd_merge_driver(&base, &ours, &theirs),
         _ => misrouted("store"),
     }
 }
@@ -804,10 +812,26 @@ pub(crate) fn cmd_sync(
             "Another machine published during every push attempt — local commits are saved \
              and the next sync integrates and pushes them."
         ),
-        SyncReport::Conflict => bail!(
-            "a ticket had a body change on both sides that couldn't auto-merge — resolve it \
-             manually, then commit (the working tree was left clean; nothing was lost)"
-        ),
+        // HS2-WWH6Q3: the recorded reason names a non-ticket file (such as `people.json`).
+        SyncReport::Conflict => {
+            // Only the conflict's own line: later lines are AI-repair and deferred-write
+            // notes the status reports.
+            let reason = hotsheet_ticketing::sync_health::health(path)
+                .reason
+                .and_then(|reason| reason.lines().next().map(str::to_owned))
+                .filter(|reason| !reason.starts_with("a ticket body"));
+            match reason {
+                Some(reason) => bail!(
+                    "{reason} — resolve it manually, then commit (the working tree was left \
+                     clean; nothing was lost)"
+                ),
+                None => bail!(
+                    "a ticket had a body change on both sides that couldn't auto-merge — \
+                     resolve it manually, then commit (the working tree was left clean; \
+                     nothing was lost)"
+                ),
+            }
+        }
         // HS2-ADHFKZ: failures that retrying cannot fix exit non-zero with the recorded
         // reason and next step, so a headless caller sees the same state as the app.
         // HS2-6ACT5Y: a Git lock names the lock files and the safe recovery, never a
@@ -1132,6 +1156,21 @@ pub(crate) fn cmd_worklist(path: &Path, cwd: &Path) -> Result<()> {
 /// The `merge=hotsheet-ticket` git driver: read git's base/ours/theirs, merge semantically,
 /// write the result back to `ours` (git's `%A`). Exit 0 = clean, 1 = a body conflict git
 /// should surface. Parse failure falls back to git's text merge so data is never lost.
+/// HS2-WWH6Q3: Git's `merge=hotsheet-roster` driver for `people.json`: a keyed three-way
+/// merge ([`hotsheet_ticketing::merge_rosters`]) that never conflicts on readable rosters.
+/// An unreadable side falls back to Git's text merge, whose conflict names `people.json`.
+pub(crate) fn cmd_merge_roster(base: &Path, ours: &Path, theirs: &Path) -> Result<()> {
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
+    let (base_txt, ours_txt, theirs_txt) = (read(base), read(ours), read(theirs));
+    if let Some(merged) = hotsheet_ticketing::merge_rosters(&base_txt, &ours_txt, &theirs_txt) {
+        std::fs::write(ours, merged)?;
+        std::process::exit(0);
+    }
+    let (merged, clean) = git_merge_file(&ours_txt, &base_txt, &theirs_txt)?;
+    std::fs::write(ours, merged)?;
+    std::process::exit(if clean { 0 } else { 1 });
+}
+
 pub(crate) fn cmd_merge_driver(base: &Path, ours: &Path, theirs: &Path) -> Result<()> {
     let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_default();
     let (base_txt, ours_txt, theirs_txt) = (read(base), read(ours), read(theirs));

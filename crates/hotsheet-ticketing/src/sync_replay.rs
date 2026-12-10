@@ -58,8 +58,9 @@ pub(crate) fn parse_git_version(text: &str) -> Option<(u32, u32)> {
 /// Why [`replay_onto_upstream`] produced no commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ReplayError {
-    /// The merge driver could not settle a commit. Nothing was changed.
-    Conflict,
+    /// The merge driver could not settle a commit, in these paths (HS2-WWH6Q3: so the
+    /// report names a roster or other non-ticket file). Nothing was changed.
+    Conflict(Vec<String>),
     /// The history has a shape this replay does not handle, or Git failed. Nothing was
     /// changed; the caller falls back to `git rebase`.
     Unsupported(String),
@@ -118,7 +119,7 @@ pub(crate) fn replay_onto_upstream(root: &Path) -> Result<String, ReplayError> {
             Some(1) => match local_only_conflicts(&output) {
                 Some(paths) if !tree.is_empty() => without_root_entries(root, &tree, &paths)
                     .ok_or_else(|| unsupported("could not drop a machine-local file"))?,
-                _ => return Err(ReplayError::Conflict),
+                _ => return Err(ReplayError::Conflict(conflicted_paths(&output))),
             },
             _ => {
                 return Err(ReplayError::Unsupported(
@@ -140,6 +141,17 @@ pub(crate) fn replay_onto_upstream(root: &Path) -> Result<String, ReplayError> {
 /// every one is a machine-local root file ([`crate::store::LOCAL_ONLY_ROOT_FILES`]).
 /// `None` for any other conflict, or when none is listed.
 pub(crate) fn local_only_conflicts(merge_tree_output: &str) -> Option<Vec<String>> {
+    let paths = conflicted_paths(merge_tree_output);
+    let local_only = !paths.is_empty()
+        && paths
+            .iter()
+            .all(|path| crate::store::LOCAL_ONLY_ROOT_FILES.contains(&path.as_str()));
+    local_only.then_some(paths)
+}
+
+/// The conflicted paths `git merge-tree --write-tree` listed after its tree line, sorted
+/// and without repeats.
+pub(crate) fn conflicted_paths(merge_tree_output: &str) -> Vec<String> {
     let mut paths: Vec<String> = merge_tree_output
         .lines()
         .skip(1)
@@ -152,11 +164,7 @@ pub(crate) fn local_only_conflicts(merge_tree_output: &str) -> Option<Vec<String
         .collect();
     paths.sort();
     paths.dedup();
-    let local_only = !paths.is_empty()
-        && paths
-            .iter()
-            .all(|path| crate::store::LOCAL_ONLY_ROOT_FILES.contains(&path.as_str()));
-    local_only.then_some(paths)
+    paths
 }
 
 /// `tree` without the named top-level entries.

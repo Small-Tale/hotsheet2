@@ -84,7 +84,8 @@ review_requests: # people whose input is wanted
 - **Person identity = the git identity (email)** (decided, 2026-08-19), mapped to a
   friendly name via a **committed `people.json` in the store** — so `dana@example.com`
   renders as "Dana", and because the roster is committed it **syncs to the whole
-  team** automatically. Using the git identity means assignment is meaningful across
+  team** automatically; concurrent roster edits on two clones merge by email through
+  the store's roster merge driver ([02](02-ticket-storage.md) §2.7, HS2-WWH6Q3). Using the git identity means assignment is meaningful across
   clones and needs no separate accounts system (a chartered non-goal —
   [00](00-vision-and-principles.md) §0.3).
 

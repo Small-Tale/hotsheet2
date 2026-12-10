@@ -1022,6 +1022,10 @@ enum Cmd {
     /// %O (base) %A (ours/output) %B (theirs). Exit 0 = clean, 1 = body conflict.
     #[command(hide = true)]
     MergeDriver {
+        /// HS2-WWH6Q3: merge the `people.json` roster (the `merge=hotsheet-roster`
+        /// driver) instead of a ticket file.
+        #[arg(long)]
+        roster: bool,
         base: PathBuf,
         ours: PathBuf,
         theirs: PathBuf,

@@ -142,7 +142,7 @@ pub use provider_trash::{
     ProviderPurgeOutcome, ProviderTrashPurge, RetainedTrashTicket, purge_provider_trash,
 };
 pub use registry::StoreRegistry;
-pub use roster::{Person, Roster};
+pub use roster::{Person, Roster, merge_rosters};
 pub use secrets::{
     KeyMetadata, KeyMetadataCacheObservation, KeyRegistry, OsKeychain, ScopedOsKeychain,
     SecretError, SecretStore, key_metadata_cache_observation, resolve_setting_secret,
