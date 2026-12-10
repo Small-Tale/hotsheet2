@@ -8,7 +8,9 @@
 //! fan-out spends one turn rather than one per ticket. The reply follows the app's Add to Group ›
 //! Automatic rules (`hotsheet_ticketing::groups::auto`); each choice is written only if the ticket
 //! is still ungrouped, as an ordinary group change. Failures (no drivable tool, a failed or
-//! timed-out turn, an unusable reply) write nothing. A ticket is considered at most once per run.
+//! timed-out turn, an unusable reply) write nothing for their batch, which is logged as skipped;
+//! later batches still get turns until [`MAX_CONSECUTIVE_FAILED_TURNS`] fail in a row
+//! (HS2-V50Q59). A ticket is considered at most once per run.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -37,6 +39,47 @@ pub const NEW_TICKET_WINDOW: Duration = Duration::from_secs(10 * 60);
 pub const TURN_LIMIT: Duration = Duration::from_secs(3 * 60);
 /// The system actor recorded on automatic group changes.
 pub const AUTO_GROUP_ACTOR: &str = "hotsheet-auto-group";
+/// HS2-V50Q59: after this many turns in a row fail for one burst, its remaining batches are
+/// skipped without a turn. Each failed turn may take the whole [`TURN_LIMIT`] across every
+/// configured tool, so a burst never holds the worker longer than this many limits.
+pub const MAX_CONSECUTIVE_FAILED_TURNS: usize = 2;
+
+/// HS2-V50Q59: one batch of a burst that got no usable turn, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SkippedBatch {
+    pub index: usize,
+    pub reason: String,
+}
+
+/// HS2-V50Q59 (docs/35 §35.8): run `turn` for each batch in order. A failed turn skips only its
+/// own batch, as an unusable reply already did, and the next batch still gets its turn. After
+/// [`MAX_CONSECUTIVE_FAILED_TURNS`] failures in a row, the rest are skipped without a turn,
+/// so a burst stays bounded when every tool is down. A successful turn resets the count.
+/// Returns the skipped batches in order.
+pub(crate) fn turn_each_batch<B>(
+    batches: &[B],
+    mut turn: impl FnMut(&B) -> Result<(), String>,
+) -> Vec<SkippedBatch> {
+    let mut skipped = Vec::new();
+    let mut failed_in_a_row = 0;
+    for (index, batch) in batches.iter().enumerate() {
+        if failed_in_a_row >= MAX_CONSECUTIVE_FAILED_TURNS {
+            skipped.push(SkippedBatch {
+                index,
+                reason: format!("not asked after {failed_in_a_row} failed turns in a row"),
+            });
+            continue;
+        }
+        match turn(batch) {
+            Ok(()) => failed_in_a_row = 0,
+            Err(reason) => {
+                failed_in_a_row += 1;
+                skipped.push(SkippedBatch { index, reason });
+            }
+        }
+    }
+    skipped
+}
 
 /// One turn's request: the project, its store, its settings, and the prompt.
 pub struct AskRequest<'a> {
@@ -219,14 +262,11 @@ fn group_batch(state: &AppState, store_id: &str, ids: &[Ulid], ask: &Ask) {
         return;
     }
     let registry = GroupRegistry::for_checkout(&project_root);
-    for chunk in tickets.chunks(AUTO_GROUP_BATCH_LIMIT) {
-        let groups = match registry.names() {
-            Ok(groups) => groups,
-            Err(error) => {
-                tracing::warn!(%error, "automatic grouping could not read the group registry");
-                return;
-            }
-        };
+    let chunks: Vec<&[hotsheet_model::Ticket]> = tickets.chunks(AUTO_GROUP_BATCH_LIMIT).collect();
+    let skipped = turn_each_batch(&chunks, |chunk| {
+        let groups = registry
+            .names()
+            .map_err(|error| format!("the group registry could not be read: {error}"))?;
         let batch: Vec<AutoGroupTicket> = chunk
             .iter()
             .map(|ticket| AutoGroupTicket {
@@ -236,30 +276,43 @@ fn group_batch(state: &AppState, store_id: &str, ids: &[Ulid], ask: &Ask) {
             })
             .collect();
         let prompt = auto_group_prompt(&batch, &groups);
-        let reply = match ask(&AskRequest {
+        let reply = ask(&AskRequest {
             project_root: &project_root,
             store_root: &store_root,
             settings: &settings,
             prompt: &prompt,
             tickets: &batch,
             groups: &groups,
-        }) {
-            Ok(reply) => reply,
-            Err(error) => {
-                tracing::info!(%error, tickets = batch.len(), "automatic grouping skipped");
-                return;
+        })?;
+        // A completed turn whose reply is unusable writes nothing for its batch but is not a
+        // failed turn: the tools answered.
+        match parse_auto_group_reply(&reply, &batch, &groups) {
+            Ok(choices) => {
+                for choice in choices {
+                    apply(state, &entry, &registry, chunk, &choice);
+                }
             }
-        };
-        let choices = match parse_auto_group_reply(&reply, &batch, &groups) {
-            Ok(choices) => choices,
             Err(error) => {
-                tracing::info!(%error, "automatic grouping reply was unusable");
-                continue;
+                tracing::info!(%error, tickets = batch.len(), "automatic grouping reply was unusable");
             }
-        };
-        for choice in choices {
-            apply(state, &entry, &registry, chunk, &choice);
         }
+        Ok(())
+    });
+    // HS2-V50Q59 (docs/35 §35.8): every skipped candidate is logged, by slug, with its batch's
+    // reason. A ticket is still considered at most once per server run.
+    for SkippedBatch { index, reason } in skipped {
+        let slugs: Vec<&str> = chunks[index]
+            .iter()
+            .map(|ticket| ticket.slug.as_str())
+            .collect();
+        tracing::info!(
+            %reason,
+            batch = index + 1,
+            batches = chunks.len(),
+            tickets = slugs.len(),
+            slugs = %slugs.join(","),
+            "automatic grouping skipped a batch"
+        );
     }
 }
 
@@ -552,6 +605,13 @@ mod tests {
     /// A served Git store linked to a registered checkout, with the grouper running on a
     /// scripted `ask` that answers `reply(prompt)` and records every prompt.
     fn harness(reply: impl Fn(&str) -> String + Send + Sync + 'static) -> Harness {
+        harness_with(move |prompt| Ok(reply(prompt)))
+    }
+
+    /// [`harness`] with a turn that may fail (HS2-V50Q59).
+    fn harness_with(
+        reply: impl Fn(&str) -> Result<String, String> + Send + Sync + 'static,
+    ) -> Harness {
         let dir = tempfile::tempdir().unwrap();
         let code = dir.path().join("code");
         std::fs::create_dir_all(&code).unwrap();
@@ -575,7 +635,7 @@ mod tests {
             state.clone(),
             Arc::new(move |request: &AskRequest<'_>| {
                 seen.lock().unwrap().push(request.prompt.to_owned());
-                Ok(reply(request.prompt))
+                reply(request.prompt)
             }),
         );
         Harness {
@@ -678,6 +738,119 @@ mod tests {
             .changed_in(&harness.entry, "changed", &external);
         tokio::time::sleep(COALESCE + Duration::from_millis(500)).await;
         assert_eq!(harness.prompts.lock().unwrap().len(), 1);
+    }
+
+    /// HS2-V50Q59: a failed turn skips only its own batch; the later batches still get theirs.
+    #[test]
+    fn hs2_v50q59_a_failed_first_turn_still_turns_every_later_batch() {
+        let mut asked = Vec::new();
+        let skipped = turn_each_batch(&["a", "b", "c"], |batch| {
+            asked.push(*batch);
+            if *batch == "a" {
+                Err("the turn timed out".into())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(asked, ["a", "b", "c"]);
+        assert_eq!(
+            skipped,
+            [SkippedBatch {
+                index: 0,
+                reason: "the turn timed out".into()
+            }]
+        );
+        // A success between failures resets the count, so alternating failures never stop it.
+        let mut asked = 0;
+        let skipped = turn_each_batch(&[1, 2, 3, 4, 5], |batch| {
+            asked += 1;
+            if batch % 2 == 1 {
+                Err("failed".into())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(asked, 5);
+        assert_eq!(
+            skipped.iter().map(|batch| batch.index).collect::<Vec<_>>(),
+            [0, 2, 4]
+        );
+    }
+
+    /// HS2-V50Q59: when every turn fails, the burst stops asking after
+    /// MAX_CONSECUTIVE_FAILED_TURNS and still reports every batch as skipped.
+    #[test]
+    fn hs2_v50q59_every_turn_failing_is_bounded_and_skips_every_batch() {
+        let mut asked = 0;
+        let skipped = turn_each_batch(&[(); 5], |()| {
+            asked += 1;
+            Err("no tool answered".into())
+        });
+        assert_eq!(asked, MAX_CONSECUTIVE_FAILED_TURNS);
+        assert_eq!(
+            skipped.iter().map(|batch| batch.index).collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4]
+        );
+        assert_eq!(skipped[0].reason, "no tool answered");
+        assert_eq!(
+            skipped[4].reason,
+            format!("not asked after {MAX_CONSECUTIVE_FAILED_TURNS} failed turns in a row")
+        );
+        assert!(turn_each_batch(&[] as &[(); 0], |()| Ok(())).is_empty());
+    }
+
+    /// HS2-V50Q59: through the real grouper, a burst bigger than one batch whose first turn
+    /// fails still groups the tickets of the next batch.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hs2_v50q59_a_failed_first_batch_still_groups_the_next_one() {
+        let turns = Arc::new(Mutex::new(0usize));
+        let counted = turns.clone();
+        let harness = harness_with(move |prompt| {
+            let mut turns = counted.lock().unwrap();
+            *turns += 1;
+            if *turns == 1 {
+                return Err("synthetic tool failure".into());
+            }
+            let context: serde_json::Value =
+                serde_json::from_str(prompt.lines().last().unwrap()).unwrap();
+            let assignments: Vec<serde_json::Value> = context["tickets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(
+                    |ticket| serde_json::json!({"slug": ticket["slug"], "new_group": "Follow-ups"}),
+                )
+                .collect();
+            Ok(serde_json::json!({ "assignments": assignments }).to_string())
+        });
+        let tickets: Vec<hotsheet_model::Ticket> = (0..=AUTO_GROUP_BATCH_LIMIT)
+            .map(|index| create(&harness, &format!("Synthetic burst ticket {index}"), None))
+            .collect();
+        for ticket in &tickets {
+            harness.state.changed_in(&harness.entry, "created", ticket);
+        }
+        let last = tickets.last().unwrap();
+        assert!(
+            group_of(&harness, last).await.is_some(),
+            "the second batch was grouped after the first turn failed"
+        );
+        assert_eq!(*turns.lock().unwrap(), 2);
+        let prompts = harness.prompts.lock().unwrap().clone();
+        assert_eq!(prompts.len(), 2);
+        // The failed first batch wrote nothing; only the second batch's ticket is grouped.
+        let ungrouped = tickets
+            .iter()
+            .filter(|ticket| {
+                harness
+                    .entry
+                    .store
+                    .read_ticket(&ticket.id)
+                    .unwrap()
+                    .group
+                    .is_none()
+            })
+            .count();
+        assert_eq!(ungrouped, AUTO_GROUP_BATCH_LIMIT);
     }
 
     /// HS2-FN018Q: with the project's setting off no turn runs; an unusable reply writes nothing.

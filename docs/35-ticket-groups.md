@@ -390,7 +390,10 @@ writes it.
   group change by the system actor `hotsheet-auto-group`; a new name is created in the registry
   first.
 - **Failures.** If every configured tool is unavailable, fails, or times out, or the reply is unusable,
-  the server writes nothing and logs the skipped candidates. A ticket is considered at most once per server run; tickets
+  the server writes nothing for that batch and logs its skipped candidates by slug, with the reason.
+  The burst's later batches still get their turns (HS2-V50Q59). After two failed turns in a row,
+  the burst's remaining batches are logged as skipped without a turn, so a burst never waits on
+  more than two three-minute limits while every tool is down; a successful turn resets the count. A ticket is considered at most once per server run; tickets
   created while no server runs are grouped only if the server sees them within the 10-minute
   window after it starts.
 - **Automation rules.** Grouping new tickets is the built-in rule of Project Settings ›
