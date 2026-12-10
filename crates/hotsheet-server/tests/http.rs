@@ -37209,7 +37209,9 @@ async fn hs2_y3d3sw_generic_settings_routes_report_provenance_and_write_one_scop
             "default_scope": "shared",
             "effective": null,
             "source": null,
-            "layers": {"global": null, "shared": null, "local": null}
+            "layers": {"global": null, "shared": null, "local": null},
+            // HS2-BDW1BN: the value a scope move writes when nothing is set yet.
+            "built_in": true
         })
     );
 
@@ -37357,6 +37359,174 @@ async fn hs2_y3d3sw_generic_settings_routes_report_provenance_and_write_one_scop
     let cleared =
         body_json(call("DELETE", format!("{}?scope=shared", key("time_zone")), None).await).await;
     assert_eq!(cleared["source"], serde_json::Value::Null);
+}
+
+/// HS2-BDW1BN: Project › Terminals and Permissions write through the registry. Shell history
+/// is personal: a value for every project on this machine applies to a project without its
+/// own and reaches the feature route, a local override wins, Reset falls back, and the shared
+/// scope is refused. Permission automation is local only and validated as on its own route.
+#[tokio::test]
+async fn hs2_bdw1bn_terminal_and_permission_settings_write_through_the_registry() {
+    let (dir, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("app");
+    std::fs::create_dir(&checkout).unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    let machine_home = dir.path().join(".git").join("hotsheet-test-home");
+    let application = app(st.with_checkout_registry(registry.path().join("checkouts.json")));
+    let opened = application
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/projects/open",
+            Some(&serde_json::json!({"root":checkout}).to_string()),
+        ))
+        .await
+        .unwrap();
+    let checkout_id = body_json(opened).await["checkout"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let call = |method: &'static str, path: String, body: Option<String>| {
+        let application = application.clone();
+        async move {
+            application
+                .oneshot(authed(method, &path, body.as_deref()))
+                .await
+                .unwrap()
+        }
+    };
+    let history = "terminal.inherit_global_shell_history";
+    let base = format!("/checkouts/{checkout_id}/settings");
+    let put = |key: &str, body: serde_json::Value| {
+        call("PUT", format!("{base}/{key}"), Some(body.to_string()))
+    };
+    let feature = || async {
+        body_json(
+            call(
+                "GET",
+                format!("/checkouts/{checkout_id}/terminal-settings"),
+                None,
+            )
+            .await,
+        )
+        .await["inherit_global_shell_history"]
+            .clone()
+    };
+
+    let initial =
+        body_json(call("GET", format!("{base}?keys={history}"), None).await).await["settings"][0]
+            .clone();
+    assert_eq!(initial["scopes"], serde_json::json!(["global", "local"]));
+    assert_eq!(initial["default_scope"], "local");
+    assert_eq!(initial["built_in"], false);
+    assert_eq!(initial["source"], serde_json::Value::Null);
+
+    // All projects on this machine: stored in the server's machine home, read by the project.
+    let global =
+        body_json(put(history, serde_json::json!({"scope":"global","value":true})).await).await;
+    assert_eq!(
+        (&global["source"], &global["effective"]),
+        (&serde_json::json!("global"), &serde_json::json!(true))
+    );
+    assert!(
+        std::fs::read_to_string(machine_home.join("settings.json"))
+            .unwrap()
+            .contains(history)
+    );
+    assert_eq!(feature().await, true);
+
+    // A local override wins; the feature route's own write stays local.
+    let local =
+        body_json(put(history, serde_json::json!({"scope":"local","value":false})).await).await;
+    assert_eq!(local["layers"]["global"], true);
+    assert_eq!(feature().await, false);
+    let reset =
+        body_json(call("DELETE", format!("{base}/{history}?scope=local"), None).await).await;
+    assert_eq!(reset["source"], "global");
+    assert_eq!(feature().await, true);
+    let saved = call(
+        "PUT",
+        format!("/checkouts/{checkout_id}/terminal-settings"),
+        Some(r#"{"inherit_global_shell_history":false}"#.to_owned()),
+    )
+    .await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    let after =
+        body_json(call("GET", format!("{base}?keys={history}"), None).await).await["settings"][0]
+            .clone();
+    assert_eq!(
+        (&after["source"], &after["effective"]),
+        (&serde_json::json!("local"), &serde_json::json!(false))
+    );
+
+    // Refusals: the team scope and a non-boolean value.
+    let shared = put(history, serde_json::json!({"scope":"shared","value":true})).await;
+    assert_eq!(shared.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(shared).await["code"], "scope_not_allowed");
+    assert_eq!(
+        put(history, serde_json::json!({"scope":"local","value":"yes"}))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+
+    // Permission automation: local only, validated, and Reset returns to the built-in Off.
+    let automation = "permissions.automation";
+    let entry =
+        body_json(call("GET", format!("{base}?keys={automation}"), None).await).await["settings"]
+            [0]
+        .clone();
+    assert_eq!(entry["scopes"], serde_json::json!(["local"]));
+    assert_eq!(
+        entry["built_in"],
+        serde_json::json!({"action":"off","delayMs":60000})
+    );
+    let refused = put(
+        automation,
+        serde_json::json!({"scope":"global","value":{"action":"off","delayMs":60000}}),
+    )
+    .await;
+    assert_eq!(body_json(refused).await["code"], "scope_not_allowed");
+    assert_eq!(
+        put(
+            automation,
+            serde_json::json!({"scope":"local","value":{"action":"allow","delayMs":7}}),
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let stored = put(
+        automation,
+        serde_json::json!({"scope":"local","value":{"action":"allow","delayMs":5000}}),
+    )
+    .await;
+    assert_eq!(stored.status(), StatusCode::OK);
+    let route = body_json(
+        call(
+            "GET",
+            format!("/checkouts/{checkout_id}/permission-automation"),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(route["configured"], true);
+    let cleared =
+        body_json(call("DELETE", format!("{base}/{automation}?scope=local"), None).await).await;
+    assert_eq!(cleared["source"], serde_json::Value::Null);
+    let route = body_json(
+        call(
+            "GET",
+            format!("/checkouts/{checkout_id}/permission-automation"),
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(route["configured"], false);
+    assert_eq!(route["action"], "off");
 }
 
 /// HS2-6HNKGA: Settings › Ticket guidance reads and writes `auto_context` through the generic

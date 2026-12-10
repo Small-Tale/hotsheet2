@@ -5,7 +5,7 @@ use crate::routes::launch_provider_order::{self, DEFAULT_LAUNCH_TOOL};
 use crate::routes::permissions::{discovered_ai_tools, now_ms};
 use crate::routes::session_messages;
 use crate::routes::terminals::{
-    OpenTerminalReq, TerminalInfo, broker_err, broker_info, read_terminal_settings, term_info,
+    OpenTerminalReq, TerminalInfo, broker_err, broker_info, read_terminal_settings_for, term_info,
     term_key, terminal_replay_bytes,
 };
 use crate::{AppState, multistore, now, terminal_broker, terminal_names};
@@ -576,8 +576,7 @@ fn shell_single_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
-pub(crate) const INHERIT_GLOBAL_SHELL_HISTORY_SETTING: &str =
-    "terminal.inherit_global_shell_history";
+pub(crate) use hotsheet_ticketing::INHERIT_GLOBAL_SHELL_HISTORY_SETTING;
 
 /// Per-terminal shell history lives under the state's injected machine home, never a
 /// direct `HOTSHEET_HOME` read (HS2-FQEESP).
@@ -797,7 +796,8 @@ fn terminal_shell_history_only_env(
     terminal_id: &str,
     command: &str,
 ) -> Result<Vec<(String, String)>, ApiError> {
-    let inherit = read_terminal_settings(state)?.inherit_global_shell_history;
+    let inherit =
+        read_terminal_settings_for(state, req.cwd.as_deref())?.inherit_global_shell_history;
     let project = req
         .cwd
         .as_deref()

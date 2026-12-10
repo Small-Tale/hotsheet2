@@ -144,8 +144,10 @@ pub use secrets::{
     SecretError, SecretStore, key_metadata_cache_observation, resolve_setting_secret,
 };
 pub use settings::{
-    AUTO_GROUP_NEW_TICKETS_SETTING, DEFAULT_AUTO_GROUP_NEW_TICKETS, DEFAULT_TRASH_CLEANUP_DAYS,
-    Scope, Settings, SettingsError, TRASH_CLEANUP_DAYS_SETTING, parse_trash_cleanup_days,
+    AUTO_GROUP_NEW_TICKETS_SETTING, DEFAULT_AUTO_GROUP_NEW_TICKETS,
+    DEFAULT_INHERIT_GLOBAL_SHELL_HISTORY, DEFAULT_TRASH_CLEANUP_DAYS,
+    INHERIT_GLOBAL_SHELL_HISTORY_SETTING, Scope, Settings, SettingsError,
+    TRASH_CLEANUP_DAYS_SETTING, parse_trash_cleanup_days,
 };
 pub use slash_path::slash_path;
 pub use store::{

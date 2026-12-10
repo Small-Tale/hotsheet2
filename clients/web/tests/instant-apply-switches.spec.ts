@@ -24,6 +24,9 @@ type Server = Awaited<ReturnType<typeof realTicketServer>>;
 const captures = join('target', 'visual-captures', 'hs2-1mstxp');
 mkdirSync(captures, { recursive: true });
 
+/** The project-owned settings paths this spec's views use that the project bridge scopes to the checkout. */
+const PROJECT_SCOPED_PATHS = ['/terminal-settings', '/permission-automation', '/permission-automation/migrate'];
+
 async function openProject(page: Page, server: Server) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
   await page.routeWebSocket(/.*/, (route) => {
@@ -38,12 +41,22 @@ async function openProject(page: Page, server: Server) {
   );
   await page.route(`**${apiPath}/**`, async (route) => {
     const incoming = new URL(route.request().url());
+    const rest = incoming.pathname.slice(apiPath.length);
+    // As the project bridge's `projectScopedServerPath`: project-owned settings go to the checkout routes.
+    const scoped = PROJECT_SCOPED_PATHS.includes(rest) ? `/checkouts/${server.checkoutId}${rest}` : rest;
     try {
       const response = await proxyFetch(route, {
-        url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+        url: `${server.url}${scoped}${incoming.search}`,
         headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
         timeout: 60_000,
       });
+      // Captures name a synthetic machine, never the test host's own name (scope chips, HS2-BDW1BN).
+      if (rest === '/host-health' && response.ok()) {
+        const health = (await response.json()) as { host?: { name?: string } };
+        if (health.host) health.host.name = 'studio-mac';
+        await route.fulfill({ response, json: health });
+        return;
+      }
       await route.fulfill({ response });
     } catch {
       await route.abort().catch(() => undefined);
@@ -271,9 +284,12 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
       region: 'terminals',
       label: 'Use my global shell history',
       endpoint: '/terminal-settings',
+      // The project bridge scopes the client's `/terminal-settings` to the checkout route.
+      serverEndpoint: `/checkouts/${server.checkoutId}/terminal-settings`,
       field: 'inherit_global_shell_history',
       toast: 'Could not save terminal history.',
-      scopedWrite: undefined,
+      // HS2-BDW1BN: with its scope known, the switch writes through the registry route too.
+      scopedWrite: `/checkouts/${server.checkoutId}/settings/terminal.inherit_global_shell_history`,
     },
   ];
   try {
@@ -287,11 +303,11 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
     await page.getByLabel('Settings View').click();
     const navigation = page.getByRole('navigation', { name: 'Project Settings' });
     for (const setting of settings) {
-      const readValue = async () => (await server.request<Record<string, boolean>>(setting.endpoint))[setting.field];
+      const readValue = async () =>
+        (await server.request<Record<string, boolean>>(setting.serverEndpoint ?? setting.endpoint))[setting.field];
       const startingValue = await readValue();
       const routeMatch = (url: URL) =>
-        url.pathname === `${apiBase}${setting.endpoint}` ||
-        (setting.scopedWrite !== undefined && url.pathname === `${apiBase}${setting.scopedWrite}`);
+        url.pathname === `${apiBase}${setting.endpoint}` || url.pathname === `${apiBase}${setting.scopedWrite}`;
       let refuseRead = true;
       let refuseSave = true;
       let writes = 0;
@@ -355,7 +371,9 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
         .getByRole('navigation', { name: 'Project Settings' })
         .getByRole('button', { name: setting.category, exact: true })
         .click();
-      const saved = (await server.request<Record<string, boolean>>(setting.endpoint))[setting.field];
+      const saved = (await server.request<Record<string, boolean>>(setting.serverEndpoint ?? setting.endpoint))[
+        setting.field
+      ];
       await expect(page.getByRole('switch', { name: setting.label })).toBeChecked({ checked: saved });
       await expect(page.getByText(saveReason, { exact: true })).toHaveCount(0);
     }
@@ -465,6 +483,136 @@ test('HS2-KGAA88 Project Settings scope chips show where each value comes from, 
     await expect(chip).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-automation-390.png') });
   } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-BDW1BN Terminals and Permissions scope chips move, override, reset and edit again', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(150_000);
+  const server = await realTicketServer();
+  const shots = join('target', 'visual-captures', 'hs2-bdw1bn');
+  mkdirSync(shots, { recursive: true });
+  const key = 'terminal.inherit_global_shell_history';
+  const layers = async (name: string) =>
+    (
+      await server.request<{
+        settings: { source: string | null; effective: unknown; layers: Record<string, unknown> }[];
+      }>(`/checkouts/${server.checkoutId}/settings?keys=${name}`)
+    ).settings[0];
+  try {
+    await server.request<FullTicket>(`/checkouts/${server.checkoutId}/tickets`, 'POST', {
+      title: 'Scope chip fixture',
+      category: 'task',
+      tags: [],
+    });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await openProject(page, server);
+    await page.getByLabel('Settings View').click();
+    const projectNav = page.getByRole('navigation', { name: 'Project Settings' });
+
+    // Project › Terminals: personal, so this machine or all its projects, never Shared.
+    await projectNav.getByRole('button', { name: 'Terminals', exact: true }).click();
+    const terminals = page.getByRole('region', { name: 'Terminals Settings' });
+    const history = terminals.getByRole('switch', { name: 'Use my global shell history' });
+    const chip = terminals.getByRole('button', { name: /^Use my global shell history Storage: / });
+    await expect(chip).toHaveAccessibleName('Use my global shell history Storage: Built-in default');
+    await chip.click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitemcheckbox')).toHaveText([/^All projects on /, /^Only on /]);
+    await expect(menu.getByText('Shared with project')).toHaveCount(0);
+    // From the built-in default, the chosen scope stores the shown value (Off).
+    await menu.getByRole('menuitemcheckbox', { name: /^All projects on / }).click();
+    await expect(chip).toHaveAccessibleName(/Storage: From All projects on /);
+    expect((await layers(key)).layers).toMatchObject({ global: false, local: null });
+    await expect(history).not.toBeChecked();
+
+    // An edit writes to the scope that supplies the value, so every project on this machine gets it.
+    await history.check();
+    await expect.poll(async () => (await layers(key)).layers).toMatchObject({ global: true, local: null });
+    await expect(chip).toHaveAccessibleName(/Storage: From All projects on /);
+    await expect(page.getByText(/Teammates get it after you commit and push/)).toHaveCount(0);
+    const route = async () =>
+      (
+        await server.request<{ inherit_global_shell_history: boolean }>(
+          `/checkouts/${server.checkoutId}/terminal-settings`,
+        )
+      ).inherit_global_shell_history;
+    expect(await route()).toBe(true);
+
+    // Keep a value only on this machine: it overrides the machine-wide one, and edits stay here.
+    await chip.click();
+    await page
+      .getByRole('menu')
+      .getByRole('menuitemcheckbox', { name: /^Only on / })
+      .click();
+    await expect(chip).toHaveAccessibleName(/Storage: Only on /);
+    await expect(terminals).toContainText(/Overrides All projects on .* \(On\)/);
+    await history.uncheck();
+    await expect.poll(async () => (await layers(key)).layers).toMatchObject({ global: true, local: false });
+    expect(await route()).toBe(false);
+    await page.screenshot({ path: join(shots, `terminals-override-1440-${browserName}.png`) });
+
+    // Reset removes the override; the machine-wide value applies again. Then edit again.
+    await terminals.getByRole('button', { name: /^Reset Use my global shell history to All projects on / }).click();
+    await expect(chip).toHaveAccessibleName(/Storage: From All projects on /);
+    await expect(history).toBeChecked();
+    expect(await route()).toBe(true);
+    await history.uncheck();
+    await expect.poll(async () => (await layers(key)).layers).toMatchObject({ global: false, local: null });
+
+    // Project › Permissions: stored only on this machine; Reset returns to the built-in Off.
+    await projectNav.getByRole('button', { name: 'Permissions', exact: true }).click();
+    const permissions = page.getByRole('region', { name: 'Permissions Settings' });
+    const decision = permissions.locator('kui-select[name="permission-automation-action"]');
+    const automationChip = permissions.getByRole('button', { name: /^Automatic Decision Storage: / });
+    await expect(automationChip).toHaveAccessibleName('Automatic Decision Storage: Built-in default');
+    await decision.getByRole('combobox').click();
+    await decision.getByRole('option', { name: 'Auto-Deny', exact: true }).click();
+    await expect(automationChip).toHaveAccessibleName(/^Automatic Decision Storage: Only on /);
+    await automationChip.click();
+    await expect(page.getByRole('menu').getByRole('menuitemcheckbox')).toHaveText([/^Only on /]);
+    await page.getByRole('menu').getByRole('menuitem', { name: 'Reset to Built-in default' }).click();
+    await expect(automationChip).toHaveAccessibleName('Automatic Decision Storage: Built-in default');
+    await expect(decision).toHaveJSProperty('value', 'off');
+    const automation = await server.request<{ configured: boolean }>(
+      `/checkouts/${server.checkoutId}/permission-automation`,
+    );
+    expect(automation.configured).toBe(false);
+    // Edit again after the Reset.
+    await decision.getByRole('combobox').click();
+    await decision.getByRole('option', { name: 'Auto-Deny', exact: true }).click();
+    await expect(automationChip).toHaveAccessibleName(/^Automatic Decision Storage: Only on /);
+
+    // Wide, medium, narrow and back to wide, light and dark: each chip stays visible and unclipped.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [name, label, region, target] of [
+        ['terminals', 'Terminals', terminals, chip],
+        ['permissions', 'Permissions', permissions, automationChip],
+      ] as const) {
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await projectNav.getByRole('button', { name: label, exact: true }).click();
+        for (const [step, width] of [
+          ['wide', 1440],
+          ['medium', 1024],
+          ['narrow', 390],
+          ['wide-again', 1440],
+        ] as const) {
+          await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+          if (width === 390) await hideSidebarDrawer(page);
+          await target.scrollIntoViewIfNeeded();
+          await expect(target).toBeVisible();
+          expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+          await settle(page);
+          await page.screenshot({ path: join(shots, `${name}-${step}-${width}-${scheme}-${browserName}.png`) });
+        }
+      }
+    }
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop(page);
   }
 });

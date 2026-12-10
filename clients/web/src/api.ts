@@ -2005,7 +2005,7 @@ export interface SettingProvenance {
   /** The most specific layer that sets the key; `null` means the built-in default. */
   source: SettingScope | null;
   layers: { global: unknown; shared: unknown; local: unknown };
-  /** The value when no layer sets the key, for keys whose default a view shows (HS2-6HNKGA). */
+  /** The value when no layer sets the key (HS2-6HNKGA); a scope move from the default writes it (HS2-BDW1BN). */
   built_in?: unknown;
 }
 /** How many Trash tickets a retention of `trash_cleanup_days` would purge right now (HS2-KPD942). */

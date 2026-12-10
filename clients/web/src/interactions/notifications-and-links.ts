@@ -23,6 +23,7 @@ import { focusMinimizedControl, nextFrames } from '../features/minimized-dialogs
 import type { NotificationSettings } from '../features/notification-settings';
 import type { RegisteredProjects } from '../features/registered-projects';
 import type { RemoteDevices } from '../features/remote-devices';
+import type { SettingScopeSettings } from '../features/setting-scope-settings';
 import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
@@ -39,6 +40,7 @@ import {
   type VisiblePermissionTimer,
 } from '../permission-notifications';
 import { createPermissionRuleEditorFocus } from '../permission-rule-editor-focus';
+import { PERMISSION_AUTOMATION_KEY } from '../setting-scopes';
 import { type TicketLinkMatch, ticketLinkMatchKey, type TicketLinkReference } from '../ticket-link-resolution';
 import { data } from './dom';
 import { type Control, type Project } from './types';
@@ -119,6 +121,8 @@ export interface NotificationAndLinkInteractionsDependencies {
   readonly refreshError: Signal<string>;
   readonly selectedProjectId: Signal<string>;
   readonly hideVerifiedByProject: Signal<Record<string, boolean>>;
+  /** The settings scope chips (HS2-BDW1BN): a saved automatic decision refreshes its chip. */
+  readonly settingScopes?: SettingScopeSettings;
   /** Save Project Settings › General › Group new tickets automatically (HS2-FN018Q). */
   readonly saveAutoGroupNewTickets?: (checked: boolean) => Promise<void>;
   ticketLinkReturnFocus: HTMLElement | undefined;
@@ -293,6 +297,7 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
           .then(async () => {
             const saved = await new Api(current.apiPath).savePermissionAutomation(next);
             confirmedAutomation.set(current.id, parsePermissionAutomation(saved));
+            void dependencies.settingScopes?.afterFeatureWrite(current.id, PERMISSION_AUTOMATION_KEY);
             if (automationVersions.get(current.id) === version) {
               permissionAutomationByProject.value = {
                 ...permissionAutomationByProject.value,

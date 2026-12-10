@@ -96,6 +96,25 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     expect(localStorage.getItem(key)).not.toBeNull();
     owner.dispose();
   });
+  it('HS2-BDW1BN reloads a reset automatic decision, bumps the revision and tells other windows', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ configured: false, action: 'off', delayMs: 60_000 }))
+      .mockRejectedValueOnce(new Error('offline'));
+    const owner = createPermissionsController({ projects: signal([project('a')]), selectedProjectId: signal('a') });
+    owner.permissionAutomationByProject.value = { a: { action: 'allow', delayMs: 5_000 } };
+    const revision = owner.permissionRevision.value;
+    await owner.reloadPermissionAutomation(project('a'));
+    expect(owner.permissionAutomationByProject.value.a).toEqual({ action: 'off', delayMs: 60_000 });
+    expect(owner.permissionRevision.value).toBe(revision + 1);
+    expect(JSON.parse(localStorage.getItem('hotsheet.permission-automation-revision')!)).toMatchObject({
+      projectId: 'a',
+    });
+    // A failed read keeps the last known choice.
+    await owner.reloadPermissionAutomation(project('a'));
+    expect(owner.permissionAutomationByProject.value.a).toEqual({ action: 'off', delayMs: 60_000 });
+    expect(owner.permissionRevision.value).toBe(revision + 1);
+    owner.dispose();
+  });
   it('keeps command draft, range selection, validation and delayed autosave isolated by active project', async () => {
     const projects = signal([project('a'), project('b')]),
       selectedProjectId = signal('a');

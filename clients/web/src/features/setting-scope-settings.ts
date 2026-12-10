@@ -86,7 +86,9 @@ export function createSettingScopeSettings({
     setBusy(key, true);
     try {
       let next = entry;
-      if (writes.set) next = await api.saveSettingScope(projectId, key, writes.set, entry.effective ?? null);
+      // From the built-in default, the chosen scope stores the value the view shows (HS2-BDW1BN).
+      if (writes.set)
+        next = await api.saveSettingScope(projectId, key, writes.set, entry.effective ?? entry.built_in ?? null);
       if (writes.unset) next = await api.resetSettingScope(projectId, key, writes.unset);
       store(projectId, [next]);
       if (writes.set === 'shared' || writes.unset === 'shared') sharedWrite();

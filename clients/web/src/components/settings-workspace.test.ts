@@ -154,6 +154,40 @@ describe('SettingsWorkspace', () => {
     expect(plain).not.toContain('data-setting-scope');
   });
 
+  it('shows the Terminals and Permissions scope chips with only their allowed scopes (HS2-BDW1BN)', () => {
+    const provenance = (key: string): SettingProvenance | undefined =>
+      key === 'terminal.inherit_global_shell_history'
+        ? {
+            key,
+            scopes: ['global', 'local'],
+            default_scope: 'local',
+            effective: true,
+            source: 'global',
+            layers: { global: true, shared: null, local: null },
+            built_in: false,
+          }
+        : key === 'permissions.automation'
+          ? {
+              key,
+              scopes: ['local'],
+              default_scope: 'local',
+              effective: { action: 'deny', delayMs: 60_000 },
+              source: 'local',
+              layers: { global: null, shared: null, local: { action: 'deny', delayMs: 60_000 } },
+            }
+          : undefined;
+    const scopes = { provenance, machine: 'studio-mac' };
+    const terminals = String(SettingsWorkspace({ ...props, category: 'terminals', scopes }));
+    expect(terminals).toContain('Use my global shell history Storage: From All projects on studio-mac');
+    expect(terminals).not.toContain('Shared with project');
+    const permissions = String(SettingsWorkspace({ ...props, category: 'permissions', scopes }));
+    expect(permissions).toContain('Automatic Decision Storage: Only on studio-mac');
+    expect(permissions).not.toContain('All projects on studio-mac');
+    // Without provenance (an older server) neither view shows a chip.
+    expect(String(SettingsWorkspace({ ...props, category: 'terminals' }))).not.toContain('data-setting-scope');
+    expect(String(SettingsWorkspace({ ...props, category: 'permissions' }))).not.toContain('data-setting-scope');
+  });
+
   it('lays a pending permission request out above the automation controls (HS2-84XE8Q)', () => {
     const idle = String(SettingsWorkspace({ ...props, category: 'permissions' }));
     expect(idle).not.toContain('data-key="permission-pending-request"');

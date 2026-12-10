@@ -2661,10 +2661,22 @@ Admitting a key therefore means auditing its feature route first. The first entr
 `auto_context` (HS2-6HNKGA) allows all three scopes and writes Shared by default. It has no
 feature route, because it is read when each ticket is served. Its provenance also carries
 `built_in`, which holds the built-in category guidance a settings view shows beside the
-layers. Other keys omit that field. `Settings::set` validates every `auto_context` write:
+layers. Keys with a fixed default carry it in `built_in` too (HS2-BDW1BN): `true` for
+`auto_group_new_tickets`, `30` for `trash_cleanup_days`, `false` for
+`terminal.inherit_global_shell_history`, and Off after 60 seconds for
+`permissions.automation`. Choosing a scope from the built-in default writes that value, and a
+test pins that each one passes its key's write validation. Keys without a fixed default,
+such as `time_zone`, omit the field. `Settings::set` validates every `auto_context` write:
 the value must be a list of `{type, key, text}` entries, every key must be non-blank, and
 each `type:key` may appear once per scope. Tag keys compare case-insensitively, because
 tags match that way. The CLI and the registry route refuse a malformed or duplicate array.
+`terminal.inherit_global_shell_history` (Project › Terminals, HS2-BDW1BN) allows Global and
+Local, defaults to Local, and refuses Shared, because shell history is personal. Terminal
+launches and both terminal-settings routes read its effective value with the Global layer in
+the machine home, so a value for every project on this machine applies to a project without
+its own. `Settings::set` refuses a non-boolean value. `permissions.automation` (Project ›
+Permissions) is Local only, as `Settings::set` already enforces; Reset removes it, so the
+built-in Off applies. Neither key's feature route has side effects to reproduce.
 `project_type` goes through
 orchestration logic and is not listed. HS2-KGAA88 admits the other keys as each settings
 view adopts the chip. The CLI's `settings get|set --scope` remains the headless path for

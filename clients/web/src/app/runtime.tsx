@@ -406,8 +406,12 @@ import { restoreSectionTabs, selectionRestorable, type SessionSectionTabs } from
 import {
   AUTO_GROUP_NEW_TICKETS_KEY,
   AUTOMATION_SCOPED_KEYS,
+  PERMISSION_AUTOMATION_KEY,
+  PERMISSIONS_SCOPED_KEYS,
   PROJECT_GENERAL_SCOPED_KEYS,
   SHARED_SETTING_WRITE_TOAST,
+  TERMINAL_SHELL_HISTORY_KEY,
+  TERMINALS_SCOPED_KEYS,
   TIME_ZONE_KEY,
   TRASH_CLEANUP_DAYS_KEY,
 } from '../setting-scopes';
@@ -877,9 +881,15 @@ export async function startHotSheetWebClient() {
     defaultChecked: false,
     read: async (current, quiet) =>
       (await new Api(current.apiPath, '', { trackBusy: !quiet }).terminalSettings()).inherit_global_shell_history,
-    write: async (current, checked) =>
-      (await new Api(current.apiPath).saveTerminalSettings({ inherit_global_shell_history: checked }))
-        .inherit_global_shell_history,
+    // HS2-BDW1BN: an edit goes to the scope that supplies the value (this machine or all its projects).
+    write: async (current, checked) => {
+      const scoped = await settingScopes.write(current.id, TERMINAL_SHELL_HISTORY_KEY, checked);
+      if (scoped) return scoped.effective === true;
+      const saved = (await new Api(current.apiPath).saveTerminalSettings({ inherit_global_shell_history: checked }))
+        .inherit_global_shell_history;
+      void settingScopes.afterFeatureWrite(current.id, TERMINAL_SHELL_HISTORY_KEY);
+      return saved;
+    },
     notifyFailure: (reason) => {
       showToast(`Could not save terminal history. ${reason}`);
     },
@@ -896,6 +906,8 @@ export async function startHotSheetWebClient() {
       if (key === AUTO_GROUP_NEW_TICKETS_KEY) return autoGroupSetting.refresh(current, true);
       if (key === TIME_ZONE_KEY) return projectTimeZoneSettings.refresh(projectId, true);
       if (key === TRASH_CLEANUP_DAYS_KEY) return refreshTrashSettings(current, true);
+      if (key === TERMINAL_SHELL_HISTORY_KEY) return terminalHistorySetting.refresh(current, true);
+      if (key === PERMISSION_AUTOMATION_KEY) return reloadPermissionAutomation(current);
     },
     sharedWrite: () => {
       showToast(SHARED_SETTING_WRITE_TOAST);
@@ -1657,6 +1669,7 @@ export async function startHotSheetWebClient() {
   const permissionsController = createPermissionsController({ projects, selectedProjectId, showToast });
   const {
     loadPermissionAutomation,
+    reloadPermissionAutomation,
     permissionRevision,
     permissionInbox,
     permissionTimer,
@@ -4214,28 +4227,33 @@ export async function startHotSheetWebClient() {
           : category === 'sources'
             ? refreshProviderConnections(current, settingsQuiet)
             : category === 'terminals'
-              ? refreshTerminalSettings(current, settingsQuiet)
-              : category === 'lifecycle'
-                ? Promise.all([
-                    refreshTrashSettings(current, settingsQuiet),
-                    settingScopes.refresh(current.id, [TRASH_CLEANUP_DAYS_KEY], settingsQuiet),
-                  ])
-                : category === 'automation'
+              ? Promise.all([
+                  refreshTerminalSettings(current, settingsQuiet),
+                  settingScopes.refresh(current.id, TERMINALS_SCOPED_KEYS, settingsQuiet),
+                ])
+              : category === 'permissions'
+                ? settingScopes.refresh(current.id, PERMISSIONS_SCOPED_KEYS, settingsQuiet)
+                : category === 'lifecycle'
                   ? Promise.all([
-                      refreshTicketCreationSettings(current, settingsQuiet),
-                      settingScopes.refresh(current.id, AUTOMATION_SCOPED_KEYS, settingsQuiet),
-                      automationRules.refresh(current),
+                      refreshTrashSettings(current, settingsQuiet),
+                      settingScopes.refresh(current.id, [TRASH_CLEANUP_DAYS_KEY], settingsQuiet),
                     ])
-                  : category === 'project-general'
+                  : category === 'automation'
                     ? Promise.all([
-                        projectTimeZoneSettings.refresh(current.id, settingsQuiet),
-                        settingScopes.refresh(current.id, PROJECT_GENERAL_SCOPED_KEYS, settingsQuiet),
+                        refreshTicketCreationSettings(current, settingsQuiet),
+                        settingScopes.refresh(current.id, AUTOMATION_SCOPED_KEYS, settingsQuiet),
+                        automationRules.refresh(current),
                       ])
-                    : category === 'groups'
-                      ? ticketGroupSettings.refresh(current)
-                      : category === 'ticket-guidance'
-                        ? ticketGuidance.refresh(current.id, settingsQuiet)
-                        : Promise.resolve(),
+                    : category === 'project-general'
+                      ? Promise.all([
+                          projectTimeZoneSettings.refresh(current.id, settingsQuiet),
+                          settingScopes.refresh(current.id, PROJECT_GENERAL_SCOPED_KEYS, settingsQuiet),
+                        ])
+                      : category === 'groups'
+                        ? ticketGroupSettings.refresh(current)
+                        : category === 'ticket-guidance'
+                          ? ticketGuidance.refresh(current.id, settingsQuiet)
+                          : Promise.resolve(),
       // A warm project restores its cached AI tool inventory at activation; only a cold project (or the
       // open AI settings page, which wants an authoritative answer) loads it here (HS2-AZZ9TF).
       aiRefresh =

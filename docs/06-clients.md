@@ -1862,11 +1862,18 @@ commands`, and the server's command saves). Switching between Archive and Delete
 
   `wireSettingScopeControls` routes the menu and Reset to a view's move and reset handlers.
 
-  **In the settings views.** Chips appear in three views:
+  **In the settings views.** Chips appear in these views:
 
   - **Project › General:** Time Zone (Shared only) shows its chip.
   - **Project › Automation:** the built-in Group new tickets rule shows its chip (HS2-Q60S9A). Hide Verified column shows This browser (HS2-KGAA88).
   - **Project › Lifecycle:** Trash retention shows its chip (HS2-KGAA88).
+  - **Project › Terminals (HS2-BDW1BN):** Use my global shell history shows its chip under the
+    switch. It offers Only on `<machine>` (the default) and All projects on `<machine>`, never
+    Shared, because shell history is personal. A value for every project applies to a project
+    without its own, and newly created terminals use it.
+  - **Project › Permissions (HS2-BDW1BN):** the automatic decision shows Only on `<machine>`
+    under its note, the one scope it allows. Reset returns it to the built-in Off and updates
+    the visible popup's countdown and other windows at once.
   - **Project › Ticket guidance (HS2-6HNKGA):** see below. Each entry shows its own source
     chip without a menu, because the scope is chosen in the edit dialog.
   - **App › General:** Theme and Show loading activity each show a fixed This browser badge
@@ -1878,6 +1885,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   - `features/setting-scope-settings.ts` reads provenance when a view opens.
   - An edit writes to the row's current scope, or its default scope when unset, through the
     registry route. A local override therefore stays an override when you change it.
+  - Choosing a scope from a Built-in default chip stores the built-in value the control shows
+    (the provenance's `built_in`, HS2-BDW1BN).
   - A move or Reset re-reads the affected view.
   - Any write to Shared with project shows the toast "Saved to Shared with project. Teammates
     get it after you commit and push." (approved: toast after a shared write).
@@ -1925,8 +1934,9 @@ commands`, and the server's command saves). Switching between Archive and Delete
   - A server without the registry routes leaves the server-backed controls on their feature
     routes. Browser-only preferences can show their fixed badge without the registry.
 
-  The other views, whose keys must first be admitted to the registry with their side
-  effects audited, are tracked separately. Until Kerf fields take a label accessory
+  The other views (AI tools, Development strategy, and the app-level machine-wide settings),
+  whose keys must first be admitted to the registry with their side effects audited, are
+  tracked separately (HS2-X7M2S5). Until Kerf fields take a label accessory
   (KF-CTDQ42), the chip sits on its own line under a control's hint. The UX demo
   (`setting-scope-control`) shows every state.
 

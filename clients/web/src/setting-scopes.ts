@@ -122,5 +122,11 @@ export const TRASH_CLEANUP_DAYS_KEY = 'trash_cleanup_days';
 export const PROJECT_GENERAL_SCOPED_KEYS: readonly string[] = [TIME_ZONE_KEY];
 /** The keys Project Settings › Automation reads provenance for: its built-in rule (HS2-Q60S9A). */
 export const AUTOMATION_SCOPED_KEYS: readonly string[] = [AUTO_GROUP_NEW_TICKETS_KEY];
+/** Project Settings › Terminals: shell history is personal, this machine or all its projects (HS2-BDW1BN). */
+export const TERMINAL_SHELL_HISTORY_KEY = 'terminal.inherit_global_shell_history';
+export const TERMINALS_SCOPED_KEYS: readonly string[] = [TERMINAL_SHELL_HISTORY_KEY];
+/** Project Settings › Permissions: the automatic decision, stored only on this machine (HS2-BDW1BN). */
+export const PERMISSION_AUTOMATION_KEY = 'permissions.automation';
+export const PERMISSIONS_SCOPED_KEYS: readonly string[] = [PERMISSION_AUTOMATION_KEY];
 /** The toast after a write to the committed shared settings (HS2-BDW1BN: toast after a shared write). */
 export const SHARED_SETTING_WRITE_TOAST = 'Saved to Shared with project. Teammates get it after you commit and push.';

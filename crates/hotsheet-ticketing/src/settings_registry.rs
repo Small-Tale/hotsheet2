@@ -28,6 +28,9 @@ pub struct SettingSpec {
 
 const ALL: &[Scope] = &[Scope::Global, Scope::Shared, Scope::Local];
 const SHARED_ONLY: &[Scope] = &[Scope::Shared];
+/// A personal machine setting: this project on this machine, or every project on it.
+const MACHINE: &[Scope] = &[Scope::Global, Scope::Local];
+const LOCAL_ONLY: &[Scope] = &[Scope::Local];
 
 /// The registered keys. Keep the time-zone rule in step with
 /// [`crate::project_time_zone::validate_time_zone_write`]; a test pins the agreement.
@@ -62,6 +65,19 @@ pub const REGISTRY: &[SettingSpec] = &[
         key: crate::milestone_rollup::THRESHOLDS_SETTING,
         scopes: SHARED_ONLY,
         default_scope: Scope::Shared,
+    },
+    // Project › Terminals (HS2-BDW1BN): shell history is personal, never committed for the team.
+    SettingSpec {
+        key: crate::settings::INHERIT_GLOBAL_SHELL_HISTORY_SETTING,
+        scopes: MACHINE,
+        default_scope: Scope::Local,
+    },
+    // Project › Permissions (HS2-BDW1BN): automatic decisions stay project-local, as
+    // `Settings::set` already enforces; the chip shows where it lives and offers Reset.
+    SettingSpec {
+        key: crate::permission_automation::SETTING,
+        scopes: LOCAL_ONLY,
+        default_scope: Scope::Local,
     },
 ];
 
@@ -156,17 +172,35 @@ pub struct SettingProvenance {
     /// The most specific layer that sets the key; absent means the built-in default.
     pub source: Option<Scope>,
     pub layers: SettingLayers,
-    /// The value that applies when no layer sets the key, for keys whose default is data the
-    /// settings view shows (HS2-6HNKGA: the built-in `auto_context` guidance); absent otherwise.
+    /// The value that applies when no layer sets the key: data the settings view shows
+    /// (HS2-6HNKGA: the built-in `auto_context` guidance) or the plain default a scope move
+    /// writes when nothing is set yet (HS2-BDW1BN); absent for keys without a fixed default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub built_in: Option<Value>,
 }
 
-/// The built-in value a settings view shows beside the layers, if the key has one (HS2-6HNKGA).
+/// The built-in value that applies when no layer sets `key`, if it has one (HS2-6HNKGA,
+/// HS2-BDW1BN). A scope move from the built-in default writes this value, so it must pass the
+/// key's own write validation; a test pins that for every entry.
 fn built_in(key: &str) -> Option<Value> {
-    (key == crate::auto_context::SETTING_KEY)
-        .then(|| serde_json::to_value(crate::auto_context::defaults()).ok())
-        .flatten()
+    match key {
+        crate::auto_context::SETTING_KEY => {
+            serde_json::to_value(crate::auto_context::defaults()).ok()
+        }
+        crate::settings::AUTO_GROUP_NEW_TICKETS_SETTING => {
+            Some(Value::Bool(crate::settings::DEFAULT_AUTO_GROUP_NEW_TICKETS))
+        }
+        crate::settings::TRASH_CLEANUP_DAYS_SETTING => {
+            Some(Value::from(crate::settings::DEFAULT_TRASH_CLEANUP_DAYS))
+        }
+        crate::settings::INHERIT_GLOBAL_SHELL_HISTORY_SETTING => Some(Value::Bool(
+            crate::settings::DEFAULT_INHERIT_GLOBAL_SHELL_HISTORY,
+        )),
+        crate::permission_automation::SETTING => {
+            serde_json::to_value(crate::permission_automation::PermissionAutomation::default()).ok()
+        }
+        _ => None,
+    }
 }
 
 /// The provenance of `spec`'s key from the three layer maps (Global < Shared < Local).
@@ -314,13 +348,90 @@ mod tests {
         );
         assert_eq!(guidance.default_scope, Scope::Shared);
         assert_eq!(guidance.scopes, ALL);
-        let trash = provenance_from_maps(spec("trash_cleanup_days").unwrap(), &none, &none, &none);
-        assert_eq!(trash.built_in, None);
+        let zone = provenance_from_maps(spec("time_zone").unwrap(), &none, &none, &none);
+        assert_eq!(zone.built_in, None);
         assert!(
-            serde_json::to_value(&trash)
+            serde_json::to_value(&zone)
                 .unwrap()
                 .get("built_in")
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn hs2_bdw1bn_every_built_in_value_passes_its_own_write_validation() {
+        // A scope move from the built-in default writes `built_in`, so it must be writable at
+        // every scope the key allows.
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let settings = Settings::for_project_with_global_home(root.path(), home.path());
+        for spec in REGISTRY {
+            let Some(value) = built_in(spec.key) else {
+                continue;
+            };
+            for scope in spec.scopes {
+                settings
+                    .set_registered(spec.key, value.clone(), *scope)
+                    .unwrap_or_else(|error| panic!("{} at {scope:?}: {error}", spec.key));
+            }
+        }
+        let none = Map::new();
+        let terminal = provenance_from_maps(
+            spec(crate::settings::INHERIT_GLOBAL_SHELL_HISTORY_SETTING).unwrap(),
+            &none,
+            &none,
+            &none,
+        );
+        assert_eq!(terminal.built_in, Some(json!(false)));
+        assert_eq!(terminal.scopes, MACHINE);
+        assert_eq!(terminal.default_scope, Scope::Local);
+    }
+
+    #[test]
+    fn hs2_bdw1bn_terminal_and_permission_keys_refuse_shared_and_bad_values() {
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let settings = Settings::for_project_with_global_home(root.path(), home.path());
+        let key = crate::settings::INHERIT_GLOBAL_SHELL_HISTORY_SETTING;
+        let shared = settings
+            .set_registered(key, json!(true), Scope::Shared)
+            .unwrap_err();
+        assert_eq!(shared.code(), Some(SCOPE_NOT_ALLOWED));
+        assert!(
+            settings
+                .set_registered(key, json!("yes"), Scope::Local)
+                .is_err()
+        );
+        settings
+            .set_registered(key, json!(true), Scope::Global)
+            .unwrap();
+        assert!(settings.inherit_global_shell_history().unwrap());
+        settings
+            .set_registered(key, json!(false), Scope::Local)
+            .unwrap();
+        assert!(!settings.inherit_global_shell_history().unwrap());
+        assert!(settings.unset_registered(key, Scope::Local).unwrap());
+        assert!(settings.inherit_global_shell_history().unwrap());
+
+        let automation = crate::permission_automation::SETTING;
+        for scope in [Scope::Global, Scope::Shared] {
+            let refused = settings
+                .set_registered(
+                    automation,
+                    json!({"action": "off", "delayMs": 60000}),
+                    scope,
+                )
+                .unwrap_err();
+            assert_eq!(refused.code(), Some(SCOPE_NOT_ALLOWED), "{scope:?}");
+        }
+        assert!(
+            settings
+                .set_registered(
+                    automation,
+                    json!({"action": "allow", "delayMs": 7}),
+                    Scope::Local
+                )
+                .is_err()
         );
     }
 

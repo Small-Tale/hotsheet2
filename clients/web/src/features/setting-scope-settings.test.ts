@@ -77,6 +77,28 @@ describe('HS2-KGAA88 setting scope settings', () => {
     expect(scopes.busy('auto_group_new_tickets')).toBe(false);
   });
 
+  it('HS2-BDW1BN: a move from the built-in default stores the built-in value, then edits stay there', async () => {
+    const initial = { ...prov('terminal.inherit_global_shell_history', {}, ['global', 'local']), built_in: false };
+    const { scopes, server, refreshView, sharedWrite } = setup([initial]);
+    server.client.settingsProvenance = vi.fn(() => Promise.resolve([initial]));
+    const saves = vi.spyOn(server.client, 'saveSettingScope');
+    await scopes.refresh('p', ['terminal.inherit_global_shell_history']);
+    await scopes.move('p', 'terminal.inherit_global_shell_history', 'global');
+    expect(saves).toHaveBeenCalledWith('p', 'terminal.inherit_global_shell_history', 'global', false);
+    expect(scopes.writeScope('p', 'terminal.inherit_global_shell_history')).toBe('global');
+    await scopes.write('p', 'terminal.inherit_global_shell_history', true);
+    expect(server.read('terminal.inherit_global_shell_history').layers).toEqual({
+      global: true,
+      shared: null,
+      local: null,
+    });
+    // A refused scope (Shared is not offered for a personal setting) writes nothing.
+    await scopes.move('p', 'terminal.inherit_global_shell_history', 'shared');
+    expect(saves).toHaveBeenCalledTimes(2);
+    expect(refreshView).toHaveBeenCalledOnce();
+    expect(sharedWrite).not.toHaveBeenCalled();
+  });
+
   it('reports a refused move and re-reads the provenance', async () => {
     const { scopes, notifyFailure, server } = setup([prov('time_zone', { shared: 'UTC' }, ['shared'])]);
     await scopes.refresh('p', ['time_zone']);

@@ -61,8 +61,10 @@ import { saveShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts
 import { loadLucideCatalog } from '../lucide-catalog';
 import {
   AUTOMATION_SCOPED_KEYS,
+  PERMISSIONS_SCOPED_KEYS,
   PROJECT_GENERAL_SCOPED_KEYS,
   SHARED_SETTING_WRITE_TOAST,
+  TERMINALS_SCOPED_KEYS,
   TRASH_CLEANUP_DAYS_KEY,
 } from '../setting-scopes';
 import {
@@ -1230,7 +1232,12 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       setSettingsCategory(current.id, category);
       if (category === 'sources') void refreshProviderConnections();
       if (category === 'accounts') void refreshProviderAccounts();
-      if (category === 'terminals') void refreshTerminalSettings();
+      if (category === 'terminals') {
+        void refreshTerminalSettings();
+        void settingScopes?.refresh(current.id, TERMINALS_SCOPED_KEYS);
+      }
+      // The automatic decision's chip (HS2-BDW1BN); the decision itself loads with the project.
+      if (category === 'permissions') void settingScopes?.refresh(current.id, PERMISSIONS_SCOPED_KEYS);
       if (category === 'terminal-memory') void terminalLimitsSettings?.refresh();
       if (category === 'lifecycle') {
         void refreshTrashSettings();

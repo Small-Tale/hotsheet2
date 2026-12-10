@@ -38335,8 +38335,9 @@ components:
           $ref: '#/components/schemas/SettingLayers'
         built_in:
           description:
-            The value that applies when no layer sets the key, present only for keys whose default is data a settings
-            view shows, such as the built-in auto_context guidance (HS2-6HNKGA).
+            The value that applies when no layer sets the key, present only for keys with a fixed default, such as data
+            a settings view shows, such as the built-in auto_context guidance (HS2-6HNKGA), or the plain default a scope
+            move writes when nothing is set yet (HS2-BDW1BN).
       additionalProperties: false
     SettingsProvenanceList:
       type: object

@@ -19,6 +19,7 @@ import {
   permissionDelaysFor,
   type PermissionRule,
 } from '../permission-notifications';
+import { PERMISSION_AUTOMATION_KEY, TERMINAL_SHELL_HISTORY_KEY } from '../setting-scopes';
 import type { ThemePreference } from '../theme-preference';
 import { AccountsSettings, type AccountsSettingsProps } from './accounts-settings';
 import { type AiBackupDialogState, AiToolSettings } from './ai-tool-settings';
@@ -263,6 +264,8 @@ export function SettingsWorkspace({
                 label="Use my global shell history"
               />
               {switchFeedback(terminals)}
+              {/* HS2-BDW1BN: this machine, or every project on it; never committed for the team. */}
+              {scopeLine(scopes, TERMINAL_SHELL_HISTORY_KEY, 'Use my global shell history')}
             </List>
           )}
           {category === 'permissions' && (
@@ -299,6 +302,8 @@ export function SettingsWorkspace({
                   or Stop auto-deny disables that automatic decision for this request. Auto-allow after 0 seconds allows
                   each request without showing the popup; it is still recorded in Notifications.
                 </Text>
+                {/* HS2-BDW1BN: stored only on this machine; Reset returns to the built-in Off. */}
+                {scopeLine(scopes, PERMISSION_AUTOMATION_KEY, 'Automatic Decision')}
                 <PermissionRulesSettings
                   rules={permissions.rules ?? []}
                   owner={permissions.owner}

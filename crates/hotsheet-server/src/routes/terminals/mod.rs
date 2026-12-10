@@ -97,19 +97,36 @@ pub(crate) struct TrashSettings {
     trash_cleanup_days: u32,
 }
 
+/// The server project's terminal settings, from the effective value with the Global layer in
+/// this server's machine home (HS2-BDW1BN: a value for every project on this machine applies
+/// to a project without its own).
 pub(crate) fn read_terminal_settings(state: &AppState) -> Result<TerminalSettings, ApiError> {
-    read_terminal_settings_from(&Settings::new(state.store.root()))
+    read_terminal_settings_from(&Settings::with_global_home(
+        state.store.root(),
+        state.machine_home(),
+    ))
+}
+
+/// The settings a terminal opened in `cwd` uses: those of the registered checkout containing
+/// it, which Project › Terminals writes (HS2-BDW1BN), else the served store's.
+pub(crate) fn read_terminal_settings_for(
+    state: &AppState,
+    cwd: Option<&str>,
+) -> Result<TerminalSettings, ApiError> {
+    let checkout =
+        cwd.and_then(|cwd| usage_store::checkout_containing(state, std::path::Path::new(cwd)));
+    match checkout {
+        Some(checkout) => {
+            read_terminal_settings_from(&checkout.settings().global_home_at(state.machine_home()))
+        }
+        None => read_terminal_settings(state),
+    }
 }
 
 fn read_terminal_settings_from(settings: &Settings) -> Result<TerminalSettings, ApiError> {
     let inherit_global_shell_history = settings
-        .get(
-            INHERIT_GLOBAL_SHELL_HISTORY_SETTING,
-            hotsheet_ticketing::Scope::Local,
-        )
-        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false);
+        .inherit_global_shell_history()
+        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
     Ok(TerminalSettings {
         inherit_global_shell_history,
     })
@@ -140,7 +157,9 @@ pub(crate) async fn get_checkout_terminal_settings(
     Path(reference): Path<String>,
 ) -> Result<Json<TerminalSettings>, ApiError> {
     let (_, settings) = checkout_settings(&state, &reference)?;
-    Ok(Json(read_terminal_settings_from(&settings)?))
+    Ok(Json(read_terminal_settings_from(
+        &settings.global_home_at(state.machine_home()),
+    )?))
 }
 
 pub(crate) async fn put_checkout_terminal_settings(
@@ -1037,4 +1056,59 @@ pub(crate) fn hook_busy_or(state: &AppState, id: &str, inferred: bool) -> bool {
         .terminal_hook_turns
         .lock_or_recover()
         .busy_or(id, inferred)
+}
+
+#[cfg(test)]
+mod shell_history_setting_tests {
+    use super::*;
+    use hotsheet_ticketing::{FsStore, Scope, StoreMetadata};
+
+    /// HS2-BDW1BN: a terminal opened in a registered checkout reads that checkout's effective
+    /// shell-history choice (Global < Local), which Project › Terminals writes; elsewhere the
+    /// served store's settings apply.
+    #[test]
+    fn hs2_bdw1bn_a_launch_reads_its_checkouts_effective_shell_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let store_dir = dir.path().join("store");
+        let store = FsStore::init_git(&store_dir, &StoreMetadata::new("HS")).unwrap();
+        let home = dir.path().join("home");
+        let state = AppState::new(store, "secret".into())
+            .unwrap()
+            .with_machine_home(&home)
+            .with_checkout_registry(dir.path().join("checkouts.json"));
+        let root = dir.path().join("checkout");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        let checkout = state
+            .checkout_registry
+            .register(&root, None, None, vec![store_dir])
+            .unwrap();
+        let inside = root.join("src").display().to_string();
+        let read = |cwd: Option<&str>| {
+            read_terminal_settings_for(&state, cwd)
+                .unwrap()
+                .inherit_global_shell_history
+        };
+        assert!(!read(Some(&inside)));
+        let settings = checkout.settings().global_home_at(&home);
+        settings
+            .set(
+                INHERIT_GLOBAL_SHELL_HISTORY_SETTING,
+                true.into(),
+                Scope::Global,
+            )
+            .unwrap();
+        assert!(read(Some(&inside)));
+        settings
+            .set(
+                INHERIT_GLOBAL_SHELL_HISTORY_SETTING,
+                false.into(),
+                Scope::Local,
+            )
+            .unwrap();
+        assert!(!read(Some(&inside)));
+        // Outside any checkout: the store's own settings, which still see the machine value.
+        let outside = dir.path().display().to_string();
+        assert!(read(Some(&outside)));
+        assert!(read(None));
+    }
 }

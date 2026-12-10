@@ -80,6 +80,28 @@ export function SettingScopeControlDemo() {
           provenance={provenance('time_zone', { shared: 'UTC' }, ['shared'])}
         />
       </CatalogExample>
+      {/* HS2-BDW1BN: a personal setting offers only this machine or all its projects, never Shared. */}
+      <CatalogExample label="This Machine or All Projects">
+        <SettingScopeControl
+          label="Use my global shell history"
+          machine={MACHINE}
+          provenance={{
+            ...provenance('terminal.inherit_global_shell_history', { global: true }, ['global', 'local']),
+            default_scope: 'local',
+            built_in: false,
+          }}
+        />
+      </CatalogExample>
+      <CatalogExample label="Only on This Machine">
+        <SettingScopeControl
+          label="Automatic Decision"
+          machine={MACHINE}
+          provenance={{
+            ...provenance('permissions.automation', { local: { action: 'deny', delayMs: 60_000 } }, ['local']),
+            default_scope: 'local',
+          }}
+        />
+      </CatalogExample>
       <CatalogExample label="Unknown Machine Name">
         <SettingScopeControl
           label="Group new tickets"

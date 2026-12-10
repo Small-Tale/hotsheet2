@@ -37,6 +37,11 @@ pub const DEFAULT_TRASH_CLEANUP_DAYS: u32 = 30;
 pub const AUTO_GROUP_NEW_TICKETS_SETTING: &str = "auto_group_new_tickets";
 /// New tickets are grouped automatically unless a project turns it off (HS2-FN018Q).
 pub const DEFAULT_AUTO_GROUP_NEW_TICKETS: bool = true;
+/// Terminals inherit the person's own shell history instead of private per-terminal recall.
+/// Personal, so Local by default and optionally for every project on the machine (HS2-BDW1BN).
+pub const INHERIT_GLOBAL_SHELL_HISTORY_SETTING: &str = "terminal.inherit_global_shell_history";
+/// Each terminal keeps private recall unless the person opts out.
+pub const DEFAULT_INHERIT_GLOBAL_SHELL_HISTORY: bool = false;
 
 fn parse_milestone_rollup_thresholds(
     value: Value,
@@ -90,6 +95,14 @@ pub fn parse_trash_cleanup_days(value: Value) -> Result<u32, SettingsError> {
         ));
     }
     Ok(days)
+}
+
+/// Validate and decode [`INHERIT_GLOBAL_SHELL_HISTORY_SETTING`]: a JSON boolean only.
+pub fn parse_inherit_global_shell_history(value: Value) -> Result<bool, SettingsError> {
+    serde_json::from_value::<bool>(value).map_err(|source| SettingsError::Invalid {
+        key: INHERIT_GLOBAL_SHELL_HISTORY_SETTING.into(),
+        source,
+    })
 }
 
 /// Validate and decode [`AUTO_GROUP_NEW_TICKETS_SETTING`]: a JSON boolean only.
@@ -536,6 +549,9 @@ impl Settings {
         if key == AUTO_GROUP_NEW_TICKETS_SETTING {
             parse_auto_group_new_tickets(value.clone())?;
         }
+        if key == INHERIT_GLOBAL_SHELL_HISTORY_SETTING {
+            parse_inherit_global_shell_history(value.clone())?;
+        }
         if key == crate::auto_context::SETTING_KEY {
             // HS2-6HNKGA: the Ticket guidance editor writes whole arrays; refuse a bad one here.
             crate::auto_context::validate(value).map_err(|reason| invalid_value(key, &reason))?;
@@ -622,6 +638,15 @@ impl Settings {
             .map(parse_auto_group_new_tickets)
             .transpose()
             .map(|value| value.unwrap_or(DEFAULT_AUTO_GROUP_NEW_TICKETS))
+    }
+
+    /// Whether new terminals inherit the person's shell history, from the effective value
+    /// (Global < Shared < Local), off by default (HS2-BDW1BN).
+    pub fn inherit_global_shell_history(&self) -> Result<bool, SettingsError> {
+        self.get_effective(INHERIT_GLOBAL_SHELL_HISTORY_SETTING)?
+            .map(parse_inherit_global_shell_history)
+            .transpose()
+            .map(|value| value.unwrap_or(DEFAULT_INHERIT_GLOBAL_SHELL_HISTORY))
     }
 
     /// The project's automation rules (HS2-RTPZFT), from the shared scope only; none by default.

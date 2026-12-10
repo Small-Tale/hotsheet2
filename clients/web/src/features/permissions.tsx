@@ -1157,6 +1157,33 @@ export function createPermissionsController(dependencies: PermissionsDependencie
     }
   }
 
+  /**
+   * Re-read a project's automatic decision after a write outside the Permissions form, such as the scope
+   * chip's Reset to the built-in Off (HS2-BDW1BN): apply it to the visible popup's countdown at once and tell
+   * other windows, as the form's own save does.
+   */
+  async function reloadPermissionAutomation(project: Project) {
+    let saved: Awaited<ReturnType<Api['permissionAutomation']>>;
+    try {
+      saved = await new Api(project.apiPath).permissionAutomation();
+    } catch {
+      return; // Keep the last known choice until the next event or reload.
+    }
+    permissionAutomationByProject.value = {
+      ...permissionAutomationByProject.value,
+      [project.id]: saved.configured ? parsePermissionAutomation(saved) : DEFAULT_PERMISSION_AUTOMATION,
+    };
+    updatePermissionTimer();
+    permissionRevision.value += 1;
+    try {
+      localStorage.setItem(
+        'hotsheet.permission-automation-revision',
+        JSON.stringify({ projectId: project.id, revision: browserRandomId() }),
+      );
+    } catch {
+      /* A blocked browser store cannot roll back a successful server write. */
+    }
+  }
   /** Stop the countdown interval and storage listener; a later start re-registers them. */
   function dispose() {
     permissionRuleEditor.value = undefined;
@@ -1166,6 +1193,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
   }
   return {
     dispose,
+    reloadPermissionAutomation,
     permissionRules,
     permissionRulesLoading,
     permissionRulesChanged,
