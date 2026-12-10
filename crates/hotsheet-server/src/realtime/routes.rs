@@ -64,7 +64,7 @@ pub(crate) async fn channel_socket(
     State(state): State<AppState>,
     Path(name): Path<String>,
     peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
-    certificate: Option<Extension<crate::tls::CertificateAuthenticated>>,
+    access: Option<Extension<crate::tls::CertificateAccess>>,
     Query(params): Query<Vec<(String, String)>>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
@@ -76,7 +76,9 @@ pub(crate) async fn channel_socket(
     let local = match authenticate(
         &state,
         peer.map(|info| info.0.0),
-        certificate.is_some(),
+        access
+            .as_ref()
+            .is_some_and(|Extension(access)| access.certified()),
         &params,
         &headers,
         true,
@@ -84,9 +86,14 @@ pub(crate) async fn channel_socket(
         Ok(local) => local,
         Err(response) => return *response,
     };
+    let access = access.map(|Extension(access)| access);
     ws.on_upgrade(move |socket| async move {
         let remote = (!local).then_some(headers);
-        Connection::new(socket, &state, channel, remote).run().await;
+        // HS2-KY2BV7: a device certificate's socket ends once it is revoked or denied.
+        crate::tls::until_certificate_ends(access, false, async {
+            Connection::new(socket, &state, channel, remote).run().await;
+        })
+        .await;
     })
 }
 
@@ -413,6 +420,7 @@ pub(crate) async fn channel_poll(
     Path(name): Path<String>,
     peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
     certificate: Option<Extension<crate::tls::CertificateAuthenticated>>,
+    access: Option<Extension<crate::tls::CertificateAccess>>,
     Query(params): Query<Vec<(String, String)>>,
     headers: HeaderMap,
 ) -> Response {
@@ -467,6 +475,14 @@ pub(crate) async fn channel_poll(
     }
     if !local && crate::routes::remote_auth::session(&state, &headers, false, false).is_err() {
         return (StatusCode::UNAUTHORIZED, "remote session revoked").into_response();
+    }
+    // HS2-KY2BV7: a certificate revoked or denied during the wait gets nothing.
+    if access.is_some_and(|Extension(access)| !access.allows(false)) {
+        return (
+            StatusCode::FORBIDDEN,
+            "client certificate is not authorized",
+        )
+            .into_response();
     }
     let delta = hub.delta(request.cursor, &request.topics, &request.seen);
     Json(PollReply::new(hub, delta)).into_response()

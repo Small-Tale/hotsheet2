@@ -36,14 +36,16 @@ pub(crate) struct AttachParams {
 pub(crate) async fn attach_terminal(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
-    certificate: Option<Extension<crate::tls::CertificateAuthenticated>>,
+    access: Option<Extension<crate::tls::CertificateAccess>>,
     Path(id): Path<String>,
     Query(params): Query<AttachParams>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
     let replay = ReplayOptions::from(&params.replay);
-    let local = certificate.is_some()
+    let local = access
+        .as_ref()
+        .is_some_and(|Extension(access)| access.certified())
         || (params
             .ws
             .secret
@@ -54,6 +56,7 @@ pub(crate) async fn attach_terminal(
     if !local && crate::routes::remote_auth::session(&state, &headers, true, true).is_err() {
         return (StatusCode::UNAUTHORIZED, "missing or invalid secret").into_response();
     }
+    let access = access.map(|Extension(access)| access);
     // Broker mode: the PTY lives in the detached broker. Confirm the terminal exists (clean
     // 404) before upgrading, then bridge the WebSocket to a streaming broker connection
     // (HS2-ERT00F item 4). The size self-heal on disconnect happens broker-side.
@@ -76,7 +79,14 @@ pub(crate) async fn attach_terminal(
                     () = remote_session_ended(check, headers) => {},
                 }
             } else {
-                broker_attach_loop(socket, socket_path, id, state, replay).await;
+                // HS2-KY2BV7: an attach writes to the PTY, so it needs a read-write
+                // certificate for as long as it lasts.
+                crate::tls::until_certificate_ends(
+                    access,
+                    true,
+                    broker_attach_loop(socket, socket_path, id, state, replay),
+                )
+                .await;
             }
         });
     }
@@ -91,7 +101,13 @@ pub(crate) async fn attach_terminal(
                 () = remote_session_ended(check, headers) => {},
             }
         } else {
-            terminal_attach_loop(socket, term, state, id, replay).await;
+            // HS2-KY2BV7: as above, a read-write certificate for the whole attach.
+            crate::tls::until_certificate_ends(
+                access,
+                true,
+                terminal_attach_loop(socket, term, state, id, replay),
+            )
+            .await;
         }
     })
 }

@@ -363,7 +363,9 @@ CSRF checks protect writes and upgrades. Both the server and the browser bridge
 compare a write's `Origin` with the origin the device paired from, never with the
 request URL, which a TLS-terminating proxy such as Tailscale Serve rewrites to plain
 HTTP (HS2-CD8YNK). Host revocation ends live streams
-promptly. The off-loopback default remains mTLS for existing deployments;
+promptly. A device certificate's change, real-time and terminal sockets are rechecked every
+second against the revocation list and its role, so a revoke, retirement or `deny` closes
+them and a read-only role ends a terminal attach (HS2-KY2BV7). The off-loopback default remains mTLS for existing deployments;
 HTTP never becomes the default. HS2-747RTD adds
 Serve/direct TLS launch, and HS2-WSGZZY owns their cross-transport acceptance.
 

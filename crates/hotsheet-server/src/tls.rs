@@ -248,6 +248,25 @@ pub async fn serve_tls_with_acl(
     Ok(())
 }
 
+/// Run a long-lived `stream` (a change socket or a terminal attach) until it ends, or until the
+/// device certificate that opened it may no longer read, or `write` (HS2-KY2BV7). Without a
+/// certificate the stream runs as before; a browser session has its own recheck.
+pub(crate) async fn until_certificate_ends(
+    access: Option<CertificateAccess>,
+    write: bool,
+    stream: impl std::future::Future<Output = ()>,
+) {
+    match access.filter(CertificateAccess::certified) {
+        Some(access) => {
+            tokio::select! {
+                () = stream => {}
+                () = access.ended(write) => {}
+            }
+        }
+        None => stream.await,
+    }
+}
+
 /// One file's identity, so a cached parse is reused until the file is replaced or edited.
 type FileStamp = Option<(Option<std::time::SystemTime>, u64, u64)>;
 
@@ -345,6 +364,34 @@ impl CertificateAccess {
     /// The certificate's role now.
     pub(crate) fn role(&self) -> hotsheet_tls::DeviceRole {
         self.grants.role(self.fingerprint.as_deref())
+    }
+
+    /// Whether the connection presented a device certificate (an HTTPS listener's connections
+    /// carry this access without one).
+    pub(crate) fn certified(&self) -> bool {
+        self.fingerprint.is_some()
+    }
+
+    /// Whether the certificate may still read, or `write` (HS2-KY2BV7).
+    pub(crate) fn allows(&self, write: bool) -> bool {
+        match self.role() {
+            hotsheet_tls::DeviceRole::ReadWrite => true,
+            hotsheet_tls::DeviceRole::ReadOnly => !write,
+            hotsheet_tls::DeviceRole::Deny => false,
+        }
+    }
+
+    /// Resolves once the certificate is revoked, retired by a renewal or denied, or (for a
+    /// `write` stream) made read-only. Checked every second, as a browser session's stream is
+    /// (HS2-KY2BV7); each check costs two file stats while nothing changed.
+    pub(crate) async fn ended(&self, write: bool) {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            interval.tick().await;
+            if !self.allows(write) {
+                return;
+            }
+        }
     }
 
     /// An access whose files never change role: `role` stands in for the ACL (tests).

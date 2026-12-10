@@ -162,6 +162,7 @@ pub(crate) async fn ws_sync(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
     certificate: Option<Extension<crate::tls::CertificateAuthenticated>>,
+    access: Option<Extension<crate::tls::CertificateAccess>>,
     Query(params): Query<Vec<(String, String)>>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
@@ -203,8 +204,15 @@ pub(crate) async fn ws_sync(
             })
             .collect()
     };
+    let access = access.map(|Extension(access)| access);
     ws.on_upgrade(move |socket| async move {
-        ws_loop(socket, rx, (!local).then_some((state, headers))).await;
+        // HS2-KY2BV7: a device certificate's stream ends once it is revoked or denied.
+        crate::tls::until_certificate_ends(
+            access,
+            false,
+            ws_loop(socket, rx, (!local).then_some((state, headers))),
+        )
+        .await;
         drop(leases);
     })
 }
@@ -527,6 +535,7 @@ pub(crate) async fn poll_events(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
     certificate: Option<Extension<crate::tls::CertificateAuthenticated>>,
+    access: Option<Extension<crate::tls::CertificateAccess>>,
     Query(params): Query<PollParams>,
     headers: HeaderMap,
 ) -> Response {
@@ -597,6 +606,14 @@ pub(crate) async fn poll_events(
     }
     if !local && crate::routes::remote_auth::session(&state, &headers, false, false).is_err() {
         return (StatusCode::UNAUTHORIZED, "remote session revoked").into_response();
+    }
+    // HS2-KY2BV7: a certificate revoked or denied during the wait gets nothing.
+    if access.is_some_and(|Extension(access)| !access.allows(false)) {
+        return (
+            StatusCode::FORBIDDEN,
+            "client certificate is not authorized",
+        )
+            .into_response();
     }
     let (mut events, cursor, overflow) = match next {
         // Re-read the ring rather than returning only the wake-up event. This atomically
