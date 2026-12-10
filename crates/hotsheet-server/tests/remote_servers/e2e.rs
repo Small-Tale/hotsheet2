@@ -1426,6 +1426,53 @@ impl Fleet {
         )
     }
 
+    /// HS2-2HH7KV: end every AI session the fleet's servers still host, and wait until
+    /// each one's exit has been handled, before the scratch root goes. A fake agent left
+    /// running keeps writing into `reports/` (a session push's readiness request, say),
+    /// and its exit monitor releases the session's claims with a store autocommit: either
+    /// could recreate a file while the root was being removed (`DirectoryNotEmpty`). The
+    /// exit monitor announces `terminal_exited` only after the process ended and the
+    /// claims were released, so that event is what this waits for.
+    async fn end_sessions(&self) {
+        for (side, state) in [
+            (Side::Controller, &self.controller),
+            (Side::Peer, &self.peer_state),
+        ] {
+            // Subscribed before listing, so no exit after the list is missed.
+            let mut events = state.subscribe();
+            let mut running = std::collections::HashSet::new();
+            for tab in self.drawer(side).await {
+                let id = tab["id"].as_str().unwrap().to_owned();
+                let (status, _) = api(
+                    self.side_router(side),
+                    "DELETE",
+                    &format!("/terminals/{id}"),
+                    Value::Null,
+                    true,
+                )
+                .await;
+                assert_eq!(status, StatusCode::NO_CONTENT);
+                if tab["kind"] == "ai" && tab["alive"] == true {
+                    running.insert(id);
+                }
+            }
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+            while !running.is_empty() {
+                match tokio::time::timeout_at(deadline, events.recv()).await {
+                    Ok(Ok(event)) if event.kind == "terminal_exited" => {
+                        running.remove(&event.id);
+                    }
+                    Ok(Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
+                    Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) | Err(_) => {
+                        panic!("{side:?} sessions did not end before teardown: {running:?}")
+                    }
+                }
+            }
+        }
+        // The released claims' commits may have been queued for the background committer.
+        hotsheet_ticketing::flush_background_commits();
+    }
+
     async fn stop_fixture_resources(&mut self) {
         if let Some(peer) = self.peer.take() {
             peer.stop().await;
@@ -1449,11 +1496,31 @@ impl Fleet {
         .chain(additional.iter().copied())
         .collect::<Vec<_>>();
         let drain = drain_fixture_states(&mut self.root, &states).await;
+        self.end_sessions().await;
         self.stop_fixture_resources().await;
         drain.assert_complete();
-        self.root
-            .close()
-            .expect("remove drained fleet scratch root");
+        let root = self.root.path().to_owned();
+        if let Err(error) = self.root.close() {
+            let mut left = Vec::new();
+            let mut stack = vec![root.clone()];
+            while let Some(dir) = stack.pop() {
+                for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        stack.push(path.clone());
+                    }
+                    left.push(
+                        path.strip_prefix(&root)
+                            .unwrap_or(&path)
+                            .display()
+                            .to_string(),
+                    );
+                }
+            }
+            left.sort();
+            left.truncate(60);
+            panic!("remove drained fleet scratch root: {error}; still there: {left:#?}");
+        }
     }
 }
 
