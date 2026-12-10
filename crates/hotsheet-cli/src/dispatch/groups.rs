@@ -104,6 +104,56 @@ pub(crate) fn registry_for(store: &FsStore) -> Option<GroupRegistry> {
     checkout_root_for(store.root(), &cwd).map(|root| GroupRegistry::for_checkout(&root))
 }
 
+/// HS2-6B0H7P: every Git store of the project this CLI runs in, as the HTTP routes use
+/// them. The registry is shared by all of a checkout's stores (docs/35 §35.1), so a group
+/// workflow that rewrote only `store` would leave the other stores' members behind. Outside
+/// a registered checkout this is `store` alone. A linked store that cannot be opened right
+/// now refuses the command before anything changes.
+pub(crate) fn project_stores(store: &FsStore) -> Result<Vec<FsStore>> {
+    let canonical = |path: &Path| {
+        hotsheet_sync::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    };
+    let Some(root) = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| checkout_root_for(store.root(), &cwd))
+    else {
+        return Ok(vec![store.clone()]);
+    };
+    let checkout = hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+        hotsheet_plugins::hotsheet_home().join("checkouts.json"),
+    )
+    .list()
+    .unwrap_or_default()
+    .into_iter()
+    .find(|checkout| canonical(Path::new(&checkout.root)) == canonical(&root));
+    let Some(checkout) = checkout else {
+        return Ok(vec![store.clone()]);
+    };
+    let mut stores = Vec::new();
+    let mut unopenable = Vec::new();
+    for path in &checkout.stores {
+        match FsStore::open(path) {
+            Ok(opened) => stores.push(opened),
+            Err(_) => unopenable.push(path.clone()),
+        }
+    }
+    if !unopenable.is_empty() {
+        bail!(
+            "the project's ticket stores {} cannot be opened right now, so their group members \
+             cannot be read; nothing was changed (group_sources_unavailable)",
+            unopenable.join(", ")
+        );
+    }
+    let current = canonical(store.root());
+    if !stores
+        .iter()
+        .any(|opened| canonical(opened.root()) == current)
+    {
+        stores.insert(0, store.clone());
+    }
+    Ok(stores)
+}
+
 fn require_registry(store: &FsStore) -> Result<GroupRegistry> {
     registry_for(store).context(
         "group names need the project's checkout: run this inside a code checkout linked to \
@@ -159,7 +209,7 @@ pub(crate) fn display_name(registry: Option<&groups::GroupNames>, value: &str) -
 pub(crate) fn cmd_groups(path: &Path, json: bool, all: bool) -> Result<()> {
     let store = FsStore::open(path)?;
     let registry = registry_for(&store);
-    let directory = GroupDirectory::scan(&store)?;
+    let directory = GroupDirectory::scan_all(&project_stores(&store)?)?;
     // `--all` adds the registry's groups with no members (HS2-GXKX1Q).
     let summaries = if all {
         groups::list_all_groups(&directory, registry.as_ref())?
@@ -232,7 +282,13 @@ fn within<T>(
 
 pub(crate) fn cmd_group(path: &Path, cmd: GroupCmd) -> Result<()> {
     let store = FsStore::open(path)?;
-    let stores = [&store];
+    // HS2-6B0H7P: every workflow but `create` reads and rewrites the whole project.
+    let project = if matches!(cmd, GroupCmd::Create { .. }) {
+        Vec::new()
+    } else {
+        project_stores(&store)?
+    };
+    let stores: Vec<&FsStore> = project.iter().collect();
     match cmd {
         GroupCmd::Create { name } => {
             let registry = require_registry(&store)?;
@@ -245,7 +301,7 @@ pub(crate) fn cmd_group(path: &Path, cmd: GroupCmd) -> Result<()> {
         }
         GroupCmd::Rename { group, to } => {
             let registry = require_registry(&store)?;
-            let directory = GroupDirectory::scan(&store)?;
+            let directory = GroupDirectory::scan_all(&project)?;
             let renamed = groups::rename_group(&stores, &directory, Some(&registry), &group, &to)?;
             let (id, name) = (
                 renamed.id.unwrap_or_default(),
@@ -261,7 +317,7 @@ pub(crate) fn cmd_group(path: &Path, cmd: GroupCmd) -> Result<()> {
             }
         }
         GroupCmd::Ungroup { group } => {
-            let directory = GroupDirectory::scan(&store)?;
+            let directory = GroupDirectory::scan_all(&project)?;
             let outcome =
                 groups::ungroup(&stores, &directory, registry_for(&store).as_ref(), &group)?;
             println!("Ungrouped {} ticket(s).", outcome.updated);
@@ -280,7 +336,7 @@ pub(crate) fn cmd_group(path: &Path, cmd: GroupCmd) -> Result<()> {
             let registry = registry_for(&store);
             for (done, source) in from.iter().enumerate() {
                 // Rescan per source: the previous merge moved members and may have removed a group.
-                let directory = GroupDirectory::scan(&store)?;
+                let directory = GroupDirectory::scan_all(&project)?;
                 let merged = within(
                     merge(&stores, &directory, registry.as_ref(), source, &into),
                     "merge",
@@ -300,7 +356,7 @@ pub(crate) fn cmd_group(path: &Path, cmd: GroupCmd) -> Result<()> {
             let targets = distinct(targets);
             let registry = registry_for(&store);
             for (done, group) in targets.iter().enumerate() {
-                let directory = GroupDirectory::scan(&store)?;
+                let directory = GroupDirectory::scan_all(&project)?;
                 let deleted = within(
                     groups::delete_group(&stores, &directory, registry.as_ref(), group),
                     "delete",
@@ -322,7 +378,7 @@ pub(crate) fn cmd_group(path: &Path, cmd: GroupCmd) -> Result<()> {
                      names: run it inside a code checkout linked to the store"
                 );
             };
-            let directory = GroupDirectory::scan(&store)?;
+            let directory = GroupDirectory::scan_all(&project)?;
             let migration = groups::migrate_groups(&stores, &directory, &registry)?;
             if migration.updated == 0 && migration.created == 0 && migration.reused == 0 {
                 println!("No legacy group names to migrate.");

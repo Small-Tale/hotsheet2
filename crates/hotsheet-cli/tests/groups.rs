@@ -52,21 +52,29 @@ fn project() -> Project {
     project
 }
 
+/// The CLI's home for this test process: HS2-RMHAJR removes it when the process exits.
+fn home() -> &'static PathBuf {
+    static HOME: OnceLock<PathBuf> = OnceLock::new();
+    HOME.get_or_init(|| process_home::process_home("hotsheet-cli-group-tests-"))
+}
+
+/// The CLI on `store`, run from `cwd`.
+fn cli_on(store: &Path, cwd: &Path) -> Command {
+    let mut cmd = Command::new(workspace_bin::path("hotsheet-cli"));
+    cmd.arg("--test-fixture-credentials")
+        .current_dir(cwd)
+        .env("HOTSHEET_HOME", home())
+        .env_remove("HOTSHEET_ACTOR_ROLE")
+        .env_remove("HOTSHEET_ACTOR_ID")
+        .env_remove("HOTSHEET_STORE")
+        .arg("-C")
+        .arg(store);
+    cmd
+}
+
 impl Project {
     fn cli(&self, cwd: &Path) -> Command {
-        static HOME: OnceLock<PathBuf> = OnceLock::new();
-        // HS2-RMHAJR: removed when the test process exits.
-        let home = HOME.get_or_init(|| process_home::process_home("hotsheet-cli-group-tests-"));
-        let mut cmd = Command::new(workspace_bin::path("hotsheet-cli"));
-        cmd.arg("--test-fixture-credentials")
-            .current_dir(cwd)
-            .env("HOTSHEET_HOME", home)
-            .env_remove("HOTSHEET_ACTOR_ROLE")
-            .env_remove("HOTSHEET_ACTOR_ID")
-            .env_remove("HOTSHEET_STORE")
-            .arg("-C")
-            .arg(&self.store);
-        cmd
+        cli_on(&self.store, cwd)
     }
 
     /// Run inside the code checkout (names resolve through its registry).
@@ -515,4 +523,118 @@ fn hs2_00k0m0_the_project_refuses_an_id_its_registry_never_named() {
     p.stdout(&["edit", &slug, "--group", "Release"]);
     let release = p.group_of(&slug).unwrap();
     assert_eq!(p.registry_name(&release).as_deref(), Some("Release"));
+}
+
+/// HS2-6B0H7P and HS2-2X9JBN: a checkout registered with two Git stores, A (the project's
+/// linked store) and B, plus a slug-returning `new` on either store from the checkout.
+struct TwoStores {
+    p: Project,
+    b: PathBuf,
+}
+
+impl TwoStores {
+    fn new(extra: &[&Path]) -> Self {
+        let p = project();
+        let b = p.root.parent().unwrap().join("store-b");
+        std::fs::create_dir_all(&b).unwrap();
+        cli_on(&b, &p.elsewhere)
+            .args(["init", "--prefix", "HB"])
+            .assert()
+            .success();
+        let mut stores = vec![p.store.clone(), b.clone()];
+        stores.extend(extra.iter().map(|path| path.to_path_buf()));
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home().join("checkouts.json"))
+            .register(&p.root, Some("two-stores"), None, stores)
+            .unwrap();
+        Self { p, b }
+    }
+
+    fn on(&self, store: &Path) -> Command {
+        cli_on(store, &self.p.root)
+    }
+
+    fn new_ticket(&self, store: &Path, args: &[&str]) -> String {
+        let mut all = vec!["new", "--details", "x"];
+        all.extend_from_slice(args);
+        let out = self.on(store).args(&all).assert().success();
+        let out = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        out.split_whitespace().nth(1).unwrap().to_string()
+    }
+
+    fn group_of(&self, store: &Path, slug: &str) -> Option<String> {
+        let out = self.on(store).args(["show", slug]).assert().success();
+        String::from_utf8(out.get_output().stdout.clone())
+            .unwrap()
+            .lines()
+            .find_map(|line| line.strip_prefix("group: ").map(str::to_string))
+    }
+}
+
+#[test]
+fn hs2_6b0h7p_group_workflows_rewrite_every_linked_store() {
+    let t = TwoStores::new(&[]);
+    let (a, b) = (t.p.store.clone(), t.b.clone());
+    let a1 = t.new_ticket(&a, &["First", "--group", "Sprint"]);
+    let sprint = t.group_of(&a, &a1).unwrap();
+    let b1 = t.new_ticket(&b, &["Second", "--group", "Sprint"]);
+    assert_eq!(t.group_of(&b, &b1).as_deref(), Some(sprint.as_str()));
+    // Listing counts the whole project.
+    let listed = t.p.groups_json(&mut t.on(&a));
+    assert_eq!(listed["groups"][0]["count"], 2, "{listed}");
+
+    // Merge with --remove-source moves B's member too before the entry goes.
+    let n1 = t.new_ticket(&a, &["Third", "--group", "Next"]);
+    let next = t.group_of(&a, &n1).unwrap();
+    t.on(&a)
+        .args(["group", "merge", "Sprint", "Next", "--remove-source"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Merged 2 ticket(s)"));
+    assert_eq!(t.group_of(&a, &a1).as_deref(), Some(next.as_str()));
+    assert_eq!(t.group_of(&b, &b1).as_deref(), Some(next.as_str()));
+    assert!(t.p.registry_name(&sprint).is_none());
+
+    // Delete clears every member in both stores, then the entry.
+    t.on(&a)
+        .args(["group", "delete", "Next"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("removed it from 3 ticket(s)"));
+    for (store, slug) in [(&a, &a1), (&b, &b1), (&a, &n1)] {
+        assert_eq!(t.group_of(store, slug), None, "{slug}");
+    }
+    assert!(t.p.registry_name(&next).is_none());
+}
+
+#[test]
+fn hs2_6b0h7p_a_linked_store_that_cannot_be_opened_refuses_before_any_change() {
+    let t = TwoStores::new(&[]);
+    let a = t.p.store.clone();
+    let a1 = t.new_ticket(&a, &["First", "--group", "Sprint"]);
+    let sprint = t.group_of(&a, &a1).unwrap();
+    // A third linked store that cannot be opened here, as for one not yet cloned.
+    let missing = tempfile::tempdir().unwrap();
+    let register = |stores: Vec<PathBuf>| {
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home().join("checkouts.json"))
+            .register(&t.p.root, Some("two-stores"), None, stores)
+            .unwrap();
+    };
+    register(vec![a.clone(), t.b.clone(), missing.path().to_path_buf()]);
+    for args in [
+        vec!["group", "delete", "Sprint"],
+        vec!["group", "ungroup", "Sprint"],
+        vec!["group", "rename", "Sprint", "Later"],
+        vec!["group", "merge", "Sprint", "Other", "--remove-source"],
+        vec!["group", "migrate"],
+    ] {
+        t.on(&a)
+            .args(&args)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("group_sources_unavailable"));
+    }
+    // Nothing changed: read back once every linked store opens again.
+    register(vec![a.clone(), t.b.clone()]);
+    assert_eq!(t.group_of(&a, &a1).as_deref(), Some(sprint.as_str()));
+    assert_eq!(t.p.registry_name(&sprint).as_deref(), Some("Sprint"));
 }

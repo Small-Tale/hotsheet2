@@ -79,7 +79,9 @@ through that checkout's registry; elsewhere it takes ids.
 | Migrate legacy names to ids   | `hotsheet-cli group migrate`                                        | `hotsheet_groups` with `action: "migrate"`                         |
 
 Rename is one registry edit and changes no ticket. Ungroup, merge, and delete update every
-member in one atomic write per store. `--all` (`GET /checkouts/{reference}/groups?all=true`)
+member in one atomic write per store. Inside a registered checkout the CLI acts on every Git
+store the checkout links, as the HTTP routes do, and refuses before any change while one of
+them cannot be opened (`group_sources_unavailable`, HS2-6B0H7P). `--all` (`GET /checkouts/{reference}/groups?all=true`)
 also lists the registry's groups with no live member at count 0 (HS2-GXKX1Q); ticket views
 list only groups with members. By id, rename, merge, and delete reach such an empty group;
 a name always means a group with members. A rename onto the name of any group, empty ones
