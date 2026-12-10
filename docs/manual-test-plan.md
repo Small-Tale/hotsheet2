@@ -286,6 +286,18 @@ hides before the first move (Safari may keep it until the pointer moves; Chrome 
 it at once). Automated coverage asserts the CSS rule and the mocked shell requests only; the
 real cursor needs this check.
 
+### Desktop window stops at the AppShell floor (HS2-Z2ZZ40)
+
+On the packaged macOS desktop app, open a project at a desktop width (1280). Drag the window's
+bottom edge up as far as it goes: the frame stops at 632 pt, so the web content below the title
+bar is exactly 600 CSS px. The Project sidebar footer (open/up next/active counts), its page
+dots and the floating Drive control are fully visible. Narrow the window as far as it goes: it
+stops at 360 wide in the phone layout, still 600 tall. Widen it back to 1280: the desktop layout
+returns. To read the numbers, ask System Events for the window's size and for the size of
+`scroll area 1 of group 1 of group 1 of window 1` (the web content). Verified on macOS 27.2.1
+on 2026-12-09 with an isolated home: requested 1280×300, 1100×300, 360×300 and 200×200 frames,
+and a drag of the bottom edge, all stopped at a 632 pt frame with 600 px of content.
+
 ### Desktop app recovers from a dead local bridge (HS2-37Y34R)
 
 On the packaged macOS desktop app, open a project. Find the app's Node bridge (the

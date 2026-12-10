@@ -11,6 +11,9 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+#[cfg(target_os = "macos")]
+use window_floor::min_frame_height;
+use window_floor::{MIN_INNER_HEIGHT, MIN_INNER_WIDTH};
 
 mod bridge_supervisor;
 mod close_lifecycle;
@@ -22,6 +25,7 @@ use external_links::{LinkRoute, navigation_route, new_window_route};
 #[cfg(target_os = "macos")]
 mod terminal_relay;
 use tauri_plugin_opener::OpenerExt;
+mod window_floor;
 
 /// The window's local bridge process. `stopping` marks a deliberate stop at quit, which the
 /// supervisor never mistakes for a crash (HS2-37Y34R).
@@ -421,13 +425,28 @@ pub fn run() {
                 window =
                     window.initialization_script("window.__HOTSHEET_DESKTOP_STORAGE__ = true;");
             }
-            window
+            let window = window
                 .title("Hot Sheet 2")
                 .inner_size(1280.0, 840.0)
                 // The 600px height is the AppShell floor, which the host enforces (HS2-K0DMGD).
                 // Narrow windows use the phone layout, which has no floor.
-                .min_inner_size(360.0, 600.0)
+                .min_inner_size(MIN_INNER_WIDTH, MIN_INNER_HEIGHT)
                 .build()?;
+            // HS2-Z2ZZ40: the builder's minimum bounds the frame on macOS, where the title bar
+            // overlays the content; raise it by the covered height (window_floor.rs).
+            #[cfg(target_os = "macos")]
+            if let Ok(ns_window) = window.ns_window() {
+                // SAFETY: `ns_window` is the live NSWindow of the window just built; setup runs
+                // on the main thread, and both reads have no other preconditions.
+                let ns_window = unsafe { &*ns_window.cast::<objc2_app_kit::NSWindow>() };
+                let height = min_frame_height(
+                    ns_window.frame().size.height,
+                    ns_window.contentLayoutRect().size.height,
+                );
+                window.set_min_size(Some(tauri::LogicalSize::new(MIN_INNER_WIDTH, height)))?;
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = window;
             Ok(())
         })
         .build(tauri::generate_context!())
