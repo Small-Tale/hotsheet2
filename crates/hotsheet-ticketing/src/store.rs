@@ -1019,7 +1019,7 @@ impl FsStore {
         Ok(())
     }
 
-    fn write_ticket_with_paths_committing(
+    pub(crate) fn write_ticket_with_paths_committing(
         &self,
         ticket: &Ticket,
         extra_paths: &[PathBuf],

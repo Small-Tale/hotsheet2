@@ -2982,8 +2982,13 @@ pub fn copy_ticket(
         t.moved_to_store = None;
         t.moved_at = None;
 
-        dest.write_ticket_committing(&t)?;
-        copy_attachments(src, dest, id, &new_id)?;
+        // HS2-52EM6V: the attachments land first and are committed with the ticket, so a
+        // failed copy leaves no ticket behind and a finished one leaves the store clean.
+        let attachments = TransferredAttachments::copy(src, dest, id, &new_id)?;
+        if let Err(error) = dest.write_ticket_with_paths_committing(&t, &[attachments.dir()]) {
+            attachments.roll_back();
+            return Err(error.into());
+        }
         Ok(t)
     })
 }
@@ -3025,8 +3030,22 @@ pub fn move_ticket(
         moved.updated_at = now.clone();
         moved.moved_to_store = None;
         moved.moved_at = None;
-        dest.write_ticket_committing(&moved)?;
-        copy_attachments(src, dest, id, id)?;
+        // HS2-52EM6V: attachments first, then the destination ticket committed with them;
+        // a failure before the tombstone takes the destination copy back out, so the ULID
+        // is never live in both stores.
+        let attachments = TransferredAttachments::copy(src, dest, id, id)?;
+        let dest_ticket = dest.ticket_path(id);
+        let dest_had_ticket = dest_ticket.exists();
+        let roll_back_destination = || {
+            if !dest_had_ticket {
+                let _ = std::fs::remove_file(&dest_ticket); // best-effort rollback
+            }
+            attachments.roll_back();
+        };
+        if let Err(error) = dest.write_ticket_with_paths_committing(&moved, &[attachments.dir()]) {
+            roll_back_destination();
+            return Err(error.into());
+        }
 
         // Source: a tombstone/redirect the UI hides (status = moved).
         let mut tombstone = orig;
@@ -3044,13 +3063,54 @@ pub fn move_ticket(
         // delete the source store's marker, as every other claim-ending write does.
         end_claim(&mut tombstone, &now);
         tombstone.updated_at = now;
-        src.write_ticket_committing(&tombstone)?;
+        let source_attachments = src.attachment_dir(id);
+        if let Err(error) = src.write_ticket_with_paths_committing(
+            &tombstone,
+            std::slice::from_ref(&source_attachments),
+        ) {
+            roll_back_destination();
+            return Err(error.into());
+        }
         // The attachments now live in the destination; drop the source working-tree copy
-        // (git history still retains them — that's the retention caveat).
-        let _ = std::fs::remove_dir_all(src.attachment_dir(id));
+        // (git history still retains them — that's the retention caveat). The tombstone's
+        // commit runs when the store pair's lock is released, so it records the removal
+        // too (HS2-52EM6V).
+        let _ = std::fs::remove_dir_all(&source_attachments);
 
         Ok(MoveOutcome { moved, tombstone })
     })
+}
+
+/// HS2-52EM6V: a ticket's attachments copied into another store for a copy or move,
+/// which a failed transfer takes back out. A directory that was already there is never
+/// removed.
+struct TransferredAttachments {
+    dir: std::path::PathBuf,
+    created: bool,
+}
+
+impl TransferredAttachments {
+    fn copy(src: &FsStore, dest: &FsStore, src_id: &Ulid, dest_id: &Ulid) -> Result<Self, OpError> {
+        let dir = dest.attachment_dir(dest_id);
+        let created = std::fs::symlink_metadata(&dir).is_err();
+        let copied = Self { dir, created };
+        if let Err(error) = copy_attachments(src, dest, src_id, dest_id) {
+            copied.roll_back();
+            return Err(error);
+        }
+        Ok(copied)
+    }
+
+    /// The directory the destination's commit names (absent when nothing was copied).
+    fn dir(&self) -> std::path::PathBuf {
+        self.dir.clone()
+    }
+
+    fn roll_back(&self) {
+        if self.created {
+            let _ = std::fs::remove_dir_all(&self.dir); // best-effort rollback
+        }
+    }
 }
 
 /// Copy a ticket's attachment files from one store to another (best-effort: no attachments
@@ -9880,3 +9940,7 @@ mod claim_status_tests;
 #[cfg(test)]
 #[path = "ops/precondition_tests.rs"]
 mod precondition_tests;
+
+#[cfg(test)]
+#[path = "ops/transfer_tests.rs"]
+mod transfer_tests;

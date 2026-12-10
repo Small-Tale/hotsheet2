@@ -1739,6 +1739,15 @@ references survive a move):
   browsing the source (or its history) can follow the pointer.
 - The **index** resolves a ULID to its single **live** instance (the non-tombstone),
   keying rows by `(store_id, id)` and excluding `moved` rows from ticket lists.
+
+**Each store commits its own side (HS2-52EM6V).** A copy or move writes the attachments
+into the destination first, then the destination ticket, and the destination's commit
+names both. A move's tombstone commit also records the removal of the source's attachment
+files, so after either operation both stores have a clean `git status`, with or without a
+remote. If the attachments cannot be copied, nothing is written to the destination. If
+the tombstone cannot be written, the destination ticket and its attachments are removed
+again, so a failed move never leaves one ULID live in two stores.
+
 - A **live claim ends** with the move (HS2-0JG1S0). Both copies record a release
   dated with the move. A source store bound to a claim backend deletes its marker
   (docs/36 §36.14). The destination starts unclaimed, because its own backend never
