@@ -1340,9 +1340,14 @@ pub enum ApplyDecision {
 }
 
 /// Decide a request to apply `template_id` with `inputs` and `choices` under an
-/// operation id that may already have an apply. Pure. The inputs compared are the
-/// ones the caller supplied, so a repeat after the template changed (a new default,
-/// a new version) is still the same apply and keeps its snapshot.
+/// operation id that may already have an apply. Pure. The inputs are compared against
+/// the apply's own snapshot of the template, so a repeat after the template changed (a
+/// new default, a new version) is still the same apply and keeps its snapshot.
+///
+/// HS2-8G32ZT: each supplied value is normalized exactly as the apply stored it (text
+/// trimmed, a blank optional text left out), so an identical retry is the same apply. An
+/// input left out of the repeat is the same only when the first apply resolved it to the
+/// snapshot's default; one it set to another value makes the repeat a conflict.
 pub fn decide_apply(
     existing: Option<&TemplateApply>,
     template_id: &str,
@@ -1352,10 +1357,10 @@ pub fn decide_apply(
     let Some(apply) = existing else {
         return ApplyDecision::New;
     };
-    let same_inputs = supplied.iter().all(|(key, value)| {
-        value.is_null() || value.as_str() == Some("") || apply.inputs.get(key) == Some(value)
-    });
-    if apply.template_id != template_id || !same_inputs || &apply.choices != choices {
+    if apply.template_id != template_id
+        || !same_applied_inputs(apply, supplied)
+        || &apply.choices != choices
+    {
         return ApplyDecision::Conflict;
     }
     if apply.state.is_final() {
@@ -1363,6 +1368,43 @@ pub fn decide_apply(
     } else {
         ApplyDecision::Resume
     }
+}
+
+/// HS2-8G32ZT: whether `supplied` resolves, against the apply's snapshot, to the inputs
+/// the apply stored. A value left out (absent, `null`, `""`, or blank text that the
+/// apply would drop) stands for its default.
+fn same_applied_inputs(apply: &TemplateApply, supplied: &BTreeMap<String, Value>) -> bool {
+    let mut given = BTreeMap::new();
+    for (key, value) in supplied {
+        if value.is_null() || value.as_str() == Some("") {
+            continue;
+        }
+        let Some(input) = apply.snapshot.inputs.iter().find(|input| &input.key == key) else {
+            return false;
+        };
+        match input_value(input, value) {
+            Ok(normalized) => {
+                given.insert(key.as_str(), normalized);
+            }
+            // Blank text resolves as if left out.
+            Err("input_missing") => {}
+            Err(_) => return false,
+        }
+    }
+    apply.snapshot.inputs.iter().all(|input| {
+        let expected = match given.get(input.key.as_str()) {
+            Some(value) => Some(value.clone()),
+            // Left out: what resolving the snapshot alone gives this input.
+            None => match &input.default {
+                Some(default) => input_value(input, default).ok(),
+                None if input.kind == InputKind::Boolean => Some(Value::Bool(false)),
+                None => None,
+            },
+        };
+        apply.inputs.get(&input.key) == expected.as_ref()
+    }) && given
+        .keys()
+        .all(|key| apply.snapshot.inputs.iter().any(|input| input.key == *key))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

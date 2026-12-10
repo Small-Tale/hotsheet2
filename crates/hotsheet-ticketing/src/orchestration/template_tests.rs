@@ -1047,3 +1047,86 @@ fn hs2_dma5dr_the_apply_lock_is_tried_without_waiting() {
     let elsewhere = TemplateApplyStore::new(home.path(), "other-0123456789ab").unwrap();
     assert!(elsewhere.try_lock().unwrap().is_some());
 }
+
+/// HS2-8G32ZT: a repeat is compared with the inputs as the apply stored them. Text is
+/// trimmed and a blank optional text is left out, so an identical retry is the same apply;
+/// an input left out stands for the snapshot's default, so leaving out one the first apply
+/// set to another value conflicts.
+#[test]
+fn hs2_8g32zt_a_repeat_compares_inputs_as_the_apply_stored_them() {
+    let none = BTreeMap::new();
+    let mut known = apply(ApplyState::WaitingPermission);
+    known.snapshot.inputs.push(
+        serde_json::from_value(json!({"key": "note", "label": "Note", "kind": "text"})).unwrap(),
+    );
+    let decide = |known: &TemplateApply, supplied: Value| {
+        decide_apply(Some(known), &id(7), &inputs(supplied), &none)
+    };
+    // Untrimmed text is the same apply as its stored, trimmed value.
+    assert_eq!(
+        decide(
+            &known,
+            json!({"feature": "  Rate limits ", "api": "api-1", "web": "web-1"})
+        ),
+        ApplyDecision::Resume
+    );
+    // A blank optional text is dropped as the first apply dropped it.
+    assert_eq!(
+        decide(
+            &known,
+            json!({"feature": "Rate limits", "api": "api-1", "web": "web-1", "note": "   "})
+        ),
+        ApplyDecision::Resume
+    );
+    // An optional text the first apply did not have is another input.
+    assert_eq!(
+        decide(
+            &known,
+            json!({"feature": "Rate limits", "api": "api-1", "web": "web-1", "note": "x"})
+        ),
+        ApplyDecision::Conflict
+    );
+    // An input the snapshot does not declare conflicts.
+    assert_eq!(
+        decide(
+            &known,
+            json!({"feature": "Rate limits", "api": "api-1", "web": "web-1", "other": "x"})
+        ),
+        ApplyDecision::Conflict
+    );
+    // Left out, a non-default value the first apply set conflicts; its default does not.
+    let mut low = known.clone();
+    low.inputs.insert("priority".into(), json!("low"));
+    assert_eq!(
+        decide(
+            &low,
+            json!({"feature": "Rate limits", "api": "api-1", "web": "web-1"})
+        ),
+        ApplyDecision::Conflict
+    );
+    assert_eq!(
+        decide(
+            &low,
+            json!({"feature": "Rate limits", "api": "api-1", "web": "web-1", "priority": "low"})
+        ),
+        ApplyDecision::Resume
+    );
+    let mut off = known.clone();
+    off.inputs.insert("contract".into(), json!(false));
+    assert_eq!(
+        decide(
+            &off,
+            json!({"feature": "Rate limits", "api": "api-1", "web": "web-1"})
+        ),
+        ApplyDecision::Conflict
+    );
+    // A finished apply is answered for the same retry.
+    known.state = ApplyState::Planning;
+    assert_eq!(
+        decide(
+            &known,
+            json!({"feature": "Rate limits ", "api": "api-1", "web": "web-1", "note": ""})
+        ),
+        ApplyDecision::Answer
+    );
+}

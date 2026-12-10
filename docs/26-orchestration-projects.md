@@ -8210,7 +8210,7 @@ available in `snapshot`.
 **Idempotency** is the pure `decide_apply`: the same operation id with the same template,
 inputs and choices answers a finished apply as recorded (`outcome: existing`) and
 resumes an unfinished one; a different template, other inputs or other choices under it
-is `template_apply_conflict`. Defaults left out of a repeat are the same apply. Because
+is `template_apply_conflict`. Defaults left out of a repeat are the same apply. A repeat is compared with the inputs as the apply stored them, against its own snapshot: text is trimmed and a blank optional text is left out, so an identical retry from the CLI or MCP is the same apply, while leaving out an input the first apply set to a value other than its default conflicts (HS2-8G32ZT). Because
 the record keeps the snapshot, a repeat after the template changed still applies the
 version it started with, and the goal's brief is never rewritten.
 
