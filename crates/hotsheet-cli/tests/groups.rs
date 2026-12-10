@@ -488,3 +488,31 @@ fn hs2_4rbnty_merge_and_delete_take_several_groups_headlessly() {
         .stderr(predicate::str::contains("succeeded").not());
     p.hs().args(["group", "delete"]).assert().failure();
 }
+
+#[test]
+fn hs2_00k0m0_the_project_refuses_an_id_its_registry_never_named() {
+    let p = project();
+    // An invented id inside the project is refused; no ticket is created with it.
+    p.hs()
+        .args(["new", "--title", "invented", "--group", "TFNC9K4AZS"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "group id 'TFNC9K4AZS' is not in this project's group registry",
+        ));
+    assert!(p.stdout(&["groups"]).contains("(no groups)"));
+    // A placeholder that a ticket already uses (written by a bare store) can be joined.
+    let out = p
+        .bare()
+        .args(["new", "--title", "shared", "--group", ID])
+        .assert()
+        .success();
+    assert!(!out.get_output().stdout.is_empty());
+    let (slug, _) = p.new_ticket(&["--title", "joins"]);
+    p.stdout(&["edit", &slug, "--group", ID]);
+    assert_eq!(p.group_of(&slug).as_deref(), Some(ID));
+    // A name still creates and publishes its registry entry.
+    p.stdout(&["edit", &slug, "--group", "Release"]);
+    let release = p.group_of(&slug).unwrap();
+    assert_eq!(p.registry_name(&release).as_deref(), Some("Release"));
+}

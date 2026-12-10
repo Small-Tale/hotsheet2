@@ -217,40 +217,54 @@ fn listing(
 fn hs2_9kzsd4_names_resolve_through_the_registry_and_stores_take_ids_only() {
     let (_dir, registry) = registry();
     // A name creates one entry; any spelling of it reuses that entry.
-    let id = resolve_group_input(Some(&registry), "  Board   drag ")
+    let id = resolve_group_input(Some(&registry), "  Board   drag ", unchecked_id)
         .unwrap()
         .unwrap();
     assert!(hotsheet_model::is_group_id(&id));
     assert_eq!(registry.name(&id).unwrap().as_deref(), Some("Board drag"));
     assert_eq!(
-        resolve_group_input(Some(&registry), "BOARD DRAG").unwrap(),
+        resolve_group_input(Some(&registry), "BOARD DRAG", unchecked_id).unwrap(),
         Some(id.clone())
     );
-    // An id is used as that id, known or not.
+    // A registered id is used as that id.
     assert_eq!(
-        resolve_group_input(Some(&registry), &id).unwrap(),
+        resolve_group_input(Some(&registry), &id, unchecked_id).unwrap(),
         Some(id.clone())
     );
     assert_eq!(
-        resolve_group_input(None, " 7K3M9P2QXA ")
+        resolve_group_input(None, " 7K3M9P2QXA ", unchecked_id)
             .unwrap()
             .as_deref(),
         Some("7K3M9P2QXA")
     );
     // Without a project, a name is refused rather than written as a legacy value.
     assert!(matches!(
-        resolve_group_input(None, "Sprint"),
+        resolve_group_input(None, "Sprint", unchecked_id),
         Err(GroupError::RegistryRequired(name)) if name == "Sprint"
     ));
-    assert_eq!(resolve_group_input(None, "   ").unwrap(), None);
+    assert_eq!(
+        resolve_group_input(None, "   ", unchecked_id).unwrap(),
+        None
+    );
     assert!(matches!(
-        resolve_group_input(Some(&registry), "a\nb"),
+        resolve_group_input(Some(&registry), "a\nb", unchecked_id),
         Err(GroupError::InvalidName(_))
     ));
-    assert_eq!(resolve_group_change(None, None).unwrap(), None);
-    assert_eq!(resolve_group_change(None, Some(None)).unwrap(), Some(None));
     assert_eq!(
-        resolve_group_change(Some(&registry), Some(Some("board drag".into()))).unwrap(),
+        resolve_group_change(None, None, unchecked_id).unwrap(),
+        None
+    );
+    assert_eq!(
+        resolve_group_change(None, Some(None), unchecked_id).unwrap(),
+        Some(None)
+    );
+    assert_eq!(
+        resolve_group_change(
+            Some(&registry),
+            Some(Some("board drag".into())),
+            unchecked_id
+        )
+        .unwrap(),
         Some(Some(id.clone()))
     );
     assert_eq!(registry.names().unwrap().len(), 1, "no duplicate entry");
@@ -508,7 +522,7 @@ fn hs2_9kzsd4_ungroup_clears_members_and_keeps_the_registry_entry() {
     ));
     // The entry stays, so the name comes back with the same id.
     assert_eq!(
-        resolve_group_input(Some(&registry), "Sprint").unwrap(),
+        resolve_group_input(Some(&registry), "Sprint", unchecked_id).unwrap(),
         Some(sprint.clone())
     );
     // Legacy groups ungroup by name too, and a store with no project ungroups by id.
@@ -932,4 +946,46 @@ fn hs2_pdshnn_query_filters_by_group_and_has_group() {
         sorted(vec![a.id, d.id]),
         "legacy names and resolved ids both match"
     );
+}
+
+#[test]
+fn hs2_00k0m0_an_id_the_registry_never_named_is_refused_unless_a_ticket_uses_it() {
+    let (_dir, registry) = registry();
+    let (_store_dir, store) = store();
+    let in_store = |id: &str| Ok(GroupDirectory::scan(&store)?.uses(id));
+    // An invented id: neither registered nor used. Refused, and nothing is written.
+    assert!(matches!(
+        resolve_group_input(Some(&registry), "TFNC9K4AZS", in_store),
+        Err(GroupError::UnregisteredId(id)) if id == "TFNC9K4AZS"
+    ));
+    assert!(matches!(
+        resolve_group_change(Some(&registry), Some(Some(" TFNC9K4AZS ".into())), in_store),
+        Err(GroupError::UnregisteredId(_))
+    ));
+    assert!(registry.names().unwrap().is_empty(), "no entry is invented");
+    // A registered id is accepted without asking whether a ticket uses it.
+    let (named, _, _) = registry.find_or_create("Release").unwrap();
+    assert_eq!(
+        resolve_group_input(Some(&registry), &named, |_| panic!("not asked")).unwrap(),
+        Some(named.clone())
+    );
+    // An unknown-id placeholder that a ticket already stores (a store shared with another
+    // project, or a registry not yet pulled, §35.1) can still be joined.
+    create(&store, "placeholder member", Some("7K3M9P2QXA"));
+    assert_eq!(
+        resolve_group_input(Some(&registry), "7K3M9P2QXA", in_store).unwrap(),
+        Some("7K3M9P2QXA".to_owned())
+    );
+    // Without a registry an id cannot be checked and is kept, as before.
+    assert_eq!(
+        resolve_group_input(None, "TFNC9K4AZS", |_| panic!("not asked")).unwrap(),
+        Some("TFNC9K4AZS".to_owned())
+    );
+    // The only unnamed group listed is the placeholder that predates the check.
+    let unnamed = listing(&[&store], Some(&registry))
+        .into_iter()
+        .filter(|(_, _, _, named, _, _)| !named)
+        .map(|(id, ..)| id)
+        .collect::<Vec<_>>();
+    assert_eq!(unnamed, vec!["7K3M9P2QXA".to_owned()]);
 }

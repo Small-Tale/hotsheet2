@@ -80,6 +80,13 @@ pub enum GroupError {
     RegistryRequired(String),
     #[error("{0}")]
     InvalidMerge(&'static str),
+    /// HS2-00K0M0: an id that this project's registry does not name and no listed ticket
+    /// uses. Writing it would invent an unnamed placeholder group.
+    #[error(
+        "group id '{0}' is not in this project's group registry and no ticket uses it; pass a \
+         group name to create the group, or an id from `groups list`"
+    )]
+    UnregisteredId(String),
 }
 
 /// Every grouped ticket of one namespace: a store, or the stores a project connects.
@@ -141,6 +148,12 @@ impl GroupDirectory {
             .filter(|member| group_value_key(&member.value) == key)
             .map(|member| member.id)
             .collect()
+    }
+
+    /// Whether any ticket of this namespace, Trash included, stores the group `id`: an
+    /// unknown-id placeholder a write may still join (HS2-00K0M0).
+    pub fn uses(&self, id: &str) -> bool {
+        !self.member_ids(&group_value_key(id)).is_empty()
     }
 
     /// Whether any ticket still holds a legacy name value.
@@ -265,18 +278,32 @@ pub fn find_group(
     Ok(target(first))
 }
 
-/// Resolve a requested group for a ticket write to the value to store. An id is used as
-/// that id. Any other text is a name: with a project registry it resolves to the group
-/// with that name, creating a registry entry when none exists; without one it is
-/// refused, because a store alone cannot name groups. `Ok(None)` clears the group.
+/// Resolve a requested group for a ticket write to the value to store. Any text that is
+/// not an id is a name: with a project registry it resolves to the group with that name,
+/// creating a registry entry when none exists; without one it is refused, because a store
+/// alone cannot name groups. `Ok(None)` clears the group.
+///
+/// An id is stored as that id. With a project registry it must be one the registry names
+/// or one a listed ticket already uses (an unknown-id placeholder, §35.1); `in_use` answers
+/// the second question and is asked only when the registry does not name the id. Any other
+/// id is refused with [`GroupError::UnregisteredId`], so a mistyped or invented id never
+/// creates an unnamed group (HS2-00K0M0). Without a registry an id cannot be checked and is
+/// kept, as before.
 pub fn resolve_group_input(
     registry: Option<&GroupRegistry>,
     input: &str,
+    in_use: impl FnOnce(&str) -> Result<bool, GroupError>,
 ) -> Result<Option<String>, GroupError> {
     let Some(name) = normalize_group_name(input)? else {
         return Ok(None);
     };
     if is_group_id(&name) {
+        if let Some(registry) = registry
+            && registry.name(&name)?.is_none()
+            && !in_use(&name)?
+        {
+            return Err(GroupError::UnregisteredId(name));
+        }
         return Ok(Some(name));
     }
     let registry = registry.ok_or_else(|| GroupError::RegistryRequired(name.clone()))?;
@@ -288,11 +315,17 @@ pub fn resolve_group_input(
 pub fn resolve_group_change(
     registry: Option<&GroupRegistry>,
     change: Option<Option<String>>,
+    in_use: impl FnOnce(&str) -> Result<bool, GroupError>,
 ) -> Result<Option<Option<String>>, GroupError> {
     match change {
-        Some(Some(input)) => resolve_group_input(registry, &input).map(Some),
+        Some(Some(input)) => resolve_group_input(registry, &input, in_use).map(Some),
         other => Ok(other),
     }
+}
+
+/// Without a project registry nothing can name a group, so an id is never checked.
+pub fn unchecked_id(_: &str) -> Result<bool, GroupError> {
+    Ok(true)
 }
 
 impl GroupError {

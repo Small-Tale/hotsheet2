@@ -121,9 +121,11 @@ pub(crate) fn resolve_for_store(
     if !matches!(change, Some(Some(_))) {
         return Ok(change);
     }
+    // HS2-00K0M0: an id the registry does not name must already be in use in the store.
     Ok(groups::resolve_group_change(
         registry_for(store).as_ref(),
         change,
+        |id| Ok(groups::GroupDirectory::scan(store)?.uses(id)),
     )?)
 }
 

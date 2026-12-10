@@ -1786,15 +1786,15 @@ members in each of them, one locked write and one commit per store, publishing t
 index updates and change events as a batch update. Errors use the standard
 `{"error":"…","code":"…"}` body:
 
-| Status | `code`                    | When                                                                                         |
-| ------ | ------------------------- | -------------------------------------------------------------------------------------------- |
-| 400    | `invalid_group_name`      | The name is empty (create, rename target), over 120 characters, or holds a control character |
-| 400    | `group_registry_required` | A name, rename, create, or migrate on a store or connection, which has no registry           |
-| 400    | `invalid_group_merge`     | `from` and `into` are one group, or `into` is a legacy name (migrate first)                  |
-| 404    | `group_not_found`         | No listed group matches the id or name                                                       |
-| 409    | `group_name_taken`        | `to` is a different listed group; a case- or spacing-only change is allowed                  |
-| 409    | `group_ambiguous`         | A name matches several (duplicate) groups; use an id                                         |
-| 409    | (none)                    | `provider connection '<id>' does not support 'groups'`                                       |
+| Status | `code`                    | When                                                                                                                              |
+| ------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 400    | `invalid_group_name`      | The name is empty (create, rename target), over 120 characters, or holds a control character                                      |
+| 400    | `group_registry_required` | A name, rename, create, or migrate on a store or connection, which has no registry                                                |
+| 400    | `invalid_group_merge`     | `from` and `into` are one group, or `into` is a legacy name (migrate first)                                                       |
+| 404    | `group_not_found`         | No listed group matches the id or name; on a project ticket write, an id the registry never named and no ticket uses (HS2-00K0M0) |
+| 409    | `group_name_taken`        | `to` is a different listed group; a case- or spacing-only change is allowed                                                       |
+| 409    | `group_ambiguous`         | A name matches several (duplicate) groups; use an id                                                                              |
+| 409    | (none)                    | `provider connection '<id>' does not support 'groups'`                                                                            |
 
 Headless parity: `hotsheet-cli new --group`, `edit --group/--clear-group`, `batch
 --group/--clear-group`, `ls --group/--has-group/--no-group`, `groups [--json]`, and `group

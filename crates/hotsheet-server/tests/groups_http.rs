@@ -660,7 +660,32 @@ async fn hs2_9kzsd4_a_checkout_names_groups_through_its_registry_across_git_sour
         ] })
     );
 
-    // An id this project does not name shows a placeholder until a rename names it.
+    // HS2-00K0M0: the project refuses an id its registry never named that no ticket uses,
+    // so an invented id never becomes an unnamed group. The ticket is unchanged.
+    let (status, error) = send(
+        router,
+        "PATCH",
+        &format!("{base}/tickets/{}", qualified(&c)),
+        Some(json!({ "group": ID })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+    assert_eq!(error["code"], "group_not_found", "{error}");
+    assert!(error.to_string().contains("group registry"), "{error}");
+    // A store without a project cannot check ids, so it is where an unknown id comes from
+    // (a store shared with another project, or a registry not yet pulled).
+    ok(
+        router,
+        "PATCH",
+        &format!(
+            "/stores/{}/tickets/{}",
+            project.git[1],
+            ticket(&c)["slug"].as_str().unwrap()
+        ),
+        Some(json!({ "group": ID })),
+    )
+    .await;
+    // That placeholder is in use, so the project lets a ticket join it.
     ok(
         router,
         "PATCH",
@@ -668,6 +693,7 @@ async fn hs2_9kzsd4_a_checkout_names_groups_through_its_registry_across_git_sour
         Some(json!({ "group": ID })),
     )
     .await;
+    // An id this project does not name shows a placeholder until a rename names it.
     let listed = ok(router, "GET", &format!("{base}/groups"), None).await;
     assert!(
         listed["groups"]

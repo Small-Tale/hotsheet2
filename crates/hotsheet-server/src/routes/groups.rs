@@ -44,7 +44,9 @@ pub(crate) fn group_error(error: GroupError) -> ApiError {
         )
         | GroupError::InvalidName(_)
         | GroupError::EmptyName => (StatusCode::BAD_REQUEST, INVALID_GROUP_NAME_CODE),
-        GroupError::UnknownGroup(_) => (StatusCode::NOT_FOUND, GROUP_NOT_FOUND_CODE),
+        GroupError::UnknownGroup(_) | GroupError::UnregisteredId(_) => {
+            (StatusCode::NOT_FOUND, GROUP_NOT_FOUND_CODE)
+        }
         GroupError::NameTaken(_) => (StatusCode::CONFLICT, GROUP_NAME_TAKEN_CODE),
         GroupError::Ambiguous(_) => (StatusCode::CONFLICT, GROUP_AMBIGUOUS_CODE),
         GroupError::RegistryRequired(_) => (StatusCode::BAD_REQUEST, GROUP_REGISTRY_REQUIRED_CODE),
@@ -77,7 +79,7 @@ pub(crate) fn directory(entries: &[StoreEntry]) -> Result<GroupDirectory, ApiErr
 pub(crate) fn resolve_for_write(
     change: Option<Option<String>>,
 ) -> Result<Option<Option<String>>, ApiError> {
-    groups::resolve_group_change(None, change).map_err(group_error)
+    groups::resolve_group_change(None, change, groups::unchecked_id).map_err(group_error)
 }
 
 /// Resolve a requested group change through the checkout's registry: a name becomes the
@@ -91,7 +93,27 @@ pub(crate) fn resolve_for_checkout(
         return Ok(change);
     }
     let registry = checkout_registry(state, reference)?;
-    groups::resolve_group_change(Some(&registry), change).map_err(group_error)
+    // HS2-00K0M0: an id the registry does not name must already be in use in the project.
+    let mut failure = None;
+    let resolved = groups::resolve_group_change(Some(&registry), change, |id| {
+        let entries = checkout_entries(state, reference).map(|entries| {
+            entries
+                .into_iter()
+                .map(|(_, entry)| entry)
+                .collect::<Vec<_>>()
+        });
+        match entries.and_then(|entries| directory(&entries)) {
+            Ok(directory) => Ok(directory.uses(id)),
+            Err(error) => {
+                failure = Some(error);
+                Err(GroupError::UnregisteredId(id.to_owned()))
+            }
+        }
+    });
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    resolved.map_err(group_error)
 }
 
 /// Validate a group for a provider-connection write: an invalid name is the caller's

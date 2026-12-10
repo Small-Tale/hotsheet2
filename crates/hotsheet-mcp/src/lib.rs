@@ -2621,8 +2621,13 @@ mod core_backend {
                 Some(Value::String(name)) => Some(Some(name.clone())),
                 Some(_) => return Err(bad_request("group must be a string or null")),
             };
-            hotsheet_ticketing::groups::resolve_group_change(self.group_registry().as_ref(), change)
-                .map_err(group_err)
+            // HS2-00K0M0: an id the registry does not name must already be in use here.
+            hotsheet_ticketing::groups::resolve_group_change(
+                self.group_registry().as_ref(),
+                change,
+                |id| Ok(hotsheet_ticketing::groups::GroupDirectory::scan(&self.store)?.uses(id)),
+            )
+            .map_err(group_err)
         }
 
         /// The checkout and its opened git stores. A checkout-wide listing also accepts a
@@ -5392,7 +5397,7 @@ mod core_backend {
             | GroupError::RegistryRequired(_)
             | GroupError::InvalidMerge(_) => 400,
             GroupError::Registry(_) => 500,
-            GroupError::UnknownGroup(_) => 404,
+            GroupError::UnknownGroup(_) | GroupError::UnregisteredId(_) => 404,
             GroupError::NameTaken(_) | GroupError::Ambiguous(_) => 409,
         };
         match error {

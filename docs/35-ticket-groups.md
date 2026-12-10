@@ -31,7 +31,13 @@ surfaces in [04-core-server-cli.md](04-core-server-cli.md).
 - **Unknown ids.** A ticket can name an id that this project's registry does not name,
   for example a store shared with another project, or a registry not yet pulled. The group
   is listed under the placeholder `Group <id>` (`named: false`) and is never dropped;
-  renaming it gives it a name in this project.
+  renaming it gives it a name in this project. A ticket write inside a project
+  (create, edit, batch, CLI, MCP or HTTP) accepts an id only when the registry names it
+  or a ticket of the project already stores it, so such a placeholder can still be
+  joined. Any other id is refused (`group_not_found`, HS2-00K0M0) rather than inventing
+  an unnamed group: pass a name to create a group. Existing placeholders are found with
+  `hotsheet-cli groups` (`named: false`) and `ls --group <id>`, and are named with
+  `group rename <id> <name>` or moved with `group merge`.
 - **Duplicates.** Two clones can each create a group with the same name, leaving two ids.
   Both are listed and flagged `duplicate` until a merge moves one id's members onto the
   other. A duplicated name is ambiguous: operations that name it need the id.
@@ -41,7 +47,8 @@ surfaces in [04-core-server-cli.md](04-core-server-cli.md).
   gives it an id.
 - **Stores without a project.** A store or connection addressed without its checkout
   (the default-store and `/stores` routes, `hotsheet-cli -C <store>` from outside a linked
-  checkout) has no registry. It lists ids under placeholders, accepts ids only, and
+  checkout) has no registry. It lists ids under placeholders, accepts ids only (any id,
+  because nothing there can name one), and
   refuses create, rename, and migrate with `group_registry_required`.
 - Ticketing stays provider-neutral. `ProviderCapabilities.groups` reports whether a
   source stores groups. Markdown/Git does. GitHub, GitLab, and Jira report `false` and

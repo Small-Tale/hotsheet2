@@ -1913,8 +1913,10 @@ impl GitProvider {
             return Ok(None);
         }
         self.require_groups()?;
-        Ok(crate::groups::resolve_group_change(None, change)
-            .map_err(crate::groups::GroupError::into_store_error)?)
+        Ok(
+            crate::groups::resolve_group_change(None, change, crate::groups::unchecked_id)
+                .map_err(crate::groups::GroupError::into_store_error)?,
+        )
     }
 }
 

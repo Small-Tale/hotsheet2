@@ -1951,8 +1951,9 @@ Ticket groups (HS2-3XNTSD, HS2-9KZSD4, [35-ticket-groups.md](35-ticket-groups.md
   `crates/hotsheet-model/src/group.rs` owns group ids (`is_group_id`, `new_group_id`), the
   legacy-name reader rule (`GroupValue`), name normalization, and the comparison keys every
   reader and writer uses. `crates/hotsheet-ticketing/src/groups.rs` derives the group
-  directory and implements name resolution, list, create, rename, ungroup, merge, and the
-  explicit migration; `groups/registry.rs` is the project group registry, one committed
+  directory and implements name resolution (a project write refuses an id the registry never
+  named that no ticket uses, `GroupError::UnregisteredId`, HS2-00K0M0), list, create, rename,
+  ungroup, merge, and the explicit migration; `groups/registry.rs` is the project group registry, one committed
   file per group under `<checkout>/.hotsheet2/groups/<id>.json`; `groups/git_sync.rs`
   commits registry writes in the code checkout (`git commit --only`) and pushes
   registry-only fast-forwards to the branch's upstream. Its `projection.rs` publishes
