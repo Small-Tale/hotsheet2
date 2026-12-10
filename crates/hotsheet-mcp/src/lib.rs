@@ -396,11 +396,12 @@ fn base_tools_list() -> Value {
         },
         {
             "name": "hotsheet_assign",
-            "description": "Replace assignees and/or add review requests. Emits targeted assignment notifications when using a server.",
+            "description": "Replace assignees, remove review requests and/or add review requests. Removals (by request id, or by email for every request of that person) apply before additions. Emits targeted assignment notifications when using a server.",
             "inputSchema": { "type": "object", "properties": {
                 "id": str_prop("slug or ULID"),
                 "assignees": { "type": "array", "items": { "type": "string" } },
                 "reviews": { "type": "array", "items": { "type": "object", "properties": { "who": str_prop("git email"), "kind": str_prop("feedback|review|fyi|work") }, "required": ["who","kind"] } },
+                "remove_reviews": { "type": "array", "items": str_prop("review request id, or a git email to remove every request for that person") },
                 "checkout": str_prop("optional checkout id/alias/path"), "connection": str_prop("optional ticket-provider connection id")
             }, "required": ["id"] }
         },
@@ -4386,8 +4387,21 @@ mod core_backend {
                             })
                         })
                         .collect::<Result<Vec<_>, BackendError>>()?;
-                    let assigned = ops::assign(&self.store, &t.id, now, assignees, reviews)
-                        .map_err(store_err)?;
+                    // HS2-GWT24J: removals by request id or email, applied before additions.
+                    let remove_reviews = body
+                        .get("remove_reviews")
+                        .filter(|v| !v.is_null())
+                        .map(|_| str_vec(body, "remove_reviews"))
+                        .unwrap_or_default();
+                    let assigned = ops::assign_changes(
+                        &self.store,
+                        &t.id,
+                        now,
+                        assignees,
+                        reviews,
+                        &remove_reviews,
+                    )
+                    .map_err(store_err)?;
                     self.api(&assigned)
                 }
                 "PATCH" if ticket_id(path).is_some() => {
@@ -8375,6 +8389,54 @@ mod tests {
             assigned["review_requests"][0]["who"],
             "reviewer@example.com"
         );
+    }
+
+    /// HS2-GWT24J: `remove_reviews` clears review requests by email or id without a server,
+    /// and the schema names the field.
+    #[test]
+    fn hs2_gwt24j_assign_tool_removes_review_requests() {
+        let (_d, backend) = core();
+        let created = call(&backend, "hotsheet_create", json!({"title":"Review me"}));
+        let added = call(
+            &backend,
+            "hotsheet_assign",
+            json!({
+                "id": created["slug"],
+                "reviews": [
+                    {"who":"dana@example.com","kind":"feedback"},
+                    {"who":"sam@example.com","kind":"review"}
+                ]
+            }),
+        );
+        assert_eq!(added["review_requests"].as_array().unwrap().len(), 2);
+        let removed = call(
+            &backend,
+            "hotsheet_assign",
+            json!({"id": created["slug"], "remove_reviews": ["dana@example.com"]}),
+        );
+        let left = removed["review_requests"].as_array().unwrap();
+        assert_eq!(left.len(), 1, "{removed}");
+        assert_eq!(left[0]["who"], "sam@example.com");
+        let by = left[0]["by"].as_str().unwrap().to_owned();
+        let cleared = call(
+            &backend,
+            "hotsheet_assign",
+            json!({"id": created["slug"], "remove_reviews": [by]}),
+        );
+        assert!(
+            cleared["review_requests"]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+            "{cleared}"
+        );
+        let schema = tools_list()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "hotsheet_assign")
+            .cloned()
+            .unwrap();
+        assert!(schema["inputSchema"]["properties"]["remove_reviews"].is_object());
     }
 
     #[test]

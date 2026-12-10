@@ -18056,6 +18056,100 @@ async fn assign_endpoint_emits_recipient_payloads_and_targeted_notifications() {
     assert!(notices[0]["created_at_ms"].as_u64().unwrap() > 0);
 }
 
+/// HS2-GWT24J: `remove_reviews` on the assign route clears review requests by email or id,
+/// before any additions, and the `review_requested` view empties.
+#[tokio::test]
+async fn hs2_gwt24j_assign_endpoint_removes_review_requests() {
+    let (_d, st) = state();
+    let app = app(st);
+    let created = body_json(
+        app.clone()
+            .oneshot(authed(
+                "POST",
+                "/tickets",
+                Some(r#"{"title":"Review this"}"#),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let slug = created["slug"].as_str().unwrap().to_owned();
+    let assign = |body: &'static str| {
+        let app = app.clone();
+        let slug = slug.clone();
+        async move {
+            body_json(
+                app.oneshot(authed(
+                    "POST",
+                    &format!("/tickets/{slug}/assign"),
+                    Some(body),
+                ))
+                .await
+                .unwrap(),
+            )
+            .await
+        }
+    };
+    let added = assign(
+        r#"{"reviews":[{"who":"dana@example.com","kind":"feedback"},{"who":"sam@example.com","kind":"review"}]}"#,
+    )
+    .await;
+    assert_eq!(added["review_requests"].as_array().unwrap().len(), 2);
+    let listed = |who: &'static str| {
+        let app = app.clone();
+        async move {
+            body_json(
+                app.oneshot(authed(
+                    "GET",
+                    &format!("/tickets?review_requested={who}"),
+                    None,
+                ))
+                .await
+                .unwrap(),
+            )
+            .await
+        }
+    };
+    assert_eq!(
+        listed("dana%40example.com").await.as_array().unwrap().len(),
+        1
+    );
+
+    // Remove Dana by email and replace Sam's request in the same call.
+    let changed = assign(
+        r#"{"remove_reviews":["dana@example.com","sam@example.com"],"reviews":[{"who":"sam@example.com","kind":"fyi"}]}"#,
+    )
+    .await;
+    let requests = changed["review_requests"].as_array().unwrap();
+    assert_eq!(requests.len(), 1, "{changed}");
+    assert_eq!(requests[0]["who"], "sam@example.com");
+    assert_eq!(requests[0]["kind"], "fyi");
+    assert!(
+        listed("dana%40example.com")
+            .await
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // By request id.
+    let id = requests[0]["by"].as_str().unwrap().to_owned();
+    let body: &'static str =
+        Box::leak(format!(r#"{{"remove_reviews":["{id}"]}}"#).into_boxed_str());
+    let cleared = assign(body).await;
+    assert!(
+        cleared["review_requests"].as_array().unwrap().is_empty(),
+        "{cleared}"
+    );
+    assert!(
+        listed("sam%40example.com")
+            .await
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
 struct FakeTts;
 impl hotsheet_server::tts::TtsProvider for FakeTts {
     fn id(&self) -> &str {

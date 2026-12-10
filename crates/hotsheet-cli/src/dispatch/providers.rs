@@ -187,7 +187,19 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             clear,
             me,
             reviews,
-        } => cmd_provider_assign(path, &connection, &id, to, clear, me, reviews),
+            remove_reviews,
+        } => cmd_provider_assign(
+            path,
+            &connection,
+            &id,
+            to,
+            clear,
+            me,
+            ReviewChanges {
+                add: reviews,
+                remove: remove_reviews,
+            },
+        ),
         Cmd::ProviderAdvisoryClaim {
             checkout,
             connection,
@@ -1239,6 +1251,13 @@ fn check_remote_commits(
     Ok(outcome)
 }
 
+/// The review-request changes of one `provider-assign` (HS2-GWT24J): `email:kind` requests
+/// to add and selectors (request id or email) to remove first.
+pub(crate) struct ReviewChanges {
+    pub(crate) add: Vec<String>,
+    pub(crate) remove: Vec<String>,
+}
+
 pub(crate) fn cmd_provider_assign(
     path: &Path,
     connection: &str,
@@ -1246,8 +1265,12 @@ pub(crate) fn cmd_provider_assign(
     to: Vec<String>,
     clear: bool,
     me: bool,
-    review: Vec<String>,
+    reviews: ReviewChanges,
 ) -> Result<()> {
+    let ReviewChanges {
+        add: review,
+        remove: remove_reviews,
+    } = reviews;
     let provider = configured_provider(path, connection)?;
     let capabilities = provider.descriptor().capabilities;
     if !capabilities.assignment {
@@ -1258,11 +1281,11 @@ pub(crate) fn cmd_provider_assign(
         println!("{}", serde_json::to_string_pretty(&ticket)?);
         return Ok(());
     }
-    if !review.is_empty() && !capabilities.review_requests {
+    if (!review.is_empty() || !remove_reviews.is_empty()) && !capabilities.review_requests {
         bail!("provider connection '{connection}' does not support review requests");
     }
-    if !clear && to.is_empty() && review.is_empty() {
-        bail!("provide --to, --clear, --me, or --review");
+    if !clear && to.is_empty() && review.is_empty() && remove_reviews.is_empty() {
+        bail!("provide --to, --clear, --me, --review, or --remove-review");
     }
     let assignees = if clear {
         Some(Vec::new())
@@ -1287,7 +1310,7 @@ pub(crate) fn cmd_provider_assign(
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let ticket = provider.assign(id, at, assignees, reviews)?;
+    let ticket = provider.assign_changes(id, at, assignees, reviews, remove_reviews)?;
     println!("{}", serde_json::to_string_pretty(&ticket)?);
     Ok(())
 }

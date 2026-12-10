@@ -1673,6 +1673,26 @@ pub trait TicketProvider: Send + Sync {
         assignees: Option<Vec<String>>,
         reviews: Vec<ReviewRequest>,
     ) -> Result<ApiTicket, ProviderError>;
+    /// [`TicketProvider::assign`] that also removes review requests, each named by its
+    /// ULID or the requested person's email (HS2-GWT24J). A provider without removable
+    /// review requests refuses a removal by capability name; with nothing to remove this
+    /// is a plain assign.
+    fn assign_changes(
+        &self,
+        native_id: &str,
+        now: Timestamp,
+        assignees: Option<Vec<String>>,
+        reviews: Vec<ReviewRequest>,
+        remove_reviews: Vec<String>,
+    ) -> Result<ApiTicket, ProviderError> {
+        if remove_reviews.is_empty() {
+            return self.assign(native_id, now, assignees, reviews);
+        }
+        Err(ProviderError::Unsupported {
+            connection_id: self.descriptor().connection_id,
+            capability: "review_request_remove",
+        })
+    }
     fn claim_next(
         &self,
         now: Timestamp,
@@ -2645,8 +2665,26 @@ impl TicketProvider for GitProvider {
         assignees: Option<Vec<String>>,
         reviews: Vec<ReviewRequest>,
     ) -> Result<ApiTicket, ProviderError> {
+        self.assign_changes(native_id, now, assignees, reviews, Vec::new())
+    }
+
+    fn assign_changes(
+        &self,
+        native_id: &str,
+        now: Timestamp,
+        assignees: Option<Vec<String>>,
+        reviews: Vec<ReviewRequest>,
+        remove_reviews: Vec<String>,
+    ) -> Result<ApiTicket, ProviderError> {
         let ticket = self.ticket(native_id)?;
-        let updated = ops::assign(&self.store, &ticket.id, now, assignees, reviews)?;
+        let updated = ops::assign_changes(
+            &self.store,
+            &ticket.id,
+            now,
+            assignees,
+            reviews,
+            &remove_reviews,
+        )?;
         Ok(ApiTicket::from_provider(
             &updated,
             &self.connection_id,
@@ -4343,6 +4381,57 @@ mod tests {
         ));
     }
 
+    /// HS2-GWT24J: the Git provider adds and removes review requests through one write.
+    #[test]
+    fn hs2_gwt24j_git_provider_removes_review_requests() {
+        let (_dir, provider) = git_provider();
+        let id = Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FAV").unwrap();
+        crate::ops::create(
+            &provider.store,
+            id,
+            "HS",
+            Timestamp::new("2026-08-26T00:00:00Z"),
+            crate::ops::NewTicket::default(),
+        )
+        .unwrap();
+        let request = |who: &str| ReviewRequest {
+            who: who.into(),
+            kind: hotsheet_model::ReviewKind::Review,
+            by: Ulid::new(),
+            at: Timestamp::new("2026-08-26T00:00:01Z"),
+            requested_by: None,
+        };
+        let native = id.to_string();
+        let added = provider
+            .assign(
+                &native,
+                Timestamp::new("2026-08-26T00:00:01Z"),
+                None,
+                vec![request("dana@example.com"), request("sam@example.com")],
+            )
+            .unwrap();
+        assert_eq!(added.review_requests.len(), 2);
+        let removed = provider
+            .assign_changes(
+                &native,
+                Timestamp::new("2026-08-26T00:00:02Z"),
+                None,
+                Vec::new(),
+                vec!["dana@example.com".into()],
+            )
+            .unwrap();
+        assert_eq!(
+            removed
+                .review_requests
+                .iter()
+                .map(|r| r.who.as_str())
+                .collect::<Vec<_>>(),
+            ["sam@example.com"]
+        );
+        let on_disk = provider.store.read_ticket(&id).unwrap();
+        assert_eq!(on_disk.review_requests.len(), 1);
+    }
+
     #[test]
     fn git_provider_preserves_initial_backlog_status() {
         let (_dir, provider) = git_provider();
@@ -4531,6 +4620,20 @@ mod tests {
             Failing.delete_attachment("1", "2", Timestamp::new("2026-08-26T00:00:00Z")),
             Err(ProviderError::Unsupported {
                 capability: "attachment_delete",
+                ..
+            })
+        ));
+        // HS2-GWT24J: so does a review-request removal it cannot perform.
+        assert!(matches!(
+            Failing.assign_changes(
+                "1",
+                Timestamp::new("2026-08-26T00:00:00Z"),
+                None,
+                Vec::new(),
+                vec!["dana@example.com".into()],
+            ),
+            Err(ProviderError::Unsupported {
+                capability: "review_request_remove",
                 ..
             })
         ));

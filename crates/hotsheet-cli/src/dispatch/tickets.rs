@@ -120,7 +120,8 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             to,
             clear,
             review,
-        } => cmd_assign(path, &id, to, clear, review),
+            remove_review,
+        } => cmd_assign(path, &id, to, clear, review, &remove_review),
         Cmd::People { cmd } => cmd_people(path, cmd),
         Cmd::Read { id } => cmd_read(path, &id),
         Cmd::Groups { json, all } => super::groups::cmd_groups(path, json, all),
@@ -462,6 +463,7 @@ pub(crate) fn cmd_assign(
     to: Vec<String>,
     clear: bool,
     review: Vec<String>,
+    remove_review: &[String],
 ) -> Result<()> {
     let store = FsStore::open(path)?;
     let ticket =
@@ -493,7 +495,14 @@ pub(crate) fn cmd_assign(
         })
         .collect::<Result<Vec<_>>>()?;
 
-    let t = ops::assign(&store, &ticket.id, now, set_assignees, reviews)?;
+    let t = ops::assign_changes(
+        &store,
+        &ticket.id,
+        now,
+        set_assignees,
+        reviews,
+        remove_review,
+    )?;
     let names = if t.assignees.is_empty() {
         "(none)".to_string()
     } else {

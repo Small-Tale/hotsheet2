@@ -327,10 +327,13 @@ enum Cmd {
         #[arg(long)]
         clear: bool,
         /// Assign to the provider account authenticated by this connection.
-        #[arg(long, conflicts_with_all = ["to", "clear", "reviews"])]
+        #[arg(long, conflicts_with_all = ["to", "clear", "reviews", "remove_reviews"])]
         me: bool,
         #[arg(long = "review")]
         reviews: Vec<String>,
+        /// Remove review requests by request id or person email (HS2-GWT24J).
+        #[arg(long = "remove-review", value_name = "EMAIL|REQUEST-ID")]
+        remove_reviews: Vec<String>,
     },
     /// Inspect or write a Jira advisory process claim for a linked checkout source.
     ProviderAdvisoryClaim {
@@ -727,6 +730,10 @@ enum Cmd {
         /// repeatable. Soft (attention only) — use --blocked-by for hard ordering.
         #[arg(long = "review")]
         review: Vec<String>,
+        /// Remove review requests, by request id or by a person's email (every request for
+        /// that person), repeatable (HS2-GWT24J). Applied before --review.
+        #[arg(long = "remove-review", value_name = "EMAIL|REQUEST-ID")]
+        remove_review: Vec<String>,
     },
     /// Manage the committed `people.json` roster (git email → friendly name).
     People {

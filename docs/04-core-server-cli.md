@@ -1532,9 +1532,10 @@ resolves every slug, ULID, or provider id exactly as for one ticket (HS2-0ADMDX)
 git-store deletion as the service, including removal of feedback tied to the deleted
 note. `provider-delete-note` checks the connection's `note_delete` capability and
 fails explicitly when unsupported. Neither deletion command changes other notes.
-`provider-assign` accepts repeated `--to` values, `--clear`, and repeated
-`--review email:kind` requests. It checks assignment and review capabilities before a
-provider write. `provider-restore` restores a Trash ticket from a git-backed provider, from
+`provider-assign` accepts repeated `--to` values, `--clear`, repeated
+`--review email:kind` requests, and repeated `--remove-review <email|request-id>`
+removals, which are applied first (HS2-GWT24J). It checks assignment and review
+capabilities before a provider write. `provider-restore` restores a Trash ticket from a git-backed provider, from
 GitHub Issues (GH-5), from GitLab (HS2-DBKM89), or from Jira (HS2-73Z1R8); other trackers refuse by capability. `provider-report-not-working` requires a
 note (`--note` or `--note-file`) or one or more `--evidence` files, checks the atomic
 report capability, reads all evidence before mutation, and accepts an optional opaque

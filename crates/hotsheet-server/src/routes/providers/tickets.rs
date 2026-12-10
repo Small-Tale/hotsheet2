@@ -1053,7 +1053,7 @@ pub(crate) async fn assign_provider_ticket(
         })
         .collect();
     provider_for_assignment(&state, &connection_id)?
-        .assign(&id, at, req.assignees, reviews)
+        .assign_changes(&id, at, req.assignees, reviews, req.remove_reviews)
         .map_err(provider_transfer_error)
         .map(|ticket| announced_provider_write(&state, &connection_id, ticket))
 }

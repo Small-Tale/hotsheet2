@@ -3101,10 +3101,43 @@ pub fn assign(
     id: &Ulid,
     now: Timestamp,
     set_assignees: Option<Vec<String>>,
+    add_reviews: Vec<ReviewRequest>,
+) -> Result<Ticket, StoreError> {
+    assign_changes(store, id, now, set_assignees, add_reviews, &[])
+}
+
+/// Whether `selector` names `request`: its own ULID `by`, or the requested person's git
+/// email (case-insensitive), which matches every request for that person (HS2-GWT24J).
+pub fn review_request_matches(request: &ReviewRequest, selector: &str) -> bool {
+    let selector = selector.trim();
+    request.by.to_string().eq_ignore_ascii_case(selector)
+        || request.who.eq_ignore_ascii_case(selector)
+}
+
+/// [`assign`] that also **removes** review requests (HS2-GWT24J, docs/10 §10.2). Each
+/// entry of `remove_reviews` is a request's ULID `by` or a person's git email, which
+/// removes every request for that person. Removals apply before `add_reviews`, so one call
+/// can replace a person's request. A selector that matches nothing is a no-op, so a
+/// repeated clear is idempotent. A removal syncs through the merge's base-relative delete
+/// (docs/17 `review_requests`, HS2-3154K8): it stays removed when another clone kept the
+/// request unchanged, and a request another clone added concurrently survives.
+pub fn assign_changes(
+    store: &FsStore,
+    id: &Ulid,
+    now: Timestamp,
+    set_assignees: Option<Vec<String>>,
     mut add_reviews: Vec<ReviewRequest>,
+    remove_reviews: &[String],
 ) -> Result<Ticket, StoreError> {
     store.with_ticket_transaction(|| {
         let mut t = store.read_ticket(id)?;
+        if !remove_reviews.is_empty() {
+            t.review_requests.retain(|request| {
+                !remove_reviews
+                    .iter()
+                    .any(|selector| review_request_matches(request, selector))
+            });
+        }
         if let Some(assignees) = set_assignees {
             let mut seen = HashSet::new();
             t.assignees = assignees
@@ -8577,6 +8610,139 @@ mod tests {
         assert_eq!(tomb.moved_to_store.as_deref(), Some("/stores/sec"));
         assert!(tomb.moved_at.is_some());
         assert_eq!(out.tombstone.status, Status::Moved);
+    }
+
+    /// HS2-GWT24J: review requests are removed explicitly, by request id or by email; the
+    /// attention views empty; the removal survives a merge with a clone that kept the
+    /// request, and a request that clone added concurrently survives too.
+    #[test]
+    fn hs2_gwt24j_review_requests_are_removed_and_the_removal_merges() {
+        use hotsheet_model::{ReviewKind, ReviewRequest};
+        let (_d, store) = store();
+        let id = Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FAV").unwrap();
+        create(&store, id, "HS", ts("t0"), NewTicket::default()).unwrap();
+        let review = |who: &str, uid: &str| ReviewRequest {
+            who: who.into(),
+            kind: ReviewKind::Feedback,
+            by: Ulid::from_string(uid).unwrap(),
+            at: ts("t1"),
+            requested_by: Some("alex@x.co".into()),
+        };
+        let base = assign(
+            &store,
+            &id,
+            ts("t1"),
+            None,
+            vec![
+                review("dana@x.co", "01ARZ3NDEKTSV4RRFFQ69G5FB0"),
+                review("dana@x.co", "01ARZ3NDEKTSV4RRFFQ69G5FB1"),
+                review("sam@x.co", "01ARZ3NDEKTSV4RRFFQ69G5FB2"),
+            ],
+        )
+        .unwrap();
+        let waiting = |who: &str| {
+            let requested = query(
+                &store,
+                &TicketQuery {
+                    review_requested: Some(who.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .len();
+            let needs = query(
+                &store,
+                &TicketQuery {
+                    review_requested: Some(who.into()),
+                    needs_review: Some(true),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .len();
+            (requested, needs)
+        };
+        assert_eq!(waiting("dana@x.co"), (1, 1));
+
+        // By id: one request goes; the person's other request keeps the ticket listed.
+        let t = assign_changes(
+            &store,
+            &id,
+            ts("t2"),
+            None,
+            Vec::new(),
+            &["01ARZ3NDEKTSV4RRFFQ69G5FB0".into()],
+        )
+        .unwrap();
+        assert_eq!(t.review_requests.len(), 2);
+        assert_eq!(waiting("dana@x.co"), (1, 1));
+
+        // By email, case-insensitive: every request for that person goes, the view empties.
+        let t = assign_changes(
+            &store,
+            &id,
+            ts("t3"),
+            None,
+            Vec::new(),
+            &["Dana@X.co".into()],
+        )
+        .unwrap();
+        assert_eq!(
+            t.review_requests
+                .iter()
+                .map(|r| r.who.as_str())
+                .collect::<Vec<_>>(),
+            ["sam@x.co"]
+        );
+        assert_eq!(waiting("dana@x.co"), (0, 0));
+        assert_eq!(waiting("sam@x.co"), (1, 1));
+
+        // Repeating the clear is a no-op; assignees are untouched by a removal.
+        let again = assign_changes(
+            &store,
+            &id,
+            ts("t4"),
+            None,
+            Vec::new(),
+            &["dana@x.co".into()],
+        )
+        .unwrap();
+        assert_eq!(again.review_requests, t.review_requests);
+
+        // Removals apply before additions: one call replaces Sam's request.
+        let replaced = assign_changes(
+            &store,
+            &id,
+            ts("t5"),
+            Some(vec!["dana@x.co".into()]),
+            vec![review("sam@x.co", "01ARZ3NDEKTSV4RRFFQ69G5FB3")],
+            &["sam@x.co".into()],
+        )
+        .unwrap();
+        assert_eq!(replaced.assignees, ["dana@x.co"]);
+        assert_eq!(
+            replaced
+                .review_requests
+                .iter()
+                .map(|r| r.by.to_string())
+                .collect::<Vec<_>>(),
+            ["01ARZ3NDEKTSV4RRFFQ69G5FB3"]
+        );
+
+        // Across clones: ours removed Dana's requests; theirs kept them and added Kim's.
+        let mut theirs = base.clone();
+        theirs
+            .review_requests
+            .push(review("kim@x.co", "01ARZ3NDEKTSV4RRFFQ69G5FB4"));
+        theirs.updated_at = ts("t6");
+        let merged = crate::merge::merge_tickets(&base, &t, &theirs).ticket;
+        let mut who: Vec<_> = merged
+            .review_requests
+            .iter()
+            .map(|r| r.who.as_str())
+            .collect();
+        who.sort_unstable();
+        assert_eq!(who, ["kim@x.co", "sam@x.co"], "the removal stays removed");
     }
 
     #[test]

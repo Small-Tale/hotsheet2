@@ -13833,6 +13833,86 @@ fn assign_and_people_roster() {
         .stdout(predicate::str::contains("(no tickets)"));
 }
 
+/// HS2-GWT24J: `assign --remove-review` clears a person's review requests (by email or
+/// request id), the review views empty, a repeat is a no-op, and `provider-assign` takes
+/// the same flag on a Git connection.
+#[test]
+fn hs2_gwt24j_assign_removes_review_requests() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    hs(p).arg("init").assert().success();
+    let slug = new_ticket(p, "wants feedback");
+    hs(p)
+        .args([
+            "assign",
+            &slug,
+            "--review",
+            "dana@example.com:feedback",
+            "--review",
+            "sam@example.com:review",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("2 review request(s)"));
+    hs(p)
+        .args(["ls", "--review-requested", "dana@example.com"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("wants feedback"));
+
+    hs(p)
+        .args(["assign", &slug, "--remove-review", "DANA@example.com"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("1 review request(s)"));
+    hs(p)
+        .args(["ls", "--review-requested", "dana@example.com"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(no tickets)"));
+    hs(p)
+        .args(["ls", "--review-requested", "sam@example.com"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("wants feedback"));
+    // Idempotent: removing again succeeds and changes nothing.
+    hs(p)
+        .args(["assign", &slug, "--remove-review", "dana@example.com"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("1 review request(s)"));
+
+    // provider-assign removes by request id through the Git provider.
+    let store = hotsheet_ticketing::FsStore::open(p).unwrap();
+    let ticket = hotsheet_ticketing::ops::resolve(&store, &slug)
+        .unwrap()
+        .unwrap();
+    let request = ticket.review_requests[0].by.to_string();
+    let connection = hotsheet_ticketing::provider::git_connection_id(&store);
+    hs(p)
+        .args([
+            "provider-assign",
+            &connection,
+            &ticket.id.to_string(),
+            "--remove-review",
+            &request,
+        ])
+        .assert()
+        .success();
+    assert!(
+        store
+            .read_ticket(&ticket.id)
+            .unwrap()
+            .review_requests
+            .is_empty()
+    );
+    hs(p)
+        .args(["ls", "--review-requested", "sam@example.com"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(no tickets)"));
+}
+
 #[test]
 fn reindex_rebuilds_the_index_from_disk() {
     let dir = tempfile::tempdir().unwrap();

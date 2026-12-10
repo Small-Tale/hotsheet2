@@ -383,6 +383,10 @@ pub(crate) struct AssignReq {
     pub(crate) assignees: Option<Vec<String>>,
     #[serde(default)]
     pub(crate) reviews: Vec<ReviewInput>,
+    /// Review requests to remove, each a request id or a person's email (HS2-GWT24J).
+    /// Removals apply before `reviews` are added.
+    #[serde(default)]
+    pub(crate) remove_reviews: Vec<String>,
 }
 #[derive(Debug, Deserialize)]
 pub(crate) struct ReviewInput {
@@ -409,7 +413,14 @@ pub(crate) fn do_assign(
             requested_by: None,
         })
         .collect();
-    let ticket = ops::assign(&entry.store, &before.id, at, req.assignees, reviews)?;
+    let ticket = ops::assign_changes(
+        &entry.store,
+        &before.id,
+        at,
+        req.assignees,
+        reviews,
+        &req.remove_reviews,
+    )?;
     let newly_assigned = ticket
         .assignees
         .iter()

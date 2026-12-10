@@ -12,7 +12,8 @@
 > **union merge** of review requests by their own ULID (`merge.rs::merge_reviews`),
 > the **`ops::assign`** write (set assignees + union review requests), an
 > **`assignee` query filter** (CLI/`ops`/MCP file-scan path), and the CLI surface —
-> `hotsheet-cli assign <slug> --to <email> [--clear] [--review <email>:<kind>]` and
+> `hotsheet-cli assign <slug> --to <email> [--clear] [--review <email>:<kind>]
+[--remove-review <email|request-id>]` (HS2-GWT24J) and
 > `hotsheet-cli people list|add`.
 >
 > **Now also built:** the index `assignees`/`reviews` **facet tables** so
@@ -62,6 +63,24 @@ review_requests: # people whose input is wanted
   `requested_by` is the requesting person's git email. Each request carries its own
   ULID `by`, so requests **merge by set-union** exactly
   like notes — two people adding a reviewer never conflict.
+- **Clearing a review request is explicit (HS2-GWT24J).** "Durable until the person
+  acts / it's cleared" (§10.1): no Hot Sheet write is defined as the person's answer.
+  A note may be addressed to anyone, and a status change says nothing about whose
+  input was given. So nothing clears a request implicitly. The person, the requester
+  or anyone else removes it once it has been answered:
+  - CLI: `hotsheet-cli assign <slug> --remove-review <email|request-id>`, and
+    `provider-assign --remove-review`;
+  - HTTP: `remove_reviews` on `POST …/assign` and on the provider assign route;
+  - MCP: `remove_reviews` on `hotsheet_assign`;
+  - Git provider: `assign_changes`.
+
+  An email removes every request for that person, and a request id removes one.
+  Removals apply before additions in the same call, a selector that matches nothing
+  is a no-op, and a provider without review requests refuses by capability
+  (`review_request_remove`). The removal syncs through the merge's base-relative
+  delete (docs/17 `review_requests`, HS2-3154K8): it stays removed on every clone,
+  and a request another clone added concurrently survives.
+
 - **Person identity = the git identity (email)** (decided, 2026-08-19), mapped to a
   friendly name via a **committed `people.json` in the store** — so `dana@example.com`
   renders as "Dana", and because the roster is committed it **syncs to the whole
