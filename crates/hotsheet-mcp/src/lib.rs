@@ -257,6 +257,10 @@ fn base_tools_list() -> Value {
                 "created_before": str_prop("only tickets created at/before this ISO-8601 time"),
                 "updated_after": str_prop("only tickets updated at/after this ISO-8601 time"),
                 "updated_before": str_prop("only tickets updated at/before this ISO-8601 time"),
+                "completed_after": str_prop("only tickets completed at/after this ISO-8601 time"),
+                "completed_before": str_prop("only tickets completed at/before this ISO-8601 time"),
+                "verified_after": str_prop("only tickets verified at/after this ISO-8601 time"),
+                "verified_before": str_prop("only tickets verified at/before this ISO-8601 time"),
                 "min_confidence": { "type": "integer", "minimum": 0, "maximum": 100, "description": "only completed/verified tickets whose derived completion confidence is at least this" },
                 "max_confidence": { "type": "integer", "minimum": 0, "maximum": 100, "description": "only completed/verified tickets whose derived completion confidence is at most this (find low-confidence completions to review)" },
                 "sort": str_prop("id|created|updated|priority|status|title|confidence (confidence: least confident first, unscored last)"),
@@ -1485,6 +1489,10 @@ fn query_pairs(args: &Value) -> Vec<(String, String)> {
         "created_before",
         "updated_after",
         "updated_before",
+        "completed_after",
+        "completed_before",
+        "verified_after",
+        "verified_before",
         "min_confidence",
         "max_confidence",
         "sort",
@@ -6375,6 +6383,44 @@ mod tests {
         assert!(call.starts_with("GET /tickets"));
         assert!(call.contains("status"));
         assert!(call.contains("started"));
+    }
+
+    /// HS2-85XD8S: `hotsheet_query` declared and forwarded only the created/updated
+    /// bounds, so completed/verified bounds were silently dropped on every backend.
+    #[test]
+    fn hs2_85xd8s_query_tool_forwards_and_declares_completed_and_verified_bounds() {
+        let bounds = [
+            "completed_after",
+            "completed_before",
+            "verified_after",
+            "verified_before",
+        ];
+        let tools = tools_list();
+        let query = tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "hotsheet_query")
+            .unwrap();
+        for bound in bounds {
+            assert_eq!(
+                query["inputSchema"]["properties"][bound]["type"], "string",
+                "{bound} is declared"
+            );
+            let backend = FakeBackend::default();
+            handle_message(
+                &req(
+                    "tools/call",
+                    json!({ "name": "hotsheet_query",
+                            "arguments": { bound: "2026-12-01T00:00:00Z" } }),
+                ),
+                &backend,
+            );
+            let call = backend.calls.borrow()[0].clone();
+            assert!(call.starts_with("GET /tickets"), "{call}");
+            assert!(call.contains(bound), "{bound} is forwarded: {call}");
+            assert!(call.contains("2026-12-01"), "{bound} value: {call}");
+        }
     }
 
     #[test]

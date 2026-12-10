@@ -1028,6 +1028,14 @@ pub fn filter_provider_ticket_page(
         query.updated_after.as_deref(),
         query.updated_before.as_deref(),
     );
+    let completed = TimestampRange::new(
+        query.completed_after.as_deref(),
+        query.completed_before.as_deref(),
+    );
+    let verified = TimestampRange::new(
+        query.verified_after.as_deref(),
+        query.verified_before.as_deref(),
+    );
     let lifecycle_now = query
         .lifecycle_now
         .unwrap_or_else(time::OffsetDateTime::now_utc);
@@ -1104,6 +1112,8 @@ pub fn filter_provider_ticket_page(
             && provider_expression_matches(ticket, query, lifecycle_now)
             && created.contains_text(&ticket.created_at)
             && updated.contains_text(&ticket.updated_at)
+            && completed.contains_optional_text(ticket.completed_at.as_deref())
+            && verified.contains_optional_text(ticket.verified_at.as_deref())
             && crate::ops::confidence_in_range(
                 ticket
                     .latest_confidence
@@ -3639,6 +3649,57 @@ mod tests {
             ["ticket 2", "ticket 3"]
         );
         assert_eq!(page("NOT created-by:ai").len(), 6);
+    }
+
+    /// HS2-85XD8S: the provider-page fallback applies `completed_*`/`verified_*` bounds
+    /// with the file scan's rule: inclusive bounds, and a missing stamp never matches a
+    /// bounded range.
+    #[test]
+    fn hs2_85xd8s_provider_fallback_applies_completed_and_verified_bounds() {
+        let mut rows = created_rows();
+        rows[0].completed_at = Some("2026-12-01T10:00:00Z".into());
+        rows[0].verified_at = Some("2026-12-02T10:00:00Z".into());
+        rows[1].completed_at = Some("2026-12-03T10:00:00Z".into());
+        rows[2].completed_at = Some("2026-12-05T10:00:00Z".into());
+        rows[2].verified_at = Some("2026-12-06T10:00:00Z".into());
+        let titles = |query: TicketQuery| {
+            let mut titles = filter_provider_ticket_page(rows.clone(), &query)
+                .into_iter()
+                .map(|ticket| ticket.title)
+                .collect::<Vec<_>>();
+            titles.sort();
+            titles
+        };
+        let at = |value: &str| Some(value.to_owned());
+        assert_eq!(
+            titles(TicketQuery {
+                completed_after: at("2026-12-03T10:00:00Z"),
+                ..Default::default()
+            }),
+            ["ticket 2", "ticket 3"]
+        );
+        assert_eq!(
+            titles(TicketQuery {
+                completed_before: at("2026-12-04T00:00:00Z"),
+                ..Default::default()
+            }),
+            ["ticket 1", "ticket 2"]
+        );
+        assert_eq!(
+            titles(TicketQuery {
+                verified_after: at("2026-12-03T00:00:00Z"),
+                ..Default::default()
+            }),
+            ["ticket 3"]
+        );
+        assert_eq!(
+            titles(TicketQuery {
+                verified_before: at("2026-12-02T10:00:00Z"),
+                ..Default::default()
+            }),
+            ["ticket 1"]
+        );
+        assert_eq!(titles(TicketQuery::default()).len(), 7);
     }
 
     #[test]

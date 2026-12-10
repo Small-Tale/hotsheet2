@@ -332,6 +332,12 @@ impl TimestampRange {
         (self.after.is_none() && self.before.is_none())
             || self.contains(Some(&Timestamp::new(value)))
     }
+
+    /// Like [`Self::contains_text`] for an optional stamp: a ticket without the stamp
+    /// matches only an unbounded range, as in the file scan (HS2-85XD8S).
+    pub(crate) fn contains_optional_text(&self, value: Option<&str>) -> bool {
+        self.contains(value.map(Timestamp::new).as_ref())
+    }
 }
 
 /// Run a query: read the store, filter, sort, and (if set) cap to `limit`.

@@ -558,3 +558,113 @@ async fn hs2_7t5yt7_date_ranges_use_the_instant_across_http_and_serverless_queri
     .await
     .unwrap();
 }
+
+/// HS2-85XD8S: `completed_*` and `verified_*` bounds reach the server through the HTTP
+/// backend and the serverless backend alike, for the store and its qualified connection,
+/// and each narrows the result exactly as `ops::query` does.
+#[tokio::test]
+async fn hs2_85xd8s_completed_and_verified_bounds_match_across_http_and_serverless() {
+    use hotsheet_model::{Status, Timestamp, Ulid};
+    use hotsheet_ticketing::{NewTicket, SortKey, TicketPatch, TicketQuery, ops};
+
+    let directory = tempfile::tempdir().unwrap();
+    let store = FsStore::init_git(directory.path(), &StoreMetadata::new("HS")).unwrap();
+    // (completed_at, verified_at) per synthetic ticket; the last stays open.
+    let lifecycle = [
+        (Some("2026-12-01T10:00:00Z"), Some("2026-12-02T10:00:00Z")),
+        (Some("2026-12-03T10:00:00Z"), None),
+        (Some("2026-12-05T10:00:00Z"), Some("2026-12-06T10:00:00Z")),
+        (None, None),
+    ];
+    for (index, (completed, verified)) in lifecycle.into_iter().enumerate() {
+        let ticket = ops::create(
+            &store,
+            Ulid::new(),
+            "HS",
+            Timestamp::new(format!("2026-11-2{index}T00:00:00Z")),
+            NewTicket {
+                title: format!("Synthetic lifecycle {index}"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for (stamp, status) in [(completed, Status::Completed), (verified, Status::Verified)] {
+            if let Some(stamp) = stamp {
+                ops::update(
+                    &store,
+                    &ticket.id,
+                    Timestamp::new(stamp),
+                    TicketPatch {
+                        status: Some(status),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            }
+        }
+    }
+    let cases = [
+        ("completed_after", "2026-12-03T10:00:00Z", 2),
+        ("completed_before", "2026-12-04T00:00:00Z", 2),
+        ("verified_after", "2026-12-03T00:00:00Z", 1),
+        ("verified_before", "2026-12-02T10:00:00Z", 1),
+    ];
+    let expected: Vec<Vec<String>> = cases
+        .iter()
+        .map(|(field, bound, count)| {
+            let bound = Some((*bound).to_owned());
+            let mut query = TicketQuery {
+                sort: SortKey::Id,
+                ..Default::default()
+            };
+            match *field {
+                "completed_after" => query.completed_after = bound,
+                "completed_before" => query.completed_before = bound,
+                "verified_after" => query.verified_after = bound,
+                _ => query.verified_before = bound,
+            }
+            let slugs: Vec<String> = ops::query(&store, &query)
+                .unwrap()
+                .into_iter()
+                .map(|ticket| ticket.slug)
+                .collect();
+            assert_eq!(slugs.len(), *count, "{field} narrows the fixture");
+            slugs
+        })
+        .collect();
+    let root = store.root().to_owned();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_default_codex_home(directory.path().join("no-codex-home"));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app(state)).await.unwrap() });
+
+    tokio::task::spawn_blocking(move || {
+        let connection =
+            request("GET", &format!("{base}/providers"), None, None)[0]["connection_id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+        let http = HttpBackend::new(&base, SECRET);
+        let serverless = hotsheet_mcp::CoreBackend::open(&root).unwrap();
+        for backend in [&http as &dyn hotsheet_mcp::Backend, &serverless] {
+            assert_eq!(
+                slugs(backend, &json!({"fields": "slug"})).len(),
+                lifecycle.len()
+            );
+            for source in [None, Some(&connection)] {
+                for ((field, bound, _), expected) in cases.iter().zip(&expected) {
+                    let mut arguments = json!({"fields": "slug", "sort": "id"});
+                    if let Some(source) = source {
+                        arguments["connection"] = json!(source);
+                    }
+                    arguments[*field] = json!(bound);
+                    assert_eq!(&slugs(backend, &arguments), expected, "{arguments}");
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

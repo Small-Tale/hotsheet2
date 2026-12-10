@@ -652,9 +652,9 @@ query(filter, sort, text?, paging) -> TicketRow[]
   verified bounds include the boundary and compare valid RFC3339 values by instant, including
   fractional seconds and equivalent UTC offsets. Date-only and malformed values
   retain their text comparison, in the index and the in-memory search terms alike (HS2-CC8MBX). A missing lifecycle timestamp fails a range on
-  that field. The shared provider fallback uses the same comparison for creation
-  and update times, and so do the direct GitHub, GitLab and Jira listings
-  (HS2-6QJ59C). Their native pushdown only narrows to a superset of the matching
+  that field. The shared provider fallback uses the same comparison for creation,
+  update, completion and verification times (HS2-85XD8S); the direct GitHub, GitLab
+  and Jira listings use it for creation and update times (HS2-6QJ59C). Their native pushdown only narrows to a superset of the matching
   rows: GitHub `since` and GitLab `updated_after` receive the bound as a whole-second
   UTC instant (a bare date becomes its earliest moment, at UTC+14), and Jira JQL
   receives `updated >=` the UTC date a day earlier, because Jira reads a date in the
@@ -777,7 +777,10 @@ query(filter, sort, text?, paging) -> TicketRow[]
   own Git connection's list with the same projection and refuses any other connection
   with 409. Its filters match the server's, including the inclusive lexical
   `created_*`, `updated_*`, `completed_*` and `verified_*` bounds, which pass through
-  unvalidated on both backends. On 27 synthetic tickets with 11 notes and one attachment each, the
+  unvalidated on both backends. `hotsheet_query` declares and forwards all four pairs,
+  and the provider-page fallback applies the `completed_*`/`verified_*` bounds with the
+  file scan's rule: a ticket without the stamp never matches a bounded range
+  (HS2-85XD8S). On 27 synthetic tickets with 11 notes and one attachment each, the
   five-field projection through the real MCP binary dropped from 506,457 to 3,979
   characters (41 to 5 keys), and the median call from 78 ms to 15 ms.
 - **checkout pages use the same compact row (HS2-J4G2WA):** `GET /checkouts/{reference}/tickets`
