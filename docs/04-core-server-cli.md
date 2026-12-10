@@ -2361,7 +2361,7 @@ Rust crate boundary): **domain logic may not live outside `hotsheet-core`.** A
   See [08-distributed-and-remote.md](08-distributed-and-remote.md).
 
   > **Built (HS2-VT3JMF):** a **per-project CA** (`hotsheet-tls`, rcgen) signs the
-  > server leaf + every device's client cert; `hotsheet-cli cert init|issue|renew|role|revoke`
+  > server leaf + every device's client cert; `hotsheet-cli cert init|issue|list|renew|export|renew-host|role|revoke`
   > manages it (material under `${HOTSHEET_HOME}/tls/<project-id>/`, machine-local —
   > the CA key is a secret, never committed). An off-loopback `serve` bind loads a
   > rustls `ServerConfig` and serves over a manual `tokio-rustls` acceptor (axum 0.8
@@ -2371,8 +2371,12 @@ Rust crate boundary): **domain logic may not live outside `hotsheet-core`.** A
   > a revocation gate layered on. The verifier **re-reads the revocation list per
   > handshake** (HS2-MPC0QF), so `cert revoke` applies **live** — no server restart. A
   > CA is valid for ten years, server leaves for 397 days, and device leaves for 90 days;
-  > `cert renew` revokes the previous device leaf, issues a fresh one, and carries its ACL
-  > role forward. ACLs are opt-in: without `acl.json`, CA membership retains read-write
+  > `cert list` shows each leaf's expiry and status. `cert renew` approves a renewal that the
+  > device collects over its still-valid leaf (HS2-MSXYJN, docs/08 §8.2.2): the old leaf works
+  > until the new one completes its first handshake, which retires it, and the ACL role carries
+  > forward. `cert export` writes an approved renewal as a pairing bundle for a device whose leaf
+  > already expired, and `cert renew-host` re-signs the server leaf, which a running mTLS
+  > listener serves from its next handshake. ACLs are opt-in: without `acl.json`, CA membership retains read-write
   > access; once a role is assigned, unknown fingerprints are denied and each device may be
   > `read-only`, `read-write`, or `deny`, reloaded per request. Full live mTLS E2E proves
   > valid-in / no-cert-out / revoked-out-live plus read-only/write/unknown authorization.

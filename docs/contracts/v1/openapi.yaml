@@ -21985,6 +21985,174 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /remote-auth/owner/certificates/{name}:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The device certificate's name (1-64 letters, digits, '.', '_' or '-').
+        schema:
+          type: string
+    patch:
+      operationId: change_device_certificate_role
+      summary: Set one mTLS device certificate's role (HS2-MSXYJN)
+      description:
+        The trusted host or an admin browser session with its paired Origin and CSRF token. When this creates the ACL,
+        every other unrevoked certificate is first listed as read-write, so the change locks no other device out.
+      security:
+        - HotsheetSecret: []
+        - RemoteSessionCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - role
+              properties:
+                role:
+                  $ref: '#/components/schemas/RemoteDeviceRole'
+      responses:
+        '204':
+          description: Role set; it applies on the device's next request.
+        default:
+          description: Manager credential missing, or no such certificate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    delete:
+      operationId: revoke_device_certificate
+      summary: Revoke one mTLS device certificate (HS2-MSXYJN)
+      description: Mid-renewal, the older certificate the device still uses is revoked too.
+      security:
+        - HotsheetSecret: []
+        - RemoteSessionCookie: []
+      responses:
+        '204':
+          description: Revoked; it applies on the next TLS connection.
+        default:
+          description: Manager credential missing, or no such certificate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /remote-auth/owner/certificates/{name}/renew:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The device certificate's name (1-64 letters, digits, '.', '_' or '-').
+        schema:
+          type: string
+    post:
+      operationId: renew_device_certificate
+      summary: Approve a renewal of one mTLS device certificate (HS2-MSXYJN)
+      description:
+        Issues a fresh 90-day certificate under the same name and role, asked for or not, before or after expiry. The
+        certificate the device uses keeps working until the new one completes its first handshake; the device collects
+        the new one with POST /cert-renewal/fetch. Approving again before that replaces the unused certificate.
+      security:
+        - HotsheetSecret: []
+        - RemoteSessionCookie: []
+      responses:
+        '200':
+          description: The renewed certificate's row (awaiting_device or export_needed).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CertificateInfo'
+        default:
+          description: Manager credential missing, mTLS not initialized, or no such certificate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /remote-auth/owner/host-certificate/renew:
+    post:
+      operationId: renew_host_certificate
+      summary: Re-sign the host's mTLS certificate with the same CA and names (HS2-MSXYJN)
+      description: Devices keep working; a running mTLS listener serves it from its next handshake.
+      security:
+        - HotsheetSecret: []
+        - RemoteSessionCookie: []
+      responses:
+        '200':
+          description: The renewed host certificate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostCertificateInfo'
+        default:
+          description: Manager credential missing, or mTLS not initialized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /cert-renewal:
+    get:
+      operationId: read_own_device_certificate
+      summary: The presenting device's own mTLS certificate (HS2-MSXYJN)
+      description:
+        Answers only over mTLS; the verified handshake fingerprint is the only identity. ready means an approved renewal
+        waits for this certificate.
+      responses:
+        '200':
+          description: The certificate's lifetime and renewal state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceRenewalStatus'
+        default:
+          description:
+            certificate_required without a device certificate; certificate_unknown for a certificate this host does not
+            record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    post:
+      operationId: request_device_certificate_renewal
+      summary: Ask the host to renew the presenting device's certificate (HS2-MSXYJN)
+      description:
+        Read-only certificates may ask. Repeating keeps the first request time. Managers are told with a
+        pairing_requests event.
+      responses:
+        '202':
+          description: The request is recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceRenewalStatus'
+        default:
+          description: certificate_required or certificate_unknown.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /cert-renewal/fetch:
+    post:
+      operationId: fetch_renewed_device_certificate
+      summary: Collect an approved renewal with the older certificate (HS2-MSXYJN)
+      description:
+        Answers only to the certificate the approval replaces, with Cache-Control no-store. The first handshake with the
+        new certificate revokes the older one and deletes the waiting key, so a lost answer can be fetched again until
+        then.
+      responses:
+        '200':
+          description: The renewed certificate, its private key and the CA.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RenewedCertificate'
+        default:
+          description: certificate_required, or no_renewal (409) when nothing waits for this certificate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -22248,6 +22416,148 @@ components:
           type: boolean
         local:
           type: boolean
+    CertificateState:
+      description: Where an mTLS certificate stands (HS2-MSXYJN).
+      type: string
+      enum:
+        - ok
+        - reminder
+        - renewal_requested
+        - awaiting_device
+        - export_needed
+        - expired
+        - revoked
+    CertificateInfo:
+      description: One recorded mTLS device certificate, read from its PEM; never key material (HS2-MSXYJN).
+      type: object
+      required:
+        - name
+        - fingerprint
+        - role
+        - issued_at
+        - expires_at
+        - state
+        - reminder_days_left
+        - renewal_requested_at
+        - renewal_approved_at
+      properties:
+        name:
+          type: string
+        fingerprint:
+          description: SHA-256 of the certificate DER, lowercase hex.
+          type: string
+        role:
+          description: The explicit ACL role; null while the host has no ACL and CA membership allows changes.
+          type:
+            - string
+            - 'null'
+          enum:
+            - read_only
+            - read_write
+            - deny
+            - null
+        issued_at:
+          type: integer
+          format: int64
+        expires_at:
+          type: integer
+          format: int64
+        state:
+          $ref: '#/components/schemas/CertificateState'
+        reminder_days_left:
+          description: The latest reminder reached (45, 40, 35, 30, then 25 to 1 days before expiry).
+          type:
+            - integer
+            - 'null'
+        renewal_requested_at:
+          type:
+            - integer
+            - 'null'
+          format: int64
+        renewal_approved_at:
+          type:
+            - integer
+            - 'null'
+          format: int64
+    HostCertificateInfo:
+      description: The host's own mTLS certificate (HS2-MSXYJN).
+      type: object
+      required:
+        - fingerprint
+        - issued_at
+        - expires_at
+        - state
+        - reminder_days_left
+      properties:
+        fingerprint:
+          type: string
+        issued_at:
+          type: integer
+          format: int64
+        expires_at:
+          type: integer
+          format: int64
+        state:
+          $ref: '#/components/schemas/CertificateState'
+        reminder_days_left:
+          type:
+            - integer
+            - 'null'
+    DeviceRenewalStatus:
+      description: What a device learns about its own certificate over its own mTLS connection (HS2-MSXYJN).
+      type: object
+      required:
+        - name
+        - issued_at
+        - expires_at
+        - state
+        - reminder_days_left
+        - renewal_requested_at
+        - ready
+      properties:
+        name:
+          type: string
+        issued_at:
+          type: integer
+          format: int64
+        expires_at:
+          type: integer
+          format: int64
+        state:
+          $ref: '#/components/schemas/CertificateState'
+        reminder_days_left:
+          type:
+            - integer
+            - 'null'
+        renewal_requested_at:
+          type:
+            - integer
+            - 'null'
+          format: int64
+        ready:
+          description: An approved renewal waits for this certificate; collect it with POST /cert-renewal/fetch.
+          type: boolean
+    RenewedCertificate:
+      description: An approved renewal, answered only to the certificate it replaces (HS2-MSXYJN).
+      type: object
+      required:
+        - name
+        - fingerprint
+        - cert_pem
+        - key_pem
+        - ca_pem
+      properties:
+        name:
+          type: string
+        fingerprint:
+          type: string
+        cert_pem:
+          type: string
+        key_pem:
+          description: The new private key. Store it privately; never log it.
+          type: string
+        ca_pem:
+          type: string
     RemoteDeviceList:
       type: object
       required:
@@ -22285,6 +22595,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RemotePendingDevice'
+        certificates:
+          description: HS2-MSXYJN unrevoked mTLS device certificates; absent on a host without mTLS.
+          type: array
+          items:
+            $ref: '#/components/schemas/CertificateInfo'
+        host_certificate:
+          $ref: '#/components/schemas/HostCertificateInfo'
     NoteDoctorFinding:
       type: object
       required:

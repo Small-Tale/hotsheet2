@@ -2,7 +2,12 @@ import { signal } from 'kerfjs';
 
 import type { ChangeEvent } from '../api';
 import { canManageRemoteDevices } from '../client-origin';
-import { parseRemoteDeviceList, type RemoteDevice, type RemotePendingDevice } from '../remote-devices-model';
+import {
+  type ClientCertificate,
+  parseRemoteDeviceList,
+  type RemoteDevice,
+  type RemotePendingDevice,
+} from '../remote-devices-model';
 import { REMOTE_DEVICES_PATH } from './remote-devices';
 
 /** The change event kind the server pushes, to device managers only, when the requests waiting for
@@ -16,14 +21,47 @@ export interface PairingRequestsDependencies {
   canManage?: () => boolean;
   /** A request that was not waiting before arrived after the first read (HS2-BZHMEV). */
   onArrival?: (request: RemotePendingDevice) => void;
-  /** A paired device newly asks to be renewed (HS2-4B0KSD). */
-  onRenewalRequest?: (device: RemoteDevice) => void;
+  /** A paired device or a device certificate newly asks to be renewed (HS2-4B0KSD, HS2-MSXYJN). */
+  onRenewalRequest?: (request: RenewalRequest) => void;
   /** The device-list read answered 401 or 403: this page's grants may be stale (HS2-A3TDNH). */
   onForbidden?: () => void;
   /** Wall-clock seconds; injected for tests. */
   now?: () => number;
   /** Local display timer that drops a request when it expires. It never issues a request. */
   schedule?: (callback: () => void, ms: number) => () => void;
+}
+
+/** One renewal waiting for the host: a paired session (its device id) or an mTLS certificate
+ * (`certificate:<name>`, HS2-MSXYJN). */
+export interface RenewalRequest {
+  id: string;
+  label: string;
+  requested_at: number;
+}
+
+/** The renewal requests in a device list, sessions first, then certificates. */
+export function renewalRequests(
+  devices: readonly RemoteDevice[],
+  certificates: readonly ClientCertificate[] = [],
+): RenewalRequest[] {
+  return [
+    ...devices.flatMap((device) =>
+      device.renewal_requested_at === null
+        ? []
+        : [{ id: device.id, label: device.label, requested_at: device.renewal_requested_at }],
+    ),
+    ...certificates.flatMap((certificate) =>
+      certificate.state === 'renewal_requested' && certificate.renewal_requested_at !== null
+        ? [
+            {
+              id: `certificate:${certificate.name}`,
+              label: certificate.name,
+              requested_at: certificate.renewal_requested_at,
+            },
+          ]
+        : [],
+    ),
+  ];
 }
 
 function scheduleTimeout(callback: () => void, ms: number): () => void {
@@ -48,15 +86,15 @@ export function createPairingRequests(dependencies: PairingRequestsDependencies 
     schedule = dependencies.schedule ?? scheduleTimeout;
   /** Requests still waiting for approval, oldest first. Approved-but-unredeemed ones need no action. */
   const waiting = signal<readonly RemotePendingDevice[]>([]);
-  /** Paired devices asking the host to renew their approval, which the host renews in place (HS2-4B0KSD). */
-  const renewals = signal<readonly RemoteDevice[]>([]);
+  /** Paired devices and certificates asking the host to renew them in place (HS2-4B0KSD, HS2-MSXYJN). */
+  const renewals = signal<readonly RenewalRequest[]>([]);
   /** Renewal request ids already announced, keyed by device and request time. */
   let knownRenewals: Set<string> | undefined;
 
   /** Show the devices asking for renewal and announce new requests. */
-  function showRenewals(devices: readonly RemoteDevice[]) {
-    const next = devices.filter((device) => device.renewal_requested_at !== null),
-      keys = next.map((device) => `${device.id}@${String(device.renewal_requested_at)}`);
+  function showRenewals(devices: readonly RemoteDevice[], certificates?: readonly ClientCertificate[]) {
+    const next = renewalRequests(devices, certificates),
+      keys = next.map((request) => `${request.id}@${String(request.requested_at)}`);
     if (knownRenewals)
       next.forEach((device, index) => {
         if (!knownRenewals?.has(keys[index] ?? '')) dependencies.onRenewalRequest?.(device);
@@ -126,7 +164,7 @@ export function createPairingRequests(dependencies: PairingRequestsDependencies 
       // The grant may have gone while the read was in flight.
       if (canManage()) {
         show(list.pending);
-        showRenewals(list.devices);
+        showRenewals(list.devices, list.certificates);
       } else clear();
     } catch {
       // Offline or an invalid answer: keep the last known requests; the next resync reads again.
@@ -179,10 +217,14 @@ export function createPairingRequests(dependencies: PairingRequestsDependencies 
   }
 
   /** The open Devices list reported the host's requests; show them without another read. */
-  function observe(pending: readonly RemotePendingDevice[], devices?: readonly RemoteDevice[]) {
+  function observe(
+    pending: readonly RemotePendingDevice[],
+    devices?: readonly RemoteDevice[],
+    certificates?: readonly ClientCertificate[],
+  ) {
     if (!canManage()) return;
     show(pending);
-    if (devices) showRenewals(devices);
+    if (devices) showRenewals(devices, certificates);
   }
 
   return { waiting, renewals, refresh, applyEvents, resync, observe, clear };
@@ -191,8 +233,10 @@ export function createPairingRequests(dependencies: PairingRequestsDependencies 
 export type PairingRequests = ReturnType<typeof createPairingRequests>;
 
 /** The transient notice for one device asking to be renewed (HS2-4B0KSD). */
-export function renewalRequestNotice(device: Pick<RemoteDevice, 'label'>): string {
-  return `“${device.label}” asks to renew its approval. Open Settings → Devices and choose Renew; it keeps its pairing.`;
+export function renewalRequestNotice(request: Pick<RenewalRequest, 'id' | 'label'>): string {
+  return request.id.startsWith('certificate:')
+    ? `“${request.label}” asks to renew its certificate. Open Settings → Devices and choose Renew Certificate; it keeps its setup.`
+    : `“${request.label}” asks to renew its approval. Open Settings → Devices and choose Renew; it keeps its pairing.`;
 }
 
 /** The transient notice for one new request; the Settings and Devices badges stay as its record. */

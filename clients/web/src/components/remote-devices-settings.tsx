@@ -12,18 +12,25 @@ import {
   Clock,
   Eye,
   House,
+  KeyRound,
   MonitorSmartphone,
   MoreHorizontal,
   Pencil,
   RefreshCw,
+  Server,
   ShieldCheck,
   X,
 } from 'lucide';
 
-import type { RemoteDevicesState } from '../features/remote-devices';
+import { HOST_CERTIFICATE_ID, type RemoteDevicesState } from '../features/remote-devices';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import {
+  type CertificateState,
+  certificateSummary,
+  type ClientCertificate,
   deviceTime,
+  type HostCertificate,
+  hostCertificateSummary,
   pendingDeviceSummary,
   type RemoteDevice,
   remoteDeviceLifetimeState,
@@ -77,12 +84,130 @@ function deviceStatus(device: RemoteDevice, self: boolean) {
   ) : undefined;
 }
 
+/** A certificate row's status (HS2-MSXYJN): the same badges as a paired device's lifetime. */
+function certificateStatus(state: CertificateState) {
+  switch (state) {
+    case 'expired':
+      return (
+        <Badge tone="danger" appearance="quiet" size="compact">
+          Expired
+        </Badge>
+      );
+    case 'renewal_requested':
+      return (
+        <Badge tone="warning" appearance="quiet" size="compact">
+          Renewal Requested
+        </Badge>
+      );
+    case 'reminder':
+      return (
+        <Badge tone="warning" appearance="quiet" size="compact">
+          Renew Soon
+        </Badge>
+      );
+    case 'export_needed':
+      return (
+        <Badge tone="warning" appearance="quiet" size="compact">
+          Export Needed
+        </Badge>
+      );
+    case 'awaiting_device':
+      return (
+        <Badge tone="neutral" appearance="quiet" size="compact">
+          Waiting for Device
+        </Badge>
+      );
+    case 'ok':
+    case 'revoked':
+      return undefined;
+  }
+}
+
+function hostCertificateRow(certificate: HostCertificate, busy: readonly string[], formatTime: (s: number) => string) {
+  return (
+    <ListActionRow
+      label="Host Certificate"
+      description={hostCertificateSummary(certificate, formatTime)}
+      status={certificateStatus(certificate.state)}
+      icon={<LucideIcon icon={Server} name="server" />}
+      iconTile="neutral"
+      action={ACTIONS.openRemoteDeviceActions.value}
+      itemId={HOST_CERTIFICATE_ID}
+      busy={busy.includes(HOST_CERTIFICATE_ID)}
+      rootAttributes={{ 'data-host-certificate': '' }}
+      trailingMenu={{
+        label: 'Actions for Host Certificate',
+        icon: menuIcon,
+        items: [
+          {
+            label: 'Renew Certificate',
+            action: ACTIONS.renewHostCertificate.value,
+            icon: <LucideIcon icon={RefreshCw} name="refresh-cw" />,
+          },
+        ],
+      }}
+    />
+  );
+}
+
+function clientCertificateRow(
+  certificate: ClientCertificate,
+  busy: readonly string[],
+  formatTime: (s: number) => string,
+) {
+  const attributes = { 'data-certificate-name': certificate.name },
+    writable = certificate.role !== 'read_only' && certificate.role !== 'deny',
+    id = `certificate:${certificate.name}`;
+  return (
+    <ListActionRow
+      label={certificate.name}
+      description={certificateSummary(certificate, formatTime)}
+      status={certificateStatus(certificate.state)}
+      icon={<LucideIcon icon={KeyRound} name="key-round" />}
+      iconTile="neutral"
+      action={ACTIONS.openRemoteDeviceActions.value}
+      itemId={id}
+      busy={busy.includes(id)}
+      rootAttributes={{ 'data-client-certificate': certificate.name }}
+      trailingMenu={{
+        label: `Actions for ${certificate.name}`,
+        icon: menuIcon,
+        items: [
+          {
+            label: 'Renew Certificate',
+            action: ACTIONS.renewClientCertificate.value,
+            icon: <LucideIcon icon={RefreshCw} name="refresh-cw" />,
+            attributes,
+          },
+          { kind: 'divider' as const },
+          {
+            label: writable ? 'Make Read-Only' : 'Allow Changes',
+            action: ACTIONS.setClientCertificateRole.value,
+            icon: writable ? <LucideIcon icon={Eye} name="eye" /> : <LucideIcon icon={Pencil} name="pencil" />,
+            attributes: { ...attributes, 'data-role': writable ? 'read_only' : 'read_write' },
+          },
+          { kind: 'divider' as const },
+          {
+            label: 'Revoke',
+            action: ACTIONS.revokeClientCertificate.value,
+            tone: 'danger' as const,
+            icon: <LucideIcon icon={Ban} name="ban" />,
+            attributes,
+          },
+        ],
+      }}
+    />
+  );
+}
+
 /**
  * App Settings → Devices (HS2-DXM0YN, docs/08 §8.2.2): pairing requests and paired browsers for the
  * trusted host and admin sessions. Every row action sits in its "…" menu, which the row itself and a
  * right-click also open; the delegated handlers live in `remote-devices-settings-interactions.ts`. A
  * session without the admin grant sees the category with the reason instead of the list. Every
- * administrator may change Host Access, including its own (HS2-KTHQE5).
+ * administrator may change Host Access, including its own (HS2-KTHQE5). On a host serving mTLS, a
+ * Certificates section lists the host's own certificate and every device certificate with its expiry
+ * and renewal state (HS2-MSXYJN).
  */
 export function RemoteDevicesSettings({
   state = 'idle',
@@ -263,6 +388,15 @@ export function RemoteDevicesSettings({
                 </List>
               )}
             </List>
+            {list?.host_certificate || list?.certificates ? (
+              <List gap="xs">
+                <ListHeader label="Certificates" />
+                <List gap={rem(0.125)}>
+                  {list.host_certificate ? hostCertificateRow(list.host_certificate, busy, formatTime) : null}
+                  {(list.certificates ?? []).map((certificate) => clientCertificateRow(certificate, busy, formatTime))}
+                </List>
+              </List>
+            ) : null}
           </>
         )}
       </List>

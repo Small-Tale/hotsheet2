@@ -55,13 +55,73 @@ pub fn build_server_config(paths: &Paths) -> anyhow::Result<rustls::ServerConfig
         revoked_file: paths.revoked(),
     });
 
-    let server_certs = load_certs(&paths.server_cert())?;
-    let server_key = load_key(&paths.server_key())?;
     let mut config = rustls::ServerConfig::builder()
         .with_client_cert_verifier(verifier)
-        .with_single_cert(server_certs, server_key)?;
+        .with_cert_resolver(Arc::new(ReloadingServerCert::open(paths)?));
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(config)
+}
+
+/// HS2-MSXYJN: the host leaf, re-read when `cert renew-host` or App Settings replaces it, so
+/// a renewal applies on the next handshake without a restart. Each handshake costs two file
+/// stats; a pair that fails to load or does not match keeps the last good one.
+#[derive(Debug)]
+struct ReloadingServerCert {
+    cert: std::path::PathBuf,
+    key: std::path::PathBuf,
+    loaded: std::sync::Mutex<(FileStamps, Arc<rustls::sign::CertifiedKey>)>,
+}
+
+type FileStamps = [Option<std::time::SystemTime>; 2];
+
+impl ReloadingServerCert {
+    fn open(paths: &Paths) -> anyhow::Result<Self> {
+        let (cert, key) = (paths.server_cert(), paths.server_key());
+        let stamps = file_stamps(&cert, &key);
+        let loaded = certified_key(&cert, &key)?;
+        Ok(Self {
+            cert,
+            key,
+            loaded: std::sync::Mutex::new((stamps, loaded)),
+        })
+    }
+}
+
+fn file_stamps(cert: &std::path::Path, key: &std::path::Path) -> FileStamps {
+    [cert, key].map(|path| {
+        std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .ok()
+    })
+}
+
+fn certified_key(
+    cert: &std::path::Path,
+    key: &std::path::Path,
+) -> anyhow::Result<Arc<rustls::sign::CertifiedKey>> {
+    let signing = rustls::crypto::aws_lc_rs::sign::any_supported_type(&load_key(key)?)?;
+    let certified = rustls::sign::CertifiedKey::new(load_certs(cert)?, signing);
+    certified.keys_match()?;
+    Ok(Arc::new(certified))
+}
+
+impl rustls::server::ResolvesServerCert for ReloadingServerCert {
+    fn resolve(
+        &self,
+        _hello: rustls::server::ClientHello<'_>,
+    ) -> Option<Arc<rustls::sign::CertifiedKey>> {
+        let mut loaded = self
+            .loaded
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let stamps = file_stamps(&self.cert, &self.key);
+        if stamps != loaded.0
+            && let Ok(next) = certified_key(&self.cert, &self.key)
+        {
+            *loaded = (stamps, next);
+        }
+        Some(loaded.1.clone())
+    }
 }
 
 /// TLS with a verified server certificate and application-session client authorization.
@@ -132,6 +192,16 @@ pub async fn serve_tls_with_acl(
                         .peer_certificates()
                         .and_then(|certs| certs.first())
                         .map(|cert| hotsheet_tls::fingerprint_of_der(cert.as_ref()));
+                    // HS2-MSXYJN: a renewed device's first handshake with its new leaf retires
+                    // the older one. The material lives beside the ACL file.
+                    if let (Some(fingerprint), Some(dir)) = (
+                        fingerprint.as_deref(),
+                        acl_file.as_deref().and_then(std::path::Path::parent),
+                    ) && let Err(error) =
+                        hotsheet_tls::retire_if_renewed(&Paths::at(dir), fingerprint)
+                    {
+                        tracing::warn!("could not retire a renewed device certificate: {error}");
+                    }
                     let access = client_access(acl_file.as_deref(), fingerprint.as_deref(), peer.ip().is_loopback());
                     let app = app
                         .layer(axum::middleware::from_fn(enforce_client_access))
@@ -249,6 +319,12 @@ async fn enforce_client_access(
 const READ_ONLY_REFUSAL_DRAIN: usize = 64 * 1024;
 
 fn read_only_request_allowed(method: &axum::http::Method, path: &str) -> bool {
+    // HS2-MSXYJN: a read-only device still asks for, and collects, its own renewal.
+    if *method == axum::http::Method::POST
+        && matches!(path, "/cert-renewal" | "/cert-renewal/fetch")
+    {
+        return true;
+    }
     matches!(
         *method,
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS

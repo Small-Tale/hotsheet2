@@ -173,18 +173,39 @@ pub(crate) fn cmd_cert(store_path: &Path, cmd: &CertCmd) -> Result<()> {
             println!("# ===== project CA (ca.crt — to verify the server) =====");
             print!("{}", dev.ca_pem);
         }
-        CertCmd::Renew { name } => {
-            let dev = hotsheet_tls::renew_device(&paths, name)?;
-            eprintln!(
-                "Renewed '{}' with a fresh 90-day certificate (fingerprint {}). The old certificate is revoked:",
-                dev.name, dev.fingerprint
+        CertCmd::List { json } => cert_list(&paths, *json)?,
+        // HS2-MSXYJN: the same approval as App Settings → Devices → Renew Certificate.
+        CertCmd::Renew {
+            name,
+            bundle,
+            origin,
+        } => {
+            let renewed = hotsheet_tls::approve_renewal(&paths, name, unix_now())?;
+            match bundle {
+                Some(bundle) => write_renewal_bundle(&paths, name, bundle, origin.as_deref())?,
+                None => println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "renewed": renewed,
+                        "next": format!(
+                            "the device collects its new certificate on its next connection (`hotsheet-cli remote session <binding>` or opening its remote tab). If its certificate already expired, run `hotsheet-cli cert export {name} --bundle <file>` and copy the file privately"
+                        ),
+                    }))?
+                ),
+            }
+        }
+        CertCmd::Export {
+            name,
+            bundle,
+            origin,
+        } => write_renewal_bundle(&paths, name, bundle, origin.as_deref())?,
+        CertCmd::RenewHost => {
+            let renewed = hotsheet_tls::renew_host(&paths, unix_now())?;
+            println!(
+                "Renewed the host certificate (fingerprint {}, expires {}). A running mTLS server uses it from its next connection; devices keep working.",
+                renewed.fingerprint,
+                format_unix(renewed.expires_at)
             );
-            println!("# ===== client certificate ({}.crt) =====", dev.name);
-            print!("{}", dev.cert_pem);
-            println!("# ===== client private key ({}.key) =====", dev.name);
-            print!("{}", dev.key_pem.expose());
-            println!("# ===== project CA (ca.crt — to verify the server) =====");
-            print!("{}", dev.ca_pem);
         }
         CertCmd::Role { name, role } => {
             let role = device_role(role)?;
@@ -196,6 +217,122 @@ pub(crate) fn cmd_cert(store_path: &Path, cmd: &CertCmd) -> Result<()> {
             println!("Revoked '{name}' ({fpr}). This applies on the next TLS connection.");
         }
     }
+    Ok(())
+}
+
+fn unix_now() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
+
+fn format_unix(seconds: i64) -> String {
+    time::OffsetDateTime::from_unix_timestamp(seconds)
+        .ok()
+        .and_then(|time| {
+            time.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+        .unwrap_or_else(|| seconds.to_string())
+}
+
+/// HS2-MSXYJN: `cert list`: every device certificate and the host leaf with its expiry and
+/// lifetime state. Reads PEMs only, never a key.
+fn cert_list(paths: &hotsheet_tls::Paths, json: bool) -> Result<()> {
+    let now = unix_now();
+    let certificates = hotsheet_tls::list_certificates(paths, now)?;
+    let host = hotsheet_tls::host_certificate(paths, now)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "host_certificate": host,
+                "certificates": certificates,
+            }))?
+        );
+        return Ok(());
+    }
+    let Some(host) = host else {
+        println!("mTLS is not initialized for this store; run `hotsheet-cli cert init`.");
+        return Ok(());
+    };
+    let state = |state: hotsheet_tls::CertificateState, days: Option<i64>| match (state, days) {
+        (hotsheet_tls::CertificateState::Reminder, Some(days)) => {
+            format!("renew-soon ({days}d left)")
+        }
+        _ => serde_json::to_value(state)
+            .ok()
+            .and_then(|value| value.as_str().map(|state| state.replace('_', "-")))
+            .unwrap_or_default(),
+    };
+    println!("{:<32} {:<12} {:<22} STATUS", "NAME", "ROLE", "EXPIRES");
+    println!(
+        "{:<32} {:<12} {:<22} {}",
+        "(host certificate)",
+        "-",
+        format_unix(host.expires_at),
+        state(host.state, host.reminder_days_left)
+    );
+    for certificate in certificates {
+        let role = match certificate.role {
+            Some(hotsheet_tls::DeviceRole::ReadOnly) => "read-only",
+            Some(hotsheet_tls::DeviceRole::ReadWrite) => "read-write",
+            Some(hotsheet_tls::DeviceRole::Deny) => "deny",
+            None => "ca-member",
+        };
+        println!(
+            "{:<32} {:<12} {:<22} {}",
+            certificate.name,
+            role,
+            format_unix(certificate.expires_at),
+            state(certificate.state, certificate.reminder_days_left)
+        );
+    }
+    Ok(())
+}
+
+/// HS2-MSXYJN: the host-side fallback for a device whose certificate already expired: write
+/// its approved renewal as the pairing bundle `remote review --credentials-file` (or the
+/// desktop's Import Pairing Bundle) reads.
+fn write_renewal_bundle(
+    paths: &hotsheet_tls::Paths,
+    name: &str,
+    bundle: &Path,
+    origin: Option<&str>,
+) -> Result<()> {
+    if let Some(origin) = origin {
+        hotsheet_ticketing::remote_servers::normalize_remote_origin(origin)?;
+    }
+    let to_stdout = bundle == Path::new("-");
+    if !to_stdout && bundle.exists() {
+        bail!(
+            "{} already exists; choose a new bundle file (it would hold a private key)",
+            bundle.display()
+        );
+    }
+    let identity = hotsheet_ticketing::remote_servers::server_identity(
+        &hotsheet_plugins::hotsheet_home(),
+        || ulid::Ulid::new().to_string(),
+    )?;
+    let device = hotsheet_tls::export_renewal(paths, name)?;
+    let contents = serde_json::to_string_pretty(&hotsheet_remotes::pairing_bundle(
+        &device,
+        identity.server_id.clone(),
+        origin,
+    )?)?;
+    if to_stdout {
+        println!("{contents}");
+        return Ok(());
+    }
+    write_private_new(bundle, contents.as_bytes())?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "device": device.name,
+            "fingerprint": device.fingerprint,
+            "server_id": identity.server_id,
+            "bundle": bundle,
+            "next": "copy the bundle privately to the device, run `hotsheet-cli remote review <binding> ... --credentials-file <bundle>` there (or Import Pairing Bundle on the desktop), then delete the file; its first connection retires the old certificate",
+        }))?
+    );
     Ok(())
 }
 
@@ -442,8 +579,38 @@ pub(crate) enum CertCmd {
         #[arg(long)]
         role: Option<String>,
     },
-    /// Rotate a device certificate, revoking the old leaf and printing a fresh 90-day leaf.
-    Renew { name: String },
+    /// List device certificates and the host certificate with their expiry and status
+    /// (renew-soon, renewal-requested, awaiting-device, export-needed, expired, revoked).
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Approve a renewal of a device certificate, as App Settings → Devices → Renew
+    /// Certificate does (HS2-MSXYJN): a fresh 90-day certificate with the same name and role.
+    /// The device collects it over its still-valid certificate on its next connection, which
+    /// then retires the old one. With `--bundle`, also export it now for a device whose
+    /// certificate already expired.
+    Renew {
+        name: String,
+        /// Also write the renewed certificate as a private pairing bundle to this new file,
+        /// or `-` for stdout.
+        #[arg(long, value_name = "FILE")]
+        bundle: Option<PathBuf>,
+        #[arg(long, requires = "bundle")]
+        origin: Option<String>,
+    },
+    /// Export an approved renewal as a private pairing bundle, for a device that cannot
+    /// collect it itself because its certificate already expired.
+    Export {
+        name: String,
+        #[arg(long, value_name = "FILE")]
+        bundle: PathBuf,
+        #[arg(long)]
+        origin: Option<String>,
+    },
+    /// Re-sign the host (server) certificate with the same CA and names for another 397 days.
+    /// Devices keep working; a running mTLS server uses it from its next connection.
+    RenewHost,
     /// Set an issued device's explicit ACL role: read-only, read-write, or deny.
     Role { name: String, role: String },
     /// Revoke a previously-issued device by name (takes effect on the next TLS connection).

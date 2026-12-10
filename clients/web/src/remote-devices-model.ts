@@ -49,6 +49,39 @@ export interface RemoteDeviceList {
   manager: { device_id?: string; local: boolean };
   devices: RemoteDevice[];
   pending: RemotePendingDevice[];
+  /** HS2-MSXYJN: unrevoked mTLS device certificates; absent on a host without mTLS. */
+  certificates?: ClientCertificate[];
+  /** HS2-MSXYJN: the host's own mTLS certificate; absent on a host without mTLS. */
+  host_certificate?: HostCertificate;
+}
+
+/** Where a certificate stands (HS2-MSXYJN, docs/08 §8.2.2). */
+export type CertificateState =
+  'ok' | 'reminder' | 'renewal_requested' | 'awaiting_device' | 'export_needed' | 'expired' | 'revoked';
+
+/** One mTLS device certificate this host issued, read from its PEM (never its key). */
+export interface ClientCertificate {
+  name: string;
+  fingerprint: string;
+  /** Explicit role; null while the host has no ACL, where CA membership allows changes. */
+  role: RemoteDeviceRole | 'deny' | null;
+  issued_at: number;
+  expires_at: number;
+  state: CertificateState;
+  /** The latest reminder reached, as days left before expiry. */
+  reminder_days_left: number | null;
+  renewal_requested_at: number | null;
+  /** The host approved a renewal the device has not started using yet. */
+  renewal_approved_at: number | null;
+}
+
+/** The host's own (server) mTLS certificate. */
+export interface HostCertificate {
+  fingerprint: string;
+  issued_at: number;
+  expires_at: number;
+  state: CertificateState;
+  reminder_days_left: number | null;
 }
 
 /** A partial change to a paired device; omitted values stay. */
@@ -91,6 +124,27 @@ const role = (value: Record<string, unknown>, what: string): RemoteDeviceRole =>
   if (field !== 'read_only' && field !== 'read_write') throw new RemoteDeviceListError(`${what}.role`);
   return field;
 };
+const CERTIFICATE_STATES: readonly CertificateState[] = [
+  'ok',
+  'reminder',
+  'renewal_requested',
+  'awaiting_device',
+  'export_needed',
+  'expired',
+  'revoked',
+];
+const certificateState = (value: Record<string, unknown>, what: string): CertificateState => {
+  const field = value.state;
+  if (typeof field !== 'string' || !CERTIFICATE_STATES.includes(field as CertificateState))
+    throw new RemoteDeviceListError(`${what}.state`);
+  return field as CertificateState;
+};
+const optionalRole = (value: Record<string, unknown>, what: string): RemoteDeviceRole | 'deny' | null => {
+  const field = value.role;
+  if (field === null || field === undefined) return null;
+  if (field === 'deny') return 'deny';
+  return role(value, what);
+};
 const list = (value: Record<string, unknown>, key: string): unknown[] => {
   const field = value[key];
   if (!Array.isArray(field)) throw new RemoteDeviceListError(key);
@@ -128,6 +182,39 @@ export function parseRemoteDeviceList(value: unknown): RemoteDeviceList {
         expired: entry.expired === undefined ? false : flag(entry, 'expired', what),
       };
     }),
+    ...(body.certificates === undefined || body.certificates === null
+      ? {}
+      : {
+          certificates: list(body, 'certificates').map((item, index) => {
+            const what = `certificates[${index}]`,
+              entry = record(item, what);
+            return {
+              name: text(entry, 'name', what),
+              fingerprint: text(entry, 'fingerprint', what),
+              role: optionalRole(entry, what),
+              issued_at: number(entry, 'issued_at', what),
+              expires_at: number(entry, 'expires_at', what),
+              state: certificateState(entry, what),
+              reminder_days_left: optionalNumber(entry, 'reminder_days_left', what) ?? null,
+              renewal_requested_at: optionalNumber(entry, 'renewal_requested_at', what) ?? null,
+              renewal_approved_at: optionalNumber(entry, 'renewal_approved_at', what) ?? null,
+            };
+          }),
+        }),
+    ...(body.host_certificate === undefined || body.host_certificate === null
+      ? {}
+      : {
+          host_certificate: (() => {
+            const entry = record(body.host_certificate, 'host_certificate');
+            return {
+              fingerprint: text(entry, 'fingerprint', 'host_certificate'),
+              issued_at: number(entry, 'issued_at', 'host_certificate'),
+              expires_at: number(entry, 'expires_at', 'host_certificate'),
+              state: certificateState(entry, 'host_certificate'),
+              reminder_days_left: optionalNumber(entry, 'reminder_days_left', 'host_certificate') ?? null,
+            };
+          })(),
+        }),
     pending: list(body, 'pending').map((item, index) => {
       const what = `pending[${index}]`,
         entry = record(item, what);
@@ -173,6 +260,29 @@ export function remoteDeviceLifetime(device: RemoteDevice, formatTime: (seconds:
   return `expires ${formatTime(ends)}`;
 }
 
+/** HS2-MSXYJN: a certificate row's description. Expiry comes first, so a narrow row keeps it. */
+export function certificateSummary(certificate: ClientCertificate, formatTime: (seconds: number) => string): string {
+  const role =
+    certificate.role === 'read_only'
+      ? 'read-only'
+      : certificate.role === 'read_write'
+        ? 'read-write'
+        : certificate.role === 'deny'
+          ? 'denied'
+          : 'read-write (no role set)';
+  if (certificate.state === 'awaiting_device')
+    return `Renewed · the device collects it on its next connection · ${role}`;
+  if (certificate.state === 'export_needed')
+    return `Renewed after the old certificate expired · copy it with hotsheet-cli cert export ${certificate.name} · ${role}`;
+  const verb = certificate.state === 'expired' ? 'Expired' : 'Expires';
+  return `${verb} ${formatTime(certificate.expires_at)} · ${role}`;
+}
+
+/** HS2-MSXYJN: the host certificate row's description. */
+export function hostCertificateSummary(certificate: HostCertificate, formatTime: (seconds: number) => string): string {
+  return `${certificate.state === 'expired' ? 'Expired' : 'Expires'} ${formatTime(certificate.expires_at)}`;
+}
+
 /** The description line of a pending request row: the request id the owner compares with the
  * requesting browser first, then its expiry and origin. */
 export function pendingDeviceSummary(pending: RemotePendingDevice, formatTime: (seconds: number) => string): string {
@@ -181,9 +291,12 @@ export function pendingDeviceSummary(pending: RemotePendingDevice, formatTime: (
     : `Request ${pending.id} · expires ${formatTime(pending.expires_at)} · ${pending.origin}`;
 }
 
-/** Clock time for a Unix timestamp in seconds, in the browser's locale. */
-export function deviceTime(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleString(undefined, {
+/** Clock time for a Unix timestamp in seconds, in the browser's locale. A time in another year names
+ * it, so a host certificate's 397-day expiry never reads as this year's date (HS2-MSXYJN). */
+export function deviceTime(seconds: number, nowMs: number = Date.now()): string {
+  const date = new Date(seconds * 1000);
+  return date.toLocaleString(undefined, {
+    ...(date.getFullYear() === new Date(nowMs).getFullYear() ? {} : { year: 'numeric' }),
     month: 'short',
     day: 'numeric',
     hour: 'numeric',

@@ -498,3 +498,111 @@ fn hs2_fzxxtg_two_isolated_machines_pair_headlessly_from_a_bundle() {
     assert_eq!(discovered["checkouts"][0]["id"], checkout_id.as_str());
     assert_eq!(discovered["checkouts"][0]["state"], "available");
 }
+
+/// HS2-MSXYJN: a machine paired by certificate renews it without pairing again. It asks with
+/// `remote renew`, the site approves with `cert renew` (App Settings → Devices → Renew
+/// Certificate), and the machine's next `remote session` collects and stores the new
+/// certificate; its first use retires the old one on the site.
+#[test]
+fn hs2_msxyjn_a_certificate_binding_renews_in_place() {
+    let root = tempfile::tempdir().unwrap();
+    let (site, site_info) = mtls_site(root.path());
+    let remote = site_info.remote_url.clone().unwrap();
+    let bundle = root.path().join("site/desk.json");
+    site.cli_ok(&[
+        "cert",
+        "issue",
+        "desk",
+        "-C",
+        site.store_arg(),
+        "--bundle",
+        bundle.to_str().unwrap(),
+        "--origin",
+        &remote,
+        "--role",
+        "read-only",
+    ]);
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(&bundle).unwrap()).unwrap();
+    let old_pem = written["credentials"]["client_certificate_pem"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let old = rustls_pemfile::certs(&mut std::io::BufReader::new(old_pem.as_bytes()))
+        .next()
+        .unwrap()
+        .unwrap();
+    let old_fingerprint = hotsheet_tls::fingerprint_of_der(old.as_ref());
+
+    let home = Machine::new(root.path(), "home");
+    let registered = home.cli_json(&[
+        "remote",
+        "register",
+        "--label",
+        "Synthetic site",
+        "--bundle",
+        bundle.to_str().unwrap(),
+    ]);
+    let id = registered["remote"]["id"].as_str().unwrap().to_owned();
+    let revision = registered["remote"]["revision"].as_u64().unwrap();
+
+    // The certificate's lifetime in the paired session's shape.
+    let session = home.cli_json(&["remote", "session", &id]);
+    assert_eq!(session["device"]["kind"], "certificate", "{session}");
+    assert_eq!(session["device"]["name"], "desk");
+    assert_eq!(session["device"]["renewal_requested_at"], Value::Null);
+    let expires = session["device"]["expires_at"].as_i64().unwrap();
+    assert_eq!(
+        session["device"]["renewed_at"].as_i64().unwrap(),
+        expires - 90 * 24 * 60 * 60
+    );
+
+    let asked = home.cli_json(&["remote", "renew", &id]);
+    assert!(asked["device"]["renewal_requested_at"].is_i64(), "{asked}");
+    let listed = site.cli_json(&["cert", "list", "-C", site.store_arg(), "--json"]);
+    let row = listed["certificates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "desk")
+        .unwrap()
+        .clone();
+    assert_eq!(row["state"], "renewal_requested");
+
+    site.cli_ok(&["cert", "renew", "desk", "-C", site.store_arg()]);
+    // The next session read collects and stores it; nothing is set up again.
+    let collected = home.cli_json(&["remote", "session", &id]);
+    assert_eq!(collected["device"]["state"], "ok", "{collected}");
+    assert_eq!(collected["device"]["ready"], false);
+    let binding = home.cli_json(&["remote", "list"])[0].clone();
+    assert_eq!(binding["id"], id.as_str());
+    assert_eq!(binding["revision"].as_u64().unwrap(), revision + 1);
+    assert_eq!(
+        binding["identity"], registered["remote"]["identity"],
+        "same reviewed identity"
+    );
+    let revoked = std::fs::read_to_string(
+        site.home
+            .join("tls")
+            .join(hotsheet_tls::project_id(&site.store))
+            .join("revoked"),
+    )
+    .unwrap();
+    assert!(
+        revoked.contains(&old_fingerprint),
+        "old certificate retired"
+    );
+    let listed = site.cli_json(&["cert", "list", "-C", site.store_arg(), "--json"]);
+    let row = listed["certificates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "desk")
+        .unwrap()
+        .clone();
+    assert_eq!(row["state"], "ok");
+    assert_eq!(row["role"], "read_only", "role carried");
+    assert_ne!(row["fingerprint"], old_fingerprint.as_str());
+    // Discovery keeps working with the stored certificate.
+    let discovered = home.cli_json(&["remote", "checkouts", &id]);
+    assert_eq!(discovered["failure"], Value::Null, "{discovered}");
+}

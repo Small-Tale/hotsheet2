@@ -811,3 +811,93 @@ fn hs2_n1jxbz_remote_credentials_json_is_byte_identical() {
     let printed = format!("{decoded:?} {:?}", request().credentials);
     assert!(!printed.contains("synthetic-bearer"), "{printed}");
 }
+
+#[test]
+fn hs2_msxyjn_a_certificate_binding_stores_its_renewed_certificate_in_place() {
+    let home = tempfile::tempdir().unwrap();
+    let registry = RemoteRegistry::new(home.path().join("remotes.json"));
+    let secrets = Memory::default();
+    let peer = Peer::default();
+    let mut device = request();
+    device.origin = "https://peer.example.ts.net".into();
+    device.credentials.bearer_secret = SecretString::default();
+    device.credentials.client_certificate_pem = Some("synthetic-certificate-a".into());
+    device.credentials.client_key_pem = Some("synthetic-key-a".into());
+    let registered = registry.register(device, &secrets, &peer, 1).unwrap();
+    let revision = registered.remote.revision;
+
+    let replaced = registry
+        .replace_client_certificate(
+            ID,
+            revision,
+            "synthetic-certificate-b".into(),
+            "synthetic-key-b".into(),
+            &secrets,
+            2,
+        )
+        .unwrap();
+    assert_eq!(replaced.revision, revision + 1);
+    assert_eq!(replaced.identity, registered.remote.identity);
+    assert_eq!(replaced.origin, registered.remote.origin);
+    assert_eq!(replaced.review_history.len(), 2);
+    let (_, stored) = registry.bridge_connection(ID, &secrets).unwrap();
+    assert_eq!(
+        stored.client_certificate_pem.as_deref(),
+        Some("synthetic-certificate-b")
+    );
+    assert_eq!(
+        stored.client_key_pem.as_ref().map(SecretString::expose),
+        Some("synthetic-key-b")
+    );
+    // The superseded credential is cleaned up, not left behind.
+    assert_eq!(secrets.values.lock_or_recover().len(), 1);
+
+    // A stale revision is refused, and nothing changes.
+    assert!(matches!(
+        registry.replace_client_certificate(
+            ID,
+            revision,
+            "synthetic-certificate-c".into(),
+            "synthetic-key-c".into(),
+            &secrets,
+            3,
+        ),
+        Err(RemoteError::Conflict)
+    ));
+    // A revoked binding renews nothing.
+    registry.revoke(ID, revision + 1, &secrets).unwrap();
+    assert!(matches!(
+        registry.replace_client_certificate(
+            ID,
+            revision + 2,
+            "synthetic-certificate-c".into(),
+            "synthetic-key-c".into(),
+            &secrets,
+            4,
+        ),
+        Err(RemoteError::Revoked)
+    ));
+}
+
+#[test]
+fn hs2_msxyjn_a_session_binding_has_no_client_certificate_to_renew() {
+    let home = tempfile::tempdir().unwrap();
+    let registry = RemoteRegistry::new(home.path().join("remotes.json"));
+    let secrets = Memory::default();
+    let mut session = request();
+    session.credentials.bearer_secret = format!("session:{}", "A".repeat(43)).into();
+    let registered = registry
+        .register(session, &secrets, &Peer::default(), 1)
+        .unwrap();
+    assert!(matches!(
+        registry.replace_client_certificate(
+            ID,
+            registered.remote.revision,
+            "synthetic-certificate".into(),
+            "synthetic-key".into(),
+            &secrets,
+            2,
+        ),
+        Err(RemoteError::Invalid(_))
+    ));
+}

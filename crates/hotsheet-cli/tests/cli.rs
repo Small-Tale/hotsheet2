@@ -14730,7 +14730,7 @@ fn key_registry_cli_uses_os_adapter_without_persisting_secret() {
 }
 
 #[test]
-fn cert_issue_role_renew_and_revoke_flow() {
+fn cert_issue_role_list_renew_export_and_revoke_flow() {
     let dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     hs(dir.path())
@@ -14758,14 +14758,53 @@ fn cert_issue_role_renew_and_revoke_flow() {
         .assert()
         .success()
         .stdout(predicate::str::contains("ReadOnly"));
+    // HS2-MSXYJN: list shows expiry and status; renew approves a renewal the device collects,
+    // and export writes it for a device that cannot.
+    cert(&["list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("(host certificate)"))
+        .stdout(predicate::str::contains("laptop"))
+        .stdout(predicate::str::contains("read-only"))
+        .stdout(predicate::str::contains(" ok"));
+    cert(&["export", "laptop", "--bundle", "-"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("cert renew first"));
     cert(&["renew", "laptop"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("BEGIN CERTIFICATE"));
+        .stdout(predicate::str::contains("\"awaiting_device\""))
+        .stdout(predicate::str::contains("PRIVATE KEY").not());
+    let listed = cert(&["list", "--json"]).output().unwrap();
+    let listed: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(listed["certificates"][0]["state"], "awaiting_device");
+    assert_eq!(listed["certificates"][0]["role"], "read_only");
+    assert!(listed["host_certificate"]["expires_at"].is_i64());
+    let bundle = dir.path().join("laptop-renewal.json");
+    cert(&["export", "laptop", "--bundle", bundle.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("remote review"));
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&bundle).unwrap()).unwrap();
+    assert_eq!(written["format"], "hotsheet-pairing-bundle/v1");
+    assert_eq!(written["device"], "laptop");
+    cert(&["export", "laptop", "--bundle", bundle.to_str().unwrap()])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("already exists"));
+    cert(&["renew-host"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("devices keep working"));
     cert(&["revoke", "laptop"])
         .assert()
         .success()
         .stdout(predicate::str::contains("next TLS connection"));
+    let listed = cert(&["list", "--json"]).output().unwrap();
+    let listed: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(listed["certificates"][0]["state"], "revoked");
 }
 
 #[test]

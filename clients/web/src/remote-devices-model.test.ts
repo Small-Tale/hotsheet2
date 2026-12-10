@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  certificateSummary,
+  deviceTime,
+  hostCertificateSummary,
   parseRemoteDeviceList,
   pendingDeviceSummary,
   remoteDeviceLifetime,
@@ -109,5 +112,97 @@ describe('HS2-DXM0YN remote device list contract', () => {
     expect(pendingDeviceSummary({ ...pending, approved: true }, at)).toBe(
       'Request P1 · waiting for https://h.example to finish pairing',
     );
+  });
+});
+
+describe('HS2-MSXYJN certificate rows in the device list', () => {
+  /** The server's `CertificateInfo` and `HostCertificateInfo` (crates/hotsheet-tls/src/renewal.rs). */
+  const withCertificates = {
+    ...SERVER_DEVICE_LIST,
+    host_certificate: {
+      fingerprint: 'h'.repeat(64),
+      issued_at: 10,
+      expires_at: 20,
+      state: 'reminder',
+      reminder_days_left: 25,
+    },
+    certificates: [
+      {
+        name: 'synthetic-desk',
+        fingerprint: 'd'.repeat(64),
+        role: 'read_only',
+        issued_at: 10,
+        expires_at: 100,
+        state: 'renewal_requested',
+        reminder_days_left: 40,
+        renewal_requested_at: 50,
+        renewal_approved_at: null,
+      },
+      {
+        name: 'synthetic-tablet',
+        fingerprint: 't'.repeat(64),
+        role: null,
+        issued_at: 10,
+        expires_at: 5,
+        state: 'export_needed',
+        reminder_days_left: null,
+        renewal_requested_at: null,
+        renewal_approved_at: 60,
+      },
+      {
+        name: 'synthetic-denied',
+        fingerprint: 'x'.repeat(64),
+        role: 'deny',
+        issued_at: 10,
+        expires_at: 100,
+        state: 'ok',
+        reminder_days_left: null,
+        renewal_requested_at: null,
+        renewal_approved_at: null,
+      },
+    ],
+  };
+
+  it('parses the rows, leaves them out for a host without mTLS, and refuses an unknown state', () => {
+    const list = parseRemoteDeviceList(withCertificates);
+    expect(list.host_certificate?.state).toBe('reminder');
+    expect(list.certificates?.map((row) => [row.name, row.role, row.state])).toEqual([
+      ['synthetic-desk', 'read_only', 'renewal_requested'],
+      ['synthetic-tablet', null, 'export_needed'],
+      ['synthetic-denied', 'deny', 'ok'],
+    ]);
+    expect(list.certificates?.[0]?.renewal_requested_at).toBe(50);
+    const bare = parseRemoteDeviceList(SERVER_DEVICE_LIST);
+    expect('certificates' in bare || 'host_certificate' in bare).toBe(false);
+    expect(() =>
+      parseRemoteDeviceList({
+        ...withCertificates,
+        certificates: [{ ...withCertificates.certificates[0], state: 'mystery' }],
+      }),
+    ).toThrow('certificates[0].state');
+  });
+
+  it('describes expiry first, then the role, and names the next step after an approval', () => {
+    const list = parseRemoteDeviceList(withCertificates);
+    const [desk, tablet, denied] = list.certificates ?? [];
+    const at = (seconds: number) => `t${String(seconds)}`;
+    expect(certificateSummary(desk, at)).toBe('Expires t100 · read-only');
+    expect(certificateSummary(tablet, at)).toContain('hotsheet-cli cert export synthetic-tablet');
+    expect(certificateSummary(denied, at)).toBe('Expires t100 · denied');
+    expect(certificateSummary({ ...desk, state: 'awaiting_device', role: 'read_write' }, at)).toBe(
+      'Renewed · the device collects it on its next connection · read-write',
+    );
+    expect(certificateSummary({ ...desk, state: 'expired', role: null }, at)).toBe(
+      'Expired t100 · read-write (no role set)',
+    );
+    expect(list.host_certificate && hostCertificateSummary(list.host_certificate, at)).toBe('Expires t20');
+  });
+});
+
+describe('HS2-MSXYJN device times', () => {
+  it('names the year only for a time in another year', () => {
+    const now = Date.UTC(2026, 5, 15, 12);
+    expect(deviceTime(Date.UTC(2026, 6, 1, 12) / 1000, now)).not.toContain('2026');
+    expect(deviceTime(Date.UTC(2027, 6, 1, 12) / 1000, now)).toContain('2027');
   });
 });

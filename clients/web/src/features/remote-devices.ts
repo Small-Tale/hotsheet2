@@ -12,6 +12,9 @@ import {
 /** The bridge paths App Settings → Devices uses (HS2-DXM0YN). */
 export const REMOTE_DEVICES_PATH = '/__hotsheet/remote-auth/owner';
 
+/** The busy key of the host certificate row (HS2-MSXYJN). */
+export const HOST_CERTIFICATE_ID = 'host-certificate';
+
 /** Where the Devices category stands: not shown, loading, showing a list, or refused. */
 export type RemoteDevicesState = 'idle' | 'loading' | 'ready' | 'forbidden';
 
@@ -197,6 +200,39 @@ export function createRemoteDevices(
       ),
     revoke: (id: string) =>
       change(id, 'Could not revoke the device.', 'DELETE', `${REMOTE_DEVICES_PATH}/devices/${encodeURIComponent(id)}`),
+    /** HS2-MSXYJN: approve a certificate renewal the device collects on its next connection. */
+    renewCertificate: (name: string) =>
+      change(
+        `certificate:${name}`,
+        'Could not renew the certificate.',
+        'POST',
+        `${REMOTE_DEVICES_PATH}/certificates/${encodeURIComponent(name)}/renew`,
+      ),
+    /** HS2-MSXYJN: change a certificate's role; the host keeps the others' access. */
+    setCertificateRole: (name: string, role: RemoteDeviceRole) =>
+      change(
+        `certificate:${name}`,
+        'Could not change the certificate’s access.',
+        'PATCH',
+        `${REMOTE_DEVICES_PATH}/certificates/${encodeURIComponent(name)}`,
+        { role },
+      ),
+    /** HS2-MSXYJN: revoke a device certificate (mid-renewal, both of its certificates). */
+    revokeCertificate: (name: string) =>
+      change(
+        `certificate:${name}`,
+        'Could not revoke the certificate.',
+        'DELETE',
+        `${REMOTE_DEVICES_PATH}/certificates/${encodeURIComponent(name)}`,
+      ),
+    /** HS2-MSXYJN: re-sign the host certificate with the same authority; devices keep working. */
+    renewHostCertificate: () =>
+      change(
+        HOST_CERTIFICATE_ID,
+        'Could not renew the host certificate.',
+        'POST',
+        `${REMOTE_DEVICES_PATH}/host-certificate/renew`,
+      ),
     /** Renew a device in place, before or after it expired (HS2-4B0KSD). */
     renew: (id: string) =>
       change(

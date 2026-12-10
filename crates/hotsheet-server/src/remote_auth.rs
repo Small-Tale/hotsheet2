@@ -602,6 +602,13 @@ impl RemoteAuth {
             .clone()
     }
 
+    /// HS2-MSXYJN: something else the device list shows changed (a certificate request,
+    /// approval or revocation, kept beside the store's mTLS material): wake every long poll.
+    pub fn announce(&self) {
+        self.revision
+            .send_modify(|revision| *revision = revision.wrapping_add(1));
+    }
+
     /// A change people see in the device list: wakes every waiting long poll.
     fn update<T>(&self, change: impl FnOnce(&mut Data) -> Result<T>) -> Result<T> {
         let result = self.write(change)?;

@@ -96,6 +96,11 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   revokeRemoteDevice: action('revoke-remote-device'),
   /** Renew a paired device's approval in place (HS2-4B0KSD). */
   renewRemoteDevice: action('renew-remote-device'),
+  /** mTLS certificate rows (HS2-MSXYJN). */
+  renewClientCertificate: action('renew-client-certificate'),
+  setClientCertificateRole: action('set-client-certificate-role'),
+  revokeClientCertificate: action('revoke-client-certificate'),
+  renewHostCertificate: action('renew-host-certificate'),
   openRegisteredProjectActions: action('open-registered-project-actions'),
   removeRegisteredProject: action('remove-registered-project'),
 } as const;

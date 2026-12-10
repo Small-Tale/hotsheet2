@@ -311,4 +311,41 @@ describe('HS2-DXM0YN remote devices controller', () => {
       devices.stop();
     }
   });
+
+  it('HS2-MSXYJN sends each certificate change to its own route, busy by name', async () => {
+    const host = scriptedHost();
+    const devices = createRemoteDevices({ request: host.request, canManage: () => true });
+    const renewing = devices.renewCertificate('synthetic-desk');
+    expect(devices.busy.value).toEqual(['certificate:synthetic-desk']);
+    expect(await devices.revokeCertificate('synthetic-desk')).toBe(false);
+    const renew = await host.next();
+    expect([renew.method, renew.path]).toEqual(['POST', `${REMOTE_DEVICES_PATH}/certificates/synthetic-desk/renew`]);
+    renew.answer(Response.json({ name: 'synthetic-desk', state: 'awaiting_device' }));
+    expect(await renewing).toBe(true);
+
+    const role = devices.setCertificateRole('synthetic-desk', 'read_only');
+    const patch = await host.next();
+    expect([patch.method, patch.path, patch.body]).toEqual([
+      'PATCH',
+      `${REMOTE_DEVICES_PATH}/certificates/synthetic-desk`,
+      { role: 'read_only' },
+    ]);
+    patch.answer(new Response(null, { status: 204 }));
+    expect(await role).toBe(true);
+
+    const revoking = devices.revokeCertificate('synthetic-desk');
+    const revoke = await host.next();
+    expect([revoke.method, revoke.path]).toEqual(['DELETE', `${REMOTE_DEVICES_PATH}/certificates/synthetic-desk`]);
+    revoke.answer(Response.json({ error: 'certificate not found', code: 'not_found' }, { status: 404 }));
+    expect(await revoking).toBe(false);
+    expect(devices.writeError.value).toBe('certificate not found');
+
+    const hostRenewal = devices.renewHostCertificate();
+    expect(devices.busy.value).toEqual(['host-certificate']);
+    const renewHost = await host.next();
+    expect([renewHost.method, renewHost.path]).toEqual(['POST', `${REMOTE_DEVICES_PATH}/host-certificate/renew`]);
+    renewHost.answer(Response.json({ state: 'ok' }));
+    expect(await hostRenewal).toBe(true);
+    expect(devices.writeError.value).toBe('');
+  });
 });

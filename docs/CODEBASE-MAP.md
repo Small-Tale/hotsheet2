@@ -1101,7 +1101,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       tests/serverless_notifications.rs # Synthetic loopback verifies direct writes, read silence, live-host suppression, and the winning checkout claim source (HS2-FYZ5S9, HS2-N9JZEB)
       tests/serverless_sync_kick.rs # real binary: a serverless write kicks a fake host under a temp HOTSHEET_HOME with POST /sync/kick; no host or a refusal is a local-only notice, never an error (HS2-4BG2QN)
       src/main.rs            #   stdio JSON-RPC loop; --project <code project> | --path <store> (serverless) | --server <url> --secret
-    hotsheet-tls/            # Tier-1 mTLS material (rcgen-only, no rustls; used by CLI + server) — docs/04 §4.6, HS2-VT3JMF
+    hotsheet-tls/            # Tier-1 mTLS material (rcgen-only, no rustls; used by CLI + server) — docs/04 §4.6, HS2-VT3JMF; src/renewal.rs = expiry, reminders, device-pulled renewal + host leaf renewal under a material lock (HS2-MSXYJN)
       src/lib.rs             #   per-project CA + explicit cert lifetimes; issue/renew/revoke device leaves; optional fingerprint-keyed acl.json roles; Paths (${HOTSHEET_HOME}/tls/<project-id>/); project_id matches lifecycle's path-hash
     hotsheet-notify/         # Notifier plugins (HS2-R5HTZN, docs/32); src/remote_change/ is the inbound remote-change path (HS2-8X2S08, docs/37: model.rs adapter contract and hints, registry.rs connections and bindings in <HOTSHEET_HOME>/remote-change/connections.json, hub.rs the pure Router and the running Hub, workflow.rs the headless operations behind `hotsheet-cli remote-change`; HS2-BWJWWX ably.rs the Ably Realtime adapter over blocking tungstenite and github.rs the push payload mapping): Message/EventKind, Capabilities + typed settings schema, render (format choice, Markdown→HTML/plain, truncation, attachment limits), built-in speak/ntfy/email/webhook/slack/teams/twilio over injectable runner/HTTP/SMTP (HS2-97ZHMM), external manifest+stdin/stdout plugins in ${HOTSHEET_HOME}/notifiers, notifications.json config + rules, Dispatcher (dedupe cooldown via memory + log, retry/backoff, shapes-only delivery log), transitions (ticket state changes into messages, shared by the server router and the CLI), views (saved-view rule memberships, HS2-G8NXNC), admin workflow shared by CLI and server, testing fakes
       src/serverless.rs     # Explicit-home serverless ticket transition observer for CLI and MCP (HS2-N9JZEB). Uses the shared index path and native PID probe.
@@ -1502,7 +1502,7 @@ machine's existing `server-identity.json` and shared by every server process on 
 machine under `machine.json.lock` (writes re-read under the lock, reads reload a replaced
 file). `remote_auth/migration.rs` merges the pre-HS2-YDDPN4 per-store catalogs
 (`remote-auth/<store-id>.json`) into it once per source digest; `AppState::with_machine_remote_auth`
-opens it from `main.rs`. `routes/remote_auth.rs` exposes
+opens it from `main.rs`. `routes/certificates.rs` serves the mTLS certificate rows, owner renew/role/revoke routes and the device-side `/cert-renewal` ask/collect routes (HS2-MSXYJN; docs/08 §8.2.2). `routes/remote_auth.rs` exposes
 pairing, redemption and trusted-owner endpoints; `routes/auth.rs`,
 `routes/store_scoped.rs` and `routes/terminals/attach.rs` enforce REST, polling
 and WebSocket authorization. `crates/hotsheet-cli/src/dispatch/remotes.rs`

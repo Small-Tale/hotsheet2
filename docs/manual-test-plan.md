@@ -1737,6 +1737,10 @@ open goal ticket, never opened by Claude or Codex.
 4. Stop the planner and remove the temporary directories. The tools record trust for
    the directory in their own user configuration.
 
+## mTLS certificate renewal (HS2-MSXYJN)
+
+On two real machines with a certificate binding (see Remote registry foundation): on the serving machine run `cert renew <device>`, then open the binding's remote tab on the other machine. Confirm the tab loads without any prompt, `remote list` shows the binding's revision advanced, and `cert list` on the host no longer shows Waiting for Device. Let a test device certificate expire (or issue one with a shortened clock in a scratch home), approve it, and confirm the row reads Export Needed; run `cert export <device> --bundle <file>`, import the bundle on the device, and confirm it connects. In App Settings → Devices, choose Renew Certificate on the Host Certificate row while a remote tab is open and confirm the tab keeps working. Automated coverage runs both sides on one machine (`crates/hotsheet-server/tests/mtls_site.rs`, `mtls_renewal.rs`); the real network, the real keychain and the browser's OS certificate store remain manual.
+
 ## Show in Drawer for a remote orchestrated project (HS2-6E32N4)
 
 Automated tests cover the peer's answers over real TLS and the client's routing with

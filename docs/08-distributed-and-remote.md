@@ -435,9 +435,72 @@ What a rebuild, reboot or server restart keeps:
 | Machine server id (`server-identity.json`)                         | Permanent                                          | No                                                                                                                                                                          |
 | Instance secret (`X-Hotsheet-Secret` bearer)                       | One server process                                 | Yes, unless `--secret` is passed. It is used only from loopback, never by an off-box binding.                                                                               |
 | mTLS project CA                                                    | 10 years                                           | No (`cert init` refuses to replace it)                                                                                                                                      |
-| mTLS server leaf                                                   | 397 days                                           | No; it is renewed by hand                                                                                                                                                   |
-| mTLS device certificate                                            | 90 days                                            | No; it is rotated by hand with `cert rotate` (follow-up HS2-MSXYJN)                                                                                                         |
+| mTLS server leaf                                                   | 397 days                                           | No; Renew Certificate or `cert renew-host` re-signs it in place (HS2-MSXYJN)                                                                                                |
+| mTLS device certificate                                            | 90 days                                            | No; the device asks, the host approves, and the device collects the renewal itself (HS2-MSXYJN)                                                                             |
 | Desktop binding (`remotes.json` plus the private secret store)     | Until removed                                      | No                                                                                                                                                                          |
+
+#### Certificate expiry and renewal (HS2-MSXYJN)
+
+mTLS device certificates last 90 days and the host's own certificate 397 days. The maintainer
+chose device-pulled renewal, so a renewed certificate reaches the device without setting it up
+again.
+
+- **Expiry and reminders.** Each certificate's lifetime is read from its recorded PEM, never
+  from a key. A certificate is Renew Soon 45, 40, 35 and 30 days before it expires, then every
+  day from 25 days before. For a 90-day device certificate these are the paired session's days
+  45, 50, 55, 60 and 65 to 89. The host's certificate uses the same days, counted back from its
+  own expiry.
+- **Where the host sees them.** App Settings → Devices shows a Certificates section after
+  Paired Devices on a host with mTLS material. It lists the Host Certificate first, then each
+  device certificate, revoked ones excluded. A row gives the expiry, then the role, and a badge:
+  Renew Soon, Renewal Requested, Waiting for Device, Export Needed or Expired. Its menu has
+  Renew Certificate, Make Read-Only / Allow Changes, and Revoke; the host row has Renew
+  Certificate only. `/remote-auth/owner` carries the rows as `certificates` and
+  `host_certificate`. A device's request also counts in the Settings and Devices badges and
+  raises a notice, as a session's request does. `hotsheet-cli cert list [--json]` prints the
+  same expiry and status.
+- **A device asks.** Over its own mTLS connection, `POST /cert-renewal` records a request and
+  `GET /cert-renewal` reports the device's own certificate. The verified handshake fingerprint
+  is the only identity, and a read-only certificate may ask too. A desktop certificate binding
+  asks with `hotsheet-cli remote renew <binding>` or the remote tab's Renew button.
+  `remote session <binding>` reports the certificate in the paired session's lifetime shape
+  (`renewed_at` is the expiry less 90 days, with no idle clock), so the remote tab's reminder
+  banner serves both.
+- **The host approves.** Renew Certificate, `hotsheet-cli cert renew <name>` or
+  `POST /remote-auth/owner/certificates/{name}/renew` issues a fresh 90-day certificate under
+  the same name and role. Approval needs no request and works after expiry. The certificate the
+  device uses keeps working. The new key waits in a private file (`devices/<name>.renewal.key`,
+  mode 0600). Requests and approvals are kept in `renewals.json`: names, fingerprints and times,
+  no secret. Approving again before the device collects replaces the unused certificate, which
+  is revoked.
+- **The device collects.** `POST /cert-renewal/fetch` answers only to the older certificate the
+  approval replaces, with `Cache-Control: no-store`. A desktop binding collects it on its next
+  `remote session` read, which also runs when its remote tab opens. The binding checks the new
+  pair against its reviewed CA and stores it through the registry's private secret store. The
+  binding keeps its origin and identity, and its revision advances with a same-identity review
+  entry. The next connection uses the new certificate.
+- **Retirement.** The first handshake with the new certificate revokes the older one, drops its
+  ACL entry and deletes the waiting key. Until then a lost answer can be fetched again.
+  Revoking a device mid-renewal revokes both certificates.
+- **An expired device** cannot authenticate, so it cannot collect its renewal. Its row shows
+  Export Needed after approval. The host runs `hotsheet-cli cert export <name> --bundle <file>`
+  (or `cert renew <name> --bundle <file>`) and copies the private bundle to the device. The
+  device imports it with `remote review ... --credentials-file <file>` or the desktop's Import
+  Pairing Bundle. Its first connection retires the old certificate. Follow-ups HS2-6GZ1XX and
+  HS2-9RNVS5 (after HS2-KQ8NEP) own a UI download of that export and the browser's one-time
+  `.p12`.
+- **Roles from App Settings.** Make Read-Only and Allow Changes set the role by fingerprint. If
+  the store had no ACL yet, every other unrevoked certificate is first listed as read-write, the
+  access CA membership gave it, so one change locks no other device out. `cert role` keeps its
+  explicit switch to ACL mode.
+- **Concurrent writers.** Every change to the material (issue, role, revoke, request, approve,
+  collect, retire, host renewal) holds an exclusive lock on `<tls dir>/.lock`, and each file is
+  replaced atomically, so the CLI and the server never lose each other's update.
+- **The host certificate.** Renew Certificate on the Host Certificate row,
+  `hotsheet-cli cert renew-host` or `POST /remote-auth/owner/host-certificate/renew` re-signs the
+  leaf with the same CA and names. Devices trust the CA, so they keep working. The mTLS listener
+  re-reads the leaf when its file changes, from the next handshake, with no restart. A pair that
+  fails to load keeps the last good one.
 
 #### Machine-scoped session catalog (HS2-YDDPN4)
 

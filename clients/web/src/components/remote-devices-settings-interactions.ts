@@ -8,7 +8,7 @@ import { NOTIFICATIONS_AND_LINKS_ACTIONS as ACTIONS } from '../interaction-attrs
 import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-context-menu';
 import type { RemoteDeviceRole } from '../remote-devices-model';
 
-const ROW = '[data-remote-device],[data-remote-pending]';
+const ROW = '[data-remote-device],[data-remote-pending],[data-client-certificate],[data-host-certificate]';
 const ROW_MENU = '[data-component="popup-menu"]';
 
 const roleOf = (target: Element): RemoteDeviceRole | undefined => {
@@ -96,6 +96,32 @@ export function wireRemoteDevicesSettings(root: HTMLElement, devices: RemoteDevi
     delegate(root, 'click', ACTIONS.revokeRemoteDevice.selector, (_event, target) => {
       const id = deviceOf(target);
       if (id) void devices.revoke(id);
+    }),
+  );
+  // HS2-MSXYJN: certificate rows.
+  const certificateOf = (target: Element) => target.getAttribute('data-certificate-name') ?? undefined;
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.renewClientCertificate.selector, (_event, target) => {
+      const name = certificateOf(target);
+      if (name) void devices.renewCertificate(name);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.setClientCertificateRole.selector, (_event, target) => {
+      const name = certificateOf(target),
+        role = roleOf(target);
+      if (name && role) void devices.setCertificateRole(name, role);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.revokeClientCertificate.selector, (_event, target) => {
+      const name = certificateOf(target);
+      if (name) void devices.revokeCertificate(name);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.renewHostCertificate.selector, () => {
+      void devices.renewHostCertificate();
     }),
   );
   return () => {

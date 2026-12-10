@@ -2410,7 +2410,7 @@ export async function startHotSheetWebClient() {
     // Outside the effect, so a notice it raises subscribes this effect to nothing else.
     if (list)
       queueMicrotask(() => {
-        pairingRequests.observe(list.pending, list.devices);
+        pairingRequests.observe(list.pending, list.devices, list.certificates);
       });
   });
   // A grant gained or lost elsewhere starts or drops the requests (HS2-A3TDNH); the first read comes from

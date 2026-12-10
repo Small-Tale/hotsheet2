@@ -325,6 +325,8 @@ pub struct AppState {
     /// Explicitly enabled server-owned remote browser sessions. Tests opt in with an
     /// isolated path; the real server opens the machine-local catalog at startup.
     remote_auth: Option<remote_auth::RemoteAuth>,
+    /// HS2-MSXYJN: the mTLS material directory; `None` means the primary store's own.
+    tls_dir: Option<std::path::PathBuf>,
     events: broadcast::Sender<ChangeEvent>,
     index: Arc<Mutex<Index>>,
     /// The primary store's stat-validated corrupt-ticket cache (HS2-KYSBT2), shared with
@@ -760,6 +762,7 @@ impl AppState {
             remote_listener: false,
             token_failures: Arc::default(),
             remote_auth: None,
+            tls_dir: None,
             events,
             index,
             corrupt,
@@ -1098,6 +1101,22 @@ impl AppState {
     pub fn with_github_auth_clock(mut self, clock: remote_auth::Clock) -> Self {
         self.github_auth_sessions = Arc::new(github_auth_sessions::GitHubAuthSessions::new(clock));
         self
+    }
+
+    /// Read this server's mTLS material from `dir` instead of the primary store's
+    /// `${HOTSHEET_HOME}/tls/<project-id>` (HS2-MSXYJN tests).
+    #[must_use]
+    pub fn with_tls_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.tls_dir = Some(dir.into());
+        self
+    }
+
+    /// The mTLS material this server serves with (HS2-MSXYJN).
+    pub(crate) fn tls_paths(&self) -> hotsheet_tls::Paths {
+        match &self.tls_dir {
+            Some(dir) => hotsheet_tls::Paths::at(dir),
+            None => hotsheet_tls::Paths::for_store(self.store.root()),
+        }
     }
 
     /// The remote session catalog, when remote authentication is configured.
@@ -3357,6 +3376,29 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/remote-auth/owner/revoke-all",
             post(routes::remote_auth::revoke_all),
+        )
+        // HS2-MSXYJN: mTLS certificates, managed beside paired sessions with the same check.
+        .route(
+            "/remote-auth/owner/certificates/{name}",
+            patch(routes::certificates::owner_change).delete(routes::certificates::owner_revoke),
+        )
+        .route(
+            "/remote-auth/owner/certificates/{name}/renew",
+            post(routes::certificates::owner_renew),
+        )
+        .route(
+            "/remote-auth/owner/host-certificate/renew",
+            post(routes::certificates::owner_renew_host),
+        )
+        // A device asks for, and collects, its own certificate renewal over mTLS; the verified
+        // handshake fingerprint is its only identity here.
+        .route(
+            "/cert-renewal",
+            get(routes::certificates::device_status).post(routes::certificates::device_request),
+        )
+        .route(
+            "/cert-renewal/fetch",
+            post(routes::certificates::device_fetch),
         )
         // GitHub authenticates with its per-hook HMAC, never the local server bearer.
         .route(

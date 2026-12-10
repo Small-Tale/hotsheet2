@@ -64,11 +64,80 @@ impl RemoteRuntime {
     /// selected projects stay as they are.
     pub fn peer_session(&self, id: &str, renew: bool) -> Result<PeerSession, RemoteError> {
         let (binding, credentials) = self.bridge_connection(id)?;
+        if credentials.session_token().is_none() && credentials.client_certificate_pem.is_some() {
+            return self.peer_certificate(binding, credentials, renew);
+        }
         Ok(
             match peer_session_request(&binding.origin, &credentials, renew) {
                 Ok(device) => PeerSession {
                     binding_id: binding.id,
                     device: Some(device),
+                    failure: None,
+                },
+                Err(failure) => PeerSession {
+                    binding_id: binding.id,
+                    device: None,
+                    failure: Some(failure),
+                },
+            },
+        )
+    }
+
+    /// HS2-MSXYJN: the same view for a certificate binding. The peer reports this machine's
+    /// device certificate (`GET /cert-renewal`) or records a renewal request (`POST`). When the
+    /// host has approved one, it is collected over the older certificate, checked against the
+    /// reviewed CA and stored as this binding's credentials; the next read uses it, which
+    /// retires the older certificate on the peer. Nothing is set up again.
+    fn peer_certificate(
+        &self,
+        binding: RemoteView,
+        credentials: RemoteCredentials,
+        renew: bool,
+    ) -> Result<PeerSession, RemoteError> {
+        let failed = |failure| PeerSession {
+            binding_id: binding.id.clone(),
+            device: None,
+            failure: Some(failure),
+        };
+        let status = match certificate_request(&binding.origin, &credentials, renew) {
+            Ok(status) => status,
+            Err(failure) => return Ok(failed(failure)),
+        };
+        if status.get("ready").and_then(serde_json::Value::as_bool) != Some(true) {
+            return Ok(PeerSession {
+                binding_id: binding.id.clone(),
+                device: Some(certificate_lifetime(status)),
+                failure: None,
+            });
+        }
+        let renewed = match certificate_fetch(&binding.origin, &credentials) {
+            Ok(renewed) => renewed,
+            Err(failure) => return Ok(failed(failure)),
+        };
+        // The new pair must load and chain-check with the reviewed CA before it replaces the
+        // working one.
+        if client_config(
+            credentials.ca_pem.as_deref(),
+            Some((&renewed.cert_pem, renewed.key_pem.expose())),
+        )
+        .is_err()
+        {
+            return Ok(failed(RemoteFailure::TrustFailed));
+        }
+        self.registry.replace_client_certificate(
+            &binding.id,
+            binding.revision,
+            renewed.cert_pem,
+            renewed.key_pem,
+            self.secrets.as_ref(),
+            now_ms(),
+        )?;
+        let (binding, credentials) = self.bridge_connection(&binding.id)?;
+        Ok(
+            match certificate_request(&binding.origin, &credentials, false) {
+                Ok(status) => PeerSession {
+                    binding_id: binding.id,
+                    device: Some(certificate_lifetime(status)),
                     failure: None,
                 },
                 Err(failure) => PeerSession {
@@ -534,6 +603,102 @@ pub fn peer_session_request(
         return Err(RemoteFailure::InvalidResponse);
     }
     Ok(device)
+}
+
+/// HS2-MSXYJN: this machine's device certificate as the peer sees it (`GET /cert-renewal`), or
+/// a renewal request (`POST`). Only a certificate binding asks.
+fn certificate_request(
+    origin: &str,
+    credentials: &RemoteCredentials,
+    renew: bool,
+) -> Result<serde_json::Value, RemoteFailure> {
+    let agent = remote_agent(origin, credentials)?;
+    let method = if renew { "POST" } else { "GET" };
+    let headers = vec![("Accept", "application/json".to_owned())];
+    let response = refuse_error_statuses(send(
+        &agent,
+        method,
+        &format!("{origin}/cert-renewal"),
+        &headers,
+        None,
+    ))?;
+    if !matches!(response.status().as_u16(), 200 | 202) {
+        return Err(RemoteFailure::InvalidResponse);
+    }
+    let status: serde_json::Value = read_remote_json(response, 64 * 1024)?;
+    if !status.is_object()
+        || status
+            .get("expires_at")
+            .and_then(serde_json::Value::as_i64)
+            .is_none()
+    {
+        return Err(RemoteFailure::InvalidResponse);
+    }
+    Ok(status)
+}
+
+/// The renewed certificate and key the peer hands over to the older certificate.
+struct RenewedCertificate {
+    cert_pem: String,
+    key_pem: hotsheet_sync::secret::SecretString,
+}
+
+fn certificate_fetch(
+    origin: &str,
+    credentials: &RemoteCredentials,
+) -> Result<RenewedCertificate, RemoteFailure> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        cert_pem: String,
+        key_pem: hotsheet_sync::secret::SecretString,
+    }
+    let agent = remote_agent(origin, credentials)?;
+    let headers = vec![("Accept", "application/json".to_owned())];
+    let response = refuse_error_statuses(send(
+        &agent,
+        "POST",
+        &format!("{origin}/cert-renewal/fetch"),
+        &headers,
+        None,
+    ))?;
+    if response.status().as_u16() != 200 {
+        return Err(RemoteFailure::InvalidResponse);
+    }
+    let answer: Answer = read_remote_json(response, 64 * 1024)?;
+    Ok(RenewedCertificate {
+        cert_pem: answer.cert_pem,
+        key_pem: answer.key_pem,
+    })
+}
+
+/// A device certificate's status in the shape of a paired session's lifetime, so the desktop's
+/// reminder banner and Renew button serve both (HS2-4B0KSD): a 90-day leaf counts its
+/// reminder days from `expires_at` less 90 days, and has no idle clock.
+fn certificate_lifetime(mut status: serde_json::Value) -> serde_json::Value {
+    const DAY: i64 = 24 * 60 * 60;
+    let expires_at = status
+        .get("expires_at")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or_default();
+    let renewed_at = expires_at - hotsheet_tls::DEVICE_CERT_DAYS * DAY;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs() as i64);
+    if let Some(object) = status.as_object_mut() {
+        object.insert("kind".into(), "certificate".into());
+        object.insert("renewed_at".into(), renewed_at.into());
+        object.insert("idle_expires_at".into(), expires_at.into());
+        object.insert(
+            "reminder_day".into(),
+            hotsheet_tls::reminder_days_left(expires_at, now)
+                .map(|left| hotsheet_tls::DEVICE_CERT_DAYS - left)
+                .into(),
+        );
+        object
+            .entry("renewal_requested_at")
+            .or_insert(serde_json::Value::Null);
+    }
+    status
 }
 
 /// One ticket with its notes fits comfortably; anything larger is not a ticket reply.

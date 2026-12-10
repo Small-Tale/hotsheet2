@@ -1,0 +1,285 @@
+//! HS2-MSXYJN: mTLS certificate expiry and device-pulled renewal (docs/08 §8.2.2).
+//!
+//! A device asks, and collects, over its own mTLS connection: `GET /cert-renewal` (its own
+//! certificate's lifetime), `POST /cert-renewal` (ask the host) and `POST /cert-renewal/fetch`
+//! (the approved leaf and key, answered only to the older leaf the approval replaces). The
+//! verified handshake fingerprint is the only identity these routes accept.
+//!
+//! The host manages certificates beside paired sessions, with the same manager check:
+//! `/remote-auth/owner/certificates/{name}` (renew, role, revoke) and
+//! `/remote-auth/owner/host-certificate/renew`. The device list carries the rows.
+
+use axum::Extension;
+use axum::Json;
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+
+use crate::AppState;
+use crate::api_error::ApiError;
+use crate::tls::CertificateFingerprint;
+use hotsheet_tls::{CertificateInfo, CertificateState, HostCertificateInfo, TlsError};
+
+type Peer = Option<Extension<ConnectInfo<std::net::SocketAddr>>>;
+
+fn storage(error: TlsError) -> ApiError {
+    match error {
+        TlsError::NoSuchDevice(_) => {
+            ApiError::new(StatusCode::NOT_FOUND, "certificate not found").with_code("not_found")
+        }
+        TlsError::NotInitialized => ApiError::new(
+            StatusCode::CONFLICT,
+            "mTLS is not initialized on this host; run hotsheet-cli cert init",
+        )
+        .with_code("tls_not_initialized"),
+        error => {
+            tracing::warn!("certificate storage failed: {error}");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "certificate storage failed",
+            )
+        }
+    }
+}
+
+/// Run certificate file work off the async workers.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(work).await.map_err(|_| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "certificate storage failed",
+        )
+    })?
+}
+
+/// The device list and its managers learn about a change.
+fn announce(state: &AppState) {
+    if let Some(catalog) = state.remote_auth() {
+        catalog.announce();
+    }
+    crate::routes::remote_auth::emit_device_list_changed(state);
+}
+
+/// The rows App Settings → Devices shows: unrevoked device certificates and the host leaf,
+/// or `None` on a host without mTLS material. A read failure leaves them out, logged.
+pub(crate) fn device_list_rows(
+    state: &AppState,
+    now: i64,
+) -> (Option<Vec<CertificateInfo>>, Option<HostCertificateInfo>) {
+    let paths = state.tls_paths();
+    if !paths.is_initialized() {
+        return (None, None);
+    }
+    let certificates = match hotsheet_tls::list_certificates(&paths, now) {
+        Ok(list) => Some(
+            list.into_iter()
+                .filter(|info| info.state != CertificateState::Revoked)
+                .collect(),
+        ),
+        Err(error) => {
+            tracing::warn!("could not list device certificates: {error}");
+            None
+        }
+    };
+    let host = hotsheet_tls::host_certificate(&paths, now).unwrap_or_else(|error| {
+        tracing::warn!("could not read the host certificate: {error}");
+        None
+    });
+    (certificates, host)
+}
+
+fn presenting(fingerprint: Option<Extension<CertificateFingerprint>>) -> Result<String, ApiError> {
+    fingerprint
+        .map(|Extension(fingerprint)| fingerprint.0)
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "a device certificate is required; connect over mTLS",
+            )
+            .with_code("certificate_required")
+        })
+}
+
+fn unknown() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "this host does not record the presented certificate",
+    )
+    .with_code("certificate_unknown")
+}
+
+/// The presenting device's own certificate: its lifetime, request and whether an approved
+/// renewal waits for it.
+pub(crate) async fn device_status(
+    State(state): State<AppState>,
+    fingerprint: Option<Extension<CertificateFingerprint>>,
+) -> Result<Json<hotsheet_tls::DeviceRenewalStatus>, ApiError> {
+    let fingerprint = presenting(fingerprint)?;
+    let now = crate::routes::remote_auth::now(&state);
+    let paths = state.tls_paths();
+    blocking(move || {
+        hotsheet_tls::certificate_status(&paths, &fingerprint, now)
+            .map_err(storage)?
+            .ok_or_else(unknown)
+    })
+    .await
+    .map(Json)
+}
+
+/// The presenting device asks the host to renew its certificate; the host approves it in App
+/// Settings → Devices or with `hotsheet-cli cert renew`.
+pub(crate) async fn device_request(
+    State(state): State<AppState>,
+    fingerprint: Option<Extension<CertificateFingerprint>>,
+) -> Result<(StatusCode, Json<hotsheet_tls::DeviceRenewalStatus>), ApiError> {
+    let fingerprint = presenting(fingerprint)?;
+    let now = crate::routes::remote_auth::now(&state);
+    let paths = state.tls_paths();
+    let status = blocking(move || {
+        hotsheet_tls::request_renewal(&paths, &fingerprint, now)
+            .map_err(storage)?
+            .ok_or_else(unknown)
+    })
+    .await?;
+    announce(&state);
+    Ok((StatusCode::ACCEPTED, Json(status)))
+}
+
+/// The approved certificate and key, for the older leaf the approval replaces only.
+#[derive(Serialize)]
+pub(crate) struct RenewedCertificate {
+    name: String,
+    fingerprint: String,
+    cert_pem: String,
+    key_pem: String,
+    ca_pem: String,
+}
+
+pub(crate) async fn device_fetch(
+    State(state): State<AppState>,
+    fingerprint: Option<Extension<CertificateFingerprint>>,
+) -> Result<Response, ApiError> {
+    let fingerprint = presenting(fingerprint)?;
+    let now = crate::routes::remote_auth::now(&state);
+    let paths = state.tls_paths();
+    let renewed = blocking(move || {
+        hotsheet_tls::fetch_renewal(&paths, &fingerprint, now)
+            .map_err(storage)?
+            .ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::CONFLICT,
+                    "no approved renewal waits for this certificate",
+                )
+                .with_code("no_renewal")
+            })
+    })
+    .await?;
+    announce(&state);
+    let mut response = Json(RenewedCertificate {
+        name: renewed.name,
+        fingerprint: renewed.fingerprint,
+        cert_pem: renewed.cert_pem,
+        key_pem: renewed.key_pem.expose().to_owned(),
+        ca_pem: renewed.ca_pem,
+    })
+    .into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+fn named(name: &str) -> Result<String, ApiError> {
+    if hotsheet_tls::valid_device_name(name) {
+        Ok(name.to_owned())
+    } else {
+        Err(ApiError::new(StatusCode::NOT_FOUND, "certificate not found").with_code("not_found"))
+    }
+}
+
+/// Renew Certificate: approve a renewal, requested or not, before or after expiry.
+pub(crate) async fn owner_renew(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Result<Json<CertificateInfo>, ApiError> {
+    crate::routes::remote_auth::require_manager(&state, &headers, peer.as_ref())?;
+    let name = named(&name)?;
+    let now = crate::routes::remote_auth::now(&state);
+    let paths = state.tls_paths();
+    let renewed =
+        blocking(move || hotsheet_tls::approve_renewal(&paths, &name, now).map_err(storage))
+            .await?;
+    announce(&state);
+    Ok(Json(renewed))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CertificateChange {
+    role: CertificateRole,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum CertificateRole {
+    ReadOnly,
+    ReadWrite,
+}
+
+/// Make Read-Only / Allow Changes. Creating the ACL keeps every other certificate read-write.
+pub(crate) async fn owner_change(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    Json(change): Json<CertificateChange>,
+) -> Result<StatusCode, ApiError> {
+    crate::routes::remote_auth::require_manager(&state, &headers, peer.as_ref())?;
+    let name = named(&name)?;
+    let role = match change.role {
+        CertificateRole::ReadOnly => hotsheet_tls::DeviceRole::ReadOnly,
+        CertificateRole::ReadWrite => hotsheet_tls::DeviceRole::ReadWrite,
+    };
+    let now = crate::routes::remote_auth::now(&state);
+    let paths = state.tls_paths();
+    blocking(move || {
+        hotsheet_tls::set_device_role_seeded(&paths, &name, role, now).map_err(storage)
+    })
+    .await?;
+    announce(&state);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Revoke a device certificate, and mid-renewal the older leaf too.
+pub(crate) async fn owner_revoke(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    crate::routes::remote_auth::require_manager(&state, &headers, peer.as_ref())?;
+    let name = named(&name)?;
+    let paths = state.tls_paths();
+    blocking(move || hotsheet_tls::revoke_device(&paths, &name).map_err(storage)).await?;
+    announce(&state);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Re-sign the host leaf with the same CA; the mTLS listener uses it from its next handshake.
+pub(crate) async fn owner_renew_host(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+) -> Result<Json<HostCertificateInfo>, ApiError> {
+    crate::routes::remote_auth::require_manager(&state, &headers, peer.as_ref())?;
+    let now = crate::routes::remote_auth::now(&state);
+    let paths = state.tls_paths();
+    let renewed = blocking(move || hotsheet_tls::renew_host(&paths, now).map_err(storage)).await?;
+    announce(&state);
+    Ok(Json(renewed))
+}

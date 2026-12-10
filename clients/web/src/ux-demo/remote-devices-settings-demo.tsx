@@ -3,7 +3,7 @@ import { CatalogExample } from '@kerfjs/ui/catalog';
 import { RemoteDevicesSettings, type RemoteDevicesSettingsProps } from '../components/remote-devices-settings';
 import { wireRemoteDevicesSettings } from '../components/remote-devices-settings-interactions';
 import { createRemoteDevices } from '../features/remote-devices';
-import type { RemoteDeviceList } from '../remote-devices-model';
+import type { CertificateState, ClientCertificate, RemoteDeviceList, RemoteDeviceRole } from '../remote-devices-model';
 import type { DemoModule } from './demo-module';
 
 /** A fixed clock so the catalog renders the same times everywhere. */
@@ -85,6 +85,41 @@ function fixtureList(): RemoteDeviceList {
         expired: true,
       },
     ],
+    // HS2-MSXYJN: the host serves mTLS; one certificate in each state the list shows.
+    host_certificate: {
+      fingerprint: 'a'.repeat(64),
+      issued_at: NOW - 30 * 86_400,
+      expires_at: NOW + 367 * 86_400,
+      state: 'ok',
+      reminder_days_left: null,
+    },
+    certificates: [
+      certificate('build-server', 'ok', 'read_write', 80),
+      { ...certificate('synthetic-phone', 'reminder', 'read_only', 38), reminder_days_left: 40 },
+      { ...certificate('synthetic-desktop-remote', 'renewal_requested', null, 20), renewal_requested_at: NOW - 3_600 },
+      { ...certificate('synthetic-laptop', 'awaiting_device', 'read_write', 90), renewal_approved_at: NOW - 600 },
+      certificate('old-tablet-with-a-long-device-name-for-wrapping', 'expired', null, -5),
+    ],
+  };
+}
+
+/** One synthetic device certificate expiring `days` from the fixed clock. */
+function certificate(
+  name: string,
+  state: CertificateState,
+  role: RemoteDeviceRole | null,
+  days: number,
+): ClientCertificate {
+  return {
+    name,
+    fingerprint: name.padEnd(64, '0').slice(0, 64),
+    role,
+    issued_at: NOW + (days - 90) * 86_400,
+    expires_at: NOW + days * 86_400,
+    state,
+    reminder_days_left: null,
+    renewal_requested_at: null,
+    renewal_approved_at: null,
   };
 }
 
@@ -127,6 +162,46 @@ function createDemoHost() {
       return json(list);
     }
     if (method === 'GET') return json(list);
+    // HS2-MSXYJN: certificate rows change in place, as the host's files do.
+    if (url.pathname.endsWith('/host-certificate/renew')) {
+      if (list.host_certificate)
+        list = {
+          ...list,
+          host_certificate: { ...list.host_certificate, issued_at: NOW, expires_at: NOW + 397 * 86_400, state: 'ok' },
+        };
+      changed();
+      return json(list.host_certificate);
+    }
+    const certificateName = /\/certificates\/([^/]+)/.exec(url.pathname)?.[1];
+    if (certificateName !== undefined) {
+      const name = decodeURIComponent(certificateName);
+      const edit = (change: (entry: ClientCertificate) => ClientCertificate | undefined) =>
+        (list.certificates ?? []).flatMap((entry) => {
+          if (entry.name !== name) return [entry];
+          const next = change(entry);
+          return next ? [next] : [];
+        });
+      if (url.pathname.endsWith('/renew'))
+        list = {
+          ...list,
+          certificates: edit((entry) => ({
+            ...entry,
+            issued_at: NOW,
+            expires_at: NOW + 90 * 86_400,
+            state: entry.expires_at <= NOW ? 'export_needed' : 'awaiting_device',
+            reminder_days_left: null,
+            renewal_requested_at: null,
+            renewal_approved_at: NOW,
+          })),
+        };
+      else if (method === 'DELETE') list = { ...list, certificates: edit(() => undefined) };
+      else if (body.role === 'read_only' || body.role === 'read_write') {
+        const role = body.role;
+        list = { ...list, certificates: edit((entry) => ({ ...entry, role })) };
+      }
+      changed();
+      return new Response(null, { status: 204 });
+    }
     const segments = url.pathname.split('/'),
       renewing = url.pathname.endsWith('/renew');
     if (renewing) segments.pop();

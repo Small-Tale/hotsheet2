@@ -13,7 +13,9 @@
 //!
 //! Material lives under `${HOTSHEET_HOME}/tls/<project-id>/` (machine-local, like the index
 //! and instance files — a CA private key is a secret, never committed):
-//! `ca.crt` `ca.key` `server.crt` `server.key` `devices/<name>.crt` `revoked`.
+//! `ca.crt` `ca.key` `server.crt` `server.key` `devices/<name>.crt` `revoked`, plus the
+//! renewal records of [`renewal`] (HS2-MSXYJN): `renewals.json` and, while an approved
+//! renewal waits for its device, `devices/<name>.renewal.key`.
 
 use std::collections::{BTreeMap, HashSet};
 use std::net::IpAddr;
@@ -24,6 +26,14 @@ use rcgen::{
     KeyUsagePurpose, SanType,
 };
 use sha2::{Digest, Sha256};
+
+pub mod renewal;
+pub use renewal::{
+    CertificateInfo, CertificateState, DeviceRenewalStatus, HostCertificateInfo,
+    REMINDER_DAYS_LEFT, approve_renewal, certificate_status, export_renewal, fetch_renewal,
+    host_certificate, list_certificates, reminder_days_left, renew_host, request_renewal,
+    retire_if_renewed, set_device_role_seeded,
+};
 
 /// Why a certificate operation failed.
 #[derive(Debug, thiserror::Error)]
@@ -40,6 +50,12 @@ pub enum TlsError {
     NoSuchDevice(String),
     #[error("device {0} already has a certificate; use cert renew to rotate it")]
     DeviceExists(String),
+    #[error(
+        "invalid device name {0:?}: use 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit"
+    )]
+    InvalidName(String),
+    #[error("device {0} has no approved renewal waiting; run cert renew first")]
+    NoRenewal(String),
     #[error("ACL: {0}")]
     Acl(#[from] serde_json::Error),
 }
@@ -82,8 +98,15 @@ impl Paths {
     pub fn acl(&self) -> PathBuf {
         self.dir.join("acl.json")
     }
-    fn device_cert(&self, name: &str) -> PathBuf {
+    pub(crate) fn device_cert(&self, name: &str) -> PathBuf {
         self.dir.join("devices").join(format!("{name}.crt"))
+    }
+    /// HS2-MSXYJN: approved, not yet collected renewal state.
+    pub fn renewals(&self) -> PathBuf {
+        self.dir.join("renewals.json")
+    }
+    pub(crate) fn renewal_key(&self, name: &str) -> PathBuf {
+        self.dir.join("devices").join(format!("{name}.renewal.key"))
     }
 
     /// Whether `cert init` has run (the CA + server leaf exist).
@@ -128,7 +151,7 @@ pub fn init_ca(paths: &Paths, hosts: &[String]) -> Result<(), TlsError> {
     let server_key = KeyPair::generate()?;
     let mut server_params = CertificateParams::new(Vec::<String>::new())?;
     server_params.not_before = now - time::Duration::days(1);
-    server_params.not_after = now + time::Duration::days(397);
+    server_params.not_after = now + time::Duration::days(SERVER_CERT_DAYS);
     server_params
         .distinguished_name
         .push(DnType::CommonName, "hotsheet-server");
@@ -157,14 +180,75 @@ pub struct DeviceCert {
     pub fingerprint: String,
 }
 
+/// Whether `name` may name a device certificate: it becomes a file name, so it is limited to
+/// a portable, traversal-free spelling (HS2-MSXYJN).
+pub fn valid_device_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
 /// Issue a client cert for `name`, signed by the project CA. Records the cert under
 /// `devices/<name>.crt` so it can be revoked later by name.
 pub fn issue_device(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
     if !paths.is_initialized() {
         return Err(TlsError::NotInitialized);
     }
-    if paths.device_cert(name).exists() {
-        return Err(TlsError::DeviceExists(name.to_string()));
+    if !valid_device_name(name) {
+        return Err(TlsError::InvalidName(name.to_string()));
+    }
+    with_lock(paths, || {
+        if paths.device_cert(name).exists() {
+            return Err(TlsError::DeviceExists(name.to_string()));
+        }
+        let device = sign_device(paths, name)?;
+        std::fs::create_dir_all(paths.dir.join("devices"))?;
+        std::fs::write(paths.device_cert(name), &device.cert_pem)?;
+        Ok(device)
+    })
+}
+
+thread_local! {
+    /// Whether this thread holds the material lock, so a locked operation may call another.
+    static LOCK_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// HS2-MSXYJN: run one read-modify-write of the TLS material under an exclusive lock on
+/// `<dir>/.lock`, so the CLI, the server's routes and its per-handshake retirement never lose
+/// each other's update to `acl.json`, `revoked`, `renewals.json` or a device leaf. A nested
+/// call on the same thread runs inside the outer lock. Without a directory there is nothing
+/// to write, and nothing to lock.
+pub(crate) fn with_lock<T>(
+    paths: &Paths,
+    work: impl FnOnce() -> Result<T, TlsError>,
+) -> Result<T, TlsError> {
+    struct Held;
+    impl Drop for Held {
+        fn drop(&mut self) {
+            LOCK_HELD.with(|held| held.set(false));
+        }
+    }
+    if LOCK_HELD.with(std::cell::Cell::get) || !paths.dir.is_dir() {
+        return work();
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(paths.dir.join(".lock"))?;
+    file.lock()?;
+    LOCK_HELD.with(|held| held.set(true));
+    let _held = Held;
+    work()
+}
+
+/// Sign a fresh 90-day client leaf and key for `name` with the project CA, without recording
+/// it: issuance records it at once, a renewal only after its key is stored (HS2-MSXYJN).
+pub(crate) fn sign_device(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
+    if !paths.is_initialized() {
+        return Err(TlsError::NotInitialized);
     }
     let ca_pem = std::fs::read_to_string(paths.ca_cert())?;
     let ca_key = KeyPair::from_pem(&std::fs::read_to_string(paths.ca_key())?)?;
@@ -176,43 +260,25 @@ pub fn issue_device(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
     let mut dev_params = CertificateParams::new(Vec::<String>::new())?;
     let now = time::OffsetDateTime::now_utc();
     dev_params.not_before = now - time::Duration::hours(1);
-    dev_params.not_after = now + time::Duration::days(90);
+    dev_params.not_after = now + time::Duration::days(DEVICE_CERT_DAYS);
     dev_params.distinguished_name.push(DnType::CommonName, name);
     dev_params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     dev_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
     let dev_cert = dev_params.signed_by(&dev_key, &ca_issuer, &ca_key)?;
 
-    let cert_pem = dev_cert.pem();
-    let fingerprint = fingerprint_of_der(dev_cert.der());
-
-    std::fs::create_dir_all(paths.dir.join("devices"))?;
-    std::fs::write(paths.device_cert(name), &cert_pem)?;
-
     Ok(DeviceCert {
         name: name.to_string(),
-        cert_pem,
+        cert_pem: dev_cert.pem(),
         key_pem: dev_key.serialize_pem().into(),
         ca_pem,
-        fingerprint,
+        fingerprint: fingerprint_of_der(dev_cert.der()),
     })
 }
 
-/// Rotate a device certificate: revoke the recorded leaf, then issue a fresh 90-day leaf
-/// with the same device name. The old certificate stops working immediately on live servers.
-pub fn renew_device(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
-    let old_pem = std::fs::read_to_string(paths.device_cert(name))
-        .map_err(|_| TlsError::NoSuchDevice(name.to_string()))?;
-    let old_der = pem_to_der(&old_pem).ok_or_else(|| TlsError::NoSuchDevice(name.to_string()))?;
-    let old_fingerprint = fingerprint_of_der(&old_der);
-    let carried_role = load_acl(paths)?.and_then(|acl| acl.devices.get(&old_fingerprint).copied());
-    revoke_device(paths, name)?;
-    std::fs::remove_file(paths.device_cert(name))?;
-    let renewed = issue_device(paths, name)?;
-    if let Some(role) = carried_role {
-        set_device_role(paths, name, role)?;
-    }
-    Ok(renewed)
-}
+/// A device certificate's lifetime in days.
+pub const DEVICE_CERT_DAYS: i64 = 90;
+/// The host (server) leaf's lifetime in days.
+pub const SERVER_CERT_DAYS: i64 = 397;
 
 /// Optional authorization role layered on top of CA membership.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -233,15 +299,28 @@ pub struct DeviceAcl {
 /// Creating `acl.json` switches the server from legacy CA-membership access to explicit ACLs:
 /// fingerprints not present in the file are denied.
 pub fn set_device_role(paths: &Paths, name: &str, role: DeviceRole) -> Result<String, TlsError> {
+    crate::with_lock(paths, || set_device_role_unlocked(paths, name, role))
+}
+
+fn set_device_role_unlocked(
+    paths: &Paths,
+    name: &str,
+    role: DeviceRole,
+) -> Result<String, TlsError> {
     let pem = std::fs::read_to_string(paths.device_cert(name))
         .map_err(|_| TlsError::NoSuchDevice(name.to_string()))?;
     let der = pem_to_der(&pem).ok_or_else(|| TlsError::NoSuchDevice(name.to_string()))?;
     let fingerprint = fingerprint_of_der(&der);
     let mut acl = load_acl(paths)?.unwrap_or_default();
     acl.devices.insert(fingerprint.clone(), role);
-    std::fs::create_dir_all(&paths.dir)?;
-    write_private(&paths.acl(), &serde_json::to_string_pretty(&acl)?)?;
+    save_acl(paths, &acl)?;
     Ok(fingerprint)
+}
+
+pub(crate) fn save_acl(paths: &Paths, acl: &DeviceAcl) -> Result<(), TlsError> {
+    std::fs::create_dir_all(&paths.dir)?;
+    write_atomic(&paths.acl(), &serde_json::to_string_pretty(acl)?, true)?;
+    Ok(())
 }
 
 /// Load the optional ACL. `None` means legacy CA-membership authorization; a present file
@@ -262,6 +341,10 @@ pub fn load_acl_file(path: &Path) -> Result<Option<DeviceAcl>, TlsError> {
 /// to the `revoked` list). Returns the revoked fingerprint. Idempotent — revoking twice adds
 /// the fingerprint only once.
 pub fn revoke_device(paths: &Paths, name: &str) -> Result<String, TlsError> {
+    crate::with_lock(paths, || revoke_device_unlocked(paths, name))
+}
+
+fn revoke_device_unlocked(paths: &Paths, name: &str) -> Result<String, TlsError> {
     let cert_path = paths.device_cert(name);
     if !cert_path.is_file() {
         return Err(TlsError::NoSuchDevice(name.to_string()));
@@ -269,13 +352,26 @@ pub fn revoke_device(paths: &Paths, name: &str) -> Result<String, TlsError> {
     let pem = std::fs::read_to_string(&cert_path)?;
     let der = pem_to_der(&pem).ok_or(TlsError::NoSuchDevice(name.to_string()))?;
     let fpr = fingerprint_of_der(&der);
+    // HS2-MSXYJN: mid-renewal, the device's older leaf still works; revoke it too.
+    let mut fingerprints = vec![fpr.clone()];
+    fingerprints.extend(renewal::forget(paths, name)?);
+    add_revoked(paths, &fingerprints)?;
+    Ok(fpr)
+}
+
+/// Add fingerprints to the revocation list, once each.
+pub(crate) fn add_revoked(paths: &Paths, fingerprints: &[String]) -> Result<(), TlsError> {
     let mut revoked = load_revoked(paths);
-    if revoked.insert(fpr.clone()) {
+    let mut changed = false;
+    for fingerprint in fingerprints {
+        changed |= revoked.insert(fingerprint.clone());
+    }
+    if changed {
         let mut list: Vec<String> = revoked.into_iter().collect();
         list.sort();
-        std::fs::write(paths.revoked(), list.join("\n") + "\n")?;
+        write_atomic(&paths.revoked(), &(list.join("\n") + "\n"), false)?;
     }
-    Ok(fpr)
+    Ok(())
 }
 
 /// The set of revoked device-cert fingerprints (hex sha256), or empty if none.
@@ -328,8 +424,22 @@ fn san_list(hosts: &[String]) -> Vec<SanType> {
     out
 }
 
+/// Replace `path` through a sibling temporary file, so a reader (a handshake re-reading the
+/// list, a reload of the host leaf) never sees half a file. `private` keeps it owner-only.
+pub(crate) fn write_atomic(path: &Path, contents: &str, private: bool) -> std::io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    if private {
+        write_private(&temporary, contents)?;
+    } else {
+        std::fs::write(&temporary, contents)?;
+    }
+    std::fs::rename(&temporary, path)
+}
+
 /// Write a private-key file with owner-only permissions where the platform supports it.
-fn write_private(path: &Path, pem: &str) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, pem: &str) -> std::io::Result<()> {
     std::fs::write(path, pem)?;
     #[cfg(unix)]
     {
@@ -340,7 +450,7 @@ fn write_private(path: &Path, pem: &str) -> std::io::Result<()> {
 }
 
 /// Extract the first DER block from a single-cert PEM (no external parser needed).
-fn pem_to_der(pem: &str) -> Option<Vec<u8>> {
+pub(crate) fn pem_to_der(pem: &str) -> Option<Vec<u8>> {
     let begin = "-----BEGIN CERTIFICATE-----";
     let end = "-----END CERTIFICATE-----";
     let start = pem.find(begin)? + begin.len();
@@ -462,18 +572,28 @@ mod tests {
     }
 
     #[test]
-    fn renew_revokes_the_old_leaf_and_duplicate_issue_requires_explicit_rotation() {
+    fn duplicate_issue_requires_explicit_renewal_and_names_are_file_safe() {
         let (_d, p) = paths();
         init_ca(&p, &[]).unwrap();
-        let old = issue_device(&p, "laptop").unwrap();
+        issue_device(&p, "laptop").unwrap();
         assert!(matches!(
             issue_device(&p, "laptop"),
             Err(TlsError::DeviceExists(_))
         ));
-        let renewed = renew_device(&p, "laptop").unwrap();
-        assert_ne!(renewed.fingerprint, old.fingerprint);
-        assert!(load_revoked(&p).contains(&old.fingerprint));
-        assert!(!load_revoked(&p).contains(&renewed.fingerprint));
+        for bad in [
+            "",
+            "../escape",
+            ".hidden",
+            "a/b",
+            "with space",
+            &"x".repeat(65),
+        ] {
+            assert!(
+                matches!(issue_device(&p, bad), Err(TlsError::InvalidName(_))),
+                "{bad:?}"
+            );
+        }
+        assert!(valid_device_name("home-orchestrator.2_b"));
     }
 
     #[test]

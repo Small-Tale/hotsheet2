@@ -265,7 +265,7 @@ export function createDevApp(
   app.all('/__hotsheet/remote-auth/*', async (context) => {
     const path = context.req.path.slice('/__hotsheet'.length);
     if (
-      !/^\/remote-auth\/(?:pair|redeem|me|rotate|logout|renewal|owner(?:\/approve|\/reject|\/changes|\/revoke-all|\/devices\/[A-Za-z0-9]+(?:\/renew)?)?)$/.test(
+      !/^\/remote-auth\/(?:pair|redeem|me|rotate|logout|renewal|owner(?:\/approve|\/reject|\/changes|\/revoke-all|\/devices\/[A-Za-z0-9]+(?:\/renew)?|\/certificates\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/renew)?|\/host-certificate\/renew)?)$/.test(
         path,
       )
     )

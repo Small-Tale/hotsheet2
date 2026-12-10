@@ -267,6 +267,67 @@ impl RemoteRegistry {
         Ok(found)
     }
 
+    /// HS2-MSXYJN: store the renewed device certificate the peer handed this binding over its
+    /// older certificate. Origin, reviewed CA and server identity stay; only the client
+    /// certificate and key change, under a new revision whose history entry repeats the same
+    /// identity. A binding without a client certificate, a revoked one, or one changed since
+    /// `expected_revision` is refused.
+    pub fn replace_client_certificate(
+        &self,
+        id: &str,
+        expected_revision: u64,
+        certificate_pem: String,
+        key_pem: hotsheet_sync::secret::SecretString,
+        secrets: &dyn SecretStore,
+        now_ms: u64,
+    ) -> Result<RemoteView, RemoteError> {
+        let _lock = self.lock()?;
+        let mut file = self.read()?;
+        self.cleanup_locked(&mut file, secrets)?;
+        let existing = file
+            .servers
+            .iter()
+            .find(|binding| binding.id == id)
+            .ok_or(RemoteError::NotFound)?;
+        if existing.revoked {
+            return Err(RemoteError::Revoked);
+        }
+        if existing.revision != expected_revision {
+            return Err(RemoteError::Conflict);
+        }
+        let mut credentials =
+            read_credentials(existing, secrets).map_err(RemoteError::Verification)?;
+        if credentials.client_certificate_pem.is_none() || credentials.session_token().is_some() {
+            return Err(RemoteError::Invalid(
+                "only a certificate binding renews its client certificate",
+            ));
+        }
+        credentials.client_certificate_pem = Some(certificate_pem);
+        credentials.client_key_pem = Some(key_pem);
+        let mut binding = existing.clone();
+        binding.revision = binding
+            .revision
+            .checked_add(1)
+            .ok_or(RemoteError::Conflict)?;
+        binding.history.push(RemoteReview {
+            revision: binding.revision,
+            origin: binding.origin.clone(),
+            identity: binding.identity.clone(),
+            reviewed_at_ms: now_ms,
+        });
+        if binding.history.len() > 64 {
+            binding.history.remove(0);
+        }
+        binding.observation_generation = ulid::Ulid::new().to_string();
+        self.commit_credentials(&mut file, binding, &credentials, secrets)?;
+        let binding = file
+            .servers
+            .iter()
+            .find(|binding| binding.id == id)
+            .ok_or(RemoteError::Corrupt)?;
+        Ok(binding.view(&file))
+    }
+
     fn commit_credentials(
         &self,
         file: &mut RegistryFile,

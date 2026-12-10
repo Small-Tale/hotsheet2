@@ -135,3 +135,65 @@ describe('HS2-DXM0YN App Settings → Devices', () => {
     expect(markup).toContain('waiting for https://h.example to finish pairing');
   });
 });
+
+describe('HS2-MSXYJN certificates in App Settings → Devices', () => {
+  const certificate = (
+    name: string,
+    state: NonNullable<RemoteDeviceList['certificates']>[number]['state'],
+    role: 'read_only' | 'read_write' | null,
+  ) => ({
+    name,
+    fingerprint: name.padEnd(64, '0'),
+    role,
+    issued_at: 1,
+    expires_at: 90,
+    state,
+    reminder_days_left: state === 'reminder' ? 40 : null,
+    renewal_requested_at: state === 'renewal_requested' ? 50 : null,
+    renewal_approved_at: state === 'awaiting_device' || state === 'export_needed' ? 60 : null,
+  });
+
+  it('lists the host and device certificates with a badge per state and every command in each menu', () => {
+    const list: RemoteDeviceList = {
+      ...fixture({ local: true }),
+      host_certificate: {
+        fingerprint: 'h'.repeat(64),
+        issued_at: 1,
+        expires_at: 400,
+        state: 'ok',
+        reminder_days_left: null,
+      },
+      certificates: [
+        certificate('synthetic-ok', 'ok', 'read_write'),
+        certificate('synthetic-soon', 'reminder', 'read_only'),
+        certificate('synthetic-asks', 'renewal_requested', null),
+        certificate('synthetic-waits', 'awaiting_device', 'read_write'),
+        certificate('synthetic-export', 'export_needed', null),
+        certificate('synthetic-expired', 'expired', null),
+      ],
+    };
+    const markup = render({ state: 'ready', list, formatTime: at, busy: ['certificate:synthetic-asks'] });
+    expect(markup).toContain('Certificates');
+    expect(markup).toContain('data-host-certificate');
+    expect(markup).toContain('Host Certificate');
+    for (const name of ['synthetic-ok', 'synthetic-soon', 'synthetic-asks', 'synthetic-waits', 'synthetic-export'])
+      expect(markup).toContain(`data-client-certificate="${name}"`);
+    for (const badge of ['Renew Soon', 'Renewal Requested', 'Waiting for Device', 'Export Needed', 'Expired'])
+      expect(markup).toContain(badge);
+    expect(markup).toContain('Actions for synthetic-soon');
+    expect(markup).toContain('Renew Certificate');
+    expect(markup).toContain('Allow Changes');
+    expect(markup).toContain('Make Read-Only');
+    expect(markup).toContain('data-action="renew-client-certificate"');
+    expect(markup).toContain('data-action="set-client-certificate-role"');
+    expect(markup).toContain('data-action="revoke-client-certificate"');
+    expect(markup).toContain('data-action="renew-host-certificate"');
+    expect(markup).toContain('data-certificate-name="synthetic-soon"');
+  });
+
+  it('leaves the section out on a host without mTLS', () => {
+    const markup = render({ state: 'ready', list: fixture({ local: true }), formatTime: at });
+    expect(markup).not.toContain('Certificates');
+    expect(markup).not.toContain('data-host-certificate');
+  });
+});

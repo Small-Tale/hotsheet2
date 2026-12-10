@@ -80,6 +80,12 @@ pub(crate) struct DeviceList {
     manager: Manager,
     devices: Vec<Device>,
     pending: Vec<PendingDevice>,
+    /// HS2-MSXYJN: unrevoked mTLS device certificates; absent on a host without mTLS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    certificates: Option<Vec<hotsheet_tls::CertificateInfo>>,
+    /// HS2-MSXYJN: the host's own mTLS leaf; absent on a host without mTLS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host_certificate: Option<hotsheet_tls::HostCertificateInfo>,
 }
 
 /// How long one device-list long poll waits before answering unchanged.
@@ -122,6 +128,12 @@ fn emit_grants_changed(state: &AppState) {
 /// `/remote-auth/owner` list; the event names no request and carries no pairing secret.
 fn emit_pairing_requests_changed(state: &AppState) {
     emit_anonymous(state, PAIRING_REQUESTS_EVENT);
+}
+
+/// HS2-MSXYJN: a certificate request, approval or revocation changed what managers see; the
+/// same manager-only event makes an open Settings badge and notice re-read the list.
+pub(crate) fn emit_device_list_changed(state: &AppState) {
+    emit_pairing_requests_changed(state);
 }
 
 /// Whether one change-stream subscriber may receive `event` (HS2-BZHMEV). Pairing-request
@@ -175,7 +187,7 @@ pub(crate) fn retain_visible_events(
 
 /// The session catalog's clock (HS2-4B0KSD), so transition tests can drive time; the wall clock
 /// when remote authentication is not configured.
-fn now(state: &AppState) -> i64 {
+pub(crate) fn now(state: &AppState) -> i64 {
     state.remote_auth.as_ref().map_or_else(
         crate::remote_auth::wall_clock,
         crate::remote_auth::RemoteAuth::now,
@@ -334,11 +346,25 @@ fn manager(
     })
 }
 
+/// A device or certificate change needs the trusted host or an admin session with its paired
+/// Origin and CSRF proof (HS2-MSXYJN reuses the session rule for certificates).
+pub(crate) fn require_manager(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<&Extension<ConnectInfo<std::net::SocketAddr>>>,
+) -> Result<(), ApiError> {
+    manager(state, headers, peer, true).map(|_| ())
+}
+
 fn device_list(state: &AppState, manager: Manager) -> Result<DeviceList, ApiError> {
     let catalog = catalog(state)?;
     // Read the cursor first: a change racing this read then wakes the next poll at once.
     let revision = catalog.revision();
+    let (certificates, host_certificate) =
+        crate::routes::certificates::device_list_rows(state, now(state));
     Ok(DeviceList {
+        certificates,
+        host_certificate,
         server_id: catalog.server_id(),
         revision,
         pair_ttl_seconds: crate::remote_auth::PAIR_TTL,

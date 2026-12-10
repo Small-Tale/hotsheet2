@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent } from '../api';
-import type { RemotePendingDevice } from '../remote-devices-model';
+import type { CertificateState, ClientCertificate, RemotePendingDevice } from '../remote-devices-model';
 import {
   createPairingRequests,
   PAIRING_REQUESTS_EVENT,
@@ -349,7 +349,55 @@ describe('HS2-4B0KSD renewal requests reach device managers', () => {
     // The host renewed both: nothing waits, nothing more is announced.
     requests.observe([], []);
     expect(requests.renewals.value).toEqual([]);
-    expect(renewalRequestNotice({ label: 'Synthetic a' })).toContain('keeps its pairing');
+    expect(renewalRequestNotice({ id: 'a', label: 'Synthetic a' })).toContain('keeps its pairing');
+    requests.clear();
+  });
+});
+
+describe('HS2-MSXYJN certificate renewal requests reach device managers too', () => {
+  const certificate = (name: string, state: CertificateState, requested: number | null): ClientCertificate => ({
+    name,
+    fingerprint: 'f'.repeat(64),
+    role: null,
+    issued_at: NOW - 50 * 86_400,
+    expires_at: NOW + 40 * 86_400,
+    state,
+    reminder_days_left: state === 'reminder' ? 40 : null,
+    renewal_requested_at: requested,
+    renewal_approved_at: null,
+  });
+  const list = (certificates: ClientCertificate[]) =>
+    Response.json({
+      server_id: 'synthetic-server',
+      revision: 1,
+      pair_ttl_seconds: 300,
+      manager: { local: true },
+      devices: [],
+      pending: [],
+      certificates,
+    });
+
+  it('counts a requesting certificate once, announces it, and drops it once approved', async () => {
+    const host = scriptedHost(),
+      announced: string[] = [];
+    const requests = createPairingRequests({
+      request: host.request,
+      canManage: () => true,
+      onRenewalRequest: (item) => announced.push(item.id),
+    });
+    const first = requests.resync();
+    await host.answer(list([certificate('synthetic-desk', 'reminder', null)]));
+    await first;
+    expect(requests.renewals.value).toEqual([]);
+    const next = requests.applyEvents([event(4)]);
+    await host.answer(list([certificate('synthetic-desk', 'renewal_requested', NOW)]));
+    await next;
+    expect(announced).toEqual(['certificate:synthetic-desk']);
+    expect(requests.renewals.value.map((item) => item.label)).toEqual(['synthetic-desk']);
+    expect(renewalRequestNotice(requests.renewals.value[0] ?? { id: '', label: '' })).toContain('Renew Certificate');
+    // Approved: it waits for the device, which needs nothing more from the host.
+    requests.observe([], [], [certificate('synthetic-desk', 'awaiting_device', null)]);
+    expect(requests.renewals.value).toEqual([]);
     requests.clear();
   });
 });
