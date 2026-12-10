@@ -26,6 +26,7 @@ impl<'de> serde::Deserialize<'de> for Cancel {
 
         enum GeneratedField {
             Id,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -47,7 +48,7 @@ impl<'de> serde::Deserialize<'de> for Cancel {
                     {
                         match value {
                             "id" => Ok(GeneratedField::Id),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -76,6 +77,9 @@ impl<'de> serde::Deserialize<'de> for Cancel {
                             id__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -123,6 +127,7 @@ impl<'de> serde::Deserialize<'de> for Capability {
         enum GeneratedField {
             Name,
             Features,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -145,7 +150,7 @@ impl<'de> serde::Deserialize<'de> for Capability {
                         match value {
                             "name" => Ok(GeneratedField::Name),
                             "features" => Ok(GeneratedField::Features),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -179,6 +184,9 @@ impl<'de> serde::Deserialize<'de> for Capability {
                                 return Err(serde::de::Error::duplicate_field("features"));
                             }
                             features__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -219,6 +227,7 @@ impl<'de> serde::Deserialize<'de> for CountItem {
 
         enum GeneratedField {
             Seq,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -240,7 +249,7 @@ impl<'de> serde::Deserialize<'de> for CountItem {
                     {
                         match value {
                             "seq" => Ok(GeneratedField::Seq),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -269,6 +278,9 @@ impl<'de> serde::Deserialize<'de> for CountItem {
                             seq__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -308,6 +320,7 @@ impl<'de> serde::Deserialize<'de> for CountRequest {
 
         enum GeneratedField {
             Count,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -329,7 +342,7 @@ impl<'de> serde::Deserialize<'de> for CountRequest {
                     {
                         match value {
                             "count" => Ok(GeneratedField::Count),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -358,6 +371,9 @@ impl<'de> serde::Deserialize<'de> for CountRequest {
                             count__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -397,6 +413,7 @@ impl<'de> serde::Deserialize<'de> for CountResponse {
 
         enum GeneratedField {
             Sent,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -418,7 +435,7 @@ impl<'de> serde::Deserialize<'de> for CountResponse {
                     {
                         match value {
                             "sent" => Ok(GeneratedField::Sent),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -447,6 +464,9 @@ impl<'de> serde::Deserialize<'de> for CountResponse {
                             sent__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -494,6 +514,7 @@ impl<'de> serde::Deserialize<'de> for EchoRequest {
         enum GeneratedField {
             Text,
             Data,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -516,7 +537,7 @@ impl<'de> serde::Deserialize<'de> for EchoRequest {
                         match value {
                             "text" => Ok(GeneratedField::Text),
                             "data" => Ok(GeneratedField::Data),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -552,6 +573,9 @@ impl<'de> serde::Deserialize<'de> for EchoRequest {
                             data__ =
                                 Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -600,6 +624,7 @@ impl<'de> serde::Deserialize<'de> for EchoResponse {
         enum GeneratedField {
             Text,
             Data,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -622,7 +647,7 @@ impl<'de> serde::Deserialize<'de> for EchoResponse {
                         match value {
                             "text" => Ok(GeneratedField::Text),
                             "data" => Ok(GeneratedField::Data),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -659,6 +684,9 @@ impl<'de> serde::Deserialize<'de> for EchoResponse {
                                 Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
                             ;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(EchoResponse {
@@ -690,6 +718,7 @@ impl<'de> serde::Deserialize<'de> for Empty {
         ];
 
         enum GeneratedField {
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -705,11 +734,11 @@ impl<'de> serde::Deserialize<'de> for Empty {
                         write!(formatter, "expected one of: {:?}", &FIELDS)
                     }
 
-                    fn visit_str<E>(self, value: &str) -> std::result::Result<GeneratedField, E>
+                    fn visit_str<E>(self, _value: &str) -> std::result::Result<GeneratedField, E>
                     where
                         E: serde::de::Error,
                     {
-                            Err(serde::de::Error::unknown_field(value, FIELDS))
+                            Ok(GeneratedField::__SkipField__)
                     }
                 }
                 deserializer.deserialize_identifier(GeneratedVisitor)
@@ -765,6 +794,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentResponse {
 
         enum GeneratedField {
             Names,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -786,7 +816,7 @@ impl<'de> serde::Deserialize<'de> for EnvironmentResponse {
                     {
                         match value {
                             "names" => Ok(GeneratedField::Names),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -813,6 +843,9 @@ impl<'de> serde::Deserialize<'de> for EnvironmentResponse {
                                 return Err(serde::de::Error::duplicate_field("names"));
                             }
                             names__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -852,6 +885,7 @@ impl<'de> serde::Deserialize<'de> for ExitRequest {
 
         enum GeneratedField {
             Status,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -873,7 +907,7 @@ impl<'de> serde::Deserialize<'de> for ExitRequest {
                     {
                         match value {
                             "status" => Ok(GeneratedField::Status),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -902,6 +936,9 @@ impl<'de> serde::Deserialize<'de> for ExitRequest {
                             status__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -941,6 +978,7 @@ impl<'de> serde::Deserialize<'de> for FailRequest {
 
         enum GeneratedField {
             Error,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -962,7 +1000,7 @@ impl<'de> serde::Deserialize<'de> for FailRequest {
                     {
                         match value {
                             "error" => Ok(GeneratedField::Error),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -989,6 +1027,9 @@ impl<'de> serde::Deserialize<'de> for FailRequest {
                                 return Err(serde::de::Error::duplicate_field("error"));
                             }
                             error__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -1053,6 +1094,7 @@ impl<'de> serde::Deserialize<'de> for Frame {
             StreamItem,
             Cancel,
             Log,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -1078,7 +1120,7 @@ impl<'de> serde::Deserialize<'de> for Frame {
                             "streamItem" | "stream_item" => Ok(GeneratedField::StreamItem),
                             "cancel" => Ok(GeneratedField::Cancel),
                             "log" => Ok(GeneratedField::Log),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -1134,6 +1176,9 @@ impl<'de> serde::Deserialize<'de> for Frame {
                             }
                             kind__ = map_.next_value::<::std::option::Option<_>>()?.map(frame::Kind::Log)
 ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -1208,6 +1253,7 @@ impl<'de> serde::Deserialize<'de> for Hello {
             Host,
             PluginId,
             DataDir,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -1233,7 +1279,7 @@ impl<'de> serde::Deserialize<'de> for Hello {
                             "host" => Ok(GeneratedField::Host),
                             "pluginId" | "plugin_id" => Ok(GeneratedField::PluginId),
                             "dataDir" | "data_dir" => Ok(GeneratedField::DataDir),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -1291,6 +1337,9 @@ impl<'de> serde::Deserialize<'de> for Hello {
                                 return Err(serde::de::Error::duplicate_field("dataDir"));
                             }
                             data_dir__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -1359,6 +1408,7 @@ impl<'de> serde::Deserialize<'de> for HelloAck {
             Transport,
             Plugin,
             Capabilities,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -1383,7 +1433,7 @@ impl<'de> serde::Deserialize<'de> for HelloAck {
                             "transport" => Ok(GeneratedField::Transport),
                             "plugin" => Ok(GeneratedField::Plugin),
                             "capabilities" => Ok(GeneratedField::Capabilities),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -1434,6 +1484,9 @@ impl<'de> serde::Deserialize<'de> for HelloAck {
                             }
                             capabilities__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(HelloAck {
@@ -1483,6 +1536,7 @@ impl<'de> serde::Deserialize<'de> for HostInfo {
         enum GeneratedField {
             Name,
             Version,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -1505,7 +1559,7 @@ impl<'de> serde::Deserialize<'de> for HostInfo {
                         match value {
                             "name" => Ok(GeneratedField::Name),
                             "version" => Ok(GeneratedField::Version),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -1539,6 +1593,9 @@ impl<'de> serde::Deserialize<'de> for HostInfo {
                                 return Err(serde::de::Error::duplicate_field("version"));
                             }
                             version__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -1596,6 +1653,7 @@ impl<'de> serde::Deserialize<'de> for HostProgressRequest {
             RequestId,
             Completed,
             Total,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -1619,7 +1677,7 @@ impl<'de> serde::Deserialize<'de> for HostProgressRequest {
                             "requestId" | "request_id" => Ok(GeneratedField::RequestId),
                             "completed" => Ok(GeneratedField::Completed),
                             "total" => Ok(GeneratedField::Total),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -1666,6 +1724,9 @@ impl<'de> serde::Deserialize<'de> for HostProgressRequest {
                             total__ =
                                 map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -1724,6 +1785,7 @@ impl<'de> serde::Deserialize<'de> for HostStoreCredentialRequest {
             ConnectionId,
             Key,
             Value,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -1747,7 +1809,7 @@ impl<'de> serde::Deserialize<'de> for HostStoreCredentialRequest {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "key" => Ok(GeneratedField::Key),
                             "value" => Ok(GeneratedField::Value),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -1788,6 +1850,9 @@ impl<'de> serde::Deserialize<'de> for HostStoreCredentialRequest {
                                 return Err(serde::de::Error::duplicate_field("value"));
                             }
                             value__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -1837,6 +1902,7 @@ impl<'de> serde::Deserialize<'de> for Log {
         enum GeneratedField {
             Level,
             Message,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -1859,7 +1925,7 @@ impl<'de> serde::Deserialize<'de> for Log {
                         match value {
                             "level" => Ok(GeneratedField::Level),
                             "message" => Ok(GeneratedField::Message),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -1893,6 +1959,9 @@ impl<'de> serde::Deserialize<'de> for Log {
                                 return Err(serde::de::Error::duplicate_field("message"));
                             }
                             message__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -1966,6 +2035,7 @@ impl<'de> serde::Deserialize<'de> for PluginError {
             RetryAfterSeconds,
             Stale,
             Capability,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -1991,7 +2061,7 @@ impl<'de> serde::Deserialize<'de> for PluginError {
                             "retryAfterSeconds" | "retry_after_seconds" => Ok(GeneratedField::RetryAfterSeconds),
                             "stale" => Ok(GeneratedField::Stale),
                             "capability" => Ok(GeneratedField::Capability),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -2049,6 +2119,9 @@ impl<'de> serde::Deserialize<'de> for PluginError {
                             }
                             capability__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(PluginError {
@@ -2091,6 +2164,7 @@ impl<'de> serde::Deserialize<'de> for PluginInfo {
 
         enum GeneratedField {
             Version,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -2112,7 +2186,7 @@ impl<'de> serde::Deserialize<'de> for PluginInfo {
                     {
                         match value {
                             "version" => Ok(GeneratedField::Version),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -2139,6 +2213,9 @@ impl<'de> serde::Deserialize<'de> for PluginInfo {
                                 return Err(serde::de::Error::duplicate_field("version"));
                             }
                             version__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -2203,6 +2280,7 @@ impl<'de> serde::Deserialize<'de> for Request {
             Method,
             Payload,
             DeadlineMs,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -2227,7 +2305,7 @@ impl<'de> serde::Deserialize<'de> for Request {
                             "method" => Ok(GeneratedField::Method),
                             "payload" => Ok(GeneratedField::Payload),
                             "deadlineMs" | "deadline_ms" => Ok(GeneratedField::DeadlineMs),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -2281,6 +2359,9 @@ impl<'de> serde::Deserialize<'de> for Request {
                             deadline_ms__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -2340,6 +2421,7 @@ impl<'de> serde::Deserialize<'de> for Response {
             Id,
             Payload,
             Error,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -2363,7 +2445,7 @@ impl<'de> serde::Deserialize<'de> for Response {
                             "id" => Ok(GeneratedField::Id),
                             "payload" => Ok(GeneratedField::Payload),
                             "error" => Ok(GeneratedField::Error),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -2407,6 +2489,9 @@ impl<'de> serde::Deserialize<'de> for Response {
                             outcome__ = map_.next_value::<::std::option::Option<_>>()?.map(response::Outcome::Error)
 ;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(Response {
@@ -2446,6 +2531,7 @@ impl<'de> serde::Deserialize<'de> for SleepRequest {
 
         enum GeneratedField {
             Millis,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -2467,7 +2553,7 @@ impl<'de> serde::Deserialize<'de> for SleepRequest {
                     {
                         match value {
                             "millis" => Ok(GeneratedField::Millis),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -2496,6 +2582,9 @@ impl<'de> serde::Deserialize<'de> for SleepRequest {
                             millis__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -2543,6 +2632,7 @@ impl<'de> serde::Deserialize<'de> for StreamItem {
         enum GeneratedField {
             Id,
             Payload,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -2565,7 +2655,7 @@ impl<'de> serde::Deserialize<'de> for StreamItem {
                         match value {
                             "id" => Ok(GeneratedField::Id),
                             "payload" => Ok(GeneratedField::Payload),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -2603,6 +2693,9 @@ impl<'de> serde::Deserialize<'de> for StreamItem {
                             payload__ =
                                 Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -2669,6 +2762,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
             Id,
             DisplayName,
             OnBehalfOf,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -2693,7 +2787,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
                             "id" => Ok(GeneratedField::Id),
                             "displayName" | "display_name" => Ok(GeneratedField::DisplayName),
                             "onBehalfOf" | "on_behalf_of" => Ok(GeneratedField::OnBehalfOf),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -2741,6 +2835,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceActor {
                                 return Err(serde::de::Error::duplicate_field("onBehalfOf"));
                             }
                             on_behalf_of__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -2867,6 +2964,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAddNoteRequest {
             AiFeedback,
             HumanEdited,
             ResponseTo,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -2898,7 +2996,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAddNoteRequest {
                             "aiFeedback" | "ai_feedback" => Ok(GeneratedField::AiFeedback),
                             "humanEdited" | "human_edited" => Ok(GeneratedField::HumanEdited),
                             "responseTo" | "response_to" => Ok(GeneratedField::ResponseTo),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -2998,6 +3096,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAddNoteRequest {
                             }
                             response_to__ = map_.next_value()?;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceAddNoteRequest {
@@ -3064,6 +3165,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaim {
             Worker,
             OperationId,
             ExpiresUnixMs,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -3087,7 +3189,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaim {
                             "worker" => Ok(GeneratedField::Worker),
                             "operationId" | "operation_id" => Ok(GeneratedField::OperationId),
                             "expiresUnixMs" | "expires_unix_ms" => Ok(GeneratedField::ExpiresUnixMs),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -3130,6 +3232,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaim {
                             expires_unix_ms__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -3189,6 +3294,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaimsRequest {
             Ticket,
             NowUnixMs,
             SkewAllowanceMs,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -3212,7 +3318,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaimsRequest {
                             "ticket" => Ok(GeneratedField::Ticket),
                             "nowUnixMs" | "now_unix_ms" => Ok(GeneratedField::NowUnixMs),
                             "skewAllowanceMs" | "skew_allowance_ms" => Ok(GeneratedField::SkewAllowanceMs),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -3257,6 +3363,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryClaimsRequest {
                             skew_allowance_ms__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -3315,6 +3424,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryProjection {
             Claims,
             Conflicted,
             InvalidMarkers,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -3338,7 +3448,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryProjection {
                             "claims" => Ok(GeneratedField::Claims),
                             "conflicted" => Ok(GeneratedField::Conflicted),
                             "invalidMarkers" | "invalid_markers" => Ok(GeneratedField::InvalidMarkers),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -3381,6 +3491,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAdvisoryProjection {
                             invalid_markers__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -3496,6 +3609,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAnnotation {
             Freehand,
             Arrow,
             Insertion,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -3527,7 +3641,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAnnotation {
                             "freehand" => Ok(GeneratedField::Freehand),
                             "arrow" => Ok(GeneratedField::Arrow),
                             "insertion" => Ok(GeneratedField::Insertion),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -3630,6 +3744,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAnnotation {
                             shape__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_annotation::Shape::Insertion)
 ;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceAnnotation {
@@ -3715,6 +3832,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAppendAdvisoryClaimEventReques
             ClaimExpiresUnixMs,
             RenewExpiresUnixMs,
             Release,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -3741,7 +3859,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAppendAdvisoryClaimEventReques
                             "claimExpiresUnixMs" | "claim_expires_unix_ms" => Ok(GeneratedField::ClaimExpiresUnixMs),
                             "renewExpiresUnixMs" | "renew_expires_unix_ms" => Ok(GeneratedField::RenewExpiresUnixMs),
                             "release" => Ok(GeneratedField::Release),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -3803,6 +3921,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAppendAdvisoryClaimEventReques
                             event__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_append_advisory_claim_event_request::Event::Release)
 ;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceAppendAdvisoryClaimEventRequest {
@@ -3862,6 +3983,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
             StartHead,
             EndHead,
             Points,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -3885,7 +4007,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
                             "startHead" | "start_head" => Ok(GeneratedField::StartHead),
                             "endHead" | "end_head" => Ok(GeneratedField::EndHead),
                             "points" => Ok(GeneratedField::Points),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -3926,6 +4048,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceArrow {
                                 return Err(serde::de::Error::duplicate_field("points"));
                             }
                             points__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -3991,6 +4116,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAssignRequest {
             Now,
             Assignees,
             Reviews,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -4015,7 +4141,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAssignRequest {
                             "now" => Ok(GeneratedField::Now),
                             "assignees" => Ok(GeneratedField::Assignees),
                             "reviews" => Ok(GeneratedField::Reviews),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -4063,6 +4189,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAssignRequest {
                                 return Err(serde::de::Error::duplicate_field("reviews"));
                             }
                             reviews__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -4180,6 +4309,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAttachment {
             Annotations,
             Crop,
             Revision,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -4210,7 +4340,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAttachment {
                             "annotations" => Ok(GeneratedField::Annotations),
                             "crop" => Ok(GeneratedField::Crop),
                             "revision" => Ok(GeneratedField::Revision),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -4301,6 +4431,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAttachment {
                             }
                             revision__ = map_.next_value()?;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceAttachment {
@@ -4348,6 +4481,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthCredentials {
 
         enum GeneratedField {
             Values,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -4369,7 +4503,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthCredentials {
                     {
                         match value {
                             "values" => Ok(GeneratedField::Values),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -4398,6 +4532,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthCredentials {
                             values__ = Some(
                                 map_.next_value::<std::collections::HashMap<_, _>>()?
                             );
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -4438,6 +4575,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPending {
 
         enum GeneratedField {
             RetryAfterSeconds,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -4459,7 +4597,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPending {
                     {
                         match value {
                             "retryAfterSeconds" | "retry_after_seconds" => Ok(GeneratedField::RetryAfterSeconds),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -4488,6 +4626,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPending {
                             retry_after_seconds__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -4572,6 +4713,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPrompt {
             Instruction,
             ExpiresInSeconds,
             PollAfterSeconds,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -4598,7 +4740,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPrompt {
                             "instruction" => Ok(GeneratedField::Instruction),
                             "expiresInSeconds" | "expires_in_seconds" => Ok(GeneratedField::ExpiresInSeconds),
                             "pollAfterSeconds" | "poll_after_seconds" => Ok(GeneratedField::PollAfterSeconds),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -4665,6 +4807,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceAuthPrompt {
                                 map_.next_value::<::std::option::Option<::pbjson::private::NumberDeserialize<_>>>()?.map(|x| x.0)
                             ;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceAuthPrompt {
@@ -4725,6 +4870,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAttachmentUploadRequest {
             Ticket,
             Attachment,
             SizeBytes,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -4748,7 +4894,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAttachmentUploadRequest {
                             "ticket" => Ok(GeneratedField::Ticket),
                             "attachment" => Ok(GeneratedField::Attachment),
                             "sizeBytes" | "size_bytes" => Ok(GeneratedField::SizeBytes),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -4791,6 +4937,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAttachmentUploadRequest {
                             size_bytes__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -4849,6 +4998,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAuthRequest {
             ConnectionId,
             Locator,
             Settings,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -4872,7 +5022,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAuthRequest {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "locator" => Ok(GeneratedField::Locator),
                             "settings" => Ok(GeneratedField::Settings),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -4915,6 +5065,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceBeginAuthRequest {
                             settings__ = Some(
                                 map_.next_value::<std::collections::HashMap<_, _>>()?
                             );
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -4974,6 +5127,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChange {
             Ticket,
             Kind,
             Cursor,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -4997,7 +5151,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChange {
                             "ticket" => Ok(GeneratedField::Ticket),
                             "kind" => Ok(GeneratedField::Kind),
                             "cursor" => Ok(GeneratedField::Cursor),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -5038,6 +5192,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChange {
                                 return Err(serde::de::Error::duplicate_field("cursor"));
                             }
                             cursor__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -5159,6 +5316,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChunk {
         enum GeneratedField {
             Offset,
             Data,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -5181,7 +5339,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChunk {
                         match value {
                             "offset" => Ok(GeneratedField::Offset),
                             "data" => Ok(GeneratedField::Data),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -5219,6 +5377,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceChunk {
                             data__ =
                                 Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -5318,6 +5479,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimEvent {
             EtaAt,
             WorkerLabel,
             Host,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -5346,7 +5508,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimEvent {
                             "etaAt" | "eta_at" => Ok(GeneratedField::EtaAt),
                             "workerLabel" | "worker_label" => Ok(GeneratedField::WorkerLabel),
                             "host" => Ok(GeneratedField::Host),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -5422,6 +5584,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimEvent {
                                 return Err(serde::de::Error::duplicate_field("host"));
                             }
                             host__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -5502,6 +5667,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimNextRequest {
             LeaseExpires,
             Worker,
             Label,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -5527,7 +5693,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimNextRequest {
                             "leaseExpires" | "lease_expires" => Ok(GeneratedField::LeaseExpires),
                             "worker" => Ok(GeneratedField::Worker),
                             "label" => Ok(GeneratedField::Label),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -5582,6 +5748,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceClaimNextRequest {
                                 return Err(serde::de::Error::duplicate_field("label"));
                             }
                             label__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -5650,6 +5819,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCloseRequest {
             Now,
             Reason,
             DuplicateOf,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -5674,7 +5844,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCloseRequest {
                             "now" => Ok(GeneratedField::Now),
                             "reason" => Ok(GeneratedField::Reason),
                             "duplicateOf" | "duplicate_of" => Ok(GeneratedField::DuplicateOf),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -5722,6 +5892,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCloseRequest {
                                 return Err(serde::de::Error::duplicate_field("duplicateOf"));
                             }
                             duplicate_of__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -5782,6 +5955,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthRequest {
             ConnectionId,
             FlowId,
             Input,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -5805,7 +5979,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthRequest {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "flowId" | "flow_id" => Ok(GeneratedField::FlowId),
                             "input" => Ok(GeneratedField::Input),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -5848,6 +6022,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthRequest {
                             input__ = Some(
                                 map_.next_value::<std::collections::HashMap<_, _>>()?
                             );
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -5898,6 +6075,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthResponse {
         enum GeneratedField {
             Pending,
             Authorized,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -5920,7 +6098,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthResponse {
                         match value {
                             "pending" => Ok(GeneratedField::Pending),
                             "authorized" => Ok(GeneratedField::Authorized),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -5955,6 +6133,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCompleteAuthResponse {
                             }
                             state__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_complete_auth_response::State::Authorized)
 ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -6003,6 +6184,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfidenceChange {
         enum GeneratedField {
             Set,
             Clear,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -6025,7 +6207,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfidenceChange {
                         match value {
                             "set" => Ok(GeneratedField::Set),
                             "clear" => Ok(GeneratedField::Clear),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -6059,6 +6241,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfidenceChange {
                             }
                             change__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_confidence_change::Change::Clear)
 ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -6123,6 +6308,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfigureRequest {
             Locator,
             Settings,
             Credentials,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -6147,7 +6333,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfigureRequest {
                             "locator" => Ok(GeneratedField::Locator),
                             "settings" => Ok(GeneratedField::Settings),
                             "credentials" => Ok(GeneratedField::Credentials),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -6199,6 +6385,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceConfigureRequest {
                             credentials__ = Some(
                                 map_.next_value::<std::collections::HashMap<_, _>>()?
                             );
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -6358,6 +6547,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
             Group,
             Milestone,
             DueOn,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -6393,7 +6583,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
                             "group" => Ok(GeneratedField::Group),
                             "milestone" => Ok(GeneratedField::Milestone),
                             "dueOn" | "due_on" => Ok(GeneratedField::DueOn),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -6519,6 +6709,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceCreateRequest {
                             }
                             due_on__ = map_.next_value()?;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceCreateRequest {
@@ -6588,6 +6781,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDeleteAttachmentRequest {
             Ticket,
             AttachmentId,
             Now,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -6611,7 +6805,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDeleteAttachmentRequest {
                             "ticket" => Ok(GeneratedField::Ticket),
                             "attachmentId" | "attachment_id" => Ok(GeneratedField::AttachmentId),
                             "now" => Ok(GeneratedField::Now),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -6652,6 +6846,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDeleteAttachmentRequest {
                                 return Err(serde::de::Error::duplicate_field("now"));
                             }
                             now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -6694,6 +6891,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescribeRequest {
 
         enum GeneratedField {
             ConnectionId,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -6715,7 +6913,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescribeRequest {
                     {
                         match value {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -6742,6 +6940,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescribeRequest {
                                 return Err(serde::de::Error::duplicate_field("connectionId"));
                             }
                             connection_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -6799,6 +7000,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescription {
             ConnectionId,
             Features,
             QueryFields,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -6822,7 +7024,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescription {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "features" => Ok(GeneratedField::Features),
                             "queryFields" | "query_fields" => Ok(GeneratedField::QueryFields),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -6863,6 +7065,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceDescription {
                                 return Err(serde::de::Error::duplicate_field("queryFields"));
                             }
                             query_fields__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -6962,6 +7167,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEditNoteRequest {
             Actor,
             AllowFeedbackPromptEdit,
             ResponseTo,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -6990,7 +7196,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEditNoteRequest {
                             "actor" => Ok(GeneratedField::Actor),
                             "allowFeedbackPromptEdit" | "allow_feedback_prompt_edit" => Ok(GeneratedField::AllowFeedbackPromptEdit),
                             "responseTo" | "response_to" => Ok(GeneratedField::ResponseTo),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -7067,6 +7273,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEditNoteRequest {
                             }
                             response_to__ = map_.next_value()?;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceEditNoteRequest {
@@ -7137,6 +7346,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEvidence {
             Filename,
             CreatedAt,
             Upload,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -7161,7 +7371,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEvidence {
                             "filename" => Ok(GeneratedField::Filename),
                             "createdAt" | "created_at" => Ok(GeneratedField::CreatedAt),
                             "upload" => Ok(GeneratedField::Upload),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -7209,6 +7419,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceEvidence {
                                 return Err(serde::de::Error::duplicate_field("upload"));
                             }
                             upload__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -7267,6 +7480,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedback {
             Target,
             Rating,
             Explanation,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -7290,7 +7504,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedback {
                             "target" => Ok(GeneratedField::Target),
                             "rating" => Ok(GeneratedField::Rating),
                             "explanation" => Ok(GeneratedField::Explanation),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -7331,6 +7545,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedback {
                                 return Err(serde::de::Error::duplicate_field("explanation"));
                             }
                             explanation__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -7431,6 +7648,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecord {
             CreatedAt,
             EditedAt,
             Legacy,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -7459,7 +7677,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecord {
                             "createdAt" | "created_at" => Ok(GeneratedField::CreatedAt),
                             "editedAt" | "edited_at" => Ok(GeneratedField::EditedAt),
                             "legacy" => Ok(GeneratedField::Legacy),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -7536,6 +7754,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecord {
                             }
                             legacy__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceFeedbackRecord {
@@ -7581,6 +7802,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecords {
 
         enum GeneratedField {
             Records,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -7602,7 +7824,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecords {
                     {
                         match value {
                             "records" => Ok(GeneratedField::Records),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -7629,6 +7851,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFeedbackRecords {
                                 return Err(serde::de::Error::duplicate_field("records"));
                             }
                             records__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -7998,6 +8223,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
             HasMilestone,
             DueBefore,
             DueMilestoneIds,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -8057,7 +8283,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
                             "hasMilestone" | "has_milestone" => Ok(GeneratedField::HasMilestone),
                             "dueBefore" | "due_before" => Ok(GeneratedField::DueBefore),
                             "dueMilestoneIds" | "due_milestone_ids" => Ok(GeneratedField::DueMilestoneIds),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -8355,6 +8581,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFilters {
                             }
                             due_milestone_ids__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceFilters {
@@ -8441,6 +8670,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFindTransferRequest {
         enum GeneratedField {
             ConnectionId,
             OperationId,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -8463,7 +8693,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFindTransferRequest {
                         match value {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "operationId" | "operation_id" => Ok(GeneratedField::OperationId),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -8497,6 +8727,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFindTransferRequest {
                                 return Err(serde::de::Error::duplicate_field("operationId"));
                             }
                             operation_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -8545,6 +8778,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
         enum GeneratedField {
             Points,
             Closed,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -8567,7 +8801,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
                         match value {
                             "points" => Ok(GeneratedField::Points),
                             "closed" => Ok(GeneratedField::Closed),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -8601,6 +8835,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceFreehand {
                                 return Err(serde::de::Error::duplicate_field("closed"));
                             }
                             closed__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -8658,6 +8895,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGetAttachmentRequest {
             Ticket,
             AttachmentId,
             Original,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -8681,7 +8919,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGetAttachmentRequest {
                             "ticket" => Ok(GeneratedField::Ticket),
                             "attachmentId" | "attachment_id" => Ok(GeneratedField::AttachmentId),
                             "original" => Ok(GeneratedField::Original),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -8723,6 +8961,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGetAttachmentRequest {
                             }
                             original__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceGetAttachmentRequest {
@@ -8763,6 +9004,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupDirectory {
 
         enum GeneratedField {
             Members,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -8784,7 +9026,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupDirectory {
                     {
                         match value {
                             "members" => Ok(GeneratedField::Members),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -8811,6 +9053,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupDirectory {
                                 return Err(serde::de::Error::duplicate_field("members"));
                             }
                             members__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -8867,6 +9112,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupMember {
             NativeId,
             Value,
             Live,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -8890,7 +9136,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupMember {
                             "nativeId" | "native_id" => Ok(GeneratedField::NativeId),
                             "value" => Ok(GeneratedField::Value),
                             "live" => Ok(GeneratedField::Live),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -8931,6 +9177,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupMember {
                                 return Err(serde::de::Error::duplicate_field("live"));
                             }
                             live__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -8980,6 +9229,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupWrite {
         enum GeneratedField {
             Tickets,
             Updated,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -9002,7 +9252,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupWrite {
                         match value {
                             "tickets" => Ok(GeneratedField::Tickets),
                             "updated" => Ok(GeneratedField::Updated),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -9038,6 +9288,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceGroupWrite {
                             updated__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -9086,6 +9339,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceHeader {
         enum GeneratedField {
             Name,
             Value,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -9108,7 +9362,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceHeader {
                         match value {
                             "name" => Ok(GeneratedField::Name),
                             "value" => Ok(GeneratedField::Value),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -9144,6 +9398,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceHeader {
                             value__ =
                                 Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -9192,6 +9449,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetItem {
         enum GeneratedField {
             Ticket,
             Resume,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -9214,7 +9472,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetItem {
                         match value {
                             "ticket" => Ok(GeneratedField::Ticket),
                             "resume" => Ok(GeneratedField::Resume),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -9248,6 +9506,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetItem {
                                 return Err(serde::de::Error::duplicate_field("resume"));
                             }
                             resume__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -9296,6 +9557,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetPage {
         enum GeneratedField {
             Items,
             Exhausted,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -9318,7 +9580,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetPage {
                         match value {
                             "items" => Ok(GeneratedField::Items),
                             "exhausted" => Ok(GeneratedField::Exhausted),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -9352,6 +9614,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceKeysetPage {
                                 return Err(serde::de::Error::duplicate_field("exhausted"));
                             }
                             exhausted__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -9392,6 +9657,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMaybeTicket {
 
         enum GeneratedField {
             Ticket,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -9413,7 +9679,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMaybeTicket {
                     {
                         match value {
                             "ticket" => Ok(GeneratedField::Ticket),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -9440,6 +9706,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMaybeTicket {
                                 return Err(serde::de::Error::duplicate_field("ticket"));
                             }
                             ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -9532,6 +9801,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMergeKey {
             PriorityRank,
             StatusRank,
             ConfidenceRank,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -9559,7 +9829,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMergeKey {
                             "priorityRank" | "priority_rank" => Ok(GeneratedField::PriorityRank),
                             "statusRank" | "status_rank" => Ok(GeneratedField::StatusRank),
                             "confidenceRank" | "confidence_rank" => Ok(GeneratedField::ConfidenceRank),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -9635,6 +9905,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMergeKey {
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceMergeKey {
@@ -9688,6 +9961,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutation {
         enum GeneratedField {
             Now,
             GeneratedId,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -9710,7 +9984,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutation {
                         match value {
                             "now" => Ok(GeneratedField::Now),
                             "generatedId" | "generated_id" => Ok(GeneratedField::GeneratedId),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -9744,6 +10018,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutation {
                                 return Err(serde::de::Error::duplicate_field("generatedId"));
                             }
                             generated_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -9821,6 +10098,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutationTiming {
             RemoteWriteNanos,
             AcknowledgementNanos,
             QueueWaitNanos,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -9846,7 +10124,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutationTiming {
                             "remoteWriteNanos" | "remote_write_nanos" => Ok(GeneratedField::RemoteWriteNanos),
                             "acknowledgementNanos" | "acknowledgement_nanos" => Ok(GeneratedField::AcknowledgementNanos),
                             "queueWaitNanos" | "queue_wait_nanos" => Ok(GeneratedField::QueueWaitNanos),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -9911,6 +10189,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceMutationTiming {
                             queue_wait_nanos__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -9997,6 +10278,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNotWorkingRequest {
             NoteId,
             NoteText,
             Evidence,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -10023,7 +10305,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNotWorkingRequest {
                             "noteId" | "note_id" => Ok(GeneratedField::NoteId),
                             "noteText" | "note_text" => Ok(GeneratedField::NoteText),
                             "evidence" => Ok(GeneratedField::Evidence),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -10085,6 +10367,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNotWorkingRequest {
                                 return Err(serde::de::Error::duplicate_field("evidence"));
                             }
                             evidence__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -10250,6 +10535,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNote {
             HumanEdited,
             Actor,
             Text,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -10285,7 +10571,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNote {
                             "humanEdited" | "human_edited" => Ok(GeneratedField::HumanEdited),
                             "actor" => Ok(GeneratedField::Actor),
                             "text" => Ok(GeneratedField::Text),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -10413,6 +10699,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNote {
                             }
                             text__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceNote {
@@ -10482,6 +10771,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNoteRequest {
             Ticket,
             NoteId,
             Now,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -10505,7 +10795,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNoteRequest {
                             "ticket" => Ok(GeneratedField::Ticket),
                             "noteId" | "note_id" => Ok(GeneratedField::NoteId),
                             "now" => Ok(GeneratedField::Now),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -10546,6 +10836,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceNoteRequest {
                                 return Err(serde::de::Error::duplicate_field("now"));
                             }
                             now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -10623,6 +10916,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceOrchestrationLink {
             NativeId,
             Relation,
             OperationId,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -10648,7 +10942,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceOrchestrationLink {
                             "nativeId" | "native_id" => Ok(GeneratedField::NativeId),
                             "relation" => Ok(GeneratedField::Relation),
                             "operationId" | "operation_id" => Ok(GeneratedField::OperationId),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -10704,6 +10998,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceOrchestrationLink {
                             }
                             operation_id__ = map_.next_value()?;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceOrchestrationLink {
@@ -10755,6 +11052,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePage {
         enum GeneratedField {
             Tickets,
             NextCursor,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -10777,7 +11075,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePage {
                         match value {
                             "tickets" => Ok(GeneratedField::Tickets),
                             "nextCursor" | "next_cursor" => Ok(GeneratedField::NextCursor),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -10811,6 +11109,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePage {
                                 return Err(serde::de::Error::duplicate_field("nextCursor"));
                             }
                             next_cursor__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -10860,6 +11161,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceParseNativeIdRequest {
         enum GeneratedField {
             ConnectionId,
             Input,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -10882,7 +11184,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceParseNativeIdRequest {
                         match value {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "input" => Ok(GeneratedField::Input),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -10916,6 +11218,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceParseNativeIdRequest {
                                 return Err(serde::de::Error::duplicate_field("input"));
                             }
                             input__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -10964,6 +11269,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePoint {
         enum GeneratedField {
             X,
             Y,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -10986,7 +11292,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePoint {
                         match value {
                             "x" => Ok(GeneratedField::X),
                             "y" => Ok(GeneratedField::Y),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -11024,6 +11330,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePoint {
                             y__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -11073,6 +11382,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceProjectRef {
         enum GeneratedField {
             ProjectId,
             Ticket,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -11095,7 +11405,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceProjectRef {
                         match value {
                             "projectId" | "project_id" => Ok(GeneratedField::ProjectId),
                             "ticket" => Ok(GeneratedField::Ticket),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -11129,6 +11439,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceProjectRef {
                                 return Err(serde::de::Error::duplicate_field("ticket"));
                             }
                             ticket__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -11179,6 +11492,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePurgeOutcome {
         enum GeneratedField {
             Purged,
             RetainedReason,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -11201,7 +11515,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePurgeOutcome {
                         match value {
                             "purged" => Ok(GeneratedField::Purged),
                             "retainedReason" | "retained_reason" => Ok(GeneratedField::RetainedReason),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -11235,6 +11549,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourcePurgeOutcome {
                                 return Err(serde::de::Error::duplicate_field("retainedReason"));
                             }
                             outcome__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_purge_outcome::Outcome::RetainedReason);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -11307,6 +11624,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryAfterRequest {
             After,
             Resume,
             Limit,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -11332,7 +11650,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryAfterRequest {
                             "after" => Ok(GeneratedField::After),
                             "resume" => Ok(GeneratedField::Resume),
                             "limit" => Ok(GeneratedField::Limit),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -11389,6 +11707,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryAfterRequest {
                             limit__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -11457,6 +11778,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryPageRequest {
             Filters,
             Cursor,
             Limit,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -11481,7 +11803,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryPageRequest {
                             "filters" => Ok(GeneratedField::Filters),
                             "cursor" => Ok(GeneratedField::Cursor),
                             "limit" => Ok(GeneratedField::Limit),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -11531,6 +11853,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryPageRequest {
                             limit__ =
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -11608,6 +11933,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryRequest {
             Limit,
             PageAfter,
             AfterKey,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -11633,7 +11959,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryRequest {
                             "limit" => Ok(GeneratedField::Limit),
                             "pageAfter" | "page_after" => Ok(GeneratedField::PageAfter),
                             "afterKey" | "after_key" => Ok(GeneratedField::AfterKey),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -11690,6 +12016,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceQueryRequest {
                                 return Err(serde::de::Error::duplicate_field("afterKey"));
                             }
                             after_key__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -11766,6 +12095,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRateAiContentRequest {
             Feedback,
             Actor,
             ExpectedToken,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -11791,7 +12121,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRateAiContentRequest {
                             "feedback" => Ok(GeneratedField::Feedback),
                             "actor" => Ok(GeneratedField::Actor),
                             "expectedToken" | "expected_token" => Ok(GeneratedField::ExpectedToken),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -11846,6 +12176,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRateAiContentRequest {
                                 return Err(serde::de::Error::duplicate_field("expectedToken"));
                             }
                             expected_token__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -11913,6 +12246,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRectangle {
             Y,
             Width,
             Height,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -11937,7 +12271,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRectangle {
                             "y" => Ok(GeneratedField::Y),
                             "width" => Ok(GeneratedField::Width),
                             "height" => Ok(GeneratedField::Height),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -11994,6 +12328,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRectangle {
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceRectangle {
@@ -12045,6 +12382,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRef {
         enum GeneratedField {
             ConnectionId,
             NativeId,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -12067,7 +12405,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRef {
                         match value {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "nativeId" | "native_id" => Ok(GeneratedField::NativeId),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -12101,6 +12439,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRef {
                                 return Err(serde::de::Error::duplicate_field("nativeId"));
                             }
                             native_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -12165,6 +12506,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReleaseRequest {
             Now,
             Worker,
             Force,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -12189,7 +12531,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReleaseRequest {
                             "now" => Ok(GeneratedField::Now),
                             "worker" => Ok(GeneratedField::Worker),
                             "force" => Ok(GeneratedField::Force),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -12237,6 +12579,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReleaseRequest {
                                 return Err(serde::de::Error::duplicate_field("force"));
                             }
                             force__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -12304,6 +12649,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRenewRequest {
             Now,
             LeaseExpires,
             Worker,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -12328,7 +12674,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRenewRequest {
                             "now" => Ok(GeneratedField::Now),
                             "leaseExpires" | "lease_expires" => Ok(GeneratedField::LeaseExpires),
                             "worker" => Ok(GeneratedField::Worker),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -12376,6 +12722,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceRenewRequest {
                                 return Err(serde::de::Error::duplicate_field("worker"));
                             }
                             worker__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -12451,6 +12800,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReview {
             By,
             At,
             RequestedBy,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -12476,7 +12826,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReview {
                             "by" => Ok(GeneratedField::By),
                             "at" => Ok(GeneratedField::At),
                             "requestedBy" | "requested_by" => Ok(GeneratedField::RequestedBy),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -12531,6 +12881,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceReview {
                                 return Err(serde::de::Error::duplicate_field("requestedBy"));
                             }
                             requested_by__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -12608,6 +12961,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetAttachmentMarkupRequest {
             ExpectedRevision,
             Annotations,
             Crop,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -12633,7 +12987,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetAttachmentMarkupRequest {
                             "expectedRevision" | "expected_revision" => Ok(GeneratedField::ExpectedRevision),
                             "annotations" => Ok(GeneratedField::Annotations),
                             "crop" => Ok(GeneratedField::Crop),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -12688,6 +13042,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetAttachmentMarkupRequest {
                                 return Err(serde::de::Error::duplicate_field("crop"));
                             }
                             crop__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -12765,6 +13122,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetGroupOfMembersRequest {
             FromKey,
             To,
             Message,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -12790,7 +13148,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetGroupOfMembersRequest {
                             "fromKey" | "from_key" => Ok(GeneratedField::FromKey),
                             "to" => Ok(GeneratedField::To),
                             "message" => Ok(GeneratedField::Message),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -12846,6 +13204,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSetGroupOfMembersRequest {
                             }
                             message__ = Some(map_.next_value()?);
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceSetGroupOfMembersRequest {
@@ -12897,6 +13258,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStringChange {
         enum GeneratedField {
             Set,
             Clear,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -12919,7 +13281,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStringChange {
                         match value {
                             "set" => Ok(GeneratedField::Set),
                             "clear" => Ok(GeneratedField::Clear),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -12953,6 +13315,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStringChange {
                             }
                             change__ = map_.next_value::<::std::option::Option<_>>()?.map(ticket_source_string_change::Change::Clear)
 ;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -12992,6 +13357,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStrings {
 
         enum GeneratedField {
             Values,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -13013,7 +13379,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStrings {
                     {
                         match value {
                             "values" => Ok(GeneratedField::Values),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -13040,6 +13406,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceStrings {
                                 return Err(serde::de::Error::duplicate_field("values"));
                             }
                             values__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -13179,6 +13548,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
             CompletedToday,
             CompletionTrend,
             RemoteActive,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -13212,7 +13582,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
                             "completedToday" | "completed_today" => Ok(GeneratedField::CompletedToday),
                             "completionTrend" | "completion_trend" => Ok(GeneratedField::CompletionTrend),
                             "remoteActive" | "remote_active" => Ok(GeneratedField::RemoteActive),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -13351,6 +13721,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummary {
                                 Some(map_.next_value::<::pbjson::private::NumberDeserialize<_>>()?.0)
                             ;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceSummary {
@@ -13419,6 +13792,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummaryRequest {
             ConnectionId,
             Now,
             DayStarts,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -13442,7 +13816,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummaryRequest {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "now" => Ok(GeneratedField::Now),
                             "dayStarts" | "day_starts" => Ok(GeneratedField::DayStarts),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -13483,6 +13857,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceSummaryRequest {
                                 return Err(serde::de::Error::duplicate_field("dayStarts"));
                             }
                             day_starts__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -13942,6 +14319,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
             SourceSchema,
             Milestone,
             DueOn,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -14011,7 +14389,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                             "sourceSchema" | "source_schema" => Ok(GeneratedField::SourceSchema),
                             "milestone" => Ok(GeneratedField::Milestone),
                             "dueOn" | "due_on" => Ok(GeneratedField::DueOn),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -14383,6 +14761,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTicket {
                             }
                             due_on__ = map_.next_value()?;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceTicket {
@@ -14469,6 +14850,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTickets {
 
         enum GeneratedField {
             Tickets,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -14490,7 +14872,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTickets {
                     {
                         match value {
                             "tickets" => Ok(GeneratedField::Tickets),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -14517,6 +14899,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTickets {
                                 return Err(serde::de::Error::duplicate_field("tickets"));
                             }
                             tickets__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -14564,6 +14949,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTimedTicketRequest {
         enum GeneratedField {
             Ticket,
             Now,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -14586,7 +14972,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTimedTicketRequest {
                         match value {
                             "ticket" => Ok(GeneratedField::Ticket),
                             "now" => Ok(GeneratedField::Now),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -14620,6 +15006,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTimedTicketRequest {
                                 return Err(serde::de::Error::duplicate_field("now"));
                             }
                             now__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -14669,6 +15058,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTransfer {
         enum GeneratedField {
             OperationId,
             Source,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -14691,7 +15081,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTransfer {
                         match value {
                             "operationId" | "operation_id" => Ok(GeneratedField::OperationId),
                             "source" => Ok(GeneratedField::Source),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -14725,6 +15115,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceTransfer {
                                 return Err(serde::de::Error::duplicate_field("source"));
                             }
                             source__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -14899,6 +15292,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
             Actor,
             Milestone,
             DueOn,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -14936,7 +15330,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
                             "actor" => Ok(GeneratedField::Actor),
                             "milestone" => Ok(GeneratedField::Milestone),
                             "dueOn" | "due_on" => Ok(GeneratedField::DueOn),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -15076,6 +15470,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateRequest {
                             }
                             due_on__ = map_.next_value()?;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceUpdateRequest {
@@ -15138,6 +15535,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateResult {
         enum GeneratedField {
             Ticket,
             Timing,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -15160,7 +15558,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateResult {
                         match value {
                             "ticket" => Ok(GeneratedField::Ticket),
                             "timing" => Ok(GeneratedField::Timing),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -15194,6 +15592,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUpdateResult {
                                 return Err(serde::de::Error::duplicate_field("timing"));
                             }
                             timing__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -15242,6 +15643,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadChunkRequest {
         enum GeneratedField {
             Upload,
             Chunk,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -15264,7 +15666,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadChunkRequest {
                         match value {
                             "upload" => Ok(GeneratedField::Upload),
                             "chunk" => Ok(GeneratedField::Chunk),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -15298,6 +15700,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadChunkRequest {
                                 return Err(serde::de::Error::duplicate_field("chunk"));
                             }
                             chunk__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -15348,6 +15753,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadRef {
         enum GeneratedField {
             ConnectionId,
             UploadId,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -15370,7 +15776,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadRef {
                         match value {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "uploadId" | "upload_id" => Ok(GeneratedField::UploadId),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -15404,6 +15810,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceUploadRef {
                                 return Err(serde::de::Error::duplicate_field("uploadId"));
                             }
                             upload_id__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -15453,6 +15862,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWatchRequest {
         enum GeneratedField {
             ConnectionId,
             Cursor,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -15475,7 +15885,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWatchRequest {
                         match value {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "cursor" => Ok(GeneratedField::Cursor),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -15509,6 +15919,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWatchRequest {
                                 return Err(serde::de::Error::duplicate_field("cursor"));
                             }
                             cursor__ = map_.next_value()?;
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }
@@ -15566,6 +15979,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookRequest {
             ConnectionId,
             Headers,
             Body,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -15589,7 +16003,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookRequest {
                             "connectionId" | "connection_id" => Ok(GeneratedField::ConnectionId),
                             "headers" => Ok(GeneratedField::Headers),
                             "body" => Ok(GeneratedField::Body),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -15633,6 +16047,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookRequest {
                                 Some(map_.next_value::<::pbjson::private::BytesDeserialize<_>>()?.0)
                             ;
                         }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
+                        }
                     }
                 }
                 Ok(TicketSourceWebhookRequest {
@@ -15674,6 +16091,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookResponse {
 
         enum GeneratedField {
             NativeIds,
+            __SkipField__,
         }
         impl<'de> serde::Deserialize<'de> for GeneratedField {
             fn deserialize<D>(deserializer: D) -> std::result::Result<GeneratedField, D::Error>
@@ -15695,7 +16113,7 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookResponse {
                     {
                         match value {
                             "nativeIds" | "native_ids" => Ok(GeneratedField::NativeIds),
-                            _ => Err(serde::de::Error::unknown_field(value, FIELDS)),
+                            _ => Ok(GeneratedField::__SkipField__),
                         }
                     }
                 }
@@ -15722,6 +16140,9 @@ impl<'de> serde::Deserialize<'de> for TicketSourceWebhookResponse {
                                 return Err(serde::de::Error::duplicate_field("nativeIds"));
                             }
                             native_ids__ = Some(map_.next_value()?);
+                        }
+                        GeneratedField::__SkipField__ => {
+                            let _ = map_.next_value::<serde::de::IgnoredAny>()?;
                         }
                     }
                 }

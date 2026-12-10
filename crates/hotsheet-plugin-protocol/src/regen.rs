@@ -44,6 +44,8 @@ pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
     std::fs::remove_dir_all(&scratch)?;
     pbjson_build::Builder::new()
         .register_descriptors(&bytes)?
+        // HS2-AMJPAW: docs/38 §38.4 ignores unknown fields, as prost does on protobuf.
+        .ignore_unknown_fields()
         .out_dir(out_dir)
         .build(&[".hotsheet.plugin.v1"])?;
     // HS2-JPZF33: pbjson emits per-method allowances that this contract does not need.
@@ -69,6 +71,9 @@ pub fn generate(crate_dir: &Path, out_dir: &Path) -> io::Result<()> {
                 }
             })
             .collect();
+        if *file == SERDE_BINDINGS {
+            cleaned = rename_unused_field_names(&cleaned);
+        }
         if cleaned.is_empty() {
             cleaned.push('\n');
         }
@@ -92,6 +97,37 @@ fn redundant_pbjson_allowance(line: &str) -> bool {
                 | "allow(unused_variables)"
         )
     )
+}
+
+/// HS2-AMJPAW: with unknown fields ignored, an empty message's field visitor never reads
+/// the name. Rename that parameter `_value` instead of keeping pbjson's blanket
+/// `allow(unused_variables)`.
+fn rename_unused_field_names(text: &str) -> String {
+    const SIGNATURE: &str = "fn visit_str<E>(self, value: &str)";
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    for start in 0..lines.len() {
+        if !lines[start].trim_start().starts_with(SIGNATURE) {
+            continue;
+        }
+        let indent = lines[start].len() - lines[start].trim_start().len();
+        let Some(end) = (start + 1..lines.len()).find(|&index| {
+            let line = &lines[index];
+            line.trim() == "}" && line.len() - line.trim_start().len() == indent
+        }) else {
+            continue;
+        };
+        if !lines[start + 1..end]
+            .iter()
+            .any(|line| line.contains("value"))
+        {
+            lines[start] = lines[start].replacen("value: &str", "_value: &str", 1);
+        }
+    }
+    let mut renamed = lines.join("\n");
+    if text.ends_with('\n') {
+        renamed.push('\n');
+    }
+    renamed
 }
 
 fn tempfile_dir(near: &Path) -> io::Result<std::path::PathBuf> {

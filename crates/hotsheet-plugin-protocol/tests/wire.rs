@@ -3,6 +3,7 @@
 
 use std::io::{self, Cursor};
 
+use hotsheet_plugin_protocol::handshake;
 use hotsheet_plugin_protocol::wire::{MAX_FRAME_BYTES, MessageReader, write_message};
 use hotsheet_plugin_protocol::{Message, Payload, PluginError, Transport, code, v1};
 use serde_json::{Value, json};
@@ -280,4 +281,71 @@ fn hs2_xy0vtn_payload_decode_failures_are_invalid_argument() {
     );
     assert!(PluginError::unavailable("x").is_retryable());
     assert!(!PluginError::internal("x").is_retryable());
+}
+
+#[test]
+fn hs2_amjpaw_unknown_fields_are_ignored_on_both_transports() {
+    // docs/38 §38.4: a newer v1 peer may add fields; an older peer ignores them.
+    let ack_json = json!({
+        "protocolVersion": 1,
+        "transport": "json",
+        "plugin": { "version": "0.0.1", "futureNested": { "x": 1 } },
+        "capabilities": [{ "name": "diagnostics", "features": [], "futureFlag": true }],
+        "futureField": "x"
+    });
+    let ack: v1::HelloAck = Payload::Json(ack_json.clone())
+        .decode()
+        .expect("an extra HelloAck field is ignored");
+    assert_eq!(ack.protocol_version, 1);
+    assert_eq!(ack.transport, "json");
+    assert_eq!(
+        ack.plugin.as_ref().map(|p| p.version.as_str()),
+        Some("0.0.1")
+    );
+    assert_eq!(ack.capabilities.len(), 1);
+
+    // A request and a response with an added field decode too.
+    let request: v1::EchoRequest = Payload::Json(json!({ "text": "hi", "futureField": [1] }))
+        .decode()
+        .expect("request");
+    assert_eq!(request.text, "hi");
+    let response: v1::EchoResponse =
+        Payload::Json(json!({ "text": "hi", "data": "AQI=", "futureField": {} }))
+            .decode()
+            .expect("response");
+    assert_eq!(response.data, vec![1, 2]);
+    let empty: v1::Empty = Payload::Json(json!({ "futureField": 1 }))
+        .decode()
+        .expect("empty");
+    assert_eq!(empty, v1::Empty {});
+
+    // Protobuf (prost) already skips an unknown field number; JSON now matches it.
+    let mut bytes = prost::Message::encode_to_vec(&ack);
+    bytes.extend([0x98, 0x06, 0x01]); // field 99, varint 1
+    let proto: v1::HelloAck = Payload::Proto(bytes).decode().expect("proto");
+    assert_eq!(proto, ack);
+
+    // The handshake reads and accepts the newer plugin's answer.
+    let mut out = Vec::new();
+    write_message(
+        &mut out,
+        Transport::Json,
+        &Message::Response {
+            id: 0,
+            outcome: Ok(Payload::Json(ack_json)),
+        },
+    )
+    .expect("write");
+    let mut reader = MessageReader::new(Cursor::new(out), Transport::Json);
+    let mut logs = Vec::new();
+    let read = handshake::read_hello_ack(&mut reader, &mut logs).expect("ack decodes");
+    let hello = v1::Hello {
+        protocol_versions: vec![1],
+        transports: vec!["protobuf".into(), "json".into()],
+        ..Default::default()
+    };
+    assert_eq!(
+        handshake::accept_ack(&hello, &read, &["diagnostics".to_string()]).expect("accepted"),
+        Transport::Json
+    );
 }
