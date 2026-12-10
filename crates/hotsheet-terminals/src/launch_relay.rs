@@ -12,13 +12,14 @@
 //! never a program named by the client, so it adds no capability beyond what a same-user
 //! process already has through the broker sockets themselves.
 
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
@@ -37,6 +38,18 @@ pub const HELLO_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// A launch forks and execs one process; the broker's own readiness is waited separately.
 pub const LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long an `outcome` query waits for the relay's reaper to record an exit the caller has
+/// already observed (HS2-97MJXR). The reaper records right after `wait` returns, so this only
+/// covers scheduling delay.
+pub const OUTCOME_SETTLE: Duration = Duration::from_millis(500);
+
+/// An `outcome` round trip: the settle wait plus a prompt answer.
+pub const OUTCOME_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Launches the relay remembers for `outcome` queries. Older records are dropped; a query for
+/// one answers `unknown`, which callers treat exactly like an older relay.
+pub const RECORDED_LAUNCHES: usize = 64;
 
 /// What the server asks the relay to launch: the broker's socket and project, where the
 /// process journal lives, and the server's own working directory and environment so a
@@ -87,7 +100,102 @@ impl LaunchRequest {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum RelayRequest {
     Hello,
-    Launch { request: LaunchRequest },
+    Launch {
+        request: LaunchRequest,
+    },
+    /// HS2-97MJXR: the exit outcome of a broker this relay launched. Additive: a relay that
+    /// predates it answers `err` (bad request), which callers treat as `unknown`.
+    Outcome {
+        pid: u32,
+    },
+}
+
+/// What a relay knows about a broker it launched (HS2-97MJXR).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum LaunchOutcome {
+    /// Launched and not yet reaped.
+    Running,
+    /// Reaped with this wait status: an exit code, or the terminating signal.
+    Exited {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signal: Option<i32>,
+    },
+    /// Not launched by this relay, forgotten, or its wait status could not be read.
+    Unknown,
+}
+
+impl LaunchOutcome {
+    /// The outcome of a reaped child's wait.
+    pub fn from_wait(status: &io::Result<std::process::ExitStatus>) -> Self {
+        use std::os::unix::process::ExitStatusExt;
+        match status {
+            Ok(status) => Self::Exited {
+                code: status.code(),
+                signal: status.signal(),
+            },
+            Err(_) => Self::Unknown,
+        }
+    }
+}
+
+/// The relay's bounded record of the brokers it launched and how each exited (HS2-97MJXR).
+/// Only the relay's own children appear here, so an `outcome` answer never describes a process
+/// the peer could not already have observed as the same user.
+#[derive(Debug, Default)]
+pub struct LaunchRecords {
+    records: Mutex<VecDeque<(u32, LaunchOutcome)>>,
+    changed: Condvar,
+}
+
+impl LaunchRecords {
+    /// Remember a broker just launched. A reused PID replaces its older record.
+    pub fn launched(&self, pid: u32) {
+        let mut records = self.lock();
+        records.retain(|(recorded, _)| *recorded != pid);
+        if records.len() >= RECORDED_LAUNCHES {
+            records.pop_front();
+        }
+        records.push_back((pid, LaunchOutcome::Running));
+    }
+
+    /// Record the reaped outcome of a launched broker and wake any waiting query.
+    pub fn exited(&self, pid: u32, outcome: LaunchOutcome) {
+        let mut records = self.lock();
+        if let Some(record) = records.iter_mut().find(|(recorded, _)| *recorded == pid) {
+            record.1 = outcome;
+        }
+        drop(records);
+        self.changed.notify_all();
+    }
+
+    /// The outcome for `pid`, waiting up to `settle` for a still-running record to be reaped.
+    pub fn outcome(&self, pid: u32, settle: Duration) -> LaunchOutcome {
+        let deadline = Instant::now() + settle;
+        let mut records = self.lock();
+        loop {
+            let outcome = records
+                .iter()
+                .find(|(recorded, _)| *recorded == pid)
+                .map_or(LaunchOutcome::Unknown, |(_, outcome)| *outcome);
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if outcome != LaunchOutcome::Running || remaining.is_zero() {
+                return outcome;
+            }
+            records = match self.changed.wait_timeout(records, remaining) {
+                Ok((records, _)) => records,
+                Err(poisoned) => poisoned.into_inner().0,
+            };
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<(u32, LaunchOutcome)>> {
+        self.records
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 /// A response line on the relay socket.
@@ -107,6 +215,11 @@ pub enum RelayResponse {
     Launched {
         pid: u32,
     },
+    /// HS2-97MJXR: the answer to an `outcome` query.
+    Outcome {
+        pid: u32,
+        outcome: LaunchOutcome,
+    },
     Err {
         message: String,
     },
@@ -118,6 +231,11 @@ pub trait BrokerLauncher: Send + Sync + 'static {
     fn broker(&self) -> (PathBuf, bool);
     /// Spawn one detached broker and return its pid.
     fn launch(&self, request: &LaunchRequest) -> io::Result<u32>;
+    /// How a broker this launcher started has exited, waiting up to [`OUTCOME_SETTLE`] for a
+    /// still-running record (HS2-97MJXR). A launcher that keeps no records answers `unknown`.
+    fn outcome(&self, _pid: u32) -> LaunchOutcome {
+        LaunchOutcome::Unknown
+    }
 }
 
 /// Bind `socket` exclusively and serve relay requests until killed (or, in tests, until the
@@ -205,6 +323,15 @@ async fn handle_connection(
                     }
                 }
             },
+            Ok(RelayRequest::Outcome { pid }) => {
+                let launcher = Arc::clone(&launcher);
+                match tokio::task::spawn_blocking(move || launcher.outcome(pid)).await {
+                    Ok(outcome) => RelayResponse::Outcome { pid, outcome },
+                    Err(error) => RelayResponse::Err {
+                        message: format!("broker outcome task failed: {error}"),
+                    },
+                }
+            }
             Err(error) => RelayResponse::Err {
                 message: format!("bad request: {error}"),
             },
@@ -366,6 +493,28 @@ impl RelayConnection {
             ))),
         }
     }
+}
+
+impl RelayConnection {
+    /// HS2-97MJXR: how the broker `pid` this relay launched has exited. A relay that predates
+    /// the query answers `err`, reported as `Refused`; callers treat every error as unknown.
+    pub fn outcome(&mut self, pid: u32) -> Result<LaunchOutcome, RelayUnavailable> {
+        match self.round_trip(&RelayRequest::Outcome { pid }, OUTCOME_TIMEOUT)? {
+            RelayResponse::Outcome {
+                pid: answered,
+                outcome,
+            } if answered == pid => Ok(outcome),
+            RelayResponse::Err { message } => Err(RelayUnavailable::Refused(message)),
+            other => Err(RelayUnavailable::Unresponsive(format!(
+                "unexpected relay reply: {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Ask the relay at `socket` how the broker `pid` it launched has exited (HS2-97MJXR).
+pub fn relay_outcome(socket: &Path, pid: u32) -> Result<LaunchOutcome, RelayUnavailable> {
+    RelayConnection::connect(socket)?.outcome(pid)
 }
 
 /// Read the relay's `hello` without launching anything (status and install verification).

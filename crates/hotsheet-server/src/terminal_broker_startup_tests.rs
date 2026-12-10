@@ -610,10 +610,13 @@ async fn pong(client: &mut hotsheet_terminals::BrokerClient) -> bool {
     )
 }
 
-/// A relayed contender whose process is gone: only its reaped PID is known.
+/// A relayed contender whose process is gone: only its reaped PID is known, and no relay can
+/// report its outcome.
 fn relayed_exited(home: &Path) -> SpawnedBroker {
     SpawnedBroker::Relayed {
         pid: exited_child(home).id(),
+        relay: None,
+        exit: None,
     }
 }
 
@@ -774,4 +777,220 @@ async fn hs2_v8m8yb_a_relayed_exit_recovers_only_a_witnessed_hold() {
         .to_string();
     assert_eq!(launches.load(Ordering::SeqCst), 1, "{error}");
     assert!(error.contains("relayed broker exited"), "{error}");
+}
+
+// HS2-97MJXR: a typed relay exit outcome. The real relay launcher starts a synthetic broker
+// executable that exits with a chosen status; the relay reaps it, records the status, and the
+// shipped restart paths ask for it once the PID is gone.
+
+/// A private 0700 directory: the relay client refuses a socket in a shared one.
+fn private_relay_dir() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir_in("/tmp").unwrap();
+    std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    directory
+}
+
+/// A synthetic broker executable that exits with `code` without touching its arguments.
+fn exiting_broker(directory: &Path, code: i32) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = directory.join(format!("broker-exit-{code}"));
+    std::fs::write(&path, format!("#!/bin/sh\nexit {code}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// Serve the real relay launcher for `broker` on its own runtime thread. The thread ends with
+/// the test process.
+fn serve_real_relay(directory: &Path, broker: &Path) -> PathBuf {
+    let socket = directory.join("relay.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let launcher = Arc::new(super::launch_relay::RelayBrokerLauncher::new(
+        broker.to_owned(),
+        false,
+    ));
+    thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let listener = tokio::net::UnixListener::from_std(listener).unwrap();
+            hotsheet_terminals::launch_relay::serve_relay(listener, launcher).await;
+        });
+    });
+    socket
+}
+
+/// An older relay: it refuses the `outcome` query with `bad request`, exactly as a relay that
+/// predates HS2-97MJXR does.
+fn serve_older_relay(directory: &Path) -> PathBuf {
+    let socket = directory.join("old-relay.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                let reply =
+                    r#"{"result":"err","message":"bad request: unknown variant `outcome`"}"#;
+                if writeln!(writer, "{reply}").is_err() {
+                    break;
+                }
+                line.clear();
+            }
+        }
+    });
+    socket
+}
+
+/// Launch one synthetic broker through the relay and wait until its PID is gone, so the
+/// server's first probe already sees a vanished process.
+fn relayed_launch(relay: &Path, broker: &Path, socket: &Path, journal: &Path) -> SpawnedBroker {
+    let pid = hotsheet_terminals::launch_relay::relay_launch(
+        relay,
+        broker,
+        hotsheet_terminals::launch_relay::LaunchRequest {
+            socket: socket.to_owned(),
+            project: "proj".into(),
+            journal_home: journal.to_owned(),
+            cwd: None,
+            env: vec![("PATH".into(), "/usr/bin:/bin".into())],
+        },
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // SAFETY: signal 0 only checks whether the relay has reaped its synthetic child.
+    while unsafe { libc::kill(pid as i32, 0) } == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "synthetic relayed broker did not exit"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    SpawnedBroker::Relayed {
+        pid,
+        relay: Some(relay.to_owned()),
+        exit: None,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_97mjxr_a_relayed_contention_released_before_the_first_probe_starts_one_successor() {
+    let relay_dir = private_relay_dir();
+    let broker = exiting_broker(relay_dir.path(), super::BROKER_OWNERSHIP_CONTENDED_EXIT);
+    let relay = serve_real_relay(relay_dir.path(), &broker);
+    let home = private_relay_dir();
+    let socket = home.path().join("short-holder.sock");
+    let launches = Arc::new(AtomicUsize::new(0));
+    let (contender_socket, journal) = (socket.clone(), home.path().to_owned());
+    let mut client = TerminalBroker::at(&socket, "proj")
+        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
+            // The short-lived holder owns the lock only while the first relayed broker runs,
+            // and releases it before the server's first probe: no probe witnesses the hold.
+            let holder = (!contender_socket.with_extension("lock").exists())
+                .then(|| private_owner_lock(&contender_socket));
+            let contender = relayed_launch(&relay, &broker, &contender_socket, &journal);
+            drop(holder);
+            contender
+        }))
+        .await
+        .unwrap();
+    assert!(pong(&mut client).await);
+    assert_eq!(launches.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn hs2_97mjxr_synchronous_startup_recovers_a_typed_relayed_contention_once() {
+    let relay_dir = private_relay_dir();
+    let broker = exiting_broker(relay_dir.path(), super::BROKER_OWNERSHIP_CONTENDED_EXIT);
+    let relay = serve_real_relay(relay_dir.path(), &broker);
+    let home = private_relay_dir();
+    // One typed contention on a free lock: the successor binds and is adopted.
+    let socket = home.path().join("sync-typed.sock");
+    let mut launches = 0;
+    let mut winner = None;
+    start_blocking_broker(&socket, Instant::now(), || {
+        launches += 1;
+        if launches == 2 {
+            winner = Some(Peer::bind(socket.clone(), true));
+        }
+        Ok(relayed_launch(&relay, &broker, &socket, home.path()))
+    })
+    .unwrap();
+    assert_eq!(launches, 2);
+    assert_eq!(winner.unwrap().probes.load(Ordering::SeqCst), 1);
+    // Two typed contentions: the one-successor cap holds and the relay's report is named.
+    let socket = home.path().join("sync-twice.sock");
+    let mut launches = 0;
+    let error = start_blocking_broker(&socket, Instant::now(), || {
+        launches += 1;
+        Ok(relayed_launch(&relay, &broker, &socket, home.path()))
+    })
+    .unwrap_err()
+    .to_string();
+    assert_eq!(launches, 2, "{error}");
+    assert!(error.contains("relayed pid"), "{error}");
+    assert!(
+        error.contains("exit status: 86 (reported by the launch relay)"),
+        "{error}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_97mjxr_a_typed_unrelated_relayed_exit_is_terminal_even_after_a_witnessed_hold() {
+    let relay_dir = private_relay_dir();
+    let broker = exiting_broker(relay_dir.path(), 17);
+    let relay = serve_real_relay(relay_dir.path(), &broker);
+    let home = private_relay_dir();
+    let socket = home.path().join("typed-unrelated.sock");
+    let owner = private_owner_lock(&socket);
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(owner);
+    });
+    let launches = Arc::new(AtomicUsize::new(0));
+    let (contender_socket, journal) = (socket.clone(), home.path().to_owned());
+    let error = TerminalBroker::at(&socket, "proj")
+        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
+            relayed_launch(&relay, &broker, &contender_socket, &journal)
+        }))
+        .await
+        .err()
+        .expect("a reported unrelated exit is terminal")
+        .to_string();
+    assert_eq!(launches.load(Ordering::SeqCst), 1, "{error}");
+    assert!(
+        error.contains("exit status: 17 (reported by the launch relay)"),
+        "{error}"
+    );
+    release.await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_97mjxr_an_older_relay_keeps_the_unwitnessed_exit_terminal() {
+    let relay_dir = private_relay_dir();
+    let relay = serve_older_relay(relay_dir.path());
+    let home = private_relay_dir();
+    let socket = home.path().join("older-relay.sock");
+    let launches = Arc::new(AtomicUsize::new(0));
+    let contender_home = home.path().to_owned();
+    let error = TerminalBroker::at(&socket, "proj")
+        .connect_or_restart(counted_spawn(&socket, Some(2), &launches, || {
+            SpawnedBroker::Relayed {
+                pid: exited_child(&contender_home).id(),
+                relay: Some(relay.clone()),
+                exit: None,
+            }
+        }))
+        .await
+        .err()
+        .expect("an untyped, unwitnessed relayed exit is terminal")
+        .to_string();
+    assert_eq!(launches.load(Ordering::SeqCst), 1, "{error}");
+    assert!(error.contains("no typed outcome"), "{error}");
+    assert!(error.contains("unknown variant"), "{error}");
 }

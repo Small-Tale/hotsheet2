@@ -42,7 +42,11 @@ pub(super) const BROKER_STARTUP: StartupWindow = StartupWindow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ContenderState {
     Running(String),
+    /// The process exited with a known status other than a lost ownership lock.
     Exited(String),
+    /// The process is gone but its exit status is not known: a relayed broker whose relay
+    /// could not report a typed outcome (an older relay, no record, or no answer). HS2-97MJXR.
+    ExitedUntyped(String),
     OwnershipContended(String),
     /// The state cannot be read (no process to observe, or `wait` failed): grace window only.
     Unknown(String),
@@ -53,6 +57,7 @@ impl ContenderState {
         match self {
             Self::Running(text)
             | Self::Exited(text)
+            | Self::ExitedUntyped(text)
             | Self::OwnershipContended(text)
             | Self::Unknown(text) => text,
         }
@@ -62,20 +67,21 @@ impl ContenderState {
 /// A process the server started to host its broker.
 pub(super) trait StartupContender {
     fn state(&mut self) -> ContenderState;
-    /// The desktop launch relay started it and reports only its PID, so its exit status,
-    /// including a typed ownership contention, is not observable here (HS2-V8M8YB).
-    fn relayed(&self) -> bool {
-        false
-    }
 }
 
 /// Whether a contender lost the broker's ownership lock rather than failing for another reason
-/// (HS2-2ETGGC, HS2-V8M8YB). A direct child says so with its typed exit. A relayed one counts
-/// only when this server positively witnessed the lock held while waiting, because its
-/// PID-only exit cannot tell a short contention from an unrelated failure.
-pub(super) fn lost_ownership(contender: &ContenderState, relayed: bool, saw_owner: bool) -> bool {
-    matches!(contender, ContenderState::OwnershipContended(_))
-        || (relayed && saw_owner && matches!(contender, ContenderState::Exited(_)))
+/// (HS2-2ETGGC, HS2-V8M8YB, HS2-97MJXR). A typed exit says so directly, whether a direct child
+/// reported it or the launch relay did. An exit whose status is unknown counts only when this
+/// server positively witnessed the lock held while waiting, because a vanished PID cannot tell
+/// a short contention from an unrelated failure. A typed unrelated exit never counts.
+pub(super) fn lost_ownership(contender: &ContenderState, saw_owner: bool) -> bool {
+    match contender {
+        ContenderState::OwnershipContended(_) => true,
+        ContenderState::ExitedUntyped(_) => saw_owner,
+        ContenderState::Running(_) | ContenderState::Exited(_) | ContenderState::Unknown(_) => {
+            false
+        }
+    }
 }
 
 /// An in-process broker or a caller that has no process to observe: the grace window only,
@@ -97,10 +103,17 @@ pub(super) fn keep_waiting(
 ) -> bool {
     match contender {
         // The process is gone and nobody owns the socket: nothing can still come up.
-        ContenderState::Exited(_) | ContenderState::OwnershipContended(_) if absent => false,
+        ContenderState::Exited(_)
+        | ContenderState::ExitedUntyped(_)
+        | ContenderState::OwnershipContended(_)
+            if absent =>
+        {
+            false
+        }
         _ if attempts < window.grace_attempts => true,
         ContenderState::Running(_) => elapsed < window.ceiling,
         ContenderState::Exited(_)
+        | ContenderState::ExitedUntyped(_)
         | ContenderState::OwnershipContended(_)
         | ContenderState::Unknown(_) => false,
     }
@@ -178,6 +191,23 @@ mod tests {
             &unknown(),
             true
         ));
+    }
+
+    #[test]
+    fn hs2_97mjxr_only_a_typed_contention_or_a_witnessed_untyped_exit_lost_ownership() {
+        let contended = ContenderState::OwnershipContended("exit 86".into());
+        let untyped = ContenderState::ExitedUntyped("relayed broker exited".into());
+        for saw_owner in [false, true] {
+            assert!(lost_ownership(&contended, saw_owner));
+            assert_eq!(lost_ownership(&untyped, saw_owner), saw_owner);
+            // A known unrelated status is never explained by a witnessed hold.
+            assert!(!lost_ownership(&exited(), saw_owner));
+            assert!(!lost_ownership(&running(), saw_owner));
+            assert!(!lost_ownership(&unknown(), saw_owner));
+        }
+        // An untyped exit with an absent socket fails at once, like any other exit.
+        assert!(!keep_waiting(WINDOW, 1, Duration::ZERO, &untyped, true));
+        assert!(keep_waiting(WINDOW, 1, Duration::ZERO, &untyped, false));
     }
 
     #[test]

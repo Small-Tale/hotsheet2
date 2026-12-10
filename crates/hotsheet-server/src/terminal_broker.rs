@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use hotsheet_terminals::broker::BROKER_OWNERSHIP_CONTENDED_EXIT;
+use hotsheet_terminals::launch_relay::{LaunchOutcome, RelayUnavailable};
 use hotsheet_terminals::{
     BrokerClient, BrokerIdentity, BrokerRequest, BrokerResponse, BrokerTermInfo,
 };
@@ -204,6 +205,8 @@ impl TerminalBroker {
     /// owner that then released it without serving (a free lock and an absent socket are
     /// observed) gets exactly one successor inside the same absolute ceiling. A request that
     /// restarts a broker while the previous one is still finishing its idle exit is this case.
+    /// HS2-97MJXR: a relayed contender's exit is typed by the launch relay when it can report
+    /// one, so a short contention that ended before the first probe is recovered too.
     async fn connect_or_restart<C: StartupContender>(
         &self,
         mut spawn: impl FnMut() -> std::io::Result<C>,
@@ -237,7 +240,7 @@ impl TerminalBroker {
             if successor_allowed
                 && absent
                 && started.elapsed() < BROKER_STARTUP.ceiling
-                && startup::lost_ownership(&state, contender.relayed(), saw_owner)
+                && startup::lost_ownership(&state, saw_owner)
             {
                 tracing::info!(
                     socket = %self.socket.display(),
@@ -252,7 +255,9 @@ impl TerminalBroker {
             }
             // HS2-2ETGGC: a confirmed owner may still bind after a contender exits.
             if let (
-                ContenderState::Exited(reason) | ContenderState::OwnershipContended(reason),
+                ContenderState::Exited(reason)
+                | ContenderState::ExitedUntyped(reason)
+                | ContenderState::OwnershipContended(reason),
                 Ok(true),
             ) = (&state, &lock)
             {
@@ -290,12 +295,21 @@ impl StartupContender for SpawnedBroker {
     fn state(&mut self) -> ContenderState {
         match self {
             Self::Direct { child, stderr } => child_state_with_stderr(child, stderr.path()),
-            Self::Relayed { pid } => relayed_state(*pid),
+            Self::Relayed { pid, relay, exit } => {
+                if let Some(exit) = exit {
+                    return exit.clone();
+                }
+                let state = relayed_state(*pid, |pid| {
+                    let relay = relay.as_deref().ok_or(RelayUnavailable::Absent)?;
+                    hotsheet_terminals::launch_relay::relay_outcome(relay, pid)
+                });
+                if !matches!(state, ContenderState::Running(_)) {
+                    // Ask the relay once per contender; its answer does not change.
+                    *exit = Some(state.clone());
+                }
+                state
+            }
         }
-    }
-
-    fn relayed(&self) -> bool {
-        matches!(self, Self::Relayed { .. })
     }
 }
 
@@ -347,12 +361,44 @@ fn wait_for_broker_startup(
     })
 }
 
-fn relayed_state(pid: u32) -> ContenderState {
+/// A relayed broker's state. A live PID is read with signal 0. Once it is gone, the relay that
+/// reaped it is asked for its typed outcome (HS2-97MJXR): exit 86 is the same lost ownership
+/// lock a direct child reports, any other status is an ordinary exit, and no answer (an older
+/// relay, no relay, no record, or a timeout) leaves an untyped exit that only a witnessed hold
+/// may recover.
+fn relayed_state(
+    pid: u32,
+    outcome: impl FnOnce(u32) -> Result<LaunchOutcome, RelayUnavailable>,
+) -> ContenderState {
     // SAFETY: signal 0 only checks that the pid exists; nothing is delivered.
     if pid <= i32::MAX as u32 && unsafe { libc::kill(pid as i32, 0) } == 0 {
-        ContenderState::Running("relayed broker still running".to_owned())
-    } else {
-        ContenderState::Exited("relayed broker exited".to_owned())
+        return ContenderState::Running("relayed broker still running".to_owned());
+    }
+    match outcome(pid) {
+        Ok(LaunchOutcome::Exited {
+            code: Some(BROKER_OWNERSHIP_CONTENDED_EXIT),
+            ..
+        }) => ContenderState::OwnershipContended(format!(
+            "relayed broker lost broker ownership: exit status: {BROKER_OWNERSHIP_CONTENDED_EXIT} \
+             (reported by the launch relay)"
+        )),
+        Ok(LaunchOutcome::Exited {
+            code: Some(code), ..
+        }) => ContenderState::Exited(format!(
+            "relayed broker exited: exit status: {code} (reported by the launch relay)"
+        )),
+        Ok(LaunchOutcome::Exited {
+            signal: Some(signal),
+            ..
+        }) => ContenderState::Exited(format!(
+            "relayed broker exited: signal: {signal} (reported by the launch relay)"
+        )),
+        Ok(outcome) => ContenderState::ExitedUntyped(format!(
+            "relayed broker exited; the launch relay reported {outcome:?}"
+        )),
+        Err(reason) => ContenderState::ExitedUntyped(format!(
+            "relayed broker exited; no typed outcome: {reason}"
+        )),
     }
 }
 
@@ -389,7 +435,7 @@ fn start_blocking_broker(
         let mut contender = spawn()?;
         let (pid, relayed) = match &contender {
             SpawnedBroker::Direct { child, .. } => (child.id(), false),
-            SpawnedBroker::Relayed { pid } => (*pid, true),
+            SpawnedBroker::Relayed { pid, .. } => (*pid, true),
         };
         let attempt = BlockingStartupAttempt {
             started,
@@ -461,9 +507,9 @@ fn observe_blocking_startup(
         let contender = state();
         let elapsed = attempt.started.elapsed();
         let before_ceiling = elapsed < attempt.window.ceiling;
-        // The relay owns its child's wait status. Recover only ownership transitions
-        // that this process positively witnessed when that status is unavailable.
-        let contended = startup::lost_ownership(&contender, attempt.relayed, saw_owner);
+        // The relay owns its child's wait status and reports it when it can (HS2-97MJXR).
+        // Without that report, recover only a transition this process positively witnessed.
+        let contended = startup::lost_ownership(&contender, saw_owner);
         if contended && absent && attempt.successor_allowed && before_ceiling {
             return Ok(StartupProgress::NeedsSuccessor);
         }
@@ -717,6 +763,10 @@ enum SpawnedBroker {
     },
     Relayed {
         pid: u32,
+        /// The relay socket that launched it and can report its exit outcome (HS2-97MJXR).
+        relay: Option<PathBuf>,
+        /// The settled exit state, once the PID is gone.
+        exit: Option<ContenderState>,
     },
 }
 
@@ -734,13 +784,17 @@ fn spawn_broker(socket: &Path, project: &str) -> std::io::Result<SpawnedBroker> 
     // Only macOS has bootstrap namespaces; elsewhere the direct spawn is already right.
     if cfg!(target_os = "macos") {
         match launch_relay::relay_spawn(&executable, socket, project) {
-            Ok(pid) => {
+            Ok((pid, relay)) => {
                 tracing::info!(
                     pid,
                     socket = %socket.display(),
                     "terminal broker launched by the desktop-session launch relay (HS2-HYF56Y)"
                 );
-                return Ok(SpawnedBroker::Relayed { pid });
+                return Ok(SpawnedBroker::Relayed {
+                    pid,
+                    relay: Some(relay),
+                    exit: None,
+                });
             }
             Err(reason) => launch_relay::report_fallback(&reason),
         }

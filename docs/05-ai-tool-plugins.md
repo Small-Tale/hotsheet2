@@ -1280,6 +1280,15 @@ install --server <bundled hotsheet-server>` before it starts the local bridge. T
     - `hello` returns the relay pid, the broker executable it launches, and its own
       bootstrap health.
     - `launch` takes `{socket, project, journal_home, cwd, env}` and returns the broker pid.
+    - `outcome` (HS2-97MJXR) takes `{pid}` and returns how a broker this relay launched
+      ended: `running`, `exited` with its `code` or `signal`, or `unknown` (not launched by
+      this relay, forgotten, or its wait failed). The relay keeps the most recent 64
+      launches and fills each one in when it reaps the broker. A query whose broker is still
+      `running` waits up to 500 ms for the reaper. The query is additive and the protocol
+      version stays 1, because `launch` refuses any other version and a bump would send older
+      servers to the direct spawn. A relay that predates the query answers `err` (bad
+      request), and the server treats that as `unknown`. The query reveals only the exit
+      status of this same user's processes that the relay itself started.
   - **What the relay launches.** It only ever launches its own broker executable, chosen
     the way the server chooses one: the sibling `hotsheet-terminal-broker`, else the server
     in `--terminal-broker-process` mode. That adds no capability beyond the same-user broker
@@ -1294,7 +1303,8 @@ install --server <bundled hotsheet-server>` before it starts the local bridge. T
     owned, and `getpeereid` returns this uid. It uses the relay only when the relay's broker
     executable is the server's own. Otherwise a development server would silently get the
     installed broker build. A relayed broker is not the server's child, so the existing
-    bounded readiness wait reports its state with a signal-0 probe.
+    bounded readiness wait reports its state with a signal-0 probe. Once that PID is gone,
+    the server asks the relay for its `outcome` once and keeps the answer (HS2-97MJXR).
   - **Fallback.** If the relay is absent, stale, untrusted, unresponsive, refusing, or
     mismatched, the server spawns directly as before. It logs a warning naming the reason
     and `hotsheet-cli terminal-relay install`: once per process for an absent relay in a
@@ -1380,14 +1390,21 @@ install --server <bundled hotsheet-server>` before it starts the local bridge. T
     observed held-to-free transition and process exit. Other child exits with a free
     absent socket still fail promptly. Starting or adopting a successor preserves
     the existing socket namespace and the old owner's cleanup rights. A request
-    restart applies the same rule (HS2-V8M8YB): a typed ownership-contention exit, or a
-    relayed exit after an observed held lock, followed by a free lock and an absent socket
-    starts exactly one successor inside the original ceiling. This covers a request that
-    restarts a broker while the previous one is still finishing its idle exit. A relayed
-    exit with no observed hold stays a prompt failure: the relay reports only a PID, so a
-    short contention that ended before the first probe cannot be told from an unrelated
-    exit, and the next request starts a fresh broker. A backwards-compatible typed relay
-    exit outcome would close that gap and needs its own compatibility decision (HS2-97MJXR).
+    restart applies the same rule (HS2-V8M8YB): a typed ownership-contention exit, or an
+    untyped relayed exit after an observed held lock, followed by a free lock and an absent
+    socket starts exactly one successor inside the original ceiling. This covers a request
+    that restarts a broker while the previous one is still finishing its idle exit.
+    Relayed exits are typed by the relay's `outcome` reply (HS2-97MJXR), at server startup
+    and on a request restart. A reported exit 86 is the same ownership contention a direct
+    child reports, so a short-lived holder that released the lock before the first probe
+    still gets one successor. Any other reported status is an ordinary exit that an
+    observed hold never recovers. Without a typed answer the exit is untyped: an older
+    relay, no relay, no record, or a timeout. An untyped exit with no observed hold stays a
+    prompt failure, and the next request starts a fresh broker. The query runs once per
+    contender, after its PID is gone, and is bounded by a 2 s round trip. The one-successor
+    cap, the original ceiling, launchd and detached PTY lifetimes (the relay still only
+    reaps), and invalid-lock fail-closed behavior are unchanged. HS2-THXDWN owns real
+    launchd and packaged-desktop verification.
 - Environment scrubbing (drop tool-marker vars like `TSX_*`/`npm_*`, plus the host's `HOT_SHEET_*` build pins, that leak into
   child shells — HS1 §22.13.1). Every launched process also drops the inherited
   repository-locating git variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, …;

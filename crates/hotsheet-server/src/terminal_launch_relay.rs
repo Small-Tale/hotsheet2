@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hotsheet_terminals::launch_relay::{
-    BrokerLauncher, LaunchRequest, RelayUnavailable, relay_launch,
+    BrokerLauncher, LaunchOutcome, LaunchRecords, LaunchRequest, OUTCOME_SETTLE, RelayUnavailable,
+    relay_launch,
 };
 
 use super::{broker_arguments, broker_launch};
@@ -37,12 +38,13 @@ pub(super) fn is_launchd_context(key: &str) -> bool {
     key.starts_with("XPC_")
 }
 
-/// Ask this machine home's launch relay to start the broker that `executable` names.
+/// Ask this machine home's launch relay to start the broker that `executable` names. Returns
+/// the broker's pid and the relay socket that can later report its exit (HS2-97MJXR).
 pub(super) fn relay_spawn(
     executable: &Path,
     socket: &Path,
     project: &str,
-) -> Result<u32, RelayUnavailable> {
+) -> Result<(u32, PathBuf), RelayUnavailable> {
     let home = hotsheet_plugins::hotsheet_home();
     let relay = hotsheet_terminals::broker_socket::relay_socket_path(&home)
         .map_err(|error| RelayUnavailable::Untrusted(error.to_string()))?;
@@ -59,6 +61,7 @@ pub(super) fn relay_spawn(
             env: forwarded_environment(),
         },
     )
+    .map(|pid| (pid, relay))
 }
 
 /// The fallback message, shared by the log line and its test.
@@ -88,9 +91,21 @@ pub(super) fn report_fallback(reason: &RelayUnavailable) {
 
 /// The relay's broker launcher: the same executable choice as `spawn_broker`, started from
 /// the relay's own desktop-session bootstrap namespace.
-struct RelayBrokerLauncher {
+pub(super) struct RelayBrokerLauncher {
     executable: PathBuf,
     self_hosted: bool,
+    /// Each launched broker's reaped wait status, for `outcome` queries (HS2-97MJXR).
+    records: Arc<LaunchRecords>,
+}
+
+impl RelayBrokerLauncher {
+    pub(super) fn new(executable: PathBuf, self_hosted: bool) -> Self {
+        Self {
+            executable,
+            self_hosted,
+            records: Arc::default(),
+        }
+    }
 }
 
 impl BrokerLauncher for RelayBrokerLauncher {
@@ -151,12 +166,20 @@ impl BrokerLauncher for RelayBrokerLauncher {
             },
         )?;
         let pid = child.id();
+        self.records.launched(pid);
         // The relay is the broker's parent: reap it so an exited broker never stays a zombie,
-        // and record the observed exit in the journal.
+        // record the observed exit in the journal, and keep its typed outcome so the server
+        // can tell a lost ownership lock (exit 86) from another failure (HS2-97MJXR).
+        let records = Arc::clone(&self.records);
         std::thread::spawn(move || {
-            let _ = child.wait(); // best-effort reap after the kill
+            let status = child.wait();
+            records.exited(pid, LaunchOutcome::from_wait(&status));
         });
         Ok(pid)
+    }
+
+    fn outcome(&self, pid: u32) -> LaunchOutcome {
+        self.records.outcome(pid, OUTCOME_SETTLE)
     }
 }
 
@@ -166,10 +189,7 @@ pub async fn run_launch_relay(socket: &Path) -> std::io::Result<()> {
     let (executable, self_hosted) = broker_launch(std::env::current_exe().ok());
     hotsheet_terminals::launch_relay::run_relay_process(
         socket,
-        Arc::new(RelayBrokerLauncher {
-            executable,
-            self_hosted,
-        }),
+        Arc::new(RelayBrokerLauncher::new(executable, self_hosted)),
     )
     .await
 }

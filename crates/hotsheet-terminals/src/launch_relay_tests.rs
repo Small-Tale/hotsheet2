@@ -295,3 +295,185 @@ fn hs2_hyf56y_peer_uid_is_this_user_on_a_socket_pair() {
     let (left, _right) = std::os::unix::net::UnixStream::pair().unwrap();
     assert_eq!(peer_uid(&left).unwrap(), effective_uid());
 }
+
+// HS2-97MJXR: the additive `outcome` query and the relay's bounded launch records.
+
+#[test]
+fn hs2_97mjxr_outcome_lines_are_additive_tagged_json() {
+    assert_eq!(
+        serde_json::to_string(&RelayRequest::Outcome { pid: 7 }).unwrap(),
+        r#"{"op":"outcome","pid":7}"#
+    );
+    let contended = RelayResponse::Outcome {
+        pid: 7,
+        outcome: LaunchOutcome::Exited {
+            code: Some(86),
+            signal: None,
+        },
+    };
+    let json = serde_json::to_string(&contended).unwrap();
+    assert_eq!(
+        json,
+        r#"{"result":"outcome","pid":7,"outcome":{"state":"exited","code":86}}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<RelayResponse>(&json).unwrap(),
+        contended
+    );
+    for (outcome, json) in [
+        (LaunchOutcome::Running, r#"{"state":"running"}"#),
+        (LaunchOutcome::Unknown, r#"{"state":"unknown"}"#),
+        (
+            LaunchOutcome::Exited {
+                code: None,
+                signal: Some(9),
+            },
+            r#"{"state":"exited","signal":9}"#,
+        ),
+    ] {
+        assert_eq!(serde_json::to_string(&outcome).unwrap(), json);
+        assert_eq!(
+            serde_json::from_str::<LaunchOutcome>(json).unwrap(),
+            outcome
+        );
+    }
+    // The protocol version is unchanged: older servers keep accepting this relay.
+    assert_eq!(RELAY_PROTOCOL, 1);
+}
+
+#[test]
+fn hs2_97mjxr_launch_records_report_reaped_status_and_forget_the_oldest() {
+    use std::os::unix::process::ExitStatusExt;
+    let records = LaunchRecords::default();
+    assert_eq!(records.outcome(1, Duration::ZERO), LaunchOutcome::Unknown);
+    records.launched(1);
+    assert_eq!(records.outcome(1, Duration::ZERO), LaunchOutcome::Running);
+    let exited = LaunchOutcome::from_wait(&Ok(std::process::ExitStatus::from_raw(86 << 8)));
+    assert_eq!(
+        exited,
+        LaunchOutcome::Exited {
+            code: Some(86),
+            signal: None
+        }
+    );
+    records.exited(1, exited);
+    assert_eq!(records.outcome(1, Duration::ZERO), exited);
+    let failed_wait = LaunchOutcome::from_wait(&Err(io::Error::other("synthetic wait failure")));
+    assert_eq!(failed_wait, LaunchOutcome::Unknown);
+    // A reused PID replaces its older record.
+    records.launched(1);
+    assert_eq!(records.outcome(1, Duration::ZERO), LaunchOutcome::Running);
+    // An exit for a PID that was never launched is ignored.
+    records.exited(99_999, exited);
+    assert_eq!(
+        records.outcome(99_999, Duration::ZERO),
+        LaunchOutcome::Unknown
+    );
+    // The table keeps the most recent launches only.
+    for pid in 2..=(RECORDED_LAUNCHES as u32 + 1) {
+        records.launched(pid);
+    }
+    assert_eq!(records.outcome(1, Duration::ZERO), LaunchOutcome::Unknown);
+    assert_eq!(records.outcome(2, Duration::ZERO), LaunchOutcome::Running);
+}
+
+#[test]
+fn hs2_97mjxr_an_outcome_query_waits_briefly_for_the_reaper() {
+    let records = Arc::new(LaunchRecords::default());
+    records.launched(5);
+    let reaper = {
+        let records = Arc::clone(&records);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            records.exited(
+                5,
+                LaunchOutcome::Exited {
+                    code: Some(0),
+                    signal: None,
+                },
+            );
+        })
+    };
+    assert_eq!(
+        records.outcome(5, Duration::from_secs(5)),
+        LaunchOutcome::Exited {
+            code: Some(0),
+            signal: None
+        }
+    );
+    reaper.join().unwrap();
+    // A record that stays running answers running once the settle bound passes.
+    records.launched(6);
+    let started = std::time::Instant::now();
+    assert_eq!(
+        records.outcome(6, Duration::from_millis(20)),
+        LaunchOutcome::Running
+    );
+    assert!(started.elapsed() >= Duration::from_millis(20));
+}
+
+/// A launcher that keeps records and reports a fixed exit for every launch.
+struct RecordingLauncher {
+    broker: PathBuf,
+    records: LaunchRecords,
+}
+
+impl BrokerLauncher for RecordingLauncher {
+    fn broker(&self) -> (PathBuf, bool) {
+        (self.broker.clone(), false)
+    }
+
+    fn launch(&self, _request: &LaunchRequest) -> io::Result<u32> {
+        self.records.launched(4242);
+        self.records.exited(
+            4242,
+            LaunchOutcome::Exited {
+                code: Some(86),
+                signal: None,
+            },
+        );
+        Ok(4242)
+    }
+
+    fn outcome(&self, pid: u32) -> LaunchOutcome {
+        self.records.outcome(pid, OUTCOME_SETTLE)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_97mjxr_relay_answers_outcome_for_its_own_launches_only() {
+    let directory = private_dir();
+    let broker = directory.path().join("hotsheet-server");
+    fs::write(&broker, "").unwrap();
+    let launcher = Arc::new(RecordingLauncher {
+        broker: broker.clone(),
+        records: LaunchRecords::default(),
+    });
+    let (socket, task) = start(directory.path(), launcher).await;
+    let sent = request(directory.path());
+    let outcomes = blocking({
+        let socket = socket.clone();
+        move || {
+            let pid = relay_launch(&socket, &broker, sent).unwrap();
+            (relay_outcome(&socket, pid), relay_outcome(&socket, 1))
+        }
+    })
+    .await;
+    assert_eq!(
+        outcomes.0,
+        Ok(LaunchOutcome::Exited {
+            code: Some(86),
+            signal: None
+        })
+    );
+    assert_eq!(outcomes.1, Ok(LaunchOutcome::Unknown));
+    task.abort();
+
+    // A launcher without records (every relay before HS2-97MJXR kept none) answers unknown.
+    let directory = private_dir();
+    let broker = directory.path().join("hotsheet-server");
+    let (socket, task) = start(directory.path(), FakeLauncher::new(&broker)).await;
+    let outcome = blocking(move || relay_outcome(&socket, 4242)).await;
+    assert_eq!(outcome, Ok(LaunchOutcome::Unknown));
+    task.abort();
+}
