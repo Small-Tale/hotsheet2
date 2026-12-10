@@ -185,7 +185,7 @@ export interface HotSheetShellDependencies {
     pageHeader: () => SafeHtml | undefined;
     inspector: () => SidebarPanelParts;
   };
-  permissionPopupSurface: (layer?: 'flow' | 'top') => SafeHtml | undefined;
+  permissionPopupSurface: (layer?: 'flow' | 'top' | 'docked') => SafeHtml | undefined;
   /** Settings → Permissions lays the pending popup out in its own flow, so the shell does not float it (HS2-84XE8Q). */
   permissionPopupInSettings?: () => boolean;
   project: () => Project | undefined;

@@ -523,7 +523,8 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
       turnText = chatTurnText(current.id, connectionId, state, turnProgress),
       selection = conversationAiSelection(connectionId),
       descriptor = selection.descriptor,
-      permissionSidecar = permissionPopupSurface();
+      // The conversation sheet's Kerf companion places and frames the card (HS2-AP142N).
+      permissionSidecar = permissionPopupSurface('docked');
     return (
       <AIConversationSurface
         conversation={{

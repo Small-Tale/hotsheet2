@@ -504,7 +504,9 @@ describe('web ESLint policy', () => {
     expect(
       spec.match(/drawer chat's last message clear of its composer after a turn \(HS2-4J9QFX\) @ci-webkit"/g),
     ).toHaveLength(1);
-    expect(spec.match(/@ci-webkit/g)).toHaveLength(7);
+    // HS2-AP142N: the sheet's Kerf companion sizing and gap press run in the required WebKit route too.
+    expect(spec.match(/sheet's Kerf companion at \$\{viewport\.width\}px @ci-webkit`/g)).toHaveLength(1);
+    expect(spec.match(/@ci-webkit/g)).toHaveLength(8);
   });
 
   it('HS2-6MSJ4Q runs the terminal tab status-icon alignment regression in the required WebKit route', () => {

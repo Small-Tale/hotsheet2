@@ -2098,10 +2098,14 @@ capability-aware sections when their underlying features and data contracts land
   its host's content box (`min(704px, 100%)`), does not clip the card's shadow, and never takes
   the corner or phone placement. The phone placement (pinned 8px from both viewport edges at
   672px and below) applies only to `inline` and `top`. So the host's padding alone sets a `flow`
-  popup's insets. The standalone conversation uses a fixed, independently scrolling sidecar
-  inside the chat modal's interaction scope. At every width the chat stays centered; the card
-  takes the upper 65% of the viewport at the chat's width and the chat the lower 35%
-  (HS2-YP9WXV; Kerf companion-surface gap KF-CZDFYS). Longer cards scroll in the sidecar. The active request is never
+  popup's insets. The standalone conversation docks its card as the bottom sheet's Kerf
+  `DialogSurface` `companion` (KF-CZDFYS, HS2-AP142N), using the popup's `docked` layer: Kerf
+  places the card above the centered sheet at the sheet's width with an 8px gap, draws its
+  raised frame (the notification card adds none), keeps it first in the dialog's modal scope,
+  and gives the sheet's height cap and resize ceiling up to the card's measured height. A press
+  in the gap is a backdrop press; one inside the card is not. The sheet takes the room back
+  when the card leaves (HS2-YP9WXV). No app CSS positions the card or sizes the sheet. Longer
+  cards scroll in the companion past half the space above the sheet. The active request is never
   duplicated in the transcript, and chat controls remain hit-testable (HS2-VBG6W5). An
   ignored prompt keeps an answerable card in that same sidecar until it is resolved. The
   older foreground layer remains available to other `AIConversation` compositions, but the

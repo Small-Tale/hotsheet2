@@ -63,32 +63,6 @@
   animation: ai-conversation-foreground-scrollable linear both;
   animation-timeline: scroll(self);
 }
-/* A pending permission is a separate surface within the conversation modal's interaction scope.
-   Fixed positioning lets it sit apart from the chat without making the chat inert (HS2-VBG6W5). At
-   every width the sheet stays centered and the card docks above it, as wide as the sheet; the sheet
-   no longer shifts aside for it (HS2-YP9WXV). Kerf has no docked companion slot for a bottom sheet
-   yet (KF-CZDFYS), so this keeps the one existing sheet-height rule. */
-.ai-conversation__sidecar {
-  position: fixed;
-  z-index: 101;
-  top: calc(env(safe-area-inset-top) + remify(8px));
-  right: remify(8px);
-  left: remify(8px);
-  max-width: remify(768px);
-  max-height: calc(65dvh - env(safe-area-inset-top) - remify(24px));
-  margin-inline: auto;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-/* The permission card's intrinsic height varies with font metrics. Keep room for its footer above the
-   chat on short and phone viewports (HS2-777E9V). */
-[data-dialog-component='ai-conversation']:has(.ai-conversation__sidecar) {
-  top: auto;
-  bottom: 0;
-  height: 35dvh;
-  max-height: 35dvh;
-  min-height: 0;
-}
 @keyframes ai-conversation-foreground-scrollable {
   from,
   to {

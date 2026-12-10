@@ -522,7 +522,13 @@ export function AIConversation(props: AIConversationProps) {
         <List gap="xs">
           {permissions.map((item) => (
             <div data-permission-key={item.key}>
-              <PermissionRequestCard item={item} presentation="list" />
+              {/* Kerf's companion is the card for a single request (HS2-AP142N); several keep their own
+                  frames so each request stays distinct inside it. */}
+              <PermissionRequestCard
+                item={item}
+                presentation="list"
+                popupShadow={permissions.length === 1 ? 'docked' : 'card'}
+              />
             </div>
           ))}
         </List>
@@ -820,6 +826,9 @@ export function AIConversation(props: AIConversationProps) {
         'data-controlled-open': String(open),
       }}
       footer={composer ?? undefined}
+      // A pending permission docks above the sheet as Kerf's companion card, inside the same modal scope;
+      // the sheet's cap gives up its height, so neither covers the other (KF-CZDFYS, HS2-AP142N).
+      companion={permissionSidecar ? <div class="ai-conversation__sidecar">{permissionSidecar}</div> : undefined}
     >
       <Toolbar
         dividerSides=""
@@ -841,7 +850,6 @@ export function AIConversation(props: AIConversationProps) {
         trailing={<AIConversationToolbar {...props} presentation="dialog" />}
       />
       {foreground && <div class="ai-conversation__foreground">{foreground}</div>}
-      {permissionSidecar && <div class="ai-conversation__sidecar">{permissionSidecar}</div>}
       {savedNotice}
       {selectionStatus}
       {/* Keep the transcript last: DialogSurface's fill-last layout gives that child the scrollport. */}

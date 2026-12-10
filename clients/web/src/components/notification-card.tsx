@@ -12,7 +12,7 @@ import { Bot, type IconNode } from 'lucide';
  * `popup-contained` keeps the loud border while its container paints the shadow, `list` rests in a
  * notification list (quiet shadow), and `flat` is a settled history entry without shadow.
  */
-export type NotificationCardElevation = 'popup' | 'popup-contained' | 'list' | 'flat';
+export type NotificationCardElevation = 'popup' | 'popup-contained' | 'list' | 'flat' | 'docked';
 
 /**
  * How the footer adapts when the card is narrow: `wrap` keeps quiet actions and the trailing action on

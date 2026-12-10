@@ -425,7 +425,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
    * The visible request's popup. The AI conversation's foreground lays out the default `flow` copy
    * (HS2-M2W2DP); the shell passes `top` so its popup paints in the top layer (HS2-ZESCM2).
    */
-  function permissionPopupSurface(layer: 'flow' | 'top' = 'flow') {
+  function permissionPopupSurface(layer: 'flow' | 'top' | 'docked' = 'flow') {
     const held = notificationsPaused.value ? undefined : reviewAfterAuto.value;
     const permission = held?.item ?? visiblePermission();
     if (!permission) return undefined;

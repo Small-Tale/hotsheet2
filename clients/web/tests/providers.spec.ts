@@ -27633,7 +27633,7 @@ test('opens a Codex chat without implicitly starting Drive through the productio
   await expect(conversationHost).toContainText('AI-generated · may contain errors');
   await expect(conversationHost.locator('.ai-conversation__foreground')).toHaveCount(0);
   const permissionPopup = conversationHost.locator(
-    '.ai-conversation__sidecar [data-component="permission-request-popup"][data-layer="flow"]',
+    '.ai-conversation__sidecar [data-component="permission-request-popup"][data-layer="docked"]',
   );
   await expect(permissionPopup).toBeVisible();
   await expect(permissionPopup.locator('[data-component="permission-request-card"]')).toBeVisible();
@@ -27832,7 +27832,8 @@ for (const viewport of [
       popup = conversation.locator('.ai-conversation__sidecar [data-component="permission-request-popup"]');
     await expect(popup).toBeVisible();
     await page.setViewportSize(viewport);
-    await expect(popup).toHaveAttribute('data-layer', 'flow');
+    // HS2-AP142N: Kerf's DialogSurface companion places and frames the card.
+    await expect(popup).toHaveAttribute('data-layer', 'docked');
     await expect(conversation.locator('.ai-conversation__foreground')).toHaveCount(0);
     await expect(conversation.locator('[data-component="permission-request-card"]')).toHaveCount(1);
     await expect
@@ -27903,9 +27904,11 @@ for (const viewport of [
       allowOnce = popup.getByRole('button', { name: 'Allow Once' });
     await expect(popup).toBeVisible();
     await page.setViewportSize(viewport);
-    await expect(sidecar).toHaveCSS('overflow-y', 'auto');
-    await expect.poll(() => sidecar.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
-    await sidecar.evaluate((node) => {
+    // HS2-AP142N: Kerf's companion card, the sidecar's parent, scrolls a card taller than its share.
+    const companion = sidecar.locator('xpath=..');
+    await expect(companion).toHaveCSS('overflow-y', 'auto');
+    await expect.poll(() => companion.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeGreaterThan(0);
+    await companion.evaluate((node) => {
       node.scrollTop = node.scrollHeight;
     });
     await expect(allowOnce).toBeInViewport({ ratio: 1 });
@@ -27923,6 +27926,101 @@ for (const viewport of [
     await page.screenshot({
       path: `target/visual-captures/hs2-vbg6w5-long-sidecar-${viewport.width}x${viewport.height}.png`,
     });
+  });
+}
+
+for (const viewport of [
+  { width: 390, height: 700 },
+  { width: 760, height: 700 },
+  { width: 1280, height: 700 },
+]) {
+  test(`HS2-AP142N docks a permission card through the sheet's Kerf companion at ${viewport.width}px @ci-webkit`, async ({
+    page,
+  }) => {
+    await mockProject(page);
+    let pending = [
+      pendingPermission({
+        id: 42,
+        connection: 'codex-session',
+        tool: 'Bash',
+        action: 'npm run test',
+        always_allow_supported: true,
+      }),
+    ];
+    await page.route('**/permissions', (route) => route.fulfill({ json: pending }));
+    await page.route('**/permissions/42', (route) => {
+      pending = [];
+      return route.fulfill({ json: { connection: 'codex-session', decision: 'allow', persisted: false } });
+    });
+    await page.route('**/ws/poll*', (route) => {
+      if (new URL(route.request().url()).searchParams.get('since') === null)
+        return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
+    });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.locator('[data-ticket-slug="HS2-DEMO01"]').dispatchEvent('click');
+    // The ticket's Open button is reachable at the wide layout; the sheet then follows the viewport.
+    const openConversation = async () => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.getByRole('button', { name: 'Open Codex Conversation' }).click();
+      await page.setViewportSize(viewport);
+    };
+    await openConversation();
+    const conversation = page.locator('[data-dialog-component="ai-conversation"]'),
+      sidecar = conversation.locator('.ai-conversation__sidecar'),
+      companion = sidecar.locator('xpath=..'),
+      popup = sidecar.locator('[data-component="permission-request-popup"]');
+    await expect(popup).toBeVisible();
+    // Kerf draws the companion card; the docked notification adds no second frame.
+    await expect(popup.locator('[data-component="permission-request-card"]')).toHaveAttribute(
+      'data-elevation',
+      'docked',
+    );
+    await expect(popup.locator('[data-component="permission-request-card"]')).toHaveCSS('border-top-width', '0px');
+    // The card sits above the sheet at its width, with the gap between them.
+    const geometry = async () => {
+      const [sheet, card] = await Promise.all([conversation.boundingBox(), companion.boundingBox()]);
+      return sheet && card ? { sheet, card } : undefined;
+    };
+    await expect
+      .poll(async () => {
+        const box = await geometry();
+        return (
+          box !== undefined &&
+          box.card.y >= 0 &&
+          box.sheet.y + box.sheet.height <= viewport.height &&
+          box.card.y + box.card.height <= box.sheet.y - 4 &&
+          Math.abs(box.card.x - box.sheet.x) <= 1 &&
+          Math.abs(box.card.width - box.sheet.width) <= 1
+        );
+      })
+      .toBe(true);
+    // One modal scope, card first: its first control precedes every sheet control in reading order.
+    expect(
+      await conversation.evaluate((dialog) => {
+        const first = dialog.querySelector('button:not([disabled]), textarea, [tabindex="0"]');
+        return Boolean(first?.closest('.ai-conversation__sidecar'));
+      }),
+    ).toBe(true);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.screenshot({ path: `target/visual-captures/hs2-ap142n-companion-${viewport.width}-${scheme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    // A press inside the card is not a backdrop press; a press in the gap is.
+    await companion.click({ position: { x: 48, y: 8 } });
+    await expect(conversation).toBeVisible();
+    const gap = (await geometry())!;
+    await page.mouse.click(gap.sheet.x + gap.sheet.width / 2, gap.sheet.y - 3);
+    await expect(conversation).toHaveCount(0);
+    // Without the card, the sheet takes back the room the card held.
+    await openConversation();
+    await expect(popup).toBeVisible();
+    const withCard = (await geometry())!.sheet.height;
+    await popup.getByRole('button', { name: 'Allow Once' }).click();
+    await expect(popup).toHaveCount(0);
+    await expect.poll(async () => (await conversation.boundingBox())?.height ?? 0).toBeGreaterThan(withCard + 40);
   });
 }
 

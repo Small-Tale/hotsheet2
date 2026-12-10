@@ -10,6 +10,13 @@
    interactive inside a pointer-transparent host. It sizes to its host's content box rather than the
    viewport and never takes the corner or phone placement, so the host's padding alone sets its insets
    (HS2-SH3DR7). */
+/* `layer="docked"`: the content of a Kerf DialogSurface `companion`, which places, sizes and frames it
+   (HS2-AP142N). */
+.permission-request-popup[data-layer='docked'] {
+  position: static;
+  z-index: auto;
+  width: auto;
+}
 .permission-request-popup[data-layer='flow'] {
   position: relative;
   z-index: auto;

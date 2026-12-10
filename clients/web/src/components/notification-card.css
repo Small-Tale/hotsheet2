@@ -25,6 +25,14 @@
 .notification-card[data-elevation='flat'] {
   box-shadow: none;
 }
+/* Inside a surface that already draws the raised card (Kerf DialogSurface `companion`, HS2-AP142N),
+   the notification adds no frame of its own, so the card is not boxed twice. */
+.notification-card[data-elevation='docked'] {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
 /* A card without a footer still keeps the footer's bottom inset, as room after its last part. */
 .notification-card > :last-child:not(.notification-card__footer) {
   margin-bottom: remify(16px);

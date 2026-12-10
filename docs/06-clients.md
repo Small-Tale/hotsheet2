@@ -4651,10 +4651,12 @@ autosave, an inline editor such as ticket details (HS2-HZK70N).
 Escape then belongs to the popup as the topmost surface: it acts as Ignore
 (client-only, no decision) and never reaches the modal beneath, so the composer stays open
 (HS2-S8K9BG). When a standalone AI conversation is open, the active permission request
-uses a separate sidecar in that modal's interaction scope. At every width the conversation
-stays centered: the sidecar stacks above it, as wide as the conversation, and the conversation
-uses the lower 35% of the viewport, leaving room for the permission's command,
-remembered-answer name, and decisions (HS2-YP9WXV). A longer request scrolls within the sidecar.
+uses a separate sidecar in that modal's interaction scope: the bottom sheet's companion card
+(HS2-AP142N). At every width the conversation stays centered: the card docks above it, as wide
+as the conversation with an 8px gap, and the conversation's height gives up the card's height,
+so the permission's command, remembered-answer name, and decisions stay visible (HS2-YP9WXV).
+When the request resolves, the conversation takes the room back. A press in the gap dismisses
+the conversation; a press inside the card does not. A longer request scrolls within the card.
 Neither surface covers the other's controls, and resolving the request uses the same
 authoritative permission path. Ignoring its popup leaves an unresolved, answerable card in
 the sidecar until the request is decided (HS2-VBG6W5). Standalone conversation dialogs use native light-dismiss and Escape behavior and

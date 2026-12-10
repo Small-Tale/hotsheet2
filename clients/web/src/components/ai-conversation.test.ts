@@ -687,11 +687,13 @@ describe('AIConversation', () => {
       busy: true,
       interruptible: true,
       permissions: [permission],
-      sidecar: PermissionRequestPopup({ item: permission, layer: 'flow' }),
+      sidecar: PermissionRequestPopup({ item: permission, layer: 'docked' }),
     });
     expect(markup).toContain('ai-conversation__sidecar');
     expect(markup).not.toContain('ai-conversation__foreground');
-    expect(markup).toContain('data-layer="flow"');
+    expect(markup).toContain('data-layer="docked"');
+    // HS2-AP142N: the docked card draws no frame of its own inside Kerf's companion card.
+    expect(markup).toContain('data-elevation="docked"');
     expect(css).not.toContain('.permission-request-popup');
     expect(markup.match(/data-component="permission-request-card"/g)).toHaveLength(1);
   });
@@ -735,11 +737,11 @@ describe('AIConversation', () => {
     );
     expect(markup).not.toContain('ai-conversation__sidecar');
   });
-  it('HS2-YP9WXV keeps the sheet centered: no app rule shifts it aside for a sidecar', () => {
-    const sheetRule =
-      /\[data-dialog-component='ai-conversation'\]:has\(\.ai-conversation__sidecar\)\s*\{([^}]*)\}/u.exec(css)?.[1];
-    expect(sheetRule).toBeDefined();
-    expect(sheetRule).not.toMatch(/margin|left|right|inset-inline/u);
+  it('HS2-AP142N docks the permission card through Kerf companion, with no app sheet or card positioning', () => {
+    // Kerf's DialogSurface companion places the card and gives up the sheet's height (KF-CZDFYS), so no
+    // app rule sizes the sheet or positions the sidecar (HS2-YP9WXV kept the sheet centered).
+    expect(css).not.toMatch(/\[data-dialog-component='ai-conversation'\]/u);
+    expect(css).not.toMatch(/\.ai-conversation__sidecar/u);
     expect(css).not.toMatch(/min-width:\s*remify\(1280px\)/u);
   });
   it('shows the model without an effort badge while retaining the effort menu', () => {

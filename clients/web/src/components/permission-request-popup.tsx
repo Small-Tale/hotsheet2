@@ -11,14 +11,19 @@ export interface PermissionRequestPopupProps extends Omit<PermissionRequestCardP
    * foreground does (HS2-M2W2DP). `top` renders a manual-popover `<dialog>` that `wireTopLayerOverlays`
    * lifts into the browser top layer, so the shell's popup sits above the Workbench's main-pane clip,
    * the terminal drawer, and the rails instead of being covered by them (HS2-ZESCM2), and stays
-   * interactive above an open modal dialog (HS2-MAE27T).
+   * interactive above an open modal dialog (HS2-MAE27T). `docked` is the content of a Kerf DialogSurface
+   * `companion`, which places and frames it, so the popup adds neither placement nor a frame (HS2-AP142N).
    */
-  layer?: 'inline' | 'flow' | 'top';
+  layer?: 'inline' | 'flow' | 'top' | 'docked';
 }
 
 export function PermissionRequestPopup({ layer = 'inline', ...props }: PermissionRequestPopupProps) {
   const card = (
-    <PermissionRequestCard {...props} presentation="popup" popupShadow={layer === 'top' ? 'container' : 'card'} />
+    <PermissionRequestCard
+      {...props}
+      presentation="popup"
+      popupShadow={layer === 'top' ? 'container' : layer === 'docked' ? 'docked' : 'card'}
+    />
   );
   // The shell's popup is a `<dialog>` so `wireTopLayerOverlays` can lift it with `showModal()` above an
   // open modal dialog, which would otherwise leave it painted on top but inert (HS2-MAE27T). `tabindex`

@@ -89,8 +89,12 @@ export function reviewedPermissionPattern(key: string): PermissionPattern | unde
 export interface PermissionRequestCardProps {
   item: PermissionItem | PermissionHistoryItem;
   presentation?: 'popup' | 'list';
-  /** Use the containing dialog's shadow when its own scrollport would clip the card's blur. */
-  popupShadow?: 'card' | 'container';
+  /**
+   * Use the containing dialog's shadow when its own scrollport would clip the card's blur; `docked` draws
+   * no frame, in either presentation, because the containing surface (a Kerf DialogSurface companion) is
+   * the card (HS2-AP142N).
+   */
+  popupShadow?: 'card' | 'container' | 'docked';
   state?: PermissionRequestCardState;
   explanation?: string;
   countdown?: string;
@@ -548,13 +552,15 @@ export function PermissionRequestCard({
       }}
       targeted={targeted}
       elevation={
-        presentation === 'popup'
-          ? popupShadow === 'container'
-            ? 'popup-contained'
-            : 'popup'
-          : history
-            ? 'flat'
-            : 'list'
+        popupShadow === 'docked'
+          ? 'docked'
+          : presentation === 'popup'
+            ? popupShadow === 'container'
+              ? 'popup-contained'
+              : 'popup'
+            : history
+              ? 'flat'
+              : 'list'
       }
       footerLayout="stack"
       identity={item.agent}

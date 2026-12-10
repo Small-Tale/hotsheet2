@@ -9622,6 +9622,11 @@ for (const value of [
     if (value === 'permission') {
       await expect(turnProgress).toHaveText('Waiting for permission · 3m 12s');
       await expect(conversationHost.locator('[data-component="permission-request-card"]')).toBeVisible();
+      // HS2-AP142N: the dialog docks its one request in Kerf's companion, which draws the only frame.
+      await expect(
+        dialog.locator('.ai-conversation__sidecar [data-component="permission-request-card"]'),
+      ).toHaveAttribute('data-elevation', 'docked');
+      await page.screenshot({ path: 'target/visual-captures/hs2-ap142n-demo-permission.png' });
     }
     if (value === 'completed') {
       await expect(conversationHost).toContainText('≈$0.04');
