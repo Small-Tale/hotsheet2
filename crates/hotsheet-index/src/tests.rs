@@ -556,6 +556,124 @@ fn hs2_ht20xb_up_next_excludes_closed_tickets_like_the_file_scan() {
     }
 }
 
+/// HS2-7TYHES: text FTS tokens cannot express (Japanese, mixed-script, accented, or
+/// punctuation-only) finds exactly what the file scan finds, through both the `text`
+/// filter and an `expr` text term, and never widens to the whole store. Synthetic text.
+#[test]
+fn hs2_7tyhes_non_ascii_and_punctuation_text_matches_the_file_scan() {
+    use hotsheet_ticketing::saved_views::search_expression;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let now = Timestamp::new("2026-08-19T00:00:00Z");
+    let create = |id: &str, title: &str, details: &str, tags: &[&str]| {
+        ops::create(
+            &store,
+            ulid(id),
+            "HS",
+            now.clone(),
+            NewTicket {
+                title: title.into(),
+                details: details.into(),
+                tags: tags.iter().map(|tag| (*tag).to_string()).collect(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    create("01ARZ3NDEKTSV4RRFFQ69G5FD0", "日本語のテスト", "", &[]);
+    create(
+        "01ARZ3NDEKTSV4RRFFQ69G5FD1",
+        "Mixed",
+        "the API 日本 bridge",
+        &[],
+    );
+    create(
+        "01ARZ3NDEKTSV4RRFFQ69G5FD2",
+        "Ärger im Büro",
+        "",
+        &["αλφα", "βήτα"],
+    );
+    create(
+        "01ARZ3NDEKTSV4RRFFQ69G5FD3",
+        "Plain ascii",
+        "wow!!! loud",
+        &[],
+    );
+    let noted = create("01ARZ3NDEKTSV4RRFFQ69G5FD4", "Dash note", "", &[]);
+    ops::add_note(
+        &store,
+        &noted.id,
+        ulid("01ARZ3NDEKTSV4RRFFQ69G5FD5"),
+        now.clone(),
+        hotsheet_model::NoteKind::Regular,
+        "waiting — on review".into(),
+    )
+    .unwrap();
+    let index = Index::open_in_memory("s1").unwrap();
+    index.rebuild_from_store(&store).unwrap();
+    let total = index.query(&TicketQuery::default()).unwrap().len();
+    let expression_now = now.instant().unwrap();
+
+    for (text, expected) in [
+        ("日本語", vec!["01ARZ3NDEKTSV4RRFFQ69G5FD0"]),
+        ("テスト", vec!["01ARZ3NDEKTSV4RRFFQ69G5FD0"]),
+        (
+            "日本",
+            vec!["01ARZ3NDEKTSV4RRFFQ69G5FD0", "01ARZ3NDEKTSV4RRFFQ69G5FD1"],
+        ),
+        ("api 日本", vec!["01ARZ3NDEKTSV4RRFFQ69G5FD1"]),
+        ("ÄRGER", vec!["01ARZ3NDEKTSV4RRFFQ69G5FD2"]),
+        ("βήτα", vec!["01ARZ3NDEKTSV4RRFFQ69G5FD2"]),
+        // Values of one multi-valued field never join into a match.
+        ("αλφα βήτα", vec![]),
+        ("—", vec!["01ARZ3NDEKTSV4RRFFQ69G5FD4"]),
+        ("!!!", vec!["01ARZ3NDEKTSV4RRFFQ69G5FD3"]),
+        ("…", vec![]),
+        ("漢字", vec![]),
+    ] {
+        let expected = expected
+            .into_iter()
+            .map(str::to_string)
+            .collect::<HashSet<_>>();
+        let filter = TicketQuery {
+            text: Some(text.into()),
+            ..Default::default()
+        };
+        let indexed = index_ids(&index.query(&filter).unwrap());
+        assert_eq!(indexed, ops_ids(&store, &filter), "text={text}");
+        assert_eq!(indexed, expected, "text={text}");
+        assert!(
+            indexed.len() < total,
+            "text={text} must not match the whole store"
+        );
+
+        let quoted = format!("\"{text}\"");
+        let term = TicketQuery {
+            expression: Some((
+                quoted.clone(),
+                search_expression(&quoted, expression_now)
+                    .unwrap_or_else(|error| panic!("{quoted}: {error}")),
+            )),
+            lifecycle_now: Some(expression_now),
+            ..Default::default()
+        };
+        let indexed = index_ids(&index.query(&term).unwrap());
+        assert_eq!(indexed, ops_ids(&store, &term), "expr={quoted}");
+        assert_eq!(indexed, expected, "expr={quoted}");
+    }
+
+    // ASCII text keeps the FTS prefix search.
+    let ascii = TicketQuery {
+        text: Some("brid".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        index_ids(&index.query(&ascii).unwrap()),
+        HashSet::from(["01ARZ3NDEKTSV4RRFFQ69G5FD1".to_string()])
+    );
+}
+
 #[test]
 fn limit_caps_the_sql_result() {
     let (_d, _s, ix) = seeded();
@@ -2876,8 +2994,9 @@ fn derived_feedback_projection_is_pinned_to_index_schema_version_hs2_4zfb8k() {
         // 23: the group columns (HS2-PDSHNN); 24: group ids (HS2-9KZSD4); 25: the claim host
         // column (HS2-DQJPW0); 26: notes infer feedback only from a line-start marker, so the
         // mid-line note no longer needs feedback (HS2-RG6Z9H); 27: the milestone and due
-        // date columns (HS2-A820C1); 28: cached timestamp sort keys (HS2-6G4M4D).
-        (28, vec![true, false, true, false, true, false]),
+        // date columns (HS2-A820C1); 28: cached timestamp sort keys (HS2-6G4M4D); 29: FTS
+        // multi-valued columns separate values with U+001F for the substring match (HS2-7TYHES).
+        (29, vec![true, false, true, false, true, false]),
         "feedback_needed derivation changed: bump the index SCHEMA_VERSION (HS2-4ZFB8K)"
     );
 }

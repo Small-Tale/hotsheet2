@@ -248,8 +248,12 @@ fn lifecycle(term: &str) -> Option<String> {
 }
 
 fn strip_prefix_ci<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
-    (value.len() >= prefix.len() && value[..prefix.len()].eq_ignore_ascii_case(prefix))
-        .then(|| &value[prefix.len()..])
+    // HS2-7TYHES: `get` instead of slicing, so a term whose first character is
+    // multi-byte (`ÄRGER`, `日本語`) is simply not this prefix rather than a panic.
+    value
+        .get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))
+        .and_then(|_| value.get(prefix.len()..))
 }
 
 fn unquote(value: &str) -> String {
@@ -941,6 +945,24 @@ mod tests {
 
     fn at(raw: &str) -> OffsetDateTime {
         OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339).unwrap()
+    }
+
+    /// HS2-7TYHES: a term whose first character is multi-byte is a text term; checking it
+    /// against the `is:`-style prefixes used to slice inside the character and panic.
+    #[test]
+    fn hs2_7tyhes_multibyte_terms_parse_as_text_without_panicking() {
+        let now = at("2026-10-01T12:00:00Z");
+        for term in ["ÄRGER", "日本語", "é", "αβγδ", "\"ÄR\"", "is日本"] {
+            assert!(
+                matches!(
+                    search_expression(term, now),
+                    Ok(crate::search_expression::SearchExpression::Term(
+                        crate::search_expression::SearchTerm::Text(_)
+                    ))
+                ),
+                "{term}"
+            );
+        }
     }
 
     fn ticket() -> Ticket {

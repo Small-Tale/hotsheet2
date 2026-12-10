@@ -726,6 +726,12 @@ query(filter, sort, text?, paging) -> TicketRow[]
 - **text:** an FTS5 `MATCH` over slug/title/tags/details/notes/attachments/legacy_number
   (the `tickets_fts` columns in `crates/hotsheet-index/src/lib.rs`), joined with the structured
   filter in one SQL statement.
+  ASCII text with at least one letter or digit runs as FTS prefix tokens. Text the tokens
+  cannot express (any non-ASCII character, as in Japanese or accented words, or punctuation
+  only) uses the file scan's rule instead: a lowercased substring of the slug, title, one tag,
+  the details, one note, or one attachment name. So it finds what the file scan finds and never
+  widens to the whole store. Multi-valued FTS columns keep values apart with U+001F, so a match
+  never spans two tags or notes (index schema 29, HS2-7TYHES).
 - **projection:** a query returns compact `TicketRow`s. The Markdown `details` body
   is the one large field, so a list is **compact by default** — the body is omitted
   (fetch it per-ticket via get, or pass `compact=false` to include it). This keeps an

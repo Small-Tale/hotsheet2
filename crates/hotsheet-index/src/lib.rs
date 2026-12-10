@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 /// id or a legacy name key, HS2-9KZSD4; 25: the claim host column, HS2-DQJPW0; 26: notes
 /// infer feedback only from a line-start marker, HS2-RG6Z9H; 27: the milestone link and own
 /// due date columns, HS2-A820C1; 28: timestamp sort keys, HS2-6G4M4D).
-const SCHEMA_VERSION: i64 = 28;
+const SCHEMA_VERSION: i64 = 29;
 const COMPARE_TIMESTAMP_BOUND: &str = "hotsheet_compare_timestamp_bound";
 const CREATED_ORDER_SQL: &str = "t.created_sort_key";
 const UPDATED_ORDER_SQL: &str = "t.updated_sort_key";
@@ -422,6 +422,28 @@ impl Index {
                 let value = context.get::<Option<String>>(0)?;
                 let bound = context.get_or_create_aux(1, |raw| raw.as_str().map(Timestamp::new))?;
                 Ok(value.map(|raw| Timestamp::new(raw).compare_bound(&bound) as i64))
+            },
+        )?;
+        // HS2-7TYHES: the file scan's text rule (`ops::matches_text`) for a search FTS
+        // tokens cannot express. Arguments: the lowercased needle, then the FTS row's
+        // slug, title, tags, details, notes, and attachments; multi-valued columns keep
+        // each value apart with FTS_VALUE_SEPARATOR, so a match never spans two values.
+        conn.create_scalar_function(
+            TEXT_CONTAINS,
+            7,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |context| {
+                let needle = context.get::<String>(0)?;
+                for column in 1..7 {
+                    let value = context.get::<Option<String>>(column)?.unwrap_or_default();
+                    if value
+                        .split(FTS_VALUE_SEPARATOR)
+                        .any(|part| part.to_lowercase().contains(&needle))
+                    {
+                        return Ok(1_i64);
+                    }
+                }
+                Ok(0_i64)
             },
         )?;
         // HS2-M9F08J: 1 only when both are valid instants and the first is later, so a
@@ -823,20 +845,20 @@ impl Index {
             .iter()
             .map(|n| n.text.as_str())
             .collect::<Vec<_>>()
-            .join(" ");
+            .join(FTS_VALUE_SEPARATOR);
         let attachments = t
             .attachments
             .iter()
             .map(|attachment| attachment.filename.as_str())
             .collect::<Vec<_>>()
-            .join(" ");
+            .join(FTS_VALUE_SEPARATOR);
         self.conn
             .execute("DELETE FROM tickets_fts WHERE rowid=?1", params![rowid])?;
         #[cfg(test)]
         write_fault::check(write_fault::Point::AfterFtsDelete)?;
         self.conn.execute(
             "INSERT INTO tickets_fts(rowid,slug,title,tags,details,notes,attachments,legacy_number) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![rowid, t.slug, t.title, t.tags.join(" "), t.details, notes, attachments, t.legacy_number.clone().unwrap_or_default()],
+            params![rowid, t.slug, t.title, t.tags.join(FTS_VALUE_SEPARATOR), t.details, notes, attachments, t.legacy_number.clone().unwrap_or_default()],
         )?;
         // Last: the hash reconcile compares, once every other row is in place.
         self.conn.execute(
@@ -1611,14 +1633,26 @@ impl Index {
             args.push(Box::new(q.tags.len() as i64));
         }
         let mut from = "tickets t".to_string();
-        if let Some(text) = fts_query(q.text.as_deref()) {
-            // Keep FTS as the outer loop. With an `id` sort SQLite otherwise prefers the
-            // `(store_id,id)` index and probes FTS once per ticket, turning a selective
-            // bounded search back into O(store size). The explicit CROSS JOIN preserves
-            // the FTS-first plan and sorts only its matches.
-            from = "tickets_fts f CROSS JOIN tickets t ON f.rowid = t.rowid".to_string();
-            wheres.push("f.tickets_fts MATCH ?".into());
-            args.push(Box::new(text));
+        match q.text.as_deref().map(text_match) {
+            Some(TextMatch::Fts(text)) => {
+                // Keep FTS as the outer loop. With an `id` sort SQLite otherwise prefers the
+                // `(store_id,id)` index and probes FTS once per ticket, turning a selective
+                // bounded search back into O(store size). The explicit CROSS JOIN preserves
+                // the FTS-first plan and sorts only its matches.
+                from = "tickets_fts f CROSS JOIN tickets t ON f.rowid = t.rowid".to_string();
+                wheres.push("f.tickets_fts MATCH ?".into());
+                args.push(Box::new(text));
+            }
+            // HS2-7TYHES: text FTS tokens cannot express (non-ASCII, or punctuation only)
+            // is matched as the file scan matches it, never dropped.
+            Some(TextMatch::Substring(needle)) => {
+                from = "tickets_fts f CROSS JOIN tickets t ON f.rowid = t.rowid".to_string();
+                wheres.push(format!(
+                    "{TEXT_CONTAINS}(?, f.slug, f.title, f.tags, f.details, f.notes, f.attachments) = 1"
+                ));
+                args.push(Box::new(needle));
+            }
+            Some(TextMatch::Blank) | None => {}
         }
 
         let order = match q.sort {
@@ -2098,12 +2132,19 @@ fn expression_sql(
                     None => compare,
                 }
             }
-            T::Text(text) => match fts_query(Some(text)) {
-                Some(query) => {
+            T::Text(text) => match text_match(text) {
+                TextMatch::Fts(query) => {
                     args.push(Box::new(query));
                     "t.rowid IN (SELECT rowid FROM tickets_fts WHERE tickets_fts MATCH ?)".into()
                 }
-                None => "0".into(),
+                TextMatch::Substring(needle) => {
+                    args.push(Box::new(needle));
+                    format!(
+                        "t.rowid IN (SELECT rowid FROM tickets_fts WHERE {TEXT_CONTAINS}(?, slug, title, tags, details, notes, attachments) = 1)"
+                    )
+                }
+                // A blank text term matches nothing, as `SearchTerm::Text` does in memory.
+                TextMatch::Blank => "0".into(),
             },
         },
     }
@@ -2128,16 +2169,44 @@ fn effective_deadline_sql(
     format!("hotsheet_due_deadline_ms({date}, ?)")
 }
 
-fn fts_query(text: Option<&str>) -> Option<String> {
-    let text = text?;
-    let q = text
-        .split(|character: char| !character.is_ascii_alphanumeric())
-        .map(str::to_string)
-        .filter(|t| !t.is_empty())
-        .map(|t| format!("{t}*"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    (!q.is_empty()).then_some(q)
+/// The SQL function behind [`TextMatch::Substring`] (HS2-7TYHES).
+const TEXT_CONTAINS: &str = "hotsheet_text_contains";
+
+/// Joins the values of a multi-valued FTS column (tags, notes, attachments). The FTS
+/// tokenizer treats it as a separator, and the substring match splits on it so a needle
+/// never matches across two values (HS2-7TYHES).
+const FTS_VALUE_SEPARATOR: &str = "\u{1f}";
+
+/// How one text search runs against the index.
+#[derive(Debug, PartialEq, Eq)]
+enum TextMatch {
+    /// ASCII text with at least one alphanumeric token: an FTS5 prefix query.
+    Fts(String),
+    /// Text FTS tokens cannot express (any non-ASCII character, or no ASCII alphanumeric
+    /// token): the file scan's lowercased substring rule (HS2-7TYHES), so a Japanese,
+    /// mixed-script, or punctuation-only search finds what the file scan finds instead of
+    /// dropping its condition and returning the whole store.
+    Substring(String),
+    /// Only whitespace: no text condition.
+    Blank,
+}
+
+fn text_match(text: &str) -> TextMatch {
+    if text.trim().is_empty() {
+        return TextMatch::Blank;
+    }
+    if text.is_ascii() {
+        let query = text
+            .split(|character: char| !character.is_ascii_alphanumeric())
+            .filter(|token| !token.is_empty())
+            .map(|token| format!("{token}*"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !query.is_empty() {
+            return TextMatch::Fts(query);
+        }
+    }
+    TextMatch::Substring(text.to_lowercase())
 }
 
 #[cfg(test)]
