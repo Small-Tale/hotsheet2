@@ -15,6 +15,10 @@
 //! ci-staged batches (HS2-GT57BQ, `batch_staged.rs`) add a `staging` record and three
 //! states. A ledger holding one is written as version two, which a batch-only executable
 //! refuses.
+//!
+//! Managed completion intents (HS2-Q0SN8S, `batch_replay.rs`) add a member's
+//! `completion_operation`. A ledger holding one is written as version three, which older
+//! executables refuse, so none of them can drop the intent on a rewrite.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,8 +31,13 @@ use super::*;
 /// The ledger file in the coordination directory.
 pub const LEDGER_FILE: &str = "batches.json";
 /// The newest ledger version this executable reads and writes. Version two adds staged
-/// batches (HS2-GT57BQ); a ledger without one stays at [`LEDGER_VERSION_UNSTAGED`].
-pub const LEDGER_VERSION: u32 = 2;
+/// batches (HS2-GT57BQ) and version three members' completion intents (HS2-Q0SN8S); a
+/// ledger is written at the lowest version that holds its contents.
+pub const LEDGER_VERSION: u32 = LEDGER_VERSION_COMPLETION;
+/// The version of a ledger that holds a member's completion intent (HS2-Q0SN8S).
+pub const LEDGER_VERSION_COMPLETION: u32 = 3;
+/// The version of a ledger that holds a staged batch but no completion intent (HS2-GT57BQ).
+pub const LEDGER_VERSION_STAGED: u32 = 2;
 /// The version of a ledger that holds no staged batch (HS2-9G0M3V).
 pub const LEDGER_VERSION_UNSTAGED: u32 = 1;
 const MAX_ID_CHARS: usize = 128;
@@ -199,6 +208,11 @@ pub struct BatchTicket {
     pub paths: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shipping_commits: Vec<String>,
+    /// The managed completion operation the worker admitted at handoff, before releasing its
+    /// claim (HS2-Q0SN8S, maintainer choice A). Batch green or staged promotion finalizes it,
+    /// and replay rebuilds the member's completion from its receipt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_operation: Option<String>,
 }
 
 /// One failure of a red batch run and the follow-up bug that records it.
@@ -252,6 +266,14 @@ pub struct BreakerRecovery {
 }
 
 impl BatchLedger {
+    /// Whether any member records a managed completion operation (HS2-Q0SN8S).
+    pub fn holds_completion_intent(&self) -> bool {
+        self.batches
+            .values()
+            .flat_map(|batch| &batch.tickets)
+            .any(|member| member.completion_operation.is_some())
+    }
+
     fn red_minutes(elapsed: i64) -> String {
         let minutes = elapsed.max(0) / 60;
         if minutes == 1 {
@@ -610,6 +632,8 @@ enum BatchLedgerFormatError {
     UnsupportedVersion(u32),
     #[error("batch ledger version {0} cannot hold staged batches")]
     UnexpectedStaging(u32),
+    #[error("batch ledger version {0} cannot hold completion intents")]
+    UnexpectedCompletionIntent(u32),
 }
 
 impl From<BatchLedgerFormatError> for CoordinationError {
@@ -617,9 +641,9 @@ impl From<BatchLedgerFormatError> for CoordinationError {
         let message = error.to_string();
         match error {
             BatchLedgerFormatError::UnsupportedVersion(_) => Self::UnsupportedVersion(message),
-            BatchLedgerFormatError::Decode(_) | BatchLedgerFormatError::UnexpectedStaging(_) => {
-                Self::Corrupt(message)
-            }
+            BatchLedgerFormatError::Decode(_)
+            | BatchLedgerFormatError::UnexpectedStaging(_)
+            | BatchLedgerFormatError::UnexpectedCompletionIntent(_) => Self::Corrupt(message),
         }
     }
 }
@@ -646,10 +670,17 @@ impl Coordinator {
                 ledger.version,
             )));
         }
-        if ledger.version < LEDGER_VERSION && ledger.batches.values().any(|b| b.staging.is_some()) {
+        if ledger.version < LEDGER_VERSION_STAGED
+            && ledger.batches.values().any(|b| b.staging.is_some())
+        {
             return Err(map_format(BatchLedgerFormatError::UnexpectedStaging(
                 ledger.version,
             )));
+        }
+        if ledger.version < LEDGER_VERSION_COMPLETION && ledger.holds_completion_intent() {
+            return Err(map_format(
+                BatchLedgerFormatError::UnexpectedCompletionIntent(ledger.version),
+            ));
         }
         Ok(ledger)
     }
@@ -679,6 +710,10 @@ impl Coordinator {
             let mut ledger = Self::read_ledger(&path, map_format)?;
             let before = ledger.clone();
             let result = update(state, &mut ledger)?;
+            // A completion intent needs a reader that keeps it (HS2-Q0SN8S).
+            if ledger.holds_completion_intent() {
+                ledger.version = ledger.version.max(LEDGER_VERSION_COMPLETION);
+            }
             if ledger != before {
                 self.persist_pool_json(&ledger, &path)?;
             }
@@ -913,6 +948,8 @@ impl Coordinator {
                     source_commit: commit.clone(),
                     paths: paths.clone(),
                     shipping_commits: Vec::new(),
+                    // Admission at handoff records the intent (HS2-Q0SN8S follow-up wiring).
+                    completion_operation: None,
                 });
             }
             for member in &requested {
@@ -936,7 +973,7 @@ impl Coordinator {
                 staging: staged_batch,
             };
             if manifest.staging.is_some() {
-                ledger.version = LEDGER_VERSION;
+                ledger.version = ledger.version.max(LEDGER_VERSION_STAGED);
             }
             ledger.batches.insert(batch_id.to_owned(), manifest.clone());
             Ok(Ok(manifest))

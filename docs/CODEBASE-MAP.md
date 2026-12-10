@@ -1807,6 +1807,11 @@ conflict-excluding `select_batch`, `batch_open`/`abort`/`pushed`/`result`/
 The CLI side is `dispatch/coordination_batch.rs` (`coordination batch-*`, Git
 changed paths, follow-up verification); `batch_tests.rs` and
 `tests/coordination_batch.rs` pin its transitions.
+`batch_replay.rs` (HS2-Q0SN8S) replays members' managed completions from receipts: a
+member's `completion_operation` (ledger version 3) completes only when its receipt names
+the same operation, ticket and a shipping commit, and the batch is green (unstaged) or
+promoted (staged); `check_staging_tip` refuses a stale integration tip. It is pure;
+`batch_replay_tests.rs` pins it.
 `batch_staged.rs` owns ci-staged integration (HS2-GT57BQ): the staged manifest record,
 stacking on the pending tip, `batch_staged`/`batch_promote`/`batch_restage`, the staged
 CI result (implied green, invalidation above a red batch), held suspects and the

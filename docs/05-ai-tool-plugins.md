@@ -3764,8 +3764,10 @@ elapsed since the first red batch in the current interval. The next result or
   CLI requires that run's commit to contain the last red batch push.
 
 **State, without a schema bump.** Batch state lives in a ledger beside the pool,
-`<git-common-dir>/hotsheet-coordination/batches.json` (`version: 1`, or `version: 2`
-once it holds a ci-staged batch; any other version is refused). It holds each manifest (id, integrator generation, state
+`<git-common-dir>/hotsheet-coordination/batches.json` (`version: 1`, `version: 2`
+once it holds a ci-staged batch, or `version: 3` once a member records a managed
+completion intent, HS2-Q0SN8S; it is written at the lowest version that holds its
+contents, a lower version holding a newer record is refused, and so is any other version). It holds each manifest (id, integrator generation, state
 `integrating|aborted|ci|green|red`, members with qualified tickets, source commit,
 paths and shipping commits, main commit, smoke checks, run, abort reason, failures
 with follow-ups) and the breaker. The ledger is read and written under the pool's
@@ -3781,7 +3783,7 @@ The pool schema stays at eight:
 
 Every batch transition is idempotent by batch id, so replaying a command repairs a
 write interrupted between the two files. `coordination capabilities` reports
-`integration_batches` (the newest ledger version, `2` since HS2-GT57BQ), and the
+`integration_batches` (the newest ledger version, `3` since HS2-Q0SN8S), and the
 integrator uses only an executable that reports it. `coordination batch-status` prints the ledger. `status` and `next` report
 `batches` (effective strategy, breaker, and batches whose tickets are not all done)
 once a ledger exists, and the ledger takes part in the snapshot cursor.

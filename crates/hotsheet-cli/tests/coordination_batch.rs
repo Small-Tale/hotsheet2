@@ -505,7 +505,7 @@ fn hs2_9g0m3v_smoke_failure_abort_and_serial_sessions_never_batch() {
     );
     let capabilities = json(&f, &["capabilities"]);
     // HS2-GT57BQ: ledger version two adds staged batches.
-    assert_eq!(capabilities["integration_batches"], 2);
+    assert_eq!(capabilities["integration_batches"], 3);
     let strategies = json(&f, &["strategies"]);
     let batch = strategies["registry"]
         .as_array()

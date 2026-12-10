@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::batch::{BatchConclusion, BatchFailure, BatchState, LEDGER_FILE, LEDGER_VERSION};
+use super::batch::{BatchConclusion, BatchFailure, BatchState, LEDGER_FILE, LEDGER_VERSION_STAGED};
 use super::batch_staged::StagingOpen;
 use super::batch_staged::cadence_status;
 use super::strategy::CircuitBreaker;
@@ -260,7 +260,7 @@ fn hs2_gt57bq_staged_batch_reaches_main_only_after_green_and_exact_promotion() {
     // The ledger holding a staged batch is version two.
     let on_disk: serde_json::Value =
         serde_json::from_slice(&std::fs::read(c.directory.join(LEDGER_FILE)).unwrap()).unwrap();
-    assert_eq!(on_disk["version"], LEDGER_VERSION);
+    assert_eq!(on_disk["version"], LEDGER_VERSION_STAGED);
     // Neither CI nor a green run alone lets a staged ticket complete.
     let before = c.state().unwrap();
     let ledger_before = fs::read(c.directory.join(LEDGER_FILE)).unwrap();
@@ -735,7 +735,7 @@ fn hs2_8198m1_staged_elapsed_trip_and_legacy_view_preserve_recovery() {
     let mut legacy: serde_json::Value =
         serde_json::from_slice(&fs::read(&ledger_path).unwrap()).unwrap();
     assert_eq!(legacy["breaker"]["tripped"]["reason"], expected);
-    assert_eq!(legacy["version"], LEDGER_VERSION);
+    assert_eq!(legacy["version"], LEDGER_VERSION_STAGED);
     legacy["breaker"]["tripped"]["reason"] =
         "main has been red for 30 minutes, reaching the limit of 30".into();
     let legacy_bytes = serde_json::to_vec_pretty(&legacy).unwrap();
@@ -989,7 +989,8 @@ fn hs2_gt57bq_ledger_version_one_cannot_hold_staged_batches() {
     let path = c.directory.join(LEDGER_FILE);
     let mut ledger: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    for (version, message) in [(1, "cannot hold staged batches"), (3, "not supported")] {
+    // Version three (HS2-Q0SN8S) is a superset that still holds staged batches; four is unknown.
+    for (version, message) in [(1, "cannot hold staged batches"), (4, "not supported")] {
         ledger["version"] = version.into();
         std::fs::write(&path, serde_json::to_vec(&ledger).unwrap()).unwrap();
         assert!(error(c.batch_ledger()).contains(message), "{version}");

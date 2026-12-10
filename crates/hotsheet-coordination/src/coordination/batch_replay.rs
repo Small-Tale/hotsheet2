@@ -1,0 +1,193 @@
+//! Replaying batch members' managed completions from receipts (HS2-Q0SN8S).
+//!
+//! The maintainer chose "Reserve at handoff": a worker admits each member's completion
+//! reservation before releasing its claim, the ledger records the reservation's
+//! `completion_operation`, and batch green (or staged promotion) finalizes it with the
+//! serial protocol's one receipt per ticket. The local ledger is then only a projection:
+//! a fresh clone, or a host the owner moved to, rebuilds each member's completion from the
+//! durable receipts on the ticket remote, and never needs a second code push.
+//!
+//! Everything here is pure. The caller reads receipts through the managed completion store
+//! and passes their facts in, so replay can be tested without Git and can never publish.
+
+use std::collections::BTreeSet;
+
+use serde::Serialize;
+
+use super::batch::{BatchLedger, BatchManifest, BatchState, BatchTicket};
+
+/// The facts replay needs from one verified completion receipt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReceiptFacts {
+    /// The receipt's operation id.
+    pub operation: String,
+    /// The completed ticket's native id.
+    pub ticket: String,
+    /// The code commit the completion published.
+    pub publication: String,
+}
+
+/// What a member's receipt says about its completion.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum MemberCompletion {
+    /// The member records no completion intent: an older handoff, completed the legacy way.
+    Legacy,
+    /// The intent is recorded but no receipt exists yet: finalization is still owed.
+    Pending,
+    /// The receipt completes the member with this publication; nothing is pushed again.
+    Completed { publication: String },
+    /// The receipt or the ledger disagrees, so replay refuses to complete the member.
+    Refused { reason: String },
+}
+
+/// One member's replayed completion.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MemberReplay {
+    pub batch: String,
+    pub assignment: String,
+    pub slug: String,
+    #[serde(flatten)]
+    pub completion: MemberCompletion,
+}
+
+/// Whether the batch's code is where a completion may be finalized: an unstaged batch once
+/// its covering CI run is green, a staged batch only once it is promoted to `main`.
+pub fn finalizable(batch: &BatchManifest) -> bool {
+    match batch.staging {
+        None => batch.state == BatchState::Green,
+        Some(_) => batch.state == BatchState::Promoted,
+    }
+}
+
+/// Replay every member of every batch from its receipt. `receipt` looks up the verified
+/// receipt for an operation id. Members appear in batch id, then integration, order.
+pub fn replay_completions(
+    ledger: &BatchLedger,
+    receipt: impl Fn(&str) -> Option<ReceiptFacts>,
+) -> Vec<MemberReplay> {
+    let mut seen = BTreeSet::new();
+    let mut replays = Vec::new();
+    for (id, batch) in &ledger.batches {
+        for member in &batch.tickets {
+            let completion = match member.completion_operation.as_deref() {
+                None => MemberCompletion::Legacy,
+                Some(operation) if !seen.insert(operation.to_owned()) => {
+                    MemberCompletion::Refused {
+                        reason: format!(
+                            "operation {operation} is recorded for more than one batch member"
+                        ),
+                    }
+                }
+                Some(operation) => replay_member(batch, member, operation, receipt(operation)),
+            };
+            replays.push(MemberReplay {
+                batch: id.clone(),
+                assignment: member.assignment.clone(),
+                slug: member.slug.clone(),
+                completion,
+            });
+        }
+    }
+    replays
+}
+
+fn replay_member(
+    batch: &BatchManifest,
+    member: &BatchTicket,
+    operation: &str,
+    receipt: Option<ReceiptFacts>,
+) -> MemberCompletion {
+    let refuse = |reason: String| MemberCompletion::Refused { reason };
+    let Some(receipt) = receipt else {
+        return MemberCompletion::Pending;
+    };
+    if receipt.operation != operation {
+        return refuse(format!(
+            "the receipt for {operation} names operation {}",
+            receipt.operation
+        ));
+    }
+    if receipt.ticket != member.ticket.native_id {
+        return refuse(format!(
+            "the receipt for {operation} completes ticket {}, not {}",
+            receipt.ticket, member.ticket.native_id
+        ));
+    }
+    if !member.shipping_commits.contains(&receipt.publication) {
+        return refuse(format!(
+            "the receipt for {operation} publishes {}, which is not among {}'s shipping commits",
+            receipt.publication, member.slug
+        ));
+    }
+    if !finalizable(batch) {
+        // A receipt before green or promotion means the completion ran ahead of the
+        // batch's verification; replay never confirms it (denied or pending promotion).
+        return refuse(format!(
+            "batch {} is {}, so {}'s completion cannot be final yet",
+            batch.id, batch.state, member.slug
+        ));
+    }
+    MemberCompletion::Completed {
+        publication: receipt.publication,
+    }
+}
+
+/// Refuse to act on a staged batch whose integration branch has moved past it to something
+/// that does not contain it. The tip is current when it is this batch's staged commit or a
+/// staged commit of a batch stacked above it; anything else is stale (HS2-Q0SN8S).
+pub fn check_staging_tip(
+    ledger: &BatchLedger,
+    batch_id: &str,
+    integration_tip: &str,
+) -> Result<(), String> {
+    let Some(batch) = ledger.batches.get(batch_id) else {
+        return Err(format!("unknown batch {batch_id}"));
+    };
+    let Some(staging) = batch.staging.as_ref() else {
+        return Err(format!("batch {batch_id} is not staged"));
+    };
+    let Some(staged) = staging.staged_commit.as_deref() else {
+        return Err(format!("batch {batch_id} has no staged commit yet"));
+    };
+    if staged == integration_tip {
+        return Ok(());
+    }
+    let stacked_above = ledger.batches.iter().any(|(id, other)| {
+        id != batch_id
+            && !other.state.released()
+            && other
+                .staging
+                .as_ref()
+                .is_some_and(|s| s.staged_commit.as_deref() == Some(integration_tip))
+            && stacks_on(ledger, id, batch_id)
+    });
+    if stacked_above {
+        Ok(())
+    } else {
+        Err(format!(
+            "integration tip {integration_tip} is neither batch {batch_id}'s staged commit {staged} nor a batch stacked on it; refusing a stale staging tip"
+        ))
+    }
+}
+
+fn stacks_on(ledger: &BatchLedger, id: &str, ancestor: &str) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut next = ledger
+        .batches
+        .get(id)
+        .and_then(|b| b.staging.as_ref()?.parent.clone());
+    while let Some(parent) = next {
+        if parent == ancestor {
+            return true;
+        }
+        if !seen.insert(parent.clone()) {
+            return false;
+        }
+        next = ledger
+            .batches
+            .get(&parent)
+            .and_then(|b| b.staging.as_ref()?.parent.clone());
+    }
+    false
+}
