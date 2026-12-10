@@ -1865,9 +1865,11 @@ test('HS2-BR75V8 HS2-D66S3D HS2-4RBNTY selects groups and merges or deletes seve
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu', { name: 'Zeta one Group Actions' })).toBeHidden();
     // HS2-BR75V8: Cmd (macOS) or Ctrl toggles; Shift extends from the last toggled row.
-    await row('Zeta three').click({ modifiers: ['ControlOrMeta'] });
+    // The app's command modifier follows the platform the page reports, not the test host (HS2-5YZBPA).
+    const toggle = await appCommandModifier(page);
+    await row('Zeta three').click({ modifiers: [toggle] });
     expect(await pressed()).toEqual(['Zeta one', 'Zeta three']);
-    await row('Zeta one').click({ modifiers: ['ControlOrMeta'] });
+    await row('Zeta one').click({ modifiers: [toggle] });
     expect(await pressed()).toEqual(['Zeta three']);
     // Rows sort by name (four, one, three, two); the anchor is Zeta one, the last toggled row.
     await row('Zeta four').click({ modifiers: ['Shift'] });
@@ -1877,8 +1879,8 @@ test('HS2-BR75V8 HS2-D66S3D HS2-4RBNTY selects groups and merges or deletes seve
     expect(await pressed()).toEqual(['Zeta two']);
     await page.keyboard.press('Escape');
     await row('Zeta one').click();
-    await row('Zeta two').click({ modifiers: ['ControlOrMeta'] });
-    await row('Zeta three').click({ modifiers: ['ControlOrMeta'] });
+    await row('Zeta two').click({ modifiers: [toggle] });
+    await row('Zeta three').click({ modifiers: [toggle] });
     await row('Zeta two').click({ button: 'right' });
     expect((await pressed()).length).toBe(3);
     await expect(page.getByRole('menu', { name: 'Actions for 3 Selected Groups' })).toBeVisible();
@@ -1912,7 +1914,7 @@ test('HS2-BR75V8 HS2-D66S3D HS2-4RBNTY selects groups and merges or deletes seve
 
     // Delete Groups… asks once, then deletes every selected group; at narrow widths the toolbar's
     // overflow menu carries the same entry.
-    await row('Zeta four').click({ modifiers: ['ControlOrMeta'] });
+    await row('Zeta four').click({ modifiers: [toggle] });
     await page.setViewportSize({ width: 460, height: 900 });
     await settle(page);
     await page.getByRole('button', { name: 'More Workspace Controls' }).click();

@@ -85,6 +85,8 @@ const CORE = {
     'automation',
     'ai',
     'guidance',
+    // HS2-6HNKGA: Ticket guidance is core like Project guidance; no feature switch hides it.
+    'ticket-guidance',
     'lifecycle',
     'terminals',
     'permissions',

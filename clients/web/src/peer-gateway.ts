@@ -33,6 +33,9 @@ export const PEER_GATEWAY_PREFIXES = [
   // HS2-9A60CG: machine-wide announcer switches, guarded by the server like `tts` and `standby-settings`.
   'announcer',
   'batch',
+  // HS2-MSXYJN: a device's own renewal; the server answers only an mTLS handshake fingerprint, which a
+  // forwarded request never carries, so forwarding it grants nothing.
+  'cert-renewal',
   'checkouts',
   'claim-next',
   'command-groups',

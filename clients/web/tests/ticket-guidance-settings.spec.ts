@@ -225,6 +225,6 @@ test('HS2-6HNKGA Ticket guidance edits auto_context per category and tag in the 
     await expect(reloaded.locator('[data-guidance-key="feature"] [data-guidance-off]')).toBeVisible();
     expect((await layers()).layers.shared).toEqual([{ type: 'category', key: 'feature', text: '' }]);
   } finally {
-    await server.stop();
+    await server.stop(page);
   }
 });
