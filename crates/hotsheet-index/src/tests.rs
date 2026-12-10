@@ -973,7 +973,7 @@ fn hs2_7tyhes_non_ascii_and_punctuation_text_matches_the_file_scan() {
         assert_eq!(indexed, expected, "expr={quoted}");
     }
 
-    // ASCII text keeps the FTS prefix search.
+    // ASCII text also matches within words (HS2-H5RN1C).
     let ascii = TicketQuery {
         text: Some("brid".into()),
         ..Default::default()
@@ -3306,7 +3306,8 @@ fn derived_feedback_projection_is_pinned_to_index_schema_version_hs2_4zfb8k() {
         // mid-line note no longer needs feedback (HS2-RG6Z9H); 27: the milestone and due
         // date columns (HS2-A820C1); 28: cached timestamp sort keys (HS2-6G4M4D); 29: FTS
         // multi-valued columns separate values with U+001F for the substring match (HS2-7TYHES).
-        (29, vec![true, false, true, false, true, false]),
+        // 30: literal trigram text search (HS2-H5RN1C).
+        (30, vec![true, false, true, false, true, false]),
         "feedback_needed derivation changed: bump the index SCHEMA_VERSION (HS2-4ZFB8K)"
     );
 }

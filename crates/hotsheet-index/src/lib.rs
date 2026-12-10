@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 /// id or a legacy name key, HS2-9KZSD4; 25: the claim host column, HS2-DQJPW0; 26: notes
 /// infer feedback only from a line-start marker, HS2-RG6Z9H; 27: the milestone link and own
 /// due date columns, HS2-A820C1; 28: timestamp sort keys, HS2-6G4M4D).
-const SCHEMA_VERSION: i64 = 29;
+const SCHEMA_VERSION: i64 = 30;
 const COMPARE_TIMESTAMP_BOUND: &str = "hotsheet_compare_timestamp_bound";
 const CREATED_ORDER_SQL: &str = "t.created_sort_key";
 const UPDATED_ORDER_SQL: &str = "t.updated_sort_key";
@@ -161,7 +161,7 @@ CREATE INDEX idx_assignees ON assignees(store_id, assignee);
 CREATE TABLE reviews (store_id TEXT, ticket_id TEXT, who TEXT, requested_by TEXT);
 CREATE INDEX idx_reviews ON reviews(store_id, who);
 CREATE INDEX idx_reviews_requested_by ON reviews(store_id, requested_by);
-CREATE VIRTUAL TABLE tickets_fts USING fts5(slug, title, tags, details, notes, attachments, legacy_number);
+CREATE VIRTUAL TABLE tickets_fts USING fts5(slug, title, tags, details, notes, attachments, legacy_number, tokenize='trigram case_sensitive 1');
 CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT);
 "#;
 
@@ -588,15 +588,15 @@ impl Index {
         )?;
         // HS2-7TYHES: the file scan's text rule (`ops::matches_text`) for a search FTS
         // tokens cannot express. Arguments: the lowercased needle, then the FTS row's
-        // slug, title, tags, details, notes, and attachments; multi-valued columns keep
+        // slug, title, tags, details, notes, attachments, and legacy number; multi-valued columns keep
         // each value apart with FTS_VALUE_SEPARATOR, so a match never spans two values.
         conn.create_scalar_function(
             TEXT_CONTAINS,
-            7,
+            8,
             FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
             |context| {
                 let needle = context.get::<String>(0)?;
-                for column in 1..7 {
+                for column in 1..8 {
                     let value = context.get::<Option<String>>(column)?.unwrap_or_default();
                     if value
                         .split(FTS_VALUE_SEPARATOR)
@@ -1043,7 +1043,9 @@ impl Index {
             )?;
         }
 
-        // FTS
+        // HS2-H5RN1C: normalize with Rust, exactly as the file scan does. The
+        // case-sensitive trigram tokenizer must not add SQLite's different Unicode
+        // folding (for example, long s must not become ASCII s).
         let notes = t
             .notes
             .iter()
@@ -1062,7 +1064,7 @@ impl Index {
         write_fault::check(write_fault::Point::AfterFtsDelete)?;
         self.conn.execute(
             "INSERT INTO tickets_fts(rowid,slug,title,tags,details,notes,attachments,legacy_number) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-            params![rowid, t.slug, t.title, t.tags.join(FTS_VALUE_SEPARATOR), t.details, notes, attachments, t.legacy_number.clone().unwrap_or_default()],
+            params![rowid, t.slug.to_lowercase(), t.title.to_lowercase(), t.tags.join(FTS_VALUE_SEPARATOR).to_lowercase(), t.details.to_lowercase(), notes.to_lowercase(), attachments.to_lowercase(), t.legacy_number.clone().unwrap_or_default().to_lowercase()],
         )?;
         // Last: the hash reconcile compares, once every other row is in place.
         self.conn.execute(
@@ -1844,12 +1846,12 @@ impl Index {
                 wheres.push("f.tickets_fts MATCH ?".into());
                 args.push(Box::new(text));
             }
-            // HS2-7TYHES: text FTS tokens cannot express (non-ASCII, or punctuation only)
+            // HS2-H5RN1C: text the trigram index cannot express (short or non-ASCII)
             // is matched as the file scan matches it, never dropped.
             Some(TextMatch::Substring(needle)) => {
                 from = "tickets_fts f CROSS JOIN tickets t ON f.rowid = t.rowid".to_string();
                 wheres.push(format!(
-                    "{TEXT_CONTAINS}(?, f.slug, f.title, f.tags, f.details, f.notes, f.attachments) = 1"
+                    "{TEXT_CONTAINS}(?, f.slug, f.title, f.tags, f.details, f.notes, f.attachments, f.legacy_number) = 1"
                 ));
                 args.push(Box::new(needle));
             }
@@ -2202,11 +2204,9 @@ fn json_vec(s: String) -> Vec<String> {
     serde_json::from_str(&s).unwrap_or_default()
 }
 
-/// Turn free text into an FTS5 prefix-AND query (alphanumeric tokens + `*`), or
-/// `None` if there's nothing to match. Only alphanumerics survive, so it can't inject.
 /// Compile a [`hotsheet_ticketing::search_expression::SearchExpression`] over the
 /// `tickets t` row (HS2-27QCGC). Every term reads an indexed column or facet; text terms use
-/// the FTS table with the same prefix-AND tokens as the `text` filter.
+/// the same literal substring rule as the `text` filter (HS2-H5RN1C).
 fn expression_sql(
     expression: &hotsheet_ticketing::search_expression::SearchExpression,
     args: &mut Vec<Box<dyn rusqlite::ToSql>>,
@@ -2357,7 +2357,7 @@ fn expression_sql(
                 TextMatch::Substring(needle) => {
                     args.push(Box::new(needle));
                     format!(
-                        "t.rowid IN (SELECT rowid FROM tickets_fts WHERE {TEXT_CONTAINS}(?, slug, title, tags, details, notes, attachments) = 1)"
+                        "t.rowid IN (SELECT rowid FROM tickets_fts WHERE {TEXT_CONTAINS}(?, slug, title, tags, details, notes, attachments, legacy_number) = 1)"
                     )
                 }
                 // A blank text term matches nothing, as `SearchTerm::Text` does in memory.
@@ -2399,12 +2399,9 @@ const FTS_VALUE_SEPARATOR: &str = "\u{1f}";
 /// How one text search runs against the index.
 #[derive(Debug, PartialEq, Eq)]
 enum TextMatch {
-    /// ASCII text with at least one alphanumeric token: an FTS5 prefix query.
+    /// A literal ASCII phrase of at least three characters: an FTS5 trigram query.
     Fts(String),
-    /// Text FTS tokens cannot express (any non-ASCII character, or no ASCII alphanumeric
-    /// token): the file scan's lowercased substring rule (HS2-7TYHES), so a Japanese,
-    /// mixed-script, or punctuation-only search finds what the file scan finds instead of
-    /// dropping its condition and returning the whole store.
+    /// Short or non-ASCII text uses the file scan's Unicode lowercase substring rule.
     Substring(String),
     /// Only whitespace: no text condition.
     Blank,
@@ -2414,16 +2411,11 @@ fn text_match(text: &str) -> TextMatch {
     if text.trim().is_empty() {
         return TextMatch::Blank;
     }
-    if text.is_ascii() {
-        let query = text
-            .split(|character: char| !character.is_ascii_alphanumeric())
-            .filter(|token| !token.is_empty())
-            .map(|token| format!("{token}*"))
-            .collect::<Vec<_>>()
-            .join(" ");
-        if !query.is_empty() {
-            return TextMatch::Fts(query);
-        }
+    // HS2-H5RN1C: quote the whole needle, including punctuation and spacing.
+    // Control characters include the multi-value separator and NUL; keep those
+    // out of MATCH so a phrase cannot join two independent field values.
+    if text.is_ascii() && text.len() >= 3 && !text.bytes().any(|byte| byte.is_ascii_control()) {
+        return TextMatch::Fts(format!("\"{}\"", text.to_lowercase().replace('"', "\"\"")));
     }
     TextMatch::Substring(text.to_lowercase())
 }

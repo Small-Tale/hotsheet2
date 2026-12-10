@@ -343,7 +343,12 @@ impl TimestampRange {
 /// Run a query: read the store, filter, sort, and (if set) cap to `limit`.
 pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError> {
     let mut tickets = store.list_tickets()?;
-    let text = q.text.as_deref().map(str::to_lowercase);
+    // HS2-H5RN1C: a blank filter clears search, as it does in the index.
+    let text = q
+        .text
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+        .map(str::to_lowercase);
     let created = TimestampRange::new(q.created_after.as_deref(), q.created_before.as_deref());
     let updated = TimestampRange::new(q.updated_after.as_deref(), q.updated_before.as_deref());
     let completed =
@@ -571,6 +576,9 @@ pub fn resolve(store: &FsStore, needle: &str) -> Result<Option<Ticket>, StoreErr
 
 pub(crate) fn matches_text(t: &Ticket, needle_lower: &str) -> bool {
     t.slug.to_lowercase().contains(needle_lower)
+        || t.legacy_number
+            .as_ref()
+            .is_some_and(|number| number.to_lowercase().contains(needle_lower))
         || t.title.to_lowercase().contains(needle_lower)
         || t.tags
             .iter()

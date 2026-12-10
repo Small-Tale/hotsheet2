@@ -2470,6 +2470,15 @@ remote-tracking default branch to include the commit, refresh, and check **Merge
 fixture's cached default reference and confirm **Unknown**. Inspect the report and switch back to
 **All Commits** at 1440, 1100, and 390 px, then return to 1440 px.
 
+### Literal ticket text search (HS2-H5RN1C)
+
+In an isolated synthetic checkout, create a ticket containing `hotsheet` and `HS-12`,
+and a separate ticket containing `HS-5` and `1234`. Search `sheet`, then `HS-12`:
+only the first ticket appears. Clear search to restore both; combine `type:bug AND sheet`
+to check the Boolean path. Check the search field and result row at 1440, 800, and
+390 px and after returning to 1440 px in both color schemes. The automated
+`literal-text-search.spec.ts` exercises the real server and captures these states.
+
 ## Jobs in List and Started (HS2-JR20NM)
 
 Use a synthetic isolated checkout and its rebuilt hosting server. Start a reported

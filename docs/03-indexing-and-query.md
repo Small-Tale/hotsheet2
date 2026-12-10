@@ -3,7 +3,7 @@
 > **Status: v1 built (HS2-5 + HS2-6).** `crates/hotsheet-index` — a disposable
 > SQLite + FTS5 cache (`Index`: schema/upsert/delete/`rebuild_from_store`/query +
 > `hash_bytes`). The server builds an in-memory index on start, serves `GET /tickets`
-> from it (structured filter + FTS prefix search), and runs a **`notify` filesystem
+> from it (structured filter + literal substring search), and runs a **`notify` filesystem
 > watcher** (`spawn_watcher`, debounced) that reindexes changed files by content-hash
 > and broadcasts change events — so a CLI/git edit shows up live. The index is
 > **file-backed** at `${HOTSHEET_HOME:-~/.hotsheet2}/index/<store-hash>.v<schema>.sqlite` (one file per store,
@@ -30,8 +30,9 @@ queries the host.
 
 Checkout text search includes connected GitHub Issues, GitLab, and Jira sources.
 External list responses are matched locally against the issue key, title, description,
-and labels using the same all-term word-prefix rule as the git index. Provider notes
-are read on detail requests and are not searched in external list results.
+and labels using an all-term word-prefix rule. Aligning that external-provider rule
+with local literal substring search is tracked by HS2-ZXRWEP. Provider notes are read
+on detail requests and are not searched in external list results.
 
 Search scope follows the currently selected sidebar view. Queue, Backlog, and Archive
 apply their collection predicate before the bounded search page, including for exact-slug
@@ -187,9 +188,8 @@ CREATE TABLE assignees  (store_id TEXT, ticket_id TEXT, person TEXT);        -- 
 CREATE TABLE reviews    (store_id TEXT, ticket_id TEXT, person TEXT, kind TEXT); -- review_requests (kind: work|feedback|review|fyi) — §10.2
 
 CREATE VIRTUAL TABLE tickets_fts USING fts5(
-  slug, title, tags, details, notes,
-  content='',                          -- external-content or contentless; tuned at build
-  tokenize='unicode61 remove_diacritics 2'
+  slug, title, tags, details, notes, attachments, legacy_number,
+  tokenize='trigram case_sensitive 1'   -- Rust lowercases values before indexing
 );
 
 CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT);   -- schema version, last full reindex, watermark
@@ -749,15 +749,21 @@ query(filter, sort, text?, paging) -> TicketRow[]
   and cursor comparisons reuse it. Schema 28 rebuilds the disposable cache to
   populate these keys. The row carries its original timestamp string. HTTP and MCP
   checkout reads both accept `direction=ascending|descending` and default to ascending.
-- **text:** an FTS5 `MATCH` over slug/title/tags/details/notes/attachments/legacy_number
-  (the `tickets_fts` columns in `crates/hotsheet-index/src/lib.rs`), joined with the structured
-  filter in one SQL statement.
-  ASCII text with at least one letter or digit runs as FTS prefix tokens. Text the tokens
-  cannot express (any non-ASCII character, as in Japanese or accented words, or punctuation
-  only) uses the file scan's rule instead: a lowercased substring of the slug, title, one tag,
-  the details, one note, or one attachment name. So it finds what the file scan finds and never
-  widens to the whole store. Multi-valued FTS columns keep values apart with U+001F, so a match
-  never spans two tags or notes (index schema 29, HS2-7TYHES).
+- **text:** a literal, lowercased substring of the slug, retained legacy number, title,
+  one tag, details, one note, or one attachment name. The index, file scan, and Boolean
+  expression text terms use the same rule (HS2-H5RN1C): `sheet` matches `hotsheet`, while
+  `HS-12` does not match reordered words `HS-5 … 1234`. Quotes, punctuation, and spaces
+  inside a nonblank needle are literal. An empty or whitespace-only direct filter clears
+  search; a blank Boolean text term is false.
+  ASCII needles of at least three characters use a quoted FTS5 trigram phrase. Indexed
+  text and needles use Rust's Unicode lowercase operation; the tokenizer is case-sensitive
+  so SQLite cannot introduce a different case-folding rule. Short, non-ASCII, and
+  control-character needles use the substring function. Multi-valued columns keep values
+  apart with U+001F, and a match never spans two tags or notes (HS2-7TYHES).
+  Schema 30 rebuilds the disposable cache with this tokenizer; ticket files do not migrate.
+  [The 8k/10k synthetic measurements](performance/2026-12-11-literal-text-search.md)
+  record query p95 below 10 ms without competing builds and 5–8% rebuild overhead,
+  along with the loaded-host run that exceeded 20 ms.
 - **projection:** a query returns compact `TicketRow`s. The Markdown `details` body
   is the one large field, so a list is **compact by default** — the body is omitted
   (fetch it per-ticket via get, or pass `compact=false` to include it). This keeps an
@@ -1018,7 +1024,7 @@ id}` for a Git store (`store:{id}` for legacy metadata) or `connection:{connecti
   `attachment:` globs, the lifecycle date bounds, `milestone:` and `has:milestone` (a
   checkout resolves titles through its milestone registry; HS2-958JQ1), and text.
   - The SQLite index compiles the expression to one SQL condition before the page is cut.
-    Text terms use the FTS prefix tokens of the `text` filter.
+    Text terms use the literal substring semantics of the `text` filter.
   - The file scan and provider pages evaluate the same expression in memory.
   - A checkout supports `due:`, `is:overdue`, and `has:commit` (HS2-95HEEQ). The sources
     share the checkout's open milestone dates, project time zone, and bounded Git history
