@@ -12,6 +12,7 @@ mod backend;
 mod cancel;
 mod clock;
 mod codec;
+mod compensate;
 mod config;
 pub mod conformance;
 mod error;

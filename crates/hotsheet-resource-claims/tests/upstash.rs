@@ -913,3 +913,124 @@ fn hs2_k9j1rk_urls_and_prefixes_are_checked_before_anything_is_stored() {
     let mut none = BackendConfiguration::new("up", BackendKind::UpstashRedis);
     assert!(none.as_mut().is_err() || none.unwrap().validate().is_err());
 }
+
+/// HS2-Q9HWQC: a transport that sends each command, so the fake applies it, and then loses
+/// the answer of the scripts named in `lose` (as a cut connection or a timeout would).
+/// `garble` instead answers such a script with an incomplete `ok` reply.
+struct LostReplies {
+    inner: UreqTransport,
+    lose: std::sync::Mutex<Vec<&'static str>>,
+    garble: bool,
+}
+
+impl LostReplies {
+    fn script_of(args: &[serde_json::Value]) -> Option<String> {
+        let script = args.get(1)?.as_str()?;
+        let name = script.lines().next()?.strip_prefix("-- hs2rc:")?;
+        Some(name.split(':').next()?.to_owned())
+    }
+}
+
+impl upstash::transport::RestTransport for LostReplies {
+    fn command(
+        &self,
+        args: &[serde_json::Value],
+    ) -> Result<serde_json::Value, upstash::transport::RestError> {
+        let answer = self.inner.command(args)?;
+        let script = Self::script_of(args);
+        let mut lose = self.lose.lock().unwrap();
+        if let Some(at) = lose
+            .iter()
+            .position(|name| script.as_deref() == Some(*name))
+        {
+            lose.remove(at);
+            if self.garble {
+                return Ok(serde_json::json!(["ok"]));
+            }
+            return Err(upstash::transport::RestError::Unreachable(
+                "connection reset while reading the reply".into(),
+            ));
+        }
+        Ok(answer)
+    }
+
+    fn pipeline(
+        &self,
+        commands: &[Vec<serde_json::Value>],
+    ) -> Result<Vec<serde_json::Value>, upstash::transport::RestError> {
+        self.inner.pipeline(commands)
+    }
+
+    fn subscribe(
+        &self,
+        channel: &str,
+        lifetime: Duration,
+    ) -> Result<Box<dyn upstash::transport::Subscription>, upstash::transport::RestError> {
+        self.inner.subscribe(channel, lifetime)
+    }
+}
+
+fn losing(fake: &Fake, lose: &[&'static str], garble: bool) -> UpstashBackend {
+    UpstashBackend::new(
+        "up",
+        "hs2rc",
+        Arc::new(LostReplies {
+            inner: UreqTransport::new(&fake.url, TOKEN),
+            lose: std::sync::Mutex::new(lose.to_vec()),
+            garble,
+        }),
+        None,
+    )
+}
+
+/// HS2-Q9HWQC: the acquire script ran but its answer was lost. The acquire releases the
+/// grant with the token it minted before reporting `backend_unreachable`, so the resource is
+/// free rather than held for the whole lease by a claim nobody has a token for.
+#[test]
+fn hs2_q9hwqc_a_lost_acquire_reply_releases_the_grant_it_made() {
+    let fake = Fake::start();
+    let vm = target("vms/lost-reply");
+    let error = losing(&fake, &["acquire"], false)
+        .acquire(&vm, &lease(3600))
+        .unwrap_err();
+    assert_eq!(error.code(), "backend_unreachable");
+    assert!(error.to_string().contains("was released"), "{error}");
+    let plain = backend(&fake);
+    assert_eq!(plain.get(&vm).unwrap(), None, "no orphaned claim holds it");
+    let grant = plain.acquire(&vm, &lease(60)).unwrap();
+    plain.release(grant.renewal_token.expose()).unwrap();
+
+    // An unreadable `ok` reply is refused and withdrawn the same way.
+    let error = losing(&fake, &["acquire"], true)
+        .acquire(&vm, &lease(3600))
+        .unwrap_err();
+    assert_eq!(error.code(), "storage");
+    assert!(error.to_string().contains("was released"), "{error}");
+    assert_eq!(plain.get(&vm).unwrap(), None);
+}
+
+/// HS2-Q9HWQC: when the compensating release is lost too, the error says a claim may remain
+/// until its lease ends rather than that nothing changed; an answered `held_by` releases
+/// nothing and leaves the holder untouched.
+#[test]
+fn hs2_q9hwqc_an_unconfirmed_withdrawal_is_reported_and_a_holder_is_untouched() {
+    let fake = Fake::start();
+    let vm = target("vms/unknown-outcome");
+    let error = losing(&fake, &["acquire", "release"], false)
+        .acquire(&vm, &lease(60))
+        .unwrap_err();
+    assert_eq!(error.code(), "backend_unreachable");
+    assert!(error.to_string().contains("lapses"), "{error}");
+
+    let other = target("vms/held");
+    let plain = backend(&fake);
+    let holder = plain.acquire(&other, &lease(60)).unwrap();
+    let refused = losing(&fake, &[], false)
+        .acquire(&other, &lease(60))
+        .unwrap_err();
+    assert_eq!(refused.code(), "held_by");
+    assert_eq!(
+        plain.get(&other).unwrap().unwrap().claim_id,
+        holder.claim.claim_id
+    );
+}

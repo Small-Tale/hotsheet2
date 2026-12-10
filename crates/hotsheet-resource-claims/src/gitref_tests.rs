@@ -506,3 +506,40 @@ fn hs2_k9zrkq_a_live_release_succeeds_and_its_fencing_token_is_then_invalid() {
         Err(ClaimError::Invalid(_))
     ));
 }
+
+/// HS2-Q9HWQC: an acquire push whose answer is lost, though the remote may have applied it,
+/// withdraws its own marker before reporting, so no claim is left that nobody holds a token
+/// for; and it never also takes a local advisory grant, since the remote may hold the claim.
+#[cfg(unix)]
+#[test]
+fn hs2_q9hwqc_an_unconfirmed_acquire_push_leaves_no_orphaned_marker() {
+    for (publish, offline) in [
+        (true, OfflinePolicy::FailClosed),
+        (true, OfflinePolicy::Provisional),
+        (false, OfflinePolicy::Provisional),
+    ] {
+        let f = fixture();
+        let a = backend(&f.a, offline);
+        let b = backend(&f.b, OfflinePolicy::FailClosed);
+        lose_push_reply(&f, publish);
+        let error = a.acquire(&target(), &request()).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                ClaimError::BackendUnreachable(_) | ClaimError::Storage(_)
+            ),
+            "{publish} {offline:?}: {error:?}"
+        );
+        assert!(
+            b.get(&target()).unwrap().is_none(),
+            "{publish} {offline:?}: the remote keeps no marker of the failed acquire"
+        );
+        assert!(
+            a.fallback.get(&target()).unwrap().is_none(),
+            "{publish} {offline:?}: no local advisory grant beside a possible remote one"
+        );
+        // The resource can be claimed at once rather than after the lapsed lease.
+        let next = b.acquire(&target(), &request()).unwrap();
+        b.release(next.renewal_token.expose()).unwrap();
+    }
+}

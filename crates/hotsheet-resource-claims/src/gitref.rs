@@ -20,6 +20,7 @@ use hotsheet_ticketing::gitref_cas::{
 use crate::backend::ClaimBackend;
 use crate::clock::{Clock, SystemClock};
 use crate::codec::{FileKeyProvider, KeyProvider, MetadataCodecs};
+use crate::compensate::Withdrawal;
 use crate::config::OfflinePolicy;
 use crate::error::ClaimError;
 use crate::local::{LOCAL_ROOT_DIR, LocalBackend};
@@ -199,6 +200,38 @@ impl GitRefBackend {
         }
     }
 
+    /// HS2-Q9HWQC: remove this acquire's own marker, if the remote holds it, and say what
+    /// was found. The release deletes only a marker of this claim id, under the lease
+    /// check, so it never removes another claim.
+    fn withdraw(&self, refname: &str, claim_id: &str) -> Withdrawal {
+        let released = self.cas.release(refname, claim_id);
+        // Read back: a deletion whose answer was lost may still have applied.
+        match (self.cas.read(refname), released) {
+            (Ok(Some((_, marker))), _) if marker.claim_id == claim_id => Withdrawal::Unknown,
+            (Ok(_), Ok(false)) => Withdrawal::NoneHeld,
+            (Ok(_), _) => Withdrawal::Released,
+            (Err(_), _) => Withdrawal::Unknown,
+        }
+    }
+
+    /// An acquire that failed before any push: nothing reached the remote.
+    fn acquire_failed(
+        &self,
+        target: &ResourceRef,
+        request: &AcquireRequest,
+        error: CasError,
+    ) -> Result<Grant, ClaimError> {
+        match error {
+            CasError::Unreachable(_) if self.provisional() => {
+                let mut grant = self.fallback.acquire(target, request)?;
+                grant.claim = Self::advisory(grant.claim);
+                Ok(grant)
+            }
+            error @ CasError::Unreachable(_) => Err(self.unreachable(&error)),
+            error => Err(Self::cas_error(error)),
+        }
+    }
+
     fn cas_error(error: CasError) -> ClaimError {
         match error {
             CasError::Unreachable(message) => ClaimError::BackendUnreachable(message),
@@ -238,20 +271,24 @@ impl ClaimBackend for GitRefBackend {
         let mut marker = RefMarker::new("resource-claim", &claim_id, now, expires);
         marker.token_digest = Some(token_digest(&renewal_token));
         marker.metadata.clone_from(&request.metadata);
-        match self.cas.acquire(&Self::refname(target), marker, now) {
-            Ok(Acquired::Won(marker)) => Ok(Grant {
+        let refname = Self::refname(target);
+        match self.cas.acquire_tracked(&refname, marker, now) {
+            (Ok(Acquired::Won(marker)), _) => Ok(Grant {
                 claim: Self::view(target, &marker),
                 renewal_token: renewal_token.into(),
             }),
-            Ok(Acquired::Held(holder)) => Err(Self::held_by(target, &holder)),
-            Err(error @ CasError::Unreachable(_)) if self.provisional() => {
-                let _ = error;
-                let mut grant = self.fallback.acquire(target, request)?;
-                grant.claim = Self::advisory(grant.claim);
-                Ok(grant)
+            (Ok(Acquired::Held(holder)), _) => Err(Self::held_by(target, &holder)),
+            // HS2-Q9HWQC: a push was attempted and not confirmed, so the remote may hold
+            // this claim with nobody holding its token. Withdraw it, and never also take
+            // a local advisory grant: the resource may already be claimed remotely.
+            (Err(error), true) => {
+                let error = match error {
+                    error @ CasError::Unreachable(_) => self.unreachable(&error),
+                    error => Self::cas_error(error),
+                };
+                Err(self.withdraw(&refname, &claim_id).report(error))
             }
-            Err(error @ CasError::Unreachable(_)) => Err(self.unreachable(&error)),
-            Err(error) => Err(Self::cas_error(error)),
+            (Err(error), false) => self.acquire_failed(target, request, error),
         }
     }
 

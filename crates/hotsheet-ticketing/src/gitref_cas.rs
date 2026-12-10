@@ -250,21 +250,44 @@ impl GitRefCas {
     pub fn acquire(
         &self,
         refname: &str,
-        mut marker: RefMarker,
+        marker: RefMarker,
         now_ms: u64,
     ) -> Result<Acquired, CasError> {
+        self.acquire_tracked(refname, marker, now_ms).0
+    }
+
+    /// [`Self::acquire`], also saying whether a failure came after a push was attempted
+    /// (HS2-Q9HWQC). A push whose answer was lost, or whose failure read as a rejection,
+    /// may still have published the marker, so after such a failure the remote may hold
+    /// this claim; a failure before any push changed nothing.
+    pub fn acquire_tracked(
+        &self,
+        refname: &str,
+        mut marker: RefMarker,
+        now_ms: u64,
+    ) -> (Result<Acquired, CasError>, bool) {
+        let mut pushed = false;
         for _ in 0..ATTEMPTS {
-            let current = self.read(refname)?;
-            if let Some(result) =
-                self.acquire_observed(refname, &mut marker, now_ms, current.as_ref())?
-            {
-                return Ok(result);
+            let current = match self.read(refname) {
+                Ok(current) => current,
+                Err(error) => return (Err(error), pushed),
+            };
+            match self.acquire_observed(refname, &mut marker, now_ms, current.as_ref()) {
+                Ok(Some(result)) => return (Ok(result), pushed),
+                Ok(None) => pushed = true,
+                Err(error) => {
+                    // Only the push reaches the remote; a commit failure is local.
+                    let after_push = matches!(error, CasError::Unreachable(_));
+                    return (Err(error), pushed || after_push);
+                }
             }
         }
-        match self.read(refname)? {
-            Some((_, held)) if held.claim_id != marker.claim_id => Ok(Acquired::Held(held)),
-            _ => Err(CasError::Git(format!("{refname} kept changing; try again"))),
-        }
+        let outcome = match self.read(refname) {
+            Ok(Some((_, held))) if held.claim_id != marker.claim_id => Ok(Acquired::Held(held)),
+            Ok(_) => Err(CasError::Git(format!("{refname} kept changing; try again"))),
+            Err(error) => Err(error),
+        };
+        (outcome, pushed)
     }
 
     /// HS2-1SXBK9: attempt publication once against the result of `read`.

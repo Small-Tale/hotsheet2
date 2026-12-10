@@ -159,6 +159,23 @@ polls on a fixed interval.
 | `corrupt`             | Stored state is unreadable or of an unknown schema; it is not overwritten |
 | `storage`             | A local file operation failed                                             |
 
+**An acquire with no confirmed answer leaves no claim behind (HS2-Q9HWQC).** A remote
+backend mints the renewal token before it asks the backend, so an acquire whose answer is
+lost (a timeout, a cut connection, an unreadable reply, a stopped plugin) may have been
+granted anyway, and an exclusive grant whose token nobody received would hold the resource
+for its whole lease. The acquire therefore releases with the token it minted, which never
+left the process, before it reports the failure, as the server does for a parked grant whose
+client disconnected (§36.10). The same applies to a grant Hot Sheet refuses after the backend
+made it (an external plugin's invalid claim). The code stays the failure's own
+(`backend_unreachable`, `invalid` or `storage`), and the message adds that the claim it took
+anyway was released; when that release cannot be confirmed either, it says a claim may
+remain until its lease ends instead of implying nothing changed. A failure the backend
+answered without granting (`held_by`, a plugin's own error such as `capacity`, an Upstash
+401, 429 or refused command, an unapproved plugin) took nothing and releases nothing. The
+Upstash backend releases through its release script, an external plugin with `release` and
+the digest it was sent, and the Git-ref backend deletes only a marker of this acquire's own
+claim id under the lease check and then reads the ref back (§36.14).
+
 ## 36.6 Local machine backend
 
 `LocalBackend` serves machine-scoped namespaces. It is exclusive with fencing, and its
@@ -503,7 +520,11 @@ exclude each other), plus `claim_id`, `fencing`, `acquired_at_ms`, `expires_at_m
 - **Acquire.** With no marker, a plain push creates the ref and only the first push
   wins. A lapsed marker is replaced by a push with `--force-with-lease=<ref>:<seen>`,
   so of two takers one wins. A live marker of another claim refuses. A live marker of
-  the same claim is an idempotent retry that keeps its fencing token.
+  the same claim is an idempotent retry that keeps its fencing token. Once a push has
+  been attempted, a failure can follow a publication the remote applied, so the backend
+  deletes its own marker if the remote holds it and reads the ref back before reporting,
+  and it never falls back to a local `provisional` grant then: only a failure before any
+  push (the remote could not even be read) takes the offline path (HS2-Q9HWQC).
 - **Renew** rewrites the claim's own marker under the same lease check.
 - **Release** deletes the marker under the same lease check, so it never removes a
   claim that replaced the one being released. Releasing a lapsed claim still deletes its
@@ -779,6 +800,9 @@ returns it from the claim's own clock; `get` and `list` return live claims only.
 `invalid`, `capacity`; any other code is a storage error. Hot Sheet validates what comes back:
 the claim id must be the one requested, an exclusive plugin's fencing token must be above 0,
 expiry cannot precede acquisition, and metadata keeps its codec prefixes and bounds.
+A grant that fails these checks, or an acquire that ran without a result read, is released
+with the requested claim id (and any other id the plugin reported) and the token digest
+before the failure is reported (HS2-Q9HWQC, §36.5).
 
 - **Tokens.** Hot Sheet mints the renewal token (§36.4) and sends only its SHA-256 digest. The
   plugin stores the digest with the claim and compares it on `renew` and `release`; the token

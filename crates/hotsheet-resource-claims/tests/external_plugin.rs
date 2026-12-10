@@ -136,6 +136,10 @@ fn fake_plugin_main() {
         _ => {}
     }
     let reply = handle(&state_dir, &envelope, mode.trim());
+    // HS2-Q9HWQC: the grant is stored, then the plugin dies before answering.
+    if mode.trim() == "granted_then_crash" && envelope["op"] == "acquire" {
+        std::process::exit(3);
+    }
     println!("\n{reply}");
 }
 
@@ -1071,7 +1075,7 @@ fn hs2_322zsz_malformed_crashed_and_lying_plugins_fail_without_granting() {
         ("wrong_claim", "invalid", "other than the one requested"),
     ] {
         plugin.mode(mode);
-        // A lying plugin may leave its claim behind, so each mode has its own resource.
+        // Each mode has its own resource; a refused grant is released (HS2-Q9HWQC).
         let error = backend
             .acquire(
                 &target(&format!("vms/{}", mode.replace('_', "-"))),
@@ -1216,4 +1220,57 @@ fn hs2_322zsz_a_bound_namespace_resolves_to_the_plugin_through_the_shared_resolv
     // An unbound namespace still goes to the machine's local backend.
     let other = resolve(&plugin.home, None, &Namespace::parse("other").unwrap()).unwrap();
     assert_eq!(other.configuration, None);
+}
+
+/// HS2-Q9HWQC: a plugin that granted but whose grant Hot Sheet refuses (fencing 0, another
+/// claim id), or that stored the grant and died before answering, leaves the resource free:
+/// the acquire releases with the token digest it sent before reporting, and says so.
+#[test]
+fn hs2_q9hwqc_a_refused_or_unanswered_grant_is_released() {
+    let plugin = install("fake", "none", 20);
+    let backend = plugin.approved_backend("fake");
+    for (mode, code) in [
+        ("fencing_zero", "invalid"),
+        ("wrong_claim", "invalid"),
+        ("granted_then_crash", "backend_unreachable"),
+    ] {
+        plugin.mode(mode);
+        let vm = target(&format!("vms/q9-{}", mode.replace('_', "-")));
+        let error = backend.acquire(&vm, &lease(3600)).expect_err(mode);
+        assert_eq!(error.code(), code, "{mode}: {error}");
+        assert!(
+            error.to_string().contains("was released"),
+            "{mode}: {error}"
+        );
+        plugin.mode("");
+        assert_eq!(backend.get(&vm).unwrap(), None, "{mode}: nothing holds it");
+        let grant = backend.acquire(&vm, &lease(60)).unwrap();
+        backend.release(grant.renewal_token.expose()).unwrap();
+    }
+    // A failure the plugin answered took nothing, so nothing is released for it.
+    plugin.mode("");
+    let held = target("vms/q9-held");
+    let holder = backend.acquire(&held, &lease(60)).unwrap();
+    let releases = |plugin: &Plugin| {
+        plugin
+            .runs()
+            .iter()
+            .filter(|run| {
+                run["stdin"]
+                    .as_str()
+                    .unwrap()
+                    .contains("\"op\":\"release\"")
+            })
+            .count()
+    };
+    let before = releases(&plugin);
+    assert_eq!(
+        backend.acquire(&held, &lease(60)).unwrap_err().code(),
+        "held_by"
+    );
+    assert_eq!(releases(&plugin), before);
+    assert_eq!(
+        backend.get(&held).unwrap().unwrap().claim_id,
+        holder.claim.claim_id
+    );
 }

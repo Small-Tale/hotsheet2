@@ -17,6 +17,7 @@ use super::runner::{CommandRunner, LiveRunner, RunError, tail};
 use crate::backend::ClaimBackend;
 use crate::cancel::WaitCancel;
 use crate::codec::{KeyProvider, MetadataCodecs};
+use crate::compensate::Withdrawal;
 use crate::config::CredentialKeyProvider;
 use crate::error::ClaimError;
 use crate::model::{
@@ -321,7 +322,25 @@ impl ExternalBackend {
         timeout: Duration,
         cancel: Option<&WaitCancel>,
     ) -> Result<Value, ClaimError> {
-        approval::require(&self.home, &self.manifest.id, &self.manifest.dir)?;
+        self.call_answered(op, target, request, timeout, cancel)?
+    }
+
+    /// One plugin invocation. The outer error means no answer was read (refused before
+    /// running, a run that failed or timed out, no result line, `ok` with a failing exit),
+    /// so the plugin may or may not have acted; the inner error is the plugin's own answered
+    /// failure (HS2-Q9HWQC tells them apart to withdraw an unconfirmed grant).
+    fn call_answered(
+        &self,
+        op: &str,
+        target: Option<&ResourceRef>,
+        request: Value,
+        timeout: Duration,
+        cancel: Option<&WaitCancel>,
+    ) -> Result<Result<Value, ClaimError>, ClaimError> {
+        // Refused before running: the plugin did nothing, as an answered failure.
+        if let Err(error) = approval::require(&self.home, &self.manifest.id, &self.manifest.dir) {
+            return Ok(Err(error));
+        }
         let input = json!({
             "protocol": PROTOCOL_VERSION,
             "backend": self.manifest.id,
@@ -374,14 +393,14 @@ impl ExternalBackend {
             )));
         }
         if reply.ok {
-            return Ok(reply.result);
+            return Ok(Ok(reply.result));
         }
         let error = reply.error.unwrap_or(WireError {
             code: "unknown".into(),
             message: "the plugin reported a failure".into(),
             holder: None,
         });
-        Err(self.map_error(target, error))
+        Ok(Err(self.map_error(target, error)))
     }
 
     fn map_error(&self, target: Option<&ResourceRef>, error: WireError) -> ClaimError {
@@ -526,6 +545,44 @@ impl ExternalBackend {
     fn timeout(&self) -> Duration {
         self.manifest.timeout
     }
+
+    /// HS2-Q9HWQC: release each claim id this acquire may have been granted, with the
+    /// digest of the token it minted, and say what was found. A plugin stores that digest
+    /// with the grant, so the release can only end this acquire's own claim.
+    fn withdraw(
+        &self,
+        target: &ResourceRef,
+        claim_ids: &[&str],
+        renewal_token: &str,
+    ) -> Withdrawal {
+        let digest = sha256_hex(renewal_token);
+        let mut found = Withdrawal::NoneHeld;
+        for claim_id in claim_ids {
+            let answered = self.call_answered(
+                "release",
+                Some(target),
+                json!({
+                    "target": target.to_string(),
+                    "claim_id": claim_id,
+                    "token_digest": digest,
+                }),
+                self.timeout(),
+                None,
+            );
+            // Whatever the released claim looks like, an `ok` ended it.
+            let outcome = match answered {
+                Ok(Ok(_)) => Withdrawal::Released,
+                Ok(Err(error)) => Withdrawal::of::<()>(&Err(error)),
+                Err(_) => Withdrawal::Unknown,
+            };
+            found = match (found, outcome) {
+                (Withdrawal::Unknown, _) | (_, Withdrawal::Unknown) => Withdrawal::Unknown,
+                (Withdrawal::Released, _) | (_, Withdrawal::Released) => Withdrawal::Released,
+                _ => Withdrawal::NoneHeld,
+            };
+        }
+        found
+    }
 }
 
 impl ClaimBackend for ExternalBackend {
@@ -561,9 +618,9 @@ impl ClaimBackend for ExternalBackend {
         }
         let claim_id = ulid::Ulid::new().to_string();
         let renewal_token = token::mint(target, &claim_id)?;
-        let result = self.call_for(
-            target,
+        let answered = self.call_answered(
             "acquire",
+            Some(target),
             json!({
                 "target": target.to_string(),
                 "claim_id": claim_id,
@@ -572,13 +629,41 @@ impl ClaimBackend for ExternalBackend {
                 "metadata": request.metadata,
             }),
             self.timeout(),
-        )?;
-        let claim = self.claim_result(target, &result)?;
+            None,
+        );
+        let result = match answered {
+            Ok(Ok(result)) => result,
+            // The plugin answered a failure (`held_by`, `capacity`, ...): it took nothing.
+            Ok(Err(error)) => return Err(error),
+            // HS2-Q9HWQC: no answer was read, so the plugin may have granted. Release the
+            // claim this acquire asked for before reporting.
+            Err(error) => {
+                return Err(self
+                    .withdraw(target, &[&claim_id], &renewal_token)
+                    .report(error));
+            }
+        };
+        // HS2-Q9HWQC: the plugin granted, but a grant Hot Sheet refuses is released, so a
+        // claim nobody receives a token for never holds the resource.
+        let reported = result
+            .get("claim")
+            .and_then(|claim| claim.get("claim_id"))
+            .and_then(Value::as_str)
+            .filter(|id| *id != claim_id && !id.is_empty() && id.len() <= MAX_CLAIM_ID_LEN)
+            .map(str::to_owned);
+        let ids: Vec<&str> = std::iter::once(claim_id.as_str())
+            .chain(reported.as_deref())
+            .collect();
+        let claim = match self.claim_result(target, &result) {
+            Ok(claim) => claim,
+            Err(error) => return Err(self.withdraw(target, &ids, &renewal_token).report(error)),
+        };
         if claim.claim_id != claim_id {
-            return Err(ClaimError::Invalid(format!(
+            let error = ClaimError::Invalid(format!(
                 "plugin '{}' granted a claim other than the one requested",
                 self.manifest.id
-            )));
+            ));
+            return Err(self.withdraw(target, &ids, &renewal_token).report(error));
         }
         Ok(Grant {
             claim,

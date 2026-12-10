@@ -33,6 +33,7 @@ use hotsheet_ticketing::secrets::SecretStore;
 use crate::backend::ClaimBackend;
 use crate::cancel::WaitCancel;
 use crate::codec::{KeyProvider, MetadataCodecs};
+use crate::compensate::Withdrawal;
 use crate::config::CredentialKeyProvider;
 use crate::error::ClaimError;
 use crate::external::{SharedSecrets, secret_account};
@@ -157,10 +158,13 @@ impl UpstashBackend {
 
     /// Run `attempt`, retrying a rate limit a bounded number of times after the delay the
     /// service names (capped), so a burst does not fail a claim outright.
-    fn retrying<T>(
-        &self,
-        mut attempt: impl FnMut() -> Result<T, RestError>,
-    ) -> Result<T, ClaimError> {
+    fn retrying<T>(&self, attempt: impl FnMut() -> Result<T, RestError>) -> Result<T, ClaimError> {
+        Self::retrying_raw(attempt).map_err(|e| self.error(e))
+    }
+
+    /// [`Self::retrying`], keeping the transport's own error (HS2-Q9HWQC reads whether the
+    /// service answered).
+    fn retrying_raw<T>(mut attempt: impl FnMut() -> Result<T, RestError>) -> Result<T, RestError> {
         let mut tries = 0;
         loop {
             match attempt() {
@@ -169,7 +173,7 @@ impl UpstashBackend {
                     // A bounded backoff after a refusal, not a periodic poll.
                     std::thread::sleep(retry_after.unwrap_or(BACKOFF_START).min(MAX_RETRY_WAIT));
                 }
-                other => return other.map_err(|e| self.error(e)),
+                other => return other,
             }
         }
     }
@@ -180,19 +184,29 @@ impl UpstashBackend {
         keys: &[String],
         argv: &[String],
     ) -> Result<Vec<String>, ClaimError> {
+        self.eval_raw(script, keys, argv).map_err(|e| self.error(e))
+    }
+
+    /// [`Self::eval`], keeping the transport's own error.
+    fn eval_raw(
+        &self,
+        script: &str,
+        keys: &[String],
+        argv: &[String],
+    ) -> Result<Vec<String>, RestError> {
         let mut command = vec![json!("EVAL"), json!(script), json!(keys.len())];
         command.extend(keys.iter().map(|k| json!(k)));
         command.extend(argv.iter().map(|a| json!(a)));
-        let reply = self.retrying(|| self.transport.command(&command))?;
+        let reply = Self::retrying_raw(|| self.transport.command(&command))?;
         let Value::Array(items) = reply else {
-            return Err(self.error(RestError::Protocol("a script answers with an array".into())));
+            return Err(RestError::Protocol("a script answers with an array".into()));
         };
         items
             .iter()
             .map(|item| {
-                item.as_str().map(str::to_owned).ok_or_else(|| {
-                    self.error(RestError::Protocol("a script reply holds non-text".into()))
-                })
+                item.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| RestError::Protocol("a script reply holds non-text".into()))
             })
             .collect()
     }
@@ -299,49 +313,16 @@ impl ClaimBackend for UpstashBackend {
         let renewal_token = token::mint(target, &claim_id)?;
         let metadata = serde_json::to_string(&request.metadata)
             .map_err(|e| ClaimError::Invalid(e.to_string()))?;
-        let reply = self.eval(
-            scripts::ACQUIRE,
-            &[
-                self.claim_key(target),
-                self.fence_key(target),
-                self.resources_key(target.namespace()),
-                self.namespaces_key(),
-            ],
-            &[
-                claim_id.clone(),
-                sha256_hex(&renewal_token),
-                lease.to_string(),
-                metadata.clone(),
-                target.resource().to_owned(),
-                target.namespace().to_string(),
-                scripts::GRACE_MS.to_string(),
-            ],
-        )?;
-        match reply.first().map(String::as_str) {
-            Some("ok") => {
-                // ok, now, fencing, acquired, expires
-                let [_, _, fencing, acquired, expires] = reply.as_slice() else {
-                    return Err(self.error(RestError::Protocol("incomplete acquire reply".into())));
-                };
-                let claim = self.claim(
-                    target,
-                    &[
-                        claim_id,
-                        fencing.clone(),
-                        acquired.clone(),
-                        expires.clone(),
-                        metadata,
-                    ],
-                )?;
-                Ok(Grant {
-                    claim,
-                    renewal_token: renewal_token.into(),
-                })
-            }
-            Some("held") => Err(ClaimError::HeldBy {
-                holder: Box::new(self.claim_reply(target, &reply)?),
-            }),
-            _ => Err(self.error(RestError::Protocol("unknown acquire reply".into()))),
+        match self.grant(target, lease, &claim_id, &renewal_token, metadata) {
+            Ok(grant) => Ok(grant),
+            // The service answered without running the script (401, 429, a refused
+            // command), or the script answered that another claim holds the resource.
+            Err((error, false)) => Err(error),
+            // HS2-Q9HWQC: the script may have run with its answer lost (a timeout, a cut
+            // connection, an unreadable reply). Release with the token this acquire minted,
+            // which nobody else has, before reporting, so no claim is left orphaned. The
+            // release is a no-op when the script never ran or another claim holds the slot.
+            Err((error, true)) => Err(Withdrawal::of(&self.release(&renewal_token)).report(error)),
         }
     }
 
@@ -500,6 +481,84 @@ impl ClaimBackend for UpstashBackend {
 }
 
 impl UpstashBackend {
+    /// Run the acquire script for a claim this acquire minted (HS2-Q9HWQC: split out so
+    /// the caller can withdraw a grant whose answer it never read).
+    fn grant(
+        &self,
+        target: &ResourceRef,
+        lease: u64,
+        claim_id: &str,
+        renewal_token: &str,
+        metadata: String,
+    ) -> Result<Grant, (ClaimError, bool)> {
+        // The flag says whether the script may have run: an answer the service gave
+        // without running it (401, 429, a refused command) or a `held` reply took nothing.
+        let unconfirmed = |error: RestError| (self.error(error), true);
+        let reply = self
+            .eval_raw(
+                scripts::ACQUIRE,
+                &[
+                    self.claim_key(target),
+                    self.fence_key(target),
+                    self.resources_key(target.namespace()),
+                    self.namespaces_key(),
+                ],
+                &[
+                    claim_id.to_owned(),
+                    sha256_hex(renewal_token),
+                    lease.to_string(),
+                    metadata.clone(),
+                    target.resource().to_owned(),
+                    target.namespace().to_string(),
+                    scripts::GRACE_MS.to_string(),
+                ],
+            )
+            .map_err(|error| match error {
+                RestError::Unauthorized | RestError::RateLimited { .. } | RestError::Command(_) => {
+                    (self.error(error), false)
+                }
+                RestError::Unreachable(_) | RestError::Protocol(_) => unconfirmed(error),
+            })?;
+        match reply.first().map(String::as_str) {
+            Some("ok") => {
+                // ok, now, fencing, acquired, expires
+                let [_, _, fencing, acquired, expires] = reply.as_slice() else {
+                    return Err(unconfirmed(RestError::Protocol(
+                        "incomplete acquire reply".into(),
+                    )));
+                };
+                let claim = self
+                    .claim(
+                        target,
+                        &[
+                            claim_id.to_owned(),
+                            fencing.clone(),
+                            acquired.clone(),
+                            expires.clone(),
+                            metadata,
+                        ],
+                    )
+                    .map_err(|error| (error, true))?;
+                Ok(Grant {
+                    claim,
+                    renewal_token: renewal_token.to_owned().into(),
+                })
+            }
+            Some("held") => Err((
+                match self.claim_reply(target, &reply) {
+                    Ok(holder) => ClaimError::HeldBy {
+                        holder: Box::new(holder),
+                    },
+                    Err(error) => error,
+                },
+                false,
+            )),
+            _ => Err(unconfirmed(RestError::Protocol(
+                "unknown acquire reply".into(),
+            ))),
+        }
+    }
+
     /// [`ClaimBackend::wait_free`], ended early by `cancel` (HS2-P234BH). Without a cancel
     /// the stream is read on this thread. With one, each stream is watched on a helper
     /// thread and this thread blocks on a channel the cancel's waker also feeds; the flag
