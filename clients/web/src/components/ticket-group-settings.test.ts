@@ -124,8 +124,30 @@ describe('TicketGroupSettingsMenu (HS2-CK4088, HS2-4RBNTY)', () => {
     expect(String(TicketGroupSettingsMenu({ ...at, groups: [only], selected: [only] }))).toContain(
       'There is no other group to merge into.',
     );
-    const busy = String(TicketGroupSettingsMenu({ ...at, groups, selected: [groups[0]], busy: true }));
+    const busy = String(
+      TicketGroupSettingsMenu({
+        ...at,
+        groups,
+        selected: [groups[0]],
+        busyReason: 'Wait for the running group change to finish.',
+      }),
+    );
     expect(busy.match(/Wait for the running group change to finish\./g) ?? []).toHaveLength(2);
+  });
+
+  it('HS2-1S8MTK disables Merge and Delete with another project’s reason, for one or several groups', () => {
+    const reason = 'Wait for the group change in Alpha to finish.';
+    for (const selected of [[groups[0]], [groups[0], groups[2]]]) {
+      const markup = String(TicketGroupSettingsMenu({ ...at, groups, selected, busyReason: reason }));
+      expect(markup.match(/Wait for the group change in Alpha to finish\./g) ?? []).toHaveLength(2);
+    }
+    // The page passes the reason to its menu even when none of its own groups is busy.
+    const page = String(TicketGroupSettings({ groups, selectedIds: [groups[0].id], menu: at, busyReason: reason }));
+    expect(page.match(/Wait for the group change in Alpha to finish\./g) ?? []).toHaveLength(2);
+    expect(page).not.toContain('aria-busy="true"');
+    // Without any running change, nothing waits.
+    const idle = String(TicketGroupSettings({ groups, selectedIds: [groups[0].id], menu: at }));
+    expect(idle).not.toContain('Wait for');
   });
 
   it('offers Merge Groups… and Delete Groups… for several selected groups', () => {
@@ -235,5 +257,16 @@ describe('TicketGroupOperationBanner (HS2-GXKX1Q)', () => {
     expect(markup).toContain('Merging Launch readiness into Design system…');
     expect(markup).toContain('You can keep working');
     expect(markup).toContain('progress-ring');
+  });
+
+  it('HS2-1S8MTK names the running project in another project and says its changes wait', () => {
+    const operation = { projectId: 'alpha', projectName: 'Alpha', title: 'Deleting 5 groups' };
+    const own = String(TicketGroupOperationBanner({ operation, projectId: 'alpha' }));
+    expect(own).toContain('Deleting 5 groups…');
+    expect(own).not.toContain('in Alpha');
+    const other = String(TicketGroupOperationBanner({ operation, projectId: 'beta' }));
+    expect(other).toContain('Deleting 5 groups in Alpha…');
+    expect(other).toContain('Group merges and deletes in this project wait until it finishes.');
+    expect(other).not.toContain('You can keep working');
   });
 });

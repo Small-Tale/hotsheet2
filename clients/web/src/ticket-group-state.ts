@@ -164,6 +164,23 @@ export const ticketGroupOperation = signal<(TicketGroupOperation & { groupIds: r
   undefined,
 );
 
+/** The reason a project's merges and deletes wait while `operation` runs, if one does. */
+export const TICKET_GROUP_BUSY_REASON = 'Wait for the running group change to finish.';
+
+/**
+ * HS2-1S8MTK: one group merge or delete runs at a time across the app, so while one runs every
+ * project's Merge and Delete entries wait with a reason, naming the other project when it is not
+ * this one. An enabled entry never silently does nothing.
+ */
+export function ticketGroupBusyReason(
+  operation: TicketGroupOperation | undefined,
+  projectId: string,
+): string | undefined {
+  if (!operation) return undefined;
+  if (operation.projectId === projectId) return TICKET_GROUP_BUSY_REASON;
+  return `Wait for the group change in ${operation.projectName ?? 'another project'} to finish.`;
+}
+
 /** Clear every transient group surface, as when the project or view changes. */
 export function resetTicketGroupSurfaces(): void {
   ticketGroupDropTarget.value = undefined;

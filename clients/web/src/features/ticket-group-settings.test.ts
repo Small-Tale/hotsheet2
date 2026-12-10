@@ -126,6 +126,7 @@ describe('Ticket groups settings controller (HS2-GXKX1Q)', () => {
     expect(ticketGroupMergeDialog.value).toBeUndefined();
     expect(ticketGroupOperation.value).toEqual({
       projectId: 'project',
+      projectName: 'Project',
       groupIds: [launch.id],
       title: 'Merging Launch readiness into Design system',
     });
@@ -275,6 +276,7 @@ describe('Ticket groups batch actions (HS2-4RBNTY)', () => {
     // Every selected group is busy while it runs.
     expect(running).toEqual({
       projectId: 'project',
+      projectName: 'Project',
       groupIds: [launch.id, design.id, future.id],
       title: 'Merging 2 groups into Launch readiness',
     });

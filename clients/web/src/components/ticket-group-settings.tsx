@@ -11,6 +11,7 @@ import { FolderKanban } from 'lucide';
 import type { ContextMenuPosition } from '../context-menu-position';
 import { SETTINGS_SELECTION_ACTIONS } from '../interaction-attrs/settings-selection';
 import type { CheckoutGroupSummary } from '../server-response-parsers';
+import { TICKET_GROUP_BUSY_REASON } from '../ticket-group-state';
 import { SettingsItemList } from './settings-item-list';
 import { TicketGroupSettingsMenu } from './ticket-group-settings-menu';
 
@@ -24,6 +25,9 @@ export interface TicketGroupSettingsProps {
   error?: string;
   /** While a merge or delete runs, its groups are busy and every group action waits (HS2-4RBNTY). */
   busyGroups?: readonly string[];
+  /** Why Merge and Delete wait while any project's group change runs (HS2-1S8MTK). Defaults to this
+   * project's reason while its own `busyGroups` run. */
+  busyReason?: string;
   /** The selected groups' ids (HS2-BR75V8). */
   selectedIds?: readonly string[];
   /** The open selection menu's anchor (HS2-CK4088, HS2-D66S3D); absent while it is closed. */
@@ -50,6 +54,7 @@ export function TicketGroupSettings({
   groups,
   error,
   busyGroups = [],
+  busyReason = busyGroups.length > 0 ? TICKET_GROUP_BUSY_REASON : undefined,
   selectedIds = [],
   menu,
 }: TicketGroupSettingsProps) {
@@ -129,7 +134,7 @@ export function TicketGroupSettings({
           y={menu.y}
           groups={groups ?? []}
           selected={selectedGroups}
-          busy={busyGroups.length > 0}
+          busyReason={busyReason}
         />
       ) : (
         <></>

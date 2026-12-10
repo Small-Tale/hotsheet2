@@ -1013,9 +1013,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             })}
             {TicketStoreSyncBanner({ report: ticketStoreSyncReport(current.id) })}
             {GroupRegistrySyncBanner({ status: projectGroupRegistrySync.value[current.id] })}
-            {TicketGroupOperationBanner({
-              operation: ticketGroupOperation.value?.projectId === current.id ? ticketGroupOperation.value : undefined,
-            })}
+            {TicketGroupOperationBanner({ operation: ticketGroupOperation.value, projectId: current.id })}
             {current.serverBuildNotice && !current.serverBuildNoticeDismissed && (
               <ServerBuildNoticeBanner detail={current.serverBuildNotice} />
             )}

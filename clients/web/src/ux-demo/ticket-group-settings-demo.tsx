@@ -51,6 +51,13 @@ const STATES = {
   selected: { label: 'One Selected', groups: LIST, selected: ['01M7P6B000'] },
   multiple: { label: 'Several Selected', groups: LIST, selected: ['01M7P6A000', '01M7P6C000'] },
   busy: { label: 'Merge Running', groups: LIST, busyGroups: ['01M7P6A000', '01M7P6C000'] },
+  // HS2-1S8MTK: another project's change runs, so this project's Merge and Delete wait with its reason.
+  elsewhere: {
+    label: 'Change Running in Another Project',
+    groups: LIST,
+    selected: ['01M7P6B000'],
+    busyReason: 'Wait for the group change in Alpha to finish.',
+  },
   error: { label: 'Read Failed', groups: LIST, error: 'Could not read the ticket groups: the server is unreachable.' },
   empty: { label: 'No Groups', groups: [] },
   loading: { label: 'Loading', groups: undefined },
@@ -60,6 +67,7 @@ const STATES = {
     label: string;
     groups?: readonly CheckoutGroupSummary[];
     busyGroups?: readonly string[];
+    busyReason?: string;
     selected?: readonly string[];
     error?: string;
   }
@@ -114,14 +122,19 @@ export function TicketGroupSettingsSettings() {
 
 /** The settings page over fixtures; its commands report what production would do. */
 export function TicketGroupSettingsDemo() {
-  const state: { groups?: readonly CheckoutGroupSummary[]; busyGroups?: readonly string[]; error?: string } =
-    STATES[ticketGroupSettingsDemo.state.value];
+  const state: {
+    groups?: readonly CheckoutGroupSummary[];
+    busyGroups?: readonly string[];
+    busyReason?: string;
+    error?: string;
+  } = STATES[ticketGroupSettingsDemo.state.value];
   return (
     <>
       <CatalogExample label="Ticket Groups" viewport={{ width: 'full' }}>
         <TicketGroupSettings
           groups={state.groups}
           busyGroups={state.busyGroups}
+          busyReason={state.busyReason}
           error={state.error}
           selectedIds={ticketGroupSettingsDemo.selection.value.ids}
           menu={ticketGroupSettingsDemo.menu.value}

@@ -7,7 +7,7 @@ import type { ProjectTicketSources } from '../new-ticket-source';
 import { PERMISSION_DELAYS } from '../permission-notifications';
 import { settingsSelectionMenu, settingsSelectionOf } from '../settings-selection-state';
 import type { ThemePreference } from '../theme-preference';
-import { ticketGroupOperation, ticketGroupSettingsByProject } from '../ticket-group-state';
+import { ticketGroupBusyReason, ticketGroupOperation, ticketGroupSettingsByProject } from '../ticket-group-state';
 
 /** A signal as the settings projection reads it. */
 interface Readable<T> {
@@ -236,6 +236,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
           error: ticketGroupSettingsByProject.value[current.id]?.error,
           busyGroups:
             ticketGroupOperation.value?.projectId === current.id ? ticketGroupOperation.value.groupIds : undefined,
+          busyReason: ticketGroupBusyReason(ticketGroupOperation.value, current.id),
           selectedIds: settingsSelectionOf(current.id, 'groups').ids,
           menu:
             settingsSelectionMenu.value?.projectId === current.id && settingsSelectionMenu.value.page === 'groups'

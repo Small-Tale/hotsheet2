@@ -7,6 +7,8 @@ import {
   projectTicketGroups,
   readCollapsedTicketGroups,
   resetTicketGroupSurfaces,
+  TICKET_GROUP_BUSY_REASON,
+  ticketGroupBusyReason,
   ticketGroupCollapsed,
   ticketGroupDialog,
   ticketGroupDropTarget,
@@ -129,5 +131,17 @@ describe('ticket group registry names (HS2-9KZSD4)', () => {
       'Board',
       'Sprint One',
     ]);
+  });
+});
+
+describe('ticketGroupBusyReason (HS2-1S8MTK)', () => {
+  it('makes every project wait while any project’s group change runs', () => {
+    const operation = { projectId: 'alpha', projectName: 'Alpha', title: 'Merging A into B' };
+    expect(ticketGroupBusyReason(undefined, 'alpha')).toBeUndefined();
+    expect(ticketGroupBusyReason(operation, 'alpha')).toBe(TICKET_GROUP_BUSY_REASON);
+    expect(ticketGroupBusyReason(operation, 'beta')).toBe('Wait for the group change in Alpha to finish.');
+    expect(ticketGroupBusyReason({ projectId: 'alpha', title: 'Deleting x' }, 'beta')).toBe(
+      'Wait for the group change in another project to finish.',
+    );
   });
 });

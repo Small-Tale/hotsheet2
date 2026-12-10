@@ -15,6 +15,13 @@ export function TicketGroupOperationBannerDemo() {
       <CatalogExample label="Delete Running" viewport={{ width: 'full' }}>
         {TicketGroupOperationBanner({ operation: { projectId: 'demo', title: 'Deleting Research' } })}
       </CatalogExample>
+      {/* HS2-1S8MTK: one group change runs at a time, so another project's shell shows it too. */}
+      <CatalogExample label="Running in Another Project" viewport={{ width: 'full' }}>
+        {TicketGroupOperationBanner({
+          operation: { projectId: 'alpha', projectName: 'Alpha', title: 'Deleting 5 groups' },
+          projectId: 'demo',
+        })}
+      </CatalogExample>
     </>
   );
 }

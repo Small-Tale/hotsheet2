@@ -348,7 +348,12 @@ While a merge or delete runs, the merge dialog has closed, every group it change
 busy row, and a non-blocking info banner in the project shell (`ShellBanner` with an
 indeterminate Kerf `ProgressRing`) says "Merging _a_ into _b_…", "Merging _n_ groups into
 _b_…", "Deleting _name_…", or "Deleting _n_ groups…"; the person can keep
-working or leave the page. One operation runs at a time. Afterwards a toast reports the
+working or leave the page. One operation runs at a time across every project (HS2-1S8MTK):
+while it runs, every project's Merge and Delete entries are disabled with a reason ("Wait
+for the running group change to finish.", or "Wait for the group change in _project_ to
+finish." in another project), and another project's shell shows the same banner naming the
+running project ("Deleting _n_ groups in _project_…") with "Group merges and deletes in this
+project wait until it finishes." An enabled entry never silently does nothing. Afterwards a toast reports the
 result or the failure, and the settings list, the ticket views' group summaries, and the
 tickets are read again. The page also rereads when another client changes the registry.
 The server rewrites each source's members in one write and reports no progress while it

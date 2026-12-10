@@ -86,7 +86,7 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
   /** Run one member-rewriting operation with the banner up, then re-read everything it changed. */
   async function run(current: Project, groupIds: readonly string[], title: string, operation: () => Promise<string>) {
     if (ticketGroupOperation.value) return false;
-    ticketGroupOperation.value = { projectId: current.id, groupIds, title };
+    ticketGroupOperation.value = { projectId: current.id, projectName: current.name, groupIds, title };
     try {
       showToast(await operation());
       return true;
