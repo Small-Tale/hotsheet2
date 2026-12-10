@@ -607,6 +607,134 @@ test('shows inspector signal tickets as the shared ticket cards and opens them (
   }
 });
 
+test('switching milestones paints no interim signal item before the cards (HS2-F4GWJY)', async ({
+  page,
+  browserName,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  const checkout = `/checkouts/${server.checkoutId}`;
+  try {
+    const blocker = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', { title: 'Sign the installer' });
+    const make = async (title: string, member: string) => {
+      const { milestone } = await server.request<MilestoneWrite>(`${checkout}/milestones`, 'POST', { title });
+      const ticket = await server.request<FullTicket>(`${checkout}/tickets`, 'POST', {
+        title: member,
+        details: 'Synthetic blocked member.',
+        milestone: milestone.id,
+        blocked_by: [blocker.id],
+      });
+      return { milestone, ticket };
+    };
+    const alpha = await make('Alpha Release', 'Publish the alpha notes');
+    const beta = await make('Beta Release', 'Publish the beta notes');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await connectProject(page, browserName, server);
+    await openMilestoneSettings(page);
+    // Hold a milestone's member-row read until released, so the loading state stays on screen.
+    let held: { milestoneId: string; release: () => void } | undefined;
+    await page.route(/\/tickets\?/u, async (route) => {
+      const milestoneId = new URL(route.request().url()).searchParams.get('milestone');
+      if (held && milestoneId === held.milestoneId) {
+        const gate = held;
+        await new Promise<void>((resolve) => {
+          gate.release = resolve;
+        });
+      }
+      await route.fallback();
+    });
+    const hold = (milestoneId: string) => {
+      const gate: { milestoneId: string; release: () => void } = { milestoneId, release: () => undefined };
+      held = gate;
+      return () => {
+        held = undefined;
+        gate.release();
+      };
+    };
+    const signals = page.locator('[data-milestone-signals="true"]');
+    const cardOf = (ticket: FullTicket) => signals.locator(`[data-ticket-slug="${ticket.slug}"]`);
+    const heading = (title: string) => page.getByRole('heading', { name: title, exact: true });
+    const inspect = async (target: { milestone: { id: string; title: string } }, phone: boolean) => {
+      const settingsCard = page.locator(`[data-settings-card-id="${target.milestone.id}"]`);
+      if (phone) {
+        // The phone stack shows the inspected milestone over the cards; go back to choose another.
+        const back = page.locator('#app-compact-navigation [data-nav-back]').first();
+        await expect(async () => {
+          if (await back.isVisible()) await back.click({ timeout: 2_000 });
+          await settingsCard.click({ timeout: 2_000 });
+          await expect(heading(target.milestone.title)).toBeVisible({ timeout: 2_000 });
+        }).toPass();
+      } else await settingsCard.click();
+    };
+    // Every plain signal item ever painted in the inspector; with every row readable there must be none.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as unknown as { __hs2F4gwjyInterim: string[] }).__hs2F4gwjyInterim = seen;
+      const check = (node: Node) => {
+        if (!(node instanceof Element)) return;
+        for (const item of [node, ...node.querySelectorAll('*')])
+          if (item.matches('[data-milestone-signals="true"] [data-milestone-ticket-slug]'))
+            seen.push(item.getAttribute('data-milestone-ticket-slug') ?? '');
+      };
+      new MutationObserver((records) => {
+        for (const record of records) record.addedNodes.forEach(check);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    const interim = () =>
+      page.evaluate(() => (window as unknown as { __hs2F4gwjyInterim: string[] }).__hs2F4gwjyInterim);
+    await inspect(alpha, false);
+    await expect(cardOf(alpha.ticket)).toBeVisible();
+    let first = true;
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width, height] of [
+        ['1440', 1440, 900],
+        ['1100', 1100, 800],
+        ['390', 390, 844],
+        ['1440-after-390', 1440, 900],
+      ] as const) {
+        await test.step(`${scheme} ${label}`, async () => {
+          await page.setViewportSize({ width, height });
+          const phone = width < 600;
+          if (phone) await expectPhoneLayoutSettled(page);
+          else await expect.poll(async () => (await page.locator('#app-left-rail').boundingBox())?.x).toBe(0);
+          const [from, to] = label.endsWith('390') || label === '1100' ? [beta, alpha] : [alpha, beta];
+          await inspect(from, phone);
+          await expect(cardOf(from.ticket)).toBeVisible();
+          // First visit of a session's milestone or not, hold its read: the column keeps its title and
+          // count and shows its loading status; no plain item stands in for the card.
+          const release = hold(to.milestone.id);
+          await inspect(to, phone);
+          await expect(heading(to.milestone.title)).toBeVisible();
+          const blocked = signals.locator('[data-column-id="signal-blocked"]');
+          await expect(blocked.locator('.ticket-board-column__count')).toHaveText('1');
+          await expect(signals.locator('[data-milestone-ticket-slug]')).toHaveCount(0);
+          if (first) await expect(blocked.locator('[data-ticket-progressive-loading]')).toBeVisible();
+          // A milestone inspected before shows its cached card at once while its read is held.
+          else await expect(cardOf(to.ticket)).toBeVisible();
+          first = false;
+          await page.screenshot({ path: testInfo.outputPath(`hs2-f4gwjy-switch-${label}-${scheme}.png`) });
+          release();
+          await expect(cardOf(to.ticket)).toBeVisible();
+          await expect(signals.locator('[data-ticket-progressive-loading]')).toHaveCount(0);
+          await page.screenshot({ path: testInfo.outputPath(`hs2-f4gwjy-cards-${label}-${scheme}.png`) });
+        });
+      }
+    }
+    await test.step('rapid repeated switches', async () => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect.poll(async () => (await page.locator('#app-left-rail').boundingBox())?.x).toBe(0);
+      for (const target of [alpha, beta, alpha, beta, alpha]) await inspect(target, false);
+      await expect(heading(alpha.milestone.title)).toBeVisible();
+      await expect(cardOf(alpha.ticket)).toBeVisible();
+      await expect(signals.locator('[data-ticket-slug]')).toHaveCount(1);
+    });
+    expect(await interim()).toEqual([]);
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('a phone tap on an inspector card reaches the ticket actions through the reader (HS2-NVS12M)', async ({
   browser,
   browserName,
@@ -985,10 +1113,12 @@ test('ends a signal column with plain items for tickets whose rows were not read
     await expect(board.locator('[data-column-id="signal-at-risk"] .ticket-board-column__count')).toHaveText('2');
     await expect(board.locator('[data-column-id="signal-needs-answers"] .ticket-board-column__count')).toHaveText('1');
     await swipeSignalColumns(page, board);
-    // While the member rows load every signal is a plain item in its column.
+    // While the member rows load no signal paints as a plain item; the column counts it and shows
+    // its loading status until the card arrives (HS2-F4GWJY).
     const loading = page.getByRole('region', { name: 'Member Rows Loading' });
     await expect(loading.getByRole('option')).toHaveCount(0);
-    await expect(loading.locator('[data-milestone-ticket-slug="LP-1"]')).toBeVisible();
+    await expect(loading.locator('[data-milestone-ticket-slug]')).toHaveCount(0);
+    await expect(loading.locator('[data-ticket-progressive-loading]')).toBeVisible();
     await expect(loading.locator('.ticket-board-column__count')).toHaveText('1');
     await example.scrollIntoViewIfNeeded();
     await waitForSettledMotion(page);

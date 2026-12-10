@@ -139,7 +139,7 @@ describe('milestone inspector signal columns (HS2-MSQQVP)', () => {
     expect(column3?.droppable).toBe(false);
   });
 
-  it('shows every signal as a plain item while the member rows load', () => {
+  it('shows every signal as a plain item when no rows were read', () => {
     const markup = signals(full, { row });
     expect(markup.match(/data-component="ticket-board-column"/g)).toHaveLength(3);
     expect(markup).not.toContain('data-component="ticket-list-row-container"');
@@ -147,6 +147,33 @@ describe('milestone inspector signal columns (HS2-MSQQVP)', () => {
     expect(column(markup, 'signal-blocked')).toContain('aria-label="2 tickets"');
     // Without any card wiring at all the columns still render.
     expect(String(milestoneInspectorPanel(full).content).match(/data-header="heading"/g)).toHaveLength(3);
+  });
+
+  it('HS2-F4GWJY paints no plain item while the member rows load, then the cards once they arrive', () => {
+    // Nothing read yet: each column keeps its title and count and shows its loading status.
+    const pending = signals(full, { row, loading: true });
+    expect(pending.match(/data-component="ticket-board-column"/g)).toHaveLength(3);
+    expect(pending).not.toContain('data-action="open-milestone-ticket"');
+    expect(pending).not.toContain('data-milestone-ticket-slug');
+    expect(pending).not.toContain('data-component="ticket-list-row-container"');
+    expect(column(pending, 'signal-blocked')).toContain('aria-label="2 tickets"');
+    expect(column(pending, 'signal-blocked')).toContain('data-ticket-progressive-loading="true"');
+    expect(column(pending, 'signal-blocked')).toMatch(/0<!--.*?--> of <!--.*?-->2<!--.*?--> loaded|0 of 2 loaded/u);
+    // Cached rows during a refresh: the known card shows, the ticket without a row still waits.
+    const refreshing = signalColumn('signal-blocked', 'Blocked', full.rollup.risk.slice(0, 2), {
+      ...loaded([blocked]),
+      loading: true,
+    });
+    expect(refreshing?.tickets.map((ticket) => ticket.slug)).toEqual([blocked.slug]);
+    expect(refreshing?.totalCount).toBe(2);
+    expect(refreshing?.trailing).toBeUndefined();
+    // Settled: the cards, and a ticket whose row was not read becomes the plain item.
+    const settled = signalColumn('signal-blocked', 'Blocked', full.rollup.risk.slice(0, 2), loaded([blocked]));
+    expect(settled?.trailing?.count).toBe(1);
+    const done = signals(full, { ...loaded([blocked, stale, unread, question]), loading: false });
+    expect(done).not.toContain('data-action="open-milestone-ticket"');
+    expect(done).not.toContain('data-ticket-progressive-loading');
+    expect(done.match(/data-component="ticket-list-row-container"/g)).toHaveLength(4);
   });
 
   it('fills the width with one column and nothing peeking when only one category has signals', () => {

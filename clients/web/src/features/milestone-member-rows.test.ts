@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MilestoneSummary, TicketRow } from '../api';
-import { createMilestoneMemberRows, milestoneMemberKey, withContextRows } from './milestone-member-rows';
+import {
+  createMilestoneMemberRows,
+  MILESTONE_MEMBER_ROWS_CACHE_LIMIT,
+  milestoneMemberKey,
+  withContextRows,
+} from './milestone-member-rows';
 
 const summary = (id: string) => ({ id }) as MilestoneSummary;
 const row = (id: string, title = id) => ({ connection_id: 'git', id, qualified_id: `git:${id}`, title }) as TicketRow;
@@ -77,6 +82,7 @@ describe('milestone member rows (HS2-TB9YAR)', () => {
     await settle();
     rows.sync({ id: 'p1' }, summary('m2'));
     expect(rows.state.value).toBeUndefined();
+    expect(rows.settledFor('p1', 'm2')).toBe(false);
     rows.reset();
     calls[1].answer.resolve([row('b')]);
     await settle();
@@ -102,6 +108,104 @@ describe('milestone member rows (HS2-TB9YAR)', () => {
     calls[2].answer.reject(new Error('offline'));
     await settle();
     expect(rows.rowsFor('p1', 'm3')).toEqual({});
+  });
+});
+
+describe('milestone member rows settle and cache (HS2-F4GWJY)', () => {
+  it('is unsettled while a read is in flight, before any sync, and settled once it answers or fails', async () => {
+    const { rows, calls } = harness();
+    // A render that lands before sync follows the selection counts as loading.
+    expect(rows.settledFor('p1', 'm1')).toBe(false);
+    rows.sync({ id: 'p1' }, summary('m1'));
+    expect(rows.settledFor('p1', 'm1')).toBe(false);
+    calls[0].answer.resolve([row('a')]);
+    await settle();
+    expect(rows.settledFor('p1', 'm1')).toBe(true);
+    expect(rows.settledFor('p1', 'm2')).toBe(false);
+    expect(rows.settledFor('p2', 'm1')).toBe(false);
+    // A refresh keeps the rows and is unsettled until it answers, then a failure settles it again.
+    rows.sync({ id: 'p1' }, summary('m1'));
+    expect(rows.settledFor('p1', 'm1')).toBe(false);
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:a']);
+    calls[1].answer.reject(new Error('offline'));
+    await settle();
+    expect(rows.settledFor('p1', 'm1')).toBe(true);
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:a']);
+    // A failed first read settles with no rows, so the identity fallback shows.
+    rows.sync({ id: 'p1' }, summary('m9'));
+    calls[2].answer.reject(new Error('offline'));
+    await settle();
+    expect(rows.settledFor('p1', 'm9')).toBe(true);
+    expect(rows.rowsFor('p1', 'm9')).toEqual({});
+  });
+
+  it('shows cached rows at once when switching back, then reconciles with the fresh read', async () => {
+    const { rows, calls } = harness();
+    rows.sync({ id: 'p1' }, summary('m1'));
+    calls[0].answer.resolve([row('a', 'Old')]);
+    await settle();
+    rows.sync({ id: 'p1' }, summary('m2'));
+    calls[1].answer.resolve([row('b')]);
+    await settle();
+    // Back to m1, repeatedly: its cached rows show immediately while its read is in flight.
+    for (const [index, title, next] of [
+      [2, 'New', 'm2'],
+      [4, 'Newer', 'm2'],
+    ] as const) {
+      rows.sync({ id: 'p1' }, summary('m1'));
+      expect(rows.rowsFor('p1', 'm1')?.['git:a']).toBeDefined();
+      expect(rows.settledFor('p1', 'm1')).toBe(false);
+      calls[index].answer.resolve([row('a', title)]);
+      await settle();
+      expect(rows.rowsFor('p1', 'm1')?.['git:a'].title).toBe(title);
+      expect(rows.settledFor('p1', 'm1')).toBe(true);
+      rows.sync({ id: 'p1' }, summary(next));
+      expect(Object.keys(rows.rowsFor('p1', next) ?? {})).toEqual(['git:b']);
+      calls[index + 1].answer.resolve([row('b')]);
+      await settle();
+    }
+    // Another project's milestone with the same id never borrows the cache.
+    rows.sync({ id: 'p2' }, summary('m1'));
+    expect(rows.rowsFor('p2', 'm1')).toBeUndefined();
+  });
+
+  it('caches a superseded answer for a rapid switch back, never over a newer answer', async () => {
+    const { rows, calls } = harness();
+    // Rapid m1 -> m2 -> m1: m1's first read is superseded but still fills the cache.
+    rows.sync({ id: 'p1' }, summary('m1'));
+    rows.sync({ id: 'p1' }, summary('m2'));
+    rows.sync({ id: 'p1' }, summary('m1'));
+    expect(rows.state.value).toBeUndefined();
+    calls[2].answer.resolve([row('fresh')]);
+    await settle();
+    calls[0].answer.resolve([row('stale')]);
+    calls[1].answer.resolve([row('two')]);
+    await settle();
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:fresh']);
+    // The late stale answer did not replace the newer cached m1 rows; m2's superseded read is cached.
+    rows.sync({ id: 'p1' }, summary('m2'));
+    expect(Object.keys(rows.rowsFor('p1', 'm2') ?? {})).toEqual(['git:two']);
+    rows.sync({ id: 'p1' }, summary('m1'));
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:fresh']);
+  });
+
+  it('keeps only the most recent milestones and forgets them all on reset', async () => {
+    const { rows, calls } = harness();
+    const total = MILESTONE_MEMBER_ROWS_CACHE_LIMIT + 1;
+    for (let index = 0; index < total; index += 1) {
+      rows.sync({ id: 'p1' }, summary(`m${index}`));
+      calls[index].answer.resolve([row(`r${index}`)]);
+      await settle();
+    }
+    // The oldest fell out; the newest older one is still cached.
+    rows.sync({ id: 'p1' }, summary('m0'));
+    expect(rows.rowsFor('p1', 'm0')).toBeUndefined();
+    rows.sync({ id: 'p1' }, summary('m1'));
+    expect(Object.keys(rows.rowsFor('p1', 'm1') ?? {})).toEqual(['git:r1']);
+    rows.reset();
+    rows.sync({ id: 'p1' }, summary('m2'));
+    expect(rows.rowsFor('p1', 'm2')).toBeUndefined();
+    expect(rows.settledFor('p1', 'm2')).toBe(false);
   });
 });
 

@@ -34,6 +34,11 @@ import { TicketRow, type TicketRowProps } from './ticket-row';
 export interface MilestoneInspectorCards {
   rows?: Readonly<Record<string, WireTicketRow>>;
   row: (ticket: WireTicketRow) => TicketRowProps;
+  /**
+   * The rows are still loading (HS2-F4GWJY): a signal ticket without a row waits for its card,
+   * counted by the column's loading status, rather than painting a plain item the card replaces.
+   */
+  loading?: boolean;
 }
 
 /**
@@ -62,8 +67,8 @@ function signalCard(entry: SignalTicket, cards: MilestoneInspectorCards | undefi
   if (card)
     // The shared ticket card the list, Columns and Workers show.
     return <TicketRow {...card} presentation="column" />;
-  // Before the rows load, or for a ticket its source could not read, the signal keeps its identity
-  // as a plain item at the end of its column (HS2-MSQQVP).
+  // For a ticket its source could not read, the signal keeps its identity as a plain item at the end
+  // of its column (HS2-MSQQVP); while the rows load it waits instead (HS2-F4GWJY).
   return (
     <ListItem
       action={MILESTONE_ACTIONS.openTicket.value}
@@ -85,7 +90,8 @@ function signalCard(entry: SignalTicket, cards: MilestoneInspectorCards | undefi
 
 /**
  * One signal column (HS2-MSQQVP): the shared ticket cards, then the tickets without a loaded row as
- * plain items; the header counts both. Undefined when the category has no signals.
+ * plain items; the header counts both. While the rows load, a ticket without a row is pending and
+ * the column's loading status counts it (HS2-F4GWJY). Undefined when the category has no signals.
  */
 export function signalColumn(
   id: string,
@@ -96,7 +102,7 @@ export function signalColumn(
   const entries = signalTickets(signals);
   if (!entries.length) return undefined;
   const tickets = entries.flatMap((entry) => signalCardProps(entry, cards) ?? []),
-    unloaded = entries.filter((entry) => !cards?.rows?.[entry.key]);
+    unloaded = cards?.loading ? [] : entries.filter((entry) => !cards?.rows?.[entry.key]);
   return {
     id,
     title,

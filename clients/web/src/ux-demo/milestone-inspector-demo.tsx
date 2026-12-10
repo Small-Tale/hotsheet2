@@ -108,8 +108,12 @@ function MilestoneInspectorDemo() {
           parts={milestoneInspectorPanel(columnsMilestone(inspected), { rows: columnRows, row: demoRow })}
         />
       </CatalogExample>
-      <CatalogExample label="Member Rows Loading" viewport={{ width: 'full' }}>
-        <SidebarPane side="right" parts={milestoneInspectorPanel(inspected, { row: demoRow })} />
+      <CatalogExample
+        label="Member Rows Loading"
+        note="While the member rows load, each column keeps its title and count and shows its loading status; no plain item paints before the cards (HS2-F4GWJY)."
+        viewport={{ width: 'full' }}
+      >
+        <SidebarPane side="right" parts={milestoneInspectorPanel(inspected, { row: demoRow, loading: true })} />
       </CatalogExample>
     </>
   );

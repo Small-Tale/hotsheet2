@@ -2015,7 +2015,8 @@ Milestones (HS2-9PYNCN, HS2-A820C1, [38-milestones.md](38-milestones.md); the cl
 - Milestones workspace (HS2-NSVKGE): `clients/web/src/features/milestone-registry.ts` refreshes
   checkout-scoped roll-ups, `features/milestone-workspace.ts` owns selection and management writes,
   `features/milestone-member-rows.ts` loads the inspected milestone's rows for the inspector's
-  shared ticket cards (HS2-TB9YAR), and `components/milestone-{list,inspector,dialog}.tsx` render
+  shared ticket cards (HS2-TB9YAR), with a settled flag and a bounded per-milestone cache so a
+  switch never paints interim items (HS2-F4GWJY), and `components/milestone-{list,inspector,dialog}.tsx` render
   (the inspector's signal columns reuse `components/ticket-board.tsx`, HS2-MSQQVP)
   the shipped Workbench. The
   change stream refreshes registry and member changes. `tests/milestones.spec.ts` exercises the

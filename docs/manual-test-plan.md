@@ -2364,7 +2364,8 @@ Verify a failed edit preserves the draft. Check **Show Tickets**, double-click (
 context menu, and keyboard access through the inspector toolbar. Open a signal's ticket and confirm it is
 the one named by the row. On a trackpad and on a phone, swipe the Blocked, At Risk and Needs
 Answers columns and confirm each swipe settles on a column, the counts match the cards, and the
-whole inspector scrolls vertically (HS2-MSQQVP). Close with open tickets, try leaving them in place, reopen, then close
+whole inspector scrolls vertically (HS2-MSQQVP). In Safari, switch between two large milestones
+repeatedly and rapidly; no plain title-and-reason item may flash before the cards (HS2-F4GWJY). Close with open tickets, try leaving them in place, reopen, then close
 and move them to another open milestone. Delete after confirmation and check that tickets remain.
 With Settings → Milestones open, change a member and rename the milestone through the CLI. Check
 that the roll-up and title update through the existing change stream.

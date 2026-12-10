@@ -527,9 +527,13 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   milestone header scrolls away with the columns (HS2-MSQQVP). Each column shows its tickets as the
   shared ticket cards the list and Columns use, one card per ticket with its reasons
   on the card's context line (warning, or danger for a red gate or overdue); the cards come from the
-  milestone's member rows, reloaded with each roll-up refresh and after any ticket change, including this client's own edits (HS2-9WXBGF). Until they load, or for a ticket its
-  source cannot read, the ticket is a plain item with its title and reason at the end of its
-  column, counted in the column's header (HS2-MSQQVP). Inspector cards open the
+  milestone's member rows, reloaded with each roll-up refresh and after any ticket change, including this client's own edits (HS2-9WXBGF). While a milestone's rows are loading, a
+  ticket without a row paints nothing in place of its card: the column keeps its title and count
+  and shows its loading status (`0 of 2 loaded`) until the cards arrive. The rows of the last eight
+  inspected milestones stay cached, so switching back shows their cards at once and the fresh read
+  reconciles them (HS2-F4GWJY). A ticket that its source cannot read, after the read settles, is
+  a plain item with its title and reason at the end of its column, counted in the column's header
+  (HS2-MSQQVP). Inspector cards open the
   reader and never select workspace tickets, offer Up Next or drag (HS2-TB9YAR). Right-clicking a
   card, or its keyboard context-menu key, opens the ticket context menu for that ticket alone, even
   when the ticket list has not loaded it. The workspace selection is unchanged. Up Next is absent,

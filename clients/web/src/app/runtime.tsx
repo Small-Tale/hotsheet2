@@ -7121,6 +7121,8 @@ export async function startHotSheetWebClient() {
     return milestoneInspectorPanel(milestone, {
       rows: milestone && milestoneMemberRows.rowsFor(projectId, milestone.id),
       row,
+      // Until the inspected milestone's read settles its signals wait for their cards (HS2-F4GWJY).
+      loading: milestone !== undefined && !milestoneMemberRows.settledFor(projectId, milestone.id),
     });
   };
   const { settingsWorkspace } = createSettingsSurface({
