@@ -131,6 +131,7 @@ import type {
   TtsVoice,
 } from './api';
 import { checkoutReplySchema, checkoutSchema, type CurrentCheckout } from './checkout-response-schema';
+import { checkoutTicketCountsSchema } from './checkout-ticket-counts-schema';
 import { isCommandDeliveryFailure } from './command-schedules';
 import type { CompatibilityRange, ServerCompatibility } from './compatibility';
 import {
@@ -785,7 +786,11 @@ export const parseCheckoutRelink = shape<{ checkouts: Checkout[]; connection_id:
 
 const ticketPage = shape<CheckoutTicketPage>(
   'ticket page',
-  { items: listOf(parseTicketRow.check), counts: isObject },
+  {
+    items: listOf(parseTicketRow.check),
+    // Keep the validated wire object so newer host fields survive.
+    counts: (value) => checkoutTicketCountsSchema.safeParse(value).success,
+  },
   { next_cursor: isString, source_errors: isStringArray, expression_applied: isBoolean },
 );
 const ticketRowsPage = shape<CheckoutTicketRowsPage>(

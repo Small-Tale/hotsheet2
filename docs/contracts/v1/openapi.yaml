@@ -33042,6 +33042,87 @@ components:
           items:
             $ref: '#/components/schemas/AutoContext'
       additionalProperties: true
+    CheckoutTicketCounts:
+      type: object
+      required:
+        - total
+        - queued
+        - backlog
+        - archive
+        - open
+        - up_next
+        - active
+        - started
+        - completed_today
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        queued:
+          type: integer
+          minimum: 0
+        backlog:
+          type: integer
+          minimum: 0
+        archive:
+          type: integer
+          minimum: 0
+        trash:
+          type: integer
+          minimum: 0
+        open:
+          type: integer
+          minimum: 0
+        up_next:
+          type: integer
+          minimum: 0
+        active:
+          type: integer
+          minimum: 0
+        remote_active:
+          type: integer
+          minimum: 0
+        started:
+          type: integer
+          minimum: 0
+        verified:
+          type: integer
+          minimum: 0
+        completed_today:
+          type: integer
+          minimum: 0
+        completion_trend:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/SourceCompletion'
+      additionalProperties: true
+    SourceCompletion:
+      type: object
+      required:
+        - source
+        - started
+        - completed_today
+        - completion_trend
+      properties:
+        source:
+          type: string
+        started:
+          type: integer
+          minimum: 0
+        completed_today:
+          type: integer
+          minimum: 0
+        completion_trend:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+      additionalProperties: true
     CheckoutTicketPage:
       type: object
       required:
@@ -33056,7 +33137,7 @@ components:
           type: string
         counts:
           oneOf:
-            - type: object
+            - $ref: '#/components/schemas/CheckoutTicketCounts'
             - type: 'null'
         source_errors:
           type: array

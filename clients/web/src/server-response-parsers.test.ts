@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Api } from './api';
+import { checkoutTicketCountsFixture } from './checkout-ticket-counts-fixture';
 import { githubAccountEndpoint } from './github-account-endpoint';
 import {
   parseAccountIdentity,
@@ -823,7 +824,14 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
     [parseStoredTicket.list, [{ ...ticket, store: '/s' }]],
     // A `fields=` projection keeps only `slug` (and `store`).
     [parseTicketRow, { slug: 'HS2-ONE', store: '/s' }],
-    [parseCheckoutTicketPage, { items: [{ slug: 'HS2-ONE' }], counts: { total: 1 }, next_cursor: 'v2.x' }],
+    [
+      parseCheckoutTicketPage,
+      {
+        items: [{ slug: 'HS2-ONE' }],
+        counts: checkoutTicketCountsFixture({ total: 1, queued: 1, open: 1 }),
+        next_cursor: 'v2.x',
+      },
+    ],
     [parseCheckoutTicketRowsPage, { items: [], counts: null }],
     [parseTicket, { qualified_id: 'git:01', native_id: '01', connection_id: 'git', title: 'One', status: 'x' }],
     [

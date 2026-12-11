@@ -9,6 +9,7 @@ import {
   type TicketRow,
 } from '../api';
 import type { BoardColumnPage } from '../board-pagination';
+import { checkoutTicketCountsFixture } from '../checkout-ticket-counts-fixture';
 import { createFocusLossAutosave } from '../debounced-autosave';
 import type { InlineSearchToken } from '../inline-search';
 import type { Project } from '../interactions/types';
@@ -48,7 +49,7 @@ vi.mock('../project-ticket-refresh', async (original) => ({
 }));
 
 const row = (slug: string) => ({ id: slug, slug, qualified_id: `git:${slug}`, status: 'started' }) as TicketRow;
-const counts = { total: 2 } as CheckoutTicketCounts;
+const counts = checkoutTicketCountsFixture({ total: 2, queued: 2, open: 2, started: 2 });
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

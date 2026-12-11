@@ -2560,6 +2560,10 @@ checkout name>`, where the host is the machine name the peer last reported on th
   The aggregate also carries the exact Verified total, allowing Queue columns to derive
   absolute Not Started, Started, Completed, and Verified counts rather than capping their
   headings at the currently loaded page; Backlog and Archive use their absolute aggregates.
+  The client validates the counted reply before using those aggregates (HS2-BDE4K9).
+  Established totals are unsigned integers. Known newer totals and per-source trend data
+  can be absent on older hosts. The client preserves extension fields and protects the
+  existing cursor, partial-source and count-free paths.
   The **column (board) view paginates per column** (HS2-8NBGBX): each status column loads more with its
   own status-filtered query and cursor, so a long column (e.g. Completed) never starves a short one and
   every column that has fewer loaded rows than its absolute total offers its own Load more control —
