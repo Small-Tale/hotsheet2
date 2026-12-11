@@ -133,6 +133,8 @@ function fixture() {
   const env = {
     ...withoutGitRepositoryEnv(process.env),
     PATH: `${bin}:${process.env.PATH}`,
+    // HS2-QKF0KQ: retain login-shell initialization without restoring Terminal session output.
+    SHELL_SESSIONS_DISABLE: '1',
     HS2_TEST_GATE_LOG: resolve(root, 'gate.log'),
     HS2_TEST_VERIFY_LOG: resolve(root, 'verify.log'),
     HS2_TEST_FAIL: resolve(root, 'fail'),
