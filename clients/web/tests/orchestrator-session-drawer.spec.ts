@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import { expect, test } from '@playwright/test';
 
 import type { TerminalInfo } from '../src/api';
@@ -38,6 +40,7 @@ test('labels an orchestrator-started session in the real drawer (HS2-KTHJN2)', a
         tool: TOOL,
         origin: { owner_checkout_id: app.server.checkoutId, project: 'Release train', run_id: RUN },
       },
+      loopback_proof: randomBytes(32).toString('base64url'),
       // The machine's own load must not refuse the start on a busy test host.
       limits: { max_sessions: 64, min_free_ram_mb: 0, max_cpu_percent: 100, min_free_disk_mb: 0 },
       actor: { role: 'human', id: 'maintainer' },
@@ -171,6 +174,7 @@ test('marks an orchestrator session waiting on its tool in the real drawer (HS2-
         tool: TOOL,
         origin: { owner_checkout_id: app.server.checkoutId, project: 'Release train', run_id: RUN },
       },
+      loopback_proof: randomBytes(32).toString('base64url'),
       limits: { max_sessions: 64, min_free_ram_mb: 0, max_cpu_percent: 100, min_free_disk_mb: 0 },
       actor: person,
     });
@@ -245,6 +249,7 @@ test('takes an orchestrator session over from its drawer tab (HS2-6MNMVB)', asyn
           tool: TOOL,
           origin: { owner_checkout_id: app.server.checkoutId, project: 'Release train', run_id: RUN },
         },
+        loopback_proof: randomBytes(32).toString('base64url'),
         limits: { max_sessions: 64, min_free_ram_mb: 0, max_cpu_percent: 100, min_free_disk_mb: 0 },
         actor: { role: 'human', id: 'maintainer' },
       },
@@ -325,6 +330,7 @@ test("records closing an orchestrator session's tab as a person's stop (HS2-HVKS
           tool: TOOL,
           origin: { owner_checkout_id: app.server.checkoutId, project: 'Release train', run_id: RUN },
         },
+        loopback_proof: randomBytes(32).toString('base64url'),
         limits: { max_sessions: 64, min_free_ram_mb: 0, max_cpu_percent: 100, min_free_disk_mb: 0 },
         actor: { role: 'human', id: 'maintainer' },
       },

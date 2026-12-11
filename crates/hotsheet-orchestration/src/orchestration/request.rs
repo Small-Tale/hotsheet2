@@ -626,12 +626,21 @@ impl OrchestrationRuntime {
                 )?)
             }
             // HS2-GDJXGZ hosted half: sessions an orchestrator started on this machine.
-            ("GET", ["checkouts", checkout, "target-sessions"]) => value(self.hosted_sessions(
-                checkout,
-                query_text(path, "operation_id")?.as_deref(),
-                query_text(path, "safe_point")?.as_deref() == Some("true"),
-                tx,
-            )?),
+            ("GET", ["checkouts", checkout, "target-sessions"]) => {
+                if query_text(path, "loopback_hand_back_capability")?.as_deref() == Some("true") {
+                    self.owner(checkout)?;
+                    return Ok(serde_json::json!({
+                        "loopback_hand_back_proof": self.requester.as_deref()
+                            == Some(super::hosted_audit::LOCAL_REQUESTER)
+                    }));
+                }
+                value(self.hosted_sessions(
+                    checkout,
+                    query_text(path, "operation_id")?.as_deref(),
+                    query_text(path, "safe_point")?.as_deref() == Some("true"),
+                    tx,
+                )?)
+            }
             ("POST", ["checkouts", checkout, "target-sessions"]) => {
                 value(self.hosted_session_start(checkout, hosted(body)?, tx)?)
             }

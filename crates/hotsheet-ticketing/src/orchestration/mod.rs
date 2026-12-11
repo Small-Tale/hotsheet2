@@ -217,7 +217,8 @@ pub use sessions::{
     OrchestratedSession, RecordedRequest, RequestKind, SafePoint, SafePointBlocker, SafePointFacts,
     SessionControl, SessionError, SessionOrigin, SessionOwner, SessionRegistry, SessionRole,
     SessionState, SessionTransition, SessionUpdate, StopRequest, decide_hand_back,
-    decide_safe_point, decide_stop, run_holder, run_worked_elsewhere, session_label,
+    decide_safe_point, decide_stop, loopback_hand_back_proof, run_holder, run_worked_elsewhere,
+    session_label,
 };
 pub use shared_plan::{
     MAX_PLAN_HOLDS, PLAN_HOLD_VERSION, PLAN_WRITTEN_DIR, PlanHold, SHARED_PLAN_PATH, SharedPlan,

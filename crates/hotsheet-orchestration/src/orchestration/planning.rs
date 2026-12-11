@@ -618,9 +618,10 @@ impl OrchestrationRuntime {
             }
         };
         *operation_id = Some(session.operation_id.clone());
-        let reply = self.hosted_session_start(
+        let reply = self.hosted_session_start_locally(
             &owner.id,
             HostedSessionStart {
+                loopback_proof: None,
                 session,
                 // HS2-30VKV9: the planner runs in this project, so the host applies
                 // the project's own checked-in machine limits (`hosted_admission`).

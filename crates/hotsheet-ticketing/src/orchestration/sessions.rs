@@ -8,6 +8,9 @@
 
 use std::path::Path;
 
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use hotsheet_sync::secret::SecretString;
+use ring::{hmac, rand::SecureRandom};
 use serde::{Deserialize, Serialize};
 
 use super::contract::{bounded_text, valid_identifier, valid_token};
@@ -20,6 +23,35 @@ pub const MAX_HOSTED_SESSIONS: usize = 512;
 /// The longest project name a session label carries.
 pub const MAX_SESSION_PROJECT_CHARS: usize = 60;
 const MAX_SESSION_BYTES: usize = 8 * 1024 * 1024;
+
+/// Derive a stable proof for one hosted operation from an initiator-only key (HS2-0EWZRF).
+pub fn loopback_hand_back_proof(
+    home: &Path,
+    owner: &str,
+    server: &str,
+    checkout: &str,
+    operation: &str,
+) -> Result<SecretString, OrchestrationError> {
+    let storage = Storage::machine_named(home, "orchestration-loopback-key");
+    let _lock = storage.lock()?;
+    let mut key = [0; 32];
+    if let Some(bytes) = storage.read(key.len())? {
+        key = bytes.try_into().map_err(|_| OrchestrationError::Corrupt)?;
+    } else {
+        ring::rand::SystemRandom::new()
+            .fill(&mut key)
+            .map_err(|_| std::io::Error::other("could not generate an orchestration key"))?;
+        storage.write(&key, key.len())?;
+    }
+    let key = hmac::Key::new(hmac::HMAC_SHA256, &key);
+    let mut scope = hmac::Context::with_key(&key);
+    scope.update(b"hotsheet-loopback-hand-back-v1");
+    for value in [owner, server, checkout, operation] {
+        scope.update(&(value.len() as u64).to_be_bytes());
+        scope.update(value.as_bytes());
+    }
+    Ok(SecretString::new(URL_SAFE_NO_PAD.encode(scope.sign())))
+}
 
 /// The part a started session plays in its target's existing role model.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1454,7 +1486,7 @@ impl HostedSessionRegistry {
         new: &NewHostedSession,
         tx: &mut Transaction<'_>,
     ) -> Result<(HostedSession, bool), OrchestrationError> {
-        self.reserve_with(checkout_id, new, &[], None, tx)
+        self.reserve_with(checkout_id, new, &[], None, false, tx)
     }
 
     /// HS2-7YSKXE: [`Self::reserve`] for work that needs `resources`. The same
@@ -1466,6 +1498,7 @@ impl HostedSessionRegistry {
         new: &NewHostedSession,
         resources: &[ResourceNeed],
         orchestrator_requester: Option<&str>,
+        require_requester: bool,
         tx: &mut Transaction<'_>,
     ) -> Result<(HostedSession, bool), OrchestrationError> {
         valid_identifier(checkout_id)?;
@@ -1510,6 +1543,13 @@ impl HostedSessionRegistry {
             } else {
                 Err(OrchestrationError::Conflict)
             };
+        }
+        // Existing unbound records may be retried by legacy callers. New loopback
+        // operations on a supporting host must be bound at their atomic reservation.
+        if require_requester && orchestrator_requester.is_none() {
+            return Err(OrchestrationError::Session(
+                SessionError::OrchestratorMismatch,
+            ));
         }
         while file.sessions.len() >= MAX_HOSTED_SESSIONS {
             let Some(index) = file

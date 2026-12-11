@@ -6,6 +6,7 @@
 //! the only side that can say whether a session is at a safe point. The orchestrating
 //! half passes the gate, keeps this machine's record of what it asked for, and never
 //! stops a session the host does not confirm as safe unless a person says so.
+use hotsheet_sync::secret::SecretString;
 use hotsheet_ticketing::actor::{ActorRole, MutationActor};
 use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
@@ -15,11 +16,12 @@ use hotsheet_ticketing::orchestration::{
     RunEventSource, SafePoint, SafePointFacts, SessionControl, SessionError, SessionLoad,
     SessionOrigin, SessionOwner, SessionRegistry, SessionRequest, SessionRole, SessionState,
     SessionUpdate, StopRequest, TargetAction, TargetDestination, TargetOpError, Withdrawal,
-    decide_hand_back, decide_safe_point, decide_stop,
+    decide_hand_back, decide_safe_point, decide_stop, loopback_hand_back_proof,
 };
 pub use hotsheet_ticketing::orchestration::{PushAttempt, RequestKind, RolePrompt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::hosted_audit::LOCAL_REQUESTER;
 use super::tickets::{encode, identifier, timestamp};
@@ -645,6 +647,9 @@ impl SessionHost for LocalServerSessions {
 #[serde(deny_unknown_fields)]
 pub struct HostedSessionStart {
     pub session: NewHostedSession,
+    /// HS2-0EWZRF: sent only to a host that opts this loopback requester in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loopback_proof: Option<SecretString>,
     /// The policy's machine limits for this target; the host's own file may only be
     /// stricter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -830,6 +835,8 @@ pub struct HostedSessionControl {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hand_back_operation_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loopback_proof: Option<SecretString>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<MutationActor>,
 }
 
@@ -843,6 +850,23 @@ pub struct HostedControlReply {
     /// `session_not_found`) or `session_owner_remote`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+}
+
+const LOOPBACK_BINDING_PREFIX: &str = "loopback-proof-";
+
+fn loopback_binding(proof: &SecretString) -> Result<String, OrchestrationError> {
+    let proof = proof.expose();
+    if proof.len() != 43
+        || !proof
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(OrchestrationError::Invalid("invalid loopback proof"));
+    }
+    Ok(format!(
+        "{LOOPBACK_BINDING_PREFIX}{:x}",
+        Sha256::digest(proof)
+    ))
 }
 
 /// HS2-KR28FS: a person at the hosting machine asked to hand back a session whose
@@ -1369,6 +1393,40 @@ impl OrchestrationRuntime {
         })
     }
 
+    fn proof_for_hosted_operation(
+        &self,
+        owner: &str,
+        destination: &TargetDestination,
+        operation: &str,
+        tx: &mut Transaction<'_>,
+    ) -> Result<Option<SecretString>, OrchestrationError> {
+        let TargetDestination::Remote { identity, .. } = destination else {
+            return Ok(None);
+        };
+        if identity.ca_fingerprint.is_some() {
+            return Ok(None);
+        }
+        let capabilities = self.hosted_call_at(
+            destination,
+            "/target-sessions",
+            "GET",
+            "?loopback_hand_back_capability=true",
+            None,
+            tx,
+        )?;
+        if capabilities["loopback_hand_back_proof"].as_bool() != Some(true) {
+            return Ok(None);
+        }
+        loopback_hand_back_proof(
+            &self.home,
+            owner,
+            destination.server_id(),
+            destination.checkout_id(),
+            operation,
+        )
+        .map(Some)
+    }
+
     /// Start a session on this machine for an orchestration project. The same
     /// operation id never launches twice. This machine's own admission decides.
     /// [`Self::hosted_session_start`] journals the answer (HS2-CRBR8X).
@@ -1376,6 +1434,7 @@ impl OrchestrationRuntime {
         &self,
         checkout_id: &str,
         request: HostedSessionStart,
+        loopback_relay: bool,
         tx: &mut Transaction<'_>,
     ) -> Result<HostedStartReply, OrchestrationError> {
         request.session.validate()?;
@@ -1388,19 +1447,31 @@ impl OrchestrationRuntime {
                 "a planner runs in its own orchestration project",
             ));
         }
-        // A machine bearer gives the host a machine identity.
-        // HS2-0EWZRF tracks per-session proof for that transport.
-        let requester = self.requester.as_deref().filter(|&id| {
-            id != LOCAL_REQUESTER
-                && self
-                    .owner(&request.session.origin.owner_checkout_id)
-                    .is_err()
-        });
+        let remote_origin = self
+            .owner(&request.session.origin.owner_checkout_id)
+            .is_err();
+        let requester = self
+            .requester
+            .as_deref()
+            .filter(|&id| id != LOCAL_REQUESTER && remote_origin);
         if requester.is_some_and(|id| !id.starts_with("cert-") && !id.starts_with("browser-")) {
             return Err(OrchestrationError::Forbidden(
                 "a remote hosted start requires an authenticated device identity",
             ));
         }
+        let loopback = request
+            .loopback_proof
+            .as_ref()
+            .map(|proof| {
+                if !loopback_relay {
+                    return Err(OrchestrationError::Forbidden(
+                        "loopback proof requires an authenticated local bearer",
+                    ));
+                }
+                loopback_binding(proof)
+            })
+            .transpose()?;
+        let requester = requester.or(loopback.as_deref());
         let registry = self.hosted_sessions_registry();
         let withdrawn = || HostedStartReply {
             outcome: HostedStartOutcome::Refused,
@@ -1415,6 +1486,7 @@ impl OrchestrationRuntime {
             &request.session,
             &request.resources,
             requester,
+            loopback_relay,
             tx,
         ) {
             Ok(reserved) => reserved,
@@ -1968,7 +2040,15 @@ impl OrchestrationRuntime {
         else {
             return Ok(refused(SessionError::NotFound.code(), None));
         };
+        // Checkout IDs are path-derived and may overlap across hosts. A stored
+        // loopback binding proves this operation was started through the relay.
+        let loopback_bound = requester
+            .as_deref()
+            .is_some_and(|starter| starter.starts_with(LOOPBACK_BINDING_PREFIX));
         if is_human(actor) {
+            if loopback_bound {
+                return Ok(refused(HAND_BACK_OWNER_REMOTE, None));
+            }
             let owner_id = recorded.origin.owner_checkout_id.clone();
             let owned_here = self.owner(&owner_id).is_ok();
             let orchestrated = owned_here
@@ -2001,18 +2081,28 @@ impl OrchestrationRuntime {
             });
         }
         // HS2-3TE6T5: an orchestrator on this machine hands back in-process, never here.
-        if self.owner(&recorded.origin.owner_checkout_id).is_ok() {
+        if !loopback_bound && self.owner(&recorded.origin.owner_checkout_id).is_ok() {
             return Err(OrchestrationError::Forbidden(
                 "only a person takes over, pauses or hands back an orchestrator-owned session",
             ));
         }
-        if requester
-            .as_deref()
-            .is_some_and(|starter| Some(starter) != self.requester.as_deref())
-        {
-            return Err(OrchestrationError::Session(
-                SessionError::OrchestratorMismatch,
-            ));
+        if let Some(starter) = requester.as_deref() {
+            let authorized = if loopback_bound {
+                self.requester.as_deref() == Some(LOCAL_REQUESTER)
+                    && request
+                        .loopback_proof
+                        .as_ref()
+                        .and_then(|proof| loopback_binding(proof).ok())
+                        .as_deref()
+                        == Some(starter)
+            } else {
+                Some(starter) == self.requester.as_deref()
+            };
+            if !authorized {
+                return Err(OrchestrationError::Session(
+                    SessionError::OrchestratorMismatch,
+                ));
+            }
         }
         self.hosted_hand_back_by_orchestrator(&checkout, recorded, tx)
     }
@@ -2636,7 +2726,13 @@ impl OrchestrationRuntime {
                 .policy(owner_id)?
                 .policy
                 .ok_or(OrchestrationError::Conflict)?;
-            let body = serde_json::to_value(HostedSessionStart {
+            let start = HostedSessionStart {
+                loopback_proof: self.proof_for_hosted_operation(
+                    owner_id,
+                    destination,
+                    &session.operation_id,
+                    tx,
+                )?,
                 session: NewHostedSession {
                     account: session.account.clone(),
                     operation_id: session.operation_id.clone(),
@@ -2654,8 +2750,7 @@ impl OrchestrationRuntime {
                 limits: Some(policy.machine_limits(&request.target_id)),
                 actor: actor.cloned(),
                 resources: request.resources.clone(),
-            })
-            .map_err(|_| OrchestrationError::Corrupt)?;
+            };
             let fail = |reason: &str, tx: &mut Transaction<'_>| {
                 self.session_apply(
                     owner_id,
@@ -2670,16 +2765,30 @@ impl OrchestrationRuntime {
                     tx,
                 )
             };
-            let reply = match self.hosted_call_at(
-                destination,
-                "/target-sessions",
-                "POST",
-                "",
-                Some(&body),
-                tx,
-            ) {
-                Ok(reply) => serde_json::from_value::<HostedStartReply>(reply)
-                    .map_err(|_| OrchestrationError::Observation(TargetFailure::InvalidResponse))?,
+            let started = match destination {
+                TargetDestination::Local { checkout_id, .. } => {
+                    self.hosted_session_start_locally(checkout_id, start, tx)
+                }
+                TargetDestination::Remote { .. } => {
+                    let body =
+                        serde_json::to_value(start).map_err(|_| OrchestrationError::Corrupt)?;
+                    self.hosted_call_at(
+                        destination,
+                        "/target-sessions",
+                        "POST",
+                        "",
+                        Some(&body),
+                        tx,
+                    )
+                    .and_then(|reply| {
+                        serde_json::from_value::<HostedStartReply>(reply).map_err(|_| {
+                            OrchestrationError::Observation(TargetFailure::InvalidResponse)
+                        })
+                    })
+                }
+            };
+            let reply = match started {
+                Ok(reply) => reply,
                 // The target said no for good: the session ends, and the same
                 // operation id keeps answering with that failed session.
                 Err(OrchestrationError::TargetOperation(
@@ -3211,6 +3320,7 @@ impl OrchestrationRuntime {
             .person_destination(&target, tx)
             .and_then(|destination| {
                 let body = serde_json::to_value(HostedSessionControl {
+                    loopback_proof: None,
                     operation_id: session.operation_id.clone(),
                     pause: request.pause,
                     hand_back: false,
@@ -3359,6 +3469,12 @@ impl OrchestrationRuntime {
                 }
                 TargetDestination::Remote { .. } => {
                     let body = serde_json::to_value(HostedSessionControl {
+                        loopback_proof: self.proof_for_hosted_operation(
+                            owner_id,
+                            destination,
+                            &session.operation_id,
+                            tx,
+                        )?,
                         operation_id: session.operation_id.clone(),
                         pause: false,
                         hand_back: true,

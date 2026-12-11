@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -1030,7 +1030,13 @@ test('HS2-GDJXGZ real orchestration session and hosted target session responses 
   ) as {
     paths: Record<
       string,
-      Record<string, { responses: Record<string, { content: Record<string, { schema: object }> }> }>
+      Record<
+        string,
+        {
+          requestBody?: { content: Record<string, { schema: object }> };
+          responses: Record<string, { content: Record<string, { schema: object }> }>;
+        }
+      >
     >;
     components: object;
   };
@@ -1064,9 +1070,27 @@ test('HS2-GDJXGZ real orchestration session and hosted target session responses 
     matches(hostedPath, 'get', '200', empty.body);
     expect(empty.body.sessions).toEqual([]);
 
+    const capability = await send('GET', `${hosted}?loopback_hand_back_capability=true`);
+    expect(capability.status).toBe(200);
+    matches(hostedPath, 'get', '200', capability.body);
+    expect(capability.body).toEqual({ loopback_hand_back_proof: true });
+
     // A tool this machine does not have is the machine's own refusal, with its reason,
     // and nothing is reserved: the same request is refused the same way again.
-    const start = { session: { operation_id: 'contract-op', tool: 'synthetic-absent-tool', origin }, actor: person };
+    const start = {
+      session: {
+        operation_id: 'contract-op',
+        tool: 'synthetic-absent-tool',
+        origin,
+      },
+      loopback_proof: randomBytes(32).toString('base64url'),
+      actor: person,
+    };
+    const startRequest = ajv.compile({
+      ...openapi.paths[hostedPath].post.requestBody!.content['application/json'].schema,
+      components: openapi.components,
+    });
+    expect(startRequest(start), JSON.stringify(startRequest.errors)).toBe(true);
     for (const attempt of ['first', 'repeated']) {
       const refused = await send('POST', hosted, start);
       expect(refused.status, attempt).toBe(200);

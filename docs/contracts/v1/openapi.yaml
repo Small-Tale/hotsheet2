@@ -3468,15 +3468,29 @@ paths:
           description: Include each session's safe point.
           schema:
             type: boolean
+        - name: loopback_hand_back_capability
+          in: query
+          required: false
+          description: With true, return proof support for this authenticated caller (HS2-0EWZRF).
+          schema:
+            type: boolean
       responses:
         '200':
           description:
-            The sessions orchestrators started on this checkout, and whether its pool has a live integrator or
-            dispatcher.
+            The sessions orchestrators started on this checkout and its live pool roles, or proof support when the
+            caller asks for that capability. A capability is advertised only for authenticated machine-bearer loopback.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HostedTargetSessionList'
+                oneOf:
+                  - $ref: '#/components/schemas/HostedTargetSessionList'
+                  - type: object
+                    required:
+                      - loopback_hand_back_proof
+                    properties:
+                      loopback_hand_back_proof:
+                        type: boolean
+                    additionalProperties: false
         default:
           description:
             Stable content-free error code; authentication/device-role/locality denial may return a fixed text
@@ -3631,6 +3645,8 @@ paths:
                   type: string
                   maxLength: 160
                   pattern: ^[A-Za-z0-9._-]+$
+                loopback_proof:
+                  $ref: '#/components/schemas/HostedTargetSessionLoopbackProof'
                 actor:
                   $ref: '#/components/schemas/OrchestrationActor'
               additionalProperties: false
@@ -27863,6 +27879,8 @@ components:
               maxLength: 160
               pattern: ^[A-Za-z0-9._-]+$
           additionalProperties: false
+        loopback_proof:
+          $ref: '#/components/schemas/HostedTargetSessionLoopbackProof'
         limits:
           description: The orchestrator's policy limits for this machine; the policy defaults when omitted.
           $ref: '#/components/schemas/OrchestrationMachineLimits'
@@ -27875,6 +27893,13 @@ components:
           items:
             $ref: '#/components/schemas/OrchestrationResourceNeed'
       additionalProperties: false
+    HostedTargetSessionLoopbackProof:
+      description: Proof of the initiating operation for a capable machine-bearer loopback peer (HS2-0EWZRF).
+      type: string
+      writeOnly: true
+      minLength: 43
+      maxLength: 43
+      pattern: ^[A-Za-z0-9_-]+$
     HostedTargetSessionOrigin:
       description: The orchestration project a hosted session works for. Identifiers and a display name only.
       type: object

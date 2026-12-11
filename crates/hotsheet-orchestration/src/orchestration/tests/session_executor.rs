@@ -849,6 +849,7 @@ fn hs2_95swq4_a_session_a_person_took_over_is_reported_and_never_wound_down() {
         .hosted_session_control(
             &f.m.target.id,
             HostedSessionControl {
+                loopback_proof: None,
                 operation_id: there.operation_id.clone(),
                 pause: true,
                 hand_back: false,

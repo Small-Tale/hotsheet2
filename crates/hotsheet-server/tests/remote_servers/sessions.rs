@@ -1194,16 +1194,22 @@ async fn hs2_r0hsnk_a_hosted_start_is_announced_once_before_its_tool_connects() 
     let mut events = host.subscribe();
     host.spawn_hosted_session_follower();
     let hosted = format!("/checkouts/{}/target-sessions", checkout.id);
-    let start = |operation: &str, tool: &str| {
+    let start = |operation: &str, tool: &str, proof: &str| {
         json!({
             "session": {
                 "operation_id": operation,
                 "tool": tool,
                 "origin": {"owner_checkout_id": "owner-0123456789ab", "project": "Synthetic"}
             },
+            "loopback_proof": proof,
             "actor": {"role":"ai","id":"scheduler-1"},
         })
     };
+    // These direct test requests stand in for the local relay, keeping the proof
+    // stable for the same operation and distinct for each new operation.
+    let first_proof = "A".repeat(43);
+    let refused_proof = "B".repeat(43);
+    let second_proof = "C".repeat(43);
     let quiet = std::time::Duration::from_millis(1_500);
     assert!(drawer(&router).await.is_empty());
 
@@ -1211,7 +1217,7 @@ async fn hs2_r0hsnk_a_hosted_start_is_announced_once_before_its_tool_connects() 
         router.clone(),
         "POST",
         &hosted,
-        start("op-r0hsnk", IDLE_TOOL),
+        start("op-r0hsnk", IDLE_TOOL, &first_proof),
         true,
     )
     .await;
@@ -1246,7 +1252,7 @@ async fn hs2_r0hsnk_a_hosted_start_is_announced_once_before_its_tool_connects() 
             router.clone(),
             "POST",
             &hosted,
-            start("op-r0hsnk", IDLE_TOOL),
+            start("op-r0hsnk", IDLE_TOOL, &first_proof),
             true,
         )
         .await;
@@ -1259,7 +1265,7 @@ async fn hs2_r0hsnk_a_hosted_start_is_announced_once_before_its_tool_connects() 
         router.clone(),
         "POST",
         &hosted,
-        start("op-r0hsnk-missing", "not-installed"),
+        start("op-r0hsnk-missing", "not-installed", &refused_proof),
         true,
     )
     .await;
@@ -1273,7 +1279,7 @@ async fn hs2_r0hsnk_a_hosted_start_is_announced_once_before_its_tool_connects() 
         router.clone(),
         "POST",
         &hosted,
-        start("op-r0hsnk-2", BUSY_TOOL),
+        start("op-r0hsnk-2", BUSY_TOOL, &second_proof),
         true,
     )
     .await;
@@ -1702,6 +1708,7 @@ async fn hs2_8by9y1_input_to_an_orchestrator_owned_session_leaves_its_ownership_
                 "tool": IDLE_TOOL,
                 "origin": {"owner_checkout_id": "owner-0123456789ab", "project": "Synthetic"}
             },
+            "loopback_proof": "D".repeat(43),
             "actor": {"role":"ai","id":"scheduler-1"},
         }),
         true,

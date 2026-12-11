@@ -10,6 +10,7 @@ use hotsheet_ticketing::orchestration::{
     Observed, PermissionAction, PermissionAnswer, PermissionState, PolicyBody, RunEventKind,
     SafePointBlocker, SessionControl, SessionError, SessionOwner, SessionRole, SessionState,
     SetPolicy, TargetAction, TargetPolicy, ToolAvailability, ToolPolicy, ToolScope,
+    loopback_hand_back_proof,
 };
 use hotsheet_ticketing::{NewTicket, ops};
 use serde_json::{Value, json};
@@ -661,6 +662,7 @@ fn hs2_gdjxgz_a_start_launches_once_on_the_targets_host_labels_it_and_joins_the_
             .hosted_session_start(
                 &f.m.target.id,
                 HostedSessionStart {
+                    loopback_proof: None,
                     session: hotsheet_ticketing::orchestration::NewHostedSession {
                         account: None,
                         operation_id: "op-1".into(),
@@ -1464,6 +1466,7 @@ fn hs2_gdjxgz_a_crashed_session_is_lost_and_replaced_by_a_new_one() {
             .hosted_session_start(
                 &f.m.target.id,
                 HostedSessionStart {
+                    loopback_proof: None,
                     session: hotsheet_ticketing::orchestration::NewHostedSession {
                         account: None,
                         operation_id: "op-unheard".into(),
@@ -1629,6 +1632,7 @@ fn hs2_gdjxgz_a_person_can_take_over_pause_or_stop_any_session() {
             .hosted_session_control(
                 &f.m.target.id,
                 HostedSessionControl {
+                    loopback_proof: None,
                     operation_id: operation.into(),
                     pause: operation == "op-2",
                     hand_back: false,
@@ -1645,6 +1649,7 @@ fn hs2_gdjxgz_a_person_can_take_over_pause_or_stop_any_session() {
         f.m.runtime.hosted_session_control(
             &f.m.target.id,
             HostedSessionControl {
+                loopback_proof: None,
                 operation_id: "op-2".into(),
                 pause: false,
                 hand_back: false,
@@ -1778,6 +1783,7 @@ fn hs2_gdjxgz_a_role_session_starts_only_when_the_target_has_none() {
             .hosted_session_start(
                 &f.m.target.id,
                 HostedSessionStart {
+                    loopback_proof: None,
                     session: hotsheet_ticketing::orchestration::NewHostedSession {
                         account: None,
                         operation_id: "foreign-op".into(),
@@ -3030,6 +3036,7 @@ fn hosted_start(f: &Fixture, operation: &str, tx: &mut Transaction<'_>) -> Hoste
         .hosted_session_start(
             &f.m.target.id,
             HostedSessionStart {
+                loopback_proof: None,
                 session: late_start(f, operation),
                 limits: None,
                 actor: None,
@@ -3469,6 +3476,7 @@ fn hs2_crbr8x_the_host_journals_starts_stops_refusals_and_ends_once_each() {
             .hosted_session_start(
                 &f.m.target.id,
                 HostedSessionStart {
+                    loopback_proof: None,
                     session: late_start(&f, operation),
                     limits: None,
                     actor: Some(MutationActor::parse("ai", Some("scheduler-1".into())).unwrap()),
@@ -3642,6 +3650,7 @@ fn hs2_crbr8x_an_actor_id_that_is_not_an_identifier_does_not_lose_the_entry() {
             .hosted_session_start(
                 &f.m.target.id,
                 HostedSessionStart {
+                    loopback_proof: None,
                     session: late_start(&f, "op-1"),
                     limits: None,
                     actor: Some(MutationActor::parse("human", Some("Pat Example".into())).unwrap()),
@@ -3952,6 +3961,7 @@ fn hs2_kr28fs_the_hosting_machine_hands_a_session_back_through_its_owner() {
             f.m.runtime.hosted_session_control(
                 &f.m.target.id,
                 HostedSessionControl {
+                    loopback_proof: None,
                     operation_id: operation.into(),
                     pause: false,
                     hand_back,
@@ -4020,6 +4030,7 @@ fn hs2_kr28fs_the_hosting_machine_hands_a_session_back_through_its_owner() {
         f.m.runtime.hosted_session_control(
             &f.m.target.id,
             HostedSessionControl {
+                loopback_proof: None,
                 operation_id: "op-1".into(),
                 pause: false,
                 hand_back: true,
@@ -4044,12 +4055,18 @@ fn hs2_hdf2rf_bound_hand_back_checks_the_authenticated_requester() {
         let f = Fixture::new(&[1], &mut tx);
         let runtime = &f.m.runtime;
         let starter = runtime.clone().with_requester(requester);
+        let starting_runtime = if requester == "local" {
+            runtime
+        } else {
+            &starter
+        };
         let mut session = late_start(&f, "peer-op");
         session.origin.owner_checkout_id = "synthetic-remote-owner".into();
-        let started = starter
+        let started = starting_runtime
             .hosted_session_start(
                 &f.m.target.id,
                 HostedSessionStart {
+                    loopback_proof: None,
                     session,
                     limits: None,
                     actor: Some(worker()),
@@ -4067,6 +4084,7 @@ fn hs2_hdf2rf_bound_hand_back_checks_the_authenticated_requester() {
                 .is_none()
         );
         let control = |hand_back: bool, actor| HostedSessionControl {
+            loopback_proof: None,
             operation_id: "peer-op".into(),
             pause: !hand_back,
             hand_back,
@@ -4108,6 +4126,237 @@ fn hs2_hdf2rf_bound_hand_back_checks_the_authenticated_requester() {
     }
 }
 
+#[test]
+fn hs2_0ewzrf_loopback_proof_is_private_stable_and_operation_scoped() {
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let f = Fixture::new(&[1], &mut tx);
+    let runtime = &f.m.runtime;
+    let bearer = runtime.clone().with_requester("local");
+    let paired = runtime.clone().with_requester("browser-synthetic-a");
+    let target = &f.m.target.id;
+    let capability =
+        format!("/checkouts/{target}/target-sessions?loopback_hand_back_capability=true");
+    assert_eq!(
+        bearer
+            .request("GET", &capability, &Value::Null, &mut tx)
+            .unwrap(),
+        serde_json::json!({"loopback_hand_back_proof": true})
+    );
+    assert_eq!(
+        paired
+            .request("GET", &capability, &Value::Null, &mut tx)
+            .unwrap(),
+        serde_json::json!({"loopback_hand_back_proof": false})
+    );
+    let proof_home = f.m.home.join("proof-initiator");
+    let proof_for = |owner, server, checkout, operation| {
+        loopback_hand_back_proof(&proof_home, owner, server, checkout, operation).unwrap()
+    };
+    let owner = "synthetic-remote-owner";
+    let proof = proof_for(owner, "host", target, "scoped-op");
+    assert_eq!(proof, proof_for(owner, "host", target, "scoped-op"));
+    let other_operation = proof_for(owner, "host", target, "other-op");
+    assert_ne!(proof, other_operation);
+    assert_ne!(proof, proof_for("other-owner", "host", target, "scoped-op"));
+    assert_ne!(proof, proof_for(owner, "other-host", target, "scoped-op"));
+    assert_ne!(
+        proof,
+        proof_for(owner, "host", "other-checkout", "scoped-op")
+    );
+
+    let mut session = late_start(&f, "scoped-op");
+    session.origin.owner_checkout_id = owner.into();
+    let start = HostedSessionStart {
+        session,
+        loopback_proof: Some(proof.clone()),
+        limits: None,
+        actor: Some(worker()),
+        resources: Vec::new(),
+    };
+    assert!(
+        paired
+            .hosted_session_start(target, start.clone(), &mut tx)
+            .is_err()
+    );
+    let missing = bearer
+        .hosted_session_start(
+            target,
+            HostedSessionStart {
+                loopback_proof: None,
+                ..start.clone()
+            },
+            &mut tx,
+        )
+        .unwrap_err();
+    assert_eq!(missing.code(), "session_orchestrator_mismatch");
+    assert!(
+        runtime
+            .hosted_sessions(target, Some("scoped-op"), false, &mut tx)
+            .unwrap()
+            .sessions
+            .is_empty()
+    );
+    let started = bearer
+        .hosted_session_start(target, start.clone(), &mut tx)
+        .unwrap();
+    assert_eq!(started.outcome, HostedStartOutcome::Started);
+    assert!(
+        !serde_json::to_string(&started)
+            .unwrap()
+            .contains(proof.expose())
+    );
+    assert!(!format!("{start:?}").contains(proof.expose()));
+    let record =
+        std::fs::read_to_string(f.m.home.join("orchestration-hosted-sessions.json")).unwrap();
+    assert!(!record.contains(proof.expose()));
+    assert!(record.contains("loopback-proof-"));
+    let view = started.session.unwrap();
+    let wrong_retry = bearer
+        .hosted_session_start(
+            target,
+            HostedSessionStart {
+                loopback_proof: Some(other_operation.clone()),
+                ..start.clone()
+            },
+            &mut tx,
+        )
+        .unwrap_err();
+    assert_eq!(wrong_retry.code(), "session_orchestrator_mismatch");
+    let renewed = bearer.hosted_session_start(target, start, &mut tx).unwrap();
+    assert_eq!(
+        renewed.session.unwrap().session.session_id,
+        view.session.session_id
+    );
+
+    let control = |hand_back: bool, actor, loopback_proof| HostedSessionControl {
+        operation_id: "scoped-op".into(),
+        pause: !hand_back,
+        hand_back,
+        hand_back_operation_id: None,
+        loopback_proof,
+        actor: Some(actor),
+    };
+    runtime
+        .hosted_session_control(target, control(false, human(), None), &mut tx)
+        .unwrap();
+    f.host.set_busy(&view.session.session_id, false);
+    for (caller, presented) in [
+        (&bearer, None),
+        (&bearer, Some(other_operation)),
+        (&paired, Some(proof.clone())),
+    ] {
+        let error = caller
+            .hosted_session_control(target, control(true, worker(), presented), &mut tx)
+            .unwrap_err();
+        assert_eq!(error.code(), "session_orchestrator_mismatch");
+        assert_eq!(error_status(&error), 403);
+    }
+    assert_eq!(
+        runtime
+            .hosted_sessions(target, Some("scoped-op"), false, &mut tx)
+            .unwrap()
+            .sessions[0]
+            .session
+            .owner,
+        SessionOwner::Human
+    );
+    let returned = bearer
+        .hosted_session_control(target, control(true, worker(), Some(proof)), &mut tx)
+        .unwrap()
+        .session
+        .unwrap()
+        .session;
+    assert_eq!(returned.owner, SessionOwner::Orchestrator);
+    assert!(!returned.paused);
+}
+
+#[test]
+fn hs2_0ewzrf_loopback_proof_distinguishes_overlapping_checkout_ids() {
+    let mut rng = Rng(101);
+    let mut tx = Transaction {
+        clock: &Clock,
+        rng: &mut rng,
+    };
+    let f = Fixture::new(&[1], &mut tx);
+    let runtime = &f.m.runtime;
+    let bearer = runtime.clone().with_requester("local");
+    let target = &f.m.target.id;
+    let operation = "overlapping-checkout-op";
+    let proof = loopback_hand_back_proof(
+        &f.m.home.join("other-host"),
+        &f.m.owner.id,
+        "host",
+        target,
+        operation,
+    )
+    .unwrap();
+    let start = HostedSessionStart {
+        session: late_start(&f, operation),
+        loopback_proof: None,
+        limits: None,
+        actor: Some(worker()),
+        resources: Vec::new(),
+    };
+    let missing = bearer
+        .hosted_session_start(target, start.clone(), &mut tx)
+        .unwrap_err();
+    assert_eq!(missing.code(), "session_orchestrator_mismatch");
+    let started = bearer
+        .hosted_session_start(
+            target,
+            HostedSessionStart {
+                loopback_proof: Some(proof.clone()),
+                ..start.clone()
+            },
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(started.outcome, HostedStartOutcome::Started);
+    let view = started.session.unwrap();
+    let control = |hand_back: bool, actor, loopback_proof| HostedSessionControl {
+        operation_id: operation.into(),
+        pause: !hand_back,
+        hand_back,
+        hand_back_operation_id: None,
+        loopback_proof,
+        actor: Some(actor),
+    };
+    bearer
+        .hosted_session_control(target, control(false, human(), None), &mut tx)
+        .unwrap();
+    f.host.set_busy(&view.session.session_id, false);
+    let refused = bearer
+        .hosted_session_control(target, control(true, human(), None), &mut tx)
+        .unwrap();
+    assert_eq!(refused.refused.as_deref(), Some(HAND_BACK_OWNER_REMOTE));
+    let wrong = bearer
+        .hosted_session_control(target, control(true, worker(), None), &mut tx)
+        .unwrap_err();
+    assert_eq!(wrong.code(), "session_orchestrator_mismatch");
+    let returned = bearer
+        .hosted_session_control(target, control(true, worker(), Some(proof)), &mut tx)
+        .unwrap();
+    assert_eq!(
+        returned.session.unwrap().session.owner,
+        SessionOwner::Orchestrator
+    );
+    let local_start = bearer
+        .hosted_session_start_locally(
+            target,
+            HostedSessionStart {
+                session: late_start(&f, "in-process-op"),
+                ..start
+            },
+            &mut tx,
+        )
+        .unwrap();
+    assert_eq!(local_start.outcome, HostedStartOutcome::Started);
+}
+
 /// HS2-S0FDKR: a hosted session journal entry that cannot be written changes nothing
 /// about the start or stop answer, is counted beside the journal with its error kind,
 /// and the journal read reports the count, so the host's owner can tell the journal is
@@ -4126,6 +4375,7 @@ fn hs2_s0fdkr_a_journal_entry_that_cannot_be_written_is_counted_and_reported() {
             .hosted_session_start(
                 &f.m.target.id,
                 HostedSessionStart {
+                    loopback_proof: None,
                     session: late_start(&f, operation),
                     limits: None,
                     actor: Some(MutationActor::parse("ai", Some("scheduler-1".into())).unwrap()),

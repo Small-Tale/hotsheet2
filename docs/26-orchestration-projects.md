@@ -3807,9 +3807,20 @@ its start over mTLS or a paired session (HS2-HDF2RF). A relayed hand-back of tha
 the same requester. A mismatch returns HTTP 403 with `session_orchestrator_mismatch`
 before the host checks the tool's turn or changes ownership. The binding stays on the
 host and survives a restart. A new certificate fingerprint is a different requester, so
-a session started under a retired certificate may need to be restarted. For records without
-a requester binding, the host applies its existing hand-back permission rules. Machine-bearer
-loopback starts create unbound records. HS2-0EWZRF tracks per-session proof for loopback.
+a session started under a retired certificate may need to be restarted.
+
+For a new session over machine-bearer loopback, an upgraded orchestrator checks whether the
+host supports per-session proof before sending the start (HS2-0EWZRF). The orchestrator derives
+the proof for that owner, host, checkout and operation from its machine-private key. The host
+records a digest when reserving the terminal and requires the same authenticated transport and
+matching proof for a relayed hand-back. A missing or incorrect proof returns
+`session_orchestrator_mismatch` before the host changes ownership. No proof appears in session
+views or audit records. A supporting host requires proof for fresh machine-bearer relay starts,
+even when both machines register the same path-derived checkout ID. In-process starts use local
+authorization. An older initiator needs an upgrade before it can make a fresh relay start on a
+supporting host. An older host uses the established wire format, and existing unbound records
+retain their earlier hand-back rules. Downgrading a host with proof-bound sessions temporarily
+blocks their relayed hand-back until the host is upgraded again.
 
 When the hand-back waits on its permission request, the
 drawer finishes it by itself once the request is answered (HS2-BPTQ5X): it watches the

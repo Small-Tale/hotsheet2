@@ -218,6 +218,26 @@ impl OrchestrationRuntime {
         request: HostedSessionStart,
         tx: &mut Transaction<'_>,
     ) -> Result<HostedStartReply, OrchestrationError> {
+        let loopback_relay = self.requester.as_deref() == Some(LOCAL_REQUESTER);
+        self.journaled_hosted_start(checkout_id, request, loopback_relay, tx)
+    }
+
+    pub(super) fn hosted_session_start_locally(
+        &self,
+        checkout_id: &str,
+        request: HostedSessionStart,
+        tx: &mut Transaction<'_>,
+    ) -> Result<HostedStartReply, OrchestrationError> {
+        self.journaled_hosted_start(checkout_id, request, false, tx)
+    }
+
+    fn journaled_hosted_start(
+        &self,
+        checkout_id: &str,
+        request: HostedSessionStart,
+        loopback_relay: bool,
+        tx: &mut Transaction<'_>,
+    ) -> Result<HostedStartReply, OrchestrationError> {
         let base = HostedSessionAuditRecord {
             tool: Some(request.session.tool.clone()),
             origin_checkout_id: Some(request.session.origin.owner_checkout_id.clone()),
@@ -228,7 +248,8 @@ impl OrchestrationRuntime {
                 true,
             )
         };
-        let reply = self.hosted_session_start_unjournaled(checkout_id, request, tx)?;
+        let reply =
+            self.hosted_session_start_unjournaled(checkout_id, request, loopback_relay, tx)?;
         let record = match reply.outcome {
             // The same operation again launched nothing new.
             HostedStartOutcome::Existing => return Ok(reply),

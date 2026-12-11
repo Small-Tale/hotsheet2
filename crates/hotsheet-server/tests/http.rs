@@ -10655,6 +10655,53 @@ args = ["--path", "{store}"]
 }
 
 #[tokio::test]
+async fn hs2_0ewzrf_hosted_sessions_negotiates_the_loopback_proof() {
+    let (_primary, state) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("checkout");
+    std::fs::create_dir(&checkout).unwrap();
+    let server = app(state.with_checkout_registry(workspace.path().join("checkouts.json")));
+    let opened = server
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/projects/open",
+            Some(&serde_json::json!({"root":checkout,"stores":[]}).to_string()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(opened.status(), StatusCode::CREATED);
+    let opened = body_json(opened).await;
+    let id = opened["checkout"]["id"].as_str().unwrap();
+    let sessions = format!("/checkouts/{id}/target-sessions");
+    let capability = format!("{sessions}?loopback_hand_back_capability=true");
+    let capable = server
+        .clone()
+        .oneshot(authed("GET", &capability, None))
+        .await
+        .unwrap();
+    assert_eq!(capable.status(), StatusCode::OK);
+    assert_eq!(
+        body_json(capable).await,
+        serde_json::json!({"loopback_hand_back_proof": true})
+    );
+    let ordinary = server
+        .clone()
+        .oneshot(authed("GET", &sessions, None))
+        .await
+        .unwrap();
+    assert_eq!(ordinary.status(), StatusCode::OK);
+    let ordinary = body_json(ordinary).await;
+    assert_eq!(ordinary["sessions"], serde_json::json!([]));
+    assert!(ordinary.get("loopback_hand_back_proof").is_none());
+    let denied = server
+        .oneshot(Request::get(capability).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert!(denied.status().is_client_error());
+}
+
+#[tokio::test]
 async fn hs2_7eqswx_project_open_migration_does_not_recreate_a_removed_checkout() {
     let (_primary, st) = state();
     let workspace = tempfile::tempdir().unwrap();

@@ -6765,6 +6765,13 @@ replays the planner through CLI and MCP using automatic provider selection.
   exercises a hosted start and hand-back over mTLS. The client translates
   the HTTP 403 into the requester explanation in
   `clients/web/src/orchestration-refusals.test.ts # HS2-HDF2RF`.
+- HS2-0EWZRF covers stable and distinct loopback proofs by owner, host, checkout and operation,
+  idempotent reservation, redacted diagnostics, the private digest, and rejection of missing,
+  incorrect or device-transport proofs before hand-back. A remote proof stays authoritative when
+  its originating checkout ID also resolves locally. The hosted sessions HTTP regression covers
+  authenticated capability negotiation and the ordinary legacy list shape. The hosted-session
+  announcement and terminal-input tests exercise bound loopback starts through the server route
+  (HS2-R0HSNK and HS2-8BY9Y1).
 - `remote_servers/sessions.rs` runs real PTYs with the workspace fake agent on a
   second server over TLS, driven by the owned CLI process: two targets with two
   tools, the server's terminal list showing each session with its tool and label,
@@ -6779,7 +6786,9 @@ replays the planner through CLI and MCP using automatic provider selection.
   `orchestration_tools.rs # hs2_gdjxgz` does the same for the MCP actions and shows
   that forcing, takeover and pause are not offered there.
 - `contracts.spec.ts # HS2-GDJXGZ` validates the real server's hosted and
-  orchestrating session responses and typed refusals against the contract.
+  orchestrating session responses and typed refusals against the contract. It checks
+  the authenticated loopback capability and supplies a synthetic operation proof
+  for the repeated hosted admission request (HS2-0EWZRF).
 - `clients/web/tests/orchestrator-session-drawer.spec.ts # HS2-KTHJN2` starts a session
   through the hosted route with a synthetic tool and reads its tab label in the real drawer
   at 1440, 1100 and 390 px in both color schemes, asserting that the tab shows its whole

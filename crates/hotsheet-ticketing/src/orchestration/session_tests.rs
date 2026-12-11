@@ -1952,7 +1952,14 @@ fn hs2_hdf2rf_the_host_keeps_the_first_requester_across_retries_and_reload() {
     };
     let request = hosted("bound", "codex");
     let (session, created) = registry
-        .reserve_with(HOSTED, &request, &[], Some("browser-device-a"), &mut tx)
+        .reserve_with(
+            HOSTED,
+            &request,
+            &[],
+            Some("browser-device-a"),
+            false,
+            &mut tx,
+        )
         .unwrap();
     assert!(created);
     assert!(
@@ -1969,14 +1976,28 @@ fn hs2_hdf2rf_the_host_keeps_the_first_requester_across_retries_and_reload() {
         Some((session.clone(), Some("browser-device-a".into())))
     );
     assert!(matches!(
-        reopened.reserve_with(HOSTED, &request, &[], Some("browser-device-b"), &mut tx),
+        reopened.reserve_with(
+            HOSTED,
+            &request,
+            &[],
+            Some("browser-device-b"),
+            false,
+            &mut tx
+        ),
         Err(OrchestrationError::Session(
             SessionError::OrchestratorMismatch
         ))
     ));
     assert_eq!(
         reopened
-            .reserve_with(HOSTED, &request, &[], Some("browser-device-a"), &mut tx)
+            .reserve_with(
+                HOSTED,
+                &request,
+                &[],
+                Some("browser-device-a"),
+                false,
+                &mut tx
+            )
             .unwrap(),
         (session, false)
     );
@@ -1989,7 +2010,14 @@ fn hs2_hdf2rf_the_host_keeps_the_first_requester_across_retries_and_reload() {
     );
     assert_eq!(
         reopened
-            .reserve_with(HOSTED, &legacy, &[], Some("browser-device-a"), &mut tx)
+            .reserve_with(
+                HOSTED,
+                &legacy,
+                &[],
+                Some("browser-device-a"),
+                false,
+                &mut tx
+            )
             .unwrap(),
         (legacy_session, false)
     );
