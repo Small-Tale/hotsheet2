@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -9,7 +10,7 @@ import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import WebSocket from 'ws';
+import WebSocket, { type RawData, WebSocketServer } from 'ws';
 import YAML from 'yaml';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
@@ -26,6 +27,46 @@ function contractValidator(allErrors = false) {
   const ajv = new Ajv2020({ strict: false, allErrors });
   addFormats(ajv, ['date', 'date-time', 'int64']);
   return ajv;
+}
+
+function waitForContractFrame(socket: WebSocket): Promise<unknown> {
+  if (socket.readyState === WebSocket.CLOSED) {
+    return Promise.reject(new Error('Realtime ticket contract WebSocket is already closed'));
+  }
+  return new Promise((resolve, reject) => {
+    function removeFrameListeners(): void {
+      socket.off('message', receiveFrame);
+      socket.off('error', failFrame);
+      socket.off('close', closeBeforeFrame);
+    }
+
+    function failFrame(error: Error): void {
+      removeFrameListeners();
+      reject(error);
+    }
+
+    function closeBeforeFrame(code: number): void {
+      failFrame(new Error(`Realtime ticket contract WebSocket closed with code ${code} before the expected frame`));
+    }
+
+    function receiveFrame(message: RawData): void {
+      removeFrameListeners();
+      const text = Array.isArray(message)
+        ? Buffer.concat(message).toString('utf8')
+        : message instanceof ArrayBuffer
+          ? Buffer.from(new Uint8Array(message)).toString('utf8')
+          : message.toString('utf8');
+      try {
+        resolve(JSON.parse(text) as unknown);
+      } catch (error) {
+        reject(new Error('Invalid realtime ticket contract frame', { cause: error }));
+      }
+    }
+
+    socket.once('message', receiveFrame);
+    socket.once('error', failFrame);
+    socket.once('close', closeBeforeFrame);
+  });
 }
 
 test('HS2-W2GFD7 enforces the declared browser contract formats', () => {
@@ -284,17 +325,9 @@ test('client contracts accept real ticket and replay responses', async () => {
       socket?.once('open', resolve);
       socket?.once('error', reject);
     });
-    const frame = new Promise<unknown>((resolve, reject) => {
-      socket?.once('message', (message) => {
-        const text = Array.isArray(message)
-          ? Buffer.concat(message).toString('utf8')
-          : message instanceof ArrayBuffer
-            ? Buffer.from(new Uint8Array(message)).toString('utf8')
-            : message.toString('utf8');
-        resolve(JSON.parse(text) as unknown);
-      });
-      socket?.once('error', reject);
-    });
+    const frame = waitForContractFrame(socket);
+    // Keep an early socket rejection handled while the HTTP assertions run below.
+    void frame.catch(() => undefined);
 
     const create = { title: 'Contract response' };
     expect(createRequest(create), JSON.stringify(createRequest.errors)).toBe(true);
@@ -339,6 +372,47 @@ test('client contracts accept real ticket and replay responses', async () => {
   } finally {
     socket?.close();
     await server.stop();
+  }
+});
+
+test('reports a clean WebSocket close before the replay contract frame (HS2-PCTXMJ)', async () => {
+  const peerServer = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(peerServer, 'listening');
+  let socket: WebSocket | undefined;
+  try {
+    const address = peerServer.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a loopback WebSocket address');
+    const connected = new Promise<WebSocket>((resolve) => peerServer.once('connection', resolve));
+    const client = new WebSocket(`ws://127.0.0.1:${address.port}`);
+    socket = client;
+    await once(client, 'open');
+    const peer = await connected;
+    const events = ['message', 'close', 'error'];
+    const listenerCounts = events.map((event) => client.listenerCount(event));
+    const frame = waitForContractFrame(client);
+    let failure: unknown;
+    void frame.catch((error: unknown) => {
+      failure = error;
+    });
+    const closed = once(client, 'close');
+    peer.close(1000, 'synthetic fixture close');
+    await closed;
+
+    // The frame's close listener was registered first, so its rejection is delivered by now.
+    expect(failure).toBeInstanceOf(Error);
+    await expect(frame).rejects.toThrow(
+      'Realtime ticket contract WebSocket closed with code 1000 before the expected frame',
+    );
+    expect(events.map((event) => client.listenerCount(event))).toEqual(listenerCounts);
+    await expect(waitForContractFrame(client)).rejects.toThrow('Realtime ticket contract WebSocket is already closed');
+  } finally {
+    socket?.terminate();
+    await new Promise<void>((resolve, reject) => {
+      peerServer.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
   }
 });
 
