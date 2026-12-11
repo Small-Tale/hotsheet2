@@ -2,9 +2,9 @@
 //! terminal launch relay (HS2-HYF56Y). The desktop app runs `install` through this same
 //! command, so both clients share one workflow.
 
-#[cfg(unix)]
-use std::path::Path;
 use std::path::PathBuf;
+#[cfg(unix)]
+use std::{ffi::CString, os::unix::ffi::OsStrExt, path::Path};
 
 #[cfg(unix)]
 use anyhow::Context;
@@ -72,6 +72,23 @@ fn server_binary(explicit: Option<PathBuf>) -> Result<PathBuf> {
 }
 
 #[cfg(unix)]
+fn install_program(explicit: Option<PathBuf>) -> Result<PathBuf> {
+    let program = server_binary(explicit)?;
+    let name = CString::new(program.as_os_str().as_bytes())?;
+    // SAFETY: name is a live NUL-terminated string. AT_EACCESS checks the effective user.
+    let executable = program.is_file()
+        && unsafe {
+            libc::faccessat(libc::AT_FDCWD, name.as_ptr(), libc::X_OK, libc::AT_EACCESS) == 0
+        };
+    anyhow::ensure!(
+        executable,
+        "terminal relay requires an executable regular file at {}",
+        program.display()
+    );
+    Ok(program)
+}
+
+#[cfg(unix)]
 fn agent(program: &Path) -> Result<hotsheet_terminals::launch_agent::RelayAgent> {
     let home = hotsheet_plugins::hotsheet_home();
     // The relay socket is keyed by the canonical home; create it so the server, which always
@@ -99,7 +116,7 @@ fn macos(cmd: TerminalRelayCmd) -> Result<()> {
     let uid = unsafe { libc::geteuid() };
     match cmd {
         TerminalRelayCmd::Install { server, json } => {
-            let agent = agent(&server_binary(server)?)?;
+            let agent = agent(&install_program(server)?)?;
             let report = install(&agent, &launchctl, uid, READY_TIMEOUT)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);

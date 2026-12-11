@@ -1255,7 +1255,8 @@ The **terminal/PTY manager** (in the core, hosted by the server) provides:
 Reentrancy avoided`. So launchd itself runs a small relay in the per-user GUI (Aqua)
   domain, and that relay starts brokers.
   - **Installing it.** `hotsheet-cli terminal-relay install [--server <hotsheet-server>]` is
-    the headless path. It writes `~/Library/LaunchAgents/com.smalltale.hotsheet2.terminal-relay.plist`
+    the headless path. It requires the resolved server to be an executable regular file before
+    changing the agent (HS2-R65SE1). It writes `~/Library/LaunchAgents/com.smalltale.hotsheet2.terminal-relay.plist`
     using a unique temporary file in the same directory for each publication (HS2-8MQBKZ).
     It loads the published definition with `launchctl bootstrap gui/<uid>`. The agent runs `hotsheet-server
 --terminal-launch-relay <socket>` with `LimitLoadToSessionType=Aqua`, `RunAtLoad`,
