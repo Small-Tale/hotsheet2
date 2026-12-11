@@ -7805,3 +7805,6 @@ Trash view backed by a real server. One refused restore leaves only that ticket
 in Trash, the other four regain their previous status, and the visible report
 names the refusal and counts both outcomes. A later retry restores the last
 ticket. The test captures the report at desktop, medium, and phone widths.
+HS2-WHXBFE checks the visible gap above the collapsed Terminal Drawer across
+those widths and after returning to desktop. The phone check opens and closes
+the drawer while the error is still visible.

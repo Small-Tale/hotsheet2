@@ -836,7 +836,7 @@
       "id": "app-error",
       "name": "AppError",
       "kind": "component",
-      "purpose": "Dismissible application failure with Kerf danger feedback at the screen edge.",
+      "purpose": "Dismissible application failure with Kerf danger feedback at the screen edge, clear of the collapsed Terminal Drawer control (HS2-WHXBFE).",
       "publicExports": [
         {
           "name": "AppError"

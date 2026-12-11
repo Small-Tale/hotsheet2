@@ -182,6 +182,8 @@ offers Restore from Trash, which returns each ticket to the status recorded befo
 deleted (Not Started when that is unknown). Restore attempts every selected ticket.
 If a batch has failures, the report gives the totals restored and failed and names
 the first refusal. Failed tickets remain in Trash and can be retried (HS2-0WD9AQ).
+Persistent app errors appear above the collapsed Terminal Drawer control when it is present, so the
+error can be read and the drawer opened at the same time (HS2-WHXBFE).
 The Trash header also offers Empty Trash when
 the checkout has a git-backed ticket source. Its confirmation states the number of tickets
 that will be permanently removed from the active store and that git history retains the

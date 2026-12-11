@@ -4,10 +4,11 @@ import { openMockedProject } from './open-mocked-project';
 import { expectPhoneLayoutSettled } from './phone-stack';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
-test('restores the rest of a Trash selection after a request fails (HS2-0WD9AQ)', async ({ page }) => {
+test('reports a partial Trash restore without covering the drawer (HS2-0WD9AQ, HS2-WHXBFE)', async ({ page }) => {
   const server = await realTicketServer();
   const refusal = 'The synthetic source refused this restore.';
   const attempts: string[] = [];
+  const viewportHeight = 900;
   try {
     const tickets = await Promise.all(
       Array.from({ length: 5 }, (_, index) =>
@@ -40,7 +41,7 @@ test('restores the rest of a Trash selection after a request fails (HS2-0WD9AQ)'
       await route.fulfill({ response });
     });
 
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 1280, height: viewportHeight });
     await page.goto('/');
     await openMockedProject(page);
     await page
@@ -73,15 +74,30 @@ test('restores the rest of a Trash selection after a request fails (HS2-0WD9AQ)'
 
     await page.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
     await expect(page.getByRole('button', { name: 'Show Ticket Inspector' })).toBeVisible();
+    const showDrawer = page.getByRole('button', { name: 'Show Terminal Drawer' });
+    const hideDrawer = page.getByRole('button', { name: 'Hide Terminal Drawer' });
+    const expectDrawerClearance = async () => {
+      await expect(showDrawer).toBeVisible();
+      await expect
+        .poll(
+          async () => {
+            const [banner, button] = await Promise.all([report.boundingBox(), showDrawer.boundingBox()]);
+            return banner && button ? button.y - (banner.y + banner.height) : -1;
+          },
+          { message: 'The persistent report leaves room above the drawer button' },
+        )
+        .toBeGreaterThanOrEqual(4);
+    };
     for (const [label, width] of [
       ['wide', 1280],
       ['medium', 1080],
       ['narrow', 390],
       ['wide-again', 1280],
     ] as const) {
-      await page.setViewportSize({ width, height: 900 });
+      await page.setViewportSize({ width, height: viewportHeight });
       if (label === 'narrow') await expectPhoneLayoutSettled(page);
       await expect(report).toBeInViewport();
+      await expectDrawerClearance();
       await page.screenshot({ path: test.info().outputPath(`hs2-0wd9aq-${label}.png`), animations: 'disabled' });
       if (label === 'narrow') {
         await report.screenshot({
@@ -93,7 +109,19 @@ test('restores the rest of a Trash selection after a request fails (HS2-0WD9AQ)'
           path: test.info().outputPath('hs2-0wd9aq-narrow-dark-report.png'),
           animations: 'disabled',
         });
+        await page.screenshot({ path: test.info().outputPath('hs2-whxbfe-narrow-dark.png'), animations: 'disabled' });
         await page.emulateMedia({ colorScheme: 'light' });
+        await showDrawer.click();
+        await expect(hideDrawer).toBeVisible();
+        await expect(report).toBeInViewport();
+        await expect
+          .poll(async () => {
+            const banner = await report.boundingBox();
+            return banner ? viewportHeight - (banner.y + banner.height) : Infinity;
+          })
+          .toBeLessThanOrEqual(20);
+        await hideDrawer.click();
+        await expectDrawerClearance();
       }
     }
 

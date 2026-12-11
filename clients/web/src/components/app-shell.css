@@ -42,6 +42,9 @@
   display: contents;
   --kui-color-neutral-fill-normal: var(--hs-floating-control-surface);
 }
+.app-shell__terminal-drawer-restore {
+  anchor-name: --app-terminal-drawer-restore;
+}
 /* The work area is the focusable ticket region: a clipped column under the page header whose
    focus ring fades in (the outline and the ::after border keep the ring visible above children). */
 /* The header's state banners (HS2-STTE4M): the header's default surface rather than the sunken

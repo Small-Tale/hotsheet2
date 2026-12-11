@@ -10,6 +10,7 @@ import { wireWorkbench } from '@kerfjs/ui/wire-workbench';
 import { delegate, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import { AppError } from '../components/app-error';
 import { AppShell } from '../components/app-shell';
 import { type ConnectionState, ConnectionStateBanner } from '../components/connection-state-banner';
 import { OrchestrationTimelineView } from '../components/orchestration-timeline-view';
@@ -31,6 +32,7 @@ import { ticketReaderNavigationView } from '../components/ticket-reader-view';
 import { UnavailableTerminalDrawer } from '../components/unavailable-terminal-drawer';
 import { unavailableInspectorPanel, unavailableSidebarPanel } from '../components/workspace-composition-surfaces';
 import { WorkspaceControls, WorkspaceIdentity } from '../components/workspace-header';
+import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { phoneReaderViewKey } from '../phone-navigation';
 import { hostCallouts, projectLiveSummary } from '../project-live-summary';
@@ -146,6 +148,7 @@ export const appShellSettings = {
   unavailableCause: signal<ProjectUnavailableCause>('folder-missing'),
   /** Technical Details opens in the EmptyState's start-aligned secondary region (HS2-1ZKMS9). */
   unavailableDetailsOpen: signal(false),
+  appErrorVisible: signal(false),
 };
 
 /** A representative raw error per cause, as the bridge reports it (HS2-ZKAVZZ). */
@@ -183,6 +186,7 @@ export function resetAppShellDemo(root?: ParentNode): void {
   appShellSettings.projectUnavailable.value = false;
   appShellSettings.unavailableCause.value = 'folder-missing';
   appShellSettings.unavailableDetailsOpen.value = false;
+  appShellSettings.appErrorVisible.value = false;
   if (root)
     syncSettingsControls(root, 'app-shell', {
       values: {
@@ -195,6 +199,7 @@ export function resetAppShellDemo(root?: ParentNode): void {
         'phone-stack': appShellSettings.phoneStack.value,
         'project-unavailable': appShellSettings.projectUnavailable.value,
         'unavailable-details-open': appShellSettings.unavailableDetailsOpen.value,
+        'app-error-visible': appShellSettings.appErrorVisible.value,
       },
     });
 }
@@ -242,6 +247,7 @@ export function AppShellSettings() {
         checked={appShellSettings.unavailableDetailsOpen.value}
         label="Unavailable project Technical Details open"
       />
+      <Checkbox name="app-error-visible" checked={appShellSettings.appErrorVisible.value} label="Show App Error" />
       <Button type="button" action={'reset-settings'}>
         Reset
       </Button>
@@ -634,6 +640,7 @@ export function AppShellDemo() {
         providerName="Hot Sheet Git"
         formId="app-shell-demo-new-ticket-form"
       />
+      {appShellSettings.appErrorVisible.value && <AppError message="The ticket could not be restored. Try again." />}
       <DemoEvent>{shellEvent.value}</DemoEvent>
     </CatalogExample>
   );
@@ -818,6 +825,14 @@ function wireAppShellDemo(root: HTMLElement): () => void {
         appShellSettings.unavailableCause.value = control.value as ProjectUnavailableCause;
       if (control.getAttribute('name') === 'unavailable-details-open')
         appShellSettings.unavailableDetailsOpen.value = control.checked;
+      if (control.getAttribute('name') === 'app-error-visible')
+        appShellSettings.appErrorVisible.value = control.checked;
+    }),
+  );
+  demoListeners.add(
+    delegate(root, 'click', `[data-app-shell-demo] ${NOTIFICATIONS_AND_LINKS_ACTIONS.dismissAppError.selector}`, () => {
+      appShellSettings.appErrorVisible.value = false;
+      syncSettingsControls(root, 'app-shell', { checked: { 'app-error-visible': false } });
     }),
   );
   demoListeners.add(

@@ -306,6 +306,7 @@ export function AppShell({
                 {minimizedTickets}
                 <ToolbarControlGroup single>
                   <button
+                    class="app-shell__terminal-drawer-restore"
                     type="button"
                     {...TERMINALS_ACTIONS.toggleTerminalDrawer.attrs}
                     disabled={Boolean(terminalDrawerDisabledReason)}

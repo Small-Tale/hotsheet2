@@ -3,6 +3,16 @@
   position: fixed;
   z-index: 1000;
   right: remify(16px);
-  bottom: remify(16px);
+  /* Reserve the restore corner on browsers without anchor positioning. */
+  bottom: calc(env(safe-area-inset-bottom) + remify(64px));
   max-width: remify(512px);
+}
+@supports (bottom: anchor(--app-terminal-drawer-restore top, 0px)) {
+  .app-error {
+    /* The anchor exists while the collapsed drawer's actual button is visible (HS2-WHXBFE). */
+    bottom: max(
+      calc(env(safe-area-inset-bottom) + remify(16px)),
+      calc(anchor(--app-terminal-drawer-restore top, 0px) + var(--kui-space-xs))
+    );
+  }
 }
