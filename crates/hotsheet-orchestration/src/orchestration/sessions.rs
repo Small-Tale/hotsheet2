@@ -21,6 +21,7 @@ pub use hotsheet_ticketing::orchestration::{PushAttempt, RequestKind, RolePrompt
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::hosted_audit::LOCAL_REQUESTER;
 use super::tickets::{encode, identifier, timestamp};
 use super::*;
 
@@ -1318,7 +1319,12 @@ impl OrchestrationRuntime {
         // stopped, not lost; the registry decides which under its lock.
         let ended = self
             .hosted_sessions_registry()
-            .end_gone(&session.checkout_id, &session.operation_id, now_ms)?
+            .end_gone(
+                &session.checkout_id,
+                &session.operation_id,
+                &session.session_id,
+                now_ms,
+            )?
             .unwrap_or(session);
         // HS2-CRBR8X: the host's journal records the end once, whoever noticed it.
         self.journal_hosted_end(&ended);
@@ -1382,6 +1388,19 @@ impl OrchestrationRuntime {
                 "a planner runs in its own orchestration project",
             ));
         }
+        // A machine bearer gives the host a machine identity.
+        // HS2-0EWZRF tracks per-session proof for that transport.
+        let requester = self.requester.as_deref().filter(|&id| {
+            id != LOCAL_REQUESTER
+                && self
+                    .owner(&request.session.origin.owner_checkout_id)
+                    .is_err()
+        });
+        if requester.is_some_and(|id| !id.starts_with("cert-") && !id.starts_with("browser-")) {
+            return Err(OrchestrationError::Forbidden(
+                "a remote hosted start requires an authenticated device identity",
+            ));
+        }
         let registry = self.hosted_sessions_registry();
         let withdrawn = || HostedStartReply {
             outcome: HostedStartOutcome::Refused,
@@ -1391,13 +1410,18 @@ impl OrchestrationRuntime {
             tool_setup: None,
             admission: None,
         };
-        let (reserved, _) =
-            match registry.reserve_with(&checkout.id, &request.session, &request.resources, tx) {
-                Ok(reserved) => reserved,
-                // HS2-WHR4GS: a stop withdrew this operation before its start arrived.
-                Err(OrchestrationError::Session(SessionError::Withdrawn)) => return Ok(withdrawn()),
-                Err(error) => return Err(error),
-            };
+        let (reserved, _) = match registry.reserve_with(
+            &checkout.id,
+            &request.session,
+            &request.resources,
+            requester,
+            tx,
+        ) {
+            Ok(reserved) => reserved,
+            // HS2-WHR4GS: a stop withdrew this operation before its start arrived.
+            Err(OrchestrationError::Session(SessionError::Withdrawn)) => return Ok(withdrawn()),
+            Err(error) => return Err(error),
+        };
         let live = self.sessions.sessions(&checkout);
         if reserved.started {
             let session = self.note_lost(reserved, live.as_deref(), tx.clock.now_ms())?;
@@ -1911,9 +1935,10 @@ impl OrchestrationRuntime {
     /// HS2-KR28FS: the hosting half of a hand-back.
     ///
     /// - From the session's orchestrator on another machine (an identified AI actor,
-    ///   already gated where it orchestrates): the tool's turn decides. Mid-turn, unknown
-    ///   or gone is refused with its code; idle hands it back; one the orchestrator owns is
-    ///   answered as is. HS2-3TE6T5: when the orchestrating checkout is on this machine its
+    ///   already gated where it orchestrates): HS2-HDF2RF checks the authenticated
+    ///   requester before the tool's turn decides. Mid-turn, unknown or gone is refused
+    ///   with its code; idle hands it back; one the orchestrator owns is answered as is.
+    ///   HS2-3TE6T5: when the orchestrating checkout is on this machine its
     ///   relay never comes this way ([`Self::hosted_hand_back_by_orchestrator`] is called
     ///   in-process after the gate), so a non-person hand-back here is refused as takeover
     ///   and pause are: it can only be a local AI session acting on a person's takeover.
@@ -1938,7 +1963,9 @@ impl OrchestrationRuntime {
             session,
             refused: Some(code.into()),
         };
-        let Some(recorded) = registry.get(&checkout.id, &request.operation_id)? else {
+        let Some((recorded, requester)) =
+            registry.get_with_requester(&checkout.id, &request.operation_id)?
+        else {
             return Ok(refused(SessionError::NotFound.code(), None));
         };
         if is_human(actor) {
@@ -1979,6 +2006,14 @@ impl OrchestrationRuntime {
                 "only a person takes over, pauses or hands back an orchestrator-owned session",
             ));
         }
+        if requester
+            .as_deref()
+            .is_some_and(|starter| Some(starter) != self.requester.as_deref())
+        {
+            return Err(OrchestrationError::Session(
+                SessionError::OrchestratorMismatch,
+            ));
+        }
         self.hosted_hand_back_by_orchestrator(&checkout, recorded, tx)
     }
 
@@ -2011,12 +2046,14 @@ impl OrchestrationRuntime {
                 refused: None,
             }),
             Ok(true) => {
-                let handed = registry.hand_back(&checkout.id, &operation_id)?;
+                let Some(handed) =
+                    registry.hand_back(&checkout.id, &operation_id, &session.session_id)?
+                else {
+                    return Ok(refused(SessionError::NotFound.code(), None));
+                };
                 self.hosted_session_signal();
                 Ok(HostedControlReply {
-                    session: handed.map(|session| {
-                        self.hosted_view(checkout, session, live.as_deref(), false, tx)
-                    }),
+                    session: Some(self.hosted_view(checkout, handed, live.as_deref(), false, tx)),
                     refused: None,
                 })
             }

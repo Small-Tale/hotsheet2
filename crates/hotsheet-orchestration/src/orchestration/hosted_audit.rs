@@ -71,7 +71,7 @@ fn read_failures(home: &Path, checkout_id: &str) -> Option<HostedJournalFailures
 impl OrchestrationRuntime {
     /// HS2-CRBR8X: serve one request from `requester` (a device certificate's
     /// `cert-<fingerprint>`, a paired browser's `browser-<device id>`), so the hosting
-    /// machine's session journal names who asked.
+    /// machine records who started the session and authenticates a relayed hand-back.
     #[must_use]
     pub fn with_requester(mut self, requester: impl Into<String>) -> Self {
         self.requester = Some(requester.into());

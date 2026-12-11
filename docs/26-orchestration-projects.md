@@ -3802,8 +3802,16 @@ the drawer) is passed to the orchestrating checkout when this machine holds it, 
 same permission applies. An AI actor's hand-back there for a session this machine
 orchestrates is refused as takeover and pause are (HS2-3TE6T5): the orchestrator on the
 same machine hands back in-process after the person's gate, never through that route.
-A session orchestrated from another machine still takes its orchestrator's relayed
-hand-back on the route; authenticating that orchestrator is HS2-HDF2RF. When the hand-back waits on its permission request, the
+A host binds a new remotely orchestrated session to the authenticated device that requested
+its start over mTLS or a paired session (HS2-HDF2RF). A relayed hand-back of that session requires
+the same requester. A mismatch returns HTTP 403 with `session_orchestrator_mismatch`
+before the host checks the tool's turn or changes ownership. The binding stays on the
+host and survives a restart. A new certificate fingerprint is a different requester, so
+a session started under a retired certificate may need to be restarted. For records without
+a requester binding, the host applies its existing hand-back permission rules. Machine-bearer
+loopback starts create unbound records. HS2-0EWZRF tracks per-session proof for loopback.
+
+When the hand-back waits on its permission request, the
 drawer finishes it by itself once the request is answered (HS2-BPTQ5X): it watches the
 app's pending orchestrator requests (the existing permission events, no polling) and,
 when the request leaves them, sends the hand-back again under the same operation id.

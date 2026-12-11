@@ -746,7 +746,7 @@ pub fn error_status(error: &OrchestrationError) -> u16 {
             use hotsheet_ticketing::orchestration::SessionError as E;
             match error {
                 E::NotFound => 404,
-                E::ForceNotPermitted => 403,
+                E::ForceNotPermitted | E::OrchestratorMismatch => 403,
                 E::HostUnavailable | E::StartFailed => 502,
                 E::NotActive
                 | E::InvalidTransition

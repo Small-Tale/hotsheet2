@@ -213,10 +213,12 @@ pub enum SessionError {
     /// HS2-KR28FS: the tool is in the middle of a turn; it is handed back only while it
     /// is idle between turns.
     MidTurn,
+    /// HS2-HDF2RF: the authenticated requester differs from the hosted session's starter.
+    OrchestratorMismatch,
 }
 
 impl SessionError {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::NotFound,
         Self::NotActive,
         Self::InvalidTransition,
@@ -230,6 +232,7 @@ impl SessionError {
         Self::RunHeld,
         Self::Withdrawn,
         Self::MidTurn,
+        Self::OrchestratorMismatch,
     ];
 
     pub fn code(self) -> &'static str {
@@ -247,6 +250,7 @@ impl SessionError {
             Self::RunHeld => "session_run_held",
             Self::Withdrawn => "session_withdrawn",
             Self::MidTurn => "session_mid_turn",
+            Self::OrchestratorMismatch => "session_orchestrator_mismatch",
         }
     }
 
@@ -1250,7 +1254,16 @@ impl NewHostedSession {
 #[serde(deny_unknown_fields)]
 struct HostedFile {
     schema_version: u32,
-    sessions: Vec<HostedSession>,
+    sessions: Vec<HostedRecord>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct HostedRecord {
+    #[serde(flatten)]
+    session: HostedSession,
+    /// HS2-HDF2RF: a server-authenticated identity, stored only at the host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    orchestrator_requester: Option<String>,
 }
 
 #[derive(Clone)]
@@ -1321,13 +1334,16 @@ impl HostedSessionRegistry {
         valid_identifier(operation_id)?;
         let _lock = self.storage.lock()?;
         let mut file = self.read_file()?;
-        let index = file.sessions.iter().position(|session| {
+        let index = file.sessions.iter().position(|record| {
+            let session = &record.session;
             session.checkout_id == checkout_id && session.operation_id == operation_id
         });
         if let Some(index) = index
-            && file.sessions[index].started
+            && file.sessions[index].session.started
         {
-            return Ok(Withdrawal::Launched(Box::new(file.sessions[index].clone())));
+            return Ok(Withdrawal::Launched(Box::new(
+                file.sessions[index].session.clone(),
+            )));
         }
         let mut fences = self.read_fences(now_ms)?;
         fences.fence(checkout_id, operation_id, now_ms)?;
@@ -1352,8 +1368,11 @@ impl HostedSessionRegistry {
             });
         };
         let file: HostedFile = decode(&bytes)?;
-        for session in &file.sessions {
-            validate_hosted(session).map_err(|_| OrchestrationError::Corrupt)?;
+        for record in &file.sessions {
+            validate_hosted(&record.session).map_err(|_| OrchestrationError::Corrupt)?;
+            if let Some(requester) = &record.orchestrator_requester {
+                valid_identifier(requester).map_err(|_| OrchestrationError::Corrupt)?;
+            }
         }
         Ok(file)
     }
@@ -1370,6 +1389,7 @@ impl HostedSessionRegistry {
             .read_file()?
             .sessions
             .into_iter()
+            .map(|record| record.session)
             .filter(|session| session.checkout_id == checkout_id)
             .collect())
     }
@@ -1382,7 +1402,7 @@ impl HostedSessionRegistry {
             .read_file()?
             .sessions
             .iter()
-            .any(|session| session.session_id == session_id))
+            .any(|record| record.session.session_id == session_id))
     }
 
     /// HS2-PFHRS9: the tool account the terminal with this id was started for, when an
@@ -1392,8 +1412,8 @@ impl HostedSessionRegistry {
             .read_file()?
             .sessions
             .into_iter()
-            .find(|session| session.session_id == session_id)
-            .and_then(|session| session.account))
+            .find(|record| record.session.session_id == session_id)
+            .and_then(|record| record.session.account))
     }
 
     pub fn get(
@@ -1401,11 +1421,28 @@ impl HostedSessionRegistry {
         checkout_id: &str,
         operation_id: &str,
     ) -> Result<Option<HostedSession>, OrchestrationError> {
+        Ok(self
+            .get_with_requester(checkout_id, operation_id)?
+            .map(|(session, _)| session))
+    }
+
+    /// Read the session and its host-private authority from the same snapshot.
+    pub fn get_with_requester(
+        &self,
+        checkout_id: &str,
+        operation_id: &str,
+    ) -> Result<Option<(HostedSession, Option<String>)>, OrchestrationError> {
+        valid_identifier(checkout_id)?;
         valid_identifier(operation_id)?;
         Ok(self
-            .list(checkout_id)?
+            .read_file()?
+            .sessions
             .into_iter()
-            .find(|session| session.operation_id == operation_id))
+            .find(|record| {
+                record.session.checkout_id == checkout_id
+                    && record.session.operation_id == operation_id
+            })
+            .map(|record| (record.session, record.orchestrator_requester)))
     }
 
     /// Reserve a terminal id for a start, or return the reservation an earlier request
@@ -1417,21 +1454,26 @@ impl HostedSessionRegistry {
         new: &NewHostedSession,
         tx: &mut Transaction<'_>,
     ) -> Result<(HostedSession, bool), OrchestrationError> {
-        self.reserve_with(checkout_id, new, &[], tx)
+        self.reserve_with(checkout_id, new, &[], None, tx)
     }
 
     /// HS2-7YSKXE: [`Self::reserve`] for work that needs `resources`. The same
-    /// operation id with other resources conflicts.
+    /// operation id with other resources conflicts. An authenticated remote requester
+    /// is bound to the reservation under the same lock (HS2-HDF2RF).
     pub fn reserve_with(
         &self,
         checkout_id: &str,
         new: &NewHostedSession,
         resources: &[ResourceNeed],
+        orchestrator_requester: Option<&str>,
         tx: &mut Transaction<'_>,
     ) -> Result<(HostedSession, bool), OrchestrationError> {
         valid_identifier(checkout_id)?;
         validate_needs(resources, MAX_STEP_RESOURCES)?;
         new.validate()?;
+        if let Some(requester) = orchestrator_requester {
+            valid_identifier(requester)?;
+        }
         let _lock = self.storage.lock()?;
         // HS2-WHR4GS: a start for an operation a stop withdrew launches nothing.
         if self.read_fences(tx.clock.now_ms())?.is_fenced(
@@ -1442,9 +1484,20 @@ impl HostedSessionRegistry {
             return Err(OrchestrationError::Session(SessionError::Withdrawn));
         }
         let mut file = self.read_file()?;
-        if let Some(existing) = file.sessions.iter().find(|session| {
-            session.checkout_id == checkout_id && session.operation_id == new.operation_id
+        if let Some(record) = file.sessions.iter().find(|record| {
+            record.session.checkout_id == checkout_id
+                && record.session.operation_id == new.operation_id
         }) {
+            if record
+                .orchestrator_requester
+                .as_deref()
+                .is_some_and(|requester| Some(requester) != orchestrator_requester)
+            {
+                return Err(OrchestrationError::Session(
+                    SessionError::OrchestratorMismatch,
+                ));
+            }
+            let existing = &record.session;
             let same = existing.tool == new.tool
                 && existing.model == new.model
                 && existing.effort == new.effort
@@ -1462,7 +1515,7 @@ impl HostedSessionRegistry {
             let Some(index) = file
                 .sessions
                 .iter()
-                .position(|session| session.ended_at_ms.is_some())
+                .position(|record| record.session.ended_at_ms.is_some())
             else {
                 return Err(OrchestrationError::Capacity);
             };
@@ -1491,7 +1544,10 @@ impl HostedSessionRegistry {
             stopping: None,
         };
         validate_hosted(&session)?;
-        file.sessions.push(session.clone());
+        file.sessions.push(HostedRecord {
+            session: session.clone(),
+            orchestrator_requester: orchestrator_requester.map(ToOwned::to_owned),
+        });
         self.write_file(&file)?;
         Ok((session, true))
     }
@@ -1506,9 +1562,14 @@ impl HostedSessionRegistry {
         valid_identifier(operation_id)?;
         let _lock = self.storage.lock()?;
         let mut file = self.read_file()?;
-        let Some(session) = file.sessions.iter_mut().find(|session| {
-            session.checkout_id == checkout_id && session.operation_id == operation_id
-        }) else {
+        let Some(session) = file
+            .sessions
+            .iter_mut()
+            .map(|record| &mut record.session)
+            .find(|session| {
+                session.checkout_id == checkout_id && session.operation_id == operation_id
+            })
+        else {
             return Ok(None);
         };
         let before = session.clone();
@@ -1519,6 +1580,23 @@ impl HostedSessionRegistry {
             self.write_file(&file)?;
         }
         Ok(Some(after))
+    }
+
+    /// Updating a snapshot must never affect a new terminal that reused its operation id.
+    fn change_if_terminal(
+        &self,
+        checkout_id: &str,
+        operation_id: &str,
+        session_id: &str,
+        change: impl FnOnce(&mut HostedSession),
+    ) -> Result<Option<HostedSession>, OrchestrationError> {
+        Ok(self
+            .change(checkout_id, operation_id, |session| {
+                if session.session_id == session_id {
+                    change(session);
+                }
+            })?
+            .filter(|session| session.session_id == session_id))
     }
 
     /// The terminal was launched. Repeating it changes nothing.
@@ -1542,7 +1620,8 @@ impl HostedSessionRegistry {
         let _lock = self.storage.lock()?;
         let mut file = self.read_file()?;
         let before = file.sessions.len();
-        file.sessions.retain(|session| {
+        file.sessions.retain(|record| {
+            let session = &record.session;
             session.started
                 || session.checkout_id != checkout_id
                 || session.operation_id != operation_id
@@ -1607,9 +1686,10 @@ impl HostedSessionRegistry {
         &self,
         checkout_id: &str,
         operation_id: &str,
+        session_id: &str,
         now_ms: u64,
     ) -> Result<Option<HostedSession>, OrchestrationError> {
-        self.change(checkout_id, operation_id, |session| {
+        self.change_if_terminal(checkout_id, operation_id, session_id, |session| {
             if session.ended_at_ms.is_none() {
                 session.ended_at_ms = Some(now_ms);
                 session.end_reason = Some(
@@ -1629,6 +1709,7 @@ impl HostedSessionRegistry {
             .read_file()?
             .sessions
             .into_iter()
+            .map(|record| record.session)
             .filter(|session| session.started && session.ended_at_ms.is_none())
             .collect())
     }
@@ -1643,6 +1724,7 @@ impl HostedSessionRegistry {
             .read_file()?
             .sessions
             .into_iter()
+            .map(|record| record.session)
             .find(|session| session.session_id == session_id && session.started))
     }
 
@@ -1791,8 +1873,9 @@ impl HostedSessionRegistry {
         &self,
         checkout_id: &str,
         operation_id: &str,
+        session_id: &str,
     ) -> Result<Option<HostedSession>, OrchestrationError> {
-        self.change(checkout_id, operation_id, |session| {
+        self.change_if_terminal(checkout_id, operation_id, session_id, |session| {
             if session.ended_at_ms.is_none() {
                 session.owner = SessionOwner::Orchestrator;
                 session.paused = false;

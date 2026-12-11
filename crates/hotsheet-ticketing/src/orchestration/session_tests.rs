@@ -1853,18 +1853,21 @@ fn hs2_kr28fs_a_hand_back_returns_a_persons_idle_session_to_the_orchestrator() {
         // The host's record: taken over and paused, handed back, and an ended one keeps
         // what it had.
         let hosted_registry = HostedSessionRegistry::new(home);
-        hosted_registry
+        let (hosted_session, _) = hosted_registry
             .reserve(HOSTED, &hosted("op-h", "codex"), &mut tx)
             .unwrap();
         hosted_registry.take_over(HOSTED, "op-h", true).unwrap();
-        let handed = hosted_registry.hand_back(HOSTED, "op-h").unwrap().unwrap();
+        let handed = hosted_registry
+            .hand_back(HOSTED, "op-h", &hosted_session.session_id)
+            .unwrap()
+            .unwrap();
         assert_eq!(
             (handed.owner, handed.paused),
             (SessionOwner::Orchestrator, false)
         );
         assert!(
             hosted_registry
-                .hand_back(HOSTED, "op-none")
+                .hand_back(HOSTED, "op-none", &hosted_session.session_id)
                 .unwrap()
                 .is_none()
         );
@@ -1937,6 +1940,100 @@ fn hs2_fds95d_a_planner_records_each_later_proposal_once_within_its_bound() {
     assert!(worker.proposals.is_empty());
 }
 
+#[test]
+fn hs2_hdf2rf_the_host_keeps_the_first_requester_across_retries_and_reload() {
+    let home = tempfile::tempdir().unwrap();
+    let registry = HostedSessionRegistry::new(home.path());
+    let clock = Clock(std::cell::Cell::new(10));
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    let request = hosted("bound", "codex");
+    let (session, created) = registry
+        .reserve_with(HOSTED, &request, &[], Some("browser-device-a"), &mut tx)
+        .unwrap();
+    assert!(created);
+    assert!(
+        !serde_json::to_value(&session)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("orchestrator_requester")
+    );
+
+    let reopened = HostedSessionRegistry::new(home.path());
+    assert_eq!(
+        reopened.get_with_requester(HOSTED, "bound").unwrap(),
+        Some((session.clone(), Some("browser-device-a".into())))
+    );
+    assert!(matches!(
+        reopened.reserve_with(HOSTED, &request, &[], Some("browser-device-b"), &mut tx),
+        Err(OrchestrationError::Session(
+            SessionError::OrchestratorMismatch
+        ))
+    ));
+    assert_eq!(
+        reopened
+            .reserve_with(HOSTED, &request, &[], Some("browser-device-a"), &mut tx)
+            .unwrap(),
+        (session, false)
+    );
+
+    let legacy = hosted("legacy", "codex");
+    let (legacy_session, _) = registry.reserve(HOSTED, &legacy, &mut tx).unwrap();
+    assert_eq!(
+        reopened.get_with_requester(HOSTED, "legacy").unwrap(),
+        Some((legacy_session.clone(), None))
+    );
+    assert_eq!(
+        reopened
+            .reserve_with(HOSTED, &legacy, &[], Some("browser-device-a"), &mut tx)
+            .unwrap(),
+        (legacy_session, false)
+    );
+    assert!(
+        reopened
+            .get_with_requester(HOSTED, "legacy")
+            .unwrap()
+            .unwrap()
+            .1
+            .is_none()
+    );
+}
+
+#[test]
+fn hs2_hdf2rf_a_stale_terminal_cannot_change_a_replaced_reservation() {
+    let home = tempfile::tempdir().unwrap();
+    let registry = HostedSessionRegistry::new(home.path());
+    let clock = Clock(std::cell::Cell::new(10));
+    let mut rng = Rng(100);
+    let mut tx = Transaction {
+        clock: &clock,
+        rng: &mut rng,
+    };
+    let request = hosted("reused", "codex");
+    let (prior, _) = registry.reserve(HOSTED, &request, &mut tx).unwrap();
+    registry.release(HOSTED, "reused").unwrap();
+    let (next, _) = registry.reserve(HOSTED, &request, &mut tx).unwrap();
+    assert_ne!(next.session_id, prior.session_id);
+    let taken = registry.take_over(HOSTED, "reused", true).unwrap().unwrap();
+    assert_eq!(
+        registry
+            .hand_back(HOSTED, "reused", &prior.session_id)
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        registry
+            .end_gone(HOSTED, "reused", &prior.session_id, 11)
+            .unwrap(),
+        None
+    );
+    assert_eq!(registry.get(HOSTED, "reused").unwrap(), Some(taken));
+}
+
 /// HS2-X3Z0HA: the end a host records for a terminal found gone, over every order of a
 /// stop under way, its refusal, the stopper's own end and a repeat. A stop under way
 /// names the end; without one the terminal was lost; the first end stands.
@@ -1988,7 +2085,7 @@ fn hs2_x3z0ha_a_terminal_gone_during_its_stop_ends_with_the_stops_reason() {
             clock: &clock,
             rng: &mut rng,
         };
-        registry
+        let (reserved, _) = registry
             .reserve(HOSTED, &hosted("op-1", "codex"), &mut tx)
             .unwrap();
         registry.mark_started(HOSTED, "op-1").unwrap().unwrap();
@@ -1999,7 +2096,7 @@ fn hs2_x3z0ha_a_terminal_gone_during_its_stop_ends_with_the_stops_reason() {
                 Begin(reason) => registry.begin_stop(HOSTED, "op-1", reason),
                 Abandon => registry.abandon_stop(HOSTED, "op-1"),
                 End(reason) => registry.end(HOSTED, "op-1", reason, now),
-                Gone => registry.end_gone(HOSTED, "op-1", now),
+                Gone => registry.end_gone(HOSTED, "op-1", &reserved.session_id, now),
             }
             .unwrap()
             .unwrap();
@@ -2028,6 +2125,11 @@ fn hs2_x3z0ha_a_terminal_gone_during_its_stop_ends_with_the_stops_reason() {
         registry.begin_stop(HOSTED, "op-x", "wound_down").unwrap(),
         None
     );
-    assert_eq!(registry.end_gone(HOSTED, "op-x", 1).unwrap(), None);
+    assert_eq!(
+        registry
+            .end_gone(HOSTED, "op-x", "unknown-terminal", 1)
+            .unwrap(),
+        None
+    );
     assert!(registry.begin_stop(HOSTED, "op-x", "not a code").is_err());
 }

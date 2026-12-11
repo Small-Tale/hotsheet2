@@ -6740,6 +6740,14 @@ replays the planner through CLI and MCP using automatic provider selection.
   a takeover learned from the host by sync and by refusal, and one made while the
   target is unreachable; role sessions against a pool that already has one; and a
   start that never reached the host, repeated and dropped.
+- HS2-HDF2RF covers the starter's host-private requester surviving a registry reload
+  and an idempotent start, a stale terminal leaving its replacement untouched, and
+  a paired or certificate requester handing back only its own session. The runtime
+  test checks the typed 403 and preserved human ownership on a mismatch, alongside
+  legacy and loopback compatibility. `remote_servers/sessions.rs # hs2_enpg5g`
+  exercises a hosted start and hand-back over mTLS. The client translates
+  the HTTP 403 into the requester explanation in
+  `clients/web/src/orchestration-refusals.test.ts # HS2-HDF2RF`.
 - `remote_servers/sessions.rs` runs real PTYs with the workspace fake agent on a
   second server over TLS, driven by the owned CLI process: two targets with two
   tools, the server's terminal list showing each session with its tool and label,

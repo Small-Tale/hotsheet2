@@ -3486,6 +3486,17 @@ fn hs2_crbr8x_the_host_journals_starts_stops_refusals_and_ends_once_each() {
     let started = start("op-1", &mut tx);
     assert_eq!(started.outcome, HostedStartOutcome::Started);
     let terminal = started.session.as_ref().unwrap().session.session_id.clone();
+    // HS2-HDF2RF: a device can request a start for an owner on this same machine.
+    // The local orchestrator's in-process authority does not follow that device.
+    assert!(
+        f.m.runtime
+            .hosted_sessions_registry()
+            .get_with_requester(&f.m.target.id, "op-1")
+            .unwrap()
+            .unwrap()
+            .1
+            .is_none()
+    );
     let entries = host_journal(&f);
     assert_eq!(entries.len(), 1);
     let entry = &entries[0];
@@ -4019,6 +4030,82 @@ fn hs2_kr28fs_the_hosting_machine_hands_a_session_back_through_its_owner() {
         ),
         Err(OrchestrationError::Invalid(_))
     ));
+}
+
+#[test]
+fn hs2_hdf2rf_bound_hand_back_checks_the_authenticated_requester() {
+    let cert = format!("cert-{}", "a1".repeat(32));
+    for requester in [cert.as_str(), "browser-synthetic-a", "local"] {
+        let mut rng = Rng(100);
+        let mut tx = Transaction {
+            clock: &Clock,
+            rng: &mut rng,
+        };
+        let f = Fixture::new(&[1], &mut tx);
+        let runtime = &f.m.runtime;
+        let starter = runtime.clone().with_requester(requester);
+        let mut session = late_start(&f, "peer-op");
+        session.origin.owner_checkout_id = "synthetic-remote-owner".into();
+        let started = starter
+            .hosted_session_start(
+                &f.m.target.id,
+                HostedSessionStart {
+                    session,
+                    limits: None,
+                    actor: Some(worker()),
+                    resources: Vec::new(),
+                },
+                &mut tx,
+            )
+            .unwrap();
+        assert_eq!(started.outcome, HostedStartOutcome::Started);
+        let view = started.session.unwrap();
+        assert!(
+            serde_json::to_value(&view)
+                .unwrap()
+                .get("orchestrator_requester")
+                .is_none()
+        );
+        let control = |hand_back: bool, actor| HostedSessionControl {
+            operation_id: "peer-op".into(),
+            pause: !hand_back,
+            hand_back,
+            hand_back_operation_id: None,
+            actor: Some(actor),
+        };
+        runtime
+            .hosted_session_control(&f.m.target.id, control(false, human()), &mut tx)
+            .unwrap();
+        f.host.set_busy(&view.session.session_id, false);
+
+        if requester != "local" {
+            for other in ["local", "browser-synthetic-b"] {
+                let error = runtime
+                    .clone()
+                    .with_requester(other)
+                    .hosted_session_control(&f.m.target.id, control(true, worker()), &mut tx)
+                    .unwrap_err();
+                assert_eq!(error.code(), "session_orchestrator_mismatch");
+                assert_eq!(error_status(&error), 403);
+            }
+            let unchanged = runtime
+                .hosted_sessions(&f.m.target.id, Some("peer-op"), false, &mut tx)
+                .unwrap()
+                .sessions
+                .remove(0)
+                .session;
+            assert_eq!(unchanged.owner, SessionOwner::Human);
+            assert!(unchanged.paused);
+        }
+        let returned = starter
+            .hosted_session_control(&f.m.target.id, control(true, worker()), &mut tx)
+            .unwrap()
+            .session
+            .unwrap()
+            .session;
+        assert_eq!(returned.owner, SessionOwner::Orchestrator);
+        assert!(!returned.paused);
+    }
 }
 
 /// HS2-S0FDKR: a hosted session journal entry that cannot be written changes nothing

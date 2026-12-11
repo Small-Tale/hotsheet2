@@ -335,6 +335,10 @@ export const ORCHESTRATION_REFUSALS: Readonly<Record<string, RefusalText>> = {
   session_run_held: { message: 'The session still holds a run.', next: 'Finish or hand off the run first.' },
   session_withdrawn: { message: 'The session start was withdrawn.' },
   session_mid_turn: { message: 'The session is in the middle of a turn.', next: 'Try again when it finishes.' },
+  session_orchestrator_mismatch: {
+    message: 'This request requires the authenticated device that started the session.',
+    next: 'Retry with the credential used at start.',
+  },
   // ValidationError
   validation_step_not_found: { message: 'That validation step no longer exists.', next: READ_AGAIN },
   validation_step_running: { message: 'That validation step is already running.' },

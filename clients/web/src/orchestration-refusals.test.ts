@@ -55,6 +55,13 @@ describe('HS2-8Z9VHH orchestration refusals', () => {
     expect(admissionRefusalText({ reason: 'brand_new' })).toBe(ORCHESTRATION_REFUSALS.session_admission_refused);
   });
 
+  it('HS2-HDF2RF explains a requester mismatch using the typed refusal', () => {
+    const refused = new ApiHttpError('raw server detail', 403, 'session_orchestrator_mismatch');
+    expect(describeRefusal(refused)).toBe(
+      'This request requires the authenticated device that started the session. Retry with the credential used at start. (session_orchestrator_mismatch)',
+    );
+  });
+
   it('describes any failure in words, keeping the code as secondary detail and never alone', () => {
     const admission = parseAdmissionRefusal({ reason: 'session_cap_reached', limit: 2, observed: 3, extra: true });
     expect(admission).toEqual({
