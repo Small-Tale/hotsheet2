@@ -616,3 +616,48 @@ test('HS2-WRNJXN refuses to delete a local branch whose commits are on no remote
     f.dispose();
   }
 });
+
+test('HS2-MRQDJW a failed patch comparison cannot authorize a branch deletion', () => {
+  const f = fixture();
+  try {
+    const git = (...args) => run('git', args, f.repo).trim();
+    const base = git('rev-parse', 'main');
+    git('switch', '-q', '-c', 'handoff');
+    put(resolve(f.repo, 'handoff.txt'), 'synthetic handoff\n');
+    git('add', 'handoff.txt');
+    git('commit', '-q', '-m', 'Handoff patch');
+    const tip = git('rev-parse', 'handoff');
+
+    git('switch', '-q', 'main');
+    git('commit', '-q', '--allow-empty', '-m', 'Main diverges');
+    git('cherry-pick', tip);
+    const published = git('rev-parse', 'main');
+    assert.notEqual(published, tip);
+
+    const hook = resolve(f.repo, '.githooks/reference-transaction');
+    const original = readFileSync(hook, 'utf8');
+    // Simulate Git emitting apparently usable output before the history read fails.
+    const fault = `git() {
+  if [[ "$1" == cherry && "$2" == refs/remotes/broken/main ]]; then
+    echo '- ${tip}'
+    return 17
+  fi
+  command git "$@"
+}
+`;
+    const injected = original.replace('set -uo pipefail\n', `set -uo pipefail\n${fault}`);
+    assert.notEqual(injected, original);
+    executable(hook, injected);
+    git('update-ref', 'refs/remotes/broken/main', base);
+    git('config', 'core.hooksPath', '.githooks');
+
+    assert.throws(() => git('branch', '-D', 'handoff'), /HS2-WRNJXN: refusing to delete branch 'handoff'/);
+    assert.equal(git('rev-parse', 'handoff'), tip);
+
+    git('update-ref', 'refs/remotes/good/main', published);
+    git('branch', '-D', 'handoff');
+    assert.equal(git('for-each-ref', '--format=%(refname)', 'refs/heads/handoff'), '');
+  } finally {
+    f.dispose();
+  }
+});

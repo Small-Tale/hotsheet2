@@ -63,7 +63,9 @@ branch also deletes its reflog, so nothing else kept the commits.
 
 The hook allows the delete when another local branch still contains the tip, or when any
 remote-tracking branch does. It also allows it when every commit is on a remote `main` as
-an equal patch, which covers a cherry-picked handoff. It allows `git branch -m` renames,
+an equal patch, which covers a cherry-picked handoff. Patch equivalence requires
+a successful Git comparison. After a read failure, the hook can still accept
+proof from another tracking branch (HS2-MRQDJW). It allows `git branch -m` renames,
 and it allows `verified-worktree-cleanup`'s deletes, since that script only removes merged
 branches.
 
