@@ -198,7 +198,8 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
   const searchProjection = createSearchProjection(
     () => ({ query: searchQuery.peek(), tokens: searchTokens.peek() }),
     ({ query, tokens }, coalesced) => {
-      const committed = tokens.length > searchTokens.peek().length;
+      const committed = tokens.length > searchTokens.peek().length,
+        hadWorkspaceQuery = searchBarActive() && !workersSearch();
       batch(() => {
         searchQuery.value = query;
         searchTokens.value = [...tokens];
@@ -206,7 +207,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       });
       // HS2-BK1A5F: whitespace that leaves the search unchanged keeps the results already asked for.
       if (issuedSearchCovers(issuedSearch, { query, tokens }, searchGeneration, searchTimer !== undefined)) return;
-      scheduleTicketSearch(coalesced ? 0 : undefined);
+      scheduleTicketSearch(coalesced ? 0 : undefined, hadWorkspaceQuery);
     },
   );
   let searchEditorRevision = workspaceSearchModel.editorRevision.peek();
@@ -702,7 +703,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
   function flushWorkspaceSearch() {
     searchProjection.flush();
   }
-  function scheduleTicketSearch(delay = 150) {
+  function scheduleTicketSearch(delay = 150, restoreBase = false) {
     resetProgressiveTicketRendering();
     scheduleProjectSessionPersistence();
     searchGeneration += 1;
@@ -712,7 +713,9 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
     if (searchTimer !== undefined) window.clearTimeout(searchTimer);
     if (!workspaceSearchActive()) {
       searchTimer = undefined;
-      searchMatchKeys.value = undefined;
+      // The base page may have finished while searching and skipped publication (HS2-0QEXGN).
+      if (restoreBase) void refreshTicketSearch();
+      else searchMatchKeys.value = undefined;
       return;
     }
     searchMatchKeys.value = undefined;

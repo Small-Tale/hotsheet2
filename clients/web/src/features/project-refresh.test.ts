@@ -10,11 +10,13 @@ import {
 } from '../api';
 import type { BoardColumnPage } from '../board-pagination';
 import { createFocusLossAutosave } from '../debounced-autosave';
+import type { InlineSearchToken } from '../inline-search';
 import type { Project } from '../interactions/types';
 import type { ProjectTicketSources } from '../new-ticket-source';
 import { PendingCreatedTickets } from '../pending-created-tickets';
 import type { ProjectTicketRefresh } from '../project-ticket-refresh';
 import { createRefreshBarrier } from '../refresh-barrier';
+import { replaceTicketSearch } from '../ticket-search-model';
 import type { TicketView } from '../ticket-views';
 import {
   type CachedProjectProjection,
@@ -22,6 +24,7 @@ import {
   refreshPrunesSelectedTicket,
   sameTicketQuery,
 } from './project-refresh';
+import { createWorkspaceSearchController, type SidebarSearchCounts } from './workspace-search';
 
 const { load, readDetail } = vi.hoisted(() => ({
   load: vi.fn<() => Promise<ProjectTicketRefresh>>(),
@@ -47,8 +50,17 @@ vi.mock('../project-ticket-refresh', async (original) => ({
 const row = (slug: string) => ({ id: slug, slug, qualified_id: `git:${slug}`, status: 'started' }) as TicketRow;
 const counts = { total: 2 } as CheckoutTicketCounts;
 
-function owner() {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function owner(search?: () => ReturnType<typeof createWorkspaceSearchController>) {
   let current = { id: 'p1', apiPath: '/api/p1' } as Project;
+  const project = () => current;
   const barrier = createRefreshBarrier();
   let anchor: string | undefined = 'git:GONE';
   const bindings = {
@@ -88,12 +100,12 @@ function owner() {
         anchor = value;
       },
     },
-    project: () => current,
+    project,
     sortedTicketQuery: (query) => ({ ...query, sort: 'updated', direction: 'descending' }),
     boardRefreshSpec: () => undefined,
     boardPagesWithVisibleLimit: (pages) => pages,
-    workspaceSearchActive: () => false,
-    refreshTicketSearch: vi.fn(async () => undefined),
+    workspaceSearchActive: () => search?.().workspaceSearchActive() ?? false,
+    refreshTicketSearch: async () => search?.().refreshTicketSearch(),
     markProjectWarm: vi.fn(),
     recordAuthoritativeTicketTrend: vi.fn(),
     scheduleClaimLeaseExpiry: vi.fn(),
@@ -106,6 +118,7 @@ function owner() {
     barrier,
     reconcile,
     flushEdits,
+    project,
     anchor: () => anchor,
     switchProject: () => {
       current = { id: 'p2', apiPath: '/api/p2' } as Project;
@@ -121,6 +134,134 @@ beforeEach(() => {
 });
 
 describe('selected project refresh owner (HS2-BSSWGV)', () => {
+  it.each(['after startup settles', 'while startup waits', 'before changing projects'] as const)(
+    'HS2-0QEXGN restores the base view when search clears %s',
+    async (timing) => {
+      vi.useFakeTimers();
+      vi.stubGlobal('window', { setTimeout, clearTimeout });
+      try {
+        const matching = {
+            ...row('MATCH'),
+            connection_id: 'git',
+            native_id: 'MATCH',
+            title: 'Synthetic sheet',
+            tags: [],
+          },
+          decoy = row('DECOY'),
+          baseRows = [matching, decoy],
+          base = { tickets: baseRows, nextCursor: 'base-cursor' },
+          initialListReturned = deferred<undefined>(),
+          repository = deferred<Response>(),
+          lateSearch = deferred<Response>();
+        let sentLateSearch = false;
+        load.mockResolvedValue(base).mockImplementationOnce(async () => {
+          initialListReturned.resolve(undefined);
+          return base;
+        });
+        vi.stubGlobal(
+          'fetch',
+          vi.fn<typeof fetch>(async (input) => {
+            const url = new URL(
+              typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+              'http://local',
+            );
+            if (url.pathname.endsWith('/repository/status')) return repository.promise;
+            if (url.searchParams.get('expr')?.includes('late')) {
+              sentLateSearch = true;
+              return lateSearch.promise;
+            }
+            return Response.json({
+              items: [matching],
+              counts,
+              expression_applied: true,
+              next_cursor: url.searchParams.has('cursor') ? null : 'search-cursor',
+            });
+          }),
+        );
+        const { refresh, bindings, project, switchProject } = owner(
+          (): ReturnType<typeof createWorkspaceSearchController> => search,
+        );
+        const search = createWorkspaceSearchController({
+          searchQuery: signal(''),
+          searchTokens: signal<InlineSearchToken[]>([]),
+          searchHelpOpen: signal(false),
+          searchMatchKeys: signal<Set<string> | undefined>(undefined),
+          sidebarSearchCounts: signal<SidebarSearchCounts | undefined>(undefined),
+          selectedView: bindings.selectedView,
+          searchAllTickets: signal(false),
+          error: bindings.error,
+          ticketPageQuery: bindings.ticketPageQuery,
+          ticketNextCursor: bindings.ticketNextCursor,
+          tickets: bindings.tickets,
+          ticketRowsByProject: bindings.ticketRowsByProject,
+          project,
+          customViewFor: () => undefined,
+          customViewsFor: () => [],
+          activeWorkspaceSort: () => ({ sort: 'updated', sortDirection: 'descending' }),
+          ticketSearchKey: (ticket) => ticket.qualified_id,
+          mergeTicketLinkRows: (_existing, incoming) => [...incoming],
+          refreshProject: refresh.refreshProject,
+          resetBoardColumnPages: vi.fn(),
+          resetProgressiveTicketRendering: vi.fn(),
+          scheduleProjectSessionPersistence: vi.fn(),
+        });
+
+        const opening = refresh.refreshProject({ refreshRepository: true });
+        await initialListReturned.promise;
+        expect(bindings.tickets.value).toEqual([]);
+        replaceTicketSearch(search.workspaceSearchModel, 'type:bug AND sheet');
+        await vi.advanceTimersByTimeAsync(200);
+        expect(bindings.tickets.value).toEqual([matching]);
+
+        const finishRepository = () => {
+          repository.resolve(
+            Response.json({ ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0 }),
+          );
+        };
+        if (timing !== 'while startup waits') {
+          finishRepository();
+          await opening;
+          expect(bindings.tickets.value).toEqual([matching]);
+        } else expect(bindings.loading.value).toBe(true);
+        expect(bindings.ticketNextCursor.value).toBe('search-cursor');
+
+        replaceTicketSearch(search.workspaceSearchModel, 'late OR sheet');
+        await vi.advanceTimersByTimeAsync(200);
+        expect(sentLateSearch).toBe(true);
+
+        const previousBase = deferred<ProjectTicketRefresh>();
+        if (timing === 'before changing projects') load.mockImplementationOnce(() => previousBase.promise);
+        search.workspaceSearchModel.clear();
+        await vi.advanceTimersByTimeAsync(200);
+        expect(search.workspaceSearchActive()).toBe(false);
+        expect(load).toHaveBeenCalledTimes(2);
+
+        if (timing === 'before changing projects') {
+          switchProject();
+          const nextRows = [row('NEXT-PROJECT')];
+          load.mockResolvedValueOnce({ tickets: nextRows, nextCursor: 'next-project-cursor' });
+          await refresh.refreshProject();
+          previousBase.resolve(base);
+          lateSearch.resolve(Response.json({ items: [row('LATE')], counts, expression_applied: true }));
+          await vi.advanceTimersByTimeAsync(0);
+          expect(bindings.tickets.value).toEqual(nextRows);
+          expect(bindings.ticketNextCursor.value).toBe('next-project-cursor');
+        } else {
+          expect(bindings.loading.value).toBe(false);
+          if (timing === 'while startup waits') finishRepository();
+          await opening;
+          lateSearch.resolve(Response.json({ items: [row('LATE')], counts, expression_applied: true }));
+          await vi.advanceTimersByTimeAsync(0);
+          expect(bindings.tickets.value).toEqual(baseRows);
+          expect(bindings.ticketNextCursor.value).toBe('base-cursor');
+        }
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it('HS2-J118P3 reconciles against the current same-ticket state instead of a captured previous object', async () => {
     const { refresh, bindings, reconcile } = owner();
     const previous = row('A') as FullTicket;

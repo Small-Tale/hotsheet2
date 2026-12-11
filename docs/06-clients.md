@@ -2646,6 +2646,9 @@ checkout name>`, where the host is the machine name the peer last reported on th
   has not run. Repeated clear/refill and desktop/mobile crossings retain this behavior;
   a deliberate focus handoff still owns focus, and old Clear work cannot move a newer
   selection. This contract is owned by Kerf (KF-E1DHC6; HS2-NNNFFR).
+  Clearing a workspace search restores the selected ticket view from its base query, including
+  when the opening list finished while the search was active. The base view gets its own
+  page cursor and late search results cannot replace its rows (HS2-0QEXGN).
   When composed inside a toolbar control group, the group retains its border, padding,
   and focus ring in both collapsed and expanded states. The ordinary workspace header
   and workspace-grid ticket rail share that package-owned treatment (HS2-TNSD4K).

@@ -152,6 +152,7 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
   } = dependencies;
   let projectRefreshGeneration = 0;
   let selectedDetailGeneration = 0;
+  let loadingProjectId: string | undefined;
   async function refreshProject({
     showLoading = true,
     quiet = false,
@@ -161,7 +162,10 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
     const current = project(),
       generation = ++projectRefreshGeneration;
     if (!current) return;
-    if (showLoading) loading.value = true;
+    if (showLoading) {
+      loadingProjectId = current.id;
+      loading.value = true;
+    }
     const active = () => generation === projectRefreshGeneration && project()?.id === current.id;
     try {
       // A read racing an in-flight save can answer with pre-save values; reconciled into the open editor after
@@ -348,7 +352,11 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
     } catch (reason) {
       if (active()) refreshError.value = reason instanceof Error ? reason.message : String(reason);
     } finally {
-      if (showLoading && active()) loading.value = false;
+      // A quiet refresh that supersedes the same project's opening read owns its completion.
+      if (active() && loadingProjectId === current.id) {
+        loadingProjectId = undefined;
+        loading.value = false;
+      }
     }
   }
   return {

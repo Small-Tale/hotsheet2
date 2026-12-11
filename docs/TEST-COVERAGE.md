@@ -7853,6 +7853,7 @@ and terminal dependencies anywhere in that chain.
 - `crates/hotsheet-index/tests/text_search_benchmark.rs` is an opt-in release benchmark at 8,000 and 10,000 synthetic tickets, reporting rebuild duration and 100-sample p50/p95 query latency for broad, selective, absent, inner-word, and short searches.
 - The full index suite retains update/delete atomicity, reopen/reconcile, schema replacement, bounded paging, and existing non-ASCII search coverage.
 - `clients/web/tests/literal-text-search.spec.ts` drives the real server from the shipped search UI, verifies inner-word and literal reference matching, Boolean composition and clearing, and captures wide/medium/phone/returned-wide layouts in both color schemes.
+- HS2-0QEXGN in `clients/web/src/features/project-refresh.test.ts` composes both client controllers and holds the repository result beyond the initial list. It exercises the managed Clear action before and after the opening refresh settles, including late search results, a project switch during base revalidation, and the restored cursor and loading state.
 
 ### Literal provider list search (HS2-ZXRWEP)
 
