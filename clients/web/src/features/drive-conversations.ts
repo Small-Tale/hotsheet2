@@ -29,11 +29,7 @@ import {
   conversationSentHistory,
   stepConversationHistory,
 } from '../conversation-history';
-import {
-  createConversationPersistence,
-  loadConversationStates,
-  saveConversationStates,
-} from '../conversation-persistence';
+import { type ConversationStorage, createConversationPersistence } from '../conversation-persistence';
 import { createConversationRenderScheduler } from '../conversation-render-scheduler';
 import { pinConversationsAfterSend, syncConversationScroll } from '../conversation-scroll';
 import {
@@ -114,6 +110,7 @@ export interface DriveConversationsDependencies {
    * snapshot's `Date` header (HS2-FMZSNY); defaults to the shared one.
    */
   serverClocks?: Pick<ServerClocks, 'now' | 'observe'>;
+  conversationStorage?: ConversationStorage;
 }
 
 /**
@@ -133,6 +130,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     selectDrawerItem,
     setTerminalDrawerVisible,
     showToast,
+    conversationStorage,
   } = dependencies;
   const effectiveDriveSelection: AiConfiguration['effectiveDriveSelection'] = (...args) =>
       dependencies.aiConfiguration().effectiveDriveSelection(...args),
@@ -156,8 +154,8 @@ export function createDriveConversationsController(dependencies: DriveConversati
     updateConversation(connection.id, (state) => applyConversationActivity(state, activity), true);
     return true;
   });
-  const conversationStates = signal<Record<string, ConversationState>>(loadConversationStates(localStorage)),
-    conversationDrafts = signal<Record<string, string>>({}),
+  const conversationStates = signal<Record<string, ConversationState>>(conversationStorage?.recovered.states ?? {}),
+    conversationDrafts = signal<Record<string, string>>(conversationStorage?.recovered.drafts ?? {}),
     conversationSelections = signal<Record<string, { model?: string; effort?: string; permission_mode?: string }>>({}),
     conversationConnectionId = signal<string | undefined>(undefined),
     conversationOpen = signal(false);
@@ -181,12 +179,17 @@ export function createDriveConversationsController(dependencies: DriveConversati
     void driveConnectionsByProject.value;
     turnClock.sync();
   });
-  const conversationPersistence = createConversationPersistence(() => {
-    try {
-      saveConversationStates(localStorage, conversationStates.peek());
-    } catch {
-      /* storage quota/privacy mode must not interrupt a live turn */
-    }
+  const conversationPersistence = createConversationPersistence((ids) => {
+    if (!conversationStorage) return Promise.resolve();
+    const states = conversationStates.peek(),
+      drafts = conversationDrafts.peek();
+    return conversationStorage.write(
+      ids.map((id) => ({
+        id,
+        state: Object.hasOwn(states, id) ? states[id] : undefined,
+        draft: Object.hasOwn(drafts, id) ? drafts[id] : undefined,
+      })),
+    );
   });
 
   async function refreshDriveConnections(current = project(), restoreDrawerTabs = false, quiet = false) {
@@ -241,9 +244,17 @@ export function createDriveConversationsController(dependencies: DriveConversati
       /* retain the last event-projected state while a project server reconnects */
     }
   }
-  function replaceConversationStates(states: Record<string, ConversationState>, streamed = false) {
+  function replaceConversationStates(
+    states: Record<string, ConversationState>,
+    streamed = false,
+    changed?: readonly string[],
+  ) {
+    const previous = conversationStates.peek();
+    const dirty =
+      changed ??
+      [...new Set([...Object.keys(previous), ...Object.keys(states)])].filter((id) => previous[id] !== states[id]);
     conversationStates.value = states;
-    conversationPersistence.schedule();
+    conversationPersistence.schedule(...dirty);
     if (streamed) conversationRenderScheduler.schedule();
     else conversationRenderScheduler.immediate();
   }
@@ -275,7 +286,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     // (HS2-AP0W1V).
     if (streamed && streamedContentOnly(previous, next) !== undefined) {
       conversationStates.value = states;
-      conversationPersistence.schedule();
+      conversationPersistence.schedule(connectionId);
       queueConversationStreamSync();
       return;
     }
@@ -288,13 +299,13 @@ export function createDriveConversationsController(dependencies: DriveConversati
         streamedText = !liveOnly && streamedContentApartFromTurn(previous, next) !== undefined;
       if (liveOnly || streamedText) {
         conversationStates.value = states;
-        conversationPersistence.schedule();
+        conversationPersistence.schedule(connectionId);
         if (streamedText) queueConversationStreamSync();
         if (turnClockText.stale()) conversationRenderScheduler.schedule();
         return;
       }
     }
-    replaceConversationStates(states, streamed);
+    replaceConversationStates(states, streamed, [connectionId]);
   }
   function conversationForActivity(current: Project, tool: string, session?: string) {
     const conversations = conversationStates.peek(),
@@ -566,7 +577,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
         updateConversation(watch.connectionId, (state) =>
           applyConversationEvent(state, envelope.event, envelope.turn_id, envelope, Date.now()),
         );
-      conversationPersistence.flush();
+      void conversationPersistence.flush();
     }
   }
   /** Send a refused chat's first message, unchanged, to the first next provider that starts. */
@@ -686,10 +697,15 @@ export function createDriveConversationsController(dependencies: DriveConversati
    * Record what the person typed in a conversation's composer (HS2-AJQKK0): the one it names, which
    * a coalesced draft carries from its keystroke (HS2-VX4PW6), else the active conversation.
    */
+  function changeConversationDraft(connectionId: string, value: string) {
+    if (conversationDrafts.peek()[connectionId] === value) return;
+    conversationDrafts.value = { ...conversationDrafts.peek(), [connectionId]: value };
+    conversationPersistence.schedule(connectionId);
+  }
   function setConversationDraft(value: string, connectionId = conversationConnectionId.value) {
     if (!connectionId) return;
     conversationHistoryCursors.delete(connectionId);
-    conversationDrafts.value = { ...conversationDrafts.value, [connectionId]: value };
+    changeConversationDraft(connectionId, value);
   }
   /**
    * Whether a conversation's recorded draft is blank, which decides Send. The composer publishes a key
@@ -719,7 +735,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     if (!step) return;
     if (step.cursor) conversationHistoryCursors.set(connectionId, step.cursor);
     else conversationHistoryCursors.delete(connectionId);
-    conversationDrafts.value = { ...conversationDrafts.value, [connectionId]: step.value };
+    changeConversationDraft(connectionId, step.value);
     return step.value;
   }
   /**
@@ -767,7 +783,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
         tried: [connection.tool],
       });
     conversationHistoryCursors.delete(connectionId);
-    conversationDrafts.value = { ...conversationDrafts.value, [connectionId]: '' };
+    changeConversationDraft(connectionId, '');
     // Kerf keeps a focused field's live value through a render, so clear the field directly. Only this
     // conversation's composers: the drawer chat can stay mounted beside the dialog (HS2-YNCQ36).
     for (const composer of conversationComposers(document, connectionId)) composer.value = '';

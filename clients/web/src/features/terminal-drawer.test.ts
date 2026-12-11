@@ -477,6 +477,31 @@ describe('drawer add and remove transitions (HS2-AQ40G7)', () => {
     dispose();
   });
 
+  it('keeps a successfully created terminal live when selection storage is full (HS2-QZYZEB)', async () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException('quota', 'QuotaExceededError');
+      },
+    });
+    const { drawer, bindings, calls } = owner();
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ id: 't3', alive: true, busy: false, cwd: '/work/a' }), { status: 201 }),
+    );
+    calls.refreshTerminalDashboard.mockImplementation(async () => {
+      bindings.terminalGroups.value = sessions('t3');
+    });
+
+    await drawer.createProjectTerminal();
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(bindings.terminalDrawerSelected.value).toBe('t3');
+    expect(bindings.terminalDrawerPendingByProject.value.a).toEqual([]);
+    expect(bindings.terminalDashboardMessage.value).toBe('');
+    expect(calls.creationFailed).not.toHaveBeenCalled();
+    expect(drawer.pendingTerminalFocus).toEqual({ projectId: 'a', terminalId: 't3' });
+  });
+
   it('keeps a failed placeholder with recovery, then closes back to the previous tab', async () => {
     const { drawer, bindings, calls } = owner();
     bindings.terminalGroups.value = sessions('t1');

@@ -3227,10 +3227,13 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   it did ("Finished without a written reply after N actions: …", at most three distinct
   summaries plus a count). Only a turn with neither text nor activity shows "The turn ended
   without output." A usage event with zero tokens and no cost is ignored, so a turn never
-  shows `0 tokens` (HS2-M5GN19). Transcript and activity state is validated and persisted device-locally. Streamed
-  changes are coalesced after 250 ms of quiet or at least once per second during a sustained
-  stream, then flushed on turn completion and page hide so a reload restores received history
-  without serializing the full transcript for every output event (HS2-TC93GZ). In-memory state
+  shows `0 tokens` (HS2-M5GN19). Transcript, activity, running-turn recovery and unsent drafts
+  live in an origin-scoped IndexedDB record per conversation (HS2-QZYZEB). The client validates
+  recovered records independently and removes the retired LocalStorage history key without importing
+  it. Streamed changes are coalesced after 250 ms of quiet or at least once per second during a
+  sustained stream. Completion and page hide start writes for changed conversations. Explicit
+  client reload and desktop close wait for pending conversation writes, while an unavailable
+  storage backend leaves the live conversation usable (HS2-TC93GZ, HS2-QZYZEB). In-memory state
   accepts each event in order, while the app publishes stream-driven conversation views at most
   once per 80 ms; turn completion and direct user actions publish immediately (HS2-0PFQ8V).
   A chunk that only adds text to the streaming answer writes into that message's own bubble
@@ -3246,6 +3249,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   On server restart, the client pairs that history with the server's durable newest-first session catalog and recreates
   each latest connection/session before restoring eligible drawer tabs; corrupt local entries or
   one unavailable provider are isolated instead of discarding other conversations (HS2-YHQCS2).
+  Once the server creates a terminal, refused browser preference writes leave the selected terminal
+  live and its server name write active. Remembering its selection, visibility or name locally
+  is best effort (HS2-QZYZEB).
   Stop appears only for a busy connection advertising `interrupt`. Stop's reply is the interrupt's
   accepted, still-busy snapshot; it applies only while the stored connection is busy on that turn, so a
   turn end that reached the client first is not put back in progress (HS2-80HD7K). Enter sends and

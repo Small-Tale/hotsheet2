@@ -1,6 +1,7 @@
 import type { Signal } from 'kerfjs';
 
 import { Api } from '../api';
+import { trySetStorageItem } from '../browser-storage';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { loadDrawerTabOrder, orderedDrawerTabIds, saveDrawerTabOrder } from '../drawer-tab-order';
 import type { Project } from '../interactions/types';
@@ -123,7 +124,7 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
   }
   function persistTerminalVisibility(next: TerminalVisibilityState) {
     terminalVisibility.value = next;
-    localStorage.setItem(TERMINAL_VISIBILITY_STORAGE_KEY, JSON.stringify(next));
+    trySetStorageItem(localStorage, TERMINAL_VISIBILITY_STORAGE_KEY, JSON.stringify(next));
   }
   function terminalVisibilityScopeFor(target: Element) {
     return (

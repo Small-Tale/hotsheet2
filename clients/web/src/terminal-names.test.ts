@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { signal } from 'kerfjs';
+import { describe, expect, it, vi } from 'vitest';
 
+import type { TerminalDashboardGroup } from './components/terminal-dashboard';
+import { createTerminalNamesController } from './features/terminal-names';
 import {
   createTerminalNameWriteQueue,
   defaultTerminalName,
@@ -15,6 +18,52 @@ import {
 } from './terminal-names';
 
 describe('terminal names', () => {
+  it('keeps the live terminal name and server write when the local name cache is full (HS2-QZYZEB)', async () => {
+    const fetchTerminalName = vi.fn(async () => Response.json({ id: 'new', name: 'Run checks' }));
+    vi.stubGlobal('fetch', fetchTerminalName);
+    vi.stubGlobal('localStorage', {
+      setItem: () => {
+        throw new DOMException('quota', 'QuotaExceededError');
+      },
+    });
+    try {
+      const terminalNames = signal<Record<string, string>>({});
+      const terminalGroups = signal<TerminalDashboardGroup[]>([
+        { projectId: 'p', sessions: [{ id: 'new', title: 'Terminal 1' }] } as TerminalDashboardGroup,
+      ]);
+      const controller = createTerminalNamesController({
+        projects: signal([
+          {
+            id: 'p',
+            root: '/work/p',
+            name: 'Project',
+            apiPath: '/api/p',
+            stores: [],
+            compatibility: { kind: 'compatible', revisionMismatch: false, sourceStale: false, canRestartServer: false },
+          },
+        ]),
+        terminalNames,
+        terminalGroups,
+        showToast: vi.fn(),
+        terminalGroupLoaded: () => true,
+        refreshTerminalDashboard: () => Promise.resolve(),
+        supersedeTerminalSnapshots: vi.fn(),
+      });
+      controller.saveTerminalName('p', 'new', 'Run checks');
+      expect(terminalGroups.peek()[0].sessions[0].title).toBe('Run checks');
+      await vi.waitFor(() => {
+        expect(fetchTerminalName).toHaveBeenCalledTimes(1);
+        expect(fetchTerminalName.mock.calls[0]).toEqual([
+          expect.stringContaining('/terminals/new'),
+          expect.objectContaining({ method: 'PUT', body: JSON.stringify({ name: 'Run checks' }) }),
+        ]);
+        expect(terminalNames.peek()).toEqual({});
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('replaces generated terminal ids with a stable human sequence and tidies explicit ids', () => {
     expect(defaultTerminalName('01JEDZC1ATK1BH4KGAZC3Z6W4D', 0)).toBe('Terminal 1');
     expect(defaultTerminalName('00000000-0000-4000-8000-000000000001', 1)).toBe('Terminal 2');

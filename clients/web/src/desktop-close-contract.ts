@@ -4,6 +4,7 @@ export const DESKTOP_CLOSE_COMMAND = 'desktop_flush_complete';
 
 export interface DesktopRecoveryFlush {
   failed: boolean;
+  pending?: Promise<void>[];
 }
 
 export interface DesktopCloseHost {

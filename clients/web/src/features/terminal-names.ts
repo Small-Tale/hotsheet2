@@ -1,6 +1,7 @@
 import type { Signal } from 'kerfjs';
 
 import { Api, type TerminalInfo } from '../api';
+import { trySetStorageItem } from '../browser-storage';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { Project } from '../interactions/types';
 import {
@@ -44,7 +45,7 @@ export function createTerminalNamesController(dependencies: TerminalNamesDepende
   const pendingTerminalRenames = createTerminalNameWriteQueue();
   function persistLocalTerminalNames(names: Record<string, string>) {
     terminalNames.value = names;
-    localStorage.setItem('hotsheet.terminals.names', JSON.stringify(names));
+    trySetStorageItem(localStorage, 'hotsheet.terminals.names', JSON.stringify(names));
   }
   /**
    * Save a terminal's tab name on the project's server so it survives reloads and restores and

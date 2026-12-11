@@ -41,10 +41,10 @@ export function installDesktopClose(
     void (async () => {
       let success = false;
       try {
-        const capture = { failed: false };
+        const capture = { failed: false, pending: [] as Promise<void>[] };
         host.dispatchEvent(new CustomEvent<DesktopRecoveryFlush>(DESKTOP_RECOVERY_FLUSH_EVENT, { detail: capture }));
         if (capture.failed) throw new Error('Could not capture local recovery.');
-        await persistence.flushForNativeClose();
+        await Promise.all([...capture.pending, persistence.flushForNativeClose()]);
         success = true;
       } catch {
         // Retain the recovery queue; neither content nor errors cross the native boundary.

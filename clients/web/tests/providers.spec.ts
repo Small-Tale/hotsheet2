@@ -12,6 +12,7 @@ import type { ConversationMessage } from '../src/ai-conversation';
 import type { AdvisoryClaimStatus, ChangeEvent, FullTicket, MediaAnnotation, Note, TicketRow } from '../src/api';
 import type { ConversationExportPayload } from '../src/conversation-export';
 import { createConversationExportBridge } from '../src/conversation-export-bridge';
+import { CONVERSATION_DATABASE, CONVERSATION_RECORDS, type StoredConversation } from '../src/conversation-persistence';
 import { isFeedbackNeeded } from '../src/feedback-needed';
 import type { PermissionDecision, PermissionScope } from '../src/permission-notifications';
 import { PHONE_NAVIGATION_STATE_KEY } from '../src/phone-navigation-history';
@@ -44988,6 +44989,85 @@ test('keeps a delayed completion from an earlier turn out of the next turn (HS2-
   expect(new Set(turns.map((turn) => turn.turn_id)).size).toBe(2);
 });
 
+const conversationDatabase = { database: CONVERSATION_DATABASE, store: CONVERSATION_RECORDS };
+
+function storedConversations(page: Page): Promise<StoredConversation[]> {
+  return page.evaluate(
+    ({ database, store }) =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open(database);
+        open.onerror = () => {
+          reject(open.error ?? new Error('Could not open the conversation test database'));
+        };
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction(store);
+          const request = tx.objectStore(store).getAll();
+          const close = () => {
+            db.close();
+          };
+          tx.oncomplete = close;
+          tx.onabort = close;
+          request.onsuccess = () => {
+            resolve(request.result as StoredConversation[]);
+          };
+          request.onerror = () => {
+            reject(request.error ?? new Error('Could not read conversation test records'));
+          };
+        };
+      }),
+    conversationDatabase,
+  );
+}
+
+test('keeps the created terminal live with full preferences and drops the old transcript key (HS2-QZYZEB)', async ({
+  page,
+  browserName,
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'hotsheet.ai-conversations.v1',
+      JSON.stringify({
+        retired: { messages: [{ id: 'old', role: 'user', content: 'x'.repeat(2_436_490) }] },
+      }),
+    );
+  });
+  await installFakeTerminalSockets(page, true);
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('hotsheet.ai-conversations.v1'))).toBeNull();
+
+  let createRequests = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/terminals')) createRequests++;
+  });
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Synthetic full browser preferences', 'QuotaExceededError');
+    };
+  });
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+  const drawer = page.locator('[data-component="terminal-drawer"]');
+  await drawer.getByRole('button', { name: 'New Drawer Item' }).click();
+  await drawer.locator('[data-terminal-drawer-create]').getByText('Terminal', { exact: true }).click();
+  await expect(drawer.getByRole('tab', { name: /Terminal New/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(drawer.locator('[data-component="terminal-viewport"]')).toHaveAttribute('data-connection', 'connected');
+  await expect(page.getByText('Synthetic full browser preferences')).toHaveCount(0);
+  expect(createRequests).toBe(1);
+
+  for (const [index, width] of [1280, 820, 390, 1280].entries()) {
+    await page.setViewportSize({ width, height: 850 });
+    await expect(drawer).toBeVisible();
+    await page.screenshot({ path: `target/visual-captures/hs2-qzyzeb-quota-${browserName}-${index}-${width}.png` });
+  }
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 390, height: 850 });
+  await expect(drawer).toBeVisible();
+  await page.screenshot({ path: `target/visual-captures/hs2-qzyzeb-quota-${browserName}-390-dark.png` });
+});
+
 test('restores an idle server failure when a persisted conversation still has an active assistant (HS2-AZVE3P)', async ({
   page,
 }) => {
@@ -45004,37 +45084,76 @@ test('restores an idle server failure when a persisted conversation still has an
   await composer.fill('Fail this turn.');
   await composer.press('Enter');
   await expect(drawer.getByRole('alert')).toContainText('Selected model is at capacity');
-  await page.evaluate(() => {
-    const key = 'hotsheet.ai-conversations.v1',
-      states = JSON.parse(localStorage.getItem(key)!) as Record<
-        string,
-        { error?: string; activeAssistantId?: string; messages: Array<{ id: string; status?: string }> }
-      >;
-    const state = Object.values(states).find((value) => value.error === 'Selected model is at capacity'),
-      last = state?.messages.at(-1);
-    if (!state || !last) throw new Error('Expected a persisted failed assistant');
-    state.activeAssistantId = last.id;
-    last.status = 'streaming';
-    delete state.error;
-    localStorage.setItem(key, JSON.stringify(states));
-  });
+  await composer.fill('Keep this unsent draft across a reload');
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await expect
+    .poll(async () =>
+      (await storedConversations(page)).some((record) => record.draft === 'Keep this unsent draft across a reload'),
+    )
+    .toBe(true);
+  await expect
+    .poll(async () =>
+      (await storedConversations(page)).some((record) => record.state?.error === 'Selected model is at capacity'),
+    )
+    .toBe(true);
+  await page.evaluate(
+    ({ database, store }) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open(database);
+        open.onerror = () => {
+          reject(open.error ?? new Error('Could not open the conversation test database'));
+        };
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction(store, 'readwrite');
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onabort = () => {
+            db.close();
+            reject(tx.error ?? new Error('Expected a persisted failed assistant'));
+          };
+          const records = tx.objectStore(store),
+            request = records.getAll();
+          request.onsuccess = () => {
+            const record = (request.result as StoredConversation[]).find(
+              (value) => value.state?.error === 'Selected model is at capacity',
+            );
+            const state = record?.state,
+              last = state?.messages.at(-1);
+            if (!record || !state || !last) {
+              tx.abort();
+              return;
+            }
+            state.activeAssistantId = last.id;
+            last.status = 'streaming';
+            delete state.error;
+            records.put(record);
+          };
+        };
+      }),
+    conversationDatabase,
+  );
   // Reopening after a missed terminal event must reconcile from GET /connections alone.
   await page.route(/\/ws\/poll(?:\?|$)/, (route) => route.fulfill({ json: { events: [], cursor: 0 } }));
   await page.reload();
   await expect(drawer.getByRole('img', { name: 'Stopped: Selected model is at capacity' })).toBeVisible();
   await expect(drawer.getByRole('alert')).toContainText('Selected model is at capacity');
+  await expect(composer).toHaveValue('Keep this unsent draft across a reload');
 });
 
 test('coalesces streamed conversation storage writes and flushes before reload (HS2-TC93GZ)', async ({ page }) => {
-  await page.addInitScript(() => {
-    const original = localStorage.setItem.bind(localStorage);
-    (window as typeof window & { __conversationStorageWrites: number }).__conversationStorageWrites = 0;
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'hotsheet.ai-conversations.v1')
-        (window as typeof window & { __conversationStorageWrites: number }).__conversationStorageWrites += 1;
-      original(key, value);
+  await page.addInitScript((store) => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Apply the native put to its actual store (HS2-QZYZEB).
+    const put = IDBObjectStore.prototype.put;
+    const witnessed = window as typeof window & { __conversationStorageWrites: number };
+    witnessed.__conversationStorageWrites = 0;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === store) witnessed.__conversationStorageWrites++;
+      return put.call(this, value, key);
     };
-  });
+  }, CONVERSATION_RECORDS);
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
@@ -45063,7 +45182,9 @@ test('coalesces streamed conversation storage writes and flushes before reload (
   expect(writes - before).toBeLessThan(5);
   await page.reload();
   await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('hotsheet.ai-conversations.v1') ?? ''))
+    .poll(async () => {
+      return JSON.stringify(await storedConversations(page));
+    })
     .toContain('background event 19');
 });
 

@@ -423,6 +423,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/resizable-region-commits.ts # Routes the root wireResizableRegions commits to their owners by region id (HS2-BS0XFK)
     src/components/announcer-overlay.tsx # Sidebar-docked section, picture-in-picture card, or detached floating PinnablePopoverSurface with the current activity item (HS2-5PSQJQ, HS2-BS0XFK, HS2-7YD7S9, HS2-51X25Z)
     src/app/wire-interactions.ts # Behavior-sensitive ordering owner for the twelve interaction registration groups
+    src/conversation-persistence.ts # Origin-scoped IndexedDB records for each chat's transcript, draft and reload recovery (HS2-QZYZEB)
     src/features/             # Typed state/controller factories plus reactive surface projections; no main imports or import-time effects
       commands.tsx            # Project command drafts, selection, autosave, kept (possibly empty) command groups, icons, and dialog composition
       repository.tsx          # Repository form/visibility/observer adapter, review, and evidence projection

@@ -2,6 +2,7 @@ import { batch, effect, type Signal } from 'kerfjs';
 
 import { type AiLaunchSelection, Api, ApiHttpError, type CommandDefinition, type ToolConnection } from '../api';
 import { browserRandomId } from '../browser-id';
+import { trySetStorageItem } from '../browser-storage';
 import type { AppTabMenuState } from '../components/project-tab-context-menu';
 import type { TerminalDashboardGroup, TerminalDashboardSession } from '../components/terminal-dashboard';
 import {
@@ -388,7 +389,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     terminalDrawerSelected.value = id;
     if (current) {
       if (!isPendingDrawerTabId(id))
-        localStorage.setItem(`hotsheet.project.${current.id}.terminal-drawer-selection`, id);
+        trySetStorageItem(localStorage, `hotsheet.project.${current.id}.terminal-drawer-selection`, id);
       if (focusInput) requestDrawerInputFocus(current.id, id, chat);
     }
   }

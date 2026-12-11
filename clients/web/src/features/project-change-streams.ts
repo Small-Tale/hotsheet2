@@ -626,7 +626,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
                     ),
                   event.turn.event.type !== 'done',
                 );
-                if (event.turn.event.type === 'done') conversationPersistence.flush();
+                if (event.turn.event.type === 'done') void conversationPersistence.flush();
               }
               if (event.kind === 'activity' && event.activity) {
                 const activity = event.activity;

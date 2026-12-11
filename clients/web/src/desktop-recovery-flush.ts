@@ -3,16 +3,18 @@ import { DESKTOP_RECOVERY_FLUSH_EVENT, type DesktopRecoveryFlush } from './deskt
 /** DOM dispatch reports thrown listener errors globally; preserve them as a failed close instead. */
 export function listenForDesktopRecovery(
   host: Pick<Window, 'addEventListener'>,
-  capture: () => void,
+  capture: () => void | Promise<void>,
   options?: AddEventListenerOptions,
 ) {
   host.addEventListener(
     DESKTOP_RECOVERY_FLUSH_EVENT,
     (event: Event) => {
+      const { detail } = event as CustomEvent<DesktopRecoveryFlush>;
       try {
-        capture();
+        const pending = capture();
+        if (pending) detail.pending?.push(pending);
       } catch {
-        (event as CustomEvent<DesktopRecoveryFlush>).detail.failed = true;
+        detail.failed = true;
       }
     },
     options,

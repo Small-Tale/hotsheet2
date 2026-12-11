@@ -1,47 +1,56 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  CONVERSATION_STORAGE_KEY,
   createConversationPersistence,
-  loadConversationStates,
-  saveConversationStates,
+  openConversationStorage,
+  recoverConversationRecords,
 } from './conversation-persistence';
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const recoverStates = (states: Record<string, unknown>) =>
+  recoverConversationRecords(Object.entries(states).map(([id, state]) => ({ id, state }))).states;
 
 describe('durable AI conversation state (HS2-YHQCS2)', () => {
-  it('round-trips completed and in-progress transcript state across client reloads', () => {
-    const values = new Map<string, string>(),
-      storage = {
-        getItem: (key: string) => values.get(key) ?? null,
-        setItem: (key: string, value: string) => values.set(key, value),
-      };
-    const states = {
-      chat: {
-        messages: [
-          { id: 'u1', role: 'user' as const, content: 'Keep this' },
-          { id: 'a1', role: 'assistant' as const, content: 'Still here', status: 'completed' as const },
-        ],
-        activity: [
-          { id: 'work', tool: 'Codex', kind: 'edit', summary: 'Changed a file', importance: 'normal' as const },
-        ],
-        nextSequence: 4,
-      },
+  it('separately recovers transcripts, drafts and turn state (HS2-QZYZEB)', () => {
+    const state = {
+      messages: [
+        { id: 'u1', role: 'user', content: 'Keep this' },
+        { id: 'a1', role: 'assistant', content: 'Still here', status: 'streaming' },
+      ],
+      activity: [{ id: 'work', tool: 'Codex', kind: 'edit', summary: 'Changed a file', importance: 'normal' }],
+      activeAssistantId: 'a1',
+      nextSequence: 4,
     };
-    saveConversationStates(storage, states);
-    expect(loadConversationStates(storage)).toEqual(states);
-    expect(values.has(CONVERSATION_STORAGE_KEY)).toBe(true);
+
+    expect(
+      recoverConversationRecords([
+        { id: 'chat', state, draft: 'Unsent text' },
+        { id: 'only-draft', draft: 'Keep this draft' },
+        { id: 'invalid', state: null, draft: 5 },
+        { state },
+      ]),
+    ).toEqual({
+      states: { chat: state },
+      drafts: { chat: 'Unsent text', 'only-draft': 'Keep this draft' },
+    });
   });
 
-  it('HS2-XXP9MM treats denied conversation writes as best effort', () => {
-    const storage = {
-      setItem() {
-        throw new DOMException('Synthetic storage error', 'SecurityError');
+  it('drops only the retired key and falls back to live state when IndexedDB is denied (HS2-QZYZEB)', async () => {
+    const removeItem = vi.fn();
+    const setItem = vi.fn();
+    vi.stubGlobal('localStorage', { removeItem, setItem });
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        throw new DOMException('Storage denied', 'SecurityError');
       },
-    };
-    expect(() => {
-      saveConversationStates(storage, {});
-    }).not.toThrow();
+    });
+    expect(await openConversationStorage()).toBeUndefined();
+    expect(removeItem.mock.calls).toEqual([['hotsheet.ai-conversations.v1']]);
+    expect(setItem).not.toHaveBeenCalled();
   });
 
   it('keeps valid skipped-message counts and drops only a corrupt map (HS2-BZB93V)', () => {
@@ -49,17 +58,13 @@ describe('durable AI conversation state (HS2-YHQCS2)', () => {
       { id: 'u1', role: 'user', content: 'First' },
       { id: 'a2', role: 'assistant', content: 'Later' },
     ];
-    const storage = {
-      getItem: () =>
-        JSON.stringify({
-          kept: { messages, skippedBefore: { a2: 2 } },
-          zero: { messages, skippedBefore: { a2: 0 } },
-          text: { messages, skippedBefore: { a2: 'two' } },
-          list: { messages, skippedBefore: [2] },
-          nothing: { messages, skippedBefore: null },
-        }),
-    };
-    const loaded = loadConversationStates(storage);
+    const loaded = recoverStates({
+      kept: { messages, skippedBefore: { a2: 2 } },
+      zero: { messages, skippedBefore: { a2: 0 } },
+      text: { messages, skippedBefore: { a2: 'two' } },
+      list: { messages, skippedBefore: [2] },
+      nothing: { messages, skippedBefore: null },
+    });
     expect(loaded.kept).toEqual({ messages, skippedBefore: { a2: 2 } });
     for (const id of ['zero', 'text', 'list', 'nothing']) expect(loaded[id]).toEqual({ messages });
   });
@@ -73,22 +78,18 @@ describe('durable AI conversation state (HS2-YHQCS2)', () => {
         inFlightTool: { name: 'Bash', startedAt: 1, count: 1 },
         serverStamped: true,
       };
-    const storage = {
-      getItem: () =>
-        JSON.stringify({
-          kept: { messages, turnTiming: timing },
-          bare: { messages, turnTiming: {} },
-          array: { messages, turnTiming: [] },
-          id: { messages, turnTiming: { turnId: 3 } },
-          time: { messages, turnTiming: { lastEventAt: 'soon' } },
-          tool: { messages, turnTiming: { inFlightTool: { name: 'Bash' } } },
-          nullTool: { messages, turnTiming: { inFlightTool: null } },
-          // HS2-GA5ASE: the server-stamp marker is a boolean.
-          stamped: { messages, turnTiming: { serverStamped: 'yes' } },
-          nothing: { messages, turnTiming: null },
-        }),
-    };
-    const loaded = loadConversationStates(storage);
+    const loaded = recoverStates({
+      kept: { messages, turnTiming: timing },
+      bare: { messages, turnTiming: {} },
+      array: { messages, turnTiming: [] },
+      id: { messages, turnTiming: { turnId: 3 } },
+      time: { messages, turnTiming: { lastEventAt: 'soon' } },
+      tool: { messages, turnTiming: { inFlightTool: { name: 'Bash' } } },
+      nullTool: { messages, turnTiming: { inFlightTool: null } },
+      // HS2-GA5ASE: the server-stamp marker is a boolean.
+      stamped: { messages, turnTiming: { serverStamped: 'yes' } },
+      nothing: { messages, turnTiming: null },
+    });
     expect(loaded.kept).toEqual({ messages, turnTiming: timing });
     expect(loaded.bare).toEqual({ messages, turnTiming: {} });
     for (const id of ['array', 'id', 'time', 'tool', 'nullTool', 'stamped', 'nothing'])
@@ -96,17 +97,13 @@ describe('durable AI conversation state (HS2-YHQCS2)', () => {
   });
 
   it('drops corrupt entries without sacrificing valid conversations', () => {
-    const storage = {
-      getItem: () =>
-        JSON.stringify({
-          good: { messages: [{ id: 'u', role: 'user', content: 'hello' }] },
-          bad: { messages: [{ id: 1, role: 'robot' }] },
-        }),
-    };
-    expect(loadConversationStates(storage)).toEqual({
+    const loaded = recoverStates({
+      good: { messages: [{ id: 'u', role: 'user', content: 'hello' }] },
+      bad: { messages: [{ id: 1, role: 'robot' }] },
+    });
+    expect(loaded).toEqual({
       good: { messages: [{ id: 'u', role: 'user', content: 'hello' }] },
     });
-    expect(loadConversationStates({ getItem: () => '{broken' })).toEqual({});
   });
 });
 
@@ -115,11 +112,14 @@ describe('streamed conversation persistence (HS2-TC93GZ)', () => {
     vi.useFakeTimers();
     let latest = 'first';
     const writes: string[] = [];
-    const persistence = createConversationPersistence(() => writes.push(latest));
-    persistence.schedule();
+    const persistence = createConversationPersistence(() => {
+      writes.push(latest);
+      return Promise.resolve();
+    });
+    persistence.schedule('chat');
     vi.advanceTimersByTime(200);
     latest = 'second';
-    persistence.schedule();
+    persistence.schedule('chat');
     expect(writes).toEqual([]);
     vi.advanceTimersByTime(249);
     expect(writes).toEqual([]);
@@ -127,7 +127,7 @@ describe('streamed conversation persistence (HS2-TC93GZ)', () => {
     expect(writes).toEqual(['second']);
     for (let elapsed = 0; elapsed < 1_000; elapsed += 100) {
       latest = `stream-${elapsed}`;
-      persistence.schedule();
+      persistence.schedule('chat');
       vi.advanceTimersByTime(100);
     }
     expect(writes).toEqual(['second', 'stream-900']);
@@ -139,16 +139,39 @@ describe('streamed conversation persistence (HS2-TC93GZ)', () => {
     vi.useFakeTimers();
     let latest = 'partial';
     const writes: string[] = [];
-    const persistence = createConversationPersistence(() => writes.push(latest));
-    persistence.schedule();
+    const persistence = createConversationPersistence(() => {
+      writes.push(latest);
+      return Promise.resolve();
+    });
+    persistence.schedule('chat');
     latest = 'complete';
-    persistence.flush();
-    persistence.flush();
+    void persistence.flush();
+    void persistence.flush();
     vi.advanceTimersByTime(2_000);
     expect(writes).toEqual(['complete']);
     latest = 'next turn';
-    persistence.schedule();
-    persistence.flush();
+    persistence.schedule('chat');
+    void persistence.flush();
     expect(writes).toEqual(['complete', 'next turn']);
+  });
+
+  it('writes only dirty conversations and keeps failed batches retryable (HS2-QZYZEB)', async () => {
+    vi.useFakeTimers();
+    const writes = vi
+      .fn<(ids: readonly string[]) => Promise<void>>()
+      .mockRejectedValueOnce(new DOMException('Storage denied', 'QuotaExceededError'))
+      .mockResolvedValue(undefined);
+    const persistence = createConversationPersistence(writes);
+    persistence.schedule('chat-a');
+    persistence.schedule('chat-a');
+    persistence.schedule('chat-b');
+    await persistence.flush();
+    expect(writes.mock.calls).toEqual([[['chat-a', 'chat-b']]]);
+    persistence.schedule('chat-c');
+    await persistence.flush();
+    expect(writes).toHaveBeenLastCalledWith(expect.arrayContaining(['chat-a', 'chat-b', 'chat-c']));
+    persistence.schedule('chat-b');
+    await persistence.flush();
+    expect(writes).toHaveBeenLastCalledWith(['chat-b']);
   });
 });

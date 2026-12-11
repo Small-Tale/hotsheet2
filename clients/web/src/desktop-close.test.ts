@@ -71,6 +71,24 @@ describe('controlled native desktop close (HS2-E0H7S0)', () => {
     release(false);
     await old;
   });
+  it('waits for asynchronous browser recovery before acknowledging close (HS2-QZYZEB)', async () => {
+    const { host, events, invoke, documentElement } = fixture();
+    let finish!: () => void;
+    const recovery = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    listenForDesktopRecovery({ addEventListener: events.addEventListener.bind(events) }, () => recovery);
+    installDesktopClose({ flushForNativeClose: async () => undefined }, host);
+    host.__HOTSHEET_DESKTOP_CLOSE__!('1');
+    await Promise.resolve();
+    expect(documentElement.inert).toBe(true);
+    expect(invoke).not.toHaveBeenCalled();
+    finish();
+    await vi.waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(DESKTOP_CLOSE_COMMAND, { request: '1', success: true });
+    });
+  });
+
   it('reports a timeout before listener readiness and fences late delivery from a new retry', async () => {
     const { host, invoke, alert, documentElement } = fixture(),
       flushForNativeClose = vi.fn(async () => undefined);

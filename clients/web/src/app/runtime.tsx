@@ -172,6 +172,7 @@ import {
 } from '../continue-offer';
 import { withControlledOpen } from '../controlled-open';
 import { conversationComposers } from '../conversation-composers';
+import { openConversationStorage } from '../conversation-persistence';
 import { createConversationUnreadTracker, trackDocumentVisibility } from '../conversation-unread';
 import { copyText } from '../copy-text';
 import {
@@ -543,6 +544,7 @@ interface TicketCursorPosition {
 
 export async function startHotSheetWebClient() {
   const deferContainedListScrollRestore = defersContainedListScrollRestore(navigator.userAgent);
+  const openingConversationStorage = openConversationStorage();
   await installDevelopmentDiagnostics();
   const turnStreamReplayGuard = new TurnStreamReplayGuard();
   const localTicketChangeAcknowledgements = new LocalTicketChangeAcknowledgements();
@@ -1515,6 +1517,7 @@ export async function startHotSheetWebClient() {
   const commandSchedules = createCommandSchedulesController(() => project());
   const driveConversations = createDriveConversationsController({
     projects,
+    conversationStorage: await openingConversationStorage,
     confirm: confirmation.request,
     project: () => project(),
     error,
@@ -10041,10 +10044,14 @@ export async function startHotSheetWebClient() {
     }
     persistProjectSessionNow();
   };
+  const flushConversationRecovery = () => {
+    flushDraftInputs();
+    return conversationPersistence.flush();
+  };
   // Unsaved text edits reach the server when the page hides; their local copies survive either way.
   const flushOnHide = () => {
     flushProjectSessionPersistence();
-    conversationPersistence.flush();
+    void flushConversationRecovery();
     void flushTicketDrafts();
     flushCommandAutosaves();
   };
@@ -10054,18 +10061,19 @@ export async function startHotSheetWebClient() {
   // still reloads, because the recovery copies restore the drafts when their editors reopen.
   async function reloadForClientUpdate() {
     flushProjectSessionPersistence();
-    conversationPersistence.flush();
+    const savingConversations = flushConversationRecovery();
     flushCommandAutosaves();
     captureTicketDraftRecovery();
-    await flushTicketDrafts().catch(() => false);
+    await Promise.all([savingConversations, flushTicketDrafts().catch(() => false)]);
     window.location.reload();
   }
   // HS2-E0H7S0: native shutdown captures recovery before awaiting durable bridge writes.
   listenForDesktopRecovery(window, () => {
     flushProjectSessionPersistence();
-    conversationPersistence.flush();
+    const savingConversations = flushConversationRecovery();
     captureTicketDraftRecovery();
     flushCommandAutosaves();
+    return savingConversations;
   });
   document.addEventListener('visibilitychange', () => {
     pageVisible.value = document.visibilityState !== 'hidden';
