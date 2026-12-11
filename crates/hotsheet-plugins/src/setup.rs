@@ -9,6 +9,7 @@
 //! **in** by the caller. This crate reads only the shared `push_policy` setting itself so the
 //! CLI and server render the same policy-specific managed workflow.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -218,6 +219,7 @@ pub struct SetupPlan {
     project: PathBuf,
     checkout_identity: Handle,
     operations: Vec<PlannedOperation>,
+    merged_file_bases: BTreeMap<PathBuf, Option<Vec<u8>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -280,8 +282,10 @@ enum PlannedOperation {
 
 #[derive(Default)]
 struct PlanFs {
-    original: BTreeMap<PathBuf, Option<Vec<u8>>>,
+    original: RefCell<BTreeMap<PathBuf, Option<Vec<u8>>>>,
     current: BTreeMap<PathBuf, Option<Vec<u8>>>,
+    /// Refresh files whose planned changes preserve existing project content.
+    merge_targets: HashSet<PathBuf>,
     /// Claude Code's user config, which holds its per-checkout local MCP scope (HS2-PN848F).
     claude_user_config: Option<PathBuf>,
     /// Edits to `claude_user_config`, replayed on the live file instead of overwriting it.
@@ -325,8 +329,23 @@ impl PlanFs {
         match self.current.get(path) {
             Some(Some(bytes)) => Ok(bytes.clone()),
             Some(None) => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+            None if self.merge_targets.contains(path) => self.read_merge_target(path),
             None => std::fs::read(path),
         }
+    }
+
+    fn read_merge_target(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        if let Some(original) = self.original.borrow().get(path) {
+            return original
+                .clone()
+                .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound));
+        }
+        // The rendered edit and its apply-time check must use the same read.
+        let original = read_optional_file(path)?;
+        self.original
+            .borrow_mut()
+            .insert(path.to_path_buf(), original.clone());
+        original.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
     }
 
     fn read_to_string(&self, path: &Path) -> std::io::Result<String> {
@@ -348,6 +367,7 @@ impl PlanFs {
 
     fn remember(&mut self, path: &Path) {
         self.original
+            .get_mut()
             .entry(path.to_path_buf())
             .or_insert_with(|| std::fs::read(path).ok());
     }
@@ -371,10 +391,11 @@ impl PlanFs {
     }
 
     fn final_operations(&self, project: &Path) -> Vec<PlannedOperation> {
+        let original = self.original.borrow();
         self.current
             .iter()
             .filter_map(|(path, current)| {
-                if self.original.get(path) == Some(current) {
+                if original.get(path) == Some(current) {
                     return None;
                 }
                 if self.claude_user_config.as_ref() == Some(path) {
@@ -392,10 +413,11 @@ impl PlanFs {
     }
 
     fn changes(&self, project: &Path) -> Vec<PlannedChange> {
+        let original = self.original.borrow();
         self.current
             .iter()
             .filter_map(|(path, current)| {
-                let original = self.original.get(path)?;
+                let original = original.get(path)?;
                 if original == current {
                     return None;
                 }
@@ -491,6 +513,8 @@ pub enum SetupError {
         "checkout changed since setup was planned or its identity is unavailable at {0}; create a fresh setup plan"
     )]
     StaleCheckout(String),
+    #[error("{0} changed since setup was planned or cannot be read; rerun setup")]
+    StaleSetupFile(PathBuf),
     #[error("settings transaction: {0}")]
     Settings(#[from] SettingsError),
     #[error("unknown MCP config format '{format}' for plugin '{id}'")]
@@ -1105,6 +1129,19 @@ fn plan_refresh_setup_holding(
             }
         }
     }
+    fs.merge_targets.extend(
+        reconcile_targets
+            .iter()
+            .chain(all.iter().flat_map(|plugin| {
+                std::iter::once(&plugin.manifest.mcp.target)
+                    .chain(plugin.manifest.hooks.as_ref().map(|hooks| &hooks.target))
+            }))
+            .filter(|target| {
+                crate::is_safe_rel_path(target) && target.as_str() != SHARED_SETTINGS_PATH
+            })
+            .map(|target| project_dir.join(target))
+            .chain(project_exclude_file(project_dir)),
+    );
     // Tools the project explicitly left out of `enabled_plugins` (HS2-FKC8VN). Without an
     // enabled list nothing is excluded: refresh then only ever adds or repairs. An explicit
     // empty list excludes every tool (HS2-8B3VJP).
@@ -1181,6 +1218,8 @@ fn plan_refresh_setup_holding(
     let changes = fs.changes(project_dir);
     let tools = collect_findings(store_path, project_dir, enabled, plugin_dirs, &fs, policy);
     let operations = fs.final_operations(project_dir);
+    let mut merged_file_bases = fs.original.into_inner();
+    merged_file_bases.retain(|path, _| fs.merge_targets.contains(path));
     Ok(SetupPlan {
         report,
         changes,
@@ -1188,13 +1227,15 @@ fn plan_refresh_setup_holding(
         project: project_dir.to_path_buf(),
         checkout_identity,
         operations,
+        merged_file_bases,
     })
 }
 
 /// Apply exactly the operations produced by [`plan_refresh_setup_in`].
 pub fn apply_setup_plan(plan: SetupPlan) -> Result<RefreshReport, SetupError> {
-    apply_operations_with_preflight(&plan.project, plan.operations, || {
-        check_checkout_identity(&plan.project, &plan.checkout_identity)
+    apply_operations_with_preflight(&plan.project, plan.operations, |operations| {
+        check_checkout_identity(&plan.project, &plan.checkout_identity)?;
+        check_merged_setup_files(&plan.project, operations, &plan.merged_file_bases)
     })
     .map_err(|error| error.with_notices(&plan.report.set_up))?;
     Ok(plan.report)
@@ -1207,16 +1248,46 @@ fn check_checkout_identity(project: &Path, planned: &Handle) -> Result<(), Setup
     Err(SetupError::StaleCheckout(project.display().to_string()))
 }
 
+fn read_optional_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn check_merged_setup_files(
+    project: &Path,
+    operations: &[PlannedOperation],
+    bases: &BTreeMap<PathBuf, Option<Vec<u8>>>,
+) -> Result<(), SetupError> {
+    for operation in operations {
+        let (path, intended) = match operation {
+            PlannedOperation::Write(path, contents) => (path, Some(contents.as_slice())),
+            PlannedOperation::Remove(_, path) => (path, None),
+            PlannedOperation::MergeLocalMcp(_, _) => continue,
+        };
+        if let Some(base) = bases.get(path)
+            && !read_optional_file(path)
+                .is_ok_and(|live| &live == base || live.as_deref() == intended)
+        {
+            let path = path.strip_prefix(project).unwrap_or(path).to_path_buf();
+            return Err(SetupError::StaleSetupFile(path));
+        }
+    }
+    Ok(())
+}
+
 fn apply_operations(project: &Path, operations: Vec<PlannedOperation>) -> Result<(), SetupError> {
-    apply_operations_with_preflight(project, operations, || Ok(()))
+    apply_operations_with_preflight(project, operations, |_| Ok(()))
 }
 
 fn apply_operations_with_preflight(
     project: &Path,
     operations: Vec<PlannedOperation>,
-    preflight: impl Fn() -> Result<(), SetupError>,
+    preflight: impl Fn(&[PlannedOperation]) -> Result<(), SetupError>,
 ) -> Result<(), SetupError> {
-    preflight()?;
+    preflight(&operations)?;
     let shared_path = operations.iter().find_map(|operation| match operation {
         PlannedOperation::Write(path, _) if path.ends_with(SHARED_SETTINGS_PATH) => Some(path),
         _ => None,
@@ -1231,8 +1302,8 @@ fn apply_operations_with_preflight(
         .to_path_buf();
     let settings = Settings::for_project(&settings_project);
     settings.with_scope_lock(Scope::Shared, || {
-        // The checkout may have changed while waiting for the shared settings writer.
-        preflight()?;
+        // The checkout or its files can change while apply waits for a settings writer.
+        preflight(&operations)?;
         let mut operations = operations;
         for operation in &mut operations {
             let PlannedOperation::Write(path, contents) = operation else {
@@ -4600,6 +4671,164 @@ mod tests {
         assert_eq!(saved[PUSH_POLICY_SETTING], "push-per-batch");
     }
 
+    const MANAGED_CLAUDE_WORKLIST: &str = ".claude/skills/hotsheet/SKILL.md";
+
+    fn setup_edit_fixture() -> (tempfile::TempDir, LocalLayer) {
+        let fixture = tempfile::tempdir().unwrap();
+        let checkout = fixture.path();
+        hotsheet_ticketing::FsStore::init(
+            checkout,
+            &hotsheet_ticketing::StoreMetadata::new("FIXTURE"),
+        )
+        .unwrap();
+        let managed_marker = checkout.join(".claude/skills/note-repair/SKILL.md");
+        std::fs::create_dir_all(managed_marker.parent().unwrap()).unwrap();
+        std::fs::write(&managed_marker, "synthetic installed Claude skill").unwrap();
+        let layer = LocalLayer::new(&fake_mcp("/synthetic/hotsheet-mcp"));
+        (fixture, layer)
+    }
+
+    fn plan_claude_refresh(checkout: &Path) -> SetupPlan {
+        let enabled = HashSet::from(["claude".to_owned()]);
+        plan_refresh_setup_in(checkout, checkout, Some(&enabled), &[]).unwrap()
+    }
+
+    fn replan_after_project_edit(path: &str, before: &str, intervening: &str) -> String {
+        let (fixture, layer) = setup_edit_fixture();
+        let checkout = fixture.path();
+        let edited_file = checkout.join(path);
+        std::fs::write(&edited_file, before).unwrap();
+        let plan = plan_claude_refresh(checkout);
+        assert!(plan.changes.iter().any(|change| change.path == path));
+        assert!(
+            plan.changes
+                .iter()
+                .any(|change| change.path == MANAGED_CLAUDE_WORKLIST)
+        );
+
+        std::fs::write(&edited_file, intervening).unwrap();
+        let edited_tree = snapshot_files(checkout);
+        assert!(matches!(
+            apply_setup_plan(plan),
+            Err(SetupError::StaleSetupFile(stale_path)) if stale_path == Path::new(path)
+        ));
+        assert_eq!(snapshot_files(checkout), edited_tree);
+        assert!(!layer.path().exists());
+
+        apply_setup_plan(plan_claude_refresh(checkout)).unwrap();
+        assert!(checkout.join(MANAGED_CLAUDE_WORKLIST).is_file());
+        std::fs::read_to_string(edited_file).unwrap()
+    }
+
+    #[test]
+    fn hs2_rv6m2k_setup_preserves_an_intervening_instruction_edit() {
+        let saved = replan_after_project_edit(
+            "AGENTS.md",
+            "Original unrelated instructions.\n",
+            "Updated unrelated instructions.\n",
+        );
+        assert!(saved.contains("Updated unrelated instructions."));
+        assert!(saved.contains("hotsheet-instructions-version"));
+    }
+
+    #[test]
+    fn hs2_rv6m2k_setup_preserves_an_intervening_project_mcp_edit() {
+        let saved = replan_after_project_edit(
+            ".mcp.json",
+            r#"{"mcpServers":{"fixture":{"command":"original-fixture"}}}"#,
+            r#"{"mcpServers":{"fixture":{"command":"updated-fixture"}}}"#,
+        );
+        let mcp: serde_json::Value = serde_json::from_str(&saved).unwrap();
+        assert!(mcp["mcpServers"]["hotsheet"].is_object());
+        assert_eq!(mcp["mcpServers"]["fixture"]["command"], "updated-fixture");
+    }
+
+    #[test]
+    fn hs2_rv6m2k_setup_still_refreshes_a_fully_managed_skill() {
+        let (fixture, _layer) = setup_edit_fixture();
+        let checkout = fixture.path();
+        let skill = checkout.join(MANAGED_CLAUDE_WORKLIST);
+        std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        std::fs::write(&skill, "Original managed skill content.\n").unwrap();
+        let plan = plan_claude_refresh(checkout);
+        std::fs::write(&skill, "Drift in the fully managed skill.\n").unwrap();
+
+        apply_setup_plan(plan).unwrap();
+        let saved = std::fs::read_to_string(skill).unwrap();
+        assert!(saved.contains("hotsheet-cli"));
+        assert!(!saved.contains("Drift in the fully managed skill."));
+    }
+
+    #[test]
+    fn hs2_rv6m2k_an_already_applied_setup_plan_can_be_retried() {
+        let (fixture, layer) = setup_edit_fixture();
+        let checkout = fixture.path();
+        std::fs::write(checkout.join(".mcp.json"), SHARED_CLAUDE_MCP).unwrap();
+        let original = plan_claude_refresh(checkout);
+        let retry = plan_claude_refresh(checkout);
+        assert_eq!(original.changes, retry.changes);
+
+        apply_setup_plan(original).unwrap();
+        let saved = snapshot_files(checkout);
+        let saved_user_mcp = std::fs::read(layer.path()).unwrap();
+        apply_setup_plan(retry).unwrap();
+        assert_eq!(snapshot_files(checkout), saved);
+        assert_eq!(std::fs::read(layer.path()).unwrap(), saved_user_mcp);
+    }
+
+    #[test]
+    fn hs2_rv6m2k_setup_checks_merged_files_again_after_the_settings_lock() {
+        let (fixture, layer) = setup_edit_fixture();
+        let checkout = fixture.path();
+        let instructions = checkout.join("AGENTS.md");
+        std::fs::write(&instructions, "Original human instructions.\n").unwrap();
+        let plan = plan_claude_refresh(checkout);
+        assert!(
+            plan.changes
+                .iter()
+                .any(|change| change.path == SHARED_SETTINGS_PATH)
+        );
+
+        let (checked, wait_for_check) = std::sync::mpsc::channel();
+        let settings = Settings::for_project(checkout);
+        let edited = "Edited while setup waits for settings.\n";
+        let result = std::thread::scope(|scope| {
+            let worker = settings
+                .with_scope_lock(Scope::Shared, || {
+                    let worker = scope.spawn(move || {
+                        let first_check = std::cell::Cell::new(true);
+                        apply_operations_with_preflight(checkout, plan.operations, |operations| {
+                            check_merged_setup_files(
+                                checkout,
+                                operations,
+                                &plan.merged_file_bases,
+                            )?;
+                            if first_check.replace(false) {
+                                checked.send(()).unwrap();
+                            }
+                            Ok(())
+                        })
+                    });
+                    wait_for_check
+                        .recv_timeout(std::time::Duration::from_secs(10))
+                        .unwrap();
+                    std::fs::write(&instructions, edited).unwrap();
+                    worker
+                })
+                .unwrap();
+            worker.join().unwrap()
+        });
+
+        assert!(matches!(
+            result,
+            Err(SetupError::StaleSetupFile(path)) if path == Path::new("AGENTS.md")
+        ));
+        assert_eq!(std::fs::read_to_string(instructions).unwrap(), edited);
+        assert!(!checkout.join(MANAGED_CLAUDE_WORKLIST).exists());
+        assert!(!checkout.join(SHARED_SETTINGS_PATH).exists());
+        assert!(!layer.path().exists());
+    }
+
     #[test]
     fn push_policy_changes_update_only_the_managed_policy_span() {
         let store = tempfile::tempdir().unwrap();
@@ -6594,7 +6823,7 @@ section = "instructions.md"
                 .with_scope_lock(Scope::Shared, || {
                     let apply = scope.spawn(move || {
                         let first = Cell::new(true);
-                        apply_operations_with_preflight(&plan.project, plan.operations, || {
+                        apply_operations_with_preflight(&plan.project, plan.operations, |_| {
                             check_checkout_identity(&plan.project, &plan.checkout_identity)?;
                             if first.replace(false) {
                                 ready.send(()).unwrap();

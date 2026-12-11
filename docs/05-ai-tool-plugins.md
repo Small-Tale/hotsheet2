@@ -174,6 +174,11 @@ A refresh plan also verifies the checkout directory it was built for (HS2-KN1AT8
 If the directory is missing or another checkout occupies that path, apply stops
 before writing and asks for a fresh plan. The check runs again after waiting for
 the shared Settings lock.
+A refresh plan also checks the original contents of the project instructions,
+MCP and hook configuration, and Git exclude file it will merge. If any has
+changed and differs from the planned result, refresh names the stale file and
+stops before applying changes. A new refresh merges the current content. This
+check also runs after acquiring the shared settings lock (HS2-RV6M2K).
 
 Claude's `.claude/skills/hotsheet/SKILL.md` and Codex's
 `.agents/skills/hotsheet/SKILL.md` are fully managed plugin artifacts kept synchronized
