@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { cargoDebugBinary } from '../../clients/web/scripts/cargo-debug-binary.mjs';
 import { launchOnce } from '../../clients/web/scripts/first-launch.mjs';
 import {
   exportFromDb,
@@ -386,7 +387,7 @@ describe('HS1 custom command settings', () => {
 // Cross-language conformance (docs/07 §7.2.1, docs/12 §12.7): the real Rust importer
 // must ingest what the exporter produced. Skips when the CLI hasn't been built.
 describe('conformance: Rust hotsheet import parses the export', () => {
-  const bin = join(REPO_ROOT, 'target', 'debug', 'hotsheet-cli');
+  const bin = cargoDebugBinary(REPO_ROOT, 'hotsheet-cli');
   const run = existsSync(bin) ? it : it.skip;
 
   run('imports the exported JSON without drift', async () => {
@@ -417,8 +418,8 @@ describe('conformance: Rust hotsheet import parses the export', () => {
 // datadir, then imports — the whole "open a copy of a HS1 database" goal. The live
 // ticket CLI (`hotsheet`) then operates on the store.
 describe('one-command migrate via hotsheet-migrate', () => {
-  const migrateBin = join(REPO_ROOT, 'target', 'debug', 'hotsheet-migrate');
-  const hotsheetBin = join(REPO_ROOT, 'target', 'debug', 'hotsheet-cli');
+  const migrateBin = cargoDebugBinary(REPO_ROOT, 'hotsheet-migrate');
+  const hotsheetBin = cargoDebugBinary(REPO_ROOT, 'hotsheet-cli');
   const hasBinaries = existsSync(migrateBin) && existsSync(hotsheetBin);
   const run = hasBinaries ? it : it.skip;
 
@@ -735,12 +736,7 @@ describe('attachments', () => {
       expect(att.original_filename).toBe('shot.png');
       expect(att.stored_path).toBe('attachments/0/shot.png');
       expect(existsSync(join(outDir, att.stored_path))).toBe(true);
-      const cli = join(
-        REPO_ROOT,
-        'target',
-        'debug',
-        process.platform === 'win32' ? 'hotsheet-cli.exe' : 'hotsheet-cli',
-      );
+      const cli = cargoDebugBinary(REPO_ROOT, 'hotsheet-cli');
       if (existsSync(cli)) {
         const importedStore = join(outDir, 'imported.hs2');
         const imported = execFileSync(cli, ['-C', importedStore, 'import', outPath], {

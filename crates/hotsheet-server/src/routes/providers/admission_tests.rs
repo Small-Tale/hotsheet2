@@ -217,13 +217,7 @@ fn hs2_6h8zy6_owned_read_admission_child() {
     assert!(hotsheet_aitools::test_permission_vault_available());
     assert!(hotsheet_ticketing::secrets::test_credentials_available());
     let home = std::path::PathBuf::from(std::env::var_os("HOTSHEET_HOME").unwrap());
-    let cli = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join(format!("hotsheet-cli{}", std::env::consts::EXE_SUFFIX));
+    let cli = crate::workspace_bin::path("hotsheet-cli");
     let mut capability = hotsheet_ticketing::git::launch(&cli);
     isolate(&mut capability, &home);
     capability.arg("--test-fixture-capabilities");

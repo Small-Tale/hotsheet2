@@ -8,7 +8,10 @@ import { fileURLToPath, URL } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it } from 'vitest';
 
+import { cargoDebugBinary } from '../../clients/web/scripts/cargo-debug-binary.mjs';
 import { copyDatabase, exportFromDb, stageAttachments } from '../src/export.mjs';
+
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 function digest(directory) {
   const hash = createHash('sha256');
@@ -107,9 +110,7 @@ describe('measured export progress and complete attachment evidence', () => {
       await db.close();
       const before = digest(source),
         exporter = fileURLToPath(new URL('../src/export.mjs', import.meta.url));
-      const binary =
-        process.env.HOTSHEET_MIGRATE_BIN ??
-        fileURLToPath(new URL('../../target/debug/hotsheet-migrate', import.meta.url));
+      const binary = process.env.HOTSHEET_MIGRATE_BIN ?? cargoDebugBinary(REPO_ROOT, 'hotsheet-migrate');
       const failed = spawnSync(binary, [source, '-C', store, '--migrator', exporter, '--progress-json'], {
         encoding: 'utf8',
       });

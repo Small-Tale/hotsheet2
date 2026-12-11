@@ -16,8 +16,7 @@ use serde_json::Value;
 
 #[path = "../../../test-support/first_launch.rs"]
 mod first_launch;
-#[path = "../../../test-support/workspace_bin.rs"]
-mod workspace_bin;
+use super::workspace_bin;
 
 pub(super) const SECRET: &str = "synthetic-remote-bearer";
 pub(super) const ID: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";

@@ -132,19 +132,10 @@ impl hotsheet_server::CapacitySource for Roomy {
     }
 }
 
-fn workspace_binary(name: &str) -> PathBuf {
-    let exe = std::env::current_exe().expect("current test executable");
-    exe.parent()
-        .and_then(Path::parent)
-        .expect("target profile directory")
-        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
-}
-
 /// One plugin directory holding one fake tool that reports what it saw at launch to
 /// `<reports>/<terminal id>.json`, records every prompt it receives, and then holds.
 fn plugin(root: &Path, tool: &str, reports: &Path) -> PathBuf {
-    let fake_agent = workspace_binary("hs-fake-agent");
-    assert!(fake_agent.is_file(), "build the workspace hs-fake-agent");
+    let fake_agent = workspace_bin::path("hs-fake-agent");
     std::fs::create_dir_all(reports).unwrap();
     let (agent, extra) = if tool == TOOL_A {
         (PUSH_AGENT, PUSH_PLUGIN.to_owned())

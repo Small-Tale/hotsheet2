@@ -4,6 +4,8 @@ mod support;
 // HS2-6EW369: the portable fixture program that validation steps run.
 #[path = "../../test-support/fixture_program.rs"]
 mod fixture_program;
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use hotsheet_remotes::MtlsRemoteTransport;

@@ -9,7 +9,11 @@
 //! `cargo nextest run --workspace --no-run` commands left `target/debug/hotsheet-cli` missing on
 //! 77 of about one million `stat` calls.
 //!
-//! [`path`] copies every executable in the profile directory into
+//! With separate build and artifact directories the test executable can live under the
+//! intermediate profile, which has no uplifted executables (HS2-NX2BAB). Resolve the artifact
+//! profile before taking the snapshot.
+//!
+//! [`path`] copies every executable in the artifact profile directory into
 //! `<profile>/test-bin-snapshots/<build identity>/` and returns the snapshot of `name`. On APFS
 //! the copy is a clone: it shares blocks with the original and costs no disk space. The
 //! binaries stay siblings, so a CLI still finds `hotsheet-server` beside itself. Exactly one
@@ -48,7 +52,8 @@ pub fn path(name: &str) -> PathBuf {
     assert!(
         binary.is_file(),
         "workspace binary {name} is not built in {}; build the workspace binaries before this suite \
-         (cargo nextest run --workspace builds them)",
+         (cargo nextest run --workspace builds them). For separate Cargo output roots, pass the \
+         absolute CARGO_TARGET_DIR and CARGO_BUILD_BUILD_DIR",
         profile_dir().display()
     );
     binary
@@ -56,12 +61,45 @@ pub fn path(name: &str) -> PathBuf {
 
 /// The Cargo profile directory that holds the uplifted binaries (`target/debug`).
 fn profile_dir() -> PathBuf {
+    // Cargo and Nextest know the actual uplift path even when --target-dir overrides config.
+    if let Some(profile) = package_binary_profile() {
+        return profile;
+    }
     let mut dir = std::env::current_exe().expect("locate the test executable");
     dir.pop();
     if dir.ends_with("deps") {
         dir.pop();
     }
-    dir
+    configured_artifact_profile(&dir).unwrap_or(dir)
+}
+
+fn package_binary_profile() -> Option<PathBuf> {
+    std::env::vars_os().find_map(|(name, value)| {
+        let name = name.to_str()?;
+        if !name.starts_with("NEXTEST_BIN_EXE_") && !name.starts_with("CARGO_BIN_EXE_") {
+            return None;
+        }
+        let binary = Path::new(&value);
+        if !binary.is_absolute() {
+            return None;
+        }
+        binary.parent().map(Path::to_path_buf)
+    })
+}
+
+fn configured_artifact_profile(test_profile: &Path) -> Option<PathBuf> {
+    // Library-only packages have no binary hint. The gate exports both resolved roots so we
+    // can keep the profile suffix, including a target triple when Cargo added one.
+    let target = PathBuf::from(std::env::var_os("CARGO_TARGET_DIR")?);
+    let build = PathBuf::from(std::env::var_os("CARGO_BUILD_BUILD_DIR")?);
+    if !target.is_absolute() || !build.is_absolute() {
+        return None;
+    }
+    if let Ok(profile) = test_profile.strip_prefix(&build) {
+        return Some(target.join(profile));
+    }
+    let build = hotsheet_sync::paths::canonicalize(build).ok()?;
+    Some(target.join(test_profile.strip_prefix(build).ok()?))
 }
 
 fn snapshot() -> PathBuf {

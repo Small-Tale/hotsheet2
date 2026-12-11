@@ -350,6 +350,15 @@ Three other local environment effects look like regressions but are not:
   `checkout_remove` runs. Snapshots unused for two hours are pruned. The policy test `hotsheet-cli::workspace_bin_policy` rejects `Command::cargo_bin`
   and `env!("CARGO_BIN_EXE_…")` anywhere else. Compose the two helpers as
   `first_launch::launched(workspace_bin::path(name), args)`.
+- When Cargo places intermediate and final outputs in separate directories, the snapshot
+  belongs to the final artifact profile (HS2-NX2BAB). The helper uses Cargo or Nextest's
+  package binary path when present. Tests without a package binary use the absolute
+  `CARGO_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` set by the local gate. Pass both resolved
+  paths for direct split runs of those tests so the helper can carry the profile suffix
+  from the intermediate directory to the artifact directory. The server's owned
+  provider and webhook admission children and its remote fake agents also resolve
+  binaries through this helper. The migrator’s Node fixtures use the shared debug
+  binary resolver to launch the standalone migrator and CLI from the artifact profile.
 
 Run `node scripts/test-quiet.mjs rust-remote-scratch` to report scratch
 residue for the fixed `hotsheet-server` `remote_servers` Nextest target

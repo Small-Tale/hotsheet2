@@ -558,13 +558,7 @@ async fn hs2_6h8zy6_actual_removal_http_and_cli_owner_boundaries(
     config: &ProviderConfigRegistry,
     home: &Path,
 ) {
-    let cli = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join(format!("hotsheet-cli{}", std::env::consts::EXE_SUFFIX));
+    let cli = crate::workspace_bin::path("hotsheet-cli");
     for malformed in [false, true] {
         let id = format!("removal-parent-{malformed}");
         let root = home.join(&id);

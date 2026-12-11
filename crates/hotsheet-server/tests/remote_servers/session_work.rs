@@ -45,21 +45,12 @@ impl hotsheet_server::CapacitySource for Roomy {
     }
 }
 
-fn workspace_binary(name: &str) -> PathBuf {
-    let exe = std::env::current_exe().expect("current test executable");
-    exe.parent()
-        .and_then(Path::parent)
-        .expect("target profile directory")
-        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
-}
-
 /// One plugin that launches the fake agent, which writes what it saw at launch to
 /// `<reports>/<terminal id>.json` and then holds. `agent` adds script flags before the
 /// hold, as TOML array items; `extra` continues the `[launch]` table and may add
 /// sections, such as a `[session_push]` declaration.
 pub(super) fn report_plugin(root: &Path, reports: &Path, agent: &str, extra: &str) -> PathBuf {
-    let fake_agent = workspace_binary("hs-fake-agent");
-    assert!(fake_agent.is_file(), "build the workspace hs-fake-agent");
+    let fake_agent = workspace_bin::path("hs-fake-agent");
     std::fs::create_dir_all(reports).unwrap();
     let plugins = root.join("report-plugins");
     let plugin = plugins.join(REPORT_TOOL);
