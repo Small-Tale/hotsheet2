@@ -61,10 +61,21 @@ fast-forward pushes of verified ticket commits to `origin/main`; do not ask
 again. Preserve local edits in a clean worktree. Use `scripts/check.sh --plan`
 to inspect affected checks and `scripts/check.sh` at the ticket/integration
 boundary. `scripts/push.sh` requires an exact-tree receipt outside the explicit
-deviations below. Read covering `main` CI with
+deviations below. When CI is available, read covering `main` CI with
 `node scripts/ci-gate.mjs status --covers <full-sha>`. A Platforms run is
 never a ticket's CI gate. The workflow skill and `docs/29-affected-local-verification.md`
 own command details and risk selection.
+
+**CI outage fallback (HS2-8C276F).** When the maintainer or provider reports
+that CI is unavailable, or required runs cannot be started or checked because
+CI is unavailable, automatically verify on the current machine only. Run all
+affected checks that fit the host OS and architecture, expanding the local
+budget as needed. Skip remote CI and checks for non-local platforms, including
+cross-target checks. Record the outage, exact tree, local results and omitted
+platforms. Host results are the verification evidence during the outage.
+Keep publication safeguards and any technical gate that requires an actual CI
+run. A failed or pending run follows the normal strategy. Resume the configured
+strategy when CI is available again. See `docs/34-development-strategies.md`.
 
 Tests use isolated homes, data directories, servers, and browser fixtures;
 build artifacts once per suite and wait for events or state rather than fixed

@@ -127,6 +127,28 @@ test('HS2-ZGS7JP the CI First deviation keeps the push protections and attribute
   }
 });
 
+test('HS2-8C276F switches to host-only verification during a CI outage and restores the configured strategy', () => {
+  for (const file of [
+    '.rulesync/rules/project-local.md',
+    'AGENTS.md',
+    'docs/34-development-strategies.md',
+  ]) {
+    const source = read(file);
+    const [, section] = source.split('CI outage fallback (HS2-8C276F)');
+    assert.ok(section, `missing outage policy in ${file}`);
+    const outage = section.split(/\n\n(?:Tests use|HS2-ZACTSP)/)[0].replace(/\s+/g, ' ');
+    assert.match(outage, /CI is unavailable/);
+    assert.match(outage, /automatically/);
+    assert.match(outage, /(?:host|machine's) OS and architecture/);
+    assert.match(outage, /Skip remote CI/);
+    assert.match(outage, /non-local platform/);
+    assert.match(outage, /cross-target/);
+    assert.match(outage, /failed or pending run follows/);
+    assert.match(outage, /requires an actual CI\s+run/);
+    assert.match(outage, /Resume the configured\s+strategy when CI is available again/);
+  }
+});
+
 test('HS2-39D5YS requires an explicit integration record before worker cleanup', () => {
   const integrator = read('plugins/shared/role-skills/hotsheet-integrator.md');
   assert.match(integrator, /scripts\/integration-record\.mjs/);

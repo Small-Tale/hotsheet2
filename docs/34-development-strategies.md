@@ -11,6 +11,25 @@ HS2-BF79YX defines one versioned project policy in `.hotsheet2/settings.json`, u
 
 The green-main goal is an operational target, not a timer that promotes red or untested code. Every preset except CI First requires an exact green SHA before main promotion, and every preset requires attribution of red CI before ticket completion. A preset cannot disable a required risk-tier, browser, platform, or native check. HS2-GT57BQ defines the staged batch and promotion mechanics; HS2-SVD5WA governs required local verification and recovery. Release Window is separate work in HS2-RCKZSE.
 
+## CI outage fallback (HS2-8C276F)
+
+Activate host-only verification automatically when the maintainer or provider
+reports that CI is unavailable, or when an outage prevents starting or checking
+the required runs. A failed or pending run follows the configured strategy.
+
+Run all affected checks for the current machine's OS and architecture. Expand
+the local budget so CI First does not leave affected host checks to the outage.
+Skip remote CI and every non-local platform check, including cross-target
+checks. If the gate wrapper selects a non-local stage, use its affected plan to
+run the host-native stages and record their outcomes. Keep the repository's
+test isolation, review, and publication safeguards.
+
+Record the outage evidence, exact tree, host platform, commands and results,
+and omitted platform coverage in the ticket. Host results are the verification
+evidence during the outage. An operation whose tooling requires an actual CI
+run remains pending at that boundary. Resume the configured strategy when CI
+is available again. The fallback leaves the saved strategy selection intact.
+
 HS2-ZACTSP adds a historical staged CI attempt verifier in `scripts/ci-gate.mjs`.
 It checks an explicitly reviewed GitHub.com repository, staging branch, full
 local commit, run ID and attempt. A verified result names the successful
