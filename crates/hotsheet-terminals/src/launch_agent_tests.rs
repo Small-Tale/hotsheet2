@@ -375,6 +375,27 @@ fn hs2_hyf56y_status_flags_a_stale_definition() {
     assert!(report.relay_error.is_some());
 }
 
+#[test]
+fn hs2_rc0fmm_status_distinguishes_missing_invalid_and_current_plists() {
+    let fixture = fixture();
+    let agent = &fixture.agent;
+    let launchctl = FakeLaunchctl::aqua();
+
+    let missing = status(agent, &launchctl, 501);
+    assert!(!missing.plist_present && !missing.plist_current && !missing.loaded);
+
+    fs::create_dir_all(agent.plist.parent().unwrap()).unwrap();
+    fs::write(&agent.plist, [0xff, 0xfe]).unwrap();
+    let invalid = status(agent, &launchctl, 501);
+    assert!(invalid.plist_present);
+    assert!(!invalid.plist_current && !invalid.healthy());
+
+    fs::write(&agent.plist, agent.render_plist()).unwrap();
+    *launchctl.loaded.lock().unwrap() = true;
+    let valid = status(agent, &launchctl, 501);
+    assert!(valid.plist_present && valid.plist_current && valid.loaded);
+}
+
 /// The test environment must never reach the real launchd or `~/Library/LaunchAgents`
 /// (`.cargo/config.toml` `[env]`).
 #[test]

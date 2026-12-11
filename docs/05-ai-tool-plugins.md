@@ -1271,8 +1271,9 @@ Reentrancy avoided`. So launchd itself runs a small relay in the per-user GUI (A
     next step: log in to the desktop and run the same command from Terminal, or open the
     desktop app.
   - **Status and removal.** `status [--json]` reports the plist (present, current),
-    whether the agent is loaded, and the relay's `hello`. `uninstall` boots the agent out
-    and removes its plist.
+    whether the agent is loaded, and the relay's `hello`. An existing plist whose contents
+    are unreadable or malformed reports present and noncurrent (HS2-RC0FMM). `uninstall` boots
+    the agent out and removes its plist.
   - **Desktop app.** On macOS, the desktop app runs the bundled CLI's `terminal-relay
 install --server <bundled hotsheet-server>` before it starts the local bridge. The
     install is bounded to 10 seconds and never blocks startup.

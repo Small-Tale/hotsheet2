@@ -518,7 +518,7 @@ pub fn status(agent: &RelayAgent, launchctl: &dyn Launchctl, uid: u32) -> RelayS
         Err(error) => (None, Some(error.to_string())),
     };
     RelayStatus {
-        plist_present: current.is_some(),
+        plist_present: current.is_some() || agent.plist.exists(),
         plist_current: current.as_deref() == Some(agent.render_plist().as_str()),
         agent: agent.clone(),
         loaded,
