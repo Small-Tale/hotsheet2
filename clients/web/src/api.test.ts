@@ -873,6 +873,22 @@ describe('ticket search transport', () => {
 });
 
 describe('bounded whole-checkout reads', () => {
+  function fullRow(slug: string) {
+    return {
+      connection_id: 'git',
+      native_id: slug,
+      qualified_id: `git:${slug}`,
+      id: slug,
+      slug,
+      title: slug,
+      up_next: false,
+      feedback_needed: false,
+      tags: [],
+      blocked_by: [],
+      claim_count: 0,
+    };
+  }
+
   it('pages every row through cursors with a projection instead of one unpaged response', async () => {
     const pages = [
       { items: [{ slug: 'A-1', title: 'One' }], next_cursor: 'v2.first', counts: null },
@@ -912,8 +928,8 @@ describe('bounded whole-checkout reads', () => {
   });
   it('aggregates partial-source errors across bounded pages', async () => {
     const pages = [
-      { items: [{ slug: 'HS2-ONE' }], next_cursor: 'next', counts: null, source_errors: ['source unavailable'] },
-      { items: [{ slug: 'HS2-TWO' }], counts: null },
+      { items: [fullRow('HS2-ONE')], next_cursor: 'next', counts: null, source_errors: ['source unavailable'] },
+      { items: [fullRow('HS2-TWO')], counts: null },
     ];
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
@@ -948,7 +964,7 @@ describe('bounded whole-checkout reads', () => {
   });
   it('retains partial and truncated flags on unpaged checkout rows', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify([{ slug: 'HS2-ONE' }]), {
+      new Response(JSON.stringify([fullRow('HS2-ONE')]), {
         status: 200,
         headers: { 'x-hotsheet-partial': 'true', 'x-hotsheet-truncated': 'true' },
       }),

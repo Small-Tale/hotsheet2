@@ -1,7 +1,14 @@
 import { signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiHttpError, type Capabilities, type CheckoutTicketRows, type FullTicket, type TicketRow } from '../api';
+import {
+  ApiHttpError,
+  type Capabilities,
+  type CheckoutTicketProjectionQuery,
+  type CheckoutTicketRows,
+  type FullTicket,
+  type TicketRow,
+} from '../api';
 import type { Project } from '../interactions/types';
 import { duplicateTargetKey } from '../ticket-close';
 import type { LinkedReaderSubject } from './linked-reader-subject';
@@ -57,13 +64,16 @@ vi.mock('../api', async (original) => {
           feedbackDelivery: undefined,
         };
       };
-      override checkoutTickets = async (_checkout: string, query?: unknown) => {
+      override checkoutTickets(_checkout: string, query: CheckoutTicketProjectionQuery): Promise<never>;
+      override checkoutTickets(_checkout: string, query?: unknown): Promise<CheckoutTicketRows>;
+      override async checkoutTickets(_checkout: string, query?: unknown): Promise<CheckoutTicketRows> {
+        if (query && typeof query === 'object' && 'fields' in query) throw new Error('Expected a full row request.');
         const { text } = query as { text: string };
         const items = server.rows;
         server.searches.push(text);
         await server.pendingSearches.get(text);
         return { items, partial: false, truncated: false } as CheckoutTicketRows;
-      };
+      }
     },
   };
 });

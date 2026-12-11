@@ -1,7 +1,7 @@
 import { signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CheckoutTicketRows, CodeReview, FullTicket, TicketRow } from '../api';
+import type { CheckoutTicketProjectionQuery, CheckoutTicketRows, CodeReview, FullTicket, TicketRow } from '../api';
 import type { Project } from '../interactions/types';
 import { createFollowUpLinkController } from './follow-up-link';
 import type { LinkedReaderSubject } from './linked-reader-subject';
@@ -23,10 +23,13 @@ vi.mock('../api', async (original) => {
         super(path);
         this.path = path;
       }
-      override checkoutTickets = async (checkout: string, query?: unknown) => {
+      override checkoutTickets(checkout: string, query: CheckoutTicketProjectionQuery): Promise<never>;
+      override checkoutTickets(checkout: string, query?: unknown): Promise<CheckoutTicketRows>;
+      override async checkoutTickets(checkout: string, query?: unknown): Promise<CheckoutTicketRows> {
+        if (query && typeof query === 'object' && 'fields' in query) throw new Error('Expected a full row request.');
         calls.search.push({ apiPath: this.path, checkout, text: (query as { text: string }).text });
         return { items: calls.rows.get(checkout) ?? [], partial: false, truncated: false } as CheckoutTicketRows;
-      };
+      }
       override linkCheckoutFollowUp = async (checkout: string, source: string, target: string) => {
         calls.link.push({ apiPath: this.path, checkout, source, target });
         if (calls.failLink) throw calls.failLink;

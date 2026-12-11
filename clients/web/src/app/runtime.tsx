@@ -4749,7 +4749,8 @@ export async function startHotSheetWebClient() {
   // History reads rows by source-qualified id; two sources can share a slug (HS2-1QXSGE).
   const ticketSnapshot = (key: string) =>
     tickets.value.find((item) => item.qualified_id === key) as TicketSnapshot | undefined;
-  const ticketSearchKey = (ticket: WireTicketRow) => `${ticket.connection_id}:${ticket.native_id}`;
+  const ticketSearchKey = (ticket: Pick<WireTicketRow, 'connection_id' | 'native_id'>) =>
+    `${ticket.connection_id}:${ticket.native_id}`;
   const ago = (value?: string) => {
     if (!value) return 'Recently';
     const seconds = Math.max(0, (Date.now() - Date.parse(value)) / 1000);

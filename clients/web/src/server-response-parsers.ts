@@ -147,6 +147,7 @@ import { isRecord } from './json-value';
 import { parseLaunchOutcome } from './launch-fallback';
 import type { PermissionAutomation, PermissionRule, PermissionSecretSuggestion } from './permission-notifications';
 import { developmentStrategyReportSchema, integrationStrategyReportSchema } from './strategy-response-schema';
+import { type ProjectedTicketRow, ticketRowReplySchema, ticketRowResponseSchema } from './ticket-row-response-schema';
 
 /**
  * Response parsers for successful Hot Sheet server bodies (HS2-34P6XY). `Api` and the
@@ -707,14 +708,29 @@ const fullTicketRequired: Record<string, Check> = {
   attachments: listOf(attachment.check),
 };
 
-/** A checkout ticket row: a `fields=` projection keeps only `slug` (plus `store`), so only it is required. */
-export const parseTicketRow = shape<TicketRow>('ticket row', { slug: isString }, rowOptional);
+/** Validate the full row before exposing the app's complete-row interface. */
+export const parseTicketRow: ResponseParser<TicketRow> = (value) => {
+  const row = ticketRowReplySchema.safeParse(value);
+  if (!row.success) return invalid('ticket row');
+  return row.data as TicketRow;
+};
+
+export const parseTicketRows: ResponseParser<TicketRow[]> = (value) => list(value, 'ticket row list', parseTicketRow);
+
+export function parseProjectedTicketRows(fields: string): ResponseParser<ProjectedTicketRow[]> {
+  const schema = ticketRowResponseSchema(fields);
+  return (value) =>
+    list(value, 'ticket row list', (item) => {
+      const row = schema.safeParse(item);
+      return row.success ? row.data : invalid('ticket row');
+    });
+}
 
 export const parseProviderQueueObservation: ResponseParser<ProviderQueueObservation> = (value) => {
   const what = 'provider queue observation',
     body = record(value, what);
   if (!isBoolean(body.truncated) || !isBoolean(body.watch_ready)) return invalid(what);
-  return { items: parseTicketRow.list(body.items), truncated: body.truncated, watch_ready: body.watch_ready };
+  return { items: parseTicketRows(body.items), truncated: body.truncated, watch_ready: body.watch_ready };
 };
 
 export const parseFullTicket = shape<FullTicket>('ticket', fullTicketRequired, {
@@ -783,19 +799,37 @@ export const parseCheckoutRelink = shape<{ checkouts: Checkout[]; connection_id:
   connection_id: isString,
 });
 
-const ticketPage = shape<CheckoutTicketPage>(
+const ticketPage = shape<CheckoutTicketPage<unknown>>(
   'ticket page',
-  { items: listOf(parseTicketRow.check), counts: isObject },
+  { items: Array.isArray, counts: isObject },
   { next_cursor: isString, source_errors: isStringArray, expression_applied: isBoolean },
 );
-const ticketRowsPage = shape<CheckoutTicketRowsPage>(
+const ticketRowsPage = shape<CheckoutTicketRowsPage<unknown>>(
   'ticket page',
-  { items: listOf(parseTicketRow.check) },
+  { items: Array.isArray },
   { next_cursor: isString, source_errors: isStringArray, expression_applied: isBoolean },
 );
 /** `page_size` requests always receive the page envelope; a bare row list is rejected (HS2-5T7QHE). */
-export const parseCheckoutTicketPage = ticketPage;
-export const parseCheckoutTicketRowsPage = ticketRowsPage;
+export function parseCheckoutTicketPageWith<Row>(
+  parseRows: ResponseParser<Row[]>,
+): ResponseParser<CheckoutTicketPage<Row>> {
+  return (value) => {
+    const page = ticketPage(value);
+    return { ...page, items: parseRows(page.items) };
+  };
+}
+
+export function parseCheckoutTicketRowsPageWith<Row>(
+  parseRows: ResponseParser<Row[]>,
+): ResponseParser<CheckoutTicketRowsPage<Row>> {
+  return (value) => {
+    const page = ticketRowsPage(value);
+    return { ...page, items: parseRows(page.items) };
+  };
+}
+
+export const parseCheckoutTicketPage = parseCheckoutTicketPageWith(parseTicketRows);
+export const parseCheckoutTicketRowsPage = parseCheckoutTicketRowsPageWith(parseTicketRows);
 
 export const parseCalibrationReport = shape<CalibrationReport>('confidence report', {
   completions: isNumber,

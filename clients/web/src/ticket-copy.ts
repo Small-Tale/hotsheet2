@@ -1,5 +1,6 @@
-import type { Api } from './api';
+import type { Api, CheckoutTicketProjectionQuery } from './api';
 import { type ClipboardTicket, deduplicateTitle } from './ticket-operations';
+import type { ProjectedTicketRow } from './ticket-row-response-schema';
 import { copiedTicketPlacement } from './ticket-transfer';
 
 /** A ticket a copy created, for selection, undo/redo and rollback. */
@@ -12,13 +13,13 @@ export interface CopiedTicket {
 /** The destination calls one copy makes; `Api` satisfies it. */
 export type TicketCopyApi = Pick<
   Api,
-  | 'checkoutTicketRowsPaged'
-  | 'copyTicketInto'
-  | 'checkoutTicket'
-  | 'createCheckoutTicket'
-  | 'updateCheckoutTicket'
-  | 'copyAttachment'
->;
+  'copyTicketInto' | 'checkoutTicket' | 'createCheckoutTicket' | 'updateCheckoutTicket' | 'copyAttachment'
+> & {
+  checkoutTicketRowsPaged(
+    checkout: string,
+    query: CheckoutTicketProjectionQuery,
+  ): Promise<{ items: ProjectedTicketRow[]; sourceErrors: string[] }>;
+};
 
 export interface TicketCopyRequest {
   /** The destination checkout. */
@@ -50,7 +51,10 @@ export async function copyTicketsInto(
     throw new Error(
       `Cannot check destination titles while a ticket source is unavailable: ${destinationRows.sourceErrors.join(' · ')}`,
     );
-  const titles = destinationRows.items.map((ticket) => ticket.title);
+  const titles = destinationRows.items.map((ticket) => {
+    if (ticket.title === undefined) throw new Error('A destination ticket is missing its title.');
+    return ticket.title;
+  });
   for (const source of sources) {
     const title = deduplicateTitle(source.title, titles);
     titles.push(title);

@@ -54,7 +54,9 @@ import {
   parseCheckoutAnalytics,
   parseCheckoutRelink,
   parseCheckoutTicketPage,
+  parseCheckoutTicketPageWith,
   parseCheckoutTicketRowsPage,
+  parseCheckoutTicketRowsPageWith,
   parseClientNotification,
   parseClientNotifications,
   parseCodeReview,
@@ -131,6 +133,7 @@ import {
   parsePermissionRule,
   parsePhaseReport,
   parsePollResponse,
+  parseProjectedTicketRows,
   parseProjectTypeView,
   parseProviderAccount,
   parseProviderConnection,
@@ -157,7 +160,7 @@ import {
   parseTerminalSettings,
   parseTicketCreationSettings,
   parseTicketPrefix,
-  parseTicketRow,
+  parseTicketRows,
   parseTicketStoreSyncReport,
   parseTicketUsage,
   parseTimeZoneSettings,
@@ -174,6 +177,7 @@ import {
 import { parseStandbySettings, type StandbySettingsView } from './standby';
 import type { TicketCloseReason } from './ticket-close';
 import { completionDayStarts } from './ticket-completion-trend';
+import type { ProjectedTicketRow } from './ticket-row-response-schema';
 import { parseWorkerView } from './worker-view-model';
 
 export type DevelopmentPreset = 'ticket-assured' | 'steady-main' | 'risk-guided' | 'ci-first';
@@ -829,7 +833,7 @@ export interface ClaimEvent {
   /** The Hot Sheet host that wrote this event (HS2-DQJPW0). */
   host?: string;
 }
-export interface CheckoutTicketQuery {
+interface CheckoutTicketFilters {
   /** A local-first checkout read that avoids external credential access. */
   source?: 'git';
   text?: string;
@@ -870,10 +874,15 @@ export interface CheckoutTicketQuery {
   verified_before?: string;
   sort?: 'updated' | 'priority' | 'title' | 'status';
   direction?: 'ascending' | 'descending';
-  /** Comma-separated row projection; `slug` and the source `store` are always kept. */
-  fields?: string;
   /** Unpaged reads only: explicit cap (at most 500) that accepts a truncated result. */
   limit?: number;
+}
+export interface CheckoutTicketQuery extends CheckoutTicketFilters {
+  fields?: never;
+}
+export interface CheckoutTicketProjectionQuery extends CheckoutTicketFilters {
+  /** Comma-separated row projection; `slug` and the source `store` are always kept. */
+  fields: string;
 }
 export interface CheckoutTicketCounts {
   total: number;
@@ -901,8 +910,8 @@ export interface SourceCompletion {
   completed_today: number;
   completion_trend: number[];
 }
-export interface CheckoutTicketPage {
-  items: TicketRow[];
+export interface CheckoutTicketPage<Row = TicketRow> {
+  items: Row[];
   next_cursor?: string;
   counts: CheckoutTicketCounts;
   source_errors?: string[];
@@ -910,14 +919,14 @@ export interface CheckoutTicketPage {
   expression_applied?: boolean;
 }
 /** Unpaged checkout rows retain the server's partial/truncated response headers. */
-export interface CheckoutTicketRows {
-  items: TicketRow[];
+export interface CheckoutTicketRows<Row = TicketRow> {
+  items: Row[];
   partial: boolean;
   truncated: boolean;
 }
 /** A checkout page requested with `counts=false`: the server returns `counts: null`. */
-export interface CheckoutTicketRowsPage {
-  items: TicketRow[];
+export interface CheckoutTicketRowsPage<Row = TicketRow> {
+  items: Row[];
   next_cursor?: string;
   counts: null;
   source_errors?: string[];
@@ -927,7 +936,7 @@ export interface CheckoutTicketRowsPage {
 function checkoutPageParams(
   pageSize: number,
   cursor: string | undefined,
-  query: CheckoutTicketQuery,
+  query: CheckoutTicketFilters,
   withCounts: boolean,
 ): URLSearchParams {
   const params = new URLSearchParams({ page_size: String(pageSize) });
@@ -2718,7 +2727,15 @@ export class Api {
       { method: 'POST', body },
     );
   };
-  checkoutTickets = async (checkout: string, query?: string | CheckoutTicketQuery): Promise<CheckoutTicketRows> => {
+  checkoutTickets(
+    checkout: string,
+    query: CheckoutTicketProjectionQuery,
+  ): Promise<CheckoutTicketRows<ProjectedTicketRow>>;
+  checkoutTickets(checkout: string, query?: string | CheckoutTicketQuery): Promise<CheckoutTicketRows>;
+  async checkoutTickets(
+    checkout: string,
+    query?: string | CheckoutTicketQuery | CheckoutTicketProjectionQuery,
+  ): Promise<CheckoutTicketRows<TicketRow | ProjectedTicketRow>> {
     const options = typeof query === 'string' ? { text: query } : (query ?? {}),
       params = new URLSearchParams();
     for (const [key, value] of Object.entries(options)) {
@@ -2729,8 +2746,12 @@ export class Api {
     const suffix = params.size ? `?${params}` : '';
     let partial = false,
       truncated = false;
-    const items = await this.parsed(
-      parseTicketRow.list,
+    const parseRows =
+      'fields' in options && typeof options.fields === 'string'
+        ? parseProjectedTicketRows(options.fields)
+        : parseTicketRows;
+    const items = await this.parsed<TicketRow[] | ProjectedTicketRow[]>(
+      parseRows,
       `/checkouts/${encodeURIComponent(checkout)}/tickets${suffix}`,
       {},
       true,
@@ -2740,7 +2761,7 @@ export class Api {
       },
     );
     return { items, partial, truncated };
-  };
+  }
   /** Authenticated, source-scoped worker snapshot; `after` is a cursor long poll with no idle busy state. */
   checkoutWorkers = (checkout: string, connectionId: string, after?: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ connection_id: connectionId, wait_ms: after ? '25000' : '0' });
@@ -3080,25 +3101,86 @@ export class Api {
       method: 'PUT',
       body: JSON.stringify(policy),
     });
-  checkoutTicketPage = (checkout: string, pageSize = 200, cursor?: string, query: CheckoutTicketQuery = {}) =>
-    this.parsed(
-      parseCheckoutTicketPage,
+  checkoutTicketPage(
+    checkout: string,
+    pageSize: number | undefined,
+    cursor: string | undefined,
+    query: CheckoutTicketProjectionQuery,
+  ): Promise<CheckoutTicketPage<ProjectedTicketRow>>;
+  checkoutTicketPage(
+    checkout: string,
+    pageSize?: number,
+    cursor?: string,
+    query?: CheckoutTicketQuery,
+  ): Promise<CheckoutTicketPage>;
+  checkoutTicketPage(
+    checkout: string,
+    pageSize = 200,
+    cursor?: string,
+    query: CheckoutTicketQuery | CheckoutTicketProjectionQuery = {},
+  ): Promise<CheckoutTicketPage<TicketRow | ProjectedTicketRow>> {
+    const parse =
+      query.fields === undefined
+        ? parseCheckoutTicketPage
+        : parseCheckoutTicketPageWith(parseProjectedTicketRows(query.fields));
+    return this.parsed<CheckoutTicketPage<TicketRow | ProjectedTicketRow>>(
+      parse,
       `/checkouts/${encodeURIComponent(checkout)}/tickets?${checkoutPageParams(pageSize, cursor, query, true)}`,
     );
+  }
   /** One checkout page without counts (`counts=false`, HS2-VPEAM4), for callers that already hold them. */
-  checkoutTicketRowsPage = (checkout: string, pageSize: number, cursor?: string, query: CheckoutTicketQuery = {}) =>
-    this.parsed(
-      parseCheckoutTicketRowsPage,
+  checkoutTicketRowsPage(
+    checkout: string,
+    pageSize: number,
+    cursor: string | undefined,
+    query: CheckoutTicketProjectionQuery,
+  ): Promise<CheckoutTicketRowsPage<ProjectedTicketRow>>;
+  checkoutTicketRowsPage(
+    checkout: string,
+    pageSize: number,
+    cursor?: string,
+    query?: CheckoutTicketQuery,
+  ): Promise<CheckoutTicketRowsPage>;
+  checkoutTicketRowsPage(
+    checkout: string,
+    pageSize: number,
+    cursor: string | undefined,
+    query: CheckoutTicketQuery | CheckoutTicketProjectionQuery,
+  ): Promise<CheckoutTicketRowsPage<TicketRow | ProjectedTicketRow>>;
+  checkoutTicketRowsPage(
+    checkout: string,
+    pageSize: number,
+    cursor?: string,
+    query: CheckoutTicketQuery | CheckoutTicketProjectionQuery = {},
+  ): Promise<CheckoutTicketRowsPage<TicketRow | ProjectedTicketRow>> {
+    const parse =
+      query.fields === undefined
+        ? parseCheckoutTicketRowsPage
+        : parseCheckoutTicketRowsPageWith(parseProjectedTicketRows(query.fields));
+    return this.parsed<CheckoutTicketRowsPage<TicketRow | ProjectedTicketRow>>(
+      parse,
       `/checkouts/${encodeURIComponent(checkout)}/tickets?${checkoutPageParams(pageSize, cursor, query, false)}`,
     );
+  }
   /**
    * Every matching checkout row, read through bounded cursor pages rather than one unpaged
    * response, which the server caps at 500 rows (HS2-CYXS0N). Pages pass `counts=false`
    * because the walk ignores counts, which would otherwise cost a full provider summary
    * read per page (HS2-VPEAM4).
    */
-  checkoutTicketRowsPaged = async (checkout: string, query: CheckoutTicketQuery = {}) => {
-    const rows: TicketRow[] = [],
+  checkoutTicketRowsPaged(
+    checkout: string,
+    query: CheckoutTicketProjectionQuery,
+  ): Promise<{ items: ProjectedTicketRow[]; sourceErrors: string[] }>;
+  checkoutTicketRowsPaged(
+    checkout: string,
+    query?: CheckoutTicketQuery,
+  ): Promise<{ items: TicketRow[]; sourceErrors: string[] }>;
+  async checkoutTicketRowsPaged(
+    checkout: string,
+    query: CheckoutTicketQuery | CheckoutTicketProjectionQuery = {},
+  ): Promise<{ items: Array<TicketRow | ProjectedTicketRow>; sourceErrors: string[] }> {
+    const rows: Array<TicketRow | ProjectedTicketRow> = [],
       seen = new Set<string>(),
       sourceErrors = new Set<string>();
     let cursor: string | undefined;
@@ -3113,7 +3195,7 @@ export class Api {
       }
     } while (cursor !== undefined);
     return { items: rows, sourceErrors: [...sourceErrors] };
-  };
+  }
   /** Completion-confidence calibration across the checkout's git stores (HS2-Q1WCCY). */
   checkoutConfidenceReport = (checkout: string) =>
     this.parsed(parseCalibrationReport, `/checkouts/${encodeURIComponent(checkout)}/confidence-report`);
