@@ -16,6 +16,11 @@ bridge cases in `clients/web/src/terminal-ws-bridge.test.ts` preserve delivery.
 `clients/web/src/project-change-poll.test.ts` covers overflow during socket
 catch-up, a failed fresh cursor request, projection rebuild and resumed delivery.
 
+HS2-F285CP covers the idle peer Close acknowledgment and abrupt EOF in
+`crates/hotsheet-server/src/routes/store_scoped.rs`. Both real-router cases
+release the broadcast subscription without advancing the replay cursor and
+leave the checkout live during its reconnect gap.
+
 HS2-DJ4BX5: `scripts/instruction-policy.test.mjs` requires every tracked ESLint disable
 directive to carry a `-- reason` with an HS2 slug, caps disables per file at the current
 maximum, and rejects `prettier-ignore` directives in every tracked text file. Run-time
