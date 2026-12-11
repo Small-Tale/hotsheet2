@@ -10,6 +10,7 @@ import {
 } from './command-schedules';
 import { parseLaunchAvailability } from './continue-offer';
 import { type FeatureSettingsChange, parseFeatureSettings } from './feature-areas';
+import type { GuidanceBatchReview, GuidanceBatchSource, GuidanceInterviewReview } from './guidance-response-schema';
 import { parseHostCpuFrame } from './host-cpu-feed';
 import { type HostHardwareFrame, parseHostHardwareFrame } from './host-hardware-feed';
 import { type HostHealthConfiguredThresholds, parseHostHealth, parseHostHealthThresholds } from './host-health';
@@ -242,151 +243,12 @@ export interface IntegrationStrategyReport {
   revision?: string;
 }
 
-export interface GuidanceOverview {
-  owner: 'builtin' | 'rulesync';
-  pending_consolidation_review?: boolean;
-  explicit_selection: boolean;
-  default_repository: string;
-  local_rules?: string[];
-  sources: Array<{
-    id: string;
-    group_id?: string | null;
-    repository: string;
-    requested_ref: string;
-    commit: string;
-    rules: Array<{
-      name: string;
-      version: number;
-      pinned_sha256?: string;
-      installed_version: number | null;
-      description: string;
-      owner: string | null;
-      tags: string[];
-      selected: boolean;
-      chosen_version?: number;
-      chosen_sha256?: string;
-      chosen_commit?: string;
-      compatible?: boolean;
-      minimum_hotsheet_version?: string | null;
-      historical_versions?: Array<{
-        version: number;
-        sha256: string;
-        commit: string;
-        minimum_hotsheet_version: string | null;
-        compatible: boolean;
-      }>;
-    }>;
-    skills: Array<{ name: string; selected: boolean }>;
-  }>;
-}
-export interface GuidanceRulePreview {
-  owner: 'builtin' | 'rulesync';
-  current: string | null;
-  pinned: string;
-  after: string | null;
-  outcome: 'add' | 'replace' | 'current' | 'protected';
-}
-export interface GuidanceSourceUpdate {
-  id: string;
-  requested_ref: string;
-  pinned_commit: string;
-  observed_commit: string | null;
-  state: 'current' | 'revision_changed' | 'pinned' | 'tag_moved' | 'check_failed';
-  reason?: string;
-  other_refs: Array<{ reference: string; commit: string }>;
-  other_refs_truncated: boolean;
-  other_refs_reason?: string;
-}
-export interface GuidanceSourceReview {
-  update: GuidanceSourceUpdate;
-  changes: Array<{
-    name: string;
-    kind: 'rule' | 'skill';
-    change: 'added' | 'removed' | 'updated';
-    selected: boolean;
-    before_version: number | null;
-    after_version: number | null;
-  }>;
-}
-export interface GuidanceBatchSource {
-  id: string;
-  repository: string;
-  refs: string[];
-}
-export interface GuidanceBatchReview {
-  requests: GuidanceBatchSource[];
-  pins: Array<{
-    id: string;
-    group_id: string;
-    repository: string;
-    requested_ref: string;
-    commit: string;
-    rules: number;
-    skills: number;
-  }>;
-}
-export interface GuidanceRecommendationReport {
-  fingerprint: string;
-  signals: Array<{ key: string; evidence: string }>;
-  candidates: Array<{
-    source: string;
-    kind: 'rule' | 'skill';
-    name: string;
-    version: number;
-    description: string;
-    pinned_commit: string;
-    evidence: string[];
-    fingerprint: string;
-    selected: boolean;
-    installed_version: number | null;
-    state: 'new' | 'accepted' | 'dismissed' | 'selected';
-  }>;
-  changes: Array<{ source: string; kind: 'rule' | 'skill'; name: string; change: 'new' | 'changed' | 'withdrawn' }>;
-  source_registration_suggested: boolean;
-  first_accept_replaces_bundled_default: boolean;
-}
 export interface GuidanceRecommendationDecision {
   source: string;
   kind: 'rule' | 'skill';
   name: string;
   fingerprint: string;
   decision: 'accepted' | 'dismissed';
-}
-export interface GuidanceInterviewReview {
-  state: 'not_started' | 'awaiting_answer' | 'answered';
-  preview: {
-    fingerprint: string;
-    context: {
-      signals: string[];
-      candidates: Array<{
-        id: string;
-        source: string;
-        kind: 'rule' | 'skill';
-        name: string;
-        version: number;
-        pinned_commit: string;
-        selected: boolean;
-        evidence: string[];
-      }>;
-    };
-    questions: Array<{ id: string; prompt: string; choices: string[] }>;
-    outbound_prompt: string | null;
-  };
-  answer: {
-    advice: Array<{ candidate_id: string; stance: 'consider' | 'avoid' | 'uncertain'; explanation: string }>;
-  } | null;
-}
-export interface RulesyncUpdateReport {
-  state: 'current' | 'outdated' | 'unlocked' | 'unknown';
-  executable_version: string | null;
-  reason?: string;
-  sources: Array<{
-    source: string;
-    state: RulesyncUpdateReport['state'];
-    requested_ref: string | null;
-    locked_ref: string | null;
-    latest_ref: string | null;
-  }>;
 }
 export type GuidanceAction =
   | { action: 'register'; id: string; repository: string; ref: string; expected_commit?: string }
@@ -874,22 +736,18 @@ export interface QueuedProviderResult {
   state: ProviderOutboxState;
   ticket: FullTicket;
 }
-export interface CheckoutSource {
-  connection_id: string;
-  provider: string;
-  locator: string;
-}
-export interface Checkout {
-  id: string;
-  root: string;
-  alias: string;
-  repository?: string;
-  stores: string[];
-  sources?: CheckoutSource[];
-  /** Current Git source id to former path for a reviewed, unverified legacy recovery. */
-  unverified_store_sources?: Record<string, string>;
-  default_source?: string;
-}
+export type { Checkout, CheckoutSource } from './checkout-response-schema';
+export type {
+  GuidanceBatchReview,
+  GuidanceBatchSource,
+  GuidanceInterviewReview,
+  GuidanceOverview,
+  GuidanceRecommendationReport,
+  GuidanceRulePreview,
+  GuidanceSourceReview,
+  GuidanceSourceUpdate,
+  RulesyncUpdateReport,
+} from './guidance-response-schema';
 export type { TicketCloseReason } from './ticket-close';
 export type StartedPhase = 'analyzing' | 'planning' | 'working' | 'initial_testing' | 'integrating' | 'final_testing';
 export interface TicketRow {

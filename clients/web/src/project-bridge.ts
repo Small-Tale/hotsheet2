@@ -23,6 +23,12 @@ import { errorMessageOf, isRecord, parseJson, responseJson, responseJsonBody } f
 import { hotsheetHome, hotsheetLegacyHome, type MachineHomeEnvironment, nonBlank } from './machine-home';
 import type { MigrationJob, MigrationProgress, MigrationResult } from './migration-progress';
 import { parseGitProgress, parseMigrationProgress, runMigrationProcess } from './migration-stream';
+import {
+  type CliCompatibility,
+  cliCompatibilitySchema,
+  type InstanceInfo,
+  instanceInfoSchema,
+} from './project-bridge-response-schema';
 import { resolveProjectRoot } from './project-relocation';
 import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import type { RegisteredProject } from './registered-projects-model';
@@ -100,12 +106,7 @@ export interface ProjectSession {
   serverBuildNotice?: string;
 }
 
-export interface InstanceInfo {
-  pid: number;
-  url: string;
-  secret: string;
-  started_at?: string;
-}
+export type { InstanceInfo } from './project-bridge-response-schema';
 export interface UnhealthyServerRecovery {
   store: string;
   expected: { pid: number; url: string; started_at: string };
@@ -132,13 +133,6 @@ interface SessionTarget {
 interface CorruptDiagnostic {
   path: string;
 }
-interface CliCompatibility {
-  generation: string;
-  setup_assets_fingerprint?: string;
-  store_schema: { min: number; max: number; creates: number };
-  selected_store_schema?: number | null;
-}
-
 export type RevealLauncher = (command: string, args: string[]) => Promise<void>;
 export type FolderChooserRunner = (command: string, args: string[]) => Promise<string | undefined>;
 export type GitRunner = (command: string, args: string[]) => Promise<void>;
@@ -420,21 +414,9 @@ const runProcess: ProcessRunner = (command, args, cwd) =>
 
 /** Validate `hotsheet-cli compatibility --json` output (HS2-3DA0FQ). */
 export function parseCliCompatibility(value: unknown): CliCompatibility {
-  const schema = isRecord(value) ? value.store_schema : undefined;
-  if (
-    !isRecord(value) ||
-    typeof value.generation !== 'string' ||
-    (value.setup_assets_fingerprint !== undefined && typeof value.setup_assets_fingerprint !== 'string') ||
-    (value.selected_store_schema !== undefined &&
-      value.selected_store_schema !== null &&
-      typeof value.selected_store_schema !== 'number') ||
-    !isRecord(schema) ||
-    typeof schema.min !== 'number' ||
-    typeof schema.max !== 'number' ||
-    typeof schema.creates !== 'number'
-  )
+  if (!cliCompatibilitySchema.safeParse(value).success)
     throw new Error('hotsheet-cli returned an invalid compatibility report.');
-  return value as unknown as CliCompatibility;
+  return value as CliCompatibility;
 }
 
 async function cliCompatibility(store: string | undefined, runner: ProcessRunner): Promise<CliCompatibility> {
@@ -1218,19 +1200,7 @@ export async function suggestedTicketStore(root: string): Promise<string | undef
 
 /** Validate an instance registration file; undefined for any other shape (HS2-3DA0FQ). */
 export function parseInstanceInfo(value: unknown): InstanceInfo | undefined {
-  if (
-    !isRecord(value) ||
-    typeof value.pid !== 'number' ||
-    !Number.isSafeInteger(value.pid) ||
-    value.pid <= 0 ||
-    typeof value.url !== 'string' ||
-    !/^https?:\/\//.test(value.url) ||
-    typeof value.secret !== 'string' ||
-    !value.secret ||
-    (value.started_at !== undefined && typeof value.started_at !== 'string')
-  )
-    return undefined;
-  return value as unknown as InstanceInfo;
+  return instanceInfoSchema.safeParse(value).success ? (value as InstanceInfo) : undefined;
 }
 
 function storeInstanceId(canonicalStore: string): string {

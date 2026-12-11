@@ -68,6 +68,19 @@ describe('local bridge adapter (HS2-313JET)', () => {
     await expect(localBridge.chooseFolder(undefined, respond(200, ''))).resolves.toEqual({ path: undefined });
   });
 
+  it('validates sources actually present in a Checkout list and preserves legacy replies (HS2-D3SXNB)', async () => {
+    const legacy = { id: 'c', root: '/synthetic', alias: 'c', stores: [], carried_field: { value: 1 } };
+    expect(parseCheckouts([legacy])[0]).toBe(legacy);
+    const current = { ...legacy, sources: [{ connection_id: 'g', provider: 'git', locator: '/synthetic/fixture' }] };
+    expect(parseCheckouts([current])[0]).toBe(current);
+    const invalid = { ...legacy, sources: [{ connection_id: 'g', provider: 'git' }] };
+    await expect(localBridge.checkouts(undefined, respond(200, JSON.stringify([invalid])))).rejects.toMatchObject({
+      name: 'LocalBridgeResponseError',
+      status: 200,
+      message: 'The local bridge returned an invalid checkout list response.',
+    });
+  });
+
   it('validates each response shape', () => {
     expect(parseFolderChoice({ path: '/a' })).toEqual({ path: '/a' });
     expect(() => parseFolderChoice({ path: 3 })).toThrow(LocalBridgeResponseError);

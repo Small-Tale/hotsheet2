@@ -64,6 +64,19 @@ describe('validating parsers that replaced unchecked casts (HS2-3DA0FQ)', () => 
     expect(parseBinaryRevisionStatus({ source_stale: 'yes' })).toBeUndefined();
     expect(parseBinaryRevisionStatus('x')).toBeUndefined();
   });
+  it('requires usable server addresses and whole store schema versions (HS2-D3SXNB)', () => {
+    const compatibility = {
+      generation: 'g',
+      store_schema: { min: 1, max: 2, creates: 2 },
+      selected_store_schema: null,
+    };
+    expect(parseCliCompatibility(compatibility)).toBe(compatibility);
+    expect(() => parseCliCompatibility({ ...compatibility, selected_store_schema: -1 })).toThrow();
+    expect(() => parseCliCompatibility({ ...compatibility, store_schema: { min: 1, max: 2, creates: 1.5 } })).toThrow();
+    const instance = { pid: 7, url: 'http://127.0.0.1:1', secret: 'fixture', extra_metadata: true };
+    expect(parseInstanceInfo(instance)).toBe(instance);
+    expect(parseInstanceInfo({ ...instance, url: 'http://' })).toBeUndefined();
+  });
   it('accepts only well-formed terminal control frames', () => {
     expect(parseTerminalSizeMessage('{"pty_size":{"cols":80,"rows":24},"driven_by":"v"}')).toMatchObject({
       pty_size: { cols: 80, rows: 24 },

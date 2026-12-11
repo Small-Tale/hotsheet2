@@ -1,0 +1,82 @@
+import { z } from 'zod';
+
+const integration = z.enum(['serial', 'batch', 'ci-staged']);
+const preset = z.enum(['ticket-assured', 'steady-main', 'risk-guided', 'ci-first']);
+const customLocalGate = z.enum(['full-local', 'targeted', 'risk-selected']);
+const localGate = z.enum([...customLocalGate.options, 'best-effort']);
+const budget = z.number().int().min(1).max(1_440);
+const goal = z.number().int().min(1).max(10_080);
+
+const circuitBreaker = z.looseObject({
+  max_red_batches: z.number().int().min(1).max(100),
+  max_red_minutes: goal,
+});
+
+const allowedIntegration = z.looseObject({
+  strategy: z.enum(['batch', 'ci-staged']),
+  reason: z.string(),
+  circuit_breaker: circuitBreaker.optional(),
+  staging_branch: z.string().optional(),
+});
+
+export const integrationStrategyReportSchema = z.object({
+  policy: z.looseObject({
+    default: integration,
+    allowed: z
+      .array(allowedIntegration)
+      .nullish()
+      .transform((value) => value ?? []),
+  }),
+  registry: z.array(
+    z.looseObject({
+      name: integration,
+      implemented: z.boolean(),
+      ticket: z.string(),
+      summary: z.string(),
+    }),
+  ),
+  // Older servers did not return the revision used for conditional writes.
+  revision: z.string().optional(),
+});
+
+const customDevelopmentStrategy = z.looseObject({
+  integration,
+  local_gate: customLocalGate,
+  minimum_tier: z.enum(['T0', 'T1', 'T2']),
+  budget_minutes: budget.optional(),
+  browser: z.boolean(),
+  platform: z.boolean(),
+  perf: z.boolean(),
+  test_plan_timing: z.enum(['before-work', 'before-handoff']),
+  ci_gate: z.string().refine((value) => value === 'CI'),
+  staging_branch: z.string().optional(),
+  green_main_goal_minutes: goal.optional(),
+  red_ci_recovery: z.enum(['attribute-and-retry', 'fallback-to-serial']),
+});
+
+export const developmentStrategyReportSchema = z.looseObject({
+  policy: z.looseObject({
+    version: z.number().refine((value) => value === 1 || value === 2),
+    default: preset,
+    green_main_goal_minutes: goal,
+    best_effort_budget_minutes: budget.optional(),
+    default_custom: z.string().optional(),
+    custom: z
+      .record(z.string(), customDevelopmentStrategy)
+      .nullish()
+      .transform((value) => value ?? {}),
+  }),
+  effective: z.looseObject({
+    preset: z.string(),
+    source: z.enum(['unconfigured-project', 'project', 'session', 'ticket']),
+    integration,
+    local_gate: localGate,
+    custom: customDevelopmentStrategy.optional(),
+    require_green_main_sha: z.boolean(),
+    attribute_red_ci_before_completion: z.boolean(),
+    green_main_goal_minutes: goal.nullable().default(null),
+    local_budget_minutes: budget.optional(),
+    push_without_receipt: z.boolean(),
+  }),
+  presets: z.array(preset),
+});

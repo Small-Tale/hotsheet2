@@ -9,7 +9,7 @@ const card = (scenario: Parameters<typeof hostHealthFixture>[0], id: string) =>
 
 describe('HS2-NS0AYR This Mac cards', () => {
   it('fixtures match the server contract', () => {
-    for (const scenario of ['normal', 'crossed', 'unsupported', 'long-process'] as const)
+    for (const scenario of ['normal', 'crossed', 'unsupported', 'disks', 'long-process'] as const)
       expect(() => parseHostHealth(hostHealthFixture(scenario))).not.toThrow();
   });
 

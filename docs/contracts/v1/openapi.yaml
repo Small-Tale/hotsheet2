@@ -31151,6 +31151,9 @@ components:
         automatic:
           description: The policy places sessions automatically.
           type: boolean
+        automatic_by_default:
+          description: The saved Auto setting enables placement before a person starts it (HS2-R2N33M).
+          type: boolean
         never_started:
           description:
             HS2-38R8J2 - placement was never turned on for the owner on this machine, so a paused plan reads Not
@@ -31387,6 +31390,9 @@ components:
           type: string
         session_state:
           type: string
+        worked_elsewhere:
+          description: A worker elsewhere took the exact ticket and freed the session placed here (HS2-JGNCAR).
+          type: boolean
         state:
           enum:
             - running

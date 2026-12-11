@@ -72,6 +72,24 @@ describe('host health contract (HS2-DTAVQA)', () => {
     expect(() => parseHostHealth(null)).toThrow(ServerResponseShapeError);
   });
 
+  it('checks required host identity and every signal payload (HS2-D3SXNB)', () => {
+    const snapshot = hostHealthFixture();
+    const malformed = [
+      { ...snapshot, host: { name: snapshot.host.name, os: snapshot.host.os } },
+      { ...snapshot, signals: { ...snapshot.signals, disk: { ...snapshot.signals.disk, free_bytes: 'unknown' } } },
+      { ...snapshot, signals: { ...snapshot.signals, memory: { ...snapshot.signals.memory, pressure: 'red' } } },
+      { ...snapshot, signals: { ...snapshot.signals, cpu: { ...snapshot.signals.cpu, top_process: 7 } } },
+      { ...snapshot, signals: { ...snapshot.signals, power: { ...snapshot.signals.power, on_battery: 1 } } },
+      { ...snapshot, signals: { ...snapshot.signals, network: { ...snapshot.signals.network, reachable: 'yes' } } },
+      { ...snapshot, signals: { ...snapshot.signals, thermal: { ...snapshot.signals.thermal, throttled: 'no' } } },
+    ];
+    for (const response of malformed) {
+      expect(() => parseHostHealth(response)).toThrow(ServerResponseShapeError);
+    }
+    const next = { ...snapshot, future_reading: true };
+    expect(parseHostHealth(next)).toBe(next);
+  });
+
   it('HS2-RBFR94 accepts CPU history or its absence from an older server, and rejects a drifted one', () => {
     const good = hostHealthFixture();
     const withHistory = (history: unknown) => ({
@@ -143,6 +161,9 @@ describe('host health contract (HS2-DTAVQA)', () => {
     expect(parsed.effective.cpu_warning_percent).toBe(80);
     expect(() =>
       parseHostHealthThresholds({ defaults: values, configured, effective: { ...values, cpu_sustain_minutes: null } }),
+    ).toThrow(ServerResponseShapeError);
+    expect(() =>
+      parseHostHealthThresholds({ defaults: values, configured, effective: { ...values, cpu_sustain_minutes: 1.5 } }),
     ).toThrow(ServerResponseShapeError);
   });
 

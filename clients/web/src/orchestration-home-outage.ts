@@ -7,28 +7,9 @@
  */
 import type { OrchestrationTimeline } from './orchestration-timeline';
 import type { ClockFormat } from './orchestration-timeline-board';
+import type { HomeOutageReason } from './orchestration-timeline-schema';
 
-export type HomeOutageReason = 'disabled' | 'unbound' | 'unreachable' | 'pool_unreadable';
-
-/** One unavailable home, as `GET .../orchestration/timeline` answers it in `home_outages`. */
-export interface TimelineHomeOutage {
-  home_target_id: string;
-  /** The project's other sites, where work still runs. */
-  sites: string[];
-  since_ms?: number;
-  reason?: HomeOutageReason;
-  /** The failed read's code, such as `unreachable`. */
-  detail?: string;
-  announced?: boolean;
-  returned_at_ms?: number;
-}
-
-export const HOME_OUTAGE_REASONS: readonly HomeOutageReason[] = [
-  'disabled',
-  'unbound',
-  'unreachable',
-  'pool_unreadable',
-];
+export { HOME_OUTAGE_REASONS, type HomeOutageReason, type TimelineHomeOutage } from './orchestration-timeline-schema';
 
 /** One warning banner of the view. */
 export interface HomeOutageBanner {

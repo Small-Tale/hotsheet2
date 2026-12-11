@@ -145,13 +145,13 @@ export function hostHealthFixture(scenario: HostHealthScenario = 'normal'): Host
         ...(crossed ? header('warning', 'projected_full') : header('normal')),
         free_bytes: crossed ? 18 * GIB : 212 * GIB,
         total_bytes: 494 * GIB,
-        consumption_bytes_per_hour: crossed ? 2.1 * GIB : 0,
+        consumption_bytes_per_hour: crossed ? Math.round(2.1 * GIB) : 0,
         hours_to_full: crossed ? 8.6 : null,
       },
       memory: {
         ...header('normal'),
         pressure: 'normal',
-        swap_used_bytes: 1.2 * GIB,
+        swap_used_bytes: Math.round(1.2 * GIB),
         swap_growth_bytes_per_hour: 0,
       },
       cpu: {

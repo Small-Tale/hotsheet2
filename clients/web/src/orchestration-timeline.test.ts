@@ -11,6 +11,14 @@ describe('orchestration timeline response contract (HS2-J89JC7)', () => {
     }
   });
 
+  it('checks the estimate and individual count values (HS2-D3SXNB)', () => {
+    const timeline = demoTimeline('running');
+    const future = { ...timeline, extra_hint: true };
+    expect(parseOrchestrationTimeline(future)).toBe(future);
+    expect(() => parseOrchestrationTimeline({ ...timeline, estimate: undefined })).toThrow(/orchestration timeline/);
+    expect(() => parseOrchestrationTimeline({ ...timeline, counts: { done: '2' } })).toThrow(/orchestration timeline/);
+  });
+
   it('refuses a drifted response instead of rendering half a view', () => {
     const valid = JSON.parse(JSON.stringify(demoTimeline('running'))) as Record<string, unknown>;
     const drifted = (change: (value: Record<string, unknown>) => void) => {
@@ -94,5 +102,19 @@ describe('orchestration target lines response contract (HS2-S3FKJ7)', () => {
     expect(drifted((value) => ((value.lines[0] as Record<string, unknown>).observed_from = 7))).toThrow();
     expect(drifted((value) => (value.lines[0].item.state = 'sleeping'))).toThrow();
     expect(() => parseOrchestrationTargetLines({ version: 'v', orchestrated: true })).toThrow();
+  });
+
+  it('checks the full ticket identity and a present run (HS2-D3SXNB)', () => {
+    const view = valid();
+    const line = view.lines[0];
+    const parseWith = (item: Record<string, unknown>) =>
+      parseOrchestrationTargetLines({ ...view, lines: [{ ...line, item }] });
+    expect(() => parseWith({ ...line.item, goal: { native_id: 'fixture' } })).toThrow(/orchestration timeline/);
+    expect(() => parseWith({ ...line.item, target: { target_id: 'fixture', native_id: 'fixture' } })).toThrow(
+      /orchestration timeline/,
+    );
+    expect(() => parseWith({ ...line.item, run: { run_id: 'fixture', state: 'running', created_at_ms: 1 } })).toThrow(
+      /orchestration timeline/,
+    );
   });
 });

@@ -1,4 +1,5 @@
 import type { Checkout } from './api';
+import { isCheckoutReply } from './checkout-response-schema';
 import type {
   ConversationExportDestination,
   ConversationExportManifest,
@@ -107,19 +108,8 @@ export function parseFolderChoice(value: unknown): { path?: string } {
   return { path: optionalString(value, 'path', 'folder chooser') || undefined };
 }
 
-function isCheckout(value: unknown): value is Checkout {
-  return (
-    isRecord(value) &&
-    typeof value.id === 'string' &&
-    typeof value.root === 'string' &&
-    typeof value.alias === 'string' &&
-    Array.isArray(value.stores) &&
-    value.stores.every((store) => typeof store === 'string')
-  );
-}
-
 export function parseCheckouts(value: unknown): Checkout[] {
-  if (!Array.isArray(value) || !value.every(isCheckout)) invalid('checkout list');
+  if (!Array.isArray(value) || !value.every(isCheckoutReply)) invalid('checkout list');
   return value;
 }
 

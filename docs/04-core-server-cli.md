@@ -208,6 +208,11 @@ one source. An empty discovered source set remains valid at the core layer so a 
 client can present provider setup. Checkout ticket enumeration is also valid for that
 empty source set and returns an empty array; it must not turn a successful project-open
 transaction into a later conflict while the client presents source setup.
+The web client requires the source list on a project-open response and checks the
+connection id, provider and locator of every entry. Checkout list and read responses
+still accept older replies that omit `sources`. Every present source list and known
+checkout field is validated, and accepted replies retain additional server fields
+(HS2-D3SXNB).
 Reopening a registered checkout preserves its linked external ticket sources, selected
 default, alias, and repository metadata. A newly selected sole git store replaces the
 prior sole git link without removing external sources; conservative discovery only adds

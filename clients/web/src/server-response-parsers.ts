@@ -10,7 +10,6 @@ import type {
   Checkout,
   CheckoutActivityEvent,
   CheckoutAnalytics,
-  CheckoutSource,
   CheckoutTicketPage,
   CheckoutTicketRowsPage,
   ClientNotification,
@@ -131,11 +130,23 @@ import type {
   TrashSettings,
   TtsVoice,
 } from './api';
+import { checkoutReplySchema, checkoutSchema, type CurrentCheckout } from './checkout-response-schema';
 import { isCommandDeliveryFailure } from './command-schedules';
 import type { CompatibilityRange, ServerCompatibility } from './compatibility';
+import {
+  guidanceBatchReviewSchema,
+  guidanceInterviewReviewSchema,
+  guidanceOverviewReplySchema,
+  guidanceRecommendationReportSchema,
+  guidanceRulePreviewSchema,
+  guidanceSourceReviewSchema,
+  guidanceSourceUpdateSchema,
+  rulesyncUpdateReportSchema,
+} from './guidance-response-schema';
 import { isRecord } from './json-value';
 import { parseLaunchOutcome } from './launch-fallback';
 import type { PermissionAutomation, PermissionRule, PermissionSecretSuggestion } from './permission-notifications';
+import { developmentStrategyReportSchema, integrationStrategyReportSchema } from './strategy-response-schema';
 
 /**
  * Response parsers for successful Hot Sheet server bodies (HS2-34P6XY). `Api` and the
@@ -196,336 +207,63 @@ export const parseStringList: ResponseParser<string[]> = (value) =>
 
 /** The shared integration-strategy policy and registry (HS2-NEY1QH, HS2-N0KNHK). */
 export const parseIntegrationStrategyReport: ResponseParser<IntegrationStrategyReport> = (value) => {
-  const what = 'integration strategies',
-    body = record(value, what),
-    policy = record(body.policy, what),
-    names = ['serial', 'batch', 'ci-staged'];
-  if (!names.includes(String(policy.default))) invalid(what);
-  const allowed = list(policy.allowed ?? [], what, (entry) => {
-    const item = record(entry, what);
-    if (
-      !['batch', 'ci-staged'].includes(String(item.strategy)) ||
-      typeof item.reason !== 'string' ||
-      (item.staging_branch !== undefined && typeof item.staging_branch !== 'string') ||
-      (item.circuit_breaker !== undefined && !isRecord(item.circuit_breaker))
-    )
-      invalid(what);
-    return item;
-  });
-  const registry = list(body.registry, what, (entry) => {
-    const item = record(entry, what);
-    if (
-      !names.includes(String(item.name)) ||
-      typeof item.implemented !== 'boolean' ||
-      typeof item.ticket !== 'string' ||
-      typeof item.summary !== 'string'
-    )
-      invalid(what);
-    return item;
-  });
-  // HS2-NK2F6K: the policy's revision, sent back as If-Match on a conditional save.
-  if (body.revision !== undefined && typeof body.revision !== 'string') invalid(what);
-  return {
-    policy: { ...policy, allowed },
-    registry,
-    ...(typeof body.revision === 'string' ? { revision: body.revision } : {}),
-  } as unknown as IntegrationStrategyReport;
+  const parsed = integrationStrategyReportSchema.safeParse(value);
+  return parsed.success ? parsed.data : invalid('integration strategies');
 };
 
 /** Shared development policy with resolved provenance (HS2-NBDXPW). */
 export const parseDevelopmentStrategyReport: ResponseParser<DevelopmentStrategyReport> = (value) => {
-  const what = 'development strategy',
-    body = record(value, what),
-    policy = record(body.policy, what),
-    effective = record(body.effective, what),
-    presets = list(body.presets, what, (entry) => entry);
-  const presetNames = ['ticket-assured', 'steady-main', 'risk-guided', 'ci-first'],
-    integrationNames = ['serial', 'batch', 'ci-staged'],
-    customLocalGateNames = ['full-local', 'targeted', 'risk-selected'],
-    // HS2-ZGS7JP: only CI First resolves to the best-effort gate.
-    localGateNames = [...customLocalGateNames, 'best-effort'];
-  if (
-    !Number.isInteger(policy.version) ||
-    !presetNames.includes(String(policy.default)) ||
-    !Number.isInteger(policy.green_main_goal_minutes) ||
-    (policy.default_custom !== undefined && typeof policy.default_custom !== 'string') ||
-    (policy.best_effort_budget_minutes !== undefined && !Number.isInteger(policy.best_effort_budget_minutes)) ||
-    !presets.every((entry) => presetNames.includes(String(entry))) ||
-    !isRecord(policy.custom ?? {}) ||
-    typeof effective.preset !== 'string' ||
-    !['unconfigured-project', 'project', 'session', 'ticket'].includes(String(effective.source)) ||
-    !integrationNames.includes(String(effective.integration)) ||
-    !localGateNames.includes(String(effective.local_gate)) ||
-    typeof effective.require_green_main_sha !== 'boolean' ||
-    typeof effective.attribute_red_ci_before_completion !== 'boolean' ||
-    typeof effective.push_without_receipt !== 'boolean' ||
-    (effective.local_budget_minutes !== undefined && !Number.isInteger(effective.local_budget_minutes)) ||
-    (effective.green_main_goal_minutes !== null &&
-      effective.green_main_goal_minutes !== undefined &&
-      !Number.isInteger(effective.green_main_goal_minutes))
-  )
-    invalid(what);
-  const custom = (entry: unknown) => {
-    const item = record(entry, what);
-    if (
-      !integrationNames.includes(String(item.integration)) ||
-      !customLocalGateNames.includes(String(item.local_gate)) ||
-      !['T0', 'T1', 'T2'].includes(String(item.minimum_tier)) ||
-      (item.budget_minutes !== undefined && !Number.isInteger(item.budget_minutes)) ||
-      typeof item.browser !== 'boolean' ||
-      typeof item.platform !== 'boolean' ||
-      typeof item.perf !== 'boolean' ||
-      !['before-work', 'before-handoff'].includes(String(item.test_plan_timing)) ||
-      typeof item.ci_gate !== 'string' ||
-      (item.staging_branch !== undefined && typeof item.staging_branch !== 'string') ||
-      (item.green_main_goal_minutes !== undefined && !Number.isInteger(item.green_main_goal_minutes)) ||
-      !['attribute-and-retry', 'fallback-to-serial'].includes(String(item.red_ci_recovery))
-    )
-      invalid(what);
-    return item;
-  };
-  const profiles = Object.fromEntries(
-    Object.entries(policy.custom ?? {}).map(([name, entry]) => [name, custom(entry)]),
-  );
-  if (effective.custom !== undefined) custom(effective.custom);
-  return {
-    ...body,
-    policy: { ...policy, custom: profiles },
-    effective,
-    presets,
-  } as unknown as DevelopmentStrategyReport;
+  const parsed = developmentStrategyReportSchema.safeParse(value);
+  return parsed.success ? parsed.data : invalid('development strategy');
 };
 
 export const parseGuidanceOverview: ResponseParser<GuidanceOverview> = (value) => {
-  const what = 'guidance',
-    body = record(value, what);
-  if (body.owner !== 'builtin' && body.owner !== 'rulesync') invalid(what);
-  if (body.pending_consolidation_review !== undefined && typeof body.pending_consolidation_review !== 'boolean')
-    invalid(what);
-  if (typeof body.explicit_selection !== 'boolean') invalid(what);
-  requiredString(body, 'default_repository', what);
-  if (body.local_rules !== undefined && !isStringArray(body.local_rules)) invalid(what);
-  const sources = list(body.sources, what, (entry) => {
-    const source = record(entry, what);
-    for (const key of ['id', 'repository', 'requested_ref', 'commit']) requiredString(source, key, what);
-    if (source.group_id !== undefined && source.group_id !== null && typeof source.group_id !== 'string') invalid(what);
-    const rules = list(source.rules, what, (entry) => {
-      const rule = record(entry, what);
-      for (const key of ['name', 'description']) requiredString(rule, key, what);
-      if (
-        typeof rule.version !== 'number' ||
-        (rule.installed_version !== null && typeof rule.installed_version !== 'number') ||
-        (rule.owner !== null && typeof rule.owner !== 'string') ||
-        !isStringArray(rule.tags) ||
-        typeof rule.selected !== 'boolean' ||
-        (rule.chosen_version !== undefined && typeof rule.chosen_version !== 'number') ||
-        (rule.pinned_sha256 !== undefined && typeof rule.pinned_sha256 !== 'string') ||
-        (rule.chosen_sha256 !== undefined && typeof rule.chosen_sha256 !== 'string') ||
-        (rule.chosen_commit !== undefined && typeof rule.chosen_commit !== 'string') ||
-        (rule.compatible !== undefined && typeof rule.compatible !== 'boolean') ||
-        (rule.minimum_hotsheet_version !== undefined &&
-          rule.minimum_hotsheet_version !== null &&
-          typeof rule.minimum_hotsheet_version !== 'string')
-      )
-        invalid(what);
-      if (rule.historical_versions !== undefined)
-        list(rule.historical_versions, what, (entry) => {
-          const revision = record(entry, what);
-          if (
-            typeof revision.version !== 'number' ||
-            typeof revision.sha256 !== 'string' ||
-            typeof revision.commit !== 'string' ||
-            typeof revision.compatible !== 'boolean' ||
-            (revision.minimum_hotsheet_version !== null && typeof revision.minimum_hotsheet_version !== 'string')
-          )
-            invalid(what);
-          return revision;
-        });
-      return rule as unknown as GuidanceOverview['sources'][number]['rules'][number];
-    });
-    const skills = list(source.skills, what, (entry) => {
-      const skill = record(entry, what);
-      requiredString(skill, 'name', what);
-      if (typeof skill.selected !== 'boolean') invalid(what);
-      return skill as unknown as GuidanceOverview['sources'][number]['skills'][number];
-    });
-    return { ...source, rules, skills } as GuidanceOverview['sources'][number];
-  });
-  return { ...body, sources } as GuidanceOverview;
+  if (!guidanceOverviewReplySchema.safeParse(value).success) invalid('guidance');
+  return value as GuidanceOverview;
 };
 
 export const parseGuidanceBatchReview: ResponseParser<GuidanceBatchReview> = (value) => {
-  const what = 'guidance batch review';
-  const body = record(value, what);
-  const requests = list(body.requests, what, (entry) => {
-    const source = record(entry, what);
-    for (const key of ['id', 'repository']) requiredString(source, key, what);
-    if (!isStringArray(source.refs)) invalid(what);
-    return source as unknown as GuidanceBatchReview['requests'][number];
-  });
-  const pins = list(body.pins, what, (entry) => {
-    const pin = record(entry, what);
-    for (const key of ['id', 'group_id', 'repository', 'requested_ref', 'commit']) requiredString(pin, key, what);
-    if (typeof pin.rules !== 'number' || typeof pin.skills !== 'number') invalid(what);
-    return pin as unknown as GuidanceBatchReview['pins'][number];
-  });
+  if (!guidanceBatchReviewSchema.safeParse(value).success) invalid('guidance batch review');
+  const { requests, pins } = value as GuidanceBatchReview;
   return { requests, pins };
 };
 
 export const parseGuidanceRulePreview: ResponseParser<GuidanceRulePreview> = (value) => {
-  const what = 'guidance rule preview',
-    body = record(value, what);
-  if (body.owner !== 'builtin' && body.owner !== 'rulesync') invalid(what);
-  if (!['add', 'replace', 'current', 'protected'].includes(String(body.outcome))) invalid(what);
-  if (body.current !== null && typeof body.current !== 'string') invalid(what);
-  if (body.after !== null && typeof body.after !== 'string') invalid(what);
-  requiredString(body, 'pinned', what);
-  return body as unknown as GuidanceRulePreview;
+  if (!guidanceRulePreviewSchema.safeParse(value).success) invalid('guidance rule preview');
+  return value as GuidanceRulePreview;
 };
 
 export const parseGuidanceRecommendationReport: ResponseParser<GuidanceRecommendationReport> = (value) => {
-  const what = 'guidance recommendations';
-  const body = record(value, what);
-  requiredString(body, 'fingerprint', what);
-  if (
-    typeof body.source_registration_suggested !== 'boolean' ||
-    typeof body.first_accept_replaces_bundled_default !== 'boolean'
-  )
-    invalid(what);
-  const signals = list(body.signals, what, (entry) => {
-    const item = record(entry, what);
-    requiredString(item, 'key', what);
-    requiredString(item, 'evidence', what);
-    return item as GuidanceRecommendationReport['signals'][number];
-  });
-  const candidates = list(body.candidates, what, (entry) => {
-    const item = record(entry, what);
-    for (const key of ['source', 'name', 'description', 'pinned_commit', 'fingerprint'])
-      requiredString(item, key, what);
-    if (
-      !['rule', 'skill'].includes(String(item.kind)) ||
-      !['new', 'accepted', 'dismissed', 'selected'].includes(String(item.state)) ||
-      typeof item.version !== 'number' ||
-      typeof item.selected !== 'boolean' ||
-      (item.installed_version !== null && typeof item.installed_version !== 'number') ||
-      !isStringArray(item.evidence)
-    )
-      invalid(what);
-    return item as unknown as GuidanceRecommendationReport['candidates'][number];
-  });
-  const changes = list(body.changes, what, (entry) => {
-    const item = record(entry, what);
-    for (const key of ['source', 'name']) requiredString(item, key, what);
-    if (
-      !['rule', 'skill'].includes(String(item.kind)) ||
-      !['new', 'changed', 'withdrawn'].includes(String(item.change))
-    )
-      invalid(what);
-    return item as unknown as GuidanceRecommendationReport['changes'][number];
-  });
-  return { ...body, signals, candidates, changes } as GuidanceRecommendationReport;
+  if (!guidanceRecommendationReportSchema.safeParse(value).success) invalid('guidance recommendations');
+  return value as GuidanceRecommendationReport;
 };
 
 export const parseGuidanceInterviewReview: ResponseParser<GuidanceInterviewReview> = (value) => {
-  const what = 'guidance interview';
-  const body = record(value, what);
-  if (!['not_started', 'awaiting_answer', 'answered'].includes(String(body.state))) invalid(what);
-  const preview = record(body.preview, what);
-  requiredString(preview, 'fingerprint', what);
-  if (preview.outbound_prompt !== null && typeof preview.outbound_prompt !== 'string') invalid(what);
-  const context = record(preview.context, what);
-  if (!isStringArray(context.signals)) invalid(what);
-  list(context.candidates, what, (entry) => {
-    const candidate = record(entry, what);
-    for (const key of ['id', 'source', 'name', 'pinned_commit']) requiredString(candidate, key, what);
-    if (
-      !['rule', 'skill'].includes(String(candidate.kind)) ||
-      typeof candidate.version !== 'number' ||
-      typeof candidate.selected !== 'boolean' ||
-      !isStringArray(candidate.evidence)
-    )
-      invalid(what);
-    return candidate;
-  });
-  list(preview.questions, what, (entry) => {
-    const question = record(entry, what);
-    requiredString(question, 'id', what);
-    requiredString(question, 'prompt', what);
-    if (!isStringArray(question.choices)) invalid(what);
-    return question;
-  });
-  if (body.answer !== null) {
-    const answer = record(body.answer, what);
-    list(answer.advice, what, (entry) => {
-      const advice = record(entry, what);
-      requiredString(advice, 'candidate_id', what);
-      requiredString(advice, 'explanation', what);
-      if (!['consider', 'avoid', 'uncertain'].includes(String(advice.stance))) invalid(what);
-      return advice;
-    });
-  }
-  return body as unknown as GuidanceInterviewReview;
+  if (!guidanceInterviewReviewSchema.safeParse(value).success) invalid('guidance interview');
+  return value as GuidanceInterviewReview;
 };
 
 const parseGuidanceSourceUpdate: ResponseParser<GuidanceSourceUpdate> = (value) => {
-  const what = 'guidance source update';
-  const body = record(value, what);
-  for (const key of ['id', 'requested_ref', 'pinned_commit']) requiredString(body, key, what);
-  if (body.observed_commit !== null && typeof body.observed_commit !== 'string') invalid(what);
-  if (!['current', 'revision_changed', 'pinned', 'tag_moved', 'check_failed'].includes(String(body.state)))
-    invalid(what);
-  if (body.reason !== undefined && typeof body.reason !== 'string') invalid(what);
-  list(body.other_refs, what, (entry) => {
-    const ref = record(entry, what);
-    requiredString(ref, 'reference', what);
-    requiredString(ref, 'commit', what);
-    return ref;
-  });
-  if (typeof body.other_refs_truncated !== 'boolean') invalid(what);
-  if (body.other_refs_reason !== undefined && typeof body.other_refs_reason !== 'string') invalid(what);
-  return body as unknown as GuidanceSourceUpdate;
+  if (!guidanceSourceUpdateSchema.safeParse(value).success) invalid('guidance source update');
+  return value as GuidanceSourceUpdate;
 };
 
 export const parseGuidanceSourceUpdates: ResponseParser<GuidanceSourceUpdate[]> = (value) =>
   list(value, 'guidance source updates', parseGuidanceSourceUpdate);
 
 export const parseGuidanceSourceReview: ResponseParser<GuidanceSourceReview> = (value) => {
-  const what = 'guidance source review';
-  const body = record(value, what);
-  const update = parseGuidanceSourceUpdate(body.update);
-  const changes = list(body.changes, what, (entry) => {
-    const change = record(entry, what);
-    requiredString(change, 'name', what);
-    if (
-      !['rule', 'skill'].includes(String(change.kind)) ||
-      !['added', 'removed', 'updated'].includes(String(change.change))
-    )
-      invalid(what);
-    if (typeof change.selected !== 'boolean') invalid(what);
-    for (const key of ['before_version', 'after_version'])
-      if (change[key] !== null && typeof change[key] !== 'number') invalid(what);
-    return change as unknown as GuidanceSourceReview['changes'][number];
-  });
+  const result = guidanceSourceReviewSchema.safeParse(value);
+  if (!result.success) {
+    invalid(result.error.issues[0].path[0] === 'update' ? 'guidance source update' : 'guidance source review');
+  }
+  const { update, changes } = value as GuidanceSourceReview;
   return { update, changes };
 };
 
 export const parseRulesyncUpdateReport: ResponseParser<RulesyncUpdateReport | null> = (value) => {
   if (value === null) return null;
-  const what = 'Rulesync update status';
-  const body = record(value, what);
-  const states = ['current', 'outdated', 'unlocked', 'unknown'];
-  if (!states.includes(String(body.state))) invalid(what);
-  if (body.executable_version !== null && typeof body.executable_version !== 'string') invalid(what);
-  if (body.reason !== undefined && typeof body.reason !== 'string') invalid(what);
-  const sources = list(body.sources, what, (entry) => {
-    const source = record(entry, what);
-    requiredString(source, 'source', what);
-    if (!states.includes(String(source.state))) invalid(what);
-    for (const key of ['requested_ref', 'locked_ref', 'latest_ref'])
-      if (source[key] !== null && typeof source[key] !== 'string') invalid(what);
-    return source as unknown as RulesyncUpdateReport['sources'][number];
-  });
-  return { ...body, sources } as RulesyncUpdateReport;
+  if (!rulesyncUpdateReportSchema.safeParse(value).success) invalid('Rulesync update status');
+  return value as RulesyncUpdateReport;
 };
 
 function isRange(field: unknown): field is CompatibilityRange {
@@ -556,42 +294,25 @@ export const parseServerCompatibility: ResponseParser<ServerCompatibility> = (va
   return body as unknown as ServerCompatibility;
 };
 
-function parseCheckoutSource(value: unknown): CheckoutSource {
-  const what = 'checkout source',
-    body = record(value, what);
-  for (const key of ['connection_id', 'provider', 'locator']) requiredString(body, key, what);
-  return body as unknown as CheckoutSource;
-}
-
 /** A checkout (`GET /checkouts` entries, source and default-source updates). */
 export const parseCheckout: ResponseParser<Checkout> = (value) => {
-  const what = 'checkout',
-    body = record(value, what);
-  for (const key of ['id', 'root', 'alias']) requiredString(body, key, what);
-  if (!isStringArray(body.stores)) invalid(what);
-  optionalOf(body, 'repository', what, isString);
-  optionalOf(body, 'default_source', what, isString);
-  optionalOf(
-    body,
-    'unverified_store_sources',
-    what,
-    (field) => isRecord(field) && Object.values(field).every(isString),
-  );
-  if (body.sources !== undefined) list(body.sources, what, parseCheckoutSource);
-  return body as unknown as Checkout;
+  const result = checkoutReplySchema.safeParse(value);
+  if (!result.success) {
+    const [field, index] = result.error.issues[0].path;
+    invalid(field === 'sources' && typeof index === 'number' ? 'checkout source' : 'checkout');
+  }
+  return value as Checkout;
 };
 
 export const parseCheckouts: ResponseParser<Checkout[]> = (value) => list(value, 'checkout list', parseCheckout);
 
 /** `POST /projects/open`: the opened checkout with its (possibly empty) ticket sources. */
 export interface OpenedCheckout {
-  checkout: { id: string; root: string; alias: string; stores: string[]; sources: unknown[] };
+  checkout: CurrentCheckout;
 }
 export const parseOpenedCheckout: ResponseParser<OpenedCheckout> = (value) => {
-  const what = 'project open',
-    checkout = record(record(value, what).checkout, what);
-  for (const key of ['id', 'root', 'alias']) requiredString(checkout, key, what);
-  if (!isStringArray(checkout.stores) || !Array.isArray(checkout.sources)) invalid(what);
+  const what = 'project open';
+  if (!checkoutSchema.safeParse(record(value, what).checkout).success) invalid(what);
   return value as OpenedCheckout;
 };
 

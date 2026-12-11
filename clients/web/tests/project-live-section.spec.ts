@@ -347,7 +347,9 @@ test('HS2-E335AQ names the store volume in Host Stats Storage by its volume name
           return before === (await host.boundingBox())?.x;
         })
         .toBe(true);
-      await expect(sidebar.getByText('Macintosh HD', { exact: true }).first()).toBeVisible();
+      const volume = sidebar.getByText('Macintosh HD', { exact: true }).first();
+      await volume.scrollIntoViewIfNeeded();
+      await expect(volume).toBeInViewport();
       await expect(sidebar.getByText('Ticket store', { exact: true })).toHaveCount(0);
       await sidebar.screenshot({ path: testInfo.outputPath(`hs2-e335aq-${step}-${width}.png`) });
     }

@@ -28,6 +28,7 @@ import {
   parseGuidanceOverview,
   parseGuidanceRecommendationReport,
   parseGuidanceRulePreview,
+  parseGuidanceSourceReview,
   parseGuidanceSourceUpdates,
   parseIntegrationStrategyReport,
   parseOpenedCheckout,
@@ -90,9 +91,39 @@ describe('HS2-N0KNHK integration policy response boundary', () => {
     ])
       expect(() => parseIntegrationStrategyReport(body)).toThrow();
   });
+  it('HS2-D3SXNB requires typed strategy names and both valid circuit-breaker thresholds', () => {
+    const policy = (circuit_breaker: unknown) => ({
+      policy: { default: 'batch', allowed: [{ strategy: 'batch', reason: 'Synthetic', circuit_breaker }] },
+      registry,
+    });
+    const supported = { max_red_batches: 2, max_red_minutes: 120 };
+    expect(parseIntegrationStrategyReport(policy(supported)).policy.allowed[0]?.circuit_breaker).toEqual(supported);
+    for (const invalid of [{ max_red_batches: 2 }, { ...supported, max_red_minutes: '120' }]) {
+      expect(() => parseIntegrationStrategyReport(policy(invalid))).toThrow();
+    }
+    expect(() => parseIntegrationStrategyReport({ policy: { default: ['serial'] }, registry })).toThrow();
+  });
 });
 
 describe('HS2-NBDXPW development policy response boundary', () => {
+  it('HS2-D3SXNB refuses non-string preset names and preserves a legacy omitted goal', () => {
+    const report = {
+      policy: { version: 2, default: 'ticket-assured', green_main_goal_minutes: 360 },
+      effective: {
+        preset: 'ticket-assured',
+        source: 'project',
+        integration: 'serial',
+        local_gate: 'full-local',
+        require_green_main_sha: true,
+        attribute_red_ci_before_completion: true,
+        push_without_receipt: false,
+      },
+      presets: ['ticket-assured'],
+    };
+    expect(() => parseDevelopmentStrategyReport({ ...report, presets: [['ticket-assured']] })).toThrow();
+    expect(parseDevelopmentStrategyReport(report).effective.green_main_goal_minutes).toBeNull();
+  });
+
   it('accepts an empty custom map and refuses malformed effective provenance or mandatory gates', () => {
     const report = {
       policy: { version: 2, default: 'ticket-assured', green_main_goal_minutes: 360 },
@@ -164,6 +195,24 @@ describe('HS2-NBDXPW development policy response boundary', () => {
         policy: { ...ciFirst.policy, version: 2, custom: { quick: custom } },
       }),
     ).toThrow();
+    const configured = { ...custom, local_gate: 'targeted', server_metadata: 'synthetic' };
+    const selected = parseDevelopmentStrategyReport({
+      ...ciFirst,
+      policy: { ...ciFirst.policy, version: 2, default_custom: 'quick', custom: { quick: configured } },
+      effective: {
+        preset: 'quick',
+        source: 'project',
+        integration: 'serial',
+        local_gate: 'targeted',
+        custom: configured,
+        require_green_main_sha: true,
+        attribute_red_ci_before_completion: true,
+        green_main_goal_minutes: 360,
+        push_without_receipt: false,
+      },
+    });
+    expect(selected.policy.custom.quick).toEqual(configured);
+    expect(selected.effective.custom).toEqual(configured);
   });
 });
 
@@ -189,6 +238,27 @@ describe('HS2-2MZWZT advisory status parser', () => {
 });
 
 const checkout = { id: 'c', root: '/w/c', alias: 'c', stores: ['/w/c.hs2'] };
+
+describe('HS2-D3SXNB Checkout response boundary', () => {
+  const source = { connection_id: 'g', provider: 'git', locator: '/synthetic/store', carried_field: 'source' };
+
+  it('keeps legacy replies and validates documented optional checkout fields', () => {
+    const legacy = { ...checkout, carried_field: { name: 'fixture' } };
+    expect(parseCheckout(legacy)).toBe(legacy);
+    expect(() => parseCheckout({ ...legacy, source_colors: { g: 7 } })).toThrow('invalid checkout response');
+    expect(() => parseCheckout({ ...legacy, default_source_cleared: 'yes' })).toThrow('invalid checkout response');
+  });
+
+  it('requires and validates every source when opening a project and keeps the original response', () => {
+    const opened = { checkout: { ...checkout, sources: [source] }, discovered: false, carried_field: true };
+    expect(parseOpenedCheckout(opened)).toBe(opened);
+    expect(() => parseOpenedCheckout({ ...opened, checkout })).toThrow('invalid project open response');
+    const incomplete = { connection_id: source.connection_id, provider: source.provider };
+    expect(() => parseOpenedCheckout({ ...opened, checkout: { ...checkout, sources: [incomplete] } })).toThrow(
+      'invalid project open response',
+    );
+  });
+});
 
 describe('HS2-FE0HBN provider account parser matches the Rust Account wire shape', () => {
   // The serialized shape of `hotsheet_ticketing::accounts::Account` for an unused github.com
@@ -311,6 +381,89 @@ describe('server response parsers (HS2-34P6XY)', () => {
     expect(() => parseGuidanceOverview({ ...overview, pending_consolidation_review: 'yes' })).toThrow(
       ServerResponseShapeError,
     );
+  });
+  it('rejects coerced guidance states and non-integer revision versions (HS2-D3SXNB)', () => {
+    const update = {
+      id: 'fixture',
+      requested_ref: 'main',
+      pinned_commit: 'a',
+      observed_commit: null,
+      state: 'pinned',
+      other_refs: [],
+      other_refs_truncated: false,
+    };
+    const change = {
+      name: 'fixture',
+      kind: 'rule',
+      change: 'updated',
+      selected: true,
+      before_version: 1,
+      after_version: 2,
+      later_field: true,
+    };
+    expect(parseGuidanceSourceReview({ update, changes: [change] }).changes[0]).toBe(change);
+    expect(() => parseGuidanceSourceUpdates([{ ...update, state: ['pinned'] }])).toThrow('guidance source update');
+    for (const malformed of [
+      { ...change, kind: ['rule'] },
+      { ...change, after_version: 1.5 },
+    ]) {
+      expect(() => parseGuidanceSourceReview({ update, changes: [malformed] })).toThrow('guidance source review');
+    }
+  });
+  it('validates nested legacy guidance while retaining unfamiliar fields (HS2-D3SXNB)', () => {
+    const rule = {
+      name: 'fixture',
+      description: '',
+      version: 1,
+      installed_version: null,
+      owner: null,
+      selected: true,
+      tags: [],
+      later_field: true,
+    };
+    const source = {
+      id: 'fixture',
+      repository: 'fixture',
+      requested_ref: 'main',
+      commit: 'a',
+      rules: [rule],
+      skills: [],
+    };
+    const overview = { owner: 'builtin', explicit_selection: false, default_repository: '', sources: [source] };
+    expect(parseGuidanceOverview(overview).sources[0].rules[0]).toBe(rule);
+    const malformed = { ...source, rules: [{ ...rule, version: 0.5 }] };
+    expect(() => parseGuidanceOverview({ ...overview, sources: [malformed] })).toThrow('guidance');
+  });
+  it.each([
+    {
+      field: 'a non-string rule preview outcome',
+      parse: () =>
+        parseGuidanceRulePreview({ owner: 'builtin', current: null, pinned: 'a', after: 'b', outcome: ['add'] }),
+    },
+    {
+      field: 'a fractional count of reviewed rules',
+      parse: () =>
+        parseGuidanceBatchReview({
+          requests: [],
+          pins: [
+            {
+              id: 'fixture',
+              group_id: 'fixture',
+              repository: 'fixture',
+              requested_ref: 'main',
+              commit: 'a',
+              rules: 0.5,
+              skills: 0,
+            },
+          ],
+        }),
+    },
+    {
+      field: 'a non-string Rulesync update state',
+      parse: () => parseRulesyncUpdateReport({ state: ['current'], executable_version: null, sources: [] }),
+    },
+  ])('rejects $field (HS2-D3SXNB)', ({ parse }) => {
+    expect(parse).toThrow(ServerResponseShapeError);
   });
   it('validates the optional guidance interview contract (HS2-YGV9RN)', () => {
     const review = {
