@@ -1486,6 +1486,7 @@ dependencies = [
  "hotsheet-sync",
  "hotsheet-ticketing",
  "include_dir",
+ "same-file",
  "semver",
  "serde",
  "serde_json",

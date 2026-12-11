@@ -14,6 +14,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use hotsheet_ticketing::settings::{Scope, Settings, SettingsError};
+use same_file::Handle;
 
 use crate::mcp_local_layer::{LocalMcpBlock, LocalMcpEdit, LocalMcpOutcome};
 use crate::{Plugin, all_plugins, default_dirs};
@@ -215,6 +216,7 @@ pub struct SetupPlan {
     pub changes: Vec<PlannedChange>,
     pub tools: Vec<ToolSetupFindings>,
     project: PathBuf,
+    checkout_identity: Handle,
     operations: Vec<PlannedOperation>,
 }
 
@@ -480,6 +482,15 @@ pub enum SetupError {
     InvalidPushPolicy(String),
     #[error("push_policy changed since setup was planned; rerun setup to use the current policy")]
     StalePushPolicy,
+    #[error("could not identify setup checkout at {path}: {source}")]
+    CheckoutIdentity {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error(
+        "checkout changed since setup was planned or its identity is unavailable at {0}; create a fresh setup plan"
+    )]
+    StaleCheckout(String),
     #[error("settings transaction: {0}")]
     Settings(#[from] SettingsError),
     #[error("unknown MCP config format '{format}' for plugin '{id}'")]
@@ -1058,6 +1069,20 @@ fn plan_refresh_setup_holding(
     plugin_dirs: &[PathBuf],
     held: &HashSet<String>,
 ) -> Result<SetupPlan, SetupError> {
+    // Keep the original directory open so its native identity cannot be recycled
+    // while the plan still holds merged contents from that checkout (HS2-KN1AT8).
+    let checkout_identity = Handle::from_path(project_dir)
+        .and_then(|handle| {
+            if handle.as_file().metadata()?.is_dir() {
+                Ok(handle)
+            } else {
+                Err(std::io::Error::from(std::io::ErrorKind::NotADirectory))
+            }
+        })
+        .map_err(|source| SetupError::CheckoutIdentity {
+            path: project_dir.display().to_string(),
+            source,
+        })?;
     let mut fs = PlanFs::for_setup();
     let policy = read_push_policy(&fs, project_dir)?;
     let external_guidance = rulesync_owns_guidance(&fs, project_dir)?;
@@ -1161,18 +1186,37 @@ fn plan_refresh_setup_holding(
         changes,
         tools,
         project: project_dir.to_path_buf(),
+        checkout_identity,
         operations,
     })
 }
 
 /// Apply exactly the operations produced by [`plan_refresh_setup_in`].
 pub fn apply_setup_plan(plan: SetupPlan) -> Result<RefreshReport, SetupError> {
-    apply_operations(&plan.project, plan.operations)
-        .map_err(|error| error.with_notices(&plan.report.set_up))?;
+    apply_operations_with_preflight(&plan.project, plan.operations, || {
+        check_checkout_identity(&plan.project, &plan.checkout_identity)
+    })
+    .map_err(|error| error.with_notices(&plan.report.set_up))?;
     Ok(plan.report)
 }
 
+fn check_checkout_identity(project: &Path, planned: &Handle) -> Result<(), SetupError> {
+    if Handle::from_path(project).is_ok_and(|current| &current == planned) {
+        return Ok(());
+    }
+    Err(SetupError::StaleCheckout(project.display().to_string()))
+}
+
 fn apply_operations(project: &Path, operations: Vec<PlannedOperation>) -> Result<(), SetupError> {
+    apply_operations_with_preflight(project, operations, || Ok(()))
+}
+
+fn apply_operations_with_preflight(
+    project: &Path,
+    operations: Vec<PlannedOperation>,
+    preflight: impl Fn() -> Result<(), SetupError>,
+) -> Result<(), SetupError> {
+    preflight()?;
     let shared_path = operations.iter().find_map(|operation| match operation {
         PlannedOperation::Write(path, _) if path.ends_with(SHARED_SETTINGS_PATH) => Some(path),
         _ => None,
@@ -1187,6 +1231,8 @@ fn apply_operations(project: &Path, operations: Vec<PlannedOperation>) -> Result
         .to_path_buf();
     let settings = Settings::for_project(&settings_project);
     settings.with_scope_lock(Scope::Shared, || {
+        // The checkout may have changed while waiting for the shared settings writer.
+        preflight()?;
         let mut operations = operations;
         for operation in &mut operations {
             let PlannedOperation::Write(path, contents) = operation else {
@@ -6437,6 +6483,140 @@ section = "instructions.md"
         let mut files = BTreeMap::new();
         visit(root, root, &mut files);
         files
+    }
+
+    fn setup_checkout_fixture(root: &Path, prefix: &str) {
+        use hotsheet_ticketing::{FsStore, StoreMetadata};
+
+        std::fs::create_dir(root).unwrap();
+        FsStore::init(root, &StoreMetadata::new(prefix)).unwrap();
+        std::fs::write(
+            root.join("AGENTS.md"),
+            format!("{prefix} checkout notes.\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".mcp.json"),
+            format!(r#"{{"mcpServers":{{"{prefix}-local":{{"command":"fixture"}}}}}}"#),
+        )
+        .unwrap();
+        // Refresh must also select an already-managed Claude checkout on a machine without Claude.
+        let skill = root.join(".claude/skills/hotsheet/SKILL.md");
+        std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        std::fs::write(skill, "<!-- hotsheet-skill-version: 0 -->\nOld skill.\n").unwrap();
+    }
+
+    #[test]
+    fn hs2_kn1at8_refresh_rejects_replaced_checkout_without_writing() {
+        let fixture = tempfile::tempdir().unwrap();
+        let checkout = fixture.path().join("checkout");
+        let moved = fixture.path().join("moved");
+        let replacement = fixture.path().join("replacement");
+        setup_checkout_fixture(&checkout, "OLD");
+        setup_checkout_fixture(&replacement, "NEW");
+        let enabled = HashSet::from(["claude".into()]);
+        let plan = plan_refresh_setup_in(&checkout, &checkout, Some(&enabled), &[]).unwrap();
+        for path in ["AGENTS.md", ".mcp.json"] {
+            assert!(plan.changes.iter().any(|change| change.path == path));
+        }
+        let moved_before = snapshot_files(&checkout);
+        let replacement_before = snapshot_files(&replacement);
+
+        std::fs::rename(&checkout, &moved).unwrap();
+        std::fs::rename(&replacement, &checkout).unwrap();
+
+        let error = apply_setup_plan(plan).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("checkout changed since setup was planned")
+        );
+        assert_eq!(snapshot_files(&checkout), replacement_before);
+        assert_eq!(snapshot_files(&moved), moved_before);
+
+        let fresh = plan_refresh_setup_in(&checkout, &checkout, Some(&enabled), &[]).unwrap();
+        apply_setup_plan(fresh).unwrap();
+        let instructions = std::fs::read_to_string(checkout.join("AGENTS.md")).unwrap();
+        assert!(instructions.starts_with("NEW checkout notes.\n"));
+        let mcp: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(checkout.join(".mcp.json")).unwrap()).unwrap();
+        assert_eq!(mcp["mcpServers"]["NEW-local"]["command"], "fixture");
+        assert!(mcp["mcpServers"]["hotsheet"].is_object());
+        assert!(mcp["mcpServers"]["OLD-local"].is_null());
+
+        let missing = plan_refresh_setup_in(&checkout, &checkout, Some(&enabled), &[]).unwrap();
+        std::fs::rename(&checkout, &replacement).unwrap();
+        let error = apply_setup_plan(missing).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("checkout changed since setup was planned")
+        );
+        assert!(!checkout.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hs2_kn1at8_refresh_rechecks_checkout_after_shared_settings_lock() {
+        use std::cell::Cell;
+        use std::os::unix::fs::symlink;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let original = fixture.path().join("original");
+        let replacement = fixture.path().join("replacement");
+        let checkout = fixture.path().join("checkout");
+        let next_link = fixture.path().join("next-link");
+        let shared = fixture.path().join("shared-settings");
+        setup_checkout_fixture(&original, "OLD");
+        setup_checkout_fixture(&replacement, "NEW");
+        let original_before = snapshot_files(&original);
+        let replacement_before = snapshot_files(&replacement);
+        std::fs::create_dir(&shared).unwrap();
+        // Both valid checkouts use the same settings lock. Switching the alias keeps
+        // the path continuously present while changing the directory it identifies.
+        symlink(&shared, original.join(".hotsheet2")).unwrap();
+        symlink(&shared, replacement.join(".hotsheet2")).unwrap();
+        symlink(&original, &checkout).unwrap();
+        symlink(&replacement, &next_link).unwrap();
+        let enabled = HashSet::from(["claude".into()]);
+        let plan = plan_refresh_setup_in(&checkout, &checkout, Some(&enabled), &[]).unwrap();
+        assert!(
+            plan.changes
+                .iter()
+                .any(|change| change.path == SHARED_SETTINGS_PATH)
+        );
+
+        let (ready, preflight_done) = mpsc::channel();
+        let error = std::thread::scope(|scope| {
+            let apply = Settings::for_project(&checkout)
+                .with_scope_lock(Scope::Shared, || {
+                    let apply = scope.spawn(move || {
+                        let first = Cell::new(true);
+                        apply_operations_with_preflight(&plan.project, plan.operations, || {
+                            check_checkout_identity(&plan.project, &plan.checkout_identity)?;
+                            if first.replace(false) {
+                                ready.send(()).unwrap();
+                            }
+                            Ok(())
+                        })
+                    });
+                    preflight_done
+                        .recv_timeout(Duration::from_secs(10))
+                        .unwrap();
+                    std::fs::rename(&next_link, &checkout).unwrap();
+                    apply
+                })
+                .unwrap();
+            apply.join().unwrap().unwrap_err()
+        });
+        assert!(matches!(error, SetupError::StaleCheckout(_)));
+        assert!(!shared.join("settings.json").exists());
+        std::fs::remove_file(original.join(".hotsheet2")).unwrap();
+        std::fs::remove_file(replacement.join(".hotsheet2")).unwrap();
+        assert_eq!(snapshot_files(&original), original_before);
+        assert_eq!(snapshot_files(&replacement), replacement_before);
     }
 
     #[test]
