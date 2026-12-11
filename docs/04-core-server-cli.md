@@ -2817,6 +2817,8 @@ the checkout-scoped command runner uses the code-project root; HS1 migration set
 code-project root so imported shell and AI command buttons retain their working-directory
 semantics without embedding a shell-formatted `cd` string. Definitions, run history,
 lookup, and cancellation are isolated by checkout on a shared server.
+The server records a successful cancel signal before publishing the resulting
+exit. A natural exit observed first retains its completion state (HS2-H4CXHV).
 The command editor sends `X-Hotsheet-Command-Write-Session` and an increasing
 `X-Hotsheet-Command-Write-Sequence` with each `PUT /commands`. Both headers must
 be present together. The server returns `409` when a request's sequence is no

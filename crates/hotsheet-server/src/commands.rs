@@ -565,6 +565,15 @@ impl CommandManager {
     /// a change event, a process that exited on its own is left for its waiter to settle,
     /// and an unknown, evicted or other-project id is [`CancelError::NotFound`].
     pub fn cancel_for(&self, project: &str, id: &str) -> Result<CommandRun, CancelError> {
+        self.cancel_for_after_signal(project, id, |_| {})
+    }
+
+    fn cancel_for_after_signal(
+        &self,
+        project: &str,
+        id: &str,
+        after_signal: impl FnOnce(Option<&hotsheet_process_journal::TrackedChild>),
+    ) -> Result<CommandRun, CancelError> {
         let child = {
             let runs = self.runs.lock_or_recover();
             let run = runs
@@ -577,17 +586,13 @@ impl CommandManager {
                 _ => return Ok(run.view.clone()),
             }
         };
-        {
-            // The waiter polls under this same lock, so an exit observed here wins the race
-            // and the waiter records it as `completed`.
-            let mut child = child.lock_or_recover();
-            match child.try_wait() {
-                Ok(Some(_)) => return self.view_for(project, id),
-                Ok(None) => child
-                    .kill()
-                    .map_err(|error| CancelError::Kill(error.to_string()))?,
-                Err(error) => return Err(CancelError::Kill(error.to_string())),
-            }
+        // The waiter polls this same child. Keep the guard through the state update so
+        // it cannot reap a successfully cancelled child while the run is still running.
+        let mut process = child.lock_or_recover();
+        match process.try_wait() {
+            Ok(Some(_)) => return self.view_for(project, id),
+            Ok(None) => {}
+            Err(error) => return Err(CancelError::Kill(error.to_string())),
         }
         let view = {
             let mut runs = self.runs.lock_or_recover();
@@ -599,9 +604,14 @@ impl CommandManager {
                 // A concurrent cancel already settled it.
                 return Ok(run.view.clone());
             }
+            process
+                .kill()
+                .map_err(|error| CancelError::Kill(error.to_string()))?;
+            after_signal(Some(&process));
             run.view.state = "cancelled".into();
             run.view.clone()
         };
+        drop(process);
         if let Some(callback) = &self.on_change {
             callback(view.clone());
         }
@@ -1093,6 +1103,54 @@ mod tests {
             .iter()
             .filter(|(run, from_waiter)| !from_waiter && run.id == id && run.state == "cancelled")
             .count()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hs2_h4cxhv_successful_cancel_wins_before_the_waiter_reaps() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let store = tempfile::tempdir().unwrap();
+        let (manager, events) = recording_manager(store.path(), &[("wait", "exec sleep 30")]);
+        let run = manager.start("wait").unwrap();
+        let child = manager.runs.lock_or_recover()[&run.id]
+            .child
+            .as_ref()
+            .unwrap()
+            .clone();
+        let pid = child.lock_or_recover().id();
+        let mut signalled = false;
+        let reply = manager
+            .cancel_for_after_signal("", &run.id, |guarded_child| {
+                signalled = true;
+                if let Some(guarded_child) = guarded_child {
+                    assert_eq!(guarded_child.id(), pid);
+                } else {
+                    // In the stock path the child guard has dropped. Force the real
+                    // waiter to finish before the cancellation path can update the map.
+                    await_waiter(&events, &run.id);
+                }
+            })
+            .unwrap();
+        let settled = await_waiter(&events, &run.id);
+        let status = child.lock_or_recover().try_wait().unwrap().unwrap();
+        assert!(
+            signalled,
+            "the cancellation must successfully signal the live child"
+        );
+        assert_eq!(
+            status.signal(),
+            Some(libc::SIGKILL),
+            "the waiter must reap a killed child"
+        );
+        assert_eq!(
+            reply.state, "cancelled",
+            "successful kill with waiter state {}",
+            settled.state
+        );
+        assert_eq!(settled.state, "cancelled");
+        assert_eq!(cancel_transitions(&events, &run.id), 1);
+        assert_eq!(manager.cancel(&run.id).unwrap().state, settled.state);
     }
 
     /// HS2-PAG7HG: a long-running run stays in history and cancellable however many runs
