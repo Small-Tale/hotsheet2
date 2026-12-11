@@ -7430,6 +7430,11 @@ that a subsequent external write reaches the rearmed index.
 HS2-2CA8A9 exercises a retained watcher target after its store is moved. Startup leaves
 the vanished parent absent, can create a missing `tickets/` child in a valid store, and
 accepts the same child when another startup creates it. A file at that path remains intact.
+HS2-7CS248 moves a synthetic Git store after real registration and before watcher startup.
+`crates/hotsheet-server/src/checkout_source_hosting_tests.rs` restores that store, reopens it
+concurrently, and verifies that the single restarted watcher indexes an external write in
+the retained index. A different store at the same path and a rehost of the primary leave
+the registered-store watcher map alone.
 
 ### Probe-proven native registrations (HS2-190GDZ)
 

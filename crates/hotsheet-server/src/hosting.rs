@@ -105,6 +105,16 @@ impl AppState {
         let initialization = self.host.initialization_lock(&id);
         let _initializing = initialization.lock_or_recover();
         if self.host.contains(&id) {
+            // HS2-7CS248: registration can survive a failed startup while the store is gone.
+            // Reuse the validated entry after it returns. The server owns the primary watcher.
+            if !self
+                .watchers
+                .with_lock(|watchers| watchers.contains_key(&id))
+                && let Some(entry) = self.host.get(&id)
+                && !Arc::ptr_eq(&entry.index, &self.index)
+            {
+                self.start_registered_store_watcher(&id, entry);
+            }
             return Ok(false);
         }
         // HS2-726EXJ: every hosted store is a ticket source and must be an owned or
@@ -192,12 +202,19 @@ impl AppState {
                 .lock_or_recover()
                 .insert(project, path);
         }
-        let store_root = store.root().to_path_buf();
-        let watched_id = id.clone();
+        self.start_registered_store_watcher(&id, entry);
+        // Advertise the newly-hosted store for discovery (real run only; a no-op in tests).
+        self.register_store_instance(store.root());
+        Ok(true)
+    }
+
+    /// Start a watcher while holding the source's initialization lock.
+    fn start_registered_store_watcher(&self, id: &str, entry: StoreEntry) {
+        let store_root = entry.store.root().to_path_buf();
         match spawn_watcher_for(
             WatchTarget {
                 entry,
-                store_id: id,
+                store_id: id.to_owned(),
                 host: self.host.clone(),
                 local_write_hashes: self.local_write_hashes.clone(),
                 external_announcements: self.external_announcements.clone(),
@@ -210,16 +227,16 @@ impl AppState {
             registered_watcher_backend(),
         ) {
             Ok(handle) => {
-                let mut w = self.watchers.lock_or_recover();
-                w.insert(watched_id, handle);
+                let mut watchers = self.watchers.lock_or_recover();
+                // Unhosting removes the entry before taking this lock to drop its watcher.
+                if self.host.contains(id) {
+                    watchers.insert(id.to_owned(), handle);
+                }
             }
             Err(e) => {
                 tracing::warn!(store = %store_root.display(), error = %e, "store watcher failed to start")
             }
         }
-        // Advertise the newly-hosted store for discovery (real run only; a no-op in tests).
-        self.register_store_instance(&store_root);
-        Ok(true)
     }
 
     /// HS2-GMYHNT: ask the checkout's repository monitor, if one runs, to compare once more,
