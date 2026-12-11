@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { expect, type Page, test } from '@playwright/test';
@@ -19,18 +21,27 @@ import {
 
 test('selects current local server, CLI, and migrator binaries from the real checkout', () => {
   const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const selected = releaseBinaryEnvironment(root, {});
-  const suffix = process.platform === 'win32' ? '.exe' : '';
-  for (const [variable, name] of [
-    ['HOTSHEET_SERVER_BIN', 'hotsheet-server'],
-    ['HOTSHEET_CLI_BIN', 'hotsheet-cli'],
-    ['HOTSHEET_MIGRATE_BIN', 'hotsheet-migrate'],
-  ] as const) {
-    const binary = selected[variable].replaceAll('\\', '/');
-    expect(binary).toMatch(/\/target\/(?:debug|release)\/hotsheet-(?:server|cli|migrate)(?:\.exe)?$/);
-    expect(binary.endsWith(`${name}${suffix}`)).toBe(true);
+  const target = resolve(root, process.env.CARGO_TARGET_DIR || 'target');
+  // HS2-VDGWY1: give the ordinary selector a private default-layout view of a gate-owned target.
+  const fixtureRoot =
+    target === join(root, 'target') ? undefined : mkdtempSync(join(tmpdir(), 'hotsheet-compatibility-'));
+  try {
+    if (fixtureRoot) symlinkSync(target, join(fixtureRoot, 'target'), 'junction');
+    const selected = releaseBinaryEnvironment(fixtureRoot ?? root, {});
+    const suffix = process.platform === 'win32' ? '.exe' : '';
+    for (const [variable, name] of [
+      ['HOTSHEET_SERVER_BIN', 'hotsheet-server'],
+      ['HOTSHEET_CLI_BIN', 'hotsheet-cli'],
+      ['HOTSHEET_MIGRATE_BIN', 'hotsheet-migrate'],
+    ] as const) {
+      const binary = selected[variable].replaceAll('\\', '/');
+      expect(binary).toMatch(/\/target\/(?:debug|release)\/hotsheet-(?:server|cli|migrate)(?:\.exe)?$/);
+      expect(binary.endsWith(`${name}${suffix}`)).toBe(true);
+    }
+    expect(selected.HOT_SHEET_BUILD_REVISION).toMatch(/^source-sha256:[0-9a-f]{64}$/);
+  } finally {
+    if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true });
   }
-  expect(selected.HOT_SHEET_BUILD_REVISION).toMatch(/^source-sha256:[0-9a-f]{64}$/);
 });
 
 const contractFile = (name: string) => fileURLToPath(new URL(`../../../docs/contracts/v1/${name}`, import.meta.url));
