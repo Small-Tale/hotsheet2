@@ -636,10 +636,9 @@ test('HS2-MRQDJW a failed patch comparison cannot authorize a branch deletion', 
 
     const hook = resolve(f.repo, '.githooks/reference-transaction');
     const original = readFileSync(hook, 'utf8');
-    // Simulate Git emitting apparently usable output before the history read fails.
+    // An empty revision list is evidence only when the comparison succeeds.
     const fault = `git() {
-  if [[ "$1" == cherry && "$2" == refs/remotes/broken/main ]]; then
-    echo '- ${tip}'
+  if [[ "$1" == rev-list && "$4" == refs/remotes/broken/main...* ]]; then
     return 17
   fi
   command git "$@"
@@ -655,6 +654,47 @@ test('HS2-MRQDJW a failed patch comparison cannot authorize a branch deletion', 
     assert.equal(git('rev-parse', 'handoff'), tip);
 
     git('update-ref', 'refs/remotes/good/main', published);
+    git('branch', '-D', 'handoff');
+    assert.equal(git('for-each-ref', '--format=%(refname)', 'refs/heads/handoff'), '');
+  } finally {
+    f.dispose();
+  }
+});
+
+test('HS2-5XM9BT keeps a merge with a unique resolution even when its parents are published', () => {
+  const f = fixture();
+  try {
+    const git = (...args) => run('git', args, f.repo).trim();
+    const base = git('rev-parse', 'main');
+    const parent = (branch) => {
+      git('switch', '-q', '-c', branch, base);
+      put(resolve(f.repo, 'conflict.txt'), `${branch}\n`);
+      git('add', 'conflict.txt');
+      git('commit', '-q', '-m', branch);
+      return git('rev-parse', 'HEAD');
+    };
+    const left = parent('left');
+    const right = parent('right');
+
+    git('switch', '-q', 'main');
+    const resolution = (label) => {
+      put(resolve(f.repo, 'conflict.txt'), `${label}\n`);
+      git('add', 'conflict.txt');
+      return git('commit-tree', git('write-tree'), '-p', left, '-p', right, '-m', label);
+    };
+    const published = resolution('published resolution');
+    const tip = resolution('local handoff resolution');
+    assert.equal(git('show', '-s', '--format=%P', published), git('show', '-s', '--format=%P', tip));
+    assert.notEqual(git('rev-parse', `${published}^{tree}`), git('rev-parse', `${tip}^{tree}`));
+
+    const tracking = 'refs/remotes/origin/main';
+    git('update-ref', tracking, published);
+    git('branch', 'handoff', tip);
+    git('config', 'core.hooksPath', '.githooks');
+    assert.throws(() => git('branch', '-D', 'handoff'), /HS2-WRNJXN: refusing to delete branch 'handoff'/);
+    assert.equal(git('rev-parse', 'handoff'), tip);
+
+    git('update-ref', tracking, tip);
     git('branch', '-D', 'handoff');
     assert.equal(git('for-each-ref', '--format=%(refname)', 'refs/heads/handoff'), '');
   } finally {

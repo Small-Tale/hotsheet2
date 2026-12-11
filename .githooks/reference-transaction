@@ -39,12 +39,10 @@ shipped_as_patches() {
   local tip=$1 upstream comparison
   while read -r upstream; do
     [[ -z "$upstream" ]] && continue
-    # HS2-MRQDJW: a failed comparison can emit incomplete patch evidence.
-    comparison=$(git cherry "$upstream" "$tip" 2>/dev/null) || continue
-    case "$comparison" in
-      +*|*$'\n'+*) continue ;;
-      *) return 0 ;;
-    esac
+    # HS2-MRQDJW: a failed comparison can emit incomplete evidence.
+    # HS2-5XM9BT: include every unmatched merge while filtering equivalent ordinary patches.
+    comparison=$(git rev-list --right-only --cherry-pick "$upstream...$tip" -- 2>/dev/null) || continue
+    [[ -z "$comparison" ]] && return 0
   done < <(git for-each-ref --format='%(refname)' 'refs/remotes/*/main')
   return 1
 }

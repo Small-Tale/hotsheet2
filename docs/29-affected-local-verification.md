@@ -65,9 +65,10 @@ The hook allows the delete when another local branch still contains the tip, or 
 remote-tracking branch does. It also allows it when every commit is on a remote `main` as
 an equal patch, which covers a cherry-picked handoff. Patch equivalence requires
 a successful Git comparison. After a read failure, the hook can still accept
-proof from another tracking branch (HS2-MRQDJW). It allows `git branch -m` renames,
-and it allows `verified-worktree-cleanup`'s deletes, since that script only removes merged
-branches.
+proof from another tracking branch (HS2-MRQDJW). Each merge commit needs exact
+reachability because distinct resolutions can share the same parents (HS2-5XM9BT).
+The hook allows `git branch -m` renames and `verified-worktree-cleanup` removals
+of merged branches.
 
 Otherwise it aborts the transaction and names the fix: push the branch as
 `merge-pending/<SLUG>` first, which the workflow already requires of any handoff. For a
