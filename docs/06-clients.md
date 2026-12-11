@@ -280,7 +280,10 @@ requests share one supervision per store, so a start launches at most one server
 reports one phase sequence (HS2-EVNG66). The Vite development host routes it to the bridge
 too. Reload and the failure detail stay hidden through every phase until the boot guard's
 failure phase shows them, whatever button rules the bundle's stylesheets bring (HS2-EVNG66).
-A host without the route falls back to "Starting the Hot Sheet server…". The first mount into
+A host without the route falls back to "Starting the Hot Sheet server…". A transient
+transport failure retries the same revision with bounded backoff while preserving the
+last shown phase (HS2-ZE8NHK). If the retries run out, the generic phase appears.
+Mounting or aborting ends any pending retry. The first mount into
 `#app`, the application or the pairing screen, replaces it. Its phases live in
 `clients/web/src/launch-screen.ts`; its rules ship inline in `index.html` because no
 stylesheet has loaded when it first paints.

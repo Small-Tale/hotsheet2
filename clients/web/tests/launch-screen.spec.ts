@@ -144,6 +144,51 @@ async function editDocument(page: Page, edit: (html: string) => string) {
   );
 }
 
+test('HS2-ZE8NHK resumes real launch phases from the last revision after a transient failure', async ({ page }) => {
+  await editDocument(page, (html) =>
+    html.replace(
+      /<meta name="hotsheet-browser-auth" content="local"\s*\/?>/,
+      '<meta name="hotsheet-browser-auth" content="remote">',
+    ),
+  );
+  const polls: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/__hotsheet/server-start') polls.push(url.search);
+  });
+  await page.route('**/__hotsheet/server-start*', (route) => {
+    const after = new URL(route.request().url()).searchParams.get('after');
+    if (after === null) return route.fulfill({ json: { revision: 3, phase: 'joining' } });
+    if (after === '3') return route.fulfill({ json: { revision: 4, phase: 'connecting' } });
+    return new Promise<void>(() => {});
+  });
+  const interrupted = await hold(page, '**/__hotsheet/server-start?after=3&wait_ms=*');
+  const session = await hold(page, '**/__hotsheet/remote-auth/me');
+  await page.goto('/');
+  await session.requested;
+  await interrupted.requested;
+  await expect(launchScreen(page)).toHaveAttribute('data-launch-phase', 'joining');
+  await interrupted.release((route) => route.fulfill({ status: 503, json: { error: 'temporarily unavailable' } }));
+  await expect(launchScreen(page)).toHaveAttribute('data-launch-phase', 'connecting');
+  const status = launchScreen(page).getByText('Connecting to the Hot Sheet server…');
+  await expect(status).toBeVisible();
+  await expect(launchProgress(page)).toHaveAttribute('aria-valuenow', '4');
+  expect(polls.slice(0, 3)).toEqual(['?wait_ms=0', '?after=3&wait_ms=20000', '?after=3&wait_ms=20000']);
+
+  for (const [step, width] of [1440, 820, 390, 1440].entries()) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(status).toBeInViewport();
+    await page.screenshot({ path: `target/visual-captures/hs2-ze8nhk-connecting-${step}-${width}.png` });
+  }
+
+  await session.release((route) =>
+    route.fulfill({ status: 401, json: { error: 'Remote session required.', code: 'session_required' } }),
+  );
+  await expect(page.locator('[data-component="remote-auth-screen"]')).toBeVisible();
+  await expect(launchScreen(page)).toHaveCount(0);
+  expect(polls.at(-1)).toBe('?after=4&wait_ms=20000');
+});
+
 const bootFailure = (page: Page) => page.locator('[data-boot-failure]');
 
 test('HS2-C10P75 an entry module that cannot load turns the launch screen into a failure with Reload', async ({

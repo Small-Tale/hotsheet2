@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import indexHtml from '../index.html?raw';
+import { boundedBackoffMs, TRANSIENT_RETRY_LIMIT } from './bounded-backoff';
 import {
   formatLaunchWait,
   LAUNCH_ELAPSED_TICK_MS,
@@ -126,6 +127,83 @@ describe('launch screen server phases (HS2-BMZV1D)', () => {
     expect(bridge.requests[3]).toMatch(/after=3&/);
     controller.abort();
     await watching;
+  });
+
+  it('HS2-ZE8NHK resumes the same phase poll after a transient bridge failure', async () => {
+    vi.useFakeTimers();
+    const doc = shippedDocument(),
+      bridge = scriptedBridge(),
+      controller = new AbortController();
+    const watching = watchServerStartPhases(doc, { signal: controller.signal, request: bridge.request });
+    try {
+      await bridge.answer({ revision: 3, phase: 'joining' });
+      await vi.advanceTimersByTimeAsync(LAUNCH_PHASE_THRESHOLD_MS);
+      expect(screenOf(doc).dataset.launchPhase).toBe('joining');
+      await bridge.answer({ error: 'temporarily unavailable' }, 503);
+      await vi.advanceTimersByTimeAsync(boundedBackoffMs(1) - 1);
+      expect(bridge.requests).toHaveLength(2);
+      expect(screenOf(doc).dataset.launchPhase).toBe('joining');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(bridge.requests).toHaveLength(3);
+      expect(bridge.requests[2]).toContain('after=3&');
+      await bridge.answer({ revision: 4, phase: 'connecting' });
+      await vi.advanceTimersByTimeAsync(LAUNCH_PHASE_THRESHOLD_MS);
+      expect(screenOf(doc).dataset.launchPhase).toBe('connecting');
+    } finally {
+      controller.abort();
+      await watching;
+    }
+  });
+
+  it('HS2-ZE8NHK falls back after the transient retry budget is exhausted', async () => {
+    vi.useFakeTimers();
+    const doc = shippedDocument(),
+      bridge = scriptedBridge(),
+      controller = new AbortController();
+    const watching = watchServerStartPhases(doc, { signal: controller.signal, request: bridge.request });
+    try {
+      for (let failure = 1; failure <= TRANSIENT_RETRY_LIMIT; failure += 1) {
+        await bridge.answer({ error: 'temporarily unavailable' }, 503);
+        if (failure < TRANSIENT_RETRY_LIMIT) await vi.advanceTimersByTimeAsync(boundedBackoffMs(failure));
+      }
+      await watching;
+      expect(screenOf(doc).dataset.launchPhase).toBe('document');
+      await vi.advanceTimersByTimeAsync(LAUNCH_PHASE_THRESHOLD_MS);
+      expect(screenOf(doc).dataset.launchPhase).toBe('starting');
+      expect(bridge.requests).toHaveLength(TRANSIENT_RETRY_LIMIT);
+    } finally {
+      controller.abort();
+      await watching;
+    }
+  });
+
+  it('HS2-ZE8NHK falls back without retrying an unsupported response', async () => {
+    vi.useFakeTimers();
+    const doc = shippedDocument(),
+      bridge = scriptedBridge(),
+      controller = new AbortController();
+    const watching = watchServerStartPhases(doc, { signal: controller.signal, request: bridge.request });
+    await bridge.answer(null);
+    await watching;
+    await vi.advanceTimersByTimeAsync(LAUNCH_PHASE_THRESHOLD_MS);
+    expect(screenOf(doc).dataset.launchPhase).toBe('starting');
+    expect(bridge.requests).toHaveLength(1);
+    controller.abort();
+  });
+
+  it('HS2-ZE8NHK cancels a backed-off poll when the application mounts', async () => {
+    vi.useFakeTimers();
+    const doc = shippedDocument(),
+      bridge = scriptedBridge(),
+      controller = new AbortController();
+    const watching = watchServerStartPhases(doc, { signal: controller.signal, request: bridge.request });
+    await bridge.answer({ error: 'temporarily unavailable' }, 503);
+    expect(vi.getTimerCount()).toBe(1);
+    doc.querySelector('#app')!.replaceChildren(doc.createElement('div'));
+    controller.abort();
+    await watching;
+    expect(vi.getTimerCount()).toBe(0);
+    expect(bridge.requests).toHaveLength(1);
   });
 
   it('stops when the application mounts during a pending poll, leaving nothing armed', async () => {

@@ -4,6 +4,9 @@
  * first `mount()` into `#app` (the application or the remote pairing screen) replaces it.
  */
 
+import { ApiHttpError } from './api';
+import { retryTransient } from './bounded-backoff';
+
 export type LaunchPhase = 'document' | 'finding' | 'starting' | 'joining' | 'connecting';
 
 export interface LaunchPhaseCopy {
@@ -95,6 +98,7 @@ export async function watchServerStartPhases(
 ): Promise<void> {
   // Read through a function: the flag changes across each `await`, which narrowing cannot see.
   const stopped = () => signal.aborted;
+  const screenShown = () => root.querySelector('[data-launch-screen]') !== null;
   let pending: ReturnType<typeof setTimeout> | undefined;
   // The phase last settled and when it began; a repeated answer keeps its start (HS2-EVNG66).
   let current: { phase: string; since: number } | undefined;
@@ -132,18 +136,25 @@ export async function watchServerStartPhases(
     { once: true },
   );
   let after: number | undefined;
-  while (!stopped() && root.querySelector('[data-launch-screen]')) {
+  while (!stopped() && screenShown()) {
     const query = after === undefined ? `wait_ms=0` : `after=${after}&wait_ms=${SERVER_START_WAIT_MS}`;
-    let snapshot: { revision?: unknown; phase?: unknown };
+    let snapshot: { revision?: unknown; phase?: unknown } | null;
     try {
-      const response = await request(`/__hotsheet/server-start?${query}`, { signal });
-      if (!response.ok) throw new Error(`server-start ${response.status}`);
+      const response = await retryTransient(
+        async () => {
+          const result = await request(`/__hotsheet/server-start?${query}`, { signal });
+          if (!result.ok) throw new ApiHttpError(`server-start ${result.status}`, result.status);
+          return result;
+        },
+        { signal, wanted: screenShown },
+      );
       snapshot = (await response.json()) as typeof snapshot;
     } catch {
-      if (!stopped()) settle(fallback);
+      if (!stopped() && screenShown()) settle(fallback);
       return;
     }
-    if (typeof snapshot.revision !== 'number' || typeof snapshot.phase !== 'string') {
+    if (stopped() || !screenShown()) break;
+    if (typeof snapshot?.revision !== 'number' || typeof snapshot.phase !== 'string') {
       settle(fallback);
       return;
     }
