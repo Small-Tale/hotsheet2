@@ -7,6 +7,32 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import packageJson from '../package.json';
 
+function rawWebSocketLinesInRoutes(path: string, text: string): number[] {
+  if (!text.includes('routeWebSocket')) return [];
+  // HS2-3MM6RZ: this scan walks down the AST and supplies the source file for text and offsets.
+  const file = ts.createSourceFile(path, text, {
+    languageVersion: ts.ScriptTarget.Latest,
+    jsDocParsingMode: ts.JSDocParsingMode.ParseNone,
+  });
+  const lines: number[] = [];
+  const inspectRoute = (node: ts.Node) => {
+    if (ts.isNewExpression(node) && node.expression.getText(file).endsWith('WebSocket'))
+      lines.push(file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1);
+    ts.forEachChild(node, inspectRoute);
+  };
+  const findRoute = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === 'routeWebSocket'
+    )
+      inspectRoute(node);
+    else ts.forEachChild(node, findRoute);
+  };
+  findRoute(file);
+  return lines;
+}
+
 describe('web ESLint policy', () => {
   it('HS2-7KXGMC schedules the cold policy route before parallel unit work without dropping fast-suite coverage', () => {
     const config = readFileSync(new URL('../vitest.config.ts', import.meta.url), 'utf8');
@@ -142,29 +168,8 @@ describe('web ESLint policy', () => {
           continue;
         }
         if (!/\.[cm]?[jt]sx?$/.test(entry.name)) continue;
-        const text = readFileSync(path, 'utf8');
-        if (!text.includes('routeWebSocket(')) continue;
-        // HS2-3MM6RZ: this scan walks down the AST and supplies the source file for text and offsets.
-        const file = ts.createSourceFile(path, text, {
-          languageVersion: ts.ScriptTarget.Latest,
-          jsDocParsingMode: ts.JSDocParsingMode.ParseNone,
-        });
-        const name = relative(tests, path).split(sep).join('/');
-        const inspectRoute = (node: ts.Node) => {
-          if (ts.isNewExpression(node) && node.expression.getText(file).endsWith('WebSocket'))
-            offenders.push(`${name}:${String(file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1)}`);
-          ts.forEachChild(node, inspectRoute);
-        };
-        const findRoute = (node: ts.Node) => {
-          if (
-            ts.isCallExpression(node) &&
-            ts.isPropertyAccessExpression(node.expression) &&
-            node.expression.name.text === 'routeWebSocket'
-          )
-            inspectRoute(node);
-          else ts.forEachChild(node, findRoute);
-        };
-        findRoute(file);
+        for (const line of rawWebSocketLinesInRoutes(path, readFileSync(path, 'utf8')))
+          offenders.push(`${relative(tests, path).split(sep).join('/')}:${String(line)}`);
       }
     };
     scan(tests);
@@ -175,6 +180,20 @@ describe('web ESLint policy', () => {
     expect(helper).toContain("upstream.on('error', closeRoute);");
     expect(fixture).toMatch(/if \(host\) \{\n\s+stoppedHosts\.add\(host\);/);
   }, 20_000);
+
+  it.each([
+    ['whitespace', ' '],
+    ['a comment', ' /* synthetic route */ '],
+  ])('HS2-4X3317 checks raw sockets in a routeWebSocket call formatted with %s', (_label, separator) => {
+    const text = [
+      "void new WebSocket('ws://example.invalid');",
+      `page.routeWebSocket${separator}('/synthetic', () => {`,
+      '  void new WebSocketServer();',
+      "  void new globalThis.WebSocket('ws://example.invalid');",
+      '});',
+    ].join('\n');
+    expect(rawWebSocketLinesInRoutes('synthetic.ts', text)).toEqual([4]);
+  });
 
   it('HS2-QY232J waits for the terminal drawer to finish opening before using New Drawer Item', () => {
     // New Drawer Item slides with the ~220 ms drawer-open transition; under load a click during it

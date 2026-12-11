@@ -891,6 +891,8 @@ HS2-3VCGG1 moves the TypeScript program build out of the first typed `src/` lint
 
 HS2-3MM6RZ separates ESLint configuration loading (30 s) from typed program warm-up (90 s) in `src/eslint-policy.test.ts`. Only the typed `src/` lint proofs wait for the program. The routeWebSocket policy has a 20 s case budget and inspects candidate ASTs without constructing parent links or parsing JSDoc.
 
+HS2-4X3317 checks the method name before parsing route candidates. The same policy test finds the raw WebSocket constructor when whitespace or comments separate the method name from the parentheses.
+
 HS2-RK20BH makes `tests/ticket-creator-visual.spec.ts` sample a row's surface alpha only from a connected node. A detached row has no computed background, and the canvas then keeps its default opaque black (alpha 255), which is the failure seen after the return to wide. The sampler re-resolves the row until it is connected. The spec passed 8/8 alone and 16/16 alongside the creator-search spec under 6 CPU burners, retries off.
 
 HS2-RT4WW7 fixes a WebKit race in `tests/ticket-reader-stack.spec.ts` "keeps inline feedback replies and choices per linked reader frame". After the return from phone to wide width, the linked frame re-renders and can replace its Respond button after the locator resolves it. A trace showed the clicked button detached in the failing run, so no handler ran. The test now finds and clicks the button in one synchronous step, scoped to the linked frame's id, and asserts the clicked button was connected. It passed 12/12 in WebKit and 3/3 in Chromium with retries off. The app's Respond path was traced and is unchanged.
