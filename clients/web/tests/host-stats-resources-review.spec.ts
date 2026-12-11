@@ -1,20 +1,20 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { HostHardwareFrame, HostNetworkKind } from '../src/host-hardware-feed';
 import { formatByteRate } from '../src/host-hardware-readings';
 import type { HostHealthSnapshot } from '../src/host-health';
 import { demoHardwareFrame } from '../src/ux-demo/host-gauge-fixtures';
 import { demoHostHealth } from '../src/ux-demo/live-section-fixtures';
-import { mockHostHardwareChannel } from './host-hardware-channel-fixture';
+import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 /**
  * The Host Stats page changes from the maintainer's Resources review (HS2-2DEZ8F), exercised in the real
- * app on an isolated server. Synthetic hardware frames arrive on the host channel. CPU still uses its
- * long poll (HS2-A6AYZ7).
+ * app on an isolated server. Synthetic CPU and hardware frames share the host channel.
  */
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
@@ -28,8 +28,12 @@ async function openHostStatsPage(
   { snapshot, hardware, cpu }: { snapshot: HostHealthSnapshot; hardware: HostHardwareFrame; cpu?: HostCpuFrame },
 ) {
   const apiPath = `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`;
+  const socketPath = `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}/rt/host/ws`;
   await page.routeWebSocket(/.*/, (route) => void route.close());
-  const hardwareFeed = await mockHostHardwareChannel(page, apiPath, hardware);
+  const hostChannel = await mockHostChannel(page, socketPath, {
+    [HOST_HARDWARE_TOPIC]: hardware,
+    ...(cpu ? { [HOST_CPU_TOPIC]: cpu } : {}),
+  });
   let hardwareSequence = hardware.seq;
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
     route.fulfill({
@@ -51,11 +55,6 @@ async function openHostStatsPage(
     }
   });
   await page.route(/\/host-health(\?.*)?$/u, (route) => route.fulfill({ json: snapshot }));
-  if (cpu)
-    await page.route('**/host-health/cpu*', async (route) => {
-      if (new URL(route.request().url()).searchParams.has('after')) return;
-      await route.fulfill({ json: cpu }).catch(() => undefined);
-    });
   await page.goto('/');
   await openMockedProject(page);
   const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
@@ -67,9 +66,11 @@ async function openHostStatsPage(
   return {
     sidebar,
     host,
-    hardwareFollowers: hardwareFeed.followers,
+    hardwareFollowers: () => hostChannel.followers(HOST_HARDWARE_TOPIC),
+    cpuFollowers: () => hostChannel.followers(HOST_CPU_TOPIC),
+    hostConnections: hostChannel.connections,
     publish: (frame: Omit<HostHardwareFrame, 'seq'>) => {
-      hardwareFeed.publish({ ...frame, seq: ++hardwareSequence });
+      hostChannel.publish(HOST_HARDWARE_TOPIC, { ...frame, seq: ++hardwareSequence });
     },
   };
 }
@@ -94,16 +95,18 @@ test('HS2-5K3XFW Host Stats follows hardware only while the project sidebar is v
     });
     await page.clock.setFixedTime(now);
     await page.setViewportSize({ width: WIDTHS[0], height: 900 });
-    const { host, hardwareFollowers, publish } = await openHostStatsPage(page, server, {
+    const { host, hardwareFollowers, cpuFollowers, hostConnections, publish } = await openHostStatsPage(page, server, {
       snapshot: hostSnapshot(now),
       hardware,
     });
     await expect.poll(hardwareFollowers).toBe(1);
+    await expect.poll(cpuFollowers).toBe(1);
+    expect(hostConnections()).toBe(1);
     const network = host.locator('[data-host-hardware="network"]');
     await expect(network.getByText('Wi-Fi (en0)', { exact: true })).toBeVisible();
 
     await setLeftRail(page, false);
-    await expect.poll(hardwareFollowers).toBe(0);
+    await expect.poll(() => [hardwareFollowers(), cpuFollowers(), hostConnections()]).toEqual([0, 0, 0]);
     const next = demoHardwareFrame(now);
     next.readings!.network.interfaces[0].name = 'Synthetic new interface';
     publish(next);

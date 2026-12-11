@@ -8,7 +8,7 @@ import type { StatsRightNowProps } from '../components/stats-right-now';
 import type { StatsThisMacProps } from '../components/stats-this-mac';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { featureOn } from '../feature-areas';
-import type { HostCpuFeedState } from '../host-cpu-feed';
+import type { HostCpuFeed } from '../host-cpu-feed';
 import type { HostHealthResourceState } from '../host-health-resource';
 import type { Project } from '../interactions/types';
 import type { LiveStateStore } from '../live-state';
@@ -27,11 +27,8 @@ export interface StatsGlanceDependencies {
   terminalGroups: Signal<TerminalDashboardGroup[]>;
   /** The server host's health for the This Mac cards (HS2-NS0AYR). */
   hostHealth?: { state: Signal<HostHealthResourceState> };
-  /**
-   * The live CPU feed (HS2-CPFBWP). It long-polls only while Stats shows on a visible page, so a hidden
-   * Stats page or a background tab issues no request.
-   */
-  hostCpu?: { state: Signal<HostCpuFeedState>; start(): void; stop(): void; running(): boolean };
+  /** A live feed for the local host reached through the current project API path (HS2-A6AYZ7). */
+  hostCpu?: { apiPath(): string; createFeed(apiPath: string): HostCpuFeed };
   /** Whether the document is visible; defaults to visible. */
   pageVisible?: Signal<boolean>;
   /** Why the last disk choice failed (HS2-NHK8V8). */
@@ -116,11 +113,25 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     void refreshOvernight();
   }
 
-  // The live CPU feed follows Stats' visibility (HS2-CPFBWP); it never runs on a timer of its own.
+  const cpu = signal<{ apiPath: string; feed: HostCpuFeed } | undefined>(undefined);
+  // Visibility and path changes bound the Stats subscription (HS2-CPFBWP, HS2-A6AYZ7).
   const disposeCpu = effect(() => {
     const watching = shellMode.value === 'stats' && (dependencies.pageVisible?.value ?? true);
-    if (watching) dependencies.hostCpu?.start();
-    else dependencies.hostCpu?.stop();
+    const source = dependencies.hostCpu;
+    const current = cpu.peek();
+    if (!watching || !source) {
+      current?.feed.stop();
+      return;
+    }
+    const apiPath = source.apiPath();
+    if (current?.apiPath === apiPath) {
+      current.feed.start();
+      return;
+    }
+    current?.feed.stop();
+    const feed = source.createFeed(apiPath);
+    feed.start();
+    cpu.value = { apiPath, feed };
   });
   // The store's signal changes only when a newer snapshot applies, so this marks each live update.
   const disposeApplied = effect(() => {
@@ -231,18 +242,18 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
   /** The This Mac cards' input: the pushed server-host snapshot (HS2-NS0AYR). */
   function thisMac(): StatsThisMacProps | undefined {
     if (!dependencies.hostHealth) return undefined;
-    const cpu = dependencies.hostCpu,
-      frame = cpu?.state.value.frame;
+    const feed = cpu.value?.feed,
+      frame = feed?.state.value.frame;
     return {
       state: dependencies.hostHealth.state.value,
-      ...(frame !== undefined && cpu?.running() === true ? { liveCpu: frame } : {}),
+      ...(frame !== undefined && feed?.running() === true ? { liveCpu: frame } : {}),
       ...(dependencies.hostDiskMessage?.value === undefined ? {} : { diskMessage: dependencies.hostDiskMessage.value }),
     };
   }
 
   function dispose() {
     disposeCpu();
-    dependencies.hostCpu?.stop();
+    cpu.peek()?.feed.stop();
     disposeApplied();
     disposeClock();
     if (timer !== undefined) stopTimer(timer);

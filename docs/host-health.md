@@ -287,11 +287,13 @@ per-core CPU every 2 seconds:
     platforms), and from any frame whose core count differs.
 - **No ring traffic.** Frames are not change events. They never enter the cursored ring or
   `/ws/poll`, so the threshold-crossing replay is unchanged.
-- **Client.** The web client (`clients/web/src/host-cpu-feed.ts`) long-polls while a Stats, Systems,
-  or sidebar CPU surface shows on a visible page. Leaving the surface or hiding the page aborts
-  its request in flight. The sidebar starts fresh when it changes servers, after the selected
-  view has painted. After a failure or an `unavailable` frame, the client waits before asking
-  again, starting at 1 second and doubling to at most 30 seconds. A good frame resets the wait.
+- **Client.** Visible Stats, sidebar and Systems surfaces follow `host_cpu` through their project
+  API paths (HS2-A6AYZ7). A paired machine without an open project, a Stats view with only its direct
+  host API, and a protocol mismatch use `clients/web/src/host-cpu-feed.ts` to long-poll. Leaving the
+  surface or hiding the page releases the topic subscription or aborts the current request. A new
+  API path starts a fresh feed. The sidebar waits for its selected view to paint. After a long-poll
+  failure or an `unavailable` frame, the client waits before asking again, starting at 1 second and
+  doubling to at most 30 seconds. A good frame resets the wait.
   The This Mac CPU card shows the live busy percent, the core count, and a per-core meter
   (`CpuCoreMeter`). It falls back to the snapshot whenever the feed has no live frame.
 - **Core types in the meter (HS2-MS8V19).** With kinds, the meter draws the highest-performance

@@ -3,6 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import { HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC } from '../src/host-channel-feed';
+import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { HostHardwareFrame } from '../src/host-hardware-feed';
 import { isMobileViewport } from '../src/mobile-layout';
 import { remoteProjectId } from '../src/remote-projects/identity';
@@ -10,13 +12,14 @@ import { demoHardwareFrame, hostGaugeDemoReadings } from '../src/ux-demo/host-ga
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { demoHostHealth, demoLiveCiRuns, demoLiveState } from '../src/ux-demo/live-section-fixtures';
 import { fakeGithubActions } from './fake-github-actions';
-import { mockHostHardwareChannel } from './host-hardware-channel-fixture';
+import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
+const hostSocketPath = (id: string) => `/__hotsheet/project-api/${encodeURIComponent(id)}/rt/host/ws`;
 
 /** Live CI fixtures use the real monitor with a loopback provider and a synthetic token. */
 async function watchedCiFixture() {
@@ -326,11 +329,9 @@ test('HS2-E335AQ names the store volume in Host Stats Storage by its volume name
     snapshot.valid_until_ms = now + 60_000;
     await page.clock.setFixedTime(now);
     await page.routeWebSocket(/.*/, (route) => void route.close());
-    const hardware = await mockHostHardwareChannel(
-      page,
-      `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`,
-      frame,
-    );
+    const hardware = await mockHostChannel(page, hostSocketPath(server.checkoutId), {
+      [HOST_HARDWARE_TOPIC]: frame,
+    });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openProject(page, server, async () => {
       await page.route(/\/host-health(\?.*)?$/u, (route) => route.fulfill({ json: snapshot }));
@@ -339,7 +340,7 @@ test('HS2-E335AQ names the store volume in Host Stats Storage by its volume name
     await sidebar.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
     const host = sidebar.locator('[data-host-resource-summary="page"]');
     await expect(host).toBeVisible({ timeout: 30_000 });
-    await expect.poll(hardware.followers).toBe(1);
+    await expect.poll(() => hardware.followers(HOST_HARDWARE_TOPIC)).toBe(1);
     for (const [step, width] of [1440, 760, 390, 1440].entries()) {
       await showProjectSidebarAt(page, width);
       // The paged view slides Host Stats in; capture once it rests.
@@ -384,7 +385,9 @@ test('HS2-7NM16H keeps the Network I/O box readings inside the box without overl
     };
     await page.clock.setFixedTime(now);
     await page.routeWebSocket(/.*/, (route) => void route.close());
-    await mockHostHardwareChannel(page, `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`, frame);
+    await mockHostChannel(page, hostSocketPath(server.checkoutId), {
+      [HOST_HARDWARE_TOPIC]: frame,
+    });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openProject(page, server);
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
@@ -674,8 +677,7 @@ test('project sidebar Live section shows reported main CI as a chip only when it
 // single request; queued and failed runs read `CI · queued` and `CI failed`. Captured wide, medium, narrow,
 // and wide again, in light and dark.
 // HS2-RV6YTR: the AI graph's six-minute axis ends at the gauges' own render time, so the line slides left
-// on each host gauge tick, from data already pushed: no request draws it. The test serves the CPU long poll
-// itself, so each gauge tick is one frame it sends.
+// on each host gauge tick, from data already pushed. The test publishes one CPU frame for each gauge tick.
 // HS2-G3FYYM, HS2-2W0XBE: drawn history only slides. Every point of the previous tick reappears 2 s further
 // left at the same height, and the line ends at the newest complete 10 s bucket, just short of the right edge.
 test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requests', async ({ page }, testInfo) => {
@@ -707,24 +709,14 @@ test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requ
       },
     },
   });
-  // The CPU long poll: the first read answers at once; each later read waits for the test's next frame.
-  let seq = 1,
-    busy = 20;
-  const held: Array<() => void> = [];
-  const frame = () => ({
+  const frame = (seq: number, busyPercent: number): HostCpuFrame => ({
     seq,
     status: 'live',
-    busy_percent: busy,
+    busy_percent: busyPercent,
     core_percent: [],
     sampled_at: new Date(now).toISOString(),
     interval_ms: 2_000,
   });
-  const tick = async (percent: number) => {
-    await expect.poll(() => held.length, { timeout: 15_000 }).toBeGreaterThan(0);
-    seq += 1;
-    busy = percent;
-    for (const answer of held.splice(0)) answer();
-  };
   const requests: string[] = [];
   page.on('request', (request) => {
     const url = new URL(request.url());
@@ -732,17 +724,15 @@ test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requ
   });
   try {
     await page.routeWebSocket(/.*/, (route) => void route.close());
+    const hostCpu = await mockHostChannel(page, hostSocketPath(server.checkoutId), {
+      [HOST_CPU_TOPIC]: frame(1, 20),
+    });
     await page.clock.setFixedTime(now);
     await page.setViewportSize({ width: 1440, height: 900 });
     await openProject(page, server, async () => {
       await page.route('**/live-state', (route) => {
         const live = state();
         return route.fulfill({ json: { epoch_ms: live.epoch_ms, stores: [live] } });
-      });
-      await page.route('**/host-health/cpu*', async (route) => {
-        if (new URL(route.request().url()).searchParams.has('after'))
-          await new Promise<void>((resolve) => held.push(resolve));
-        await route.fulfill({ json: frame() }).catch(() => undefined);
       });
     });
     const resources = page.locator('#app-left-rail').locator('[data-host-resource-summary="compact"]'),
@@ -759,11 +749,11 @@ test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requ
     const label = await graph.getAttribute('aria-label'),
       before = requests.filter((path) => path.endsWith('/live-state')).length;
     // Three gauge ticks two seconds apart: on each, the CPU value and the AI line change together.
-    for (const percent of [30, 40, 50]) {
+    for (const [index, percent] of [30, 40, 50].entries()) {
       const previous = await points();
       now += 2_000;
       await page.clock.setFixedTime(now);
-      await tick(percent);
+      hostCpu.publish(HOST_CPU_TOPIC, frame(index + 2, percent));
       await expect(cpu).toHaveAccessibleName(`CPU: ${percent}%`);
       await expect.poll(points).not.toBe(previous);
       // Every point but the cut at the left edge moved left by 2 s of a 360 s, 120-unit window (about
@@ -789,7 +779,6 @@ test('HS2-RV6YTR slides the sidebar AI graph on the host gauge tick without requ
       await resources.screenshot({ path: testInfo.outputPath(`hs2-rv6ytr-${width}.png`) });
     }
   } finally {
-    for (const answer of held.splice(0)) answer();
     await server.stop(page);
   }
 });
@@ -805,11 +794,9 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
       void route.close();
     });
     // Keep the project change stream on its real long poll and serve independent hardware on its own socket.
-    const hardware = await mockHostHardwareChannel(
-      page,
-      `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`,
-      demoHardwareFrame(Date.now()),
-    );
+    const hardware = await mockHostChannel(page, hostSocketPath(server.checkoutId), {
+      [HOST_HARDWARE_TOPIC]: demoHardwareFrame(Date.now()),
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     // One ordered log of the page's requests and of the change deliveries that may cause one. A delivery is
     // logged before the page receives it, so any request it causes follows it here (HS2-WGPTMS).
@@ -833,7 +820,7 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const live = sidebar.locator('[data-component="project-live-section"]');
     await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
-    await expect.poll(hardware.followers).toBe(1);
+    await expect.poll(() => hardware.followers(HOST_HARDWARE_TOPIC)).toBe(1);
     const chip = live.locator('[data-live-chip="ci"]'),
       // The run has a page, so the chip is a link with its own hover title (HS2-P46CQ5, HS2-AS98S9).
       hint = chip;
@@ -2228,26 +2215,22 @@ test('HS2-MKCJZN leads the Host Stats Resources box with a full-width per-core m
     snapshot.sampled_at = new Date(now).toISOString();
     snapshot.valid_until_ms = now + 60_000;
     let cores: number[] = [];
+    const frame = (seq: number, corePercent: number[]): HostCpuFrame => ({
+      seq,
+      status: 'live',
+      busy_percent: 44,
+      core_percent: corePercent,
+      sampled_at: snapshot.sampled_at,
+      interval_ms: 2_000,
+    });
     await page.clock.setFixedTime(now);
     await page.routeWebSocket(/.*/, (route) => void route.close());
+    const hostCpu = await mockHostChannel(page, hostSocketPath(server.checkoutId), {
+      [HOST_CPU_TOPIC]: frame(1, cores),
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     await openProject(page, server, async () => {
       await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
-      await page.route('**/host-health/cpu*', async (route) => {
-        if (new URL(route.request().url()).searchParams.has('after')) return;
-        await route
-          .fulfill({
-            json: {
-              seq: 1,
-              status: 'live',
-              busy_percent: 44,
-              core_percent: cores,
-              sampled_at: snapshot.sampled_at,
-              interval_ms: 2_000,
-            },
-          })
-          .catch(() => undefined);
-      });
     });
     const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first();
     const host = sidebar.locator('[data-host-resource-summary="page"]');
@@ -2274,8 +2257,9 @@ test('HS2-MKCJZN leads the Host Stats Resources box with a full-width per-core m
         expect(geometry.overflow, label).toBeLessThanOrEqual(1);
       }).toPass({ timeout: 10_000 });
     };
-    for (const count of [8, 12, 32]) {
-      cores = Array.from({ length: count }, (_, index) => [0, 100, 35, 82][index % 4]);
+    for (const [index, count] of [8, 12, 32].entries()) {
+      cores = Array.from({ length: count }, (_, coreIndex) => [0, 100, 35, 82][coreIndex % 4]);
+      hostCpu.publish(HOST_CPU_TOPIC, frame(index + 2, cores));
       await page.reload();
       await sidebar.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
       await expect(host).toBeVisible({ timeout: 30_000 });
@@ -2308,10 +2292,6 @@ test('HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps
 }, testInfo) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
-  let endLiveFrame = () => {};
-  const frameUnavailable = new Promise<void>((resolve) => {
-    endLiveFrame = resolve;
-  });
   try {
     const now = Date.now();
     const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', server.checkoutId);
@@ -2334,33 +2314,26 @@ test('HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps
     await page.routeWebSocket(/.*/, (route) => {
       void route.close();
     });
+    const hostCpu = await mockHostChannel(page, hostSocketPath(remoteId), {
+      [HOST_CPU_TOPIC]: {
+        seq: 1,
+        status: 'live',
+        busy_percent: 44,
+        core_percent: cores,
+        sampled_at: snapshot.sampled_at,
+        interval_ms: 2_000,
+      },
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     await openProject(
       page,
       server,
       async () => {
         await page.route(`**${remotePath}/host-health`, (route) => route.fulfill({ json: snapshot }));
-        await page.route(`**${remotePath}/host-health/cpu*`, async (route) => {
-          const after = new URL(route.request().url()).searchParams.get('after');
-          if (after === '1') await frameUnavailable;
-          else if (after !== null) return;
-          const live = after === null;
-          await route
-            .fulfill({
-              json: {
-                seq: live ? 1 : 2,
-                status: live ? 'live' : 'unavailable',
-                busy_percent: live ? 44 : null,
-                core_percent: live ? cores : [],
-                sampled_at: live ? snapshot.sampled_at : null,
-                interval_ms: 2_000,
-              },
-            })
-            .catch(() => undefined);
-        });
       },
       remoteId,
     );
+    await expect.poll(() => hostCpu.followers(HOST_CPU_TOPIC)).toBe(1);
 
     const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first();
     const compact = sidebar.locator('[data-host-resource-summary="compact"]');
@@ -2392,7 +2365,14 @@ test('HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps
       }
     }
 
-    endLiveFrame();
+    hostCpu.publish(HOST_CPU_TOPIC, {
+      seq: 2,
+      status: 'unavailable',
+      busy_percent: null,
+      core_percent: [],
+      sampled_at: null,
+      interval_ms: 2_000,
+    });
     await expect(coreMeter).toHaveCount(0);
     await expect(trend).toBeVisible();
     await expect(cpu).toHaveAttribute('aria-valuenow', '18');
@@ -2401,7 +2381,6 @@ test('HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps
     await expect(compact.getByRole('img', { name: 'Recent CPU usage, percent' })).toHaveCount(0);
     await expect(aggregateCpu(compact)).toHaveAttribute('aria-valuenow', '18');
   } finally {
-    endLiveFrame();
     await server.stop(page);
   }
 });
@@ -2460,7 +2439,7 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
     await page.routeWebSocket(/.*/, (route) => {
       void route.close();
     });
-    const hardware = await mockHostHardwareChannel(page, remotePath, starting);
+    const hardware = await mockHostChannel(page, hostSocketPath(remoteId), { [HOST_HARDWARE_TOPIC]: starting });
     await page.setViewportSize({ width: 1280, height: 900 });
     let hardwareHttpReads = 0;
     page.on('request', (request) => {
@@ -2484,7 +2463,7 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
       },
       remoteId,
     );
-    await expect.poll(hardware.followers).toBe(1);
+    await expect.poll(() => hardware.followers(HOST_HARDWARE_TOPIC)).toBe(1);
 
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const tabs = sidebar.getByRole('tablist', { name: 'Project sidebar pages' });
@@ -2516,7 +2495,7 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
     await expect(disk.getByText('900 GB free')).toBeVisible();
     await captureStorage('warming-up');
 
-    hardware.publish(ready);
+    hardware.publish(HOST_HARDWARE_TOPIC, ready);
     await expect(disk).toHaveAttribute('data-reading-status', 'ready');
     await expect(disk.getByText('External SSD', { exact: true })).toBeVisible();
     await expect(disk.getByText('2 MB/s', { exact: true })).toBeVisible();
@@ -2569,7 +2548,7 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
       }
     }
 
-    hardware.publish(degraded);
+    hardware.publish(HOST_HARDWARE_TOPIC, degraded);
     await expect(disk).toHaveAttribute('data-reading-status', 'unavailable');
     await expect(disk).toContainText('Storage activity: Unavailable');
     await expect(disk.getByText('900 GB free')).toBeVisible();

@@ -5,6 +5,7 @@ import { describeRequestFailure } from '../bounded-backoff';
 import type { SystemsInspectorProps } from '../components/systems-inspector';
 import type { SystemsSidebarProps, SystemsToolCapacityState } from '../components/systems-sidebar';
 import type { SystemsViewProps } from '../components/systems-view';
+import { createChannelHostCpuFeed, type HostChannel } from '../host-channel-feed';
 import { createHostCpuFeed, type HostCpuFeed, type HostCpuFeedOptions } from '../host-cpu-feed';
 import type { HostHealthSnapshot } from '../host-health';
 import type { HostHealthResourceState } from '../host-health-resource';
@@ -67,6 +68,8 @@ export interface SystemsDependencies {
   /** A remote tab's pushed host health (HS2-K4DY5G). */
   remoteHealth: (projectId: string) => HostHealthSnapshot | undefined;
   api: (projectId: string) => SystemsApi | undefined;
+  /** The selected open project's shared host channel (HS2-A6AYZ7). */
+  projectCpuChannel?: (projectId: string) => HostChannel | undefined;
   /**
    * HS2-CMXKK2: a paired remote's machine reads through the bridge's machine path for its binding,
    * for a remote with no open tab. Absent where the bridge offers none (a plain browser): such a
@@ -90,7 +93,7 @@ export interface SystemsDependencies {
 /**
  * The Systems screen (HS2-DR0ZSQ): which machine is selected and the live reads behind it. While the
  * screen shows on a visible page it keeps one capacity long poll per connected machine and the live
- * CPU long poll for the selected one; leaving the screen or hiding the page stops them all. AI Tool
+ * CPU feed for the selected one. Leaving the screen or hiding the page stops them all. AI Tool
  * Capacity is read once each time the screen opens. Nothing here runs on a timer.
  */
 export function createSystemsController(dependencies: SystemsDependencies) {
@@ -283,8 +286,7 @@ export function createSystemsController(dependencies: SystemsDependencies) {
       );
     }
   });
-  // The live CPU long poll follows the selected machine; another machine starts a fresh feed, since
-  // a frame sequence belongs to one server.
+  // A new selected machine owns a fresh CPU feed and frame sequence.
   const disposeCpu = effect(() => {
     const machine = current.value;
     const running = cpu.peek();
@@ -299,11 +301,14 @@ export function createSystemsController(dependencies: SystemsDependencies) {
     }
     running?.feed.stop();
     const projectId = key;
-    const feed = createHostCpuFeed(() => {
-      const reads = readsFor(projectId);
-      if (!reads) throw new Error('This project is no longer open.');
-      return reads.api;
-    }, dependencies.cpuOptions);
+    const pollFeed = () =>
+      createHostCpuFeed(() => {
+        const reads = readsFor(projectId);
+        if (!reads) throw new Error('This project is no longer open.');
+        return reads.api;
+      }, dependencies.cpuOptions);
+    const channel = machine.projectId ? dependencies.projectCpuChannel?.(machine.projectId) : undefined;
+    const feed = channel ? createChannelHostCpuFeed(() => channel, pollFeed) : pollFeed();
     cpu.value = { machineId: machine.id, projectId, feed };
     feed.start();
   });

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
 import type { StatsDashboardState } from '../components/stats-dashboard';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
+import type { HostCpuFeedState } from '../host-cpu-feed';
 import type { HostHealthResourceState } from '../host-health-resource';
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
@@ -180,20 +181,26 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
     test.controller.dispose();
   });
 
-  it('HS2-CPFBWP runs the live CPU feed only while Stats shows on a visible page', () => {
+  it('HS2-CPFBWP HS2-A6AYZ7 runs only the visible Stats host feed and replaces it when the API path changes', () => {
     const shellMode = signal<ProjectTabBarMode>('project');
     const pageVisible = signal(true);
-    let running = false;
-    const feed = {
-      state: signal({}),
-      start: vi.fn(() => {
-        running = true;
-      }),
-      stop: vi.fn(() => {
-        running = false;
-      }),
-      running: () => running,
+    const apiPath = signal('/first');
+    const makeFeed = () => {
+      let running = false;
+      return {
+        state: signal<HostCpuFeedState>({}),
+        start: vi.fn(() => {
+          running = true;
+        }),
+        stop: vi.fn(() => {
+          running = false;
+        }),
+        running: () => running,
+      };
     };
+    const first = makeFeed(),
+      second = makeFeed();
+    const createFeed = vi.fn((path: string) => (path === '/first' ? first : second));
     const hostHealth = {
       state: signal<HostHealthResourceState>({ snapshot: hostHealthFixture('normal'), loading: false }),
     };
@@ -205,18 +212,18 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
       analyticsByProject: signal<Record<string, StatsDashboardState>>({}),
       terminalGroups: signal<TerminalDashboardGroup[]>([]),
       hostHealth,
-      hostCpu: feed,
+      hostCpu: { apiPath: () => apiPath.value, createFeed },
       pageVisible,
       setInterval: () => 1,
       clearInterval: () => undefined,
     });
-    expect(running).toBe(false);
+    expect(createFeed).not.toHaveBeenCalled();
     shellMode.value = 'stats';
-    expect(running).toBe(true);
+    expect(first.running()).toBe(true);
     pageVisible.value = false;
-    expect(running).toBe(false);
+    expect(first.running()).toBe(false);
     pageVisible.value = true;
-    expect(running).toBe(true);
+    expect(first.running()).toBe(true);
     // The live frame reaches the cards only while the feed runs.
     const frame = {
       seq: 2,
@@ -226,14 +233,22 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
       core_percent: [9],
       interval_ms: 2000,
     };
-    feed.state.value = { frame };
+    first.state.value = { frame };
     expect(controller.thisMac()?.liveCpu).toEqual(frame);
+    apiPath.value = '/second';
+    expect(first.running()).toBe(false);
+    expect(second.running()).toBe(true);
+    expect(controller.thisMac()?.liveCpu).toBeUndefined();
+    const current = { ...frame, seq: 1, busy_percent: 23 };
+    second.state.value = { frame: current };
+    expect(controller.thisMac()?.liveCpu).toEqual(current);
     shellMode.value = 'project';
-    expect(running).toBe(false);
+    expect(second.running()).toBe(false);
     expect(controller.thisMac()?.liveCpu).toBeUndefined();
     shellMode.value = 'stats';
+    expect(controller.thisMac()?.liveCpu).toEqual(current);
+    expect(createFeed.mock.calls).toEqual([['/first'], ['/second']]);
     controller.dispose();
-    expect(running).toBe(false);
-    expect(feed.start).toHaveBeenCalledTimes(3);
+    expect(second.running()).toBe(false);
   });
 });

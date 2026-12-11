@@ -1,8 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import type { LiveStoreState } from '../src/api';
+import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
+import type { HostCpuFrame } from '../src/host-cpu-feed';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { appRequests } from './app-requests';
+import { mockHostChannel } from './host-channel-fixture';
 import { showProjectSidebarAt } from './project-sidebar-layout';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -33,6 +36,16 @@ const capabilities = {
 
 const MINUTE = 60_000;
 const FIXTURE_NOW = Date.UTC(2026, 0, 1, 0, 1, 2);
+const projectApiPath = (id: string) => `/__hotsheet/project-api/${id}`;
+const hostSocketPath = (id: string) => `/__hotsheet/project-api/${id}/rt/host/ws`;
+const unsupportedCpu: HostCpuFrame = {
+  seq: 0,
+  status: 'unsupported',
+  sampled_at: null,
+  busy_percent: null,
+  core_percent: [],
+  interval_ms: 2000,
+};
 
 /** A live snapshot in the server's exact shape (HS2-JTTQMY); synthetic names only. */
 function liveStore(id: string, checkout: string, now: number, overrides: Partial<LiveStoreState> = {}): LiveStoreState {
@@ -114,7 +127,7 @@ async function openMockedProjects(page: Page, beforeLoad?: () => Promise<void>) 
           root,
           name: root.split('/').at(-1),
           stores: [`${root}.hs2`],
-          apiPath: `/__hotsheet/project-api/${id}`,
+          apiPath: projectApiPath(id),
         },
       });
     }
@@ -208,18 +221,7 @@ test('HS2-EQFKM2 HS2-Y3E10H the Workspace Grid Gauges page shows the compact hos
       average_percent: [12, 14, 17],
     };
     await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
-    await page.route('**/host-health/cpu*', (route) =>
-      route.fulfill({
-        json: {
-          seq: 0,
-          status: 'unsupported',
-          sampled_at: null,
-          busy_percent: null,
-          core_percent: [],
-          interval_ms: 2000,
-        },
-      }),
-    );
+    await mockHostChannel(page, hostSocketPath('demo-checkout'), { [HOST_CPU_TOPIC]: unsupportedCpu });
   });
   // HS2-Y3E10H: the Project sidebar's compact HostResourceSummary, with no per-disk or per-interface rows.
   const host = currentPanel(pager).locator('[data-host-resource-summary="compact"]');
@@ -246,18 +248,7 @@ test('HS2-0WVTWP the Workspace Grid sidebar pages to Host Stats, the Project sid
   snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
   const { pager } = await openWorkspaceGrid(page, async () => {
     await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
-    await page.route('**/host-health/cpu*', (route) =>
-      route.fulfill({
-        json: {
-          seq: 0,
-          status: 'unsupported',
-          sampled_at: null,
-          busy_percent: null,
-          core_percent: [],
-          interval_ms: 2000,
-        },
-      }),
-    );
+    await mockHostChannel(page, hostSocketPath('demo-checkout'), { [HOST_CPU_TOPIC]: unsupportedCpu });
   });
   // The host reported, so Host Stats follows Completion, Gauges, and Triage.
   const dots = pager.getByRole('tablist', { name: 'Sidebar pages' });
@@ -287,10 +278,7 @@ test('HS2-0WVTWP a remembered Host Stats page shows Completion while the host ha
   });
   const { pager } = await openWorkspaceGrid(page, async () => {
     await page.route('**/host-health', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
-    await page.route('**/host-health/cpu*', (route) => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
-    await page.route('**/host-health/hardware*', (route) =>
-      route.fulfill({ status: 503, json: { error: 'unavailable' } }),
-    );
+    await mockHostChannel(page, hostSocketPath('demo-checkout'));
   });
   await expect(pager).toHaveAttribute('data-page', 'completion');
   await expect(pager.getByRole('tablist', { name: 'Sidebar pages' }).getByRole('tab')).toHaveCount(3);
@@ -304,14 +292,18 @@ test('HS2-JEFJAC the Gauges page host readout holds its columns still while CPU 
 }, testInfo) => {
   test.setTimeout(120_000);
   const sampledAt = new Date(FIXTURE_NOW).toISOString();
-  // A server-paced live CPU feed: each `after=<seq>` request waits for a newer frame.
-  let frames = [{ seq: 1, busy: 8 }];
-  let wake = () => {};
-  let next = new Promise<void>((resolve) => (wake = resolve));
+  const frame = (seq: number, busy: number): HostCpuFrame => ({
+    seq,
+    status: 'live',
+    sampled_at: sampledAt,
+    busy_percent: busy,
+    core_percent: [busy, busy, busy, busy],
+    interval_ms: 2000,
+  });
+  const channel = await mockHostChannel(page, hostSocketPath('demo-checkout'), { [HOST_CPU_TOPIC]: frame(1, 8) });
+  let seq = 1;
   const publish = (busy: number) => {
-    frames = [...frames, { seq: frames.length + 1, busy }];
-    wake();
-    next = new Promise<void>((resolve) => (wake = resolve));
+    channel.publish(HOST_CPU_TOPIC, frame(++seq, busy));
   };
   await page.setViewportSize({ width: 1440, height: 900 });
   const { sidebar, pager } = await openWorkspaceGrid(page, async () => {
@@ -319,23 +311,6 @@ test('HS2-JEFJAC the Gauges page host readout holds its columns still while CPU 
     snapshot.sampled_at = sampledAt;
     snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
     await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
-    await page.route('**/host-health/cpu*', async (route) => {
-      const after = Number(new URL(route.request().url()).searchParams.get('after') ?? 0);
-      while (frames.at(-1)!.seq <= after) await next;
-      const { seq, busy } = frames.at(-1)!;
-      await route
-        .fulfill({
-          json: {
-            seq,
-            status: 'live',
-            sampled_at: sampledAt,
-            busy_percent: busy,
-            core_percent: [busy, busy, busy, busy],
-            interval_ms: 2000,
-          },
-        })
-        .catch(() => undefined);
-    });
   });
   const host = currentPanel(pager).locator('[data-host-resource-summary="compact"]');
   /** Each metric column's left and right edge from the card's left edge, in reading order. */
@@ -383,24 +358,24 @@ test('HS2-A7E4H1 Host Stats goes straight to the per-core meter when switching p
 }, testInfo) => {
   test.setTimeout(120_000);
   const sampledAt = new Date(FIXTURE_NOW).toISOString();
-  type Frame = { seq: number; status: 'live' | 'starting'; cores: number[] };
-  // One server-paced CPU feed per project; a project's requests wait until the test publishes a newer frame.
-  const feeds = new Map<string, { frames: Frame[]; wake: () => void; next: Promise<void> }>();
-  const feed = (project: string) => {
-    let entry = feeds.get(project);
-    if (!entry) {
-      entry = { frames: [], wake: () => {}, next: Promise.resolve() };
-      entry.next = new Promise<void>((resolve) => (entry!.wake = resolve));
-      feeds.set(project, entry);
-    }
-    return entry;
+  const feeds = {
+    'demo-checkout': await mockHostChannel(page, hostSocketPath('demo-checkout')),
+    'other-checkout': await mockHostChannel(page, hostSocketPath('other-checkout')),
+    'quiet-checkout': await mockHostChannel(page, hostSocketPath('quiet-checkout')),
   };
-  const publish = (project: string, status: Frame['status'], cores: number[]) => {
-    const entry = feed(project);
-    entry.frames.push({ seq: entry.frames.length + 1, status, cores });
-    const wake = entry.wake;
-    entry.next = new Promise<void>((resolve) => (entry.wake = resolve));
-    wake();
+  const sequences = new Map<keyof typeof feeds, number>();
+  const publish = (project: keyof typeof feeds, status: 'live' | 'starting', cores: number[]) => {
+    const seq = (sequences.get(project) ?? 0) + 1;
+    sequences.set(project, seq);
+    const live = status === 'live';
+    feeds[project].publish(HOST_CPU_TOPIC, {
+      seq,
+      status,
+      sampled_at: live ? sampledAt : null,
+      busy_percent: live ? 40 : null,
+      core_percent: cores,
+      interval_ms: 2000,
+    });
   };
   await page.setViewportSize({ width: 1280, height: 900 });
   await openMockedProjects(page, async () => {
@@ -410,27 +385,6 @@ test('HS2-A7E4H1 Host Stats goes straight to the per-core meter when switching p
     // History is on hand, so the old fallback chart would show if the meter were not held (the reviewer's capture).
     snapshot.signals.cpu.history = { bucket_seconds: 300, ends_at: sampledAt, average_percent: [12, 14, 17] };
     await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
-    await page.route('**/host-health/cpu*', async (route) => {
-      const url = new URL(route.request().url());
-      const project = decodeURIComponent(/project-api\/([^/]+)\//.exec(url.pathname)?.[1] ?? '');
-      const entry = feed(project);
-      const after = Number(url.searchParams.get('after') ?? 0);
-      while ((entry.frames.at(-1)?.seq ?? 0) <= after) await entry.next;
-      const { seq, status, cores } = entry.frames.at(-1)!;
-      const live = status === 'live';
-      await route
-        .fulfill({
-          json: {
-            seq,
-            status,
-            sampled_at: live ? sampledAt : null,
-            busy_percent: live ? 40 : null,
-            core_percent: cores,
-            interval_ms: 2000,
-          },
-        })
-        .catch(() => undefined);
-    });
   });
   const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first();
   await sidebar.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
@@ -465,6 +419,9 @@ test('HS2-A7E4H1 Host Stats goes straight to the per-core meter when switching p
   // Another project on this computer, its feed still silent: the meter, at once, in this host's layout.
   await page.getByRole('tab', { name: 'other' }).click();
   await expect(page.getByRole('tab', { name: 'other' })).toHaveAttribute('aria-selected', 'true');
+  await expect
+    .poll(() => [feeds['demo-checkout'].followers(HOST_CPU_TOPIC), feeds['other-checkout'].followers(HOST_CPU_TOPIC)])
+    .toEqual([0, 1]);
   await expect(meter).toHaveAttribute('data-pending', 'true');
   await expect(meter).toHaveAttribute('data-cores', '8');
   await expect(host.getByRole('img', { name: '8 cores: waiting for a reading' })).toBeVisible();
@@ -681,18 +638,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
     const { sidebar, pager } = await openWorkspaceGrid(page, async () => {
       await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
-      await page.route('**/host-health/cpu*', (route) =>
-        route.fulfill({
-          json: {
-            seq: 0,
-            status: 'unsupported',
-            sampled_at: null,
-            busy_percent: null,
-            core_percent: [],
-            interval_ms: 2000,
-          },
-        }),
-      );
+      await mockHostChannel(page, hostSocketPath('demo-checkout'), { [HOST_CPU_TOPIC]: unsupportedCpu });
     });
     const hostStats = pager.getByRole('tab', { name: /: Host Stats$/ });
     const fitted = async (label: string) => {

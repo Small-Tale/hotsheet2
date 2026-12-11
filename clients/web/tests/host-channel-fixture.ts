@@ -1,0 +1,77 @@
+import type { Page, WebSocketRoute } from '@playwright/test';
+
+import { HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC } from '../src/host-channel-feed';
+import type { HostCpuFrame } from '../src/host-cpu-feed';
+import type { HostHardwareFrame } from '../src/host-hardware-feed';
+import { isRecord, stringArray, tryParseJson } from '../src/json-value';
+import { REALTIME_PROTOCOL } from '../src/realtime-protocol';
+
+type Frames = {
+  [HOST_CPU_TOPIC]: HostCpuFrame;
+  [HOST_HARDWARE_TOPIC]: HostHardwareFrame;
+};
+
+/** Serve sampler frames on the exact socket pathname supplied by each test. */
+export async function mockHostChannel(page: Page, socketPath: string, initial: Partial<Frames> = {}) {
+  const topics = [HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC] as const;
+  const latest = new Map<string, { version: number; data: Frames[keyof Frames] }>();
+  const subscriptions = new Map<WebSocketRoute, Set<string>>();
+  for (const topic of topics) {
+    const data = initial[topic];
+    if (data) latest.set(topic, { version: 1, data });
+  }
+
+  function sendLatest(socket: WebSocketRoute, topic: string) {
+    const frame = latest.get(topic);
+    if (frame) socket.send(JSON.stringify({ type: 'latest', topic, ...frame }));
+  }
+
+  await page.routeWebSocket(
+    (url) => url.pathname === socketPath,
+    (socket) => {
+      const following = new Set<string>();
+      subscriptions.set(socket, following);
+      socket.onClose(() => {
+        subscriptions.delete(socket);
+      });
+      socket.onMessage((message) => {
+        const request = tryParseJson(message.toString());
+        if (!isRecord(request)) return;
+        if (request.type === 'hello') {
+          socket.send(
+            JSON.stringify({
+              type: 'welcome',
+              protocol: REALTIME_PROTOCOL,
+              epoch: 'test-host',
+              seq: 0,
+              heartbeat_ms: 20_000,
+            }),
+          );
+        }
+        const requested = stringArray(request.topics);
+        for (const topic of topics) {
+          if (!requested.includes(topic)) continue;
+          if (request.type === 'hello' || request.type === 'subscribe') {
+            following.add(topic);
+            sendLatest(socket, topic);
+          } else if (request.type === 'unsubscribe') {
+            following.delete(topic);
+          }
+        }
+      });
+    },
+  );
+
+  return {
+    connections: () => subscriptions.size,
+    followers(topic: keyof Frames) {
+      return [...subscriptions.values()].filter((following) => following.has(topic)).length;
+    },
+    publish<Topic extends keyof Frames>(topic: Topic, data: Frames[Topic]) {
+      latest.set(topic, { version: (latest.get(topic)?.version ?? 0) + 1, data });
+      for (const [socket, following] of subscriptions) {
+        if (following.has(topic)) sendLatest(socket, topic);
+      }
+    },
+  };
+}

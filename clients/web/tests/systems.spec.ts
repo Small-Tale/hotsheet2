@@ -2,9 +2,13 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import { expect, type Page, type Request, test } from '@playwright/test';
+import WebSocket from 'ws';
 
+import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
+import { isRecord, stringArray, tryParseJson } from '../src/json-value';
 import { hostHealthFixture, LONG_PROCESS_NAME } from '../src/ux-demo/host-health-fixtures';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { setLeftRail } from './project-sidebar-layout';
+import { openUpstreamSocket, proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
 /**
@@ -21,6 +25,51 @@ const BINDING = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const TABLESS = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
 const UNREACHABLE = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
 
+/** Follow the project bridge's path mapping and forward CPU frames from the real isolated server. */
+async function proxyHostChannel(page: Page, apiPath: string, server: Server) {
+  const followers = new Set<WebSocket>();
+  let cpuFollows = 0;
+  let cpuFrames = 0;
+  const target = new URL('/rt/host/ws', server.url);
+  target.protocol = 'ws:';
+  target.searchParams.set('secret', server.secret);
+  await page.routeWebSocket(
+    (url) => url.pathname === `${apiPath}/rt/host/ws`,
+    (socket) => {
+      const peer = openUpstreamSocket(socket, target);
+      if (!peer) return;
+      socket.onMessage((message) => {
+        const request = tryParseJson(message.toString());
+        if (isRecord(request) && stringArray(request.topics).includes(HOST_CPU_TOPIC)) {
+          if (request.type === 'hello' || request.type === 'subscribe') {
+            if (!followers.has(peer)) cpuFollows++;
+            followers.add(peer);
+          } else if (request.type === 'unsubscribe') {
+            followers.delete(peer);
+          }
+        }
+        if (peer.readyState === WebSocket.OPEN) peer.send(message);
+        else if (peer.readyState === WebSocket.CONNECTING) {
+          peer.once('open', () => {
+            peer.send(message);
+          });
+        }
+      });
+      peer.on('message', (message, isBinary) => {
+        if (peer.readyState !== WebSocket.OPEN || isBinary || !Buffer.isBuffer(message)) return;
+        const text = message.toString('utf8');
+        const frame = tryParseJson(text);
+        if (isRecord(frame) && frame.type === 'latest' && frame.topic === HOST_CPU_TOPIC) cpuFrames++;
+        socket.send(text);
+      });
+      peer.on('close', () => {
+        followers.delete(peer);
+      });
+    },
+  );
+  return { followers: () => followers.size, cpuFollows: () => cpuFollows, cpuFrames: () => cpuFrames };
+}
+
 async function openMachines(page: Page, server: Server) {
   const localId = server.checkoutId;
   const apiPath = `/__hotsheet/project-api/${localId}`;
@@ -30,6 +79,8 @@ async function openMachines(page: Page, server: Server) {
   await page.routeWebSocket(/.*/u, (route) => {
     void route.close();
   });
+  const localCpu = await proxyHostChannel(page, apiPath, server);
+  const remoteCpu = await proxyHostChannel(page, remotePath, server);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>
     route.fulfill({
       status: 201,
@@ -117,7 +168,7 @@ async function openMachines(page: Page, server: Server) {
   await page.addInitScript((root) => {
     localStorage.setItem('hotsheet.open-projects', JSON.stringify([root]));
   }, server.root);
-  return { apiPath, remotePath, remoteId };
+  return { apiPath, remotePath, remoteId, localCpu, remoteCpu };
 }
 
 /**
@@ -196,7 +247,7 @@ async function capture(page: Page, name: string) {
 
 test('HS2-DR0ZSQ Systems shows this computer and each paired remote with live readings', async ({ page }) => {
   test.setTimeout(120_000);
-  const server = await realTicketServer();
+  const server = await realTicketServer({ env: { HOTSHEET_HOST_HEALTH_SAMPLER: 'on' } });
   try {
     const paths = await openMachines(page, server);
     const reads = recordReads(page, paths);
@@ -215,6 +266,7 @@ test('HS2-DR0ZSQ Systems shows this computer and each paired remote with live re
       .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-shell-mode')));
     expect(modes.indexOf('systems')).toBe(modes.indexOf('terminals') + 1);
     const systems = dashboards.getByRole('button', { name: 'Systems' });
+    const openingSystems = reads.length;
     await systems.click();
     await expect(systems).toHaveAttribute('aria-pressed', 'true');
 
@@ -246,11 +298,9 @@ test('HS2-DR0ZSQ Systems shows this computer and each paired remote with live re
         timeout: 30_000,
       })
       .toBe(true);
-    // The live CPU feed starts for the selected machine (a fixture host without a per-core reader
-    // answers `unsupported` once, and the feed stops there).
-    await expect
-      .poll(() => reads.some((read) => read.kind === 'cpu' && read.machine === 'local'), { timeout: 30_000 })
-      .toBe(true);
+    await expect.poll(paths.localCpu.followers).toBe(1);
+    await expect.poll(paths.localCpu.cpuFrames).toBeGreaterThan(0);
+    expect(paths.remoteCpu.followers()).toBe(0);
     await capture(page, 'local-1440');
 
     // The remote reads through its own tab's path, with its own live CPU feed.
@@ -271,9 +321,9 @@ test('HS2-DR0ZSQ Systems shows this computer and each paired remote with live re
     await expect(tool('codex')).toContainText('not signed in');
     await expect(tool('opencode')).toHaveAttribute('data-installed', 'false');
     await expect(tool('opencode')).toContainText('Not Installed');
-    await expect
-      .poll(() => reads.some((read) => read.kind === 'cpu' && read.machine === 'remote'), { timeout: 30_000 })
-      .toBe(true);
+    await expect.poll(paths.localCpu.followers).toBe(0);
+    await expect.poll(paths.remoteCpu.followers).toBe(1);
+    await expect.poll(paths.remoteCpu.cpuFrames).toBeGreaterThan(0);
     await expect
       .poll(() => reads.some((read) => read.kind === 'capacity' && read.machine === 'remote' && read.after !== null), {
         timeout: 30_000,
@@ -287,6 +337,8 @@ test('HS2-DR0ZSQ Systems shows this computer and each paired remote with live re
     await expect(view.locator('[data-host-context]')).toContainText('Paired Remote', { timeout: 30_000 });
     await expect(view.locator('[data-systems-section="Capabilities"]')).toContainText('Memory', { timeout: 30_000 });
     await expect(page.locator('[data-component="systems-inspector"]')).toContainText('No AI session is running here.');
+    await expect.poll(paths.remoteCpu.followers).toBe(0);
+    expect(paths.localCpu.followers()).toBe(0);
     await expect
       .poll(() => reads.some((read) => read.kind === 'cpu' && read.machine === 'tabless'), { timeout: 30_000 })
       .toBe(true);
@@ -303,13 +355,22 @@ test('HS2-DR0ZSQ Systems shows this computer and each paired remote with live re
     await expect(page.locator('[data-component="systems-inspector"]')).toContainText(
       'Sessions show while the machine is connected.',
     );
-    // Back to this computer, then away: every Systems read stops.
+    // Back to this computer, then away: the Project sidebar takes its own CPU interest.
     await machineRow(page, 'local').click();
     await expect(view).toHaveAttribute('data-machine-id', 'local');
+    await expect.poll(paths.localCpu.followers).toBe(1);
+    expect(
+      reads
+        .slice(openingSystems)
+        .filter((read) => read.kind === 'cpu' && (read.machine === 'local' || read.machine === 'remote')),
+    ).toEqual([]);
     await page.locator('[data-tab-kind="project"][data-location="local"]').first().click();
     await expect(view).toHaveCount(0);
+    // Closing the new owner exposes any CPU subscription that Systems left behind.
+    await setLeftRail(page, false);
+    await expect.poll(paths.localCpu.followers).toBe(0);
     const settled = reads.length;
-    // An observation window, not a wait for state: a stopped stream must issue nothing during it.
+    // Observe that Systems starts no further machine reads after its view closes.
     await page.waitForTimeout(3_000);
     expect(reads.slice(settled).filter((read) => read.kind !== 'tools')).toEqual([]);
   } finally {
@@ -411,7 +472,7 @@ test('HS2-5H8R0N Systems shows admission for each project placed here and this m
   }
 });
 
-test('HS2-DR0ZSQ an idle Systems screen reads only through long polls, at a bounded rate', async ({ page }) => {
+test('HS2-DR0ZSQ HS2-A6AYZ7 idle Systems keeps one CPU subscription and bounded capacity reads', async ({ page }) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
   try {
@@ -427,6 +488,8 @@ test('HS2-DR0ZSQ an idle Systems screen reads only through long polls, at a boun
       'Memory',
       { timeout: 30_000 },
     );
+    await expect.poll(paths.localCpu.followers).toBe(1);
+    const cpuFollows = paths.localCpu.cpuFollows();
     // Settle: both capacity streams are holding a versioned read.
     await expect
       .poll(
@@ -466,10 +529,11 @@ test('HS2-DR0ZSQ an idle Systems screen reads only through long polls, at a boun
     expect(
       idle.filter((read) => read.kind === 'capacity' && read.after === null && read.machine !== 'unreachable'),
     ).toEqual([]);
-    // Only the selected machine has a live CPU feed, paced by the server's two-second frames.
-    expect(count('cpu', 'remote')).toBe(0);
-    expect(count('cpu', 'tabless')).toBe(0);
-    expect(count('cpu', 'local')).toBeLessThanOrEqual(windowMs / 2_000 + 2);
+    // Only the selected machine follows CPU, without starting any more subscriptions or legacy requests.
+    expect(paths.localCpu.followers()).toBe(1);
+    expect(paths.localCpu.cpuFollows()).toBe(cpuFollows);
+    expect(paths.remoteCpu.cpuFollows()).toBe(0);
+    expect(idle.filter((read) => read.kind === 'cpu')).toEqual([]);
     // AI Tool Capacity is read when the screen opens, never again while it stays open.
     expect(idle.filter((read) => read.kind === 'tools')).toEqual([]);
     // HS2-5H8R0N: with no orchestration project open, nothing asks admission.

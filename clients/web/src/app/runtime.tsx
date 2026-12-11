@@ -293,7 +293,7 @@ import {
   guidanceUpdateCacheIsFresh,
 } from '../guidance-update-cache';
 import { projectHaltedSessions } from '../halted-sessions';
-import { createChannelHostHardwareFeed } from '../host-channel-feed';
+import { createChannelHostCpuFeed, createChannelHostHardwareFeed } from '../host-channel-feed';
 import { createHostCpuFeed, createHostPollFeed } from '../host-cpu-feed';
 import { createHostDiskChoices } from '../host-disk-choices';
 import { hostGaugeReadings } from '../host-gauges';
@@ -5881,11 +5881,9 @@ export async function startHotSheetWebClient() {
   const remoteLiveStates = createRemoteLiveStates();
   const sidebarLiveStates = projectLiveStates(liveStates, remoteLiveStates);
   // This Computer's host data stays local even when the selected project or Stats scope is remote.
-  const localHostTarget = () => {
-    const scoped = projects.peek().find((item) => item.id === statsProjectId.peek());
-    return scoped && !isRemoteProjectId(scoped.id)
-      ? scoped
-      : projects.peek().find((item) => !isRemoteProjectId(item.id));
+  const localHostTarget = (open = projects.peek(), scope = statsProjectId.peek()) => {
+    const scoped = open.find((item) => item.id === scope);
+    return scoped && !isRemoteProjectId(scoped.id) ? scoped : open.find((item) => !isRemoteProjectId(item.id));
   };
   const hostHealth = createHostHealthResource(() => new Api(localHostTarget()?.apiPath ?? ''));
   // A cross-server tab reads its own server's health (HS2-K4DY5G); the sidebar picks per project.
@@ -5902,13 +5900,12 @@ export async function startHotSheetWebClient() {
     },
     remoteHostHealth,
   );
-  // The live CPU feed (HS2-CPFBWP) reads through the same server; the Stats glance starts it only while
-  // Stats shows on a visible page.
-  const hostCpu = createHostCpuFeed(() => new Api(localHostTarget()?.apiPath ?? '', '', { trackBusy: false }));
-  const sidebarCpu = createSidebarHostCpu((apiPath) =>
-    createHostCpuFeed(() => new Api(apiPath, '', { trackBusy: false })),
-  );
   const realtimeChannels = createRealtimeChannels((apiPath) => new Api(apiPath, '', { trackBusy: false }));
+  const createProjectCpuFeed = (apiPath: string) => {
+    const poll = () => createHostCpuFeed(() => new Api(apiPath, '', { trackBusy: false }));
+    return apiPath ? createChannelHostCpuFeed(() => realtimeChannels.get(apiPath, 'host'), poll) : poll();
+  };
+  const sidebarCpu = createSidebarHostCpu(createProjectCpuFeed);
   const sidebarHardware = createSidebarHostFeed((apiPath) =>
     createChannelHostHardwareFeed(
       () => realtimeChannels.get(apiPath, 'host'),
@@ -7355,7 +7352,10 @@ export async function startHotSheetWebClient() {
     analyticsByProject,
     terminalGroups,
     hostHealth,
-    hostCpu,
+    hostCpu: {
+      apiPath: () => localHostTarget(projects.value, statsProjectId.value)?.apiPath ?? '',
+      createFeed: createProjectCpuFeed,
+    },
     pageVisible,
     hostDiskMessage: hostDisks.message,
     // The Overnight timeline (HS2-9AN4DN) reads the recorded history through the Stats project's server.
@@ -7377,6 +7377,10 @@ export async function startHotSheetWebClient() {
     api: (projectId) => {
       const target = projects.peek().find((item) => item.id === projectId);
       return target ? new Api(target.apiPath, '', { trackBusy: false }) : undefined;
+    },
+    projectCpuChannel: (projectId) => {
+      const target = projects.peek().find((item) => item.id === projectId);
+      return target ? realtimeChannels.get(target.apiPath, 'host') : undefined;
     },
     // HS2-CMXKK2: a paired remote with no open tab is read through the bridge's machine path.
     machineApi: (bindingId) =>
@@ -10224,12 +10228,11 @@ export async function startHotSheetWebClient() {
       disposeProjectChangeStreams();
       providerQueue.select();
       statsGlance.dispose();
-      hostCpu.stop();
       disposeSidebarCpu();
       sidebarCpu.dispose();
       sidebarHardware.dispose();
-      realtimeChannels.closeAll();
       systems.dispose();
+      realtimeChannels.closeAll();
       hostHealth.dispose();
       providerUsage.dispose();
       disposeJobsInteractions();

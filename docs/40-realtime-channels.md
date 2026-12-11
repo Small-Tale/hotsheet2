@@ -241,6 +241,8 @@ client wants its topic.
   Workspace Grid's Gauges and Host Stats pages follow only their selected host. Hiding the sidebar
   or switching hosts releases its current hardware subscription.
 
-The Stats page, the sidebar CPU and the Systems screen still read `GET /host-health/cpu`. HS2-A6AYZ7
-switches them to `createChannelHostCpuFeed`. Moving the machine-capacity feed onto the `host`
-channel and removing the older endpoints are later stages of HS2-5K3XFW.
+The Stats page, project and Grid sidebars, and Systems follow `host_cpu` whenever their CPU surface
+is visible and has a project API path (HS2-A6AYZ7). Stats uses its local host path even when a remote
+project is in scope. A paired machine without an open project and a Stats view with only its direct
+host API use the CPU HTTP read. Moving machine capacity onto the `host` channel and removing the
+older endpoints are later stages of HS2-5K3XFW.

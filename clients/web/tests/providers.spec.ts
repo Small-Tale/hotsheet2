@@ -14,6 +14,8 @@ import type { ConversationExportPayload } from '../src/conversation-export';
 import { createConversationExportBridge } from '../src/conversation-export-bridge';
 import { CONVERSATION_DATABASE, CONVERSATION_RECORDS, type StoredConversation } from '../src/conversation-persistence';
 import { isFeedbackNeeded } from '../src/feedback-needed';
+import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
+import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { PermissionDecision, PermissionScope } from '../src/permission-notifications';
 import { PHONE_NAVIGATION_STATE_KEY } from '../src/phone-navigation-history';
 import { projectScopedServerPath } from '../src/project-bridge';
@@ -28,6 +30,7 @@ import { routeEmptyJobs } from './empty-jobs-route';
 import { activateKeepingFocus, appCommandModifier, focusTabKey, pressLineStart } from './engine-input';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openGlobalDashboard } from './global-dashboards';
+import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
 import {
   assertPhoneReaderCoversWorkspaceStars,
@@ -1137,6 +1140,9 @@ const project = {
   stores: ['/work/demo.hs2'],
   apiPath: '/__hotsheet/project-api/demo-checkout',
 };
+
+// HS2-A6AYZ7: this route belongs to its named provider cases, not their shared setup.
+const providerHostSocketPath = (id: string) => `/__hotsheet/project-api/${encodeURIComponent(id)}/rt/host/ws`;
 
 const gitProviderCapabilities = {
   create: true,
@@ -30853,19 +30859,15 @@ test('HS2-EQFKM2 shows current, stale and unavailable host readings in the proje
     reads += 1;
     return route.fulfill({ json: snapshot });
   });
-  await page.route('**/host-health/cpu*', async (route) => {
-    const after = new URL(route.request().url()).searchParams.get('after');
-    if (after !== null) return;
-    await route.fulfill({
-      json: {
-        seq: 1,
-        status: 'live',
-        sampled_at: new Date().toISOString(),
-        busy_percent: 56,
-        core_percent: [56],
-        interval_ms: 2000,
-      },
-    });
+  await mockHostChannel(page, providerHostSocketPath(project.id), {
+    [HOST_CPU_TOPIC]: {
+      seq: 1,
+      status: 'live',
+      sampled_at: new Date().toISOString(),
+      busy_percent: 56,
+      core_percent: [56],
+      interval_ms: 2000,
+    },
   });
   await page.route('**/ws/poll*', (route) => {
     const since = new URL(route.request().url()).searchParams.get('since');
@@ -31240,7 +31242,7 @@ test('Stats This Mac CPU card follows its feed only while Stats shows with the s
   await page.route('**/host-health', (route) => route.fulfill({ json: hostHealthFixture('normal') }));
   const coresA = [96, 81, 62, 44, 33, 21, 12, 6, 2, 0];
   const coresB = [10, 10, 10, 10, 10, 10, 10, 10, 10, 90];
-  const frame = (seq: number, cores: number[]) => ({
+  const frame = (seq: number, cores: number[]): HostCpuFrame => ({
     seq,
     status: 'live',
     sampled_at: new Date().toISOString(),
@@ -31248,30 +31250,18 @@ test('Stats This Mac CPU card follows its feed only while Stats shows with the s
     core_percent: cores,
     interval_ms: 2000,
   });
-  // A genuine long poll: the first read answers at once; every later one waits until the test answers,
-  // the way the server answers only when its sampler has a newer frame.
-  const held: { after: string; answer: (json: unknown) => Promise<void> }[] = [];
-  await page.route('**/host-health/cpu*', (route) => {
-    const after = new URL(route.request().url()).searchParams.get('after');
-    if (after === null) return route.fulfill({ json: frame(1, coresA) });
-    return new Promise<void>((resolve) => {
-      held.push({
-        after,
-        answer: (json) => route.fulfill({ json }).catch(() => undefined),
-      });
-      resolve();
-    });
+  const channel = await mockHostChannel(page, providerHostSocketPath(project.id), {
+    [HOST_CPU_TOPIC]: frame(1, coresA),
   });
-  let aborted = 0;
-  page.on('requestfailed', (request) => {
-    if (request.url().includes('/host-health/cpu')) aborted += 1;
+  let legacyReads = 0;
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/host-health/cpu')) legacyReads++;
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await openMockedProject(page);
   await expect(page.locator('[data-project-dialog]')).toBeHidden();
-  // Nothing asks for live CPU until Stats shows.
-  expect(held).toHaveLength(0);
+  expect(channel.followers(HOST_CPU_TOPIC)).toBe(0);
   await page.getByRole('button', { name: 'Cross-Project Stats' }).click();
   const thisMac = page.getByRole('region', { name: 'Server Host studio' });
   const cpu = thisMac.locator('[data-card="cpu"]');
@@ -31294,12 +31284,10 @@ test('Stats This Mac CPU card follows its feed only while Stats shows with the s
   const box = await meter.boundingBox();
   expect(box?.width ?? 0).toBeGreaterThan(40);
   expect(box?.height ?? 0).toBeGreaterThan(8);
-  await expect.poll(() => held.map((request) => request.after)).toEqual(['1']);
+  await expect.poll(() => channel.followers(HOST_CPU_TOPIC)).toBe(1);
 
-  // The server answers with a newer frame: the card follows, and the next request asks after it.
-  await held[0]?.answer(frame(2, coresB));
+  channel.publish(HOST_CPU_TOPIC, frame(2, coresB));
   await expect(cpu).toContainText('18%');
-  await expect.poll(() => held.map((request) => request.after)).toEqual(['1', '2']);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const [label, width] of [
@@ -31315,13 +31303,14 @@ test('Stats This Mac CPU card follows its feed only while Stats shows with the s
     }
   }
 
-  // Leaving Stats aborts the waiting request and asks nothing more.
+  // The hidden surface releases the connection and receives the current frame on its next visit.
   await page.getByRole('tab', { name: 'demo' }).click();
-  await expect.poll(() => aborted).toBe(1);
-  expect(held).toHaveLength(2);
-  // Returning resumes from the frame the client holds.
+  await expect.poll(channel.connections).toBe(0);
+  channel.publish(HOST_CPU_TOPIC, frame(3, coresA));
   await page.getByRole('button', { name: 'Cross-Project Stats' }).click();
-  await expect.poll(() => held.map((request) => request.after)).toEqual(['1', '2', '2']);
+  await expect(cpu).toContainText('36%');
+  await expect.poll(() => channel.followers(HOST_CPU_TOPIC)).toBe(1);
+  expect(legacyReads).toBe(0);
 });
 
 test('Stats This Mac asks once about a newly detected disk and shows each monitored disk (HS2-NHK8V8)', async ({
