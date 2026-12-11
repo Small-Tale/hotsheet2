@@ -1053,17 +1053,9 @@ pub fn filter_provider_ticket_page(
         provider_text_matches(ticket, query.text.as_deref())
             && provider_group_matches(ticket, query)
             && query.status.is_none_or(|value| ticket.status == value)
-            && query.collection.is_none_or(|collection| match collection {
-                crate::TicketCollection::Queue => !matches!(
-                    ticket.status,
-                    Status::Backlog | Status::Archive | Status::Deleted | Status::Moved
-                ),
-                crate::TicketCollection::Archive => {
-                    matches!(ticket.status, Status::Archive | Status::Moved)
-                }
-                crate::TicketCollection::Trash => ticket.status == Status::Deleted,
-                crate::TicketCollection::All => ticket.status != Status::Deleted,
-            })
+            && query
+                .collection
+                .is_none_or(|collection| collection.matches_status(ticket.status))
             && query.priority.is_none_or(|value| ticket.priority == value)
             && (!query.up_next_only || ticket.up_next)
             && query

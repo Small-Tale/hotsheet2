@@ -118,6 +118,22 @@ pub enum TicketCollection {
     All,
 }
 
+impl TicketCollection {
+    /// Collection membership applies to the normalized status before paging (HS2-VYDGSK).
+    #[must_use]
+    pub fn matches_status(self, status: Status) -> bool {
+        match self {
+            Self::Queue => !matches!(
+                status,
+                Status::Backlog | Status::Archive | Status::Deleted | Status::Moved
+            ),
+            Self::Archive => matches!(status, Status::Archive | Status::Moved),
+            Self::Trash => status == Status::Deleted,
+            Self::All => status != Status::Deleted,
+        }
+    }
+}
+
 impl FromStr for TicketCollection {
     type Err = String;
 
@@ -368,15 +384,7 @@ pub fn query(store: &FsStore, q: &TicketQuery) -> Result<Vec<Ticket>, StoreError
         .collect();
     tickets.retain(|t| {
         q.status.is_none_or(|s| t.status == s)
-            && q.collection.is_none_or(|collection| match collection {
-                TicketCollection::Queue => {
-                    t.status != Status::Backlog
-                        && !matches!(t.status, Status::Archive | Status::Deleted | Status::Moved)
-                }
-                TicketCollection::Archive => matches!(t.status, Status::Archive | Status::Moved),
-                TicketCollection::Trash => t.status == Status::Deleted,
-                TicketCollection::All => t.status != Status::Deleted,
-            })
+            && q.collection.is_none_or(|collection| collection.matches_status(t.status))
             && q.priority.is_none_or(|p| t.priority == p)
             && q.category.as_deref().is_none_or(|c| t.category == c)
             // Defensive read-side enforcement for legacy or hand-edited files: Up Next is

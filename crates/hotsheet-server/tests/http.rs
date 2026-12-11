@@ -30030,6 +30030,46 @@ async fn hs2_zxrwep_checkout_search_matches_literal_provider_text() {
     }
 }
 
+/// HS2-VYDGSK: search applies the view collection before both native and fallback paging.
+#[tokio::test]
+async fn hs2_vydgsk_checkout_provider_search_respects_collections_across_sorts() {
+    let transport = Arc::new(PagedGitHub::new(1..=4, 1));
+    {
+        let mut issues = transport.issues.lock().unwrap();
+        for issue in issues.iter_mut() {
+            issue["body"] = "shared literal".into();
+        }
+        issues[1]["labels"] = serde_json::json!([{ "name": "status:backlog" }]);
+        issues[2]["state"] = "closed".into();
+        issues[2]["labels"] = serde_json::json!([{ "name": "status:archived" }]);
+        issues[3]["state"] = "closed".into();
+        issues[3]["labels"] = serde_json::json!([{ "name": "status:deleted" }]);
+    }
+    let (router, _primary, _checkout, _registry) = paged_github_checkout(transport).await;
+    for ordering in [
+        "sort=created&direction=ascending",
+        "sort=updated&direction=descending",
+        "sort=title",
+    ] {
+        for (scope, expected) in [
+            ("collection=queue", &["1"][..]),
+            ("status=backlog", &["2"][..]),
+            ("collection=archive", &["3"][..]),
+            ("collection=trash", &["4"][..]),
+            ("collection=all", &["1", "2", "3"][..]),
+        ] {
+            let uri = format!(
+                "/checkouts/paged/tickets?page_size=10&counts=false&text=literal&{ordering}&{scope}"
+            );
+            let page = checkout_call(&router, "GET", &uri, None).await;
+            let mut ids = native_ids(&page);
+            ids.sort();
+            assert_eq!(ids, expected, "{ordering} {scope}: {page}");
+            assert!(page["next_cursor"].is_null(), "{ordering} {scope}: {page}");
+        }
+    }
+}
+
 /// HS2-BGZ0NY: one checkout page reads a provider source in bounded batches. A 25-row page
 /// costs one summary walk plus one keyset walk (three native pages each), not one full
 /// provider read per emitted row, for both the native and full-scan keyset paths.

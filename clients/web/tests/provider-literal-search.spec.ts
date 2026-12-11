@@ -120,6 +120,25 @@ test('HS2-ZXRWEP searches connected GitHub list fields through the real checkout
         expect((await response).ok()).toBe(true);
         await expect(match).toBeVisible();
         await expect(decoy).toHaveCount(0);
+        if (needle === 'sheet') {
+          // HS2-VYDGSK: wait for search-specific counts, rather than reading the unfiltered badges.
+          const views = page.getByRole('navigation', { name: 'Ticket Views' });
+          for (const [view, count] of [
+            ['Queue', '1'],
+            ['Backlog', '0'],
+            ['Archive', '0'],
+          ]) {
+            const badge = views
+              .getByRole('button', { name: new RegExp(`^${view}`) })
+              .locator('[data-search-count="true"]');
+            await expect(badge).toHaveText(count);
+          }
+          await page.emulateMedia({ colorScheme: 'dark' });
+          await page.screenshot({
+            path: testInfo.outputPath('hs2-vydgsk-dark-wide-sidebar.png'),
+            animations: 'disabled',
+          });
+        }
       }
       await page.getByRole('button', { name: 'Clear search' }).click();
       await expect(decoy).toBeVisible();

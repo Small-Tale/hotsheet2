@@ -1102,6 +1102,11 @@ impl TicketProvider for GitHubProvider {
             .filter(|ticket| provider_text_matches(ticket, query.text.as_deref()))
             .filter(|ticket| hotsheet_ticketing::provider_group_matches(ticket, query))
             .filter(|ticket| query.status.is_none_or(|status| ticket.status == status))
+            .filter(|ticket| {
+                query
+                    .collection
+                    .is_none_or(|collection| collection.matches_status(ticket.status))
+            })
             .filter(|ticket| !query.up_next_only || ticket.up_next)
             .filter(|ticket| {
                 query

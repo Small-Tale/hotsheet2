@@ -478,6 +478,11 @@ impl TicketProvider for GitLabProvider {
             .filter(|ticket| provider_text_matches(ticket, query.text.as_deref()))
             .filter(|ticket| hotsheet_ticketing::provider_group_matches(ticket, query))
             .filter(|ticket| query.status.is_none_or(|value| ticket.status == value))
+            .filter(|ticket| {
+                query
+                    .collection
+                    .is_none_or(|collection| collection.matches_status(ticket.status))
+            })
             .filter(|ticket| query.priority.is_none_or(|value| ticket.priority == value))
             .filter(|ticket| {
                 query
@@ -1300,6 +1305,60 @@ mod tests {
             },
             fake,
         )
+    }
+
+    #[test]
+    fn hs2_vydgsk_gitlab_list_and_fallback_pages_filter_before_paging() {
+        use hotsheet_ticketing::{SortKey, TicketCollection};
+
+        let open = issue(1, "Queue fixture");
+        let mut backlog = issue(2, "Backlog fixture");
+        backlog["labels"] = json!(["status:backlog"]);
+        let mut trash = issue(3, "Deleted fixture");
+        trash["labels"] = json!([trash::TRASH_LABEL]);
+        trash["state"] = json!("closed");
+        let issues = json!([open, backlog, trash]);
+        let ids = |items: Vec<ApiTicket>| {
+            let mut ids = items
+                .into_iter()
+                .map(|ticket| ticket.native_id)
+                .collect::<Vec<_>>();
+            ids.sort();
+            ids
+        };
+        for (collection, expected) in [
+            (TicketCollection::Queue, &["1"][..]),
+            (TicketCollection::Archive, &[][..]),
+            (TicketCollection::Trash, &["3"][..]),
+            (TicketCollection::All, &["1", "2"][..]),
+        ] {
+            let fake = Arc::new(Fake {
+                responses: Mutex::new((0..3).map(|_| response(200, issues.clone())).collect()),
+                ..Default::default()
+            });
+            let gitlab = provider(fake);
+            let query = TicketQuery {
+                collection: Some(collection),
+                sort: SortKey::Title,
+                text: Some("fixture".into()),
+                ..Default::default()
+            };
+            assert_eq!(
+                ids(gitlab.query(&query).unwrap()),
+                expected,
+                "{collection:?}"
+            );
+            let page = gitlab.query_page(&query, None, 10).unwrap();
+            assert_eq!(ids(page.items), expected, "offset page {collection:?}");
+            assert!(page.next_cursor.is_none());
+            let page = gitlab.query_after(&query, None, None, 10).unwrap();
+            assert_eq!(
+                ids(page.items.into_iter().map(|item| item.ticket).collect()),
+                expected,
+                "keyset {collection:?}"
+            );
+            assert!(page.exhausted);
+        }
     }
 
     /// HS2-28BZE5: GitLab records no close reason, so a `not_planned`, `works_as_designed`, `obsolete` or duplicate

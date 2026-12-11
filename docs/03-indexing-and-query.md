@@ -36,7 +36,9 @@ searched in external list results.
 
 Search scope follows the currently selected sidebar view. Queue, Backlog, and Archive
 apply their collection predicate before the bounded search page, including for exact-slug
-queries. After the selected view settles, the client performs bounded background searches
+queries. GitHub and GitLab apply the collection filter to normalized statuses on both
+native and fallback sorts before selecting a page (HS2-VYDGSK). After the selected view
+settles, the client performs bounded background searches
 for the other views so their sidebar counts describe the same query without delaying the
 primary results. The ordinary toolbar search accepts inline
 field tokens without opening a separate advanced-search dialog. Typing `tag:` offers
