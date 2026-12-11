@@ -43,6 +43,7 @@ import { revealContextPopupMenu } from '../context-menu-position';
 import { syncControlledOpen } from '../controlled-open';
 import { type ConversationExportDraft } from '../conversation-export';
 import { type ConversationHistoryDirection } from '../conversation-history';
+import type { ConversationRowFocusContinuity } from '../conversation-row-focus';
 import { type ConversationSelectionModifiers } from '../conversation-selection';
 import { syncDesktopWindowTheme } from '../desktop-window-theme';
 import type { createCommandSchedulesController } from '../features/command-schedules';
@@ -94,6 +95,7 @@ function feedbackRaterId(): string {
 
 /** Live application bindings used by this handler group. */
 export interface CommandAndAiInteractionsDependencies {
+  readonly conversationRowFocus: ConversationRowFocusContinuity;
   readonly commandGroupExpanded: Signal<boolean>;
   readonly persistWorkspacePreferences: () => void;
   readonly project: () => Project | undefined;
@@ -574,6 +576,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
   );
   lifetime.add(
     wireAiConversation(document.body, {
+      rowFocus: dependencies.conversationRowFocus,
       onHidden: () => {
         closeSidebarConversation();
       },

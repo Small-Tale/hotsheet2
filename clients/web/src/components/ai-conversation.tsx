@@ -20,7 +20,7 @@ import { Text } from '@kerfjs/ui/text';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
-import { computed, type ReadonlySignal } from 'kerfjs';
+import { computed, each, type ReadonlySignal } from 'kerfjs';
 import type { SafeHtml } from 'kerfjs/jsx-runtime';
 import { ArrowUp, Bot, CircleAlert, Copy, Download, Hourglass, Image, MessageSquare, Paperclip, X } from 'lucide';
 
@@ -37,6 +37,12 @@ import {
 import { contextMenuAnchor } from '../context-menu-position';
 import { activityGroupExpanded } from '../conversation-activity-disclosure';
 import { conversationContextMenu } from '../conversation-context-menu';
+import {
+  conversationTimelineKey,
+  type ConversationTimelineRow,
+  conversationTimelineRows,
+  internConversationHistory,
+} from '../conversation-timeline-rows';
 import type { ContextReadingView } from '../drive-context-reading';
 import { COMMANDS_AND_AI_ACTIONS, COMMANDS_AND_AI_TARGETS } from '../interaction-attrs/commands-and-ai';
 import type { PermissionItem } from '../permission-notifications';
@@ -159,120 +165,121 @@ function UsageLine({ usage }: { usage: ConversationUsage }) {
   );
 }
 
-function ConversationMessages({
+function ConversationMessageRow({
   tool,
-  messages,
+  message,
   feedbackAvailable = false,
-  selectedIds,
+  selected = false,
   selectionAction,
 }: {
   tool: string;
-  messages: readonly ConversationMessage[];
+  message: ConversationMessage;
   feedbackAvailable?: boolean;
-  selectedIds?: ReadonlySet<string>;
+  selected?: boolean;
   selectionAction?: string;
 }) {
+  const rootAttributes = {
+    'data-key': `message:${message.id}`,
+    'data-message-id': message.id,
+    'data-status': message.status,
+  };
   return (
-    <>
-      {messages.map((message) => (
-        // Kerf ContentItem chat bubbles (KF-M3HJK8, HS2-P16J04): the person's messages sit at the end on the
-        // brand-loud fill, responses at the start; a selectable transcript makes each one a row of its
-        // multi-select grid, announced with aria-selected (HS2-S9W63Q).
-        <ContentItem
-          bubble={message.role === 'user' ? 'end' : 'start'}
-          appearance={message.status === 'failed' ? 'danger' : message.role === 'user' ? 'brand-loud' : 'neutral'}
-          className={`ai-conversation__message ai-conversation__message--${message.role}`}
-          ariaLabel={message.role === 'assistant' ? `AI-generated response by ${tool}` : undefined}
-          {...(selectionAction
-            ? {
-                interactive: true as const,
-                action: selectionAction,
-                itemId: message.id,
-                selectionMode: 'multiple' as const,
-                selected: Boolean(selectedIds?.has(message.id)),
-                rootAttributes: { 'data-message-id': message.id, 'data-status': message.status },
-              }
-            : { rootAttributes: { 'data-message-id': message.id, 'data-status': message.status } })}
-        >
-          {message.role === 'user' && (
-            <div class="ai-conversation__message-author">
-              <Text variant="span" size="compact">
-                <strong>You</strong>
-              </Text>
-            </div>
-          )}
-          {message.content ? (
-            <MarkdownPreview
-              source={message.content}
-              tone={message.role === 'user' ? 'inverse' : 'inherit'}
-              density="compact"
-              // Streamed chunks fill this bubble without an app render (HS2-G2AN7J).
-              streamingMessageId={
-                message.role === 'assistant' && message.status === 'streaming' ? message.id : undefined
-              }
-            />
-          ) : message.role === 'assistant' && message.status === 'streaming' ? (
-            // A thinking turn shows a labeled Kerf spinner inside its bubble, never an empty pill (HS2-77KJKR).
-            <span class="ai-conversation__awaiting" role="status">
-              <LoadingSpinner label="Awaiting response" size="s" />
-            </span>
-          ) : (
-            <p class="ai-conversation__empty-message" aria-label="Empty response">
-              {' '}
-            </p>
-          )}
-          {message.files && message.files.length > 0 && (
-            <div class="ai-conversation__files">
-              <List gap="2xs" rootAttributes={{ role: 'list', 'aria-label': 'Referenced files' }}>
-                {message.files.map((file) => (
-                  <div class="ai-conversation__file" role="listitem">
-                    {/* Kerf link Chip (KF-H658D6) inherits the bubble foreground on both tones (HS2-94T958). */}
-                    <Chip
-                      href={file.url}
-                      download={file.filename}
-                      tone="inherit"
-                      size="compact"
-                      truncate
-                      icon={
-                        <LucideIcon
-                          icon={file.kind === 'media' ? Image : Paperclip}
-                          name={file.kind === 'media' ? 'image' : 'paperclip'}
-                        />
-                      }
-                    >
-                      {file.filename}
-                    </Chip>
-                  </div>
-                ))}
-              </List>
-            </div>
-          )}
-          {(message.usage || (message.role === 'assistant' && feedbackAvailable && message.status === 'completed')) && (
-            // A Kerf Row spreads the usage line and the feedback actions; the footer keeps only its
-            // offset from the message (HS2-ZA1EAG).
-            <footer class="ai-conversation__message-meta">
-              <Row hAlign="space-between" vAlign="middle" gap="2xs" wrap>
-                {message.usage && <UsageLine usage={message.usage} />}
-                {message.role === 'assistant' && feedbackAvailable && message.status === 'completed' && (
-                  <AIContentFeedback tool={tool} feedbackTarget={`conversation:${message.id}`} />
-                )}
-              </Row>
-            </footer>
-          )}
-        </ContentItem>
-      ))}
-    </>
+    // Kerf ContentItem chat bubbles (KF-M3HJK8, HS2-P16J04): the person's messages sit at the end on the
+    // brand-loud fill, responses at the start; a selectable transcript makes each one a row of its
+    // multi-select grid, announced with aria-selected (HS2-S9W63Q).
+    <ContentItem
+      bubble={message.role === 'user' ? 'end' : 'start'}
+      appearance={message.status === 'failed' ? 'danger' : message.role === 'user' ? 'brand-loud' : 'neutral'}
+      className={`ai-conversation__message ai-conversation__message--${message.role}`}
+      ariaLabel={message.role === 'assistant' ? `AI-generated response by ${tool}` : undefined}
+      {...(selectionAction
+        ? {
+            interactive: true as const,
+            action: selectionAction,
+            itemId: message.id,
+            selectionMode: 'multiple' as const,
+            selected,
+            rootAttributes,
+          }
+        : { rootAttributes })}
+    >
+      {message.role === 'user' && (
+        <div class="ai-conversation__message-author">
+          <Text variant="span" size="compact">
+            <strong>You</strong>
+          </Text>
+        </div>
+      )}
+      {message.content ? (
+        <MarkdownPreview
+          source={message.content}
+          tone={message.role === 'user' ? 'inverse' : 'inherit'}
+          density="compact"
+          // Streamed chunks fill this bubble without an app render (HS2-G2AN7J).
+          streamingMessageId={message.role === 'assistant' && message.status === 'streaming' ? message.id : undefined}
+        />
+      ) : message.role === 'assistant' && message.status === 'streaming' ? (
+        // A thinking turn shows a labeled Kerf spinner inside its bubble, never an empty pill (HS2-77KJKR).
+        <span class="ai-conversation__awaiting" role="status">
+          <LoadingSpinner label="Awaiting response" size="s" />
+        </span>
+      ) : (
+        <p class="ai-conversation__empty-message" aria-label="Empty response">
+          {' '}
+        </p>
+      )}
+      {message.files && message.files.length > 0 && (
+        <div class="ai-conversation__files">
+          <List gap="2xs" rootAttributes={{ role: 'list', 'aria-label': 'Referenced files' }}>
+            {message.files.map((file) => (
+              <div class="ai-conversation__file" role="listitem">
+                {/* Kerf link Chip (KF-H658D6) inherits the bubble foreground on both tones (HS2-94T958). */}
+                <Chip
+                  href={file.url}
+                  download={file.filename}
+                  tone="inherit"
+                  size="compact"
+                  truncate
+                  icon={
+                    <LucideIcon
+                      icon={file.kind === 'media' ? Image : Paperclip}
+                      name={file.kind === 'media' ? 'image' : 'paperclip'}
+                    />
+                  }
+                >
+                  {file.filename}
+                </Chip>
+              </div>
+            ))}
+          </List>
+        </div>
+      )}
+      {(message.usage || (message.role === 'assistant' && feedbackAvailable && message.status === 'completed')) && (
+        // A Kerf Row spreads the usage line and the feedback actions; the footer keeps only its
+        // offset from the message (HS2-ZA1EAG).
+        <footer class="ai-conversation__message-meta">
+          <Row hAlign="space-between" vAlign="middle" gap="2xs" wrap>
+            {message.usage && <UsageLine usage={message.usage} />}
+            {message.role === 'assistant' && feedbackAvailable && message.status === 'completed' && (
+              <AIContentFeedback tool={tool} feedbackTarget={`conversation:${message.id}`} />
+            )}
+          </Row>
+        </footer>
+      )}
+    </ContentItem>
   );
 }
 
 function ConversationActivityGroup({
   activity,
+  expanded,
   feedbackAvailable,
   selected = false,
   connectionId,
   gridRow = false,
 }: {
   activity: readonly ConversationActivity[];
+  expanded: boolean;
   feedbackAvailable: boolean;
   /** Between two selected messages: the only state that outlines the group (HS2-72GEX0). */
   selected?: boolean;
@@ -282,7 +289,6 @@ function ConversationActivityGroup({
   // Collapsed by default to the latest item; the group keeps its first activity id while items
   // append, so a new item arriving while collapsed replaces the visible line (HS2-Y3SGH3).
   const groupId = activity[0].id,
-    expanded = activityGroupExpanded(connectionId, groupId),
     visible = expanded ? activity : activity.slice(-1),
     listId = `ai-conversation-activity-${connectionId ?? 'conversation'}-${groupId}`,
     count = activity.length;
@@ -296,6 +302,7 @@ function ConversationActivityGroup({
       className="ai-conversation__activity"
       ariaLabel="AI-generated activity summaries; may contain errors"
       rootAttributes={{
+        'data-key': `activity:${groupId}`,
         'data-selected-range': String(selected),
         'data-activity-group': groupId,
         'data-expanded': String(expanded),
@@ -362,6 +369,52 @@ export function selectedActivityGroups(
     previousSelected = selected;
   });
   return inside;
+}
+
+function ConversationTranscriptRow({
+  row,
+  selectionEnabled,
+  selectionId,
+  tool,
+  feedbackAvailable,
+}: {
+  row: ConversationTimelineRow;
+  selectionEnabled: boolean;
+  selectionId?: string;
+  tool: string;
+  feedbackAvailable: boolean;
+}) {
+  switch (row.kind) {
+    case 'skipped':
+      return selectionEnabled ? (
+        <ContentItem gridRow flush rootAttributes={{ 'data-key': row.key }}>
+          <SkippedMessages count={row.count} />
+        </ContentItem>
+      ) : (
+        <SkippedMessages count={row.count} />
+      );
+    case 'message':
+      return (
+        <ConversationMessageRow
+          tool={tool}
+          message={row.message}
+          feedbackAvailable={feedbackAvailable}
+          selected={row.selected}
+          selectionAction={selectionEnabled ? 'pick-conversation-message' : undefined}
+        />
+      );
+    case 'activity':
+      return (
+        <ConversationActivityGroup
+          activity={row.activity}
+          expanded={row.expanded}
+          feedbackAvailable={feedbackAvailable}
+          selected={row.selected}
+          connectionId={selectionId}
+          gridRow={selectionEnabled}
+        />
+      );
+  }
 }
 
 let handset: ReadonlySignal<boolean> | undefined;
@@ -603,38 +656,29 @@ export function AIConversation(props: AIConversationProps) {
         />
       ) : null;
   const timeline = conversationTimeline(messages, activity),
-    selectedActivity = selectedActivityGroups(timeline, selectedIds),
+    timelineKey = selectionId ? conversationTimelineKey(selectionId, presentation) : undefined,
+    { history, latest } = conversationTimelineRows(timeline, {
+      selectedIds,
+      selectedActivity: selectedActivityGroups(timeline, selectedIds),
+      skippedBefore,
+      activityExpanded: (groupId) => activityGroupExpanded(selectionId, groupId),
+    }),
+    rowOptions = { selectionEnabled, selectionId, tool, feedbackAvailable },
+    renderMode = JSON.stringify([tool, feedbackAvailable, selectionEnabled]),
     timelineRows = (
       <>
-        {timeline.map((group, index) =>
-          group.kind === 'message' ? (
-            <>
-              {Boolean(skippedBefore[group.message.id]) &&
-                (selectionEnabled ? (
-                  <ContentItem gridRow flush>
-                    <SkippedMessages count={skippedBefore[group.message.id]} />
-                  </ContentItem>
-                ) : (
-                  <SkippedMessages count={skippedBefore[group.message.id]} />
-                ))}
-              <ConversationMessages
-                tool={tool}
-                messages={[group.message]}
-                feedbackAvailable={feedbackAvailable}
-                selectedIds={selectedIds}
-                selectionAction={selectionEnabled ? 'pick-conversation-message' : undefined}
-              />
-            </>
-          ) : (
-            <ConversationActivityGroup
-              activity={group.activity}
-              feedbackAvailable={feedbackAvailable}
-              selected={selectedActivity.has(index)}
-              connectionId={selectionId}
-              gridRow={selectionEnabled}
-            />
-          ),
-        )}
+        {timelineKey &&
+          each(
+            internConversationHistory(timelineKey, history),
+            (row) => <ConversationTranscriptRow row={row} {...rowOptions} />,
+            {
+              key: timelineKey,
+              cacheKey: () => renderMode,
+            },
+          )}
+        {(timelineKey ? latest : [...history, ...latest]).map((row) => (
+          <ConversationTranscriptRow row={row} {...rowOptions} />
+        ))}
       </>
     ),
     transcript = (
@@ -652,6 +696,7 @@ export function AIConversation(props: AIConversationProps) {
           'aria-label': 'Conversation Transcript',
           'aria-live': 'polite',
           'data-key': 'ai-conversation-transcript',
+          'data-conversation-transcript-key': timelineKey,
         }}
       >
         <div class="ai-conversation__transcript-content">
