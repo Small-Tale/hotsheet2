@@ -91,7 +91,7 @@ export async function bootDiagnostics(page: Page): Promise<string> {
   for (const message of tail(console)) lines.push(`  - ${message.type()}: ${message.text().slice(0, 300)}`);
 
   const requests = await bounded(page.requests(), []);
-  const pending = requests.filter((request) => !request.failure() && !request.existingResponse());
+  const pending = requests.filter((request) => !request.failure() && request.timing().responseEnd === -1);
   const failed = requests.filter((request) => request.failure());
   const errored = requests.filter((request) => (request.existingResponse()?.status() ?? 0) >= 400);
   lines.push(`- unfinished requests: ${pending.length} of the last ${requests.length}`);
