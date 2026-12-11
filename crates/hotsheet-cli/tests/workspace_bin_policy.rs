@@ -6,7 +6,36 @@
 //! (`Command::cargo_bin` or the compile-time `CARGO_BIN_EXE_<name>` path) therefore fails
 //! intermittently with `No such file or directory` under concurrent builds.
 
+use hotsheet_sync::paths::canonicalize;
 use std::path::{Path, PathBuf};
+
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
+#[test]
+fn hs2_nx2bab_snapshots_workspace_binaries_in_the_artifact_profile() {
+    let binary = std::env::var_os("NEXTEST_BIN_EXE_hotsheet_cli")
+        .or_else(|| std::env::var_os("CARGO_BIN_EXE_hotsheet-cli"))
+        .map_or_else(
+            || PathBuf::from(env!("CARGO_BIN_EXE_hotsheet-cli")),
+            PathBuf::from,
+        );
+    let artifact_profile = canonicalize(binary.parent().unwrap()).unwrap();
+
+    let snapshot = workspace_bin::path("hotsheet-cli");
+    let snapshot_root = snapshot.parent().unwrap().parent().unwrap();
+    assert_eq!(
+        canonicalize(snapshot_root).unwrap(),
+        artifact_profile.join("test-bin-snapshots")
+    );
+
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::MetadataExt;
+
+        assert_eq!(snapshot.metadata().unwrap().nlink(), 1);
+    }
+}
 
 fn rust_sources(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {

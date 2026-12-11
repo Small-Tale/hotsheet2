@@ -101,6 +101,9 @@ pub mod tts;
 pub mod turn_stream;
 mod watcher;
 mod worklist_refresh;
+#[cfg(test)]
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
 
 use hotsheet_sync::LockExt;
 use std::path::Path as FsPath;

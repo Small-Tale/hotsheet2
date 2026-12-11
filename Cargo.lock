@@ -1655,6 +1655,7 @@ version = "0.0.0"
 dependencies = [
  "hotsheet-plugin-host",
  "hotsheet-plugin-protocol",
+ "hotsheet-sync",
  "prost",
  "serde",
  "tempfile",

@@ -49,13 +49,7 @@ fn bytes(state: &AppState, config: &ProviderConfigRegistry) -> (Vec<u8>, Vec<u8>
     )
 }
 fn cli(home: &Path, state: &AppState) -> Command {
-    let binary = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join(format!("hotsheet-cli{}", std::env::consts::EXE_SUFFIX));
+    let binary = crate::workspace_bin::path("hotsheet-cli");
     let mut command = hotsheet_ticketing::git::launch(binary);
     isolate(&mut command, home);
     command

@@ -347,13 +347,7 @@ async fn hs2_6h8zy6_real_webhook_http_and_cli_configuration(
     assert_eq!(body["active"], false);
     assert_eq!(body.as_object().unwrap().len(), 6);
     let before = std::fs::read(config.path()).unwrap();
-    let cli = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join(format!("hotsheet-cli{}", std::env::consts::EXE_SUFFIX));
+    let cli = crate::workspace_bin::path("hotsheet-cli");
     let mut command = hotsheet_ticketing::git::launch(cli);
     isolate(&mut command, home);
     command
