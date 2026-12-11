@@ -111,11 +111,30 @@ fn fixture() -> Fixture {
     }
 }
 
+struct TestRelay {
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for TestRelay {
+    fn drop(&mut self) {
+        // Closing the channel cancels the listener before its socket directory is dropped.
+        drop(self.shutdown.take());
+        if let Some(thread) = self.thread.take() {
+            let joined = thread.join();
+            if !std::thread::panicking() {
+                joined.expect("relay fixture thread panicked");
+            }
+        }
+    }
+}
+
 /// Stand in for the relay launchd would start: a real relay server on the agent's socket.
-fn serve_relay_at(socket: &Path) -> std::thread::JoinHandle<()> {
+fn serve_relay_at(socket: &Path) -> TestRelay {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let (shutdown, stopped) = tokio::sync::oneshot::channel();
     let socket = socket.to_path_buf();
-    let handle = std::thread::spawn(move || {
+    let thread = std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -123,11 +142,27 @@ fn serve_relay_at(socket: &Path) -> std::thread::JoinHandle<()> {
         runtime.block_on(async move {
             let (listener, _ownership) = crate::broker_socket::bind(&socket).unwrap();
             ready_tx.send(()).unwrap();
-            crate::launch_relay::serve_relay(listener, Arc::new(NoLaunch)).await;
+            tokio::select! {
+                _ = stopped => {}
+                _ = crate::launch_relay::serve_relay(listener, Arc::new(NoLaunch)) => {}
+            }
         });
     });
     ready_rx.recv().unwrap();
-    handle
+    TestRelay {
+        shutdown: Some(shutdown),
+        thread: Some(thread),
+    }
+}
+
+#[test]
+fn hs2_ayvm8a_relay_fixture_releases_its_socket_on_drop() {
+    let fixture = fixture();
+    let socket = &fixture.agent.socket;
+    let relay = serve_relay_at(socket);
+    assert!(socket.try_exists().unwrap());
+    drop(relay);
+    assert!(!socket.try_exists().unwrap());
 }
 
 const QUICK: Duration = Duration::from_millis(200);
