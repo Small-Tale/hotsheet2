@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { launchOnce } from '../../clients/web/scripts/first-launch.mjs';
 import {
   exportFromDb,
   exportDatadir,
@@ -418,7 +419,16 @@ describe('conformance: Rust hotsheet import parses the export', () => {
 describe('one-command migrate via hotsheet-migrate', () => {
   const migrateBin = join(REPO_ROOT, 'target', 'debug', 'hotsheet-migrate');
   const hotsheetBin = join(REPO_ROOT, 'target', 'debug', 'hotsheet-cli');
-  const run = existsSync(migrateBin) && existsSync(hotsheetBin) ? it : it.skip;
+  const hasBinaries = existsSync(migrateBin) && existsSync(hotsheetBin);
+  const run = hasBinaries ? it : it.skip;
+
+  if (hasBinaries && process.platform === 'darwin') {
+    // HS2-QEWE82: Let macOS assess fresh binaries before the round-trip deadline.
+    beforeAll(() => {
+      launchOnce(migrateBin);
+      launchOnce(hotsheetBin);
+    }, 0);
+  }
 
   run(
     '`hotsheet-migrate` exports + imports in one step',

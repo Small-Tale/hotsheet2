@@ -4387,6 +4387,8 @@ metadata, copy replay and move recovery after a failed Jira retirement.
   uploads `migrator-coverage-lcov` and enforces Vitest thresholds. Since Vitest 4
   (HS2-XKYSVK) its AST-aware v8 remapping reports the same suite lower: `export.mjs`
   75.9% lines, 68.2% branches and 70.0% functions, so the function floor has no headroom.
+  The one-command migration case in `migrator/test/export.test.mjs` warms both native
+  executables in suite setup on macOS before starting its 60-second deadline (HS2-QEWE82).
 - Feature double coverage: this matrix, gated by `npm run`-free
   `node scripts/check-test-coverage.mjs` in CI.
 - Manual-only behavior: [manual-test-plan.md](manual-test-plan.md).
