@@ -1343,6 +1343,12 @@ back to wide. `ticket-reader-stack.test.ts` checks independent Details, blocked
 reason and note bases, converged edits, append replies, and later typing after a
 save was sent.
 
+HS2-TDXW0B exercises the same conflicting attachment refresh at 900 and 390 px.
+`ticket-reader-stack.spec.ts` verifies that both conflict actions accept pointer
+input while the attachment confirmation is visible, then resolves the card and
+returns to the wide reader. The `toast-clearance` unit cases cover placement as
+the card opens and scrolls, the long-card fallback, and cleanup on toast dismissal.
+
 `clients/web/tests/ticket-edit-sequencing.spec.ts` now waits for the editor to close
 before its edits-after-save step, so that step deterministically follows the save.
 `clients/web/src/debounced-autosave.test.ts` pins that a flush sends only what was

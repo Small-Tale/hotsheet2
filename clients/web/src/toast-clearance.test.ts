@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  compactConflictToastClearance,
   createBrowserToastClearance,
   createToastClearance,
   findToastObstacle,
@@ -10,6 +11,27 @@ import {
   type ToastClearanceEnvironment,
   type ToastClearanceHost,
 } from './toast-clearance';
+
+describe('compact reader conflict toast clearance (HS2-TDXW0B)', () => {
+  const rect = (top: number, bottom: number, left = 13, right = 377) => ({
+    top,
+    bottom,
+    left,
+    right,
+    height: bottom - top,
+  });
+
+  it('lifts the toast over the card while preserving the underlying drawer clearance', () => {
+    const card = rect(539, 810);
+    expect(compactConflictToastClearance(rect(772, 827), card, 900, 60, 60)).toBe(361);
+    expect(compactConflictToastClearance(rect(471, 526), card, 900, 60, 361)).toBe(361);
+  });
+
+  it('restores the ordinary clearance when the card scrolls fully away or is off to one side', () => {
+    expect(compactConflictToastClearance(rect(471, 526), rect(175, 446), 900, 60, 361)).toBe(60);
+    expect(compactConflictToastClearance(rect(772, 827, 450, 875), rect(539, 810), 900, 60, 60)).toBe(60);
+  });
+});
 
 function fakeHost() {
   const values = new Map<string, string>();
@@ -177,7 +199,10 @@ describe('toast clearance (HS2-DSW9TY)', () => {
     try {
       const { host, value } = fakeHost();
       const footer = strip(794, 50);
-      const clearance = createBrowserToastClearance(host, () => footer.node as unknown as Element);
+      const clearance = createBrowserToastClearance(
+        host as unknown as HTMLElement,
+        () => footer.node as unknown as Element,
+      );
       clearance.track();
       expect(observed).toEqual([footer.node]);
       expect(value()).toBe('50px');

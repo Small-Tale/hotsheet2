@@ -1332,6 +1332,8 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   on. The next save compares that base with the refreshed ticket before writing. A
   disjoint edit merges on the current token, and overlap opens the same conflict card
   without a write (HS2-X7TXDG).
+  On the compact reader, a pending attachment confirmation clears the conflict card so
+  Use Theirs and Apply Merged Value stay visible and reachable (HS2-TDXW0B).
   Pressing either choice leaves focus where it is until the click, so the edit's focus loss
   cannot re-render the frame and move the card out from under the pointer mid-press. WebKit
   never focuses a pressed button, so the press used to land beside the card. The click then

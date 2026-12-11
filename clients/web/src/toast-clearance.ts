@@ -1,5 +1,7 @@
 import './toast-clearance.css';
 
+import { INSPECTOR_AND_EDITOR_ACTIONS } from './interaction-attrs/inspector-and-editor';
+
 /** The custom property `.app-toast-stack` lifts its bottom edge by (`toast-clearance.css`). */
 export const TOAST_CLEARANCE_PROPERTY = '--app-toast-clearance';
 
@@ -17,6 +19,7 @@ export interface ToastClearanceEnvironment<Obstacle extends ToastObstacle = Elem
   findObstacle: () => Obstacle | null;
   viewportHeight: () => number;
   observeResize: (callback: () => void) => { observe(target: Obstacle): void; disconnect(): void };
+  clearConflict?: (base: number, current: number) => number;
 }
 
 // The obstacle's own size and the window's size both move its top edge: the restore button keeps its
@@ -51,16 +54,19 @@ export function createToastClearance<Obstacle extends ToastObstacle = Element>(
 ) {
   let target: Obstacle | undefined;
   let observer: ReturnType<ToastClearanceEnvironment<Obstacle>['observeResize']> | undefined;
+  let current = 0;
   const apply = () => {
     const rect = target?.isConnected ? target.getBoundingClientRect() : undefined;
-    const clearance = rect && rect.height > 0 ? Math.max(0, Math.round(environment.viewportHeight() - rect.top)) : 0;
-    if (clearance > 0) host.style.setProperty(TOAST_CLEARANCE_PROPERTY, `${clearance}px`);
+    const base = rect && rect.height > 0 ? Math.max(0, Math.round(environment.viewportHeight() - rect.top)) : 0;
+    current = environment.clearConflict?.(base, current) ?? base;
+    if (current > 0) host.style.setProperty(TOAST_CLEARANCE_PROPERTY, `${current}px`);
     else host.style.removeProperty(TOAST_CLEARANCE_PROPERTY);
   };
   const stop = () => {
     observer?.disconnect();
     observer = undefined;
     target = undefined;
+    current = 0;
     host.style.removeProperty(TOAST_CLEARANCE_PROPERTY);
   };
   return {
@@ -100,7 +106,97 @@ export function findToastObstacle<Obstacle>(root: { querySelector(selector: stri
   return root.querySelector(GALLERY_FOOTER_SELECTOR) ?? root.querySelector(TERMINAL_DRAWER_RESTORE_SELECTOR);
 }
 
-/** The browser form: measure `findObstacle()` against the window and follow it with a ResizeObserver. */
-export function createBrowserToastClearance(host: ToastClearanceHost, findObstacle: () => Element | null) {
-  return createToastClearance(host, browserEnvironment(findObstacle));
+type Bounds = Pick<DOMRectReadOnly, 'top' | 'right' | 'bottom' | 'left' | 'height'>;
+
+/** Keep the compact reader's conflict clear of the app toast (HS2-TDXW0B). Compare at the
+ * usual drawer clearance even after lifting the toast, so its own movement cannot undo the lift.
+ */
+export function compactConflictToastClearance(
+  toast: Bounds,
+  conflict: Bounds,
+  viewportHeight: number,
+  base: number,
+  current: number,
+): number {
+  const shift = current - base;
+  if (
+    !toast.height ||
+    conflict.top < toast.height ||
+    conflict.top >= toast.bottom + shift ||
+    conflict.bottom <= toast.top + shift ||
+    conflict.left >= toast.right ||
+    conflict.right <= toast.left
+  )
+    return base;
+  return Math.max(base, Math.ceil(viewportHeight - conflict.top));
+}
+
+const ACTIVE_COMPACT_READER =
+  '#app-compact-navigation [data-nav-active="true"]:not([data-nav-exiting]) [data-reader-part="content"][data-reader-active="true"]';
+const TICKET_CONFLICT = '[data-component="ticket-field-conflict"]';
+
+/** Measure bottom controls and, while a toast is up, follow the compact reader as it scrolls or
+ * renders a conflict. The modal gallery has its own controls and takes precedence.
+ */
+export function createBrowserToastClearance(host: HTMLElement, findObstacle: () => Element | null) {
+  const clearance = createToastClearance(host, {
+    ...browserEnvironment(findObstacle),
+    clearConflict(base, current) {
+      if (!host.isConnected || host.closest('dialog')) return base;
+      const conflict = document.querySelector(`${ACTIVE_COMPACT_READER} ${TICKET_CONFLICT}`);
+      const toast = host.firstElementChild?.getBoundingClientRect();
+      if (!conflict?.getClientRects().length || !toast) return base;
+      const card = conflict.getBoundingClientRect();
+      // A long card can extend above the scrollport. Keep its choices clear even when there is
+      // no room to place the whole toast above the card.
+      const actionsTop =
+        card.top < toast.height
+          ? conflict
+              .querySelector(INSPECTOR_AND_EDITOR_ACTIONS.acceptRemoteTicketField.selector)
+              ?.getBoundingClientRect().top
+          : undefined;
+      return compactConflictToastClearance(
+        toast,
+        { top: actionsTop ?? card.top, bottom: card.bottom, left: card.left, right: card.right, height: card.height },
+        window.innerHeight,
+        base,
+        current,
+      );
+    },
+  });
+  let frame: number | undefined;
+  let observer: MutationObserver | undefined;
+  const remeasure = () => {
+    frame ??= window.requestAnimationFrame(() => {
+      frame = undefined;
+      clearance.track();
+    });
+  };
+  return {
+    track() {
+      clearance.track();
+      if (observer || !host.isConnected) return;
+      observer = new MutationObserver(remeasure);
+      observer.observe(host, { childList: true });
+      const navigation = document.getElementById('app-compact-navigation');
+      if (navigation)
+        observer.observe(navigation, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['data-reader-active'],
+        });
+      window.addEventListener('scroll', remeasure, { capture: true, passive: true });
+      window.addEventListener('resize', remeasure);
+    },
+    stop() {
+      observer?.disconnect();
+      observer = undefined;
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      frame = undefined;
+      window.removeEventListener('scroll', remeasure, true);
+      window.removeEventListener('resize', remeasure);
+      clearance.stop();
+    },
+  };
 }

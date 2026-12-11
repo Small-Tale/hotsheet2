@@ -911,10 +911,16 @@ test('merges a concurrent remote edit into a linked reader draft instead of disc
   await expect(editor).toHaveValue('First line, rewritten here\nSecond line\nAppended elsewhere');
 });
 
-for (const overlap of [true, false])
-  test(`HS2-X7TXDG saves a linked draft after an attachment refresh with ${overlap ? 'overlapping' : 'disjoint'} edits`, async ({
-    page,
-  }) => {
+for (const { overlap, compactWidth } of [
+  { overlap: true },
+  { overlap: false },
+  { overlap: true, compactWidth: 900 },
+  { overlap: true, compactWidth: 390 },
+]) {
+  const title = compactWidth
+    ? `HS2-TDXW0B leaves both linked reader conflict actions available during the attachment toast at ${compactWidth}px`
+    : `HS2-X7TXDG saves a linked draft after an attachment refresh with ${overlap ? 'overlapping' : 'disjoint'} edits`;
+  test(title, async ({ page }) => {
     await mockLayeredProjects(page);
     const original = 'First line\nSecond line',
       mine = 'First line, edited here\nSecond line',
@@ -954,7 +960,13 @@ for (const overlap of [true, false])
     await page.setViewportSize({ width: 1280, height: 900 });
     await openProjects(page);
     await page.locator('#app-right-rail').getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
-    const reader = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' });
+    const dialog = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' });
+    await expect(dialog).toBeVisible();
+    if (compactWidth) {
+      await page.setViewportSize({ width: compactWidth, height: 900 });
+      await expectPhoneLayoutSettled(page);
+    }
+    const reader = compactWidth ? phoneTopReader(page) : dialog;
     await reader.locator('[data-action="edit-markdown"]').click({ position: { x: 4, y: 4 } });
     const editor = reader.getByRole('textbox', { name: 'Ticket details' });
     await expect(editor).toHaveValue(original);
@@ -980,6 +992,25 @@ for (const overlap of [true, false])
       await expect(editor).toHaveValue(mine);
       expect(patches).toEqual([]);
       expect(details).toBe(theirs);
+      if (compactWidth) {
+        await conflict.scrollIntoViewIfNeeded();
+        const useTheirs = conflict.getByRole('button', { name: 'Use Theirs' });
+        const applyMerged = conflict.getByRole('button', { name: 'Apply Merged Value' });
+        await useTheirs.click({ trial: true });
+        await applyMerged.click({ trial: true });
+        await expect(attachmentNotice).toBeVisible();
+        await page.screenshot({
+          path: test.info().outputPath(`hs2-tdxw0b-${compactWidth}.png`),
+          animations: 'disabled',
+        });
+        await useTheirs.click();
+        await expect(conflict).toHaveCount(0);
+        expect(patches).toEqual([]);
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await expect(dialog).toBeVisible();
+        await expect(dialog.getByRole('region', { name: 'Resolve details Conflict' })).toHaveCount(0);
+        return;
+      }
       await expect(attachmentNotice).toBeHidden();
       for (const [label, width] of [
         ['wide', 1280],
@@ -1000,7 +1031,10 @@ for (const overlap of [true, false])
         await page.screenshot({ path: test.info().outputPath(`hs2-x7txdg-${label}.png`), animations: 'disabled' });
         if (label === 'narrow') {
           await page.emulateMedia({ colorScheme: 'dark' });
-          await page.screenshot({ path: test.info().outputPath('hs2-x7txdg-narrow-dark.png'), animations: 'disabled' });
+          await page.screenshot({
+            path: test.info().outputPath('hs2-x7txdg-narrow-dark.png'),
+            animations: 'disabled',
+          });
           await page.emulateMedia({ colorScheme: 'light' });
         }
       }
@@ -1014,6 +1048,7 @@ for (const overlap of [true, false])
       await expect(conflict).toHaveCount(0);
     }
   });
+}
 
 test('retries a failed linked reader Details save on the next focus loss, never over an overlap (HS2-Y0VRXR)', async ({
   page,
