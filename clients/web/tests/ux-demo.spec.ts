@@ -8240,18 +8240,21 @@ test('operates the project tab bar across pointer, keyboard, and responsive stat
   // Workspace-action variant: + stays beside the last tab while Kerf's TabBar `end` zone pins the
   // workspace action at the far edge of the bar (HS2-NE8JBS, KF-A59SC4, HS2-T44PFW).
   const withAction = page.getByRole('navigation', { name: 'Open Projects with Workspace Action' });
-  const actionGeometry = await withAction.evaluate((bar) => {
-    const tabs = bar.querySelector('.kui-tab-bar__tabs')!.getBoundingClientRect(),
-      add = bar.querySelector('[data-action="choose-project"]')!.getBoundingClientRect(),
-      action = bar
-        .querySelector('.kui-tab-bar__end > [data-component="quick-ticket-composer-launcher"]')!
-        .getBoundingClientRect(),
-      edge = bar.getBoundingClientRect();
-    return { addGap: add.left - tabs.right, actionGap: action.left - add.right, edgeGap: edge.right - action.right };
-  });
-  expect(actionGeometry.addGap).toBeLessThan(24);
-  expect(actionGeometry.actionGap).toBeGreaterThan(48);
-  expect(actionGeometry.edgeGap).toBeLessThan(24);
+  // Kerf recomputes snap end room on a resize animation frame (HS2-G01M5P).
+  await expect(async () => {
+    const actionGeometry = await withAction.evaluate((bar) => {
+      const tabs = bar.querySelector('.kui-tab-bar__tabs')!.getBoundingClientRect(),
+        add = bar.querySelector('[data-action="choose-project"]')!.getBoundingClientRect(),
+        action = bar
+          .querySelector('.kui-tab-bar__end > [data-component="quick-ticket-composer-launcher"]')!
+          .getBoundingClientRect(),
+        edge = bar.getBoundingClientRect();
+      return { addGap: add.left - tabs.right, actionGap: action.left - add.right, edgeGap: edge.right - action.right };
+    });
+    expect(actionGeometry.addGap).toBeLessThan(24);
+    expect(actionGeometry.actionGap).toBeGreaterThan(48);
+    expect(actionGeometry.edgeGap).toBeLessThan(24);
+  }).toPass({ timeout: 10_000 });
   await page.setViewportSize({ width: 1280, height: 900 });
   await withAction.screenshot({ path: 'target/visual-captures/hs2-h2aswt-tab-bar-1280.png' });
   await page.setViewportSize({ width: 1600, height: 900 });
