@@ -12,6 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use hotsheet_process_journal::{ExitReason, ProcessJournal, ProcessRecord, Purpose};
@@ -523,6 +524,60 @@ fn stop_cancels_a_held_permission_hook_with_503_and_exits_cleanly() {
     server.assert_registration_released();
 }
 
+const IDLE_POLL_MARKER: &str = "caught-up change poll is waiting";
+
+fn wait_for_idle_poll_marker(
+    mut read_log: impl FnMut() -> String,
+    updates: &mpsc::Receiver<notify::Result<notify::Event>>,
+    within: Duration,
+) -> bool {
+    let deadline = Instant::now() + within;
+    loop {
+        if read_log().contains(IDLE_POLL_MARKER) {
+            return true;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        // A log write may not deliver a wake (HS2-X682HK). Use notifications for
+        // prompt reads, with a bounded local log recheck even when there is no event.
+        match updates.recv_timeout(remaining.min(Duration::from_millis(100))) {
+            Ok(event) => {
+                event.unwrap();
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(error) => panic!("idle poll log watcher stopped: {error}"),
+        }
+    }
+}
+
+#[test]
+fn hs2_x682hk_idle_poll_checks_the_log_without_a_wake() {
+    let fixture = tempfile::tempdir().unwrap();
+    let log = fixture.path().join("server.log");
+    fs::write(&log, "server started").unwrap();
+    let (_wake, updates) = mpsc::channel();
+    assert!(!wait_for_idle_poll_marker(
+        || fs::read_to_string(&log).unwrap(),
+        &updates,
+        Duration::ZERO,
+    ));
+
+    let mut first_read = true;
+    assert!(wait_for_idle_poll_marker(
+        || {
+            let snapshot = fs::read_to_string(&log).unwrap();
+            if std::mem::take(&mut first_read) {
+                fs::write(&log, IDLE_POLL_MARKER).unwrap();
+            }
+            snapshot
+        },
+        &updates,
+        Duration::from_secs(2),
+    ));
+}
+
 #[test]
 fn stop_cancels_an_idle_long_poll() {
     let mut server = Server::start_inner(
@@ -555,6 +610,14 @@ fn stop_cancels_an_idle_long_poll() {
         .unwrap()["cursor"]
         .as_u64()
         .unwrap();
+    let (wake, updates) = mpsc::channel();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        let _ = wake.send(event);
+    })
+    .unwrap();
+    watcher
+        .watch(&server.log, RecursiveMode::NonRecursive)
+        .unwrap();
     let poll = {
         let info = info.clone();
         std::thread::spawn(move || {
@@ -577,26 +640,11 @@ fn stop_cancels_an_idle_long_poll() {
                 })
         })
     };
-    let (wake, updates) = std::sync::mpsc::channel();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        let _ = wake.send(event);
-    })
-    .unwrap();
-    watcher
-        .watch(&server.log, RecursiveMode::NonRecursive)
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while !server.log().contains("caught-up change poll is waiting") {
-        updates
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .unwrap_or_else(|error| {
-                panic!(
-                    "long poll did not reach its wait: {error}: {}",
-                    server.log()
-                )
-            })
-            .unwrap();
-    }
+    assert!(
+        wait_for_idle_poll_marker(|| server.log(), &updates, Duration::from_secs(15)),
+        "long poll did not reach its wait: {}",
+        server.log()
+    );
     assert!(
         !poll.is_finished(),
         "the caught-up poll should still be waiting"
