@@ -7,6 +7,7 @@ import { toggleActivityGroup } from '../conversation-activity-disclosure';
 import { composerConversationId } from '../conversation-composers';
 import { conversationContextMenu } from '../conversation-context-menu';
 import { type ConversationHistoryDirection, conversationHistoryDirection } from '../conversation-history';
+import type { ConversationRowFocusContinuity } from '../conversation-row-focus';
 import { followConversationEnd } from '../conversation-scroll';
 import { type ConversationSelectionModifiers, conversationSelectionModifiers } from '../conversation-selection';
 import { coalescedKeyedDraft, scheduleDraft } from '../draft-input-coalescing';
@@ -22,6 +23,7 @@ import { wireEmbeddedComposerClearance } from './embedded-composer-clearance';
  * controller; the UX demo passes fixture scenario changes, so both run the same handlers.
  */
 export interface AiConversationBindings {
+  readonly rowFocus?: ConversationRowFocusContinuity;
   /** The conversation surface itself (not a nested popup) finished hiding. */
   readonly onHidden: () => void;
   readonly save: () => void;
@@ -81,6 +83,7 @@ function pickedMessage(target: Element) {
 /** Wire the AIConversation surface, composer, and AI menus under `root`. */
 export function wireAiConversation(root: HTMLElement, bindings: AiConversationBindings): () => void {
   const lifetime = createScope();
+  if (bindings.rowFocus) lifetime.add(bindings.rowFocus.wire(root));
   // The reader's text selection as it stood when the current secondary press went down (HS2-FZ4RQN).
   // WebKit and macOS select the word under the pointer as part of a secondary click, before
   // `contextmenu`, so only a selection that already existed at the press keeps the native menu.

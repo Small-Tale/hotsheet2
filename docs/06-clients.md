@@ -3417,6 +3417,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   conversation surface is not mounted and does not subscribe the application root to those
   high-frequency signals. Opening it projects the accumulated transcript in one pass; background
   tool output cannot cause a root-render storm or disturb unrelated controls.
+  In an open transcript, settled rows reuse their render identity across unrelated updates.
+  The rows after the latest user message keep their nodes when the turn completes, so a following
+  transcript keeps its last message above the composer. They join the keyed history on the next
+  send (HS2-P5FKWX).
   Usage events attach token/cost metadata to the active assistant turn and derive a
   conversation total without a second counter; unknown cost is labeled unavailable. The same
   stream's normalized activity events are session/connection matched into the shared bounded
@@ -3502,6 +3506,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   - Modified clicks never extend the page's text selection, while a plain click that ends a text
     drag is treated as reading and leaves the selection alone.
   - Ranges, gaps, and copies follow the transcript's displayed (sequence) order.
+  - If a render replaces the focused message row or activity disclosure, focus returns to the
+    corresponding control in the same transcript and presentation. The person's choice to move
+    elsewhere takes precedence (HS2-P5FKWX).
   - With nothing selected, the selection bar is absent so the transcript gets the space. Selecting a
     message shows the count with Copy, Download, and Clear; clearing the selection removes the bar again
     (HS2-0T1TM5). The bar is its own non-scrolling row above the transcript scroller in both the

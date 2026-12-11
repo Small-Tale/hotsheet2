@@ -173,6 +173,7 @@ import {
 import { withControlledOpen } from '../controlled-open';
 import { conversationComposers } from '../conversation-composers';
 import { openConversationStorage } from '../conversation-persistence';
+import { createConversationRowFocusContinuity } from '../conversation-row-focus';
 import { createConversationUnreadTracker, trackDocumentVisibility } from '../conversation-unread';
 import { copyText } from '../copy-text';
 import {
@@ -668,6 +669,7 @@ export async function startHotSheetWebClient() {
   const ticketScrollClamps = new TicketScrollClampGuard(browserClampGuardHost());
   const ticketScrollMemory = new TicketScrollMemory(ticketScrollClamps);
   const ticketRowFocus = createTicketRowFocusContinuity(document);
+  const conversationRowFocus = createConversationRowFocusContinuity(document);
   const shellMode = signal<ProjectTabBarMode>('project'),
     statsProjectId = signal<string | undefined>(undefined),
     // Per-project completion-confidence calibration shown in the stats view (HS2-Q1WCCY).
@@ -8572,8 +8574,9 @@ export async function startHotSheetWebClient() {
     syncTerminalDrawerMaximum,
     syncTerminalRailNavStack,
     syncTerminalViewportMounts,
-    syncTicketRowFocus: () => {
+    syncRowFocus: () => {
       ticketRowFocus.sync();
+      conversationRowFocus.sync();
     },
     terminalBulkInput,
     terminalCopy,
@@ -9055,6 +9058,7 @@ export async function startHotSheetWebClient() {
 
   const interactionBindingsPort: InteractionBindingsPort = {
     ticketRowFocus,
+    conversationRowFocus,
     ticketGroups,
     settingScopes,
     refreshProviderQueue: () => {

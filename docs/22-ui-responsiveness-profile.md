@@ -782,8 +782,29 @@ top-30 cutoff (54-57 ms). It did not ship:
 - Replacing rows still lost focus on a selected message and broke the composer's clearance after a
   turn in the conversation Playwright suites.
 
-HS2-P5FKWX owns that conversion. HS2-0BGD46 (inspector notes, timeline and attachments) and
-HS2-SXAJFJ (Workers columns and Jobs list) own the other unbounded collections.
+HS2-P5FKWX implements the transcript conversion below. HS2-0BGD46 (inspector notes, timeline and
+attachments) and HS2-SXAJFJ (Workers columns and Jobs list) own the other unbounded collections.
+
+### Keyed transcript history (HS2-P5FKWX)
+
+Settled transcript rows keep stable render identity across unrelated updates. The latest exchange
+keeps its existing elements during streaming and turn completion. It joins the keyed history on
+the next send, when the app already follows the newest message. A replaced message row or activity
+disclosure regains focus only within the same transcript and presentation.
+
+Measured on the local Mac on 2026-12-12, one stock and one rebuilt Chromium run at each exchange
+count. The synthetic 400-ticket project ran the `details streaming tool activity` profile with 4x
+renderer CPU throttling. One-minute system load ahead of the runs ranged from 12.6 to 17.0. These
+values are sampled inclusive CPU over each run.
+
+| Exchanges | Stock `AIConversation` | Rebuilt `AIConversation`      | Stock → rebuilt `renderStaticPhase` |
+| --------- | ---------------------- | ----------------------------- | ----------------------------------- |
+| 10        | 133 ms                 | Outside top 30 (83 ms cutoff) | 1,234 → 1,085 ms                    |
+| 40        | 317 ms                 | Outside top 30 (83 ms cutoff) | 1,448 → 1,179 ms                    |
+
+`ai-conversation-keyed-rows.dom.test.ts` pins stable history across a draft change and an equal
+rebuild, focus after message selection and disclosure, and the same latest response element across
+turn completion. The real drawer and dialog tests cover selection and composer clearance.
 
 ## Server CPU on the maintainer host (HS2-MWZWGZ)
 

@@ -4,7 +4,7 @@ import { List } from '@kerfjs/ui/list';
 import { Select } from '@kerfjs/ui/select';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarText } from '@kerfjs/ui/toolbar-text';
-import { delegate, signal } from 'kerfjs';
+import { delegate, effect, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import {
@@ -20,12 +20,14 @@ import { wireAiConversation } from '../components/ai-conversation-interactions';
 import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
 import { NoteRepairReview } from '../components/note-repair-review';
 import { syncControlledOpen } from '../controlled-open';
+import { expandedActivityGroups } from '../conversation-activity-disclosure';
 import { conversationContextMessageIds } from '../conversation-context-menu';
 import {
   type ConversationHistoryCursor,
   conversationSentHistory,
   stepConversationHistory,
 } from '../conversation-history';
+import { createConversationRowFocusContinuity } from '../conversation-row-focus';
 import {
   type ConversationMessageSelection,
   conversationSelectionAfterPick,
@@ -481,6 +483,7 @@ export function openAIConversationDemo(root: HTMLElement): void {
 /** Install this file's demo interactions on the catalog root (HS2-HMVBZW). */
 function wireAiConversationDemo(root: HTMLElement): () => void {
   const demoListeners = createScope();
+  const rowFocus = createConversationRowFocusContinuity(root.ownerDocument);
   let demoHistoryCursor: ConversationHistoryCursor | undefined;
   demoListeners.add(
     delegate(root, 'change', '[data-settings="ai-conversation"] [name="presentation"]', (_event, target) => {
@@ -530,6 +533,7 @@ function wireAiConversationDemo(root: HTMLElement): () => void {
   // The production AIConversation handlers, driving the fixture scenario (HS2-RWY78R).
   demoListeners.add(
     wireAiConversation(root, {
+      rowFocus,
       onHidden: () => {
         aiConversationDemoOpen.value = false;
       },
@@ -592,6 +596,15 @@ function wireAiConversationDemo(root: HTMLElement): () => void {
       openManualModel: () => {
         sidebarEvent.value = 'Manual conversation model entry requested.';
       },
+    }),
+  );
+  demoListeners.add(
+    effect(() => {
+      void aiConversationSelection.value;
+      void expandedActivityGroups.value;
+      queueMicrotask(() => {
+        rowFocus.sync();
+      });
     }),
   );
   return () => {

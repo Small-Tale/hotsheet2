@@ -24,25 +24,32 @@ import { describe, expect, it } from 'vitest';
  * - `view`: a secondary view (stats, systems, orchestration, repository, terminal dashboard),
  *   rendered only while that view is shown.
  * - `frame`: the outer frame (segments or columns) around rows that already render through `each()`.
+ * - `transcript`: the current exchange and its controls, or content inside one keyed transcript row
+ *   (HS2-P5FKWX).
  * - `fallback`: the unkeyed path of a keyed list, used only where no list key is passed.
  * - `demo`: the `/ux-demo` route.
  * - `follow-up HS2-…`: an unbounded collection whose conversion that ticket owns.
  */
-const REASONS = new Set(['bounded', 'static', 'dialog', 'menu', 'settings', 'view', 'frame', 'fallback', 'demo']);
+const REASONS = new Set([
+  'bounded',
+  'static',
+  'dialog',
+  'menu',
+  'settings',
+  'view',
+  'frame',
+  'transcript',
+  'fallback',
+  'demo',
+]);
 const FOLLOW_UP = /^follow-up (HS2-[0-9A-Z]{6})$/;
-
-/**
- * Files whose follow-up owner is reworking them in another change, so the slug comment there belongs
- * to that change. HS2-P5FKWX converts the AI conversation transcript.
- */
-const FOLLOW_UP_COMMENT_EXEMPT = new Set(['components/ai-conversation.tsx']);
 
 const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/accounts-settings.tsx#AccountsSettings': [2, 'settings'],
   'components/ai-allowance-summary.tsx#AiAllowanceSummary': [2, 'bounded'],
-  'components/ai-conversation.tsx#AIConversation': [3, 'follow-up HS2-P5FKWX'],
-  'components/ai-conversation.tsx#ConversationActivityGroup': [1, 'follow-up HS2-P5FKWX'],
-  'components/ai-conversation.tsx#ConversationMessages': [2, 'follow-up HS2-P5FKWX'],
+  'components/ai-conversation.tsx#AIConversation': [3, 'transcript'],
+  'components/ai-conversation.tsx#ConversationActivityGroup': [1, 'transcript'],
+  'components/ai-conversation.tsx#ConversationMessageRow': [1, 'transcript'],
   'components/ai-tool-settings.tsx#AiToolSettings': [2, 'settings'],
   'components/attachment-gallery.tsx#AnnotationShape': [1, 'dialog'],
   'components/attachment-gallery.tsx#AttachmentGallery': [8, 'dialog'],
@@ -287,8 +294,7 @@ describe('JSX .map() collection policy (HS2-7PRNC5)', () => {
       const slug = FOLLOW_UP.exec(reason)?.[1];
       expect(REASONS.has(reason) || slug !== undefined, `${key}: ${reason}`).toBe(true);
       const file = key.slice(0, key.indexOf('#'));
-      if (slug !== undefined && !FOLLOW_UP_COMMENT_EXEMPT.has(file))
-        expect(readFileSync(join(SOURCE_ROOT, file), 'utf8'), key).toContain(slug);
+      if (slug !== undefined) expect(readFileSync(join(SOURCE_ROOT, file), 'utf8'), key).toContain(slug);
     }
   });
 });
