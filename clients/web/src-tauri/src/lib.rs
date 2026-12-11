@@ -282,6 +282,10 @@ impl bridge_supervisor::Bridge for SupervisedBridge {
             }
             *current = child;
         }
+        Ok(())
+    }
+
+    fn reload(&mut self) -> Result<(), String> {
         if let Some(window) = self.app.get_webview_window("main") {
             window
                 .navigate(self.launch.url.clone())

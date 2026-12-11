@@ -83,13 +83,14 @@ navigation rules and origin-scoped browser state stay valid. Each bridge start r
 crashed predecessor's host snapshot and rewrites client discovery, so `client.json` names
 the live bridge again.
 
-Relaunches are budgeted (`src-tauri/src/bridge_supervisor.rs`): up to three quick retries
+Recovery attempts are budgeted (`src-tauri/src/bridge_supervisor.rs`): up to three quick retries
 within a minute, after 0.5, 2 and 5 seconds, then one retry every 30 seconds. While only slow
 retries remain, the window title reads "Hot Sheet 2 — local bridge stopped, retrying (quit and
-reopen to restart now)"; a successful relaunch restores it. A replacement that comes up on
-another origin is stopped and counts as a failed attempt. Quitting the app marks the stop as
-deliberate, so the supervisor never relaunches a bridge the shell is closing. Debug builds
-load Vite and have no bridge to supervise.
+reopen to restart now)". A successful reload restores the normal title. A replacement that
+comes up on another origin is stopped and counts as a failed attempt. If navigation fails after
+the replacement starts, the next attempt reuses it while it is alive (HS2-J12PXA). If it
+has exited, the supervisor starts another before attempting navigation. Quitting cancels
+pending retries. Debug builds load Vite and have no bridge to supervise.
 
 The supervision policy has unit tests. The same-port relaunch was checked against the real
 local host: after a forced kill, a relaunch on the same port served the app again, with the

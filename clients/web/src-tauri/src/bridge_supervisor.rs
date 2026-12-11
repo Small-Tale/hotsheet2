@@ -67,8 +67,10 @@ impl RestartBudget {
 pub trait Bridge {
     /// Whether the current bridge process has exited.
     fn exited(&mut self) -> bool;
-    /// Start a replacement on the same origin and reload the window.
+    /// Start a replacement on the same origin.
     fn relaunch(&mut self) -> Result<(), String>;
+    /// Reload the window through the current bridge.
+    fn reload(&mut self) -> Result<(), String>;
     /// Show or clear the visible notice that the bridge stopped.
     fn degraded(&mut self, degraded: bool);
     fn sleep(&mut self, duration: Duration);
@@ -96,7 +98,18 @@ pub fn supervise(stopping: &AtomicBool, bridge: &mut impl Bridge) {
             if stopping.load(Ordering::SeqCst) {
                 return;
             }
-            match bridge.relaunch() {
+            // A failed reload can leave a replacement healthy. Re-check after
+            // the delay so we also recover if that process exited meanwhile.
+            if bridge.exited()
+                && let Err(error) = bridge.relaunch()
+            {
+                eprintln!("Hot Sheet local bridge relaunch failed: {error}");
+                continue;
+            }
+            if stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            match bridge.reload() {
                 Ok(()) => {
                     if degraded {
                         degraded = false;
@@ -104,7 +117,7 @@ pub fn supervise(stopping: &AtomicBool, bridge: &mut impl Bridge) {
                     }
                     break;
                 }
-                Err(error) => eprintln!("Hot Sheet local bridge relaunch failed: {error}"),
+                Err(error) => eprintln!("Hot Sheet local bridge window reload failed: {error}"),
             }
         }
     }
@@ -148,8 +161,11 @@ mod tests {
         exits: Vec<bool>,
         launches: Vec<Result<(), String>>,
         relaunched: usize,
+        reloaded: usize,
+        fail_next_reload: bool,
         notices: Vec<bool>,
         slept: Vec<Duration>,
+        quit_after_sleeps: Option<usize>,
         stopping: &'a AtomicBool,
     }
 
@@ -171,12 +187,22 @@ mod tests {
                 self.launches.remove(0)
             }
         }
+        fn reload(&mut self) -> Result<(), String> {
+            self.reloaded += 1;
+            if std::mem::take(&mut self.fail_next_reload) {
+                return Err("navigation failed once".into());
+            }
+            Ok(())
+        }
         fn degraded(&mut self, degraded: bool) {
             self.notices.push(degraded);
         }
         fn sleep(&mut self, duration: Duration) {
             self.slept.push(duration);
             self.clock += duration;
+            if self.quit_after_sleeps == Some(self.slept.len()) {
+                self.stopping.store(true, Ordering::SeqCst);
+            }
         }
         fn now(&self) -> Instant {
             self.clock
@@ -194,8 +220,11 @@ mod tests {
             exits,
             launches,
             relaunched: 0,
+            reloaded: 0,
+            fail_next_reload: false,
             notices: Vec::new(),
             slept: Vec::new(),
+            quit_after_sleeps: None,
             stopping,
         }
     }
@@ -206,6 +235,7 @@ mod tests {
         let mut bridge = fake(&stopping, vec![false, false], Vec::new());
         supervise(&stopping, &mut bridge);
         assert_eq!(bridge.relaunched, 0);
+        assert_eq!(bridge.reloaded, 0);
         assert!(bridge.slept.iter().all(|slept| *slept == POLL));
         assert!(bridge.slept.len() >= 2);
         assert!(bridge.notices.is_empty());
@@ -214,9 +244,14 @@ mod tests {
     #[test]
     fn hs2_37y34r_a_crash_relaunches_once_and_later_crashes_relaunch_again() {
         let stopping = AtomicBool::new(false);
-        let mut bridge = fake(&stopping, vec![false, true, false, true], Vec::new());
+        let mut bridge = fake(
+            &stopping,
+            vec![false, true, true, false, true, true],
+            Vec::new(),
+        );
         supervise(&stopping, &mut bridge);
         assert_eq!(bridge.relaunched, 2);
+        assert_eq!(bridge.reloaded, 2);
         assert!(bridge.notices.is_empty(), "quick recoveries show no notice");
     }
 
@@ -224,39 +259,56 @@ mod tests {
     fn hs2_37y34r_repeated_failures_show_the_notice_until_a_relaunch_succeeds() {
         let stopping = AtomicBool::new(false);
         let failures = (0..4).map(|n| Err(format!("bind failed {n}"))).collect();
-        let mut bridge = fake(&stopping, vec![true], failures);
+        let mut bridge = fake(&stopping, vec![true; 6], failures);
         supervise(&stopping, &mut bridge);
         // Three quick attempts and one slow one fail; the next slow one succeeds.
         assert_eq!(bridge.relaunched, 5);
+        assert_eq!(bridge.reloaded, 1);
         assert_eq!(bridge.slept[..5], [FAST[0], FAST[1], FAST[2], SLOW, SLOW]);
         assert_eq!(bridge.notices, vec![true, false]);
     }
 
     #[test]
     fn hs2_37y34r_quitting_during_a_retry_delay_never_relaunches() {
-        struct Quitting<'a>(Fake<'a>);
-        impl Bridge for Quitting<'_> {
-            fn exited(&mut self) -> bool {
-                true
-            }
-            fn relaunch(&mut self) -> Result<(), String> {
-                self.0.relaunch()
-            }
-            fn degraded(&mut self, degraded: bool) {
-                self.0.degraded(degraded);
-            }
-            fn sleep(&mut self, duration: Duration) {
-                // The app starts quitting while the supervisor waits to retry.
-                self.0.stopping.store(true, Ordering::SeqCst);
-                self.0.sleep(duration);
-            }
-            fn now(&self) -> Instant {
-                self.0.now()
-            }
-        }
         let stopping = AtomicBool::new(false);
-        let mut bridge = Quitting(fake(&stopping, Vec::new(), Vec::new()));
+        let mut bridge = fake(&stopping, vec![true], Vec::new());
+        bridge.quit_after_sleeps = Some(1);
         supervise(&stopping, &mut bridge);
-        assert_eq!(bridge.0.relaunched, 0);
+        assert_eq!(bridge.relaunched, 0);
+        assert_eq!(bridge.reloaded, 0);
+    }
+
+    #[test]
+    fn hs2_j12pxa_retries_navigation_on_the_live_replacement() {
+        let stopping = AtomicBool::new(false);
+        let mut bridge = fake(&stopping, vec![true, true, false], Vec::new());
+        bridge.fail_next_reload = true;
+        supervise(&stopping, &mut bridge);
+        assert_eq!(bridge.relaunched, 1);
+        assert_eq!(bridge.reloaded, 2);
+        assert_eq!(bridge.slept[..2], FAST[..2]);
+    }
+
+    #[test]
+    fn hs2_j12pxa_replaces_a_bridge_that_exits_during_navigation_backoff() {
+        let stopping = AtomicBool::new(false);
+        let mut bridge = fake(&stopping, vec![true, true, true], Vec::new());
+        bridge.fail_next_reload = true;
+        supervise(&stopping, &mut bridge);
+        assert_eq!(bridge.relaunched, 2);
+        assert_eq!(bridge.reloaded, 2);
+        assert_eq!(bridge.slept[..2], FAST[..2]);
+    }
+
+    #[test]
+    fn hs2_j12pxa_quitting_during_navigation_backoff_does_not_reload_again() {
+        let stopping = AtomicBool::new(false);
+        let mut bridge = fake(&stopping, vec![true, true], Vec::new());
+        bridge.fail_next_reload = true;
+        bridge.quit_after_sleeps = Some(2);
+        supervise(&stopping, &mut bridge);
+        assert_eq!(bridge.relaunched, 1);
+        assert_eq!(bridge.reloaded, 1);
+        assert_eq!(bridge.slept, FAST[..2]);
     }
 }
