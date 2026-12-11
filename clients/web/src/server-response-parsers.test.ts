@@ -40,6 +40,7 @@ import {
   parseProviderConnection,
   parseProviderDescriptor,
   parseProviderOutboxOperation,
+  parseProviderQueueObservation,
   parseQueuedProviderResult,
   parseRepositoryCommitPage,
   parseRepositoryFilePage,
@@ -821,10 +822,6 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
     ],
     [parseStoredTicket, { ...ticket, store: '/s' }],
     [parseStoredTicket.list, [{ ...ticket, store: '/s' }]],
-    // A `fields=` projection keeps only `slug` (and `store`).
-    [parseTicketRow, { slug: 'HS2-ONE', store: '/s' }],
-    [parseCheckoutTicketPage, { items: [{ slug: 'HS2-ONE' }], counts: { total: 1 }, next_cursor: 'v2.x' }],
-    [parseCheckoutTicketRowsPage, { items: [], counts: null }],
     [parseTicket, { qualified_id: 'git:01', native_id: '01', connection_id: 'git', title: 'One', status: 'x' }],
     [
       parseProviderDescriptor,
@@ -973,6 +970,19 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
   ];
   it('accepts the server wire shapes, including nulls for absent optional fields', () => {
     for (const [parse, body] of valid) expect(parse(body)).toBe(body);
+  });
+  it('accepts complete paged and provider queue rows', () => {
+    const stored = { ...ticket, store: '/s' };
+    const page = { items: [stored], counts: { total: 1 }, next_cursor: 'v2.x' };
+    expect(parseTicketRow(stored)).toEqual(stored);
+    expect(parseCheckoutTicketPage(page)).toEqual(page);
+    const uncounted = { items: [], counts: null };
+    expect(parseCheckoutTicketRowsPage(uncounted)).toEqual(uncounted);
+    const observed = { items: [ticket], truncated: false, watch_ready: true };
+    expect(parseProviderQueueObservation(observed)).toEqual(observed);
+    expect(() => parseProviderQueueObservation({ ...observed, items: [{ slug: ticket.slug }] })).toThrow(
+      ServerResponseShapeError,
+    );
   });
   it('rejects bodies missing a required field or carrying a wrong-typed one', () => {
     for (const [parse, body] of invalid) expect(() => parse(body)).toThrow(ServerResponseShapeError);

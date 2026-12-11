@@ -2545,6 +2545,14 @@ checkout name>`, where the host is the machine name the peer last reported on th
   mechanics are private to that module. The shipped parent keeps an open
   metadata popup stable while a queued refresh waits.
 
+  **HS2-55KMNR:** Flat and paged checkout reads validate the complete row before it
+  reaches Live, Queue or Columns. The provider queue observation uses the same complete
+  row contract. An explicit `fields=` projection requires the selected fields the server
+  always serializes. Optional fields can be absent, including details in compact replies.
+  Present values retain the server's nullability and extension fields. Older full rows
+  may omit newer flags. Copy-title lookup and structured search narrow the projected
+  fields before using them.
+
   Workspace collection refreshes retain one bounded compact page and expose a visible
   **Load more tickets** cursor continuation below lists and after the final loaded row in its column instead of
   downloading every ticket. Continuation pages append without duplicating overlapping

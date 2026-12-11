@@ -627,6 +627,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/guidance-response-schema.ts # Zod wire schemas for the guidance overview, sources, batch pins, rule previews, recommendations, interview and Rulesync. Older overview replies may omit rule-selection metadata and review inventory (HS2-D3SXNB).
     src/orchestration-timeline-schema.ts # Zod schemas and inferred types shared by timeline and target-line replies, including qualified tickets, runs, waits and home outages (HS2-D3SXNB).
     src/strategy-response-schema.ts # Zod schemas for integration and development strategy replies, including nested circuit-breaker thresholds and legacy defaults (HS2-D3SXNB).
+    src/ticket-row-response-schema.ts # Zod complete ticket rows and explicit checkout projections. It validates selected guaranteed fields and preserves supported nulls and extension data (HS2-55KMNR).
     src/local-ticket-changes.ts # Counted exact acknowledgements that consume only the stream echo already projected by a local ticket mutation
     src/pending-created-tickets.ts # Retains just-created rows so a background refresh whose eventually-consistent index has not indexed them yet cannot drop them, releasing each once a fetched page contains it or a TTL elapses (HS2-Y5PDHW)
     src/server-busy.ts       #   Global "server busy" state from the in-flight authenticated-request count (idle long-polls excluded), with a short idle linger; plus the viewport-fill bar-count math
