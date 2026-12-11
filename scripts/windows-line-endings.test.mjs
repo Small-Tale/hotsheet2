@@ -37,7 +37,8 @@ test('HS2-AHE5SV Windows autocrlf checkout keeps formatted text and executable s
     writeFileSync(join(source, 'migrator', 'src', 'export.mjs'), '#!/usr/bin/env node\nexport const value = 1;\n');
     writeFileSync(join(source, 'asset.bin'), Buffer.from([0, 13, 10, 255]));
     git(source, 'add', '.gitattributes', 'docs/sample.md', 'migrator/src/export.mjs', 'asset.bin');
-    git(source, 'commit', '-qm', 'Synthetic fixture');
+    // HS2-24BFKV: scratch commits must work without the developer's signing setup.
+    git(source, 'commit', '--no-gpg-sign', '-qm', 'Synthetic fixture');
 
     git(temporary, 'clone', '-q', '-c', 'core.autocrlf=true', source, checkout);
     for (const relative of ['docs/sample.md', 'migrator/src/export.mjs']) {
@@ -54,7 +55,7 @@ test('HS2-AHE5SV Windows autocrlf checkout keeps formatted text and executable s
     assert.deepEqual(readFileSync(join(checkout, 'asset.bin')), Buffer.from([0, 13, 10, 255]));
 
     git(source, 'rm', '-q', '.gitattributes');
-    git(source, 'commit', '-qm', 'Remove checkout rule for control');
+    git(source, 'commit', '--no-gpg-sign', '-qm', 'Remove checkout rule for control');
     git(temporary, 'clone', '-q', '-c', 'core.autocrlf=true', source, unprotected);
     assert.equal(
       readFileSync(join(unprotected, 'docs', 'sample.md')).includes(Buffer.from('\r\n')),
