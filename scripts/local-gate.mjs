@@ -74,7 +74,9 @@ export function parseToolVersion(command, output) {
       ? /^\d+\./
       : command.startsWith('rustc ')
         ? /^rustc \d+\./
-        : /^cargo \d+\./;
+        : command.startsWith('cargo clippy ')
+          ? /^clippy \d+\./
+          : /^cargo \d+\./;
   const version = output.split('\n').find((line) => prefix.test(line));
   if (!version) throw new Error(`Toolchain version unavailable: ${command}`);
   return version;
@@ -692,12 +694,41 @@ function budgetConfig(repo) {
   return config;
 }
 
-function toolVersions(repo) {
-  return ['node --version', 'npm --version', 'rustc --version', 'cargo --version'].map((command) => {
-    const result = spawnSync('zsh', ['-ic', command], { cwd: repo, encoding: 'utf8' });
-    if (result.status !== 0) throw new Error(`Toolchain evidence unavailable: ${command}`);
-    return [command, parseToolVersion(command, result.stdout)];
+function toolVersions(repo, versions) {
+  const toolchain = join(repo, 'rust-toolchain.toml');
+  const commands = ['node --version', 'npm --version', 'rustc --version', 'cargo --version'];
+  const hasPin = existsSync(toolchain);
+  if (hasPin) commands.push('cargo clippy --version');
+  const observed =
+    versions ??
+    commands.map((command) => {
+      const result = spawnSync('zsh', ['-ic', command], { cwd: repo, encoding: 'utf8' });
+      if (result.status !== 0) throw new Error(`Toolchain evidence unavailable: ${command}`);
+      return [command, parseToolVersion(command, result.stdout)];
+    });
+  if (!hasPin) return observed;
+
+  // HS2-YHG5HC: check what the login shell selected, leaving any Cargo wrapper in place.
+  const pinned = readFileSync(toolchain, 'utf8').match(/^\s*channel\s*=\s*["'](1\.(\d+)\.\d+)["']/m);
+  if (!pinned) throw new Error('rust-toolchain.toml must pin an exact Rust version.');
+  const [, release, minor] = pinned;
+  const byCommand = new Map(observed);
+  const expected = [
+    ['rustc --version', `rustc ${release}`],
+    ['cargo --version', `cargo ${release}`],
+    ['cargo clippy --version', `clippy 0.1.${minor}`],
+  ];
+  const mismatches = expected.flatMap(([command, version]) => {
+    const selected = byCommand.get(command)?.split(/\s+/, 2).join(' ');
+    return selected === version ? [] : [`${command} selected ${selected ?? 'no version'} (expected ${version})`];
   });
+  if (mismatches.length) {
+    throw new Error(
+      `rust-toolchain.toml pins Rust ${release}. The login shell selected off-pin tools.\n${mismatches.join('\n')}\n` +
+        'Configure the pinned toolchain in the login shell used by scripts/check.sh and keep your existing Cargo wrapper.',
+    );
+  }
+  return observed;
 }
 
 function environmentHash() {
@@ -779,7 +810,7 @@ function prepareSmoke(repo, baseRef, versions, options) {
     );
   const state = collect(repo, baseRef);
   const checks = smokeStages(repo);
-  const tools = versions ?? toolVersions(repo);
+  const tools = toolVersions(repo, versions);
   const dependencies = verifyInstalledDependencies(
     repo,
     checks.map((stage) => stage.cwd),
@@ -881,7 +912,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
     changes: state.changes,
     fallback: [...state.fallback, ...(full ? ['explicit full local gate'] : [])],
   });
-  const tools = versions ?? toolVersions(repo);
+  const tools = toolVersions(repo, versions);
   const entries = git(repo, ['ls-files', '--stage', '-z']).split('\0').filter(Boolean);
   const testTitles = {};
   for (const path of state.changes.filter((path) => /^clients\/web\/tests\/.*\.spec\.ts$/.test(path))) {

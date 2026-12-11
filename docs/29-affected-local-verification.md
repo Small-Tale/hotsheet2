@@ -635,6 +635,12 @@ state without claiming or creating directories. An empty custom directory can be
 claimed once and reused by the same worktree. A populated unmarked custom
 directory requires a fresh path. This policy does not change hosted CI commands.
 
+Before forming a plan or launching a check, the gate verifies the Rust and Cargo
+releases and Cargo Clippy version selected by the login shell against
+`rust-toolchain.toml` (HS2-YHG5HC). A mismatch reports the selected and expected
+versions and stops early. Configure the pinned toolchain in that shell and keep
+any existing Cargo lease or scratch wrapper in place.
+
 For a focused local Rust invocation with the HS2-2DBD46 Cargo lease wrapper
 installed, keep the same output ownership and pin both Cargo and its compiler
 (HS2-69ETHC). Configure the absolute wrapper entry named `cargo`, the installed

@@ -7773,3 +7773,7 @@ and terminal dependencies anywhere in that chain.
 - `crates/hotsheet-extsync/src/github.rs` pins direct query and native page filtering with realistic list responses. `crates/hotsheet-server/tests/http.rs` exercises literal matching through the checkout API when nonmatching issues are on earlier provider pages.
 - `clients/web/tests/provider-literal-search.spec.ts` exercises the shipped search control, real server, and real GitHub adapter against synthetic responses from a loopback endpoint. It checks clearing and searching again and captures wide, medium, phone, and returned-wide results in light and dark.
 - HS2-VYDGSK adds GitLab direct, offset, and keyset fallback collection tests and GitHub checkout API coverage for native creation order and fallback sorts with Queue, Backlog, Archive, Trash, and All Tickets. The browser witness also verifies the settled Queue, Backlog, and Archive search badges and captures the corrected dark wide sidebar.
+
+### Rust toolchain gate preflight (HS2-YHG5HC)
+
+- `scripts/local-gate.test.mjs` accepts a plan with the pinned tools and rejects mismatched Rust, Cargo, or Cargo Clippy before the stage runner is invoked.

@@ -106,6 +106,35 @@ function fixture(t) {
   };
 }
 
+test('HS2-YHG5HC the pinned Rust and Clippy versions are checked before stages run', (t) => {
+  const f = fixture(t);
+  f.put('rust-toolchain.toml', '[toolchain]\nchannel = "1.97.0"\n');
+  f.git('add', 'rust-toolchain.toml');
+  f.git('commit', '--quiet', '-m', 'pin the synthetic Rust toolchain');
+  const profile = ciFirstProfile(10);
+  const pinned = [
+    ['rustc --version', 'rustc 1.97.0 (abcdef123 2026-07-07)'],
+    ['cargo --version', 'cargo 1.97.0 (abcdef456 2026-06-30)'],
+    ['cargo clippy --version', 'clippy 0.1.97 (abcdef123 2026-07-07)'],
+  ];
+  assert.deepEqual(prepare(f.repo, undefined, false, pinned, { profile, cargoOutputs: null }).tools, pinned);
+
+  for (const [index, version] of [
+    [0, 'rustc 1.99.1'],
+    [1, 'cargo 1.99.1'],
+    [2, 'clippy 0.1.99'],
+  ]) {
+    const versions = pinned.map((tool, current) => (current === index ? [tool[0], version] : tool));
+    assert.throws(
+      () => runGate({ ...f.options, profile, versions, runner: () => assert.fail('an off-pin stage ran') }),
+      (error) =>
+        /pins Rust 1\.97\.0/.test(error.message) &&
+        error.message.includes(version) &&
+        /login shell/.test(error.message),
+    );
+  }
+});
+
 test('HS2-DKES52 store selection stays in the gate process and out of its stage shell (HS2-VRWEYP)', (t) => {
   const f = fixture(t);
   // Zsh startup may write a completion cache. Keep that state outside the exact Git tree.
