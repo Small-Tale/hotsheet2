@@ -704,6 +704,9 @@ Responsibilities:
   literal text frame `overflow` before closing the socket (HS2-8H4ZTX). The frame
   carries no cursor or event data. The client obtains a fresh cursor from
   `/ws/poll`, rebuilds its projection, and then subscribes again.
+  An idle peer Close gets a reply before its subscription ends. An abrupt
+  disconnect also drops the subscription and starts the existing checkout
+  reconnect grace period (HS2-F285CP).
   Repeated overflows double the recovery wait from 500 ms up to 30 seconds
   before another rebuild. The backoff resets after a caught-up socket serves
   for at least ten seconds or when an explicit stream wake interrupts the wait

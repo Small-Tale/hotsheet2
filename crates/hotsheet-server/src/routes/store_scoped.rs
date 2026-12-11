@@ -15,6 +15,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use futures_util::SinkExt as _;
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
 use hotsheet_sync::secret::SecretString;
@@ -466,6 +467,15 @@ async fn ws_loop(
     let mut recheck = tokio::time::interval(Duration::from_secs(1));
     loop {
         tokio::select! {
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Close(_))) => {
+                    // The WebSocket queues the peer's close reply when read.
+                    let _ = socket.flush().await;
+                    break;
+                }
+                Some(Ok(_)) => {}
+                Some(Err(_)) | None => break,
+            },
             _ = recheck.tick(), if remote.is_some() => {
                 if let Some((state, headers)) = &remote
                     && crate::routes::remote_auth::session(state, headers, false, true).is_err() {
@@ -657,13 +667,19 @@ mod poll_tests {
     use axum::Router;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
+    use futures_util::{SinkExt, StreamExt};
     use hotsheet_ticketing::{FsStore, StoreMetadata};
     use http_body_util::BodyExt;
+    use hyper::server::conn::http1;
+    use hyper_util::{rt::TokioIo, service::TowerToHyperService};
     use serde_json::{Value, json};
     use std::time::Duration;
+    use tokio::io::DuplexStream;
+    use tokio_tungstenite::{WebSocketStream, client_async, tungstenite};
     use tower::ServiceExt;
 
     const SECRET: &str = "synthetic-poll-secret";
+    const IDLE_CHECKOUT: &str = "synthetic-idle-checkout";
 
     tokio::task_local! {
         // Inject a publication at the exact wait/response boundary for one request.
@@ -713,9 +729,79 @@ mod poll_tests {
         serde_json::from_slice(&bytes).unwrap()
     }
 
+    async fn idle_sync_peer(router: Router) -> WebSocketStream<DuplexStream> {
+        let (peer, server) = tokio::io::duplex(8192);
+        tokio::spawn(async move {
+            http1::Builder::new()
+                .serve_connection(TokioIo::new(server), TowerToHyperService::new(router))
+                .with_upgrades()
+                .await
+                .unwrap();
+        });
+        let (socket, response) = tokio::time::timeout(
+            Duration::from_secs(2),
+            client_async(
+                format!(
+                    "ws://localhost/ws/sync?secret={SECRET}&checkout={IDLE_CHECKOUT}&client=tab"
+                ),
+                peer,
+            ),
+        )
+        .await
+        .expect("upgrade to the isolated idle sync socket")
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
+        socket
+    }
+
+    async fn assert_idle_sync_released(state: &AppState, receivers: usize, cursor: u64) {
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while state.events.receiver_count() > receivers {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the idle broadcast subscription should drop without a new event");
+        assert_eq!(state.events.receiver_count(), receivers);
+        assert_eq!(state.event_cursor(), cursor);
+        assert!(
+            state.presence.live().checkouts.contains(IDLE_CHECKOUT),
+            "an implicit disconnect keeps the checkout in the reconnect gap"
+        );
+    }
+
+    #[tokio::test]
+    async fn hs2_f285cp_idle_sync_acknowledges_peer_close_and_releases() {
+        let (_dir, state, router) = fixture();
+        let (receivers, cursor) = (state.events.receiver_count(), state.event_cursor());
+        let mut peer = idle_sync_peer(router).await;
+        assert_eq!(state.events.receiver_count(), receivers + 1);
+        let close = tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame {
+            code: tungstenite::protocol::frame::coding::CloseCode::Normal,
+            reason: "synthetic peer close".into(),
+        }));
+        peer.send(close.clone()).await.unwrap();
+        let reply = tokio::time::timeout(Duration::from_secs(2), peer.next())
+            .await
+            .expect("server should acknowledge Close before another event arrives")
+            .unwrap()
+            .unwrap();
+        assert_eq!(reply, close);
+        assert_idle_sync_released(&state, receivers, cursor).await;
+    }
+
+    #[tokio::test]
+    async fn hs2_f285cp_idle_sync_releases_after_abrupt_peer_eof() {
+        let (_dir, state, router) = fixture();
+        let (receivers, cursor) = (state.events.receiver_count(), state.event_cursor());
+        let peer = idle_sync_peer(router).await;
+        assert_eq!(state.events.receiver_count(), receivers + 1);
+        drop(peer);
+        assert_idle_sync_released(&state, receivers, cursor).await;
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn hs2_8h4ztx_lagged_sync_socket_signals_overflow_before_closing() {
-        use futures_util::StreamExt as _;
         use tokio_tungstenite::tungstenite::Message;
 
         let (_dir, state, router) = fixture();
