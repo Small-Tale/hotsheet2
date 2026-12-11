@@ -232,6 +232,8 @@ function owner(node: ts.Node): string {
 
 /** Counts JSX `.map()` collection sites per enclosing function name in one source file. */
 function mapCollectionSites(fileName: string, text: string): Record<string, number> {
+  // HS2-DENQWX: a matching property identifier spells map literally or uses a Unicode escape.
+  if (!text.includes('map') && !text.includes('\\u')) return {};
   const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const sites: Record<string, number> = {};
   const visit = (node: ts.Node): void => {
@@ -265,6 +267,21 @@ describe('JSX .map() collection policy (HS2-7PRNC5)', () => {
       'const plain = rows.map((row) => row.cells.map((cell) => <td>{cell}</td>).length);',
     ].join('\n');
     expect(mapCollectionSites('sample.tsx', sample)).toEqual({ List: 2, Grid: 1, '(module)': 1 });
+  });
+
+  it('keeps escaped and separated property identifiers in the JSX collection inventory (HS2-DENQWX)', () => {
+    const escaped = String.raw`function Escaped(rows) {
+      return <>{rows.\u006dap((row) => <i />)}{rows.m\u{61}p((row) => <b />)}</>;
+    }`;
+    expect(mapCollectionSites('escaped.tsx', escaped)).toEqual({ Escaped: 2 });
+
+    const separated = `function Separated(rows) {
+      // rows.map((row) => <i />)
+      rows['map']((row) => <i />);
+      rows . /* property trivia */ map ((row) => row.id);
+      return rows . /* property trivia */ map /* call trivia */ ((row) => <li>{row}</li>);
+    }`;
+    expect(mapCollectionSites('separated.tsx', separated)).toEqual({ Separated: 1 });
   });
 
   it('pins every JSX .map() collection with its count and reason', () => {
