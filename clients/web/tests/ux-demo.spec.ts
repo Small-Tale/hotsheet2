@@ -5,7 +5,16 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { focusTabKey } from './engine-input';
 import { waitForSettledMotion } from './settled-motion';
+import { demoNavigationDiagnostics } from './start-screen';
 import { editLongTitleThroughWrappingEditor } from './title-editor-geometry';
+
+// A test can exhaust its whole budget inside page.goto; its final error arrives after this hook.
+test.afterEach('capture demo navigation on timeout (HS2-Z5HJCP)', async ({ page, baseURL }, info) => {
+  if (info.status !== 'timedOut') return;
+  const path = info.outputPath('ux-demo-navigation.txt');
+  await writeFile(path, await demoNavigationDiagnostics(page, baseURL));
+  await info.attach('ux-demo-navigation', { path, contentType: 'text/plain' });
+});
 
 /** The ticket-row demo's primary example; its Linked Jobs example (HS2-4VK4BN) is a second row. */
 const PRIMARY_DEMO_ROW = '[data-component="summary-row"][role="option"]:not([data-ticket-slug="HS2-JOBDEMO"])';

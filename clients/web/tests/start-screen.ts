@@ -103,3 +103,44 @@ export async function bootDiagnostics(page: Page): Promise<string> {
     lines.push(`  - ${requestLine(request)}: ${request.existingResponse()?.status()}`);
   return lines.join('\n');
 }
+
+/** Capture demo timeouts before Playwright tears down the page (HS2-Z5HJCP). */
+export async function demoNavigationDiagnostics(page: Page, baseURL: string | undefined): Promise<string> {
+  const origin = baseURL ? new URL(baseURL).origin : undefined;
+  const [state, requests] = await Promise.all([
+    bounded(
+      page.evaluate((fixtureOrigin) => {
+        const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        return {
+          path: location.origin === fixtureOrigin ? location.pathname : null,
+          readyState: document.readyState,
+          demoChildren: document.querySelector('#ux-demo')?.childElementCount,
+          responseStart: navigation?.responseStart,
+          domContentLoaded: navigation?.domContentLoadedEventEnd,
+          load: navigation?.loadEventEnd,
+        };
+      }, origin),
+      undefined,
+    ),
+    bounded(page.requests(), undefined),
+  ]);
+  const lines = ['UX demo navigation diagnostics (HS2-Z5HJCP):'];
+  if (state) {
+    const time = (value: number | undefined) => (value ? `${value.toFixed(1)} ms` : 'not recorded');
+    lines.push(
+      `- fixture document: ${state.path ?? 'not committed'}; state: ${state.readyState}; #ux-demo children: ${state.demoChildren ?? 'no #ux-demo'}`,
+      `- navigation: response start ${time(state.responseStart)}, DOMContentLoaded ${time(state.domContentLoaded)}, load ${time(state.load)}`,
+    );
+  } else lines.push('- page did not answer within 2 s');
+  if (requests) {
+    const unfinished = requests.flatMap((request) => {
+      const url = new URL(request.url());
+      if (url.origin !== origin || request.failure() || request.timing().responseEnd !== -1) return [];
+      const path = url.pathname.startsWith('/@fs/') ? '/@fs/[local path]' : url.pathname;
+      return [`${request.method()} ${path}`];
+    });
+    lines.push(`- unfinished fixture requests: ${unfinished.length}`);
+    for (const request of tail(unfinished)) lines.push(`  - ${request}`);
+  } else lines.push('- requests did not answer within 2 s');
+  return lines.join('\n');
+}
