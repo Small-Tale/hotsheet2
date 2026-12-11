@@ -1809,6 +1809,9 @@ test('HS2-JSF985 real provisional work responses match the OpenAPI contract', as
       expected_revision: null,
       policy: {
         targets: [{ target_id: target, actions: ['tickets_read', 'work_start', 'gates_observe'] }],
+        // HS2-03E77F: this contract drives the provisional dispatch itself. The
+        // installed plan otherwise lets automatic placement queue that same step.
+        placement: { automatic: false },
         speculation: { allowed: true },
       },
       actor: person,
