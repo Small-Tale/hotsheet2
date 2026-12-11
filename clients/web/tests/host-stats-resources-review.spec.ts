@@ -6,14 +6,15 @@ import { formatByteRate } from '../src/host-hardware-readings';
 import type { HostHealthSnapshot } from '../src/host-health';
 import { demoHardwareFrame } from '../src/ux-demo/host-gauge-fixtures';
 import { demoHostHealth } from '../src/ux-demo/live-section-fixtures';
+import { mockHostHardwareChannel } from './host-hardware-channel-fixture';
 import { openMockedProject } from './open-mocked-project';
-import { showProjectSidebarAt } from './project-sidebar-layout';
+import { setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 
 /**
  * The Host Stats page changes from the maintainer's Resources review (HS2-2DEZ8F), exercised in the real
- * app on an isolated server. Host readings are synthetic frames served through the app's own long polls:
- * each `after=<seq>` request waits until a newer frame is published.
+ * app on an isolated server. Synthetic hardware frames arrive on the host channel. CPU still uses its
+ * long poll (HS2-A6AYZ7).
  */
 
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
@@ -21,32 +22,15 @@ type Server = Awaited<ReturnType<typeof realTicketServer>>;
 const GIB = 1024 ** 3;
 const WIDTHS = [1280, 760, 390, 1280] as const;
 
-function longPoll<Frame extends { seq: number }>(first: Frame) {
-  let frames = [first];
-  let wake = () => {};
-  let next = new Promise<void>((resolve) => (wake = resolve));
-  return {
-    publish: (frame: Omit<Frame, 'seq'>) => {
-      frames = [...frames, { ...frame, seq: frames.length + 1 } as Frame];
-      wake();
-      next = new Promise<void>((resolve) => (wake = resolve));
-    },
-    async answer(after: string | null): Promise<Frame> {
-      const seen = after === null ? 0 : Number(after);
-      while (frames.at(-1)!.seq <= seen) await next;
-      return frames.at(-1)!;
-    },
-  };
-}
-
 async function openHostStatsPage(
   page: Page,
   server: Server,
   { snapshot, hardware, cpu }: { snapshot: HostHealthSnapshot; hardware: HostHardwareFrame; cpu?: HostCpuFrame },
 ) {
-  const hardwareFeed = longPoll(hardware);
   const apiPath = `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`;
   await page.routeWebSocket(/.*/, (route) => void route.close());
+  const hardwareFeed = await mockHostHardwareChannel(page, apiPath, hardware);
+  let hardwareSequence = hardware.seq;
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
     route.fulfill({
       status: 201,
@@ -67,10 +51,6 @@ async function openHostStatsPage(
     }
   });
   await page.route(/\/host-health(\?.*)?$/u, (route) => route.fulfill({ json: snapshot }));
-  await page.route('**/host-health/hardware*', async (route) => {
-    const frame = await hardwareFeed.answer(new URL(route.request().url()).searchParams.get('after'));
-    await route.fulfill({ json: frame }).catch(() => undefined);
-  });
   if (cpu)
     await page.route('**/host-health/cpu*', async (route) => {
       if (new URL(route.request().url()).searchParams.has('after')) return;
@@ -87,8 +67,9 @@ async function openHostStatsPage(
   return {
     sidebar,
     host,
+    hardwareFollowers: hardwareFeed.followers,
     publish: (frame: Omit<HostHardwareFrame, 'seq'>) => {
-      hardwareFeed.publish(frame);
+      hardwareFeed.publish({ ...frame, seq: ++hardwareSequence });
     },
   };
 }
@@ -101,6 +82,41 @@ function hostSnapshot(now: number): HostHealthSnapshot {
   snapshot.signals.memory.total_bytes = 32 * GIB;
   return snapshot;
 }
+
+test('HS2-5K3XFW Host Stats follows hardware only while the project sidebar is visible', async ({ page }) => {
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const hardware = demoHardwareFrame(now);
+    const legacyRequests: string[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/host-health/hardware')) legacyRequests.push(request.url());
+    });
+    await page.clock.setFixedTime(now);
+    await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+    const { host, hardwareFollowers, publish } = await openHostStatsPage(page, server, {
+      snapshot: hostSnapshot(now),
+      hardware,
+    });
+    await expect.poll(hardwareFollowers).toBe(1);
+    const network = host.locator('[data-host-hardware="network"]');
+    await expect(network.getByText('Wi-Fi (en0)', { exact: true })).toBeVisible();
+
+    await setLeftRail(page, false);
+    await expect.poll(hardwareFollowers).toBe(0);
+    const next = demoHardwareFrame(now);
+    next.readings!.network.interfaces[0].name = 'Synthetic new interface';
+    publish(next);
+
+    await setLeftRail(page, true);
+    await expect.poll(hardwareFollowers).toBe(1);
+    await expect(network.getByText('Synthetic new interface', { exact: true })).toBeVisible();
+    await expect(network.getByText('Wi-Fi (en0)', { exact: true })).toHaveCount(0);
+    expect(legacyRequests).toHaveLength(0);
+  } finally {
+    await server.stop(page);
+  }
+});
 
 /** Wait for the paged view's slide to rest so geometry and captures are stable. */
 async function settled(page: Page, region: Locator) {

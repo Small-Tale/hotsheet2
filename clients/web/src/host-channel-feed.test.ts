@@ -1,9 +1,17 @@
 import { signal } from 'kerfjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createChannelHostCpuFeed, HOST_CPU_TOPIC, type HostChannel } from './host-channel-feed';
-import type { HostCpuFeed, HostCpuFeedState, HostCpuFrame } from './host-cpu-feed';
+import {
+  createChannelHostCpuFeed,
+  createChannelHostHardwareFeed,
+  HOST_CPU_TOPIC,
+  HOST_HARDWARE_TOPIC,
+  type HostChannel,
+} from './host-channel-feed';
+import { createHostPollFeed, type HostCpuFeed, type HostCpuFeedState, type HostCpuFrame } from './host-cpu-feed';
+import type { HostHardwareFrame } from './host-hardware-feed';
 import type { RealtimeStatus, RealtimeSubscriber } from './realtime-channel';
+import { demoHardwareFrame } from './ux-demo/host-gauge-fixtures';
 
 const frame = (seq: number, busy = 10): HostCpuFrame => ({
   seq,
@@ -34,9 +42,8 @@ function fakeChannel(initial: RealtimeStatus = 'idle') {
   return {
     channel,
     followers: (topic = HOST_CPU_TOPIC) => subscribers.get(topic)?.size ?? 0,
-    latest(data: unknown, version = 1) {
-      for (const subscriber of subscribers.get(HOST_CPU_TOPIC) ?? [])
-        subscriber.onLatest?.({ topic: HOST_CPU_TOPIC, version, data });
+    latest(data: unknown, version = 1, topic = HOST_CPU_TOPIC) {
+      for (const subscriber of subscribers.get(topic) ?? []) subscriber.onLatest?.({ topic, version, data });
     },
     setStatus(status: RealtimeStatus) {
       channel.status = status;
@@ -128,5 +135,68 @@ describe('createChannelHostCpuFeed (HS2-5K3XFW)', () => {
     feed2.start();
     expect(already.channel.subscribe).not.toHaveBeenCalled();
     expect(poll2.start).toHaveBeenCalledOnce();
+  });
+});
+
+describe('createChannelHostHardwareFeed (HS2-5K3XFW)', () => {
+  it('follows hardware only while visible and decodes each latest frame without reusing a server cursor', () => {
+    const host = fakeChannel();
+    const first = { ...demoHardwareFrame(Date.UTC(2026, 11, 11)), seq: 5 };
+    const fallback = vi.fn(() => {
+      throw new Error('Unexpected legacy hardware request');
+    });
+    const feed = createChannelHostHardwareFeed(() => host.channel, fallback);
+
+    expect(host.followers(HOST_HARDWARE_TOPIC)).toBe(0);
+    feed.start();
+    expect(host.followers(HOST_HARDWARE_TOPIC)).toBe(1);
+    expect(host.followers(HOST_CPU_TOPIC)).toBe(0);
+    host.latest(first, 1, HOST_HARDWARE_TOPIC);
+    expect(feed.state.value).toEqual({ frame: first });
+    host.latest({ ...first, readings: { disk: 'invalid' } }, 2, HOST_HARDWARE_TOPIC);
+    expect(feed.state.value).toMatchObject({ frame: first, error: expect.stringContaining('live hardware') });
+
+    const restarted = { ...first, seq: 1 };
+    host.latest(restarted, 3, HOST_HARDWARE_TOPIC);
+    expect(feed.state.value).toEqual({ frame: restarted });
+    feed.stop();
+    expect(host.followers(HOST_HARDWARE_TOPIC)).toBe(0);
+    host.latest(first, 4, HOST_HARDWARE_TOPIC);
+    expect(feed.state.value).toEqual({ frame: restarted });
+    feed.start();
+    expect(host.followers(HOST_HARDWARE_TOPIC)).toBe(1);
+    expect(fallback).not.toHaveBeenCalled();
+    feed.stop();
+  });
+
+  it('uses and cancels the legacy hardware request only when the host protocol is incompatible', () => {
+    const host = fakeChannel();
+    const first = demoHardwareFrame(Date.UTC(2026, 11, 11));
+    const fetchFrame = vi.fn(
+      (_after: number | undefined, abort: AbortSignal) =>
+        new Promise<HostHardwareFrame>((resolve) => {
+          abort.addEventListener(
+            'abort',
+            () => {
+              resolve(first);
+            },
+            { once: true },
+          );
+        }),
+    );
+    const feed = createChannelHostHardwareFeed(
+      () => host.channel,
+      () => createHostPollFeed(fetchFrame),
+    );
+
+    feed.start();
+    expect(fetchFrame).not.toHaveBeenCalled();
+    host.setStatus('incompatible');
+    expect(host.followers(HOST_HARDWARE_TOPIC)).toBe(0);
+    expect(fetchFrame).toHaveBeenCalledOnce();
+    const [, abort] = fetchFrame.mock.calls[0];
+    expect(abort.aborted).toBe(false);
+    feed.stop();
+    expect(abort.aborted).toBe(true);
   });
 });

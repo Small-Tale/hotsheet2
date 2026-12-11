@@ -307,14 +307,15 @@ per-core CPU every 2 seconds:
 
 ## Live disk, network, and GPU activity
 
-The selected host serves `GET /host-health/hardware` through one demand-driven long poll.
-The first request starts sampling. Sampling repeats at a two-second cadence while watched and
-stops after fifteen seconds without interest. A request holding the current sequence can wait
-for a newer frame or return it on timeout. A zero timeout returns immediately, the default is
-ten seconds, and the server caps waits at twenty-five seconds. These frames stay off the
-threshold event ring. Disabling the host sampler or selecting an unsupported platform yields
-unsupported disk, network, GPU and memory-bandwidth readings. Starting and sampling-task failures
-carry no readings.
+The visible sidebar follows the selected host's `host_hardware` topic on the
+[host channel](40-realtime-channels.md#4010-demand-driven-producers-hs2-5k3xfw). Sampling starts on
+demand and repeats at a two-second cadence while watched. On a server with an incompatible
+real-time protocol the sidebar uses `GET /host-health/hardware`. This long poll can wait for a newer
+frame or return on timeout. A zero timeout returns immediately, the default is ten seconds, and
+the server caps waits at twenty-five seconds. Long-poll interest expires after fifteen seconds.
+These frames stay off the threshold event ring. Disabling the host sampler or selecting an
+unsupported platform yields unsupported disk, network, GPU and memory-bandwidth readings.
+Starting and sampling-task failures carry no readings.
 
 The macOS readers use native IORegistry disk and GPU properties and the interface statistics
 reported by the routing subsystem. The Linux disk and network readers (HS2-257Y7D) use

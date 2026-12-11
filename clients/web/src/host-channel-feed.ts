@@ -1,23 +1,35 @@
 import { effect, signal } from 'kerfjs';
 
-import { type HostCpuFeed, type HostCpuFeedState, type HostCpuFrame, parseHostCpuFrame } from './host-cpu-feed';
+import {
+  type createHostPollFeed,
+  type HostCpuFeed,
+  type HostCpuFrame,
+  type HostPollFeedState,
+  parseHostCpuFrame,
+} from './host-cpu-feed';
+import { type HostHardwareFrame, parseHostHardwareFrame } from './host-hardware-feed';
 import type { RealtimeChannel } from './realtime-channel';
+import type { ResponseParser } from './server-response-parsers';
 
-/** The `host` channel topic carrying the newest live CPU frame (docs/40 §40.10). */
+/** The `host` channel topics carrying the newest live sampler frames (docs/40 §40.10). */
 export const HOST_CPU_TOPIC = 'host_cpu';
+export const HOST_HARDWARE_TOPIC = 'host_hardware';
 
 export type HostChannel = Pick<RealtimeChannel, 'subscribe' | 'onStatus' | 'status'>;
 
-/**
- * The live CPU feed over the server's `host` channel (HS2-5K3XFW): while started it follows
- * {@link HOST_CPU_TOPIC}, whose latest value the server publishes from its sampler, and the server runs that
- * sampler only while someone follows it. A server on another real-time protocol falls back to the long poll
- * (`fallback`). Same shape as {@link HostCpuFeed}.
- */
-export function createChannelHostCpuFeed(channel: () => HostChannel, fallback: () => HostCpuFeed) {
-  const state = signal<HostCpuFeedState>({});
+type HostFrame = Pick<HostCpuFrame, 'seq' | 'status'>;
+type HostPollFeed<Frame extends HostFrame> = ReturnType<typeof createHostPollFeed<Frame>>;
+
+/** While started, follow the demand-driven sampler. Another protocol falls back to the existing long poll. */
+function createChannelHostFeed<Frame extends HostFrame>(
+  topic: string,
+  parseFrame: ResponseParser<Frame>,
+  channel: () => HostChannel,
+  fallback: () => HostPollFeed<Frame>,
+) {
+  const state = signal<HostPollFeedState<Frame>>({});
   let stopFollowing: (() => void) | undefined;
-  let polling: { feed: HostCpuFeed; dispose: () => void } | undefined;
+  let polling: { feed: HostPollFeed<Frame>; dispose: () => void } | undefined;
 
   function pollInstead() {
     stopFollowing?.();
@@ -31,9 +43,9 @@ export function createChannelHostCpuFeed(channel: () => HostChannel, fallback: (
   }
 
   function receive(data: unknown) {
-    let frame: HostCpuFrame;
+    let frame: Frame;
     try {
-      frame = parseHostCpuFrame(data);
+      frame = parseFrame(data);
     } catch (reason) {
       state.value = { ...state.peek(), error: reason instanceof Error ? reason.message : String(reason) };
       return;
@@ -49,7 +61,7 @@ export function createChannelHostCpuFeed(channel: () => HostChannel, fallback: (
       pollInstead();
       return;
     }
-    const unsubscribe = host.subscribe(HOST_CPU_TOPIC, {
+    const unsubscribe = host.subscribe(topic, {
         onLatest: (latest) => {
           receive(latest.data);
         },
@@ -75,4 +87,15 @@ export function createChannelHostCpuFeed(channel: () => HostChannel, fallback: (
   }
 
   return { state, start, stop, running: () => stopFollowing !== undefined || polling !== undefined };
+}
+
+export function createChannelHostCpuFeed(channel: () => HostChannel, fallback: () => HostCpuFeed) {
+  return createChannelHostFeed(HOST_CPU_TOPIC, parseHostCpuFrame, channel, fallback);
+}
+
+export function createChannelHostHardwareFeed(
+  channel: () => HostChannel,
+  fallback: () => HostPollFeed<HostHardwareFrame>,
+) {
+  return createChannelHostFeed(HOST_HARDWARE_TOPIC, parseHostHardwareFrame, channel, fallback);
 }

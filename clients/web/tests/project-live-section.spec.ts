@@ -10,6 +10,7 @@ import { demoHardwareFrame, hostGaugeDemoReadings } from '../src/ux-demo/host-ga
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { demoHostHealth, demoLiveCiRuns, demoLiveState } from '../src/ux-demo/live-section-fixtures';
 import { fakeGithubActions } from './fake-github-actions';
+import { mockHostHardwareChannel } from './host-hardware-channel-fixture';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
@@ -325,18 +326,20 @@ test('HS2-E335AQ names the store volume in Host Stats Storage by its volume name
     snapshot.valid_until_ms = now + 60_000;
     await page.clock.setFixedTime(now);
     await page.routeWebSocket(/.*/, (route) => void route.close());
+    const hardware = await mockHostHardwareChannel(
+      page,
+      `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`,
+      frame,
+    );
     await page.setViewportSize({ width: 1440, height: 900 });
     await openProject(page, server, async () => {
       await page.route(/\/host-health(\?.*)?$/u, (route) => route.fulfill({ json: snapshot }));
-      await page.route('**/host-health/hardware*', async (route) => {
-        if (new URL(route.request().url()).searchParams.has('after')) return;
-        await route.fulfill({ json: frame }).catch(() => undefined);
-      });
     });
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     await sidebar.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
     const host = sidebar.locator('[data-host-resource-summary="page"]');
     await expect(host).toBeVisible({ timeout: 30_000 });
+    await expect.poll(hardware.followers).toBe(1);
     for (const [step, width] of [1440, 760, 390, 1440].entries()) {
       await showProjectSidebarAt(page, width);
       // The paged view slides Host Stats in; capture once it rests.
@@ -381,13 +384,9 @@ test('HS2-7NM16H keeps the Network I/O box readings inside the box without overl
     };
     await page.clock.setFixedTime(now);
     await page.routeWebSocket(/.*/, (route) => void route.close());
+    await mockHostHardwareChannel(page, `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`, frame);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openProject(page, server, () =>
-      page.route('**/host-health/hardware*', async (route) => {
-        if (new URL(route.request().url()).searchParams.has('after')) return;
-        await route.fulfill({ json: frame }).catch(() => undefined);
-      }),
-    );
+    await openProject(page, server);
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const host = await openHostStats(sidebar);
     const network = host.locator('[data-host-hardware="network"]');
@@ -805,6 +804,12 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
     await page.routeWebSocket(/.*/, (route) => {
       void route.close();
     });
+    // Keep the project change stream on its real long poll and serve independent hardware on its own socket.
+    const hardware = await mockHostHardwareChannel(
+      page,
+      `/__hotsheet/project-api/${encodeURIComponent(server.checkoutId)}`,
+      demoHardwareFrame(Date.now()),
+    );
     await page.setViewportSize({ width: 1280, height: 900 });
     // One ordered log of the page's requests and of the change deliveries that may cause one. A delivery is
     // logged before the page receives it, so any request it causes follows it here (HS2-WGPTMS).
@@ -828,6 +833,7 @@ test('HS2-505PHC labels the Live CI chip with its elapsed time and ticks without
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const live = sidebar.locator('[data-component="project-live-section"]');
     await expect(live).toHaveAttribute('data-mode', 'compact', { timeout: 30_000 });
+    await expect.poll(hardware.followers).toBe(1);
     const chip = live.locator('[data-live-chip="ci"]'),
       // The run has a page, so the chip is a link with its own hover title (HS2-P46CQ5, HS2-AS98S9).
       hint = chip;
@@ -2405,14 +2411,6 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
 }, testInfo) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
-  let releaseReady = () => {};
-  let releaseDegraded = () => {};
-  const waitForReady = new Promise<void>((resolve) => {
-    releaseReady = resolve;
-  });
-  const waitForDegraded = new Promise<void>((resolve) => {
-    releaseDegraded = resolve;
-  });
   try {
     const now = Date.now();
     const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', server.checkoutId);
@@ -2450,7 +2448,7 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
         },
       },
     };
-    let frame: HostHardwareFrame = {
+    const starting: HostHardwareFrame = {
       seq: 1,
       status: 'starting',
       sampled_at: null,
@@ -2462,10 +2460,11 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
     await page.routeWebSocket(/.*/, (route) => {
       void route.close();
     });
+    const hardware = await mockHostHardwareChannel(page, remotePath, starting);
     await page.setViewportSize({ width: 1280, height: 900 });
-    const firstHardwareRequest = page.waitForRequest((request) => {
-      const url = new URL(request.url());
-      return url.pathname === `${remotePath}/host-health/hardware` && !url.searchParams.has('after');
+    let hardwareHttpReads = 0;
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === `${remotePath}/host-health/hardware`) hardwareHttpReads++;
     });
     await openProject(
       page,
@@ -2482,17 +2481,10 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
           },
         );
         await page.route(`**${remotePath}/host-health`, (route) => route.fulfill({ json: snapshot }));
-        await page.route(`**${remotePath}/host-health/hardware*`, async (route) => {
-          const after = new URL(route.request().url()).searchParams.get('after');
-          if (after === '1') await waitForReady;
-          else if (after === '2') await waitForDegraded;
-          else if (after !== null) return;
-          await route.fulfill({ json: frame }).catch(() => undefined);
-        });
       },
       remoteId,
     );
-    expect(new URL((await firstHardwareRequest).url()).searchParams.get('timeout_ms')).toBe('10000');
+    await expect.poll(hardware.followers).toBe(1);
 
     const sidebar = page.locator('section[aria-label="Project sidebar"]').first();
     const tabs = sidebar.getByRole('tablist', { name: 'Project sidebar pages' });
@@ -2506,6 +2498,11 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
     const network = host.locator('[data-host-hardware="network"]');
     const gpu = host.locator('[data-host-hardware="gpu"]');
     const memoryBandwidth = host.locator('[data-host-hardware="memory"]');
+    const captureStorage = async (name: string) => {
+      await disk.scrollIntoViewIfNeeded();
+      await expect(disk).toBeInViewport({ ratio: 0.9 });
+      await disk.screenshot({ path: testInfo.outputPath(`sidebar-hardware-storage-${name}.png`) });
+    };
     await expect(
       host.locator('[data-host-header="remote"]').getByRole('heading', { name: 'Remote hardware host' }),
     ).toBeInViewport();
@@ -2517,10 +2514,9 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
     await expect(gpu).toHaveCount(0);
     await expect(resources.getByRole('region', { name: 'GPU: Unavailable' })).toBeVisible();
     await expect(disk.getByText('900 GB free')).toBeVisible();
-    await host.screenshot({ path: testInfo.outputPath('sidebar-hardware-warming-up.png') });
+    await captureStorage('warming-up');
 
-    frame = ready;
-    releaseReady();
+    hardware.publish(ready);
     await expect(disk).toHaveAttribute('data-reading-status', 'ready');
     await expect(disk.getByText('External SSD', { exact: true })).toBeVisible();
     await expect(disk.getByText('2 MB/s', { exact: true })).toBeVisible();
@@ -2566,15 +2562,14 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
         else expect(readOps.y).toBeGreaterThan(bytes.y);
         expect(Math.abs(readOps.right - writeOps.right)).toBeLessThanOrEqual(1);
         expect(await host.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
-        await host.screenshot({ path: testInfo.outputPath(`sidebar-hardware-${scheme}-${step}-${width}.png`) });
+        await captureStorage(`${scheme}-${step}-${width}`);
         await memoryBandwidth.screenshot({
           path: testInfo.outputPath(`sidebar-memory-bandwidth-${scheme}-${step}-${width}.png`),
         });
       }
     }
 
-    frame = degraded;
-    releaseDegraded();
+    hardware.publish(degraded);
     await expect(disk).toHaveAttribute('data-reading-status', 'unavailable');
     await expect(disk).toContainText('Storage activity: Unavailable');
     await expect(disk.getByText('900 GB free')).toBeVisible();
@@ -2593,15 +2588,14 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
     const secondGpu = gpu.locator('[data-key="gpu-two"]');
     await expect(secondGpu.getByText('GPU 2', { exact: true })).toBeVisible();
     await expect(secondGpu.getByText('64%', { exact: true })).toBeVisible();
-    await host.screenshot({ path: testInfo.outputPath('sidebar-hardware-degraded.png') });
+    await captureStorage('degraded');
     await projectPage.click();
     await expect(projectPage).toHaveAttribute('aria-selected', 'true');
     await expect(
       sidebar.locator('[data-host-resource-summary="compact"]').getByRole('region', { name: 'GPU: Unavailable' }),
     ).toBeVisible();
+    expect(hardwareHttpReads).toBe(0);
   } finally {
-    releaseReady();
-    releaseDegraded();
     await server.stop(page);
   }
 });

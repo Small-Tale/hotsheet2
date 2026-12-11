@@ -293,6 +293,7 @@ import {
   guidanceUpdateCacheIsFresh,
 } from '../guidance-update-cache';
 import { projectHaltedSessions } from '../halted-sessions';
+import { createChannelHostHardwareFeed } from '../host-channel-feed';
 import { createHostCpuFeed, createHostPollFeed } from '../host-cpu-feed';
 import { createHostDiskChoices } from '../host-disk-choices';
 import { hostGaugeReadings } from '../host-gauges';
@@ -370,6 +371,7 @@ import {
 import { createProjectWarmCache } from '../project-warm-cache';
 import { allowanceSummary } from '../provider-allowances';
 import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
+import { createRealtimeChannels } from '../realtime-channels';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from '../remote-host-health';
 import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from '../remote-live-states';
@@ -5905,8 +5907,12 @@ export async function startHotSheetWebClient() {
   const sidebarCpu = createSidebarHostCpu((apiPath) =>
     createHostCpuFeed(() => new Api(apiPath, '', { trackBusy: false })),
   );
+  const realtimeChannels = createRealtimeChannels((apiPath) => new Api(apiPath, '', { trackBusy: false }));
   const sidebarHardware = createSidebarHostFeed((apiPath) =>
-    createHostPollFeed(new Api(apiPath, '', { trackBusy: false }).hostHardware),
+    createChannelHostHardwareFeed(
+      () => realtimeChannels.get(apiPath, 'host'),
+      () => createHostPollFeed(new Api(apiPath, '', { trackBusy: false }).hostHardware),
+    ),
   );
   const hostGaugesShown = signal(false);
   const pageVisible = signal(document.visibilityState !== 'hidden');
@@ -10220,6 +10226,7 @@ export async function startHotSheetWebClient() {
       disposeSidebarCpu();
       sidebarCpu.dispose();
       sidebarHardware.dispose();
+      realtimeChannels.closeAll();
       systems.dispose();
       hostHealth.dispose();
       providerUsage.dispose();
