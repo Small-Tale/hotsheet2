@@ -13,7 +13,7 @@
  * case ran) writes nothing. It always exits 0 so the caller's original verdict stands.
  */
 
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, mkdirSync, openSync, readdirSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +22,7 @@ export const EVIDENCE_FILE = 'error-context.md';
 export const MAX_FILE_BYTES = 512 * 1024;
 /** A run that fails this many attempts has a wider problem than one case's context can explain. */
 export const MAX_FILES = 20;
+const CASE_IDENTITY_BYTES = 64 * 1024;
 
 /**
  * Every `error-context.md` under `results`, sorted by its relative directory.
@@ -61,6 +62,22 @@ export function caseIdentity(text) {
   return { name: line('Name'), location: line('Location') };
 }
 
+function readEvidencePrefix(source, limit) {
+  const prefix = Buffer.alloc(limit);
+  const file = openSync(source, 'r');
+  try {
+    let offset = 0;
+    while (offset < prefix.length) {
+      const count = readSync(file, prefix, offset, prefix.length - offset, offset);
+      if (count === 0) break;
+      offset += count;
+    }
+    return prefix.subarray(0, offset);
+  } finally {
+    closeSync(file);
+  }
+}
+
 /**
  * Copy the bounded evidence and write its manifest.
  *
@@ -78,14 +95,13 @@ export function collectFailureEvidence({ results, out, job, env = process.env })
       truncated = bytes > MAX_FILE_BYTES,
       directory = path.split(sep).slice(0, -1).join('/') || '.',
       target = join(out, directory, EVIDENCE_FILE);
+    const prefix = readEvidencePrefix(source, Math.min(bytes, truncated ? MAX_FILE_BYTES : CASE_IDENTITY_BYTES));
     mkdirSync(join(out, directory), { recursive: true });
     if (truncated) {
-      const text = readFileSync(source).subarray(0, MAX_FILE_BYTES).toString('utf8');
+      const text = prefix.toString('utf8');
       writeFileSync(target, `${text}\n\n[truncated at ${MAX_FILE_BYTES} of ${bytes} bytes (HS2-FPRQFQ)]\n`);
     } else copyFileSync(source, target);
-    const head = readFileSync(source)
-      .subarray(0, 64 * 1024)
-      .toString('utf8');
+    const head = prefix.subarray(0, CASE_IDENTITY_BYTES).toString('utf8');
     return { directory, ...caseIdentity(head), bytes, truncated };
   });
   const manifest = {

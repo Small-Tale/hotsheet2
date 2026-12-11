@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   caseIdentity,
@@ -14,6 +14,11 @@ import {
   MAX_FILES,
   parseArgs,
 } from './playwright-failure-evidence.mjs';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal();
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync) };
+});
 
 const script = fileURLToPath(new URL('./playwright-failure-evidence.mjs', import.meta.url));
 // The shape Playwright 1.63 writes (playwright/lib/errorContext.js), with synthetic content.
@@ -140,6 +145,22 @@ describe('Playwright failure evidence (HS2-FPRQFQ)', () => {
     const kept = readFileSync(join(out, 'a-large', 'error-context.md'), 'utf8');
     expect(kept.length).toBeLessThan(MAX_FILE_BYTES + 200);
     expect(kept).toMatch(/\[truncated at \d+ of \d+ bytes \(HS2-FPRQFQ\)\]\n$/);
+  });
+
+  it('retains an oversized context without reading the whole source (HS2-YK07TA)', () => {
+    const { results, out } = workspace();
+    const large = `${context('oversized', 'tests/a.spec.ts:1:1')}\n${'x'.repeat(MAX_FILE_BYTES)}`;
+    failedCase(results, 'a-large', large);
+    failedCase(results, 'b-normal', context('normal', 'tests/b.spec.ts:2:1'));
+
+    const collected = collectFailureEvidence({ results, out, env });
+    expect(vi.mocked(readFileSync).mock.calls.map(([path]) => path)).not.toContain(
+      join(results, 'a-large', 'error-context.md'),
+    );
+    expect(collected?.cases).toMatchObject([
+      { name: 'oversized', location: 'tests/a.spec.ts:1:1', bytes: Buffer.byteLength(large), truncated: true },
+      { name: 'normal', location: 'tests/b.spec.ts:2:1', truncated: false },
+    ]);
   });
 
   it('rejects incomplete arguments and keeps the caller’s verdict from the command line', () => {

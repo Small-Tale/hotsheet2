@@ -1569,6 +1569,8 @@ the three real-server prompt replacements and both existing popup flows.
 HS2-FPRQFQ pins the failure-only, allowlisted evidence upload after that unchanged step in
 the same test file; `scripts/playwright-failure-evidence.test.mjs` covers the collector's
 allowlist, manifest, per-file and file-count caps, retry ordering, empty runs and exit status.
+HS2-YK07TA verifies that an oversized context never needs a whole-file read and that the
+collector still records the ordinary failure that follows it.
 HS2-9GT7AQ exercises the real npm prerequisite with a recording Cargo command,
 verifying the working directory and default, absolute, and relative artifact paths.
 
