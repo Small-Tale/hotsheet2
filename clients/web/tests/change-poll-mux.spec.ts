@@ -684,20 +684,30 @@ for (const locks of ['with Web Locks', 'without Web Locks'] as const)
 test('independent tabs share direct-poll slots and recover them after a tab closes', async ({ page, context }) => {
   test.setTimeout(120_000);
   const second = await context.newPage();
-  const active = new Set<{ label: string }>();
+  const active = new Map<Request, Page>();
   let peak = 0;
   const seen = new Set<string>();
   const prepare = async (tab: Page, label: string) => {
+    const settle = (request: Request) => active.delete(request);
+    tab.on('requestfinished', settle);
+    tab.on('requestfailed', settle);
+    tab.on('close', () => {
+      for (const [request, owner] of active) if (owner === tab) active.delete(request);
+    });
     await installBridge(tab);
     await tab.route(`**${MUX}`, (route) => route.fulfill({ status: 404, body: 'Not Found' }));
     await tab.route('**/ws/poll*', async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      seen.add(`${label}:${path}`);
-      const request = { label };
-      active.add(request);
-      peak = Math.max(peak, active.size);
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      active.delete(request);
+      const request = route.request(),
+        url = new URL(request.url()),
+        timeout = Number(url.searchParams.get('timeout_ms') ?? 0);
+      // HS2-9N3FW4: handshakes and immediate replays do not hold a connection. A
+      // canceled cursor poll stops counting even while its mock response is pending.
+      if (url.searchParams.has('since') && timeout > 0 && !request.failure()) {
+        seen.add(`${label}:${url.pathname}`);
+        active.set(request, tab);
+        peak = Math.max(peak, active.size);
+        await new Promise((resolve) => setTimeout(resolve, Math.min(timeout, 800)));
+      }
       await route.fulfill({ json: { cursor: 1, events: [], overflow: false } }).catch(() => undefined);
     });
   };
@@ -715,7 +725,6 @@ test('independent tabs share direct-poll slots and recover them after a tab clos
   );
   expect(permissions).toBe(200);
   await second.close();
-  for (const request of active) if (request.label === 'second') active.delete(request);
   const replacement = await context.newPage();
   await prepare(replacement, 'replacement');
   await replacement.goto('/');
