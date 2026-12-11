@@ -5163,8 +5163,8 @@ and widens Kerf's end zone beyond the field's width (Kerf gap `KF-X9A8X9`). When
 never shrinks when terminal tabs consume the available width. The shared Kerf tab strip sizes to
 its tabs until the rail is exhausted, then scrolls horizontally; its growing trailing slot keeps
 the explicit quiet pill-shaped plus action immediately after the last tab and the drawer action
-at the far edge. Terminal whole-tab snapping remains disabled in Kerf beta.90 because it
-can expand a 12-tab strip beyond the rail (`HS2-3P7TZV`). A newly created selected tab is
+at the far edge. Whole-tab snapping keeps its end room inside the terminal strip
+(HS2-3P7TZV). The room survives the phone drawer's opening re-render (HS2-7DJRA0). A newly created selected tab is
 revealed without stealing the dedicated xterm's one-shot input focus; plus
 opens Kerf PopupMenu choices for Terminal (the default shell, renamed by HS2-92C6AR), AI shell, AI chat, and saved conversations.
 The AI shell entry follows the installed providers (HS2-3HT4PA): with one it is named for that

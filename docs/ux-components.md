@@ -2251,9 +2251,9 @@ connected rows in its create menu (HS2-4Y6SM9).
 When the tab strip overflows (for example at a 390 px phone width), its Kerf `TabBar`
 scrolls horizontally beside the fixed Project grid control in its leading zone (Kerf beta.123
 removed pinned tabs, `KF-K6GKN3`, HS2-T8SPNP). The trailing tab, Project grid control,
-and creation action remain reachable. Whole-tab snapping (HS2-6Y8HSH, Kerf `KF-4ESG02`)
-is disabled because its end padding can expand a twelve-tab strip beyond the drawer rail;
-the beta.90 check still reproduced that overflow (HS2-3P7TZV).
+and creation action remain reachable. Whole-tab snapping keeps its end room inside the strip
+(HS2-3P7TZV, Kerf `KF-3Q98FJ`). The end room survives the drawer's opening re-render
+(HS2-7DJRA0, Kerf `KF-NNSAT8`).
 On mobile, focusing the active dedicated xterm temporarily replaces that drawer chrome with a
 full visual-viewport terminal and one Exit pill. The terminal tracks the visual viewport's
 offset and height while the software keyboard opens, so it never extends underneath the keyboard.
