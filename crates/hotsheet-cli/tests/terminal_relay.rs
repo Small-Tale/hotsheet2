@@ -22,7 +22,11 @@ case "$1" in
     [ -f "$S/pid" ] || { echo "Could not find service" >&2; exit 113; }
     echo "state = running" ;;
   bootstrap)
-    "$FAKE_RELAY_PROGRAM" --terminal-launch-relay "$FAKE_RELAY_SOCKET" </dev/null >/dev/null 2>&1 &
+    # HS2-2KP1Y1: launchd starts the job with its own environment. The web fixture
+    # owner's marker is local to the caller, and "host" is not a relay owner PID.
+    unset HOTSHEET_TEST_SERVER_OWNER_PID
+    "$FAKE_RELAY_PROGRAM" --terminal-launch-relay "$FAKE_RELAY_SOCKET" </dev/null >/dev/null \
+      2>"$HOTSHEET_HOME/logs/terminal-relay.log" &
     echo $! > "$S/pid" ;;
   bootout)
     kill "$(cat "$S/pid")"
@@ -130,8 +134,14 @@ fn hs2_hyf56y_headless_install_status_and_uninstall_drive_a_real_relay() {
 
     fixture
         .cli(&["install", "--server", &server])
+        .env("HOTSHEET_TEST_SERVER_OWNER_PID", "host")
         .assert()
-        .success()
+        .try_success()
+        .unwrap_or_else(|error| {
+            let relay_log = fs::read_to_string(fixture.home.join("logs/terminal-relay.log"))
+                .unwrap_or_else(|cause| format!("unavailable ({cause})"));
+            panic!("{error}\nrelay startup stderr:\n{relay_log}");
+        })
         .stdout(predicate::str::contains("Terminal launch relay installed"));
     assert_eq!(fixture.calls(), ["managername", "print", "bootstrap"]);
     let plist = single(&fixture.plists()).to_path_buf();

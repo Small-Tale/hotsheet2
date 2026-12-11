@@ -2863,6 +2863,11 @@ isolated production-host browser flow in `clients/web/scripts/local-host.e2e.tes
 removes its original bundle and candidate binaries before opening a project at
 desktop and phone widths.
 
+The macOS `crates/hotsheet-cli/tests/terminal_relay.rs` install/status/uninstall flow
+starts a real relay through a fake `launchctl` in an isolated home. It supplies the web
+fixture's owner sentinel to the install command to verify it cannot reach the relay,
+and includes the relay's own startup stderr when installation fails (HS2-2KP1Y1).
+
 HS2-AAG6JM and HS2-ZCP4QG cover shared binary generations in
 `clients/web/src/host-generations.test.ts`, on synthetic private roots with an injected
 process table, clock and relay agents:
