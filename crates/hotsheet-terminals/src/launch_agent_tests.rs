@@ -12,6 +12,7 @@ struct FakeLaunchctl {
     loaded: Mutex<bool>,
     manager: String,
     fail_bootstrap: bool,
+    fail_bootout: bool,
 }
 
 impl FakeLaunchctl {
@@ -63,6 +64,7 @@ impl Launchctl for FakeLaunchctl {
                 *loaded = true;
                 ok("")
             }
+            "bootout" if self.fail_bootout => failed(5, "Boot-out failed: 5: Input/output error"),
             "bootout" => {
                 *loaded = false;
                 ok("")
@@ -202,7 +204,11 @@ fn hs2_8mqbkz_plist_publications_keep_independent_staging_and_complete_contents(
     fs::write(&other_stage, &second).unwrap();
     let mode = fs::metadata(&other_stage).unwrap().permissions().mode();
 
-    write_atomically(plist, &first).unwrap();
+    let publish = |contents: &str| {
+        let staged = stage_plist(plist, contents).unwrap();
+        hotsheet_sync::files::persist(staged, plist).unwrap();
+    };
+    publish(&first);
     assert_eq!(fs::read_to_string(plist).unwrap(), first);
     assert!(
         other_stage.is_file(),
@@ -213,11 +219,11 @@ fn hs2_8mqbkz_plist_publications_keep_independent_staging_and_complete_contents(
     std::thread::scope(|scope| {
         let writer_one = scope.spawn(|| {
             ready.wait();
-            write_atomically(plist, &first).unwrap();
+            publish(&first);
         });
         let writer_two = scope.spawn(|| {
             ready.wait();
-            write_atomically(plist, &second).unwrap();
+            publish(&second);
         });
         writer_one.join().unwrap();
         writer_two.join().unwrap();
@@ -236,7 +242,8 @@ fn hs2_8mqbkz_failed_plist_publication_removes_its_staged_file() {
     let plist = &fixture.agent.plist;
     fs::create_dir_all(plist).unwrap();
 
-    assert!(write_atomically(plist, &fixture.agent.render_plist()).is_err());
+    let staged = stage_plist(plist, &fixture.agent.render_plist()).unwrap();
+    assert!(hotsheet_sync::files::persist(staged, plist).is_err());
     assert!(plist.is_dir());
     assert_eq!(fs::read_dir(plist.parent().unwrap()).unwrap().count(), 1);
 }
@@ -309,6 +316,69 @@ fn hs2_hyf56y_install_is_idempotent_and_reloads_only_a_changed_definition() {
         fs::read_to_string(&moved.plist).unwrap(),
         moved.render_plist()
     );
+}
+
+#[test]
+fn hs2_89p9ba_failed_staging_keeps_the_existing_relay_loaded() {
+    let fixture = fixture();
+    let plist = &fixture.agent.plist;
+    let directory = plist.parent().unwrap();
+    fs::create_dir_all(directory).unwrap();
+    let old = fixture.agent.render_plist();
+    fs::write(plist, &old).unwrap();
+    let launchctl = FakeLaunchctl::aqua();
+    *launchctl.loaded.lock().unwrap() = true;
+    let mut replacement = fixture.agent.clone();
+    replacement.program = PathBuf::from("/opt/Replacement Synthetic App/hotsheet-server");
+
+    let writable = fs::metadata(directory).unwrap().permissions();
+    fs::set_permissions(directory, fs::Permissions::from_mode(0o500)).unwrap();
+    let result = install(&replacement, &launchctl, 501, QUICK);
+    fs::set_permissions(directory, writable).unwrap();
+
+    let error = result.unwrap_err();
+    assert!(
+        matches!(&error, InstallError::Io(error) if error.kind() == io::ErrorKind::PermissionDenied),
+        "{error}"
+    );
+    assert_eq!(launchctl.verbs(), ["managername", "print"]);
+    assert!(*launchctl.loaded.lock().unwrap());
+    assert_eq!(fs::read_to_string(plist).unwrap(), old);
+    assert_eq!(fs::read_dir(directory).unwrap().count(), 1);
+}
+
+#[test]
+fn hs2_89p9ba_failed_bootout_keeps_the_existing_plist_and_discards_the_stage() {
+    let fixture = fixture();
+    let plist = &fixture.agent.plist;
+    let directory = plist.parent().unwrap();
+    fs::create_dir_all(directory).unwrap();
+    let old = fixture.agent.render_plist();
+    fs::write(plist, &old).unwrap();
+    let launchctl = FakeLaunchctl {
+        fail_bootout: true,
+        ..FakeLaunchctl::aqua()
+    };
+    *launchctl.loaded.lock().unwrap() = true;
+    let mut replacement = fixture.agent.clone();
+    replacement.program = PathBuf::from("/opt/Replacement Synthetic App/hotsheet-server");
+
+    let error = install(&replacement, &launchctl, 501, QUICK).unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            InstallError::Launchctl {
+                step: "bootout",
+                ..
+            }
+        ),
+        "{error}"
+    );
+    assert_eq!(launchctl.verbs(), ["managername", "print", "bootout"]);
+    assert!(*launchctl.loaded.lock().unwrap());
+    assert_eq!(fs::read_to_string(plist).unwrap(), old);
+    assert_eq!(fs::read_dir(directory).unwrap().count(), 1);
 }
 
 #[test]

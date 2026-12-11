@@ -362,7 +362,7 @@ fn run_step(
     }
 }
 
-fn write_atomically(path: &Path, contents: &str) -> io::Result<()> {
+fn stage_plist(path: &Path, contents: &str) -> io::Result<tempfile::NamedTempFile> {
     let directory = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -372,8 +372,7 @@ fn write_atomically(path: &Path, contents: &str) -> io::Result<()> {
         .permissions(fs::Permissions::from_mode(0o666))
         .tempfile_in(directory)?;
     staged.write_all(contents.as_bytes())?;
-    hotsheet_sync::files::persist(staged, path)?;
-    Ok(())
+    Ok(staged)
 }
 
 fn wait_ready(agent: &RelayAgent, timeout: Duration) -> Result<RelayHello, RelayUnavailable> {
@@ -424,6 +423,8 @@ pub fn install(
         if let Some(parent) = agent.log.parent() {
             fs::create_dir_all(parent)?;
         }
+        // A staging error must leave the working relay loaded (HS2-89P9BA).
+        let staged = stage_plist(&agent.plist, &desired)?;
         if loaded {
             run_step(
                 launchctl,
@@ -431,7 +432,7 @@ pub fn install(
                 vec!["bootout".into(), agent.service(uid)],
             )?;
         }
-        write_atomically(&agent.plist, &desired)?;
+        hotsheet_sync::files::persist(staged, &agent.plist)?;
         run_step(
             launchctl,
             "bootstrap",

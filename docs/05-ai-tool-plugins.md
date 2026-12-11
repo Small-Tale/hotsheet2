@@ -1264,8 +1264,10 @@ Reentrancy avoided`. So launchd itself runs a small relay in the per-user GUI (A
     suffixed with a hash of that home, so a development or test home never replaces the
     real agent.
   - **Idempotent install.** If the current definition is loaded and its relay answers,
-    install changes nothing. A changed definition, such as a moved binary, is booted out and
-    loaded again. If the definition is loaded but its relay is silent, install runs
+    install changes nothing. For a changed definition, such as a moved binary, install stages the
+    replacement before unloading the existing agent. A staging failure leaves the loaded agent
+    and its plist intact (HS2-89P9BA). After unloading, install publishes the staged definition
+    and loads it. If the definition is loaded but its relay is silent, install runs
     `kickstart -k`.
   - **Desktop session required.** Install refuses unless this process's namespace is live
     and `launchctl managername` reports `Aqua`. In that case it writes nothing and names the
