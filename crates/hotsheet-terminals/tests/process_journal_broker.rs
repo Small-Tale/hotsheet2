@@ -2,6 +2,7 @@
 
 use hotsheet_process_journal::{ExitReason, ProcessJournal, Purpose};
 use hotsheet_terminals::{BrokerClient, BrokerRequest, BrokerResponse, TerminalKind};
+use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -69,7 +70,7 @@ async fn hs2_gdcmxe_broker_pty_records_launcher_and_session() {
             .unwrap();
     std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let socket = home.path().join("broker.sock");
-    let broker = BrokerChild(
+    let mut broker = BrokerChild(
         Command::new(broker_binary())
             .arg(&socket)
             .arg("project-1")
@@ -81,11 +82,29 @@ async fn hs2_gdcmxe_broker_pty_records_launcher_and_session() {
             .unwrap(),
     );
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !socket.exists() {
-        assert!(Instant::now() < deadline, "broker did not bind");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    let mut client = BrokerClient::connect(&socket).await.unwrap();
+    // HS2-T3XBKJ: bind can publish the socket pathname before the broker accepts connections.
+    let mut client = tokio::time::timeout_at(deadline.into(), async {
+        loop {
+            match BrokerClient::connect(&socket).await {
+                Ok(client) => break client,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
+                    ) =>
+                {
+                    assert!(
+                        broker.0.try_wait().unwrap().is_none(),
+                        "broker exited before accepting a connection: {error}"
+                    );
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(error) => panic!("connecting to the broker failed: {error}"),
+            }
+        }
+    })
+    .await
+    .expect("broker did not accept a connection before the journal deadline");
     let response = client
         .request(&BrokerRequest::Open {
             id: "session-1".into(),
