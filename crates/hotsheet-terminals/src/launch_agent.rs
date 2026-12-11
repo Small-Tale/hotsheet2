@@ -11,7 +11,8 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::io;
+use std::io::{self, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -362,9 +363,17 @@ fn run_step(
 }
 
 fn write_atomically(path: &Path, contents: &str) -> io::Result<()> {
-    let temporary = path.with_extension("plist.tmp");
-    fs::write(&temporary, contents)?;
-    hotsheet_sync::files::replace(&temporary, path)
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    // Match fs::write's ordinary file mode, with the process umask applied (HS2-8MQBKZ).
+    let mut staged = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o666))
+        .tempfile_in(directory)?;
+    staged.write_all(contents.as_bytes())?;
+    hotsheet_sync::files::persist(staged, path)?;
+    Ok(())
 }
 
 fn wait_ready(agent: &RelayAgent, timeout: Duration) -> Result<RelayHello, RelayUnavailable> {

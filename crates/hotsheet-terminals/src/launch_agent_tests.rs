@@ -188,6 +188,60 @@ fn hs2_hyf56y_plist_runs_the_server_relay_mode_in_the_aqua_session() {
 }
 
 #[test]
+fn hs2_8mqbkz_plist_publications_keep_independent_staging_and_complete_contents() {
+    let fixture = fixture();
+    let plist = &fixture.agent.plist;
+    let directory = plist.parent().unwrap();
+    fs::create_dir_all(directory).unwrap();
+
+    let first = fixture.agent.render_plist();
+    let mut second_agent = fixture.agent.clone();
+    second_agent.program = PathBuf::from("/opt/Another Synthetic App/hotsheet-server");
+    let second = second_agent.render_plist();
+    let other_stage = plist.with_extension("plist.tmp");
+    fs::write(&other_stage, &second).unwrap();
+    let mode = fs::metadata(&other_stage).unwrap().permissions().mode();
+
+    write_atomically(plist, &first).unwrap();
+    assert_eq!(fs::read_to_string(plist).unwrap(), first);
+    assert!(
+        other_stage.is_file(),
+        "the other writer's stage must remain"
+    );
+
+    let ready = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let writer_one = scope.spawn(|| {
+            ready.wait();
+            write_atomically(plist, &first).unwrap();
+        });
+        let writer_two = scope.spawn(|| {
+            ready.wait();
+            write_atomically(plist, &second).unwrap();
+        });
+        writer_one.join().unwrap();
+        writer_two.join().unwrap();
+    });
+
+    let published = fs::read_to_string(plist).unwrap();
+    assert!(published == first || published == second);
+    assert_eq!(fs::read_to_string(other_stage).unwrap(), second);
+    assert_eq!(fs::metadata(plist).unwrap().permissions().mode(), mode);
+    assert_eq!(fs::read_dir(directory).unwrap().count(), 2);
+}
+
+#[test]
+fn hs2_8mqbkz_failed_plist_publication_removes_its_staged_file() {
+    let fixture = fixture();
+    let plist = &fixture.agent.plist;
+    fs::create_dir_all(plist).unwrap();
+
+    assert!(write_atomically(plist, &fixture.agent.render_plist()).is_err());
+    assert!(plist.is_dir());
+    assert_eq!(fs::read_dir(plist.parent().unwrap()).unwrap().count(), 1);
+}
+
+#[test]
 fn hs2_hyf56y_only_the_default_home_gets_the_plain_label() {
     let directory = tempfile::tempdir_in("/tmp").unwrap();
     let home = directory.path().join(".hotsheet2");

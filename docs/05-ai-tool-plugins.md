@@ -1256,7 +1256,8 @@ Reentrancy avoided`. So launchd itself runs a small relay in the per-user GUI (A
   domain, and that relay starts brokers.
   - **Installing it.** `hotsheet-cli terminal-relay install [--server <hotsheet-server>]` is
     the headless path. It writes `~/Library/LaunchAgents/com.smalltale.hotsheet2.terminal-relay.plist`
-    and loads it with `launchctl bootstrap gui/<uid>`. The agent runs `hotsheet-server
+    using a unique temporary file in the same directory for each publication (HS2-8MQBKZ).
+    It loads the published definition with `launchctl bootstrap gui/<uid>`. The agent runs `hotsheet-server
 --terminal-launch-relay <socket>` with `LimitLoadToSessionType=Aqua`, `RunAtLoad`,
     `KeepAlive`, `AbandonProcessGroup` and `ProcessType=Interactive`, and logs to
     `<home>/logs/terminal-relay.log`. A machine home other than `~/.hotsheet2` gets a label
