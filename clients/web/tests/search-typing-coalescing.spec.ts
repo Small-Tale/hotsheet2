@@ -206,6 +206,9 @@ const rowSamples = (page: Page) => page.evaluate(() => (window as SamplingWindow
 
 test('the first keystroke paints the field and leaves the list until the typing pause', async ({ page }) => {
   const { searched, search } = await mockProject(page);
+  // HS2-47Q9PX: project startup can still be applying saved views after the first rows paint.
+  // Arm the global render counter once the startup requests have settled.
+  await expect(page.locator('[data-component="server-busy-bars"]')).toHaveAttribute('data-visible', 'false');
   await sampleRowsFromNextKey(page);
   await page.keyboard.type('b');
   // The field paints the typed character at once.
