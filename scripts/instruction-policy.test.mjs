@@ -128,11 +128,7 @@ test('HS2-ZGS7JP the CI First deviation keeps the push protections and attribute
 });
 
 test('HS2-8C276F switches to host-only verification during a CI outage and restores the configured strategy', () => {
-  for (const file of [
-    '.rulesync/rules/project-local.md',
-    'AGENTS.md',
-    'docs/34-development-strategies.md',
-  ]) {
+  for (const file of ['.rulesync/rules/project-local.md', 'AGENTS.md', 'docs/34-development-strategies.md']) {
     const source = read(file);
     const [, section] = source.split('CI outage fallback (HS2-8C276F)');
     assert.ok(section, `missing outage policy in ${file}`);
@@ -146,6 +142,24 @@ test('HS2-8C276F switches to host-only verification during a CI outage and resto
     assert.match(outage, /failed or pending run follows/);
     assert.match(outage, /requires an actual CI\s+run/);
     assert.match(outage, /Resume the configured\s+strategy when CI is available again/);
+  }
+});
+
+test('HS2-8XMVEM scopes the normal CI budget and completion evidence to available CI', () => {
+  for (const file of ['.rulesync/rules/project-local.md', 'AGENTS.md']) {
+    const source = read(file).replace(/\s+/g, ' ');
+    assert.match(
+      source,
+      /When CI is available, read covering `main` CI with `node scripts\/ci-gate\.mjs status --covers <full-sha>` and name deferred checks and the green covering main CI run in the completion note/,
+    );
+    assert.match(
+      source,
+      /CI First \(HS2-ZGS7JP\) applies only when the resolver reports `ci-first` and `push_without_receipt: true`\. When CI is available, run `scripts\/check\.sh` once per ticket within its budget/,
+    );
+    assert.match(
+      source,
+      /automatically verify on the current machine only\. Run `scripts\/check\.sh --host-only` for all affected checks/,
+    );
   }
 });
 

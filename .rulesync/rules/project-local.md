@@ -64,17 +64,19 @@ again. Preserve local edits in a clean worktree. Use `scripts/check.sh --plan`
 to inspect affected checks and `scripts/check.sh` at the ticket/integration
 boundary. `scripts/push.sh` requires an exact-tree receipt outside the explicit
 deviations below. When CI is available, read covering `main` CI with
-`node scripts/ci-gate.mjs status --covers <full-sha>`. A Platforms run is
-never a ticket's CI gate. The workflow skill and `docs/29-affected-local-verification.md`
-own command details and risk selection.
+`node scripts/ci-gate.mjs status --covers <full-sha>` and name deferred
+checks and the green covering main CI run in the completion note. A Platforms
+run is never a ticket's CI gate. The workflow skill and
+`docs/29-affected-local-verification.md` own command details and risk selection.
 
 **CI outage fallback (HS2-8C276F).** When the maintainer or provider reports
 that CI is unavailable, or required runs cannot be started or checked because
-CI is unavailable, automatically verify on the current machine only. Run all
-affected checks that fit the host OS and architecture, expanding the local
-budget as needed. Skip remote CI and checks for non-local platforms, including
-cross-target checks. Record the outage, exact tree, local results and omitted
-platforms. Host results are the verification evidence during the outage.
+CI is unavailable, automatically verify on the current machine only. Run
+`scripts/check.sh --host-only` for all affected checks that fit the host OS and
+architecture. The CI First time limit does not apply. Skip remote CI and checks
+for non-local platforms, including cross-target checks. Record the outage,
+exact tree, local results and omitted platforms. Host results are the
+verification evidence during the outage.
 Keep publication safeguards and any technical gate that requires an actual CI
 run. A failed or pending run follows the normal strategy. Resume the configured
 strategy when CI is available again. See `docs/34-development-strategies.md`.
@@ -97,8 +99,7 @@ tickets use T1. T0/T1 use the checked-in five-minute planning budget unless
 record the selected checks. Outside CI First, `scripts/check.sh` requires
 `--test-plan <reviewed.json>`; when other affected checks exist, T2 also
 requires `--full` or an analyzed `--t2-stage` selection. CI First's
-budgeted run needs neither flag. Fix checks that ran and failed; name deferred
-checks and the green covering main CI run in the completion note. See
+budgeted run needs neither flag. Fix checks that ran and failed. See
 `docs/29-affected-local-verification.md`; create a prioritized bug if a
 missed local selection lets a defect escape.
 
@@ -114,8 +115,9 @@ ticket/integration verification or green-main promotion. See
 `docs/34-development-strategies.md` (HS2-F9062F).
 
 CI First (HS2-ZGS7JP) applies only when the resolver reports `ci-first` and
-`push_without_receipt: true`. Run `scripts/check.sh` once per ticket within
-its budget, including T2; fix failures and leave unstarted checks to CI.
+`push_without_receipt: true`. When CI is available, run `scripts/check.sh`
+once per ticket within its budget, including T2. Fix failures and leave
+unstarted checks to CI.
 `scripts/push.sh` may then push without a full-gate receipt but retains a clean
 checkout, main-writer reservation, fast-forward, and remote confirmation.
 Attribute red CI to tickets since the last
