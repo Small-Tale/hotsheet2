@@ -6289,6 +6289,10 @@ does the same while the composer is still focused; **Add Note** saves immediatel
 discards it. Repeated blur, timer, and submit events create only one note. When the provider
 supports deletion, clearing an existing regular note and leaving its editor deletes it after trimming. Feedback replies and prompts
 keep their explicit actions (HS2-YMNGRH).
+In a phone reader, pressing a ticket reference keeps the note composer focused until the
+click. The click moves focus to the link. The composer blur saves the note once to its
+original ticket as the referenced reader opens. Releasing the press away from the link
+leaves the draft focused (HS2-SWSSGB).
 
 **Five note kinds, one rendering rule.** A note's `kind` ([02](02-ticket-storage.md)
 §2.6 — `regular` / `activity` / `feedback_needed` / `feedback_draft` / `status`) determines how

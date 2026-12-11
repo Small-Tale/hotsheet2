@@ -24,6 +24,7 @@ import type { NotificationSettings } from '../features/notification-settings';
 import type { RegisteredProjects } from '../features/registered-projects';
 import type { RemoteDevices } from '../features/remote-devices';
 import type { SettingScopeSettings } from '../features/setting-scope-settings';
+import { INSPECTOR_AND_EDITOR_TARGETS } from '../interaction-attrs/inspector-and-editor';
 import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
@@ -900,11 +901,29 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
       },
     ),
   );
+  function hasFocusedPhoneNoteComposer(link: Element): boolean {
+    const focused = document.activeElement;
+    return (
+      link.matches('a[href]') &&
+      focused?.matches(INSPECTOR_AND_EDITOR_TARGETS.newNoteBodyField.selector) === true &&
+      link.closest('[data-reader-part="content"]')?.contains(focused) === true
+    );
+  }
+  // HS2-SWSSGB: closing the composer during a press can move the link before the click lands.
+  lifetime.add(
+    delegate(document.body, 'mousedown', NOTIFICATIONS_AND_LINKS_ACTIONS.openLinkedTicket.selector, (event, target) => {
+      const { button, altKey, ctrlKey, metaKey, shiftKey } = event as MouseEvent;
+      if (button === 0 && !altKey && !ctrlKey && !metaKey && !shiftKey && hasFocusedPhoneNoteComposer(target))
+        event.preventDefault();
+    }),
+  );
   lifetime.add(
     delegate(document.body, 'click', NOTIFICATIONS_AND_LINKS_ACTIONS.openLinkedTicket.selector, (event, target) => {
       event.preventDefault();
       const slug = data(target).ticketSlug;
       if (slug) {
+        // Focus the activated link now so the composer's normal blur saves its own draft.
+        if (hasFocusedPhoneNoteComposer(target)) (target as HTMLElement).focus({ preventScroll: true });
         dependencies.ticketLinkReturnFocus = target as HTMLElement;
         void selectLinkedTicket(slug, data(target).ticketProjectId);
       }

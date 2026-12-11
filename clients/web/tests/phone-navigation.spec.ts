@@ -75,6 +75,58 @@ for (const width of [390, 768] as const) {
   });
 }
 
+for (const activation of ['pointer', 'keyboard'] as const) {
+  test(`opens a linked ticket on the first ${activation} activation after a note blur (HS2-SWSSGB)`, async ({
+    page,
+  }, testInfo) => {
+    const mutations: Parameters<typeof mockLayeredProjects>[1] = [],
+      draft = 'A synthetic workspace note with an unfinished second line.\nThe draft is still in progress.';
+    await openOnPhone(page, 390, mutations);
+    await row(page, 'KF-ROOT01').click();
+    await expect(activeView(page)).toHaveAttribute('data-nav-key', 'reader:workspace-reader');
+
+    const reader = activeView(page),
+      composer = reader.getByRole('textbox', { name: 'New note' }),
+      pane = reader.locator('[data-scroll-clearance="block-end"] > .kui-pane__content'),
+      link = reader.getByRole('link', { name: '@target-project/HS2-LINK01' });
+    await reader.locator('[data-action="add-ticket-note"]').first().click();
+    await expect(composer).toBeFocused();
+    await composer.fill(draft);
+    await pane.evaluate((element) => {
+      element.scrollTo({ top: element.scrollHeight, behavior: 'instant' });
+    });
+    expect(mutations).toEqual([]);
+
+    let linkLookups = 0;
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.includes('/project-api/target-project/') && url.searchParams.get('text') === 'HS2-LINK01')
+        linkLookups += 1;
+    });
+
+    if (activation === 'pointer') {
+      await link.hover();
+      await page.mouse.down();
+      await page.mouse.move(10, 10);
+      await page.mouse.up();
+      await expect(composer).toBeFocused();
+      expect(mutations).toEqual([]);
+      expect(linkLookups).toBe(0);
+      await link.click();
+    } else {
+      await link.focus();
+      await expect(link).toBeFocused();
+      await page.keyboard.press('Enter');
+    }
+    await expect(activeView(page)).toContainText('First linked reader');
+    expect(linkLookups).toBe(1);
+    await expect
+      .poll(() => mutations.map(({ projectId, ticketId, patch }) => [projectId, ticketId, patch.note]))
+      .toEqual([['source-project', 'git-source:source', draft]]);
+    await page.screenshot({ path: testInfo.outputPath(`hs2-swssgb-${activation}-390.png`), animations: 'disabled' });
+  });
+}
+
 test('HS2-AZTESX resets the stack on a row tap and settles history on reload', async ({ page }) => {
   await openOnPhone(page, 390);
   await row(page, 'KF-ROOT01').click();

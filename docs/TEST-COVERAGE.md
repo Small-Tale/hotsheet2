@@ -1319,6 +1319,11 @@ The breakpoint sends no write. A subsequent blur in the workspace reader and Add
 the linked reader each send exactly one write to the owning project.
 `clients/web/src/ticket-reader-focus.test.ts` pins the retiring field's guard and selection handoff.
 
+HS2-SWSSGB uses `clients/web/tests/phone-navigation.spec.ts` to open a cross-project link on
+the first pointer click or keyboard Enter after editing a phone reader note. A press released
+away from the link leaves the composer focused. Activation makes one linked lookup and one
+note write to the original ticket.
+
 `clients/web/tests/ticket-reader-stack.spec.ts # keeps a linked reader overlap recoverable in the conflict card beneath its field (HS2-JT2AFG)`
 walks a linked reader overlap through the shipped reader stack:
 

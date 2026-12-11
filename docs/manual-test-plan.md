@@ -70,6 +70,10 @@ For HS2-D10DF6, start a new note in the reader and select part of the draft. Wit
 leaving the field, resize from 1280 to 390 and back to 1280 pixels before the idle save.
 Confirm the draft stays focused, the selection survives, and no note appears. Move focus
 outside the composer to finish it once. Repeat in a linked reader and finish with Add Note.
+For HS2-SWSSGB, type a new note in a synthetic phone reader and scroll to the bottom.
+Press a cross-project ticket link and release away from it. Confirm the draft stays open.
+Activate the link once, then return and confirm the note appears once on the original ticket.
+Repeat with keyboard focus and Enter on the link.
 For HS2-3JR0ZH, start a synthetic new ticket with a title, details, and a staged file, press
 the composer's Minimize, then quit and relaunch; restore _New ticket: <title>_ from the same
 control and confirm every field and the staged file return before creating it.
