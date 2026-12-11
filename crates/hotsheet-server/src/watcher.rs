@@ -639,7 +639,12 @@ fn spawn_watcher_in_scope_with_startup_hooks(
     // lookup that could fail at runtime (HS2-FXF07C).
     let store_root = target.entry.store.root().to_path_buf();
     let tickets_dir = store_root.join("tickets");
-    std::fs::create_dir_all(&tickets_dir)?;
+    // Only create the child. A retained target can outlive its store root (HS2-2CA8A9).
+    if let Err(error) = std::fs::create_dir(&tickets_dir)
+        && !tickets_dir.is_dir()
+    {
+        return Err(error.into());
+    }
 
     let freshness = target.entry.freshness.clone();
     let (raw_tx, rx) = std::sync::mpsc::channel();
@@ -4818,6 +4823,90 @@ mod freshness_tests {
 
         drop(tx);
         looping.join().unwrap();
+    }
+
+    #[test]
+    fn hs2_2ca8a9_startup_leaves_a_removed_checkout_absent() {
+        let fixture = tempfile::tempdir().unwrap();
+        let checkout = fixture.path().join("checkout");
+        let store = FsStore::init(checkout.join("store"), &StoreMetadata::new("HS")).unwrap();
+        let state = crate::AppState::new(store, "secret".into()).unwrap();
+        let target = super::default_watch_target(&state);
+        let moved = fixture.path().join("moved");
+        std::fs::rename(&checkout, &moved).unwrap();
+        assert!(!checkout.exists());
+
+        let result = super::spawn_watcher_for(target, WatcherBackend::Poll);
+        assert!(!checkout.exists(), "watcher created the removed checkout");
+        let error = result
+            .err()
+            .expect("watcher must stop when the store is gone");
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::NotFound
+        );
+        assert!(FsStore::open(moved.join("store")).is_ok());
+    }
+
+    #[test]
+    fn hs2_2ca8a9_startup_initializes_the_missing_child_of_a_live_store() {
+        let (dir, store) = store();
+        let state = crate::AppState::new(store, "secret".into()).unwrap();
+        let target = super::default_watch_target(&state);
+        let entry = target.entry.clone();
+        let tickets = dir.path().join("tickets");
+        std::fs::remove_dir(&tickets).unwrap();
+
+        let handle = super::spawn_watcher_for(target, WatcherBackend::Poll).unwrap();
+
+        assert!(tickets.is_dir());
+        wait_for("the watcher to go live", || entry.freshness.in_sync());
+        drop(handle);
+        wait_for("the watcher to stop", || !entry.freshness.in_sync());
+    }
+
+    #[test]
+    fn hs2_2ca8a9_competing_startups_accept_a_shared_tickets_child() {
+        let (dir, store) = store();
+        let state = crate::AppState::new(store, "secret".into()).unwrap();
+        let target = super::default_watch_target(&state);
+        let tickets = dir.path().join("tickets");
+        std::fs::remove_dir(&tickets).unwrap();
+
+        let begin = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let peer_target = target.clone();
+            let peer_begin = &begin;
+            let peer = scope.spawn(move || {
+                peer_begin.wait();
+                let _handle = super::spawn_watcher_for(peer_target, WatcherBackend::Poll).unwrap();
+            });
+            begin.wait();
+            let _handle = super::spawn_watcher_for(target, WatcherBackend::Poll).unwrap();
+            peer.join().unwrap();
+        });
+
+        assert!(tickets.is_dir());
+        assert!(FsStore::open(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn hs2_2ca8a9_startup_preserves_a_file_in_place_of_the_tickets_directory() {
+        let (dir, store) = store();
+        let state = crate::AppState::new(store, "secret".into()).unwrap();
+        let target = super::default_watch_target(&state);
+        let tickets = dir.path().join("tickets");
+        std::fs::remove_dir(&tickets).unwrap();
+        std::fs::write(&tickets, b"unrelated fixture file").unwrap();
+
+        let result = super::spawn_watcher_for(target, WatcherBackend::Poll);
+        let error = result.err().expect("a file cannot be watched as tickets");
+
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(std::fs::read(&tickets).unwrap(), b"unrelated fixture file");
     }
 
     /// The deterministic polling backend goes live on its own, and a genuine miss then

@@ -7417,6 +7417,9 @@ before child registration, then recreate it. Both transitions run under root and
 scopes on Unix and root scope on Windows before the native watch becomes live.
 The replacement test covers both sides of the post-registration identity sample and checks
 that a subsequent external write reaches the rearmed index.
+HS2-2CA8A9 exercises a retained watcher target after its store is moved. Startup leaves
+the vanished parent absent, can create a missing `tickets/` child in a valid store, and
+accepts the same child when another startup creates it. A file at that path remains intact.
 
 ### Probe-proven native registrations (HS2-190GDZ)
 

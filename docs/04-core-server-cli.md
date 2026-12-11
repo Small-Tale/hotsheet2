@@ -1904,6 +1904,8 @@ deadline. The shared
   reads and hashes every ticket file _before_ taking the index mutex. It then compares
   them against one `content_hashes` query, so a resync no longer blocks lists, details,
   and note saves for the length of a whole-store read (HS2-P867K1).
+  Watcher startup may create the direct `tickets/` child of an existing store. If the
+  store has been removed, startup fails and leaves the original path absent (HS2-2CA8A9).
   Request handlers never run blocking store work on the async workers (HS2-9Z0Q8N): the
   router-wide `blocking_offload` layer runs every non-streaming request (auth plus handler)
   on tokio's blocking pool, so a handler stuck on a ticket-file `flock`, an index mutex, a
