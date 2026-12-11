@@ -1,4 +1,5 @@
 import type { Capabilities, CodeReview, FullTicket } from '../api';
+import { flushDraftInputs } from '../draft-input-coalescing';
 import { INSPECTOR_AND_EDITOR_TARGETS } from '../interaction-attrs/inspector-and-editor';
 import type { Project } from '../interactions/types';
 import { linkedReaderCanUpdate, reconcileTicketReaderFrame, type TicketReaderFrame } from '../ticket-reader-stack';
@@ -65,6 +66,7 @@ export function createLinkedReaderSubjects(dependencies: LinkedReaderSubjectDepe
       codeReview: frame.codeReview?.review,
       refreshCodeReview: () => dependencies.refreshCodeReview(frameId),
       adopt: (ticket) => {
+        flushDraftInputs();
         dependencies.replaceFrame(frameId, (current) =>
           current.ticket.qualified_id === ticket.qualified_id ? reconcileTicketReaderFrame(current, ticket) : current,
         );

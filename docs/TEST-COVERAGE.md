@@ -1322,6 +1322,14 @@ autosave side: a failure from any flush (blur or page hide) is kept for its dest
 it is forgotten on success, newer typing, cancel, or a cancel while the save is in flight;
 and an autosave without retry options keeps the flush-only behavior (HS2-Y0VRXR).
 
+HS2-X7TXDG covers a drop on the shipped linked reader while Details is dirty and
+the attachment response carries a newer text revision and token. The following
+blur either merges both edits or opens the existing conflict card without a write.
+The browser overlap case exercises the card at wide, medium and phone widths and
+back to wide. `ticket-reader-stack.test.ts` checks independent Details, blocked
+reason and note bases, converged edits, append replies, and later typing after a
+save was sent.
+
 `clients/web/tests/ticket-edit-sequencing.spec.ts` now waits for the editor to close
 before its edits-after-save step, so that step deterministically follows the save.
 `clients/web/src/debounced-autosave.test.ts` pins that a flush sends only what was

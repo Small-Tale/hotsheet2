@@ -112,6 +112,8 @@ const NOTE_METADATA_FIELDS = {
 const isNoteMetadataField = (field: string): field is keyof typeof NOTE_METADATA_FIELDS =>
   Object.hasOwn(NOTE_METADATA_FIELDS, field);
 
+export type TicketFieldBases = Partial<Record<string, string | null>>;
+
 /**
  * Compares only fields in a local patch. Whole-ticket token drift caused by unrelated
  * remote changes is safe to retry; concurrent edits to the same text or tag field are merged,
@@ -121,6 +123,7 @@ export function reconcileTicketPatch(
   base: FullTicket,
   remote: FullTicket,
   patch: TicketPatch,
+  draftBases: TicketFieldBases = {},
 ): { retry: TicketPatch; conflicts: TicketFieldConflict[]; merged: string[] } {
   const retry: TicketPatch = {};
   const conflicts: TicketFieldConflict[] = [];
@@ -147,7 +150,9 @@ export function reconcileTicketPatch(
       if (!equal(remoteNote?.[NOTE_METADATA_FIELDS[field]], patch[field])) retry[field] = patch[field];
   for (const field of fields) {
     const logicalField = field === 'note' && noteId ? 'note' : field;
-    const baseValue = ticketField(base, logicalField, noteId);
+    const baseValue = Object.hasOwn(draftBases, logicalField)
+      ? draftBases[logicalField]
+      : ticketField(base, logicalField, noteId);
     const remoteValue = ticketField(remote, logicalField, noteId);
     const localValue = patch[field];
     if (equal(remoteValue, localValue)) continue;

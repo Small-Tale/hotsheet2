@@ -125,6 +125,7 @@ import { type ClipboardTicket, TicketHistory, type TicketPatch, type TicketSnaps
 import type { PendingTicketReaderController } from '../ticket-reader-pending';
 import {
   adoptCommittedReaderDrafts,
+  linkedReaderDraftBases,
   linkedReaderPatchAllowed,
   reconcileTicketReaderFrame,
   resolveReaderFieldConflict,
@@ -1219,7 +1220,22 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     const client = new Api(frame.apiPath);
     let base = frame.ticket,
       pending: TicketPatch = patch;
+    const reportConflict = (ticket: FullTicket, conflict: TicketFieldConflict) => {
+      flushDraftInputs();
+      replaceLinkedReaderFrame(frameId, (current) =>
+        showReaderFieldConflict(reconcileTicketReaderFrame(current, ticket), conflict),
+      );
+      error.value = '';
+      return false;
+    };
     try {
+      // A refresh can install a new token while the draft still belongs to an older text revision.
+      const draftBases = linkedReaderDraftBases(frame, patch);
+      if (Object.keys(draftBases).length > 0) {
+        const reconciled = reconcileTicketPatch(base, base, patch, draftBases);
+        if (reconciled.conflicts.length) return reportConflict(base, reconciled.conflicts[0]);
+        pending = reconciled.retry;
+      }
       // Same field-aware rebase-and-retry as the workspace editor: unrelated remote writes and disjoint
       // edits to the same text merge instead of discarding the reader's edit (HS2-A4XCXE).
       for (let attempt = 0; ; attempt += 1) {
@@ -1232,15 +1248,16 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           replaceLinkedReaderFrame(frameId, (current) => reconcileTicketReaderFrame(current, base));
           return true;
         }
-        let ticket: FullTicket;
+        let ticket = base;
         try {
-          ticket = (
-            await client.updateCheckoutTicket(
-              frame.projectId,
-              frame.ticket.qualified_id,
-              base.concurrency_token ? { ...pending, expected_token: base.concurrency_token } : pending,
-            )
-          ).ticket;
+          if (Object.keys(pending).length > 0)
+            ticket = (
+              await client.updateCheckoutTicket(
+                frame.projectId,
+                frame.ticket.qualified_id,
+                base.concurrency_token ? { ...pending, expected_token: base.concurrency_token } : pending,
+              )
+            ).ticket;
         } catch (reason) {
           if (!isTicketConcurrencyConflict(reason) || attempt >= MAX_CONCURRENT_EDIT_RETRIES) throw reason;
           const remote = (await client.checkoutTicket(frame.projectId, frame.ticket.qualified_id)).ticket,
@@ -1254,17 +1271,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             flushDraftInputs();
             replaceLinkedReaderFrame(frameId, (current) => reconcileTicketReaderFrame(current, remote));
           }
-          if (reconciled.conflicts.length) {
-            // Reconciling compares against the frame's draft, so typed text must be in it (HS2-WV0VPE).
-            // The frame takes the remote ticket and shows the inspector's conflict card beneath the field:
-            // the user's text stays in the card until Use Theirs or Apply Merged Value (HS2-JT2AFG).
-            flushDraftInputs();
-            replaceLinkedReaderFrame(frameId, (current) =>
-              showReaderFieldConflict(reconcileTicketReaderFrame(current, remote), reconciled.conflicts[0]),
-            );
-            error.value = '';
-            return false;
-          }
+          if (reconciled.conflicts.length) return reportConflict(remote, reconciled.conflicts[0]);
           if (
             isStaleFeedbackDismissal(dismissedRequestId, pending, remote.notes) ||
             isStaleDescriptionFeedbackDismissal(dismissedRequestId, pending, remote)
@@ -1279,7 +1286,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         }
         flushDraftInputs();
         replaceLinkedReaderFrame(frameId, (current) =>
-          adoptCommittedReaderDrafts(reconcileTicketReaderFrame(current, ticket), patch, ticket),
+          adoptCommittedReaderDrafts(reconcileTicketReaderFrame(current, ticket), patch, ticket, frame.edit),
         );
         const noteId = typeof patch.note_id === 'string' ? patch.note_id : undefined;
         for (const field of DRAFT_FIELDS)
@@ -2335,8 +2342,10 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           actor: { role: 'human' },
         });
       const result = updated;
-      if (result !== frame.ticket)
+      if (result !== frame.ticket) {
+        flushDraftInputs();
         replaceLinkedReaderFrame(frame.id, (current) => reconcileTicketReaderFrame(current, result));
+      }
       const warning = describeUnreadableAttachments(screened.unreadable);
       attachmentMessage.value = warning;
       // HS2-M4P3QM: attachment outcomes are toasts, not the app-wide error banner.

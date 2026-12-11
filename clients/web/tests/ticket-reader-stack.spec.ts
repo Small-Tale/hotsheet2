@@ -11,7 +11,14 @@ import {
   target,
 } from './layered-projects-fixture';
 import { projectTab } from './open-mocked-project';
-import { phoneBack, phoneReaderViews, phoneTicketView, ticketReader } from './phone-stack';
+import {
+  expectPhoneLayoutSettled,
+  phoneBack,
+  phoneReaderViews,
+  phoneTicketView,
+  phoneTopReader,
+  ticketReader,
+} from './phone-stack';
 import { attachmentRevealLabel } from './platform-labels';
 
 for (const surface of ['workspace', 'linked'] as const)
@@ -903,6 +910,110 @@ test('merges a concurrent remote edit into a linked reader draft instead of disc
   await expect(page.locator('.app-error')).toHaveCount(0);
   await expect(editor).toHaveValue('First line, rewritten here\nSecond line\nAppended elsewhere');
 });
+
+for (const overlap of [true, false])
+  test(`HS2-X7TXDG saves a linked draft after an attachment refresh with ${overlap ? 'overlapping' : 'disjoint'} edits`, async ({
+    page,
+  }) => {
+    await mockLayeredProjects(page);
+    const original = 'First line\nSecond line',
+      mine = 'First line, edited here\nSecond line',
+      theirs = overlap ? 'First line, edited remotely\nSecond line' : 'First line\nSecond line, edited remotely';
+    let details = original,
+      token = 'before-edit',
+      attached = false;
+    const patches: Record<string, unknown>[] = [];
+    const ticketJson = () => ({
+      store: target.connection_id,
+      ...target,
+      details,
+      blocked_reason: null,
+      concurrency_token: token,
+      notes: [],
+      attachments: attached ? [{ id: 'proof', filename: 'proof.txt', created_at: '2026-09-11T00:03:00Z' }] : [],
+    });
+    const path = '**/project-api/target-project/**/tickets/git-target%3Atarget';
+    await page.route(path, async (route) => {
+      const request = route.request();
+      if (request.method() === 'GET') return route.fulfill({ json: ticketJson() });
+      if (request.method() !== 'PATCH') return route.fallback();
+      const patch = request.postDataJSON() as Record<string, unknown>;
+      patches.push(patch);
+      if (patch.expected_token !== token)
+        return route.fulfill({ status: 409, json: { error: 'The ticket changed', code: 'ticket_changed' } });
+      if (typeof patch.details === 'string') details = patch.details;
+      token = 'after-save';
+      return route.fulfill({ json: ticketJson() });
+    });
+    await page.route(`${path}/attachments`, (route) => {
+      attached = true;
+      token = 'after-attachment';
+      return route.fulfill({ status: 201, json: ticketJson() });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openProjects(page);
+    await page.locator('#app-right-rail').getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
+    const reader = page.getByRole('dialog', { name: 'Read and edit HS2-LINK01 in Hot Sheet 2' });
+    await reader.locator('[data-action="edit-markdown"]').click({ position: { x: 4, y: 4 } });
+    const editor = reader.getByRole('textbox', { name: 'Ticket details' });
+    await expect(editor).toHaveValue(original);
+    await editor.fill(mine);
+
+    details = theirs;
+    token = 'remote-edit';
+    await editor.evaluate((node) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['proof'], 'proof.txt', { type: 'text/plain' }));
+      node.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    });
+    const attachmentNotice = page.locator('.app-toast', { hasText: '1 attachment added.' });
+    await expect(attachmentNotice).toBeVisible();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue(mine);
+    expect(patches).toEqual([]);
+    await editor.blur();
+
+    const conflict = page.getByRole('region', { name: 'Resolve details Conflict' });
+    if (overlap) {
+      await expect(conflict).toBeVisible();
+      await expect(editor).toHaveValue(mine);
+      expect(patches).toEqual([]);
+      expect(details).toBe(theirs);
+      await expect(attachmentNotice).toBeHidden();
+      for (const [label, width] of [
+        ['wide', 1280],
+        ['medium', 900],
+        ['narrow', 390],
+        ['wide-again', 1280],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        const compact = label === 'medium' || label === 'narrow';
+        if (compact) await expectPhoneLayoutSettled(page);
+        else await expect(reader).toBeVisible();
+        const card = (compact ? phoneTopReader(page) : reader).getByRole('region', {
+          name: 'Resolve details Conflict',
+        });
+        await expect(card).toBeVisible();
+        await card.scrollIntoViewIfNeeded();
+        await expect(card.getByRole('button', { name: 'Apply Merged Value' })).toBeInViewport();
+        await page.screenshot({ path: test.info().outputPath(`hs2-x7txdg-${label}.png`), animations: 'disabled' });
+        if (label === 'narrow') {
+          await page.emulateMedia({ colorScheme: 'dark' });
+          await page.screenshot({ path: test.info().outputPath('hs2-x7txdg-narrow-dark.png'), animations: 'disabled' });
+          await page.emulateMedia({ colorScheme: 'light' });
+        }
+      }
+      await conflict.getByRole('button', { name: 'Use Theirs' }).click();
+      await expect(conflict).toHaveCount(0);
+      expect(patches).toEqual([]);
+    } else {
+      const merged = 'First line, edited here\nSecond line, edited remotely';
+      await expect.poll(() => details).toBe(merged);
+      expect(patches).toEqual([{ actor: { role: 'human' }, details: merged, expected_token: 'after-attachment' }]);
+      await expect(conflict).toHaveCount(0);
+    }
+  });
 
 test('retries a failed linked reader Details save on the next focus loss, never over an overlap (HS2-Y0VRXR)', async ({
   page,

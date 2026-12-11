@@ -47,6 +47,7 @@ import { wireTicketAttachmentActions } from '../components/ticket-attachments-in
 import { copyText } from '../copy-text';
 import { AUTOSAVE_DELAY_MS } from '../debounced-autosave';
 import { listenForDesktopRecovery } from '../desktop-recovery-flush';
+import { flushDraftInputs } from '../draft-input-coalescing';
 import { featureOn } from '../feature-areas';
 import {
   clampAnnotationCoordinate,
@@ -265,6 +266,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
         canRemove: target.canRemove,
         frameId: frame.id,
         setTicket: (ticket) => {
+          flushDraftInputs();
           replaceLinkedReaderFrame(frame.id, (current) => reconcileTicketReaderFrame(current, ticket));
         },
         refresh: () => Promise.resolve(),

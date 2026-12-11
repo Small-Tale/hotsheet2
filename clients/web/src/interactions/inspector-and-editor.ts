@@ -1523,6 +1523,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     void new Api(frame.apiPath)
       .deleteCheckoutNote(frame.projectId, frame.ticket.qualified_id, noteId)
       .then((result) => {
+        flushDraftInputs();
         replaceLinkedReaderFrame(frame.id, (current) =>
           reconcileTicketReaderFrame(
             current.edit.editingNoteId === noteId

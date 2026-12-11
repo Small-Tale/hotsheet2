@@ -1,7 +1,7 @@
 import type { Capabilities, CodeReview, FullTicket } from './api';
 import type { InspectorTab } from './components/ticket-inspector';
 import type { InlineFeedbackReply } from './feedback-replies';
-import { rederivesOpenConflict, type TicketFieldConflict } from './ticket-field-reconciliation';
+import { rederivesOpenConflict, type TicketFieldBases, type TicketFieldConflict } from './ticket-field-reconciliation';
 
 export interface TicketReaderFrame {
   id: string;
@@ -87,55 +87,100 @@ export function updateTicketReaderFrame(
 
 export function reconcileTicketReaderFrame(frame: TicketReaderFrame, ticket: FullTicket): TicketReaderFrame {
   const edit = frame.edit,
-    note = edit.editingNoteId ? ticket.notes.find((item) => item.id === edit.editingNoteId) : undefined,
+    note = ticket.notes.find((item) => item.id === edit.editingNoteId)?.text ?? '',
+    blocked = ticket.blocked_reason ?? '',
     response = Boolean(
       edit.responseRequestId &&
       edit.responseRequestId === edit.editingNoteId &&
       frame.ticket.qualified_id === ticket.qualified_id,
-    );
+    ),
+    pendingDetails =
+      edit.detailsMode === 'write' && edit.detailsDraft !== edit.detailsBase && edit.detailsDraft !== ticket.details,
+    pendingBlocked =
+      edit.blockedReasonEditing &&
+      edit.blockedReasonDraft !== edit.blockedReasonBase &&
+      edit.blockedReasonDraft !== blocked,
+    pendingNote = response || (edit.editingNoteId && edit.noteDraft !== edit.noteBase && edit.noteDraft !== note);
   return {
     ...frame,
     ticket,
     edit: {
       ...edit,
-      detailsBase: ticket.details,
-      detailsDraft:
-        edit.detailsMode === 'write' && edit.detailsDraft !== edit.detailsBase ? edit.detailsDraft : ticket.details,
-      blockedReasonBase: ticket.blocked_reason ?? '',
-      blockedReasonDraft:
-        edit.blockedReasonEditing && edit.blockedReasonDraft !== edit.blockedReasonBase
-          ? edit.blockedReasonDraft
-          : (ticket.blocked_reason ?? ''),
-      noteBase: response ? edit.noteBase : (note?.text ?? ''),
-      noteDraft:
-        response || (edit.editingNoteId && edit.noteDraft !== edit.noteBase) ? edit.noteDraft : (note?.text ?? ''),
+      detailsBase: pendingDetails ? edit.detailsBase : ticket.details,
+      detailsDraft: pendingDetails ? edit.detailsDraft : ticket.details,
+      blockedReasonBase: pendingBlocked ? edit.blockedReasonBase : blocked,
+      blockedReasonDraft: pendingBlocked ? edit.blockedReasonDraft : blocked,
+      noteBase: pendingNote ? edit.noteBase : note,
+      noteDraft: pendingNote ? edit.noteDraft : note,
     },
   };
 }
 
+/** The edited fields whose authoring base predates the frame's current ticket (HS2-X7TXDG). */
+export function linkedReaderDraftBases(frame: TicketReaderFrame, patch: Record<string, unknown>): TicketFieldBases {
+  const { edit, ticket } = frame;
+  const bases: TicketFieldBases = {};
+  if (typeof patch.details === 'string' && edit.detailsMode === 'write' && edit.detailsBase !== ticket.details)
+    bases.details = edit.detailsBase;
+  if (
+    Object.hasOwn(patch, 'blocked_reason') &&
+    edit.blockedReasonEditing &&
+    edit.blockedReasonBase !== (ticket.blocked_reason ?? '')
+  )
+    bases.blocked_reason = edit.blockedReasonBase || null;
+  if (
+    typeof patch.note === 'string' &&
+    typeof patch.note_id === 'string' &&
+    patch.note_id === edit.editingNoteId &&
+    patch.note_id !== edit.responseRequestId &&
+    edit.noteBase !== (ticket.notes.find((note) => note.id === patch.note_id)?.text ?? '')
+  )
+    bases.note = edit.noteBase;
+  return bases;
+}
+
 /**
  * After a save committed `committed`, drafts that still hold exactly what was `sent` adopt the committed
- * text, which differs when the save merged a concurrent edit (HS2-A4XCXE). Later typing then builds on the
- * merged text instead of overwriting the other edit.
+ * text (HS2-A4XCXE). Newer typing in the same edit was based on the sent draft, so retain that base for
+ * its own merge against the committed ticket (HS2-X7TXDG). A reopened editor owns a different generation.
  */
 export function adoptCommittedReaderDrafts(
   frame: TicketReaderFrame,
   sent: Record<string, unknown>,
   committed: FullTicket,
+  sentFrom: TicketReaderEditState,
 ): TicketReaderFrame {
   const edit = { ...frame.edit },
     text = (value: unknown) => (typeof value === 'string' ? value : '');
-  if (typeof sent.details === 'string' && edit.detailsMode === 'write' && edit.detailsDraft === sent.details)
-    edit.detailsDraft = edit.detailsBase = committed.details;
+  if (
+    typeof sent.details === 'string' &&
+    edit.detailsMode === 'write' &&
+    edit.detailsGeneration === sentFrom.detailsGeneration
+  ) {
+    if (edit.detailsDraft === sent.details || edit.detailsDraft === committed.details)
+      edit.detailsDraft = edit.detailsBase = committed.details;
+    else edit.detailsBase = sent.details;
+  }
   if (
     Object.hasOwn(sent, 'blocked_reason') &&
     edit.blockedReasonEditing &&
-    edit.blockedReasonDraft.trim() === text(sent.blocked_reason).trim()
-  )
-    edit.blockedReasonDraft = edit.blockedReasonBase = committed.blocked_reason ?? '';
-  if (typeof sent.note === 'string' && sent.note_id === edit.editingNoteId && edit.noteDraft === sent.note) {
+    edit.blockedReasonGeneration === sentFrom.blockedReasonGeneration
+  ) {
+    const blocked = committed.blocked_reason ?? '';
+    if (edit.blockedReasonDraft.trim() === text(sent.blocked_reason).trim() || edit.blockedReasonDraft === blocked)
+      edit.blockedReasonDraft = edit.blockedReasonBase = blocked;
+    else edit.blockedReasonBase = text(sent.blocked_reason);
+  }
+  if (
+    typeof sent.note === 'string' &&
+    typeof sent.note_id === 'string' &&
+    sent.note_id === edit.editingNoteId &&
+    edit.noteGeneration === sentFrom.noteGeneration
+  ) {
     const note = committed.notes.find((item) => item.id === edit.editingNoteId);
-    if (note) edit.noteDraft = edit.noteBase = note.text;
+    if (note && (edit.noteDraft === sent.note || edit.noteDraft === note.text))
+      edit.noteDraft = edit.noteBase = note.text;
+    else edit.noteBase = sent.note;
   }
   return { ...frame, edit };
 }

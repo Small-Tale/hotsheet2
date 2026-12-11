@@ -1319,6 +1319,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   keeps the remote text without a write. Apply Merged Value saves the merge once to that
   frame's own ticket. Either choice settles the field's local recovery copy, Apply only
   after its save commits (HS2-JT2AFG).
+  When attachments, reader restore, or another update refreshes the frame's ticket,
+  dirty Details, blocked reason, and existing note edits keep the text they were based
+  on. The next save compares that base with the refreshed ticket before writing. A
+  disjoint edit merges on the current token, and overlap opens the same conflict card
+  without a write (HS2-X7TXDG).
   Pressing either choice leaves focus where it is until the click, so the edit's focus loss
   cannot re-render the frame and move the card out from under the pointer mid-press. WebKit
   never focuses a pressed button, so the press used to land beside the card. The click then

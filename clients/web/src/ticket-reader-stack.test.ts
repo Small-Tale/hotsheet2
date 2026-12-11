@@ -8,6 +8,7 @@ import {
   disposeTicketReaderFrames,
   editReaderFieldConflict,
   linkedReaderCanUpdate,
+  linkedReaderDraftBases,
   linkedReaderPatchAllowed,
   popTicketReaderFrame,
   pushTicketReaderFrame,
@@ -73,7 +74,7 @@ describe('layered ticket reader stack', () => {
     expect(activeTicketReaderProject([], 'workspace')).toBe('workspace');
   });
 
-  it('reconciles remote values without replacing independent dirty drafts', () => {
+  it('keeps each dirty draft and its original base when the ticket and token refresh (HS2-X7TXDG)', () => {
     const current = frame('one', 'alpha', 'HS2-SAME01');
     current.edit = {
       ...current.edit,
@@ -87,6 +88,7 @@ describe('layered ticket reader stack', () => {
     };
     const remote = {
       ...current.ticket,
+      concurrency_token: 'refreshed',
       details: 'remote details',
       blocked_reason: 'remote reason',
       notes: [
@@ -103,12 +105,25 @@ describe('layered ticket reader stack', () => {
     expect(reconciled.ticket).toBe(remote);
     expect(reconciled.edit).toMatchObject({
       detailsDraft: 'local details',
-      detailsBase: 'remote details',
+      detailsBase: current.edit.detailsBase,
       blockedReasonDraft: 'local reason',
-      blockedReasonBase: 'remote reason',
+      blockedReasonBase: current.edit.blockedReasonBase,
       noteDraft: 'local note',
-      noteBase: 'remote note',
+      noteBase: 'old note',
     });
+    expect(linkedReaderDraftBases(reconciled, { details: 'local details' })).toEqual({ details: '' });
+    expect(linkedReaderDraftBases(reconciled, { blocked_reason: 'local reason' })).toEqual({ blocked_reason: null });
+    expect(linkedReaderDraftBases(reconciled, { note_id: 'note-1', note: 'local note' })).toEqual({ note: 'old note' });
+    expect(linkedReaderDraftBases(reconciled, { note: 'new reply', response_to: 'note-1' })).toEqual({});
+    const clean = reconcileTicketReaderFrame(current, {
+      ...remote,
+      details: current.edit.detailsDraft,
+      blocked_reason: current.edit.blockedReasonDraft,
+      notes: remote.notes.map((note) => ({ ...note, text: current.edit.noteDraft })),
+    });
+    expect(
+      linkedReaderDraftBases(clean, { details: 'more', blocked_reason: null, note_id: 'note-1', note: 'more' }),
+    ).toEqual({});
   });
 
   it('adopts committed merged text only into drafts still holding what was sent (HS2-A4XCXE)', () => {
@@ -140,16 +155,32 @@ describe('layered ticket reader stack', () => {
       current,
       { details: 'mine', blocked_reason: 'sent reason', note_id: 'note-1', note: 'my note' },
       committed,
+      current.edit,
     );
     expect(adopted.edit).toMatchObject({
       detailsDraft: 'mine\nmerged remote line',
       detailsBase: 'mine\nmerged remote line',
       // The user kept typing after this save was sent, so that draft is left for its own save to rebase.
       blockedReasonDraft: 'typed further',
+      blockedReasonBase: 'sent reason',
       noteDraft: 'my note\nmerged',
       noteBase: 'my note\nmerged',
     });
     expect(current.edit.detailsDraft).toBe('mine');
+
+    const reopened = {
+      ...current,
+      edit: {
+        ...current.edit,
+        detailsGeneration: current.edit.detailsGeneration + 1,
+        detailsBase: 'new edit base',
+        detailsDraft: 'new draft',
+      },
+    };
+    expect(adoptCommittedReaderDrafts(reopened, { details: 'mine' }, committed, current.edit).edit).toMatchObject({
+      detailsBase: 'new edit base',
+      detailsDraft: 'new draft',
+    });
   });
 
   it('does not mutate the caller-owned stack while pushing or popping', () => {
