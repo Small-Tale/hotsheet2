@@ -246,6 +246,9 @@ warning-only drift step after the merged-report coverage check. Real checks: a `
 refresh of five green runs from 2026-12-08 and 2026-12-09, repeated with the same runs
 pinned, produced byte-identical files. A drift run against the merged report of
 held-out run 48210973072 showed a 2% measured spread across six planned shards.
+HS2-P8N19Y exercises the manual timing CLI with a cut-off final progress record.
+The completed attempts and a valid final line without a newline still contribute
+timings. The CLI rejects malformed complete lines, and automated input stays strict.
 
 HS2-VK3FC7 exercises the actual Ubuntu archive configuration script with
 isolated APT files and deterministic index responses. The healthy primary,

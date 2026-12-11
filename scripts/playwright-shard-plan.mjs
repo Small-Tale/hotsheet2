@@ -217,18 +217,28 @@ export function planShards(listReport, manifest, total) {
 /**
  * Build the checked-in timing manifest from `playwright-progress-*.jsonl` records: per test ID,
  * the median first-attempt duration that passed (or, failing that, of every first attempt).
+ * The manual CLI supplies a handler for a final, undelimited fragment from an interrupted write.
  */
-export function timingManifest(progressFiles, source) {
+export function timingManifest(progressFiles, source, { onIncompleteTail } = {}) {
   const samples = new Map();
-  for (const content of progressFiles)
-    for (const line of content.split('\n')) {
+  for (const content of progressFiles) {
+    const lines = content.split('\n');
+    for (const [index, line] of lines.entries()) {
       if (!line.trim()) continue;
-      const record = JSON.parse(line);
+      let record;
+      try {
+        record = JSON.parse(line);
+      } catch (error) {
+        if (!onIncompleteTail || index !== lines.length - 1) throw error;
+        onIncompleteTail();
+        break;
+      }
       if (record.event !== 'attempt-end' || record.retry !== 0 || !Number.isFinite(record.durationMs)) continue;
       const key = `${record.file}\u0000${record.id}`;
       if (!samples.has(key)) samples.set(key, { passed: [], other: [] });
       samples.get(key)[record.status === 'passed' ? 'passed' : 'other'].push(record.durationMs);
     }
+  }
   const files = {};
   for (const key of [...samples.keys()].sort()) {
     const [file, id] = key.split('\u0000');
@@ -397,8 +407,15 @@ function main(argv) {
       console.log('Browser shard timings are in generated form.');
       return;
     }
-    const manifest = timingManifest(progressFilesUnder(parsed._), one('source') ?? 'unspecified');
+    let incomplete = 0;
+    const manifest = timingManifest(progressFilesUnder(parsed._), one('source') ?? 'unspecified', {
+      onIncompleteTail: () => {
+        incomplete++;
+      },
+    });
     writeFileSync(out, formatManifest(manifest));
+    if (incomplete)
+      console.warn(`Skipped ${incomplete} incomplete final progress ${incomplete === 1 ? 'record' : 'records'}.`);
     const count = Object.values(manifest.files).reduce((sum, tests) => sum + Object.keys(tests).length, 0);
     console.log(`Wrote ${count} browser test durations to ${one('out')}.`);
     return;

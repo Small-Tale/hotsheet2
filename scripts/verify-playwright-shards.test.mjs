@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdtempSync,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import ShardProgressReporter from './playwright-shard-progress.mjs';
 import {
@@ -391,6 +393,58 @@ test('HS2-ZZ17V8 builds canonical timings from first attempts and rejects hand-e
     files: { 'b.spec.ts': manifest.files['b.spec.ts'], 'a.spec.ts': manifest.files['a.spec.ts'] },
   });
   assert.throws(() => checkManifest(reordered), /generated form/);
+});
+
+test('HS2-P8N19Y manual timings keep complete records after an interrupted write', (context) => {
+  const root = mkdtempSync(resolve(tmpdir(), 'hs2-shard-tail-'));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const planner = fileURLToPath(new URL('./playwright-shard-plan.mjs', import.meta.url));
+  const interrupted = resolve(root, 'interrupted.jsonl');
+  const unterminated = resolve(root, 'unterminated.jsonl');
+  const output = resolve(root, 'timings.json');
+  const first = {
+    event: 'attempt-end',
+    file: 'synthetic.spec.ts',
+    id: 'first',
+    retry: 0,
+    status: 'passed',
+    durationMs: 1200,
+  };
+  const last = { ...first, id: 'last', durationMs: 700 };
+  writeFileSync(interrupted, `${JSON.stringify(first)}\n{"event":"attempt-`);
+  writeFileSync(unterminated, JSON.stringify(last));
+
+  const result = spawnSync(process.execPath, [planner, 'timings', interrupted, unterminated, '--out', output], {
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /Skipped 1 incomplete final progress record/);
+  assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')).files, { 'synthetic.spec.ts': { first: 1200, last: 700 } });
+});
+
+test('HS2-P8N19Y rejects malformed complete rows and keeps automated timing input strict', (context) => {
+  const root = mkdtempSync(resolve(tmpdir(), 'hs2-shard-tail-strict-'));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const planner = fileURLToPath(new URL('./playwright-shard-plan.mjs', import.meta.url));
+  const progress = resolve(root, 'progress.jsonl');
+  const output = resolve(root, 'timings.json');
+  const valid = JSON.stringify({
+    event: 'attempt-end',
+    file: 'synthetic.spec.ts',
+    id: 'first',
+    retry: 0,
+    status: 'passed',
+    durationMs: 1200,
+  });
+  const malformed = '{"event":"attempt-';
+  assert.throws(() => timingManifest([`${valid}\n${malformed}`], 'strict'), SyntaxError);
+  for (const content of [`${valid}\n${malformed}\n`, `${malformed}\n${valid}`]) {
+    writeFileSync(progress, content);
+    const result = spawnSync(process.execPath, [planner, 'timings', progress, '--out', output], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /::error::/);
+    assert.equal(existsSync(output), false);
+  }
 });
 
 test('HS2-ZZ17V8 checks in canonical timings for the browser suite', () => {

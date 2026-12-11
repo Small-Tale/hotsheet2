@@ -1002,6 +1002,11 @@ node scripts/playwright-shard-plan.mjs timings target/shard-timings \
   --out .github/playwright-shard-timings.json
 ```
 
+For an interrupted local progress recording, the manual timing command retains
+complete records and reports an incomplete final JSON fragment it skipped. A
+valid final record also counts without a newline. Malformed complete records and
+inputs to the automated refresh still fail validation (HS2-P8N19Y).
+
 The file is generated data: the shard guard test rejects hand edits,
 non-canonical ordering and non-positive durations. Stale timings only
 unbalance the shards. Coverage stays complete because the last shard runs
