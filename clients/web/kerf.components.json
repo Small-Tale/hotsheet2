@@ -11130,7 +11130,7 @@
         "placeableClasses": []
       },
       "accessibility": {
-        "obligations": []
+        "obligations": ["The workspace toolbar supplies the Devices page heading at all widths (HS2-W214FK)."]
       },
       "diagnostics": [],
       "provenance": {

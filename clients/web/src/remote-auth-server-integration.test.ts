@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { chromium, type Page, webkit, type WebSocketRoute } from '@playwright/test';
+import { type BrowserType, chromium, type Page, webkit, type WebSocketRoute } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
@@ -485,11 +485,11 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
     }
   }, 180_000);
 
-  it('HS2-DXM0YN shows App Settings → Devices to a local admin and explains it to a plain session', async () => {
+  async function checkDevicesSettings({ engine, captureSuffix }: { engine: BrowserType; captureSuffix: string }) {
     expect(granted.host).toBeDefined();
-    const browser = await chromium.launch({ headless: true });
+    const browser = await engine.launch({ headless: true });
     const captures = captureDir();
-    const capture = (name: string) => join(captures, `hs2-dxm0yn-${name}.png`);
+    const capture = (name: string) => join(captures, `hs2-dxm0yn-${name}${captureSuffix}.png`);
     const signedIn = async (who: { session: string; csrf: string }) => {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       await context.addCookies([
@@ -497,6 +497,13 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
         { name: 'hs2_remote_csrf', value: who.csrf, url: origin, sameSite: 'Strict' },
       ]);
       return context.newPage();
+    };
+    const expectDevicesHeading = async (page: Page) => {
+      const heading = page.getByRole('heading', { name: 'Devices', exact: true });
+      await expect(heading.count()).resolves.toBe(1);
+      await expect(page.getByRole('heading', { name: 'Devices', exact: true, level: 1 }).isVisible()).resolves.toBe(
+        true,
+      );
     };
     try {
       // HS2-85W6BE: the local admin at 127.0.0.1 gets the local open flow and an enabled folder chooser.
@@ -514,7 +521,9 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       const devices = page.locator('[data-component="remote-devices-settings"]');
       await devices.getByText('Synthetic tablet', { exact: true }).waitFor();
       await expect(devices.getByText('This Device', { exact: true }).count()).resolves.toBe(1);
+      await expect(devices.getByText(/A pairing request expires after 15 minutes/).isVisible()).resolves.toBe(true);
       await settled(page);
+      await expectDevicesHeading(page);
       await page.screenshot({ path: capture('devices-wide'), fullPage: true });
       // The row's menu holds its commands; Host Access is enabled for a host-trusted caller.
       const tablet = devices.locator('[data-remote-device]').filter({ hasText: 'Synthetic tablet' });
@@ -527,13 +536,20 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       await page.keyboard.press('Escape');
       await page.setViewportSize({ width: 768, height: 900 });
       await settled(page);
+      await expectDevicesHeading(page);
       await page.screenshot({ path: capture('devices-medium'), fullPage: true });
       await page.setViewportSize({ width: 375, height: 812 });
       await settled(page);
+      await expectDevicesHeading(page);
       await page.screenshot({ path: capture('devices-narrow'), fullPage: true });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await settled(page);
+      await page.screenshot({ path: capture('devices-narrow-dark'), fullPage: true });
+      await page.emulateMedia({ colorScheme: 'light' });
       await page.setViewportSize({ width: 1280, height: 800 });
       await devices.getByText('Synthetic tablet', { exact: true }).waitFor();
       await settled(page);
+      await expectDevicesHeading(page);
       await page.screenshot({ path: capture('devices-wide-again'), fullPage: true });
 
       // A session without the admin grant sees the category with the reason, not the list.
@@ -547,14 +563,25 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       await other.locator('nav[aria-label="Settings categories"] [data-item-id="devices"]').first().click();
       await other.getByText('Administrator access required.').waitFor();
       await settled(other);
+      await expectDevicesHeading(other);
       await other.screenshot({ path: capture('admin-required-wide'), fullPage: true });
       await other.setViewportSize({ width: 375, height: 812 });
       await settled(other);
+      await expectDevicesHeading(other);
       await other.screenshot({ path: capture('admin-required-narrow'), fullPage: true });
     } finally {
       await browser.close();
     }
-  }, 180_000);
+  }
+
+  it.each([
+    { name: 'Chromium', engine: chromium, captureSuffix: '' },
+    { name: 'WebKit', engine: webkit, captureSuffix: '-webkit' },
+  ])(
+    'HS2-DXM0YN / HS2-W214FK shows Devices under one heading and explains access in $name',
+    checkDevicesSettings,
+    180_000,
+  );
 
   it('HS2-BZHMEV tells an admin page about a new pairing request live, and a plain session nothing', async () => {
     expect(granted.admin).toBeDefined();

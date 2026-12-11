@@ -453,6 +453,9 @@ read-only admin, and local admin session (403 without admin, Origin/CSRF on chan
 a non-local admin granting and removing local, itself included, per HS2-KTHQE5,
 `revoke-all` host-only, 404/422 answers) and
 the long poll waking on a pairing and refusing a session revoked while it waited.
+HS2-W214FK: `remote-auth-server-integration.test.ts` checks one visible level-one
+Devices heading across wide → medium → phone → wide in the rebuilt app. It also
+checks the pairing explanation and the heading in the administrator-required state.
 HS2-A3TDNH: `hotsheet-server/tests/remote_auth.rs`
 `hs2_a3tdnh_grant_changes_push_a_cursored_event_without_identities` pins one anonymous
 cursored `browser_grants` event per grant change, revoke, sign-out and revoke-all, and

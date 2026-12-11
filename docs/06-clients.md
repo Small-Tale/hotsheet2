@@ -2041,7 +2041,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   `components/` with their ownership tests and catalog accounting.
 
 - **Remote devices (App Settings → Devices, HS2-DXM0YN).** The category lists this host's
-  pairing requests and paired browsers (`components/remote-devices-settings.tsx`). Each row's
+  pairing requests and paired browsers (`components/remote-devices-settings.tsx`). The workspace
+  toolbar supplies the single level-one Devices heading at every width (HS2-W214FK). Each row's
   "…" menu, also opened by the row itself and by right-click, holds its commands: a request
   offers Approve Read-Write, Approve Read-Only and Reject; a device offers its read role
   (Make Read-Only or Allow Changes), Administrator, Host Access and Revoke. Every caller

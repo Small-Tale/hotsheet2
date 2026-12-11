@@ -225,7 +225,6 @@ export function RemoteDevicesSettings({
     <div data-component="remote-devices-settings">
       <List gap="l">
         <List gap="xs">
-          <Text variant="h2">Devices</Text>
           <Text tone="quiet">{`Browsers and computers paired with Hot Sheet on this computer. A pairing request expires after ${String(minutes)} minutes. An approval lasts 90 days, or 30 days without use; Renew restarts it without pairing again.`}</Text>
           {readError ? (
             <Text tone="danger" size="compact" role="alert">
