@@ -1583,6 +1583,83 @@ mod server {
     }
 
     #[tokio::test]
+    async fn hs2_1w362d_enabled_startup_publishes_cpu_unsupported_without_a_reader() {
+        use crate::host_health::live_cpu::HOST_CPU_TOPIC;
+        use crate::realtime::{ChannelName, Topics};
+        use std::time::Duration;
+
+        let (_dir, state) = state();
+        let (sent, _received) = std::sync::mpsc::channel();
+        state.spawn_host_health_sampler_with(Box::new(Scripted(sent.clone())), None);
+        // Repeated serving startup must keep only one producer registered.
+        state.spawn_host_health_sampler_with(Box::new(Scripted(sent)), None);
+        let hub = state.realtime().hub(ChannelName::Host);
+        let topic = HOST_CPU_TOPIC.to_owned();
+        let topics = Topics::new([topic.clone()]).unwrap();
+        let mut wake = hub.subscribe_wake();
+        assert!(
+            hub.delta(None, &topics, &Default::default())
+                .latest
+                .is_empty()
+        );
+
+        hub.demand().hold([&topic]);
+        let latest = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let latest = hub.delta(None, &topics, &Default::default()).latest;
+                if !latest.is_empty() {
+                    return latest;
+                }
+                wake.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("enabled startup tells a CPU follower when there is no core reader");
+        assert_eq!(latest.len(), 1);
+        assert_eq!(latest[0].data["status"], "unsupported");
+        let (status, http_frame) = json(&app(state.clone()), "GET", "/host-health/cpu", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(latest[0].data, http_frame);
+        assert!(!state.host_health.live_cpu.has_source());
+        assert!(!state.host_health.live_cpu.running());
+
+        hub.demand().release([&topic]);
+        hub.demand().hold([&topic]);
+        let replayed = hub.delta(None, &topics, &Default::default()).latest;
+        assert_eq!(
+            replayed, latest,
+            "the next follower receives the same cached frame"
+        );
+        hub.demand().release([&topic]);
+        state.begin_stopping();
+    }
+
+    #[tokio::test]
+    async fn hs2_1w362d_sampler_off_does_not_register_cpu_demand() {
+        use crate::host_health::live_cpu::HOST_CPU_TOPIC;
+        use crate::realtime::ChannelName;
+        use std::sync::atomic::Ordering;
+        use std::time::Duration;
+
+        let (_dir, state) = state();
+        state.spawn_host_health_sampler();
+        assert!(!state.host_health.started.load(Ordering::SeqCst));
+        assert!(!state.host_health.live_cpu.has_source());
+
+        let hub = state.realtime().hub(ChannelName::Host);
+        let topic = HOST_CPU_TOPIC.to_owned();
+        let mut wake = hub.subscribe_wake();
+        hub.demand().hold([&topic]);
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), wake.changed())
+                .await
+                .is_err()
+        );
+        hub.demand().release([&topic]);
+        state.begin_stopping();
+    }
+
+    #[tokio::test]
     async fn hs2_5k3xfw_a_host_channel_subscriber_alone_runs_the_cpu_sampler() {
         use crate::realtime::{ChannelName, Topics};
         use std::time::Duration;
@@ -1593,11 +1670,14 @@ mod server {
             Duration::from_millis(10),
             Duration::from_millis(300),
         );
-        live.set_source(Box::new(super::ScriptedCores {
-            reads: 0,
-            fail_at: None,
-        }));
-        crate::host_health::live_cpu::follow_channel_demand(state.clone());
+        let (sent, _received) = std::sync::mpsc::channel();
+        state.spawn_host_health_sampler_with(
+            Box::new(Scripted(sent)),
+            Some(Box::new(super::ScriptedCores {
+                reads: 0,
+                fail_at: None,
+            })),
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!live.running(), "nobody follows the topic yet");
 
@@ -2185,9 +2265,9 @@ mod server {
     async fn the_sampler_task_samples_the_injected_source_once_per_start() {
         let (_dir, state) = state();
         let (sent, received) = std::sync::mpsc::channel();
-        state.spawn_host_health_sampler_with(Box::new(Scripted(sent.clone())));
+        state.spawn_host_health_sampler_with(Box::new(Scripted(sent.clone())), None);
         // A second start is a no-op (one sampler per server).
-        state.spawn_host_health_sampler_with(Box::new(Scripted(sent)));
+        state.spawn_host_health_sampler_with(Box::new(Scripted(sent)), None);
         let mut rx = state.events.subscribe();
         let event = tokio::time::timeout(std::time::Duration::from_secs(10), async {
             loop {

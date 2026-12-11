@@ -1450,22 +1450,19 @@ impl AppState {
             tracing::info!("host health sampler disabled by {SAMPLER_ENV}=off");
             return;
         }
-        self.spawn_host_health_sampler_with(Box::new(source::SystemSource::new(self.store.root())));
-        self.host_health.live_hardware.enable();
-        // A `host` channel client following the hardware topic starts its sampler (HS2-5K3XFW).
-        live_hardware::follow_channel_demand(self.clone());
-        // The live CPU feed reads per-core ticks only where the platform has a reader; elsewhere
-        // it answers `unsupported` and the client stops asking (HS2-CPFBWP).
-        if source::core_ticks_supported() {
-            self.host_health
-                .live_cpu
-                .set_source(Box::new(source::SystemCoreSource));
-            // A `host` channel client following the CPU topic starts it too (HS2-5K3XFW).
-            live_cpu::follow_channel_demand(self.clone());
-        }
+        let core_source = source::core_ticks_supported()
+            .then(|| Box::new(source::SystemCoreSource) as Box<dyn live_cpu::CoreSource>);
+        self.spawn_host_health_sampler_with(
+            Box::new(source::SystemSource::new(self.store.root())),
+            core_source,
+        );
     }
 
-    pub(crate) fn spawn_host_health_sampler_with(&self, source: Box<dyn HostSource>) {
+    fn spawn_host_health_sampler_with(
+        &self,
+        source: Box<dyn HostSource>,
+        core_source: Option<Box<dyn live_cpu::CoreSource>>,
+    ) {
         if self
             .host_health
             .started
@@ -1473,6 +1470,14 @@ impl AppState {
         {
             return;
         }
+        self.host_health.live_hardware.enable();
+        // A `host` channel client following the hardware topic starts its sampler (HS2-5K3XFW).
+        live_hardware::follow_channel_demand(self.clone());
+        if let Some(core_source) = core_source {
+            self.host_health.live_cpu.set_source(core_source);
+        }
+        // Hosts without a core reader still answer channel demand with an unsupported frame (HS2-1W362D).
+        live_cpu::follow_channel_demand(self.clone());
         let state = self.clone();
         tokio::spawn(run_sampler(state, source));
     }

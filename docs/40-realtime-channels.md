@@ -221,7 +221,9 @@ client wants its topic.
   starts it. A slow client gets the newest frame and never the stale ones.
 
 - A host without a per-core reader never samples, so a new follower gets the `unsupported` frame the
-  long poll answers with, once.
+  long poll answers with, once. Enabled serving startup registers the demand handler even when
+  the reader is absent (HS2-1W362D). The fixture setting `HOTSHEET_HOST_HEALTH_SAMPLER=off`
+  skips those startup registrations.
 - **Hardware.** The `host_hardware` topic carries the newest disk, network, GPU and memory-bandwidth
   frame, with the same shape as `GET /host-health/hardware`
   (`crates/hotsheet-server/src/host_health/live_hardware.rs`). A follower starts the sampler and keeps
