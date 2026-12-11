@@ -471,7 +471,12 @@ HS2-BZHMEV: `hotsheet-server/tests/remote_auth.rs`
 `pairing_requests` event (no id, label, origin or challenge) per request, approval and
 rejection, none for a refused request or reject, delivery to the host and an admin session
 but not a plain one (whose cursor still advances), the grant re-checked per page, and a
-waiting poll woken by a gated event; `..._over_websocket` pins the same on `/ws/sync`.
+waiting poll woken by a gated event.
+HS2-SY7XST: `remote_auth.rs` checks manager and reader WebSocket frames across two
+filtered events and compares them with replay. `remote-change-cursor.spec.ts` pairs
+a browser with a real Rust server and verifies two ticket changes arrive on one
+socket without replay or placeholder delivery. `change-stream-worker.test.ts`
+checks that a following genuine gap still reconnects and replays.
 `features/pairing-requests.test.ts` walks the first silent read, announced arrivals,
 approved and expired requests, the local expiry timer, cursor deduplication, resync after a
 restart, coalescing, no grant, a grant lost mid-read, 401/403, 503, failed reads, the open

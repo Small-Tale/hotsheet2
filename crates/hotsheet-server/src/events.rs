@@ -776,6 +776,25 @@ pub struct ChangeEvent {
     pub milestone: Option<MilestoneChange>,
 }
 
+impl ChangeEvent {
+    /// Advance a WebSocket subscriber past a hidden durable event without exposing its data.
+    pub(crate) fn withheld(cursor: u64) -> Self {
+        Self {
+            cursor: Some(cursor),
+            store: String::new(),
+            kind: "withheld".into(),
+            id: String::new(),
+            slug: String::new(),
+            message: None,
+            activity: None,
+            assignment: None,
+            turn: None,
+            live: None,
+            milestone: None,
+        }
+    }
+}
+
 /// A ticket's milestone link before and after one change; `null` is no milestone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MilestoneChange {

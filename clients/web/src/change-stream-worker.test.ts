@@ -286,17 +286,17 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     expect(runs[2].signal.aborted).toBe(true);
   });
 
-  it('runs the real transport: handshake, repeats, out-of-order and gapped cursors, reconnect replay', async () => {
+  it('runs the real transport across repeats, withheld events, genuine cursor gaps and reconnect replay', async () => {
     const posted: ChangeStreamWorkerMessage[] = [];
     const sockets: FakeSocket[] = [];
     const polls: string[] = [];
     const pages = [
       page(10),
       page(10),
-      page(12, [event(11), event(12)]),
+      page(15, [event(14), event(15)]),
       // HS2-BX4MCH: the fallback keeps long-polling its retry window after an event page.
-      page(12),
-      page(14, [event(13), event(14)]),
+      page(15),
+      page(17, [event(16), event(17)]),
     ];
     const fetcher = vi.fn(async (url: string | URL | Request) => {
       polls.push(url instanceof Request ? url.url : url.toString());
@@ -334,31 +334,34 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     sockets[0].message(event(11)); // repeat
     sockets[0].message(event(9)); // out of order (already replayed)
     sockets[0].message(event(undefined, 'announce'));
-    sockets[0].message(event(13)); // gap: 12 missing
+    // HS2-SY7XST: a withheld event fills the cursor position without reaching the sink.
+    sockets[0].message({ cursor: 12, kind: 'withheld', store: '', id: '', slug: '' });
+    sockets[0].message(event(13));
+    sockets[0].message(event(15)); // genuine gap: 14 missing
     await vi.waitFor(() => {
       expect(polls.length).toBeGreaterThanOrEqual(3);
     });
     // The gap closes the socket and replays from the last applied cursor.
-    expect(polls[2]).toContain('since=11');
+    expect(polls[2]).toContain('since=13');
     await vi.waitFor(() => {
       expect(sockets).toHaveLength(2);
     });
-    expect(polls[3]).toContain('since=12');
+    expect(polls[3]).toContain('since=15');
     expect(polls[3]).not.toContain('timeout_ms=0&');
     const delivered = batches(posted).flatMap((batch) =>
       batch.kind === 'deliver'
         ? batch.response.events.map((item) => item.cursor ?? item.kind)
         : [`resync:${batch.reason}`],
     );
-    expect(delivered).toEqual(['resync:initial', 11, 'announce', 11, 12]);
-    expect(posted.some((message) => message.type === 'error' && message.message.includes('jumped from 11 to 13'))).toBe(
+    expect(delivered).toEqual(['resync:initial', 11, 'announce', 13, 14, 15]);
+    expect(posted.some((message) => message.type === 'error' && message.message.includes('jumped from 13 to 15'))).toBe(
       true,
     );
     sockets[1].open();
     await vi.waitFor(() => {
       expect(polls).toHaveLength(5);
     });
-    expect(polls[4]).toContain('timeout_ms=0&since=12');
+    expect(polls[4]).toContain('timeout_ms=0&since=15');
     runtime.dispose();
     expect(sockets[1].readyState).toBe(3);
   });

@@ -1391,8 +1391,8 @@ async fn sync_socket(addr: std::net::SocketAddr, session: &str, csrf: &str) -> S
     tokio_tungstenite::connect_async(upgrade).await.unwrap().0
 }
 
-/// The kind of the next text event a socket delivers.
-async fn next_kind(socket: &mut SyncSocket) -> String {
+/// The next JSON event a socket delivers.
+async fn next_event(socket: &mut SyncSocket) -> Value {
     use futures_util::StreamExt;
     loop {
         let message = tokio::time::timeout(std::time::Duration::from_secs(10), socket.next())
@@ -1401,14 +1401,13 @@ async fn next_kind(socket: &mut SyncSocket) -> String {
             .expect("the socket stays open")
             .unwrap();
         if let tokio_tungstenite::tungstenite::Message::Text(text) = message {
-            let event: Value = serde_json::from_str(&text).unwrap();
-            return event["kind"].as_str().unwrap().to_owned();
+            return serde_json::from_str(&text).unwrap();
         }
     }
 }
 
 #[tokio::test]
-async fn hs2_bzhmev_pairing_request_events_reach_only_device_managers_over_websocket() {
+async fn hs2_sy7xst_remote_websocket_keeps_a_contiguous_cursor_without_exposing_pairing_requests() {
     let (_dir, state) = fixture();
     let router = app(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1426,32 +1425,50 @@ async fn hs2_bzhmev_pairing_request_events_reach_only_device_managers_over_webso
     let mut admin_socket = sync_socket(addr, &admin, &admin_csrf).await;
     let mut reader_socket = sync_socket(addr, &reader, &reader_csrf).await;
 
-    pending(&router, "Synthetic stranger").await;
-    assert_eq!(next_kind(&mut admin_socket).await, "pairing_requests");
-
-    // The reader's socket skips the pairing event: the next one it delivers is a later grant
-    // change, which every session receives.
+    // HS2-BZHMEV: only the manager can identify the pairing event.
     let reader_path = format!(
         "/remote-auth/owner/devices/{}",
         reader_device["id"].as_str().unwrap()
     );
-    assert_eq!(
-        status(
-            &router,
-            request(
-                "PATCH",
-                &reader_path,
-                Some(json!({"role": "read_write"})),
-                None,
-                None,
-                true
+    let (start_cursor, _) = poll_as(&router, Some(&reader), 0).await;
+    let mut cursor = start_cursor;
+    for (name, role) in [
+        ("Synthetic stranger", "read_write"),
+        ("Synthetic guest", "read_only"),
+    ] {
+        pending(&router, name).await;
+        assert_eq!(
+            status(
+                &router,
+                request(
+                    "PATCH",
+                    &reader_path,
+                    Some(json!({"role": role})),
+                    None,
+                    None,
+                    true
+                )
             )
-        )
-        .await,
-        StatusCode::OK
-    );
-    assert_eq!(next_kind(&mut reader_socket).await, "browser_grants");
-    assert_eq!(next_kind(&mut admin_socket).await, "browser_grants");
+            .await,
+            StatusCode::OK
+        );
+        let pairing = next_event(&mut admin_socket).await;
+        assert_eq!(pairing["kind"], "pairing_requests");
+        assert_eq!(pairing["cursor"], cursor + 1);
+        assert_eq!(
+            next_event(&mut reader_socket).await,
+            json!({"cursor": cursor + 1, "kind": "withheld", "store": "", "id": "", "slug": ""})
+        );
+        let grants = next_event(&mut reader_socket).await;
+        assert_eq!(grants["kind"], "browser_grants");
+        assert_eq!(grants["cursor"], cursor + 2);
+        assert_eq!(next_event(&mut admin_socket).await, grants);
+        cursor += 2;
+    }
+    let (replayed_cursor, events) = poll_as(&router, Some(&reader), start_cursor).await;
+    assert_eq!(replayed_cursor, cursor);
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(events.iter().all(|event| event["kind"] == "browser_grants"));
 }
 
 /// HS2-YDDPN4: a paired device authorizes the machine's server, not one primary store. A

@@ -474,7 +474,7 @@ async fn ws_loop(
                     }
             }
             event = rx.recv() => {
-                let event = match event {
+                let mut event = match event {
                     Ok(event) => event,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         // The cursorless control frame tells clients to rebuild from a fresh cursor
@@ -486,11 +486,12 @@ async fn ws_loop(
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 };
-                // Pairing-request events reach only device managers (HS2-BZHMEV).
+                // A filtered event already advanced the shared replay cursor (HS2-SY7XST).
                 if let Some((state, headers)) = &remote
                     && !crate::routes::remote_auth::event_visible(state, headers, false, true, &event) {
-                        continue;
-                    }
+                    let Some(cursor) = event.cursor else { continue; };
+                    event = ChangeEvent::withheld(cursor);
+                }
                 let Ok(text) = serde_json::to_string(&event) else { continue; };
                 if socket.send(Message::Text(text.into())).await.is_err() { break; }
             }

@@ -460,6 +460,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
             throw new Error(`Project change WebSocket cursor jumped from ${cursor} to ${event.cursor}.`);
           cursor = event.cursor;
           retryDelay = retryMs;
+          if (event.kind === 'withheld') return;
           await consumeLive(event);
         };
         const enqueue = (raw: unknown) => {

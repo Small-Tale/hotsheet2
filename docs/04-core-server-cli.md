@@ -694,6 +694,12 @@ Responsibilities:
   is interrupted without receiving an event, the empty page returns the cursor
   from its initial ring read. The next poll can replay changes published after
   that read (HS2-7N9VWN).
+  When a durable event is hidden from a remote WebSocket subscriber, that
+  subscriber receives a `withheld` frame with its cursor, empty store, ID and
+  slug, and no other fields (HS2-SY7XST). The web client advances its cursor
+  without dispatching an application event. Hidden cursorless events produce
+  no frame. Long poll omits the hidden events and advances the page cursor.
+  A genuine WebSocket cursor gap still triggers replay.
   If a WebSocket subscriber falls behind its live buffer, the server sends the
   literal text frame `overflow` before closing the socket (HS2-8H4ZTX). The frame
   carries no cursor or event data. The client obtains a fresh cursor from
