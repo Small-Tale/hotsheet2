@@ -35,7 +35,7 @@ hotsheet-http.workspace = true
 libc.workspace = true
 sha2.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 tempfile.workspace = true
 
 [dev-dependencies]
