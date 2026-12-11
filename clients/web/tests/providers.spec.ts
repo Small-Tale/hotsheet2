@@ -32,6 +32,7 @@ import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-p
 import {
   assertPhoneReaderCoversWorkspaceStars,
   backOnPhone,
+  expectPhoneLayoutSettled,
   openTicketOnPhone,
   phoneReaderViews,
   phoneStack,
@@ -42595,6 +42596,8 @@ test('moves a media thumbnail between batches and removes active media from its 
   expect(uploads).toHaveLength(0);
   await attachments.screenshot({ path: 'target/visual-captures/hs2-9pa2kd-media-move-wide.png' });
   await page.setViewportSize({ width: 760, height: 640 });
+  // HS2-JSQ8CV: setViewportSize can return before the app handles the resize.
+  await expectPhoneLayoutSettled(page);
   const pushed = await openTicketOnPhone(page, 'HS2-DEMO01');
   await pushed.getByRole('tab', { name: /Attachments/ }).click();
   await pushed
