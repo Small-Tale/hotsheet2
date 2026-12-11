@@ -5580,6 +5580,16 @@ private-directory removal, and preservation of the unexpected exception.
   cover legacy omissions, present sources and unfamiliar fields, optional property types,
   invalid nested sources, required project-open lists, and the existing response errors.
 
+### Checkout ticket row projection contract (HS2-55KMNR)
+
+- `clients/web/src/ticket-row-response-schema.test.ts` covers stable full-row fields,
+  sparse projection syntax, requested guaranteed fields, nulls, optional omissions,
+  and extensions. `clients/web/src/ticket-row-boundary-witness.test.ts` exercises
+  the ordinary client for flat, counted and count-free pages and whole-checkout walks.
+- `clients/web/tests/ticket-row-projection-contract.spec.ts` verifies complete, compact
+  projected and expanded replies from the real server through the ordinary client.
+  The existing Live, Queue and Columns browser cases cover normal row rendering.
+
 ### Guidance response shapes (HS2-D3SXNB)
 
 - `clients/web/src/guidance-response-schema.test.ts` pins the current response and

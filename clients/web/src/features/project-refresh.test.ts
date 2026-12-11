@@ -47,7 +47,20 @@ vi.mock('../project-ticket-refresh', async (original) => ({
   loadProjectTicketRefresh: load,
 }));
 
-const row = (slug: string) => ({ id: slug, slug, qualified_id: `git:${slug}`, status: 'started' }) as TicketRow;
+const row = (slug: string): TicketRow => ({
+  connection_id: 'git',
+  native_id: slug,
+  qualified_id: `git:${slug}`,
+  id: slug,
+  slug,
+  title: slug,
+  status: 'started',
+  up_next: false,
+  feedback_needed: false,
+  tags: [],
+  blocked_by: [],
+  claim_count: 0,
+});
 const counts = { total: 2 } as CheckoutTicketCounts;
 
 function deferred<T>() {
@@ -142,10 +155,7 @@ describe('selected project refresh owner (HS2-BSSWGV)', () => {
       try {
         const matching = {
             ...row('MATCH'),
-            connection_id: 'git',
-            native_id: 'MATCH',
             title: 'Synthetic sheet',
-            tags: [],
           },
           decoy = row('DECOY'),
           baseRows = [matching, decoy],

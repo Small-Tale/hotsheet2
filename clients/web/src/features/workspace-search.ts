@@ -20,6 +20,7 @@ import {
   Api,
   ApiHttpError,
   type CheckoutTicketPage,
+  type CheckoutTicketProjectionQuery,
   type CheckoutTicketQuery,
   type CustomView,
   type TicketRow as WireTicketRow,
@@ -85,7 +86,7 @@ export interface WorkspaceSearchDependencies {
   customViewFor: (view: TicketView, projectId?: string) => CustomView | undefined;
   customViewsFor: (projectId?: string) => CustomView[];
   activeWorkspaceSort: () => WorkspaceSortPreference;
-  ticketSearchKey: (ticket: WireTicketRow) => string;
+  ticketSearchKey: (ticket: Pick<WireTicketRow, 'connection_id' | 'native_id' | 'qualified_id'>) => string;
   mergeTicketLinkRows: (existing: readonly WireTicketRow[], incoming: readonly WireTicketRow[]) => WireTicketRow[];
   refreshProject: (options: { showLoading: boolean }) => Promise<unknown>;
   resetBoardColumnPages: () => void;
@@ -317,7 +318,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
         scope = searchScopeQuery(view),
         members = new Set<string>(),
         seen = new Set<string>(),
-        query: CheckoutTicketQuery = {
+        query: CheckoutTicketProjectionQuery = {
           ...scope,
           ...(needsHostedWaiting
             ? {
@@ -335,9 +336,11 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
         if (page.source_errors?.length)
           throw new Error(`Structured search unavailable: ${page.source_errors.join(' · ')}`);
         for (const row of page.items) {
-          if (!row.connection_id || !row.native_id || !row.qualified_id)
+          const { connection_id, native_id, qualified_id } = row;
+          if (!connection_id || !native_id || !qualified_id)
             throw new Error('Structured search returned a row without a qualified ticket identity.');
-          if (!needsHostedWaiting || matchesHostedWaitingTicket(row)) members.add(ticketSearchKey(row));
+          if (!needsHostedWaiting || matchesHostedWaitingTicket(row))
+            members.add(ticketSearchKey({ connection_id, native_id, qualified_id }));
         }
         cursor = page.next_cursor;
         if (cursor) {

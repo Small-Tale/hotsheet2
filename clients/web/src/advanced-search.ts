@@ -35,8 +35,8 @@ const hasStatus =
   (ticket: TicketRow) =>
     statuses.includes(ticket.status ?? '');
 /** A candidate from a hosted Git ticket store counts once it is Started and awaiting feedback. */
-export function matchesHostedWaitingTicket(ticket: Pick<TicketRow, 'status' | 'feedback_needed'>): boolean {
-  return ticket.status === 'started' && ticket.feedback_needed;
+export function matchesHostedWaitingTicket(ticket: { status?: string | null; feedback_needed?: boolean }): boolean {
+  return ticket.status === 'started' && ticket.feedback_needed === true;
 }
 /** One predicate per supported `is:` value; the Record type keeps it exhaustive (HS2-2GCMY1). */
 const lifecyclePredicates: Record<SearchLifecycle, (ticket: TicketRow, now: number) => boolean> = {
