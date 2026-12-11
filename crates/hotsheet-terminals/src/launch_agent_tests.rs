@@ -96,6 +96,7 @@ fn fixture() -> Fixture {
     let directory = tempfile::tempdir_in("/tmp").unwrap();
     fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let home = directory.path().join("home");
+    fs::create_dir(&home).unwrap();
     let agent = RelayAgent {
         label: "test.hotsheet2.terminal-relay".into(),
         plist: directory
@@ -441,6 +442,249 @@ fn hs2_hyf56y_a_failed_bootstrap_is_reported_with_launchctl_output() {
         "{message}"
     );
     assert!(message.contains("Input/output error"), "{message}");
+    assert_eq!(launchctl.verbs(), ["managername", "print", "bootstrap"]);
+    assert_eq!(
+        fs::read_to_string(&fixture.agent.plist).unwrap(),
+        fixture.agent.render_plist()
+    );
+}
+
+enum AfterBootstrapRefusal {
+    Unchanged,
+    NewerPlist(String),
+    RemovedPlist,
+    Republished,
+    Loaded,
+}
+
+struct RefuseReplacement {
+    launchctl: FakeLaunchctl,
+    agent: RelayAgent,
+    replacement: String,
+    after_refusal: AfterBootstrapRefusal,
+}
+
+impl Launchctl for RefuseReplacement {
+    fn run(&self, args: &[String]) -> io::Result<LaunchctlOutput> {
+        let plist = &self.agent.plist;
+        if args[0] == "bootstrap" && fs::read_to_string(plist)? == self.replacement {
+            self.launchctl.calls.lock().unwrap().push(args.to_vec());
+            let mut loaded = self.launchctl.loaded.lock().unwrap();
+            assert!(!*loaded, "prior job must have been unloaded");
+            assert_eq!(
+                lock_relay_agent(&self.agent.home, &self.agent.label)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::WouldBlock
+            );
+            match &self.after_refusal {
+                AfterBootstrapRefusal::Unchanged => {}
+                AfterBootstrapRefusal::NewerPlist(contents) => fs::write(plist, contents)?,
+                AfterBootstrapRefusal::RemovedPlist => fs::remove_file(plist)?,
+                AfterBootstrapRefusal::Republished => {
+                    let newer = stage_plist(plist, &self.replacement)?;
+                    hotsheet_sync::files::persist(newer, plist)?;
+                }
+                AfterBootstrapRefusal::Loaded => *loaded = true,
+            }
+            return Ok(LaunchctlOutput {
+                success: false,
+                code: Some(5),
+                stdout: String::new(),
+                stderr: "synthetic refusal of the replacement definition".into(),
+            });
+        }
+        self.launchctl.run(args)
+    }
+}
+
+fn refused_replacement(
+    prior: &RelayAgent,
+    after_refusal: AfterBootstrapRefusal,
+    fail_recovery: bool,
+) -> (RelayAgent, RefuseReplacement) {
+    fs::create_dir_all(prior.plist.parent().unwrap()).unwrap();
+    fs::write(&prior.plist, prior.render_plist()).unwrap();
+    let mut replacement = prior.clone();
+    replacement.program = PathBuf::from("/synthetic/replacement/hotsheet-server");
+    let launchctl = FakeLaunchctl {
+        loaded: Mutex::new(true),
+        fail_bootstrap: fail_recovery,
+        ..FakeLaunchctl::aqua()
+    };
+    let refused = RefuseReplacement {
+        launchctl,
+        agent: replacement.clone(),
+        replacement: replacement.render_plist(),
+        after_refusal,
+    };
+    (replacement, refused)
+}
+
+fn assert_original_bootstrap_refusal(error: InstallError) {
+    assert!(
+        matches!(&error,
+            InstallError::Launchctl { step: "bootstrap", output }
+            if output.code == Some(5) && output.stderr == "synthetic refusal of the replacement definition"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn hs2_48bea6_restores_the_old_plist_and_reports_the_original_refusal() {
+    for fail_recovery in [false, true] {
+        let fixture = fixture();
+        let (replacement, launchctl) = refused_replacement(
+            &fixture.agent,
+            AfterBootstrapRefusal::Unchanged,
+            fail_recovery,
+        );
+
+        assert_original_bootstrap_refusal(
+            install(&replacement, &launchctl, 501, QUICK).unwrap_err(),
+        );
+
+        assert_eq!(
+            launchctl.launchctl.verbs(),
+            [
+                "managername",
+                "print",
+                "bootout",
+                "bootstrap",
+                "print",
+                "bootstrap"
+            ]
+        );
+        assert_eq!(
+            fs::read_to_string(&replacement.plist).unwrap(),
+            fixture.agent.render_plist()
+        );
+        assert_eq!(*launchctl.launchctl.loaded.lock().unwrap(), !fail_recovery);
+        assert_eq!(
+            fs::read_dir(replacement.plist.parent().unwrap())
+                .unwrap()
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn hs2_48bea6_preserves_a_newer_removed_or_loaded_replacement() {
+    let fixture = fixture();
+    let mut newer = fixture.agent.clone();
+    newer.program = PathBuf::from("/synthetic/newer/hotsheet-server");
+    let newer = newer.render_plist();
+    for (after_refusal, expected, loaded, probes) in [
+        (
+            AfterBootstrapRefusal::NewerPlist(newer.clone()),
+            Some(newer),
+            false,
+            1,
+        ),
+        (AfterBootstrapRefusal::RemovedPlist, None, false, 1),
+        (AfterBootstrapRefusal::Loaded, None, true, 2),
+    ] {
+        let (replacement, launchctl) = refused_replacement(&fixture.agent, after_refusal, false);
+        let expected = if loaded {
+            Some(replacement.render_plist())
+        } else {
+            expected
+        };
+
+        assert_original_bootstrap_refusal(
+            install(&replacement, &launchctl, 501, QUICK).unwrap_err(),
+        );
+
+        let verbs = launchctl.launchctl.verbs();
+        assert_eq!(verbs.iter().filter(|verb| *verb == "bootstrap").count(), 1);
+        assert_eq!(verbs.iter().filter(|verb| *verb == "print").count(), probes);
+        assert_eq!(fs::read_to_string(&replacement.plist).ok(), expected);
+        assert_eq!(*launchctl.launchctl.loaded.lock().unwrap(), loaded);
+    }
+}
+
+#[test]
+fn hs2_48bea6_leaves_a_republished_identical_definition_alone() {
+    let fixture = fixture();
+    let (replacement, launchctl) =
+        refused_replacement(&fixture.agent, AfterBootstrapRefusal::Republished, false);
+
+    assert_original_bootstrap_refusal(install(&replacement, &launchctl, 501, QUICK).unwrap_err());
+
+    assert_eq!(
+        launchctl.launchctl.verbs(),
+        ["managername", "print", "bootout", "bootstrap"]
+    );
+    assert_eq!(
+        fs::read_to_string(&replacement.plist).unwrap(),
+        replacement.render_plist()
+    );
+    assert!(!*launchctl.launchctl.loaded.lock().unwrap());
+}
+
+#[test]
+fn hs2_48bea6_install_and_uninstall_share_the_private_label_lock() {
+    let fixture = fixture();
+    let _held = lock_relay_agent(&fixture.agent.home, &fixture.agent.label).unwrap();
+    let launchctl = FakeLaunchctl::aqua();
+    let mut same = fixture.agent.clone();
+    same.home = fixture._directory.path().join("home-alias");
+    std::os::unix::fs::symlink(&fixture.agent.home, &same.home).unwrap();
+    same.plist = fixture
+        ._directory
+        .path()
+        .join("other-agents")
+        .join("relay.plist");
+    same.socket = same.socket.with_file_name("another-relay.sock");
+
+    for error in [
+        install(&same, &launchctl, 501, Duration::ZERO).unwrap_err(),
+        uninstall(&same, &launchctl, 501).unwrap_err(),
+    ] {
+        assert!(
+            matches!(error, InstallError::Io(error) if error.kind() == io::ErrorKind::WouldBlock)
+        );
+    }
+    assert_eq!(launchctl.verbs(), ["managername"]);
+    assert!(!same.plist.exists());
+
+    same.label.push_str(".different");
+    assert!(matches!(
+        install(&same, &launchctl, 501, Duration::ZERO),
+        Err(InstallError::NotReady { .. })
+    ));
+    assert!(*launchctl.loaded.lock().unwrap());
+    assert_eq!(
+        fs::read_to_string(&same.plist).unwrap(),
+        same.render_plist()
+    );
+}
+
+#[test]
+fn hs2_48bea6_failed_lock_validation_prevents_mutation() {
+    let fixture = fixture();
+    let agent = &fixture.agent;
+    fs::create_dir_all(agent.plist.parent().unwrap()).unwrap();
+    let original = agent.render_plist();
+    fs::write(&agent.plist, &original).unwrap();
+    let locks = agent.home.join("terminal-relay-locks");
+    fs::create_dir(&locks).unwrap();
+    fs::set_permissions(&locks, fs::Permissions::from_mode(0o755)).unwrap();
+    let launchctl = FakeLaunchctl::aqua();
+    *launchctl.loaded.lock().unwrap() = true;
+    for error in [
+        install(agent, &launchctl, 501, Duration::ZERO).unwrap_err(),
+        uninstall(agent, &launchctl, 501).unwrap_err(),
+    ] {
+        assert!(
+            matches!(error, InstallError::Io(error) if error.kind() == io::ErrorKind::PermissionDenied)
+        );
+    }
+    assert_eq!(launchctl.verbs(), ["managername"]);
+    assert!(*launchctl.loaded.lock().unwrap());
+    assert_eq!(fs::read_to_string(&agent.plist).unwrap(), original);
 }
 
 #[test]

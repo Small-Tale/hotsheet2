@@ -12,7 +12,7 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use hotsheet_sync::env_path::non_blank;
 use serde::Serialize;
 
+use crate::broker_socket::lock_relay_agent;
 use crate::launch_relay::{RelayHello, RelayUnavailable, relay_hello};
 
 /// Label of the agent for the default machine home.
@@ -391,6 +392,32 @@ fn stage_plist(path: &Path, contents: &str) -> io::Result<tempfile::NamedTempFil
     Ok(staged)
 }
 
+fn restore_previous_plist(
+    agent: &RelayAgent,
+    launchctl: &dyn Launchctl,
+    uid: u32,
+    previous: &str,
+    rejected: &str,
+    published: &fs::File,
+) -> Result<(), InstallError> {
+    let published = published.metadata()?;
+    let still_rejected = || {
+        fs::symlink_metadata(&agent.plist).is_ok_and(|current| {
+            current.dev() == published.dev() && current.ino() == published.ino()
+        }) && fs::read_to_string(&agent.plist).ok().as_deref() == Some(rejected)
+    };
+    if !still_rejected() || is_loaded(agent, launchctl, uid)? {
+        return Ok(());
+    }
+    let staged = stage_plist(&agent.plist, previous)?;
+    // Hot Sheet operations hold the label lock. Check again for an external file edit.
+    if still_rejected() {
+        hotsheet_sync::files::persist(staged, &agent.plist)?;
+        bootstrap_agent(agent, launchctl, uid)?;
+    }
+    Ok(())
+}
+
 fn wait_ready(agent: &RelayAgent, timeout: Duration) -> Result<RelayHello, RelayUnavailable> {
     let deadline = Instant::now() + timeout;
     loop {
@@ -411,6 +438,7 @@ pub fn install(
     ready_timeout: Duration,
 ) -> Result<InstallReport, InstallError> {
     gui_session(launchctl).map_err(|reason| InstallError::NoGuiSession { reason })?;
+    let _lock = lock_relay_agent(&agent.home, &agent.label)?;
     let desired = agent.render_plist();
     let current = fs::read_to_string(&agent.plist).ok();
     let loaded = is_loaded(agent, launchctl, uid)?;
@@ -448,18 +476,32 @@ pub fn install(
                 vec!["bootout".into(), agent.service(uid)],
             )?;
         }
-        if let Err(error) = hotsheet_sync::files::persist(staged, &agent.plist) {
-            // A competing update may have replaced or removed the prior plist (HS2-ECR42J).
-            let can_restore_previous = loaded
-                && current.as_deref().is_some_and(|previous| {
-                    fs::read_to_string(&agent.plist).ok().as_deref() == Some(previous)
-                });
-            if can_restore_previous && let Err(recovery) = bootstrap_agent(agent, launchctl, uid) {
-                eprintln!("Hot Sheet could not reload the previous terminal relay: {recovery}");
+        let published = match hotsheet_sync::files::persist(staged, &agent.plist) {
+            Ok(published) => published,
+            Err(error) => {
+                // The prior plist may have been replaced or removed (HS2-ECR42J).
+                let can_restore_previous = loaded
+                    && current.as_deref().is_some_and(|previous| {
+                        fs::read_to_string(&agent.plist).ok().as_deref() == Some(previous)
+                    });
+                if can_restore_previous
+                    && let Err(recovery) = bootstrap_agent(agent, launchctl, uid)
+                {
+                    eprintln!("Hot Sheet could not reload the previous terminal relay: {recovery}");
+                }
+                return Err(error.into());
             }
-            return Err(error.into());
+        };
+        if let Err(error) = bootstrap_agent(agent, launchctl, uid) {
+            if loaded
+                && let Some(previous) = current.as_deref()
+                && let Err(recovery) =
+                    restore_previous_plist(agent, launchctl, uid, previous, &desired, &published)
+            {
+                eprintln!("Hot Sheet could not restore the previous terminal relay: {recovery}");
+            }
+            return Err(error);
         }
-        bootstrap_agent(agent, launchctl, uid)?;
         if loaded {
             InstallOutcome::Updated
         } else {
@@ -494,6 +536,7 @@ pub fn uninstall(
     launchctl: &dyn Launchctl,
     uid: u32,
 ) -> Result<UninstallOutcome, InstallError> {
+    let _lock = lock_relay_agent(&agent.home, &agent.label)?;
     let loaded = is_loaded(agent, launchctl, uid)?;
     if loaded {
         run_step(

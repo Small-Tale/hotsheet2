@@ -1274,6 +1274,11 @@ Reentrancy avoided`. So launchd itself runs a small relay in the per-user GUI (A
     and its plist intact (HS2-89P9BA). After unloading, install publishes the staged definition
     and loads it. If publication fails and the previous definition is still present and unchanged,
     install tries to load that definition and returns the original publication error (HS2-ECR42J).
+    If launchctl refuses a published replacement, install restores the previous plist and
+    tries to reload it when the rejected definition is still current and no service is loaded.
+    The original bootstrap refusal is still reported. Installs and uninstalls of one label
+    share a nonblocking lock under the machine home. Other labels can proceed independently
+    (HS2-48BEA6).
     If the definition is loaded but its relay is silent, install runs
     `kickstart -k`.
   - **Desktop session required.** Install refuses unless this process's namespace is live

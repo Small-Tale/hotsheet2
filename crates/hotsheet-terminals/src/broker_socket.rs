@@ -456,6 +456,20 @@ fn valid_lock(metadata: &fs::Metadata) -> bool {
         && metadata.nlink() == 1
 }
 
+/// Serialize changes to a relay's launchd label independently of socket ownership.
+pub(crate) fn lock_relay_agent(home: &Path, label: &str) -> io::Result<File> {
+    let directory = hotsheet_sync::paths::canonicalize(home)?.join("terminal-relay-locks");
+    ensure_private_directory(&directory)?;
+    let key = Sha256::digest(label.as_bytes());
+    let path = directory.join(format!("{key:x}.lock"));
+    lock_current(&path, libc::LOCK_EX | libc::LOCK_NB)?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "another install or uninstall is changing this terminal relay",
+        )
+    })
+}
+
 /// Open `socket`'s lock file and `flock` it with `operation`, returning `None` on
 /// non-blocking contention. A prune unlinks a lock inode only while holding it, so a
 /// process that opened the old inode before the unlink can acquire it afterwards; such a
