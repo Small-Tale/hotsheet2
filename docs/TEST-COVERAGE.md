@@ -1707,7 +1707,9 @@ tests, `hotsheet-aitools` stream and spawn lifecycle tests, and
 `hotsheet-cli/tests/cli.rs` for the headless JSON inventory. Manual orphan
 investigation compares an unresolved record's supervisor PID and session ID with
 the machine-server instance registration; an unended record alone does not prove
-that its child remains alive.
+that its child remains alive. The broker journal fixture waits for an accepted Unix
+connection within its existing deadline before checking the real child's journal
+record (HS2-T3XBKJ).
 
 HS2-KKB66R pins the shared Playwright Vite process's bootstrap owner sentinel in
 `clients/web/src/playwright-config.test.ts`. Headless verification uses the actual
