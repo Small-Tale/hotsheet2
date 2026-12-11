@@ -701,3 +701,48 @@ test('HS2-5XM9BT keeps a merge with a unique resolution even when its parents ar
     f.dispose();
   }
 });
+
+test('HS2-39Y68J forced renames protect each tip before Git removes its name', () => {
+  const f = fixture();
+  try {
+    const git = (...args) => run('git', args, f.repo).trim();
+    const makeBranch = (name) => {
+      git('switch', '-q', '-c', name, 'main');
+      git('commit', '-q', '--allow-empty', '-m', name);
+      return git('rev-parse', 'HEAD');
+    };
+    const sourceTip = makeBranch('source');
+    const destinationTip = makeBranch('destination');
+    git('switch', '-q', 'source');
+    git('config', 'core.hooksPath', '.githooks');
+
+    git('branch', '-m', 'source-renamed');
+    assert.equal(git('symbolic-ref', '--short', 'HEAD'), 'source-renamed');
+    assert.equal(git('rev-parse', 'source-renamed'), sourceTip);
+    git('switch', '-q', 'main');
+    git('-C', f.repo, 'branch', '-q', '--move', 'source-renamed', 'source');
+    assert.equal(git('rev-parse', 'source'), sourceTip);
+
+    const move = (...options) => git('branch', ...options, 'source', 'destination');
+    for (const options of [['-M'], ['--move', '--force'], ['-f', '-m']]) {
+      assert.throws(() => move(...options), /HS2-WRNJXN: refusing to delete branch 'source'/);
+      assert.equal(git('rev-parse', 'source'), sourceTip);
+      assert.equal(git('rev-parse', 'destination'), destinationTip);
+    }
+
+    git('branch', 'source-backup', 'source');
+    assert.throws(() => move('-M'), /HS2-WRNJXN: refusing to delete branch 'destination'/);
+    assert.equal(git('rev-parse', 'source-backup'), sourceTip);
+    assert.equal(git('rev-parse', 'destination'), destinationTip);
+
+    git('update-ref', 'refs/heads/source', sourceTip);
+    git('branch', 'destination-backup', 'destination');
+    move('-M');
+    assert.equal(git('for-each-ref', '--format=%(refname)', 'refs/heads/source'), '');
+    assert.equal(git('rev-parse', 'destination'), sourceTip);
+    assert.equal(git('rev-parse', 'source-backup'), sourceTip);
+    assert.equal(git('rev-parse', 'destination-backup'), destinationTip);
+  } finally {
+    f.dispose();
+  }
+});

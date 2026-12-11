@@ -20,8 +20,9 @@ while read -r old new ref; do
   if [[ "$new" =~ ^0+$ ]]; then
     [[ "$ref" == refs/heads/* ]] || continue
     # `git branch -D` passes no expected old value (all zeros); read the tip, still present here.
+    expected_old=$old
     [[ "$old" =~ ^0+$ ]] && old=$(git rev-parse --verify -q "$ref^{commit}" 2>/dev/null)
-    [[ -n "$old" ]] && deletes+=("$old $ref")
+    [[ -n "$old" ]] && deletes+=("$old $ref $expected_old")
   else
     created+="$new "
   fi
@@ -29,10 +30,48 @@ done
 
 [[ ${#deletes[@]} -eq 0 ]] && exit 0
 [[ "${HOTSHEET_ALLOW_UNSHIPPED_BRANCH_DELETE:-}" == 1 ]] && exit 0
-# `git branch -m` deletes the old name before it creates the new one, in separate transactions,
-# so the delete alone looks like a discard. The parent command tells them apart.
+# HS2-39Y68J: Git removes the source name in its own transaction. Only a recognized
+# plain move can exempt that source. A force move needs proof before either removal.
+plain_move_source() {
+  local -a words operands=()
+  local index=1 arg options=1 move=0 branch
+  read -ra words <<< "$1"
+  case "${words[0]:-}" in
+    git|*/git|git.exe|*/git.exe|*\\git.exe) ;;
+    *) return 1 ;;
+  esac
+  while [[ "${words[index]:-}" != branch ]]; do
+    case "${words[index]:-}" in
+      -C|-c|--config-env) (( index += 2 )) ;;
+      -C?*|-c?*|--config-env=*|--git-dir=*|--work-tree=*|--namespace=*|--no-optional-locks)
+        (( index += 1 )) ;;
+      *) return 1 ;;
+    esac
+  done
+
+  for arg in "${words[@]:index+1}"; do
+    if (( options )); then
+      case "$arg" in
+        -m|--move) move=1; continue ;;
+        -q|--quiet) continue ;;
+        --) options=0; continue ;;
+        -*) return 1 ;;
+      esac
+    fi
+    operands+=("$arg")
+  done
+
+  (( move )) || return 1
+  case "${#operands[@]}" in
+    1) git symbolic-ref -q HEAD ;;
+    2)
+      branch=$(git check-ref-format --branch "${operands[0]}") || return 1
+      printf 'refs/heads/%s\n' "$branch" ;;
+    *) return 1 ;;
+  esac
+}
 parent=$(ps -o args= -p "$PPID" 2>/dev/null || true)
-[[ " $parent " =~ \ branch\ .*(-m|-M|--move)\  ]] && exit 0
+rename_source=$(plain_move_source "$parent" 2>/dev/null || true)
 
 # A branch whose tip carries no new patch relative to a remote main is shipped.
 shipped_as_patches() {
@@ -49,9 +88,9 @@ shipped_as_patches() {
 
 status=0
 for entry in "${deletes[@]}"; do
-  tip=${entry%% *}
-  ref=${entry#* }
-  # A rename, or another local branch holding the same commits, keeps them reachable.
+  read -r tip ref expected_old <<< "$entry"
+  [[ "$ref" == "$rename_source" && "$tip" == "$expected_old" ]] && continue
+  # Another local branch holding the same commits keeps them reachable.
   [[ "$created" == *" $tip "* ]] && continue
   git for-each-ref --format='%(refname)' --contains "$tip" refs/heads 2>/dev/null | grep -qvxF "$ref" && continue
   [[ -n "$(git for-each-ref --count=1 --contains "$tip" refs/remotes 2>/dev/null)" ]] && continue

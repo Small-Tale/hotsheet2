@@ -67,8 +67,11 @@ an equal patch, which covers a cherry-picked handoff. Patch equivalence requires
 a successful Git comparison. After a read failure, the hook can still accept
 proof from another tracking branch (HS2-MRQDJW). Each merge commit needs exact
 reachability because distinct resolutions can share the same parents (HS2-5XM9BT).
-The hook allows `git branch -m` renames and `verified-worktree-cleanup` removals
-of merged branches.
+The hook allows the source removal for a plain `git branch -m` rename and
+`verified-worktree-cleanup` removals of merged branches. Force renames require
+independent reachability for each tip that Git removes. Git can remove an
+already-protected source name before rejecting an unsafe destination replacement
+(HS2-39Y68J).
 
 Otherwise it aborts the transaction and names the fix: push the branch as
 `merge-pending/<SLUG>` first, which the workflow already requires of any handoff. For a
