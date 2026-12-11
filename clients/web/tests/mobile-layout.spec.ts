@@ -1293,14 +1293,23 @@ test('keeps overflowing phone drawer tabs and actions reachable with whole-tab s
   await expect(page.locator('#app-bottom-drawer')).toHaveAttribute('data-collapsed', 'false');
   await expect(shell).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
   expect(await strip.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeGreaterThan(0);
-  // HS2-7DJRA0: the final opening morph must keep the end room before a tab tap recalculates it.
+  // HS2-Z6FWZ8: the last tab can reach snap start as soon as the drawer settles.
   await expect
     .poll(() =>
-      strip.evaluate(
-        (node) => Number.parseFloat(getComputedStyle(node).getPropertyValue('--kui-tab-bar-snap-end-extra')) || 0,
-      ),
+      peers.last().evaluate((tab) => {
+        const tabStrip = tab.closest<HTMLElement>('[data-kui-tab-list]')!;
+        const tabBounds = tab.getBoundingClientRect();
+        const stripBounds = tabStrip.getBoundingClientRect();
+        const scrollPadding = Number.parseFloat(getComputedStyle(tabStrip).scrollPaddingLeft) || 0;
+        const snapStart = tabBounds.left - stripBounds.left - tabStrip.clientLeft - scrollPadding + tabStrip.scrollLeft;
+        const maximumScroll = tabStrip.scrollWidth - tabStrip.clientWidth;
+        return {
+          needsEndRoom: tabBounds.width < tabStrip.clientWidth - scrollPadding,
+          canReachSnapStart: snapStart <= maximumScroll + 1,
+        };
+      }),
     )
-    .toBeGreaterThan(0);
+    .toEqual({ needsEndRoom: true, canReachSnapStart: true });
   const createBox = await drawer.locator('[data-terminal-drawer-create]').boundingBox();
   expect((createBox?.x ?? Infinity) + (createBox?.width ?? 0)).toBeLessThanOrEqual(390);
   await peers.last().tap();
