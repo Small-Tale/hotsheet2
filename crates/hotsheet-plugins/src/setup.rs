@@ -11,11 +11,13 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use hotsheet_ticketing::settings::{Scope, Settings, SettingsError};
 use same_file::Handle;
+use sha2::{Digest, Sha256};
 
 use crate::mcp_local_layer::{LocalMcpBlock, LocalMcpEdit, LocalMcpOutcome};
 use crate::{Plugin, all_plugins, default_dirs};
@@ -218,6 +220,8 @@ pub struct SetupPlan {
     pub tools: Vec<ToolSetupFindings>,
     project: PathBuf,
     checkout_identity: Handle,
+    guidance_owner_base: Option<Vec<u8>>,
+    writes_guidance: bool,
     operations: Vec<PlannedOperation>,
     merged_file_bases: BTreeMap<PathBuf, Option<Vec<u8>>>,
 }
@@ -500,6 +504,15 @@ pub enum SetupError {
         "invalid guidance ownership in {0}: expected schema_version 1 and owner builtin or rulesync"
     )]
     InvalidGuidanceOwner(String),
+    #[error("could not read {path} for Rulesync adoption: {source}")]
+    RulesyncAdoptionInput {
+        path: &'static str,
+        source: std::io::Error,
+    },
+    #[error("Rulesync adoption approval no longer matches this checkout. Run a fresh preview.")]
+    StaleRulesyncAdoption,
+    #[error("Rulesync adoption cannot safely update {0} in this checkout")]
+    UnsafeRulesyncAdoptionDestination(PathBuf),
     #[error("invalid push_policy in {0}: expected push-per-ticket or push-per-batch")]
     InvalidPushPolicy(String),
     #[error("push_policy changed since setup was planned; rerun setup to use the current policy")]
@@ -730,11 +743,14 @@ pub fn local_rules_in(project: &Path) -> Result<Vec<String>, SetupError> {
 }
 
 /// Explicit project ownership; absent markers retain the built-in offline writer.
-fn rulesync_owns_guidance(fs: &PlanFs, project: &Path) -> Result<bool, SetupError> {
+fn configured_guidance_owner(
+    fs: &PlanFs,
+    project: &Path,
+) -> Result<Option<&'static str>, SetupError> {
     let target = project.join(GUIDANCE_OWNER_PATH);
     let text = match fs.read_to_string(&target) {
         Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(source) => {
             return Err(SetupError::Io {
                 path: target.display().to_string(),
@@ -748,19 +764,19 @@ fn rulesync_owns_guidance(fs: &PlanFs, project: &Path) -> Result<bool, SetupErro
         return Err(invalid());
     }
     match value["owner"].as_str() {
-        Some("builtin") => Ok(false),
-        Some("rulesync") => Ok(true),
+        Some("builtin") => Ok(Some("builtin")),
+        Some("rulesync") => Ok(Some("rulesync")),
         _ => Err(invalid()),
     }
 }
 
+fn rulesync_owns_guidance(fs: &PlanFs, project: &Path) -> Result<bool, SetupError> {
+    Ok(configured_guidance_owner(fs, project)? == Some("rulesync"))
+}
+
 /// The selected project writer, shared by CLI and authenticated Settings routes.
 pub fn guidance_owner_in(project: &Path) -> Result<&'static str, SetupError> {
-    Ok(if rulesync_owns_guidance(&PlanFs::default(), project)? {
-        "rulesync"
-    } else {
-        "builtin"
-    })
+    Ok(configured_guidance_owner(&PlanFs::default(), project)?.unwrap_or("builtin"))
 }
 
 /// Read-only preview of the exact pinned rule input and the section an explicit
@@ -931,6 +947,208 @@ pub fn set_guidance_owner_in(project: &Path, owner: &str) -> Result<(), SetupErr
     if owner == "rulesync" && !rulesync_owns_guidance(&PlanFs::default(), project)? {
         preserve_local_guidance_for_rulesync(project)?;
     }
+    write_guidance_owner_marker(project, owner)
+}
+
+const RULESYNC_ADOPTION_INPUTS: [&str; 2] = ["AGENTS.md", LOCAL_RULE_PATH];
+
+#[derive(Debug, serde::Serialize)]
+pub struct RulesyncAdoptionPreview {
+    pub current_owner: &'static str,
+    pub proposed_owner: &'static str,
+    pub preserved_paths: [&'static str; 2],
+    pub approval: String,
+}
+
+/// Preview an explicit adoption of the existing reviewed local rule (HS2-4YX6K9).
+pub fn preview_rulesync_adoption_in(project: &Path) -> Result<RulesyncAdoptionPreview, SetupError> {
+    let project = canonical_adoption_checkout(project)?;
+    let review = rulesync_adoption_review(&project)?;
+    Ok(RulesyncAdoptionPreview {
+        current_owner: review.owner,
+        proposed_owner: "rulesync",
+        preserved_paths: RULESYNC_ADOPTION_INPUTS,
+        approval: review.approval(),
+    })
+}
+
+/// Adopt the reviewed rule without writing either reviewed input. Returns whether ownership changed.
+pub fn adopt_reviewed_rulesync_in(project: &Path, approval: &str) -> Result<bool, SetupError> {
+    let project = canonical_adoption_checkout(project)?;
+    validate_rulesync_marker_parent(&project)?;
+    let settings = Settings::for_project(&project);
+    settings.with_scope_lock(Scope::Shared, || {
+        let review = rulesync_adoption_review(&project)?;
+        let current = review.approval() == approval;
+        if review.owner == "rulesync" {
+            return if current || review.matches_prior_approval(approval) {
+                Ok(false)
+            } else {
+                Err(SetupError::StaleRulesyncAdoption)
+            };
+        }
+        if !current {
+            return Err(SetupError::StaleRulesyncAdoption);
+        }
+        validate_rulesync_adoption_destinations(&project)?;
+        check_checkout_identity(&project, &review.checkout)?;
+        // Git ignore planning can run a Git command. Recheck the reviewed inputs afterward.
+        if rulesync_adoption_review(&project)?.approval() != approval {
+            return Err(SetupError::StaleRulesyncAdoption);
+        }
+        write_guidance_owner_marker(&project, "rulesync")?;
+        Ok(true)
+    })?
+}
+
+fn canonical_adoption_checkout(project: &Path) -> Result<PathBuf, SetupError> {
+    hotsheet_sync::paths::canonicalize(project).map_err(|source| SetupError::CheckoutIdentity {
+        path: project.display().to_string(),
+        source,
+    })
+}
+
+struct RulesyncAdoptionReview {
+    owner: &'static str,
+    marker: String,
+    digest: Sha256,
+    checkout: Handle,
+}
+
+impl RulesyncAdoptionReview {
+    fn approval(&self) -> String {
+        self.transition_approval(self.owner, &self.marker)
+    }
+
+    fn transition_approval(&self, before: &str, marker: &str) -> String {
+        let checksum = self
+            .digest
+            .clone()
+            .chain_update(before)
+            .chain_update(b"\0")
+            .chain_update(marker)
+            .chain_update(b"\0rulesync")
+            .finalize();
+        format!("{before}.{marker}.{checksum:x}")
+    }
+
+    fn matches_prior_approval(&self, approval: &str) -> bool {
+        // The adopted marker replaced the original. Its prior digest can only
+        // validate a no-op, with the same checkout and reviewed input bytes.
+        approval.split_once('.').is_some_and(|(before, rest)| {
+            matches!(before, "unmarked" | "builtin")
+                && rest
+                    .split_once('.')
+                    .is_some_and(|(marker, _)| self.transition_approval(before, marker) == approval)
+        })
+    }
+}
+
+fn rulesync_adoption_review(project: &Path) -> Result<RulesyncAdoptionReview, SetupError> {
+    let checkout = open_checkout_identity(project)?;
+    let owner_path = project.join(GUIDANCE_OWNER_PATH);
+    let mut fs = PlanFs::default();
+    fs.merge_targets.insert(owner_path.clone());
+    let owner = configured_guidance_owner(&fs, project)?.unwrap_or("unmarked");
+    let marker = fs
+        .original
+        .into_inner()
+        .remove(&owner_path)
+        .expect("review read the project guidance owner")
+        .map_or_else(
+            || "missing".to_owned(),
+            |bytes| format!("{:x}", Sha256::digest(bytes)),
+        );
+    let read = |path| {
+        std::fs::read_to_string(project.join(path))
+            .map_err(|source| SetupError::RulesyncAdoptionInput { path, source })
+    };
+    let [agents, rule] = RULESYNC_ADOPTION_INPUTS;
+    let agents = read(agents)?;
+    local_guidance_from_agents(&agents)?;
+    let rule = read(rule)?;
+    // Bind approval to the native checkout directory as well as its canonical path.
+    let mut identity = DefaultHasher::new();
+    checkout.hash(&mut identity);
+    checkout
+        .as_file()
+        .metadata()
+        .and_then(|metadata| metadata.created())
+        .ok()
+        .hash(&mut identity);
+    let mut digest = Sha256::new()
+        .chain_update(b"hotsheet rulesync adoption v1\0")
+        .chain_update(identity.finish().to_le_bytes());
+    for bytes in [
+        project.as_os_str().as_encoded_bytes(),
+        agents.as_bytes(),
+        rule.as_bytes(),
+    ] {
+        digest.update((bytes.len() as u64).to_le_bytes());
+        digest.update(bytes);
+    }
+    Ok(RulesyncAdoptionReview {
+        owner,
+        marker,
+        digest,
+        checkout,
+    })
+}
+
+fn validate_rulesync_marker_parent(project: &Path) -> Result<(), SetupError> {
+    let marker_parent = Path::new(GUIDANCE_OWNER_PATH).parent().unwrap();
+    match hotsheet_sync::paths::canonicalize(project.join(marker_parent)) {
+        Ok(parent) if !parent.starts_with(project) => {
+            return Err(SetupError::UnsafeRulesyncAdoptionDestination(
+                marker_parent.to_path_buf(),
+            ));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(source) => {
+            return Err(SetupError::Io {
+                path: marker_parent.display().to_string(),
+                source,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn validate_rulesync_adoption_destinations(project: &Path) -> Result<(), SetupError> {
+    validate_rulesync_marker_parent(project)?;
+    let inputs = RULESYNC_ADOPTION_INPUTS.map(|path| {
+        Handle::from_path(project.join(path))
+            .map_err(|source| SetupError::RulesyncAdoptionInput { path, source })
+    });
+    let [agents, rule] = inputs;
+    let inputs = [agents?, rule?];
+    let ignore_write =
+        hotsheet_ticketing::project_gitignore::plan_project_block(project).map_err(|source| {
+            SetupError::Io {
+                path: ".gitignore".into(),
+                source,
+            }
+        })?;
+    for path in std::iter::once(GUIDANCE_OWNER_PATH).chain(ignore_write.map(|_| ".gitignore")) {
+        match Handle::from_path(project.join(path)) {
+            Ok(destination) if inputs.contains(&destination) => {
+                return Err(SetupError::UnsafeRulesyncAdoptionDestination(path.into()));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(source) => {
+                return Err(SetupError::Io {
+                    path: path.into(),
+                    source,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn write_guidance_owner_marker(project: &Path, owner: &str) -> Result<(), SetupError> {
     let path = project.join(GUIDANCE_OWNER_PATH);
     let text =
         serde_json::to_string_pretty(&serde_json::json!({"schema_version": 1, "owner": owner}))
@@ -1095,20 +1313,11 @@ fn plan_refresh_setup_holding(
 ) -> Result<SetupPlan, SetupError> {
     // Keep the original directory open so its native identity cannot be recycled
     // while the plan still holds merged contents from that checkout (HS2-KN1AT8).
-    let checkout_identity = Handle::from_path(project_dir)
-        .and_then(|handle| {
-            if handle.as_file().metadata()?.is_dir() {
-                Ok(handle)
-            } else {
-                Err(std::io::Error::from(std::io::ErrorKind::NotADirectory))
-            }
-        })
-        .map_err(|source| SetupError::CheckoutIdentity {
-            path: project_dir.display().to_string(),
-            source,
-        })?;
+    let checkout_identity = open_checkout_identity(project_dir)?;
     let mut fs = PlanFs::for_setup();
     let policy = read_push_policy(&fs, project_dir)?;
+    let guidance_owner_path = project_dir.join(GUIDANCE_OWNER_PATH);
+    fs.merge_targets.insert(guidance_owner_path.clone());
     let external_guidance = rulesync_owns_guidance(&fs, project_dir)?;
     let all = all_plugins(plugin_dirs)
         .into_iter()
@@ -1218,7 +1427,20 @@ fn plan_refresh_setup_holding(
     let changes = fs.changes(project_dir);
     let tools = collect_findings(store_path, project_dir, enabled, plugin_dirs, &fs, policy);
     let operations = fs.final_operations(project_dir);
+    let instruction_targets = reconcile_targets
+        .iter()
+        .map(|path| project_dir.join(path))
+        .collect::<HashSet<_>>();
+    let writes_guidance = operations.iter().any(|operation| match operation {
+        PlannedOperation::Write(path, _) | PlannedOperation::Remove(_, path) => {
+            instruction_targets.contains(path)
+        }
+        PlannedOperation::MergeLocalMcp(_, _) => false,
+    });
     let mut merged_file_bases = fs.original.into_inner();
+    let guidance_owner_base = merged_file_bases
+        .remove(&guidance_owner_path)
+        .expect("refresh read the project guidance owner");
     merged_file_bases.retain(|path, _| fs.merge_targets.contains(path));
     Ok(SetupPlan {
         report,
@@ -1226,6 +1448,8 @@ fn plan_refresh_setup_holding(
         tools,
         project: project_dir.to_path_buf(),
         checkout_identity,
+        guidance_owner_base,
+        writes_guidance,
         operations,
         merged_file_bases,
     })
@@ -1233,12 +1457,42 @@ fn plan_refresh_setup_holding(
 
 /// Apply exactly the operations produced by [`plan_refresh_setup_in`].
 pub fn apply_setup_plan(plan: SetupPlan) -> Result<RefreshReport, SetupError> {
-    apply_operations_with_preflight(&plan.project, plan.operations, |operations| {
-        check_checkout_identity(&plan.project, &plan.checkout_identity)?;
-        check_merged_setup_files(&plan.project, operations, &plan.merged_file_bases)
-    })
+    apply_operations_with_preflight(
+        &plan.project,
+        plan.operations,
+        plan.writes_guidance,
+        |operations| {
+            check_checkout_identity(&plan.project, &plan.checkout_identity)?;
+            check_guidance_owner_base(&plan.project, plan.guidance_owner_base.as_deref())?;
+            check_merged_setup_files(&plan.project, operations, &plan.merged_file_bases)
+        },
+    )
     .map_err(|error| error.with_notices(&plan.report.set_up))?;
     Ok(plan.report)
+}
+
+fn check_guidance_owner_base(project: &Path, base: Option<&[u8]>) -> Result<(), SetupError> {
+    if read_optional_file(&project.join(GUIDANCE_OWNER_PATH))
+        .is_ok_and(|live| live.as_deref() == base)
+    {
+        return Ok(());
+    }
+    Err(SetupError::StaleSetupFile(GUIDANCE_OWNER_PATH.into()))
+}
+
+fn open_checkout_identity(project: &Path) -> Result<Handle, SetupError> {
+    Handle::from_path(project)
+        .and_then(|handle| {
+            if handle.as_file().metadata()?.is_dir() {
+                Ok(handle)
+            } else {
+                Err(std::io::Error::from(std::io::ErrorKind::NotADirectory))
+            }
+        })
+        .map_err(|source| SetupError::CheckoutIdentity {
+            path: project.display().to_string(),
+            source,
+        })
 }
 
 fn check_checkout_identity(project: &Path, planned: &Handle) -> Result<(), SetupError> {
@@ -1279,12 +1533,13 @@ fn check_merged_setup_files(
 }
 
 fn apply_operations(project: &Path, operations: Vec<PlannedOperation>) -> Result<(), SetupError> {
-    apply_operations_with_preflight(project, operations, |_| Ok(()))
+    apply_operations_with_preflight(project, operations, false, |_| Ok(()))
 }
 
 fn apply_operations_with_preflight(
     project: &Path,
     operations: Vec<PlannedOperation>,
+    writes_guidance: bool,
     preflight: impl Fn(&[PlannedOperation]) -> Result<(), SetupError>,
 ) -> Result<(), SetupError> {
     preflight(&operations)?;
@@ -1292,14 +1547,16 @@ fn apply_operations_with_preflight(
         PlannedOperation::Write(path, _) if path.ends_with(SHARED_SETTINGS_PATH) => Some(path),
         _ => None,
     });
-    let Some(shared_path) = shared_path else {
-        return apply_operations_unlocked(project, operations);
+    let settings_project = match shared_path {
+        Some(path) => path
+            .parent()
+            .and_then(Path::parent)
+            .expect("shared settings have a project root")
+            .to_path_buf(),
+        // The owner switch takes this lock even when it leaves settings untouched.
+        None if writes_guidance => project.to_path_buf(),
+        None => return apply_operations_unlocked(project, operations),
     };
-    let settings_project = shared_path
-        .parent()
-        .and_then(Path::parent)
-        .expect("shared settings have a project root")
-        .to_path_buf();
     let settings = Settings::for_project(&settings_project);
     settings.with_scope_lock(Scope::Shared, || {
         // The checkout or its files can change while apply waits for a settings writer.
@@ -4797,17 +5054,22 @@ mod tests {
                 .with_scope_lock(Scope::Shared, || {
                     let worker = scope.spawn(move || {
                         let first_check = std::cell::Cell::new(true);
-                        apply_operations_with_preflight(checkout, plan.operations, |operations| {
-                            check_merged_setup_files(
-                                checkout,
-                                operations,
-                                &plan.merged_file_bases,
-                            )?;
-                            if first_check.replace(false) {
-                                checked.send(()).unwrap();
-                            }
-                            Ok(())
-                        })
+                        apply_operations_with_preflight(
+                            checkout,
+                            plan.operations,
+                            false,
+                            |operations| {
+                                check_merged_setup_files(
+                                    checkout,
+                                    operations,
+                                    &plan.merged_file_bases,
+                                )?;
+                                if first_check.replace(false) {
+                                    checked.send(()).unwrap();
+                                }
+                                Ok(())
+                            },
+                        )
                     });
                     wait_for_check
                         .recv_timeout(std::time::Duration::from_secs(10))
@@ -5514,6 +5776,231 @@ args = ["--path", "{{store}}"]
         assert!(set_guidance_owner_in(project.path(), "rulesync").is_err());
         assert!(!project.path().join(LOCAL_RULE_PATH).exists());
         assert!(!project.path().join(GUIDANCE_OWNER_PATH).exists());
+    }
+
+    fn reviewed_rulesync_checkout() -> tempfile::TempDir {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir_all(root.join(".rulesync/rules")).unwrap();
+        std::fs::write(root.join("AGENTS.md"), "# Generated policy\r\n").unwrap();
+        std::fs::write(
+            root.join(LOCAL_RULE_PATH),
+            "---\nroot: true\ntargets: [\"*\"]\n---\n\n# Reviewed policy\n",
+        )
+        .unwrap();
+        project
+    }
+
+    #[test]
+    fn hs2_4yx6k9_adopts_reviewed_rulesync_inputs_and_replays_without_writes() {
+        for owner in ["unmarked", "builtin"] {
+            let project = reviewed_rulesync_checkout();
+            let root = project.path();
+            let marker = root.join(GUIDANCE_OWNER_PATH);
+            if owner == "builtin" {
+                set_guidance_owner_in(root, owner).unwrap();
+            }
+            let marker_before = std::fs::read(&marker).ok();
+            let originals =
+                RULESYNC_ADOPTION_INPUTS.map(|path| std::fs::read(root.join(path)).unwrap());
+            assert!(set_guidance_owner_in(root, "rulesync").is_err());
+            let before = snapshot_files(root);
+            let preview = preview_rulesync_adoption_in(root).unwrap();
+            assert_eq!(preview.current_owner, owner);
+            assert_eq!(preview.proposed_owner, "rulesync");
+            assert_eq!(preview.preserved_paths, RULESYNC_ADOPTION_INPUTS);
+            assert_eq!(std::fs::read(&marker).ok(), marker_before);
+            assert_eq!(snapshot_files(root), before);
+            assert!(adopt_reviewed_rulesync_in(root, &preview.approval).unwrap());
+            let marker_after = std::fs::read(&marker).unwrap();
+            assert_eq!(guidance_owner_in(root).unwrap(), "rulesync");
+            assert!(!adopt_reviewed_rulesync_in(root, &preview.approval).unwrap());
+            let repeat = preview_rulesync_adoption_in(root).unwrap();
+            assert_eq!(repeat.current_owner, "rulesync");
+            assert!(!adopt_reviewed_rulesync_in(root, &repeat.approval).unwrap());
+            assert_eq!(std::fs::read(&marker).unwrap(), marker_after);
+            assert_eq!(
+                RULESYNC_ADOPTION_INPUTS.map(|path| std::fs::read(root.join(path)).unwrap()),
+                originals,
+            );
+        }
+    }
+
+    #[test]
+    fn hs2_4yx6k9_refuses_stale_inputs_checkout_and_owner_transition() {
+        let project = reviewed_rulesync_checkout();
+        let different = reviewed_rulesync_checkout();
+        let root = project.path();
+        let approval = preview_rulesync_adoption_in(root).unwrap().approval;
+        let assert_stale = |root: &Path| {
+            assert!(matches!(
+                adopt_reviewed_rulesync_in(root, &approval),
+                Err(SetupError::StaleRulesyncAdoption)
+            ));
+        };
+        assert_stale(different.path());
+        assert!(!different.path().join(GUIDANCE_OWNER_PATH).exists());
+        for path in RULESYNC_ADOPTION_INPUTS {
+            let path = root.join(path);
+            let bytes = std::fs::read(&path).unwrap();
+            let edited = [&bytes[..], b"\n## Later edit\n"].concat();
+            std::fs::write(&path, &edited).unwrap();
+            assert_stale(root);
+            assert!(!root.join(GUIDANCE_OWNER_PATH).exists());
+            assert_eq!(std::fs::read(&path).unwrap(), edited);
+            std::fs::write(path, bytes).unwrap();
+        }
+        set_guidance_owner_in(root, "builtin").unwrap();
+        assert_stale(root);
+        assert_eq!(guidance_owner_in(root).unwrap(), "builtin");
+        let before_reformat = preview_rulesync_adoption_in(root).unwrap().approval;
+        let marker = root.join(GUIDANCE_OWNER_PATH);
+        let reformatted = b"{\"schema_version\":1,\"owner\":\"builtin\"}\n";
+        std::fs::write(&marker, reformatted).unwrap();
+        assert!(matches!(
+            adopt_reviewed_rulesync_in(root, &before_reformat),
+            Err(SetupError::StaleRulesyncAdoption)
+        ));
+        assert_eq!(std::fs::read(marker).unwrap(), reformatted);
+        let fresh = preview_rulesync_adoption_in(root).unwrap().approval;
+        assert!(adopt_reviewed_rulesync_in(root, &fresh).unwrap());
+        std::fs::write(root.join("AGENTS.md"), "# Another revision\n").unwrap();
+        assert!(matches!(
+            adopt_reviewed_rulesync_in(root, &fresh),
+            Err(SetupError::StaleRulesyncAdoption)
+        ));
+        assert_eq!(guidance_owner_in(root).unwrap(), "rulesync");
+    }
+
+    #[test]
+    fn hs2_4yx6k9_rejects_a_byte_identical_replacement_checkout() {
+        let project = reviewed_rulesync_checkout();
+        let replacement = reviewed_rulesync_checkout();
+        let parked = tempfile::tempdir().unwrap();
+        let root = project.path();
+        let approval = preview_rulesync_adoption_in(root).unwrap().approval;
+        std::fs::rename(root, parked.path().join("original")).unwrap();
+        std::fs::rename(replacement.path(), root).unwrap();
+        let before = snapshot_files(root);
+        assert!(matches!(
+            adopt_reviewed_rulesync_in(root, &approval),
+            Err(SetupError::StaleRulesyncAdoption)
+        ));
+        assert_eq!(snapshot_files(root), before);
+        assert_eq!(snapshot_files(&parked.path().join("original")), before);
+    }
+
+    #[test]
+    fn hs2_4yx6k9_old_builtin_refresh_cannot_write_after_reviewed_adoption() {
+        let (project, _layer) = setup_edit_fixture();
+        let root = project.path();
+        std::fs::write(root.join("AGENTS.md"), "Unchanged generated policy.\n").unwrap();
+        let rule = root.join(LOCAL_RULE_PATH);
+        std::fs::create_dir_all(rule.parent().unwrap()).unwrap();
+        std::fs::write(rule, "Reviewed local policy.\n").unwrap();
+        let old_plan = plan_claude_refresh(root);
+        assert!(
+            old_plan
+                .changes
+                .iter()
+                .any(|change| change.path == "AGENTS.md")
+        );
+
+        let preview = preview_rulesync_adoption_in(root).unwrap();
+        assert!(adopt_reviewed_rulesync_in(root, &preview.approval).unwrap());
+        let adopted = snapshot_files(root);
+        assert!(matches!(
+            apply_setup_plan(old_plan),
+            Err(SetupError::StaleSetupFile(path)) if path == Path::new(GUIDANCE_OWNER_PATH)
+        ));
+        assert_eq!(snapshot_files(root), adopted);
+
+        let new_plan = plan_claude_refresh(root);
+        assert!(
+            new_plan
+                .changes
+                .iter()
+                .all(|change| change.path != "AGENTS.md")
+        );
+        apply_setup_plan(new_plan).unwrap();
+        for path in RULESYNC_ADOPTION_INPUTS {
+            assert_eq!(std::fs::read(root.join(path)).unwrap(), adopted[path]);
+        }
+    }
+
+    #[test]
+    fn hs2_4yx6k9_rejects_an_ignore_write_that_aliases_reviewed_guidance() {
+        let project = reviewed_rulesync_checkout();
+        let root = project.path();
+        std::fs::hard_link(root.join("AGENTS.md"), root.join(".gitignore")).unwrap();
+        let approval = preview_rulesync_adoption_in(root).unwrap().approval;
+        let before = snapshot_files(root);
+        assert!(matches!(
+            adopt_reviewed_rulesync_in(root, &approval),
+            Err(SetupError::UnsafeRulesyncAdoptionDestination(path)) if path == Path::new(".gitignore")
+        ));
+        assert_eq!(snapshot_files(root), before);
+    }
+
+    #[test]
+    fn hs2_4yx6k9_guidance_refresh_holds_the_adoption_lock_without_a_settings_write() {
+        let (project, layer) = setup_edit_fixture();
+        let root = project.path();
+        let settings = Settings::for_project(root);
+        settings
+            .set(
+                PUSH_POLICY_SETTING,
+                serde_json::json!("push-per-ticket"),
+                Scope::Shared,
+            )
+            .unwrap();
+        std::fs::write(root.join("AGENTS.md"), "Unchanged generated policy.\n").unwrap();
+        let plan = plan_claude_refresh(root);
+        assert!(plan.writes_guidance);
+        assert!(
+            plan.changes
+                .iter()
+                .all(|change| change.path != SHARED_SETTINGS_PATH)
+        );
+
+        let (checked, wait_for_check) = std::sync::mpsc::channel();
+        let (result, adopted) = std::thread::scope(|scope| {
+            let (worker, adopted) = settings
+                .with_scope_lock(Scope::Shared, || {
+                    let worker = scope.spawn(move || {
+                        let first_check = std::cell::Cell::new(true);
+                        apply_operations_with_preflight(
+                            root,
+                            plan.operations,
+                            plan.writes_guidance,
+                            |_| {
+                                check_guidance_owner_base(
+                                    root,
+                                    plan.guidance_owner_base.as_deref(),
+                                )?;
+                                if first_check.replace(false) {
+                                    checked.send(()).unwrap();
+                                }
+                                Ok(())
+                            },
+                        )
+                    });
+                    wait_for_check
+                        .recv_timeout(std::time::Duration::from_secs(10))
+                        .unwrap();
+                    write_guidance_owner_marker(root, "rulesync").unwrap();
+                    (worker, snapshot_files(root))
+                })
+                .unwrap();
+            (worker.join().unwrap(), adopted)
+        });
+
+        assert!(matches!(
+            result,
+            Err(SetupError::StaleSetupFile(path)) if path == Path::new(GUIDANCE_OWNER_PATH)
+        ));
+        assert_eq!(snapshot_files(root), adopted);
+        assert!(!layer.path().exists());
     }
 
     fn hs2_77hqz7_git(dir: &Path, args: &[&str]) {
@@ -6823,13 +7310,18 @@ section = "instructions.md"
                 .with_scope_lock(Scope::Shared, || {
                     let apply = scope.spawn(move || {
                         let first = Cell::new(true);
-                        apply_operations_with_preflight(&plan.project, plan.operations, |_| {
-                            check_checkout_identity(&plan.project, &plan.checkout_identity)?;
-                            if first.replace(false) {
-                                ready.send(()).unwrap();
-                            }
-                            Ok(())
-                        })
+                        apply_operations_with_preflight(
+                            &plan.project,
+                            plan.operations,
+                            false,
+                            |_| {
+                                check_checkout_identity(&plan.project, &plan.checkout_identity)?;
+                                if first.replace(false) {
+                                    ready.send(()).unwrap();
+                                }
+                                Ok(())
+                            },
+                        )
                     });
                     preflight_done
                         .recv_timeout(Duration::from_secs(10))

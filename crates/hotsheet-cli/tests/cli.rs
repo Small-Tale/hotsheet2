@@ -1621,6 +1621,80 @@ fn hs2_54ebk3_permission_discard_fails_closed_for_unavailable_host() {
 }
 
 #[test]
+fn hs2_4yx6k9_guidance_owner_explicitly_adopts_reviewed_rulesync_input() {
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("store");
+    let project = root.path().join("project");
+    let home = root.path().join("home");
+    for path in [&store, &project, &home] {
+        std::fs::create_dir(path).unwrap();
+    }
+    let source = hotsheet_ticketing::FsStore::init(
+        &store,
+        &hotsheet_ticketing::StoreMetadata::new("FIXTURE"),
+    )
+    .unwrap();
+    let agents = project.join("AGENTS.md");
+    let rule = project.join(".rulesync/rules/project-local.md");
+    let marker = project.join(".hotsheet2/guidance-owner.json");
+    let generated = b"# Captured synthetic instructions\r\n";
+    let reviewed = b"---\nroot: true\ntargets: [\"*\"]\n---\n\n# Reviewed local policy\n";
+    std::fs::create_dir_all(rule.parent().unwrap()).unwrap();
+    std::fs::write(&agents, generated).unwrap();
+    std::fs::write(&rule, reviewed).unwrap();
+    let command = |args: &[&str]| {
+        let mut command = hs(&store);
+        command
+            .env("HOTSHEET_HOME", &home)
+            .args(["guidance", "--project"])
+            .arg(&project)
+            .args(["owner", "rulesync"])
+            .args(args);
+        command
+    };
+
+    command(&[])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("already differs"));
+    let preview = command(&["--preview"]).assert().success();
+    let output: serde_json::Value = serde_json::from_slice(&preview.get_output().stdout).unwrap();
+    assert_eq!(output["current_owner"], "unmarked");
+    assert_eq!(output["proposed_owner"], "rulesync");
+    assert_eq!(
+        output["preserved_paths"],
+        serde_json::json!(["AGENTS.md", ".rulesync/rules/project-local.md"])
+    );
+    assert!(!marker.exists());
+    assert!(!project.join(".gitignore").exists());
+    let approval = output["approval"].as_str().unwrap();
+    command(&["--adopt-reviewed", "invalid-approval"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("Run a fresh preview"));
+    assert!(!marker.exists());
+    assert!(!project.join(".gitignore").exists());
+    for _ in 0..2 {
+        command(&["--adopt-reviewed", approval]).assert().success();
+    }
+    assert_eq!(std::fs::read(&agents).unwrap(), generated);
+    assert_eq!(std::fs::read(&rule).unwrap(), reviewed);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(marker).unwrap()).unwrap(),
+        serde_json::json!({"schema_version": 1, "owner": "rulesync"})
+    );
+    let reviews = hotsheet_ticketing::ops::query(
+        &source,
+        &hotsheet_ticketing::TicketQuery {
+            tags: vec!["rulesync-consolidation".into()],
+            ..hotsheet_ticketing::TicketQuery::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(reviews.len(), 1);
+}
+
+#[test]
 fn setup_rulesync_owner_preserves_generated_files_and_reports_external_ownership() {
     let root = tempfile::tempdir().unwrap();
     let store = root.path().join("store");

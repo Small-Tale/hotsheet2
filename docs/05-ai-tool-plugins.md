@@ -396,6 +396,15 @@ that source's selection; `guidance owner builtin|rulesync` chooses the instructi
 writer. Switching to Rulesync saves unmarked `AGENTS.md` prose and nested project
 specifics in `.rulesync/rules/project-local.md` before changing ownership. A
 conflicting local rule or incomplete managed marker stops the switch for review.
+When a project already has a reviewed local Rulesync rule, run
+`guidance owner rulesync --preview` to see the current owner, preserved paths,
+and an approval bound to this checkout, ownership marker, transition, and both
+input files. After reviewing `AGENTS.md` and `.rulesync/rules/project-local.md`, run
+`guidance owner rulesync --adopt-reviewed <approval>` to select Rulesync while
+retaining both files byte for byte. A different checkout or changes to the
+marker or either reviewed file require a fresh preview. Repeating a successful
+adoption with the same files is safe. Use `guidance apply` to generate instructions
+(HS2-4YX6K9).
 Project guidance lists local Rulesync rule names and paths separately from pinned
 source rules.
 When a project switches to Rulesync or an applied Rulesync selection changes

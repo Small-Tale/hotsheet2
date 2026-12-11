@@ -311,10 +311,31 @@ fn cmd_guidance(store: &Path, project: &Path, cmd: GuidanceCmd) -> Result<()> {
             }
             println!("Applied selected guidance to {}", project.display());
         }
-        GuidanceCmd::Owner { owner } => {
-            let before = hotsheet_plugins::setup::guidance_owner_in(project)?;
-            hotsheet_plugins::setup::set_guidance_owner_in(project, &owner)?;
-            if before != "rulesync" && owner == "rulesync" {
+        GuidanceCmd::Owner {
+            owner,
+            preview,
+            adopt_reviewed,
+        } => {
+            use hotsheet_plugins::setup;
+
+            if owner != "rulesync" && (preview || adopt_reviewed.is_some()) {
+                bail!("--preview and --adopt-reviewed require guidance owner rulesync");
+            }
+            if preview {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&setup::preview_rulesync_adoption_in(project)?)?
+                );
+                return Ok(());
+            }
+            let switched_to_rulesync = if let Some(approval) = adopt_reviewed {
+                setup::adopt_reviewed_rulesync_in(project, &approval)?
+            } else {
+                let before = setup::guidance_owner_in(project)?;
+                setup::set_guidance_owner_in(project, &owner)?;
+                before != "rulesync" && owner == "rulesync"
+            };
+            if switched_to_rulesync {
                 queue_consolidation(store, project, true)?;
             }
             println!(

@@ -1276,6 +1276,12 @@ enum GuidanceCmd {
     Owner {
         #[arg(value_parser = ["builtin", "rulesync"])]
         owner: String,
+        /// Preview retaining both reviewed files and print the adoption approval as JSON.
+        #[arg(long, conflicts_with = "adopt_reviewed")]
+        preview: bool,
+        /// Adopt the existing reviewed Rulesync rule with the approval from --preview.
+        #[arg(long, value_name = "APPROVAL")]
+        adopt_reviewed: Option<String>,
     },
 }
 
