@@ -1,4 +1,6 @@
-import { z } from 'zod';
+import * as z from 'zod/v3';
+
+const looseObject = <Shape extends z.ZodRawShape>(shape: Shape) => z.object(shape).passthrough();
 
 const integration = z.enum(['serial', 'batch', 'ci-staged']);
 const preset = z.enum(['ticket-assured', 'steady-main', 'risk-guided', 'ci-first']);
@@ -7,12 +9,12 @@ const localGate = z.enum([...customLocalGate.options, 'best-effort']);
 const budget = z.number().int().min(1).max(1_440);
 const goal = z.number().int().min(1).max(10_080);
 
-const circuitBreaker = z.looseObject({
+const circuitBreaker = looseObject({
   max_red_batches: z.number().int().min(1).max(100),
   max_red_minutes: goal,
 });
 
-const allowedIntegration = z.looseObject({
+const allowedIntegration = looseObject({
   strategy: z.enum(['batch', 'ci-staged']),
   reason: z.string(),
   circuit_breaker: circuitBreaker.optional(),
@@ -20,7 +22,7 @@ const allowedIntegration = z.looseObject({
 });
 
 export const integrationStrategyReportSchema = z.object({
-  policy: z.looseObject({
+  policy: looseObject({
     default: integration,
     allowed: z
       .array(allowedIntegration)
@@ -28,7 +30,7 @@ export const integrationStrategyReportSchema = z.object({
       .transform((value) => value ?? []),
   }),
   registry: z.array(
-    z.looseObject({
+    looseObject({
       name: integration,
       implemented: z.boolean(),
       ticket: z.string(),
@@ -39,7 +41,7 @@ export const integrationStrategyReportSchema = z.object({
   revision: z.string().optional(),
 });
 
-const customDevelopmentStrategy = z.looseObject({
+const customDevelopmentStrategy = looseObject({
   integration,
   local_gate: customLocalGate,
   minimum_tier: z.enum(['T0', 'T1', 'T2']),
@@ -54,8 +56,8 @@ const customDevelopmentStrategy = z.looseObject({
   red_ci_recovery: z.enum(['attribute-and-retry', 'fallback-to-serial']),
 });
 
-export const developmentStrategyReportSchema = z.looseObject({
-  policy: z.looseObject({
+export const developmentStrategyReportSchema = looseObject({
+  policy: looseObject({
     version: z.number().refine((value) => value === 1 || value === 2),
     default: preset,
     green_main_goal_minutes: goal,
@@ -66,7 +68,7 @@ export const developmentStrategyReportSchema = z.looseObject({
       .nullish()
       .transform((value) => value ?? {}),
   }),
-  effective: z.looseObject({
+  effective: looseObject({
     preset: z.string(),
     source: z.enum(['unconfigured-project', 'project', 'session', 'ticket']),
     integration,
