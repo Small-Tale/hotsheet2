@@ -218,6 +218,11 @@ for (const width of [390, 1280]) {
         await expect(halted).toContainText('Test tool is offline');
         await halted.getByRole('button', { name: 'Dismiss', exact: true }).click();
         await expect(halted).toBeHidden();
+        if (width === 390) {
+          // Phone chats use the focused drawer layout (HS2-WANEVV).
+          await drawer.getByRole('button', { name: 'Exit chat focus', exact: true }).click();
+          await expect(create).toBeVisible();
+        }
       }
       expect(new Set(connections.map((connection) => connection.id)).size).toBe(2);
       expect(turns).toEqual(['LAN turn 1', 'LAN turn 2']);
