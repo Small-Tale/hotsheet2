@@ -25068,24 +25068,31 @@ test('merges unrelated external ticket fields and offers an editable merge for t
   await expect(versions.first()).toHaveAttribute('aria-label', 'Their latest version');
   await expect(versions.last()).toHaveAttribute('aria-label', 'Your version');
   expect(await versions.first().evaluate((node) => node.textContent)).toBe(theirs);
-  const bounded = async () => {
-    const box = await versions.first().evaluate((node) => ({
-      client: node.clientHeight,
-      scroll: node.scrollHeight,
-      clientWidth: node.clientWidth,
-      scrollWidth: node.scrollWidth,
-      lines: getComputedStyle(node).whiteSpace,
-    }));
+  const bounded = async (card: Locator) => {
+    // HS2-BPSJ4R: the desktop reader opens again after the narrow view. Read both previews in
+    // one frame once its entrance motion is over, so their y positions share the same transform.
+    await waitForSettledMotion(page);
+    const previews = await card.locator('[data-component="value-preview"]').evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        client: node.clientHeight,
+        scroll: node.scrollHeight,
+        clientWidth: node.clientWidth,
+        scrollWidth: node.scrollWidth,
+        lines: getComputedStyle(node).whiteSpace,
+        y: node.getBoundingClientRect().y,
+      })),
+    );
+    expect(previews).toHaveLength(2);
+    const [box, mine] = previews;
     // The version scrolls inside Kerf's 96px window, keeps its newlines, and never widens the card.
     expect(box.client).toBeLessThanOrEqual(97);
     expect(box.scroll).toBeGreaterThan(box.client);
     expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
     expect(box.lines).toBe('pre-wrap');
     // Both versions start level under their captions, whatever their heights.
-    const [theirsBox, mineBox] = await Promise.all([versions.first().boundingBox(), versions.last().boundingBox()]);
-    expect(Math.abs((theirsBox?.y ?? 0) - (mineBox?.y ?? 1))).toBeLessThan(1);
+    expect(Math.abs(box.y - mine.y)).toBeLessThan(1);
   };
-  await bounded();
+  await bounded(conflict);
   await page.screenshot({ path: 'target/visual-captures/hs2-0bp930-field-conflict-wide.png', fullPage: true });
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -25097,14 +25104,20 @@ test('merges unrelated external ticket fields and offers an editable merge for t
       ['wide-again', 1440, 900],
     ] as const) {
       await page.setViewportSize({ width, height });
-      await expect(conflict).toBeVisible();
-      await bounded();
-      await conflict.screenshot({ path: `target/visual-captures/hs2-d96e4w-conflict-versions-${scheme}-${label}.png` });
+      const resizedReader =
+        label === 'narrow' ? phoneTopReader(page) : reader.and(page.locator('dialog[open][data-reader-dialog]'));
+      const resizedConflict = resizedReader.locator('[data-component="ticket-field-conflict"]');
+      await expect(resizedConflict).toBeVisible();
+      await bounded(resizedConflict);
+      await resizedConflict.screenshot({
+        path: `target/visual-captures/hs2-d96e4w-conflict-versions-${scheme}-${label}.png`,
+      });
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 760, height: 940 });
-  await expect(conflict).toBeVisible();
+  await expect(phoneTopReader(page).locator('[data-component="ticket-field-conflict"]')).toBeVisible();
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-0bp930-field-conflict-narrow.png', fullPage: true });
 
   const resolution = conflict.getByRole('textbox', { name: 'Merged details' });
