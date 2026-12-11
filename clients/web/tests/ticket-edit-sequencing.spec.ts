@@ -1022,7 +1022,7 @@ test('an open details edit survives a bulk change that moves its ticket out of v
   await archive.focus();
   await page.keyboard.press('Enter');
   await expect.poll(() => batches.length).toBe(1);
-  expect(batches[0]).toEqual([expect.objectContaining({ id: '01', status: 'archive' })]);
+  expect(batches[0]).toEqual([expect.objectContaining({ id: 'git-local:01', status: 'archive' })]);
 
   // While the archive is in flight the ticket stays open; the user reopens Details and types.
   await inspector.getByRole('button', { name: 'Edit Ticket details' }).dblclick();

@@ -139,16 +139,16 @@ async function mockBulkProject(page: Page, { conflictFirst = false }: { conflict
         return route.fulfill({ status: 409, json: { error: 'Ticket modified concurrently by another client.' } });
       }
       const stale = updates.find(
-        (update) => rows.find((row) => row.id === update.id)?.updated_at !== update.expected_token,
+        (update) => rows.find((row) => row.qualified_id === update.id)?.updated_at !== update.expected_token,
       );
       if (stale) return route.fulfill({ status: 409, json: { error: `Ticket ${stale.id} modified concurrently.` } });
       const token = `2026-09-11T01:0${batches.length}:00Z`;
       rows = rows.map((row) => {
-        const update = updates.find((item) => item.id === row.id);
+        const update = updates.find((item) => item.id === row.qualified_id);
         return update ? { ...row, status: update.status, updated_at: token } : row;
       });
       const changed = updates.map((update) => ({
-        ...rows.find((row) => row.id === update.id)!,
+        ...rows.find((row) => row.qualified_id === update.id)!,
         store: 'git-local',
         details: '',
         blocked_reason: null,

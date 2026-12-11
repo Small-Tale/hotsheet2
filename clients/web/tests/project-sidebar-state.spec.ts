@@ -383,11 +383,11 @@ test('keeps the authoritative completion trend after a local delete drops the co
     if (path.endsWith('/batch') && request.method() === 'POST') {
       const updates = request.postDataJSON().updates as Array<{ id: string } & Record<string, unknown>>;
       rows = rows.map((item) => {
-        const u = updates.find((v) => v.id === item.id);
-        return u ? { ...item, ...u } : item;
+        const u = updates.find((v) => v.id === item.qualified_id);
+        return u ? { ...item, ...u, id: item.id } : item;
       });
       const changed = updates.map((u) => {
-        const t = rows.find((item) => item.id === u.id)!;
+        const t = rows.find((item) => item.qualified_id === u.id)!;
         return {
           store: 'git-local',
           ...t,
@@ -395,7 +395,7 @@ test('keeps the authoritative completion trend after a local delete drops the co
           blocked_reason: null,
           notes: [],
           attachments: [],
-          concurrency_token: `next-${u.id}`,
+          concurrency_token: `next-${t.id}`,
         };
       });
       return route.fulfill({ json: changed });

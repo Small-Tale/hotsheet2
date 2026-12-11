@@ -3854,23 +3854,25 @@ async function mockProject(
       for (const update of updates)
         patches.push(Object.fromEntries(Object.entries(update).filter(([key]) => key !== 'id')));
       if (eventDuringBatch)
-        for (const { id } of updates)
-          pushDriveEvent({ kind: 'ticket_updated', id, slug: rows.find((item) => item.id === id)?.slug ?? id });
+        for (const { id } of updates) {
+          const ticket = rows.find((item) => item.qualified_id === id)!;
+          pushDriveEvent({ kind: 'ticket_updated', id: ticket.id, slug: ticket.slug });
+        }
       if (batchResponseDelay) await new Promise((resolve) => setTimeout(resolve, batchResponseDelay));
       rows = rows.map((item) => {
-        const update = updates.find((value) => value.id === item.id);
-        return update ? { ...item, ...update, updated_at: '2026-08-30T02:00:00Z' } : item;
+        const update = updates.find((value) => value.id === item.qualified_id);
+        return update ? { ...item, ...update, id: item.id, updated_at: '2026-08-30T02:00:00Z' } : item;
       });
       const changed = updates.map(({ id }) => {
-        const ticket = rows.find((item) => item.id === id)!;
+        const ticket = rows.find((item) => item.qualified_id === id)!;
         return {
           store: 'git-local',
           ...ticket,
           details: '',
           blocked_reason: null,
           notes: [],
-          attachments: evidenceByTicket.get(id) ?? [],
-          concurrency_token: `next-${id}`,
+          attachments: evidenceByTicket.get(ticket.id) ?? [],
+          concurrency_token: `next-${ticket.id}`,
         };
       });
       return route.fulfill({ json: changed });
@@ -35225,8 +35227,8 @@ test('refills the loaded Completed page promptly after verifying and archiving 1
     const changed = updates.map(({ id }) => {
       const source = Object.values(streams)
         .flat()
-        .find((item) => item.id === id)!;
-      streams[source.status] = streams[source.status].filter((item) => item.id !== id);
+        .find((item) => item.qualified_id === id)!;
+      streams[source.status] = streams[source.status].filter((item) => item.qualified_id !== id);
       const updated = { ...source, status };
       if (status === 'verified') counts.verified += 1;
       if (status === 'archive') {
@@ -41721,12 +41723,12 @@ test('preserves list and every board-column scroll position across ticket mutati
     if (path.endsWith('/batch') && request.method() === 'POST') {
       const updates = request.postDataJSON().updates as Array<{ id: string; status: (typeof statuses)[number] }>;
       rows = rows.map((item) => {
-        const update = updates.find((value) => value.id === item.id);
+        const update = updates.find((value) => value.id === item.qualified_id);
         return update ? { ...item, status: update.status } : item;
       });
       return route.fulfill({
         json: updates.map((update) => ({
-          ...rows.find((item) => item.id === update.id),
+          ...rows.find((item) => item.qualified_id === update.id),
           details: '',
           blocked_reason: null,
           notes: [],

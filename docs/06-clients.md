@@ -113,7 +113,9 @@ replaces the popup or clears its inline anchor, the open menu restores its origi
 pointer position. Production handlers cover reader opening, category/status/priority changes, batch
 Up Next, add/remove tag, duplication, archive, and confirmed soft deletion. A provider
 advertising atomic batch support receives one checkout-scoped request with every
-concurrency token validated before any write. Other update-capable providers degrade to
+concurrency token validated before any write. Each requested ticket and returned result
+uses its source-qualified identity so two linked stores can share a native ticket ID
+without one update affecting both rows (HS2-MKR1CZ). Other update-capable providers degrade to
 visible, best-effort per-ticket progress in the app-level loading indicator (for example,
 `Updating tickets… 1 of 2`), rather than a succession of toasts (HS2-TPF3EB). The indicator
 clears after the request sequence, even on failure; successful writes remain applied and each
