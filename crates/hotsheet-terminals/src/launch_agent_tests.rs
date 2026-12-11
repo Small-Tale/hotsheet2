@@ -597,3 +597,104 @@ fn hs2_15zn8e_launchctl_program_treats_a_blank_override_as_unset() {
         PathBuf::from("bin/fake-launchctl")
     );
 }
+
+#[test]
+fn hs2_ecr42j_failed_publication_recovers_only_an_unchanged_prior_definition() {
+    const COMPETING_PLIST: &[u8] = b"synthetic competing definition";
+
+    #[derive(Clone, Copy, Debug)]
+    enum PriorChange {
+        Keep,
+        Replace,
+        Remove,
+    }
+
+    struct DenyPublication<'a> {
+        control: FakeLaunchctl,
+        plist: &'a Path,
+        desired: String,
+        prior_change: PriorChange,
+    }
+
+    impl Launchctl for DenyPublication<'_> {
+        fn run(&self, args: &[String]) -> io::Result<LaunchctlOutput> {
+            let output = self.control.run(args)?;
+            if args[0] == "bootout" {
+                assert!(output.success);
+                let directory = self.plist.parent().unwrap();
+                let staged: Vec<_> = fs::read_dir(directory)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path())
+                    .filter(|path| path != self.plist)
+                    .collect();
+                assert_eq!(staged.len(), 1);
+                assert_eq!(fs::read_to_string(&staged[0]).unwrap(), self.desired);
+                match self.prior_change {
+                    PriorChange::Keep => {}
+                    PriorChange::Replace => fs::write(self.plist, COMPETING_PLIST)?,
+                    PriorChange::Remove => fs::remove_file(self.plist)?,
+                }
+                fs::set_permissions(directory, fs::Permissions::from_mode(0o500))?;
+            }
+            Ok(output)
+        }
+    }
+
+    for (prior_known, prior_change, refuse_recovery, try_recovery) in [
+        (true, PriorChange::Keep, false, true),
+        (true, PriorChange::Keep, true, true),
+        (true, PriorChange::Replace, false, false),
+        (true, PriorChange::Remove, false, false),
+        (false, PriorChange::Keep, false, false),
+    ] {
+        let fixture = fixture();
+        let directory = fixture.agent.plist.parent().unwrap();
+        fs::create_dir_all(directory).unwrap();
+        let rendered = fixture.agent.render_plist();
+        let old = if prior_known {
+            rendered.as_bytes()
+        } else {
+            &[0xff]
+        };
+        fs::write(&fixture.agent.plist, old).unwrap();
+        let writable = fs::metadata(directory).unwrap().permissions();
+        let mut replacement = fixture.agent.clone();
+        replacement.program = PathBuf::from("/opt/Replacement Synthetic App/hotsheet-server");
+        let fake = DenyPublication {
+            control: FakeLaunchctl {
+                fail_bootstrap: refuse_recovery,
+                ..FakeLaunchctl::aqua()
+            },
+            plist: &fixture.agent.plist,
+            desired: replacement.render_plist(),
+            prior_change,
+        };
+        *fake.control.loaded.lock().unwrap() = true;
+        let result = install(&replacement, &fake, 501, QUICK);
+        fs::set_permissions(directory, writable).unwrap();
+
+        let error = result.unwrap_err();
+        assert!(
+            matches!(&error, InstallError::Io(error) if error.kind() == io::ErrorKind::PermissionDenied),
+            "{error}"
+        );
+        let mut expected_calls = vec!["managername", "print", "bootout"];
+        if try_recovery {
+            expected_calls.push("bootstrap");
+        }
+        assert_eq!(fake.control.verbs(), expected_calls, "{prior_change:?}");
+        assert_eq!(
+            *fake.control.loaded.lock().unwrap(),
+            try_recovery && !refuse_recovery
+        );
+        let expected_plist = match prior_change {
+            PriorChange::Keep => Some(old),
+            PriorChange::Replace => Some(COMPETING_PLIST),
+            PriorChange::Remove => None,
+        };
+        assert_eq!(
+            fs::read(&fixture.agent.plist).ok().as_deref(),
+            expected_plist
+        );
+    }
+}

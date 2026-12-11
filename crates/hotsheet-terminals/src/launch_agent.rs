@@ -362,6 +362,22 @@ fn run_step(
     }
 }
 
+fn bootstrap_agent(
+    agent: &RelayAgent,
+    launchctl: &dyn Launchctl,
+    uid: u32,
+) -> Result<(), InstallError> {
+    run_step(
+        launchctl,
+        "bootstrap",
+        vec![
+            "bootstrap".into(),
+            format!("gui/{uid}"),
+            agent.plist.to_string_lossy().into_owned(),
+        ],
+    )
+}
+
 fn stage_plist(path: &Path, contents: &str) -> io::Result<tempfile::NamedTempFile> {
     let directory = path
         .parent()
@@ -432,16 +448,18 @@ pub fn install(
                 vec!["bootout".into(), agent.service(uid)],
             )?;
         }
-        hotsheet_sync::files::persist(staged, &agent.plist)?;
-        run_step(
-            launchctl,
-            "bootstrap",
-            vec![
-                "bootstrap".into(),
-                format!("gui/{uid}"),
-                agent.plist.to_string_lossy().into_owned(),
-            ],
-        )?;
+        if let Err(error) = hotsheet_sync::files::persist(staged, &agent.plist) {
+            // A competing update may have replaced or removed the prior plist (HS2-ECR42J).
+            let can_restore_previous = loaded
+                && current.as_deref().is_some_and(|previous| {
+                    fs::read_to_string(&agent.plist).ok().as_deref() == Some(previous)
+                });
+            if can_restore_previous && let Err(recovery) = bootstrap_agent(agent, launchctl, uid) {
+                eprintln!("Hot Sheet could not reload the previous terminal relay: {recovery}");
+            }
+            return Err(error.into());
+        }
+        bootstrap_agent(agent, launchctl, uid)?;
         if loaded {
             InstallOutcome::Updated
         } else {
