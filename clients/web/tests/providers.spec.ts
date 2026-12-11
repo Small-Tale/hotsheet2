@@ -16,6 +16,7 @@ import { isFeedbackNeeded } from '../src/feedback-needed';
 import type { PermissionDecision, PermissionScope } from '../src/permission-notifications';
 import { PHONE_NAVIGATION_STATE_KEY } from '../src/phone-navigation-history';
 import { projectScopedServerPath } from '../src/project-bridge';
+import { TOAST_MIN_MS } from '../src/toast-lifetime';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
 import { edgeAllowances, normalAllowances } from '../src/ux-demo/provider-allowance-fixtures';
@@ -33286,9 +33287,19 @@ test('keeps failed gallery markup through retry or discard (HS2-VXCSMZ, HS2-8SD6
   expect(attempts).toBe(3);
 });
 
+// These gallery checks need the short acknowledgement to survive their interactions.
+async function holdShortGalleryToast(page: Page): Promise<void> {
+  await page.addInitScript((shortestLifetime) => {
+    const original = window.setTimeout.bind(window);
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      original(handler, delay === shortestLifetime ? 600_000 : delay, ...rest)) as typeof window.setTimeout;
+  }, TOAST_MIN_MS);
+}
+
 test('keeps the markup-saved toast clear of the gallery zoom controls at wide and phone widths (HS2-DSW9TY)', async ({
   page,
 }) => {
+  await holdShortGalleryToast(page);
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
@@ -33320,6 +33331,10 @@ test('keeps the markup-saved toast clear of the gallery zoom controls at wide an
       record.__toastToggles = [];
     });
     await gallery.getByRole('button', { name: 'Finish markup' }).click();
+    // Wait for the new toast to enter the top layer before measuring it.
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __toastToggles: string[] }).__toastToggles.at(-1)))
+      .toBe('open');
     await expect(toast).toContainText(/saved\./);
     await expect(gallery.getByRole('button', { name: 'Annotate media' })).toBeVisible();
     // The toast sits above the whole footer strip, so the zoom group stays visible and clickable.
@@ -33335,19 +33350,16 @@ test('keeps the markup-saved toast clear of the gallery zoom controls at wide an
     expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(zoomBox.y);
     expect(toastBox.x + toastBox.width).toBeLessThanOrEqual(width);
     expect(toastBox.y).toBeGreaterThanOrEqual(0);
-    // The toast re-entered the top layer after the modal gallery opened, so it draws above the gallery
-    // rather than behind its translucent surface (a stack left open from an earlier toast would not).
-    expect(await page.evaluate(() => (window as unknown as { __toastToggles: string[] }).__toastToggles.at(-1))).toBe(
-      'open',
-    );
     await expect(gallery.getByRole('button', { name: 'Zoom In' })).toBeEnabled();
     await gallery.getByRole('button', { name: 'Zoom In' }).click({ trial: true });
-    // Let the Web Awesome show animation (inside the item's shadow root) settle for the capture.
-    await page.waitForTimeout(500);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-dsw9ty-markup-saved-toast-${width}.png` });
     await gallery.getByRole('button', { name: 'Close image gallery' }).click();
     await expect(gallery).toHaveCount(0);
-    // With the gallery gone the stack returns to the viewport edge for the next toast.
+    // Closing the gallery returns the live toast to the app, where drawer clearance still applies.
+    await expect(page.locator('body > wa-toast')).toHaveCount(1);
+    await toast.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(toast).toHaveCount(0);
     await expect
       .poll(() =>
         page
@@ -33361,12 +33373,7 @@ test('keeps the markup-saved toast clear of the gallery zoom controls at wide an
 test('keeps a toast dismissible over the modal media gallery and lifts one already showing when it opens (HS2-M2G31B)', async ({
   page,
 }) => {
-  // Hold each toast past its 2.5 s lifetime so every step below runs while it is still on screen.
-  await page.addInitScript(() => {
-    const original = window.setTimeout.bind(window);
-    window.setTimeout = ((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
-      original(handler, delay === 2_500 ? 600_000 : delay, ...rest)) as typeof window.setTimeout;
-  });
+  await holdShortGalleryToast(page);
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
