@@ -54,7 +54,9 @@ deviation live in `.rulesync/rules/project-local.md`; generic role guidance is
 maintained in `plugins/shared/role-skills/` and mirrored by
 `scripts/sync-role-skills.mjs`. The full
 package stage catalog is `scripts/check-full.sh`; push and its hook use the same
-receipt-backed default. Policy and measured limits: [affected local verification](29-affected-local-verification.md)
+receipt-backed default. `scripts/local-gate.mjs` also handles `--host-only`
+for CI outages, including native-stage selection and receipt isolation
+(HS2-B5GH05). Policy and measured limits: [affected local verification](29-affected-local-verification.md)
 (HS2-RS0FFT).
 HS2-3ZJBRM splits the local floor into repository formatting, cross-package
 policy tests, script-local tooling tests, and web-source lint in

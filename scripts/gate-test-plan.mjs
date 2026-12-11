@@ -19,6 +19,8 @@ export function planEstimate(plan) {
 
 export function validateTestPlan(manifest, state) {
   if (!manifest || manifest.version !== 1) throw new Error('HS2-RRNZYN: test plan needs version 1.');
+  if ((manifest.host_only ?? false) !== Boolean(state.hostOnly))
+    throw new Error('HS2-B5GH05: test plan host-only mode changed; review and replan for this mode.');
   if (!nonempty(manifest.ticket) || manifest.ticket !== state.profile.ticket)
     throw new Error('HS2-RRNZYN: test plan ticket does not match the resolved ticket.');
   if (manifest.tree !== state.tree || manifest.base !== state.base)
@@ -85,8 +87,9 @@ export function verifyTestPlanSelection(manifest, prepared) {
   );
 }
 
-export function testPlanPath(cache, { tree, base, ticket }) {
-  return join(cache, 'plans', `${hash({ tree, base, ticket })}.json`);
+export function testPlanPath(cache, { tree, base, ticket, host_only }) {
+  const identity = { tree, base, ticket, ...(host_only ? { host_only } : {}) };
+  return join(cache, 'plans', `${hash(identity)}.json`);
 }
 
 export function storedTestPlan(cache, identity) {

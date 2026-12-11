@@ -21,6 +21,8 @@ import { ciBrowserMatrix, gateBrowserCoverage, WORKFLOWS } from './browser-engin
 import { edgePreviewForRepo } from './gate-edge-plan.mjs';
 import { cargoGateOutputs } from './gate-cargo-output.mjs';
 import { platformCfgForRepo } from './platform-cfg.mjs';
+import { CORE_TARGETS, TAURI_TARGETS } from './platform-matrix.mjs';
+import { TARGET as windowsCfgTarget } from './windows-cfg-check.mjs';
 import {
   contractInputsChanged,
   highImpactBrowserChange,
@@ -806,7 +808,7 @@ function prepareSmoke(repo, baseRef, versions, options) {
     options.proposed?.length
   )
     throw new Error(
-      '--smoke cannot be combined with --full, --ticket, --tier, --t2-stage, --propose-stage or --budget.',
+      '--smoke cannot be combined with --full, --ticket, --tier, --t2-stage, --propose-stage, --budget or --host-only.',
     );
   const state = collect(repo, baseRef);
   const checks = smokeStages(repo);
@@ -888,14 +890,31 @@ export function webTestSources(repo) {
   return [tests, binary];
 }
 
+// HS2-B5GH05: record the platform matrix this host cannot cover and exclude the dedicated cross-target stage.
+function hostOnlyEvidence(omittedChecks) {
+  const { platform, arch } = process;
+  const os = { darwin: 'macos', win32: 'windows' }[platform] ?? platform;
+  const targetArch = arch === 'x64' ? 'x86_64' : arch;
+  return {
+    platform,
+    arch,
+    omittedTargets: [...CORE_TARGETS, ...TAURI_TARGETS]
+      .filter((target) => target.os !== os || target.arch !== targetArch)
+      .map((target) => target.target),
+    omittedChecks: omittedChecks.map(({ cwd, command }) => ({ cwd, command, target: windowsCfgTarget })),
+  };
+}
+
 export function prepare(repo, baseRef, full = false, versions, options = {}) {
   if (options.smoke) {
-    if (full)
+    if (full || options.hostOnly)
       throw new Error(
-        '--smoke cannot be combined with --full, --ticket, --tier, --t2-stage, --propose-stage or --budget.',
+        '--smoke cannot be combined with --full, --ticket, --tier, --t2-stage, --propose-stage, --budget or --host-only.',
       );
     return prepareSmoke(repo, baseRef, versions, options);
   }
+  if (options.hostOnly && options.budgetMs !== undefined)
+    throw new Error('--host-only cannot be combined with --budget.');
   const state = collect(repo, baseRef);
   const edgePreview = edgePreviewForRepo(repo, state.base, state.changes);
   const profile = options.profile ?? readTicketProfile(repo, { ticket: options.ticket, dirty: state.dirty });
@@ -903,8 +922,13 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
     throw new Error(`--tier ${options.tier} conflicts with ${profile.ticket} tag tier:${profile.tier}.`);
   const tier = options.tier ?? profile?.tier ?? 'T1';
   // HS2-ZGS7JP: CI First budgets every tier, T2 included, and defers the rest to CI.
-  const bestEffort = profile?.bestEffort === true;
-  if (!bestEffort && tier === 'T2' && (options.budgetMs !== undefined || profile?.budgetMs !== undefined))
+  const bestEffort = !options.hostOnly && profile?.bestEffort === true;
+  if (
+    !options.hostOnly &&
+    !bestEffort &&
+    tier === 'T2' &&
+    (options.budgetMs !== undefined || profile?.budgetMs !== undefined)
+  )
     throw new Error('T2 analyzed selection has no time budget; omit --budget.');
   const stages = parseCheckScript(readFileSync(join(repo, 'scripts/check-full.sh'), 'utf8'));
   const selected = plan({
@@ -940,7 +964,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
         : null,
     }),
     bestEffort && !highImpactBrowser && !profile?.browser,
-    { earlySpecimenInventory: bestEffort, kerfChanged: kerfDependenciesChanged(repo, state) },
+    { earlySpecimenInventory: profile?.bestEffort === true, kerfChanged: kerfDependenciesChanged(repo, state) },
   ).map((stage) =>
     highImpactBrowser
       ? {
@@ -992,25 +1016,39 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
     if (!performance.length) throw new Error('testing:perf has no configured baseline for these changed paths.');
     affected.push(...performance);
   }
+  const omitted = options.hostOnly
+    ? affected.filter((stage) => stage.command === 'node scripts/windows-cfg-check.mjs')
+    : [];
+  const hostOnly = options.hostOnly ? hostOnlyEvidence(omitted) : null;
+  const eligible = omitted.length ? affected.filter((stage) => !omitted.includes(stage)) : affected;
   const config = budgetConfig(repo);
-  const budgetMs = bestEffort
-    ? (options.budgetMs ?? profile.budgetMs)
-    : tier === 'T2' || profile?.deep
-      ? null
-      : (options.budgetMs ?? profile?.budgetMs ?? config.defaultBudgetMs);
+  const budgetMs = hostOnly
+    ? null
+    : bestEffort
+      ? (options.budgetMs ?? profile.budgetMs)
+      : tier === 'T2' || profile?.deep
+        ? null
+        : (options.budgetMs ?? profile?.budgetMs ?? config.defaultBudgetMs);
   const budgeted = selectBudget({
-    stages: [...selected.stages.filter((stage) => !stage.selected), ...affected],
+    stages: [...selected.stages.filter((stage) => !stage.selected), ...eligible],
     changes: state.changes,
     history: options.timingHistory ?? loadTimingHistory(timingPath(repo)),
     budgetMs,
     tier,
     analyzed: options.analyzed ?? [],
     proposed: options.proposed ?? [],
-    full: selected.mode === 'full' || profile?.deep === true,
-    fullReason: profile?.deep ? 'deep-testing tag' : 'full fallback',
+    full: Boolean(hostOnly) || selected.mode === 'full' || profile?.deep === true,
+    fullReason: hostOnly ? 'affected host-native check' : profile?.deep ? 'deep-testing tag' : 'full fallback',
     bestEffort,
-    browserCaseCounts: browserCaseCounts(repo, affected),
+    browserCaseCounts: browserCaseCounts(repo, eligible),
   });
+  for (const stage of omitted) {
+    budgeted.stages.push({
+      ...stage,
+      selected: false,
+      budgetReason: 'cross-target check omitted in host-only mode',
+    });
+  }
   const chosen = budgeted.selected;
   // HS2-PNBH4X: refuse a stale or missing install in any selected Node package, and bind the exact
   // installed tree into every receipt so evidence from one install is never reused for another.
@@ -1030,6 +1068,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
     proposed: options.proposed ?? [],
     profile: profileIdentity,
     testPlan: options.testPlan ? planIdentity(options.testPlan) : null,
+    ...(hostOnly ? { hostOnly } : {}),
     tools,
     dependencies,
     platform: process.platform,
@@ -1052,6 +1091,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
     edgePreview,
     ...selected,
     ...budgeted,
+    ...(hostOnly ? { hostOnly } : {}),
     profile,
     checks,
     testPlan: options.testPlan ?? null,
@@ -1171,9 +1211,10 @@ export function browserBudgetLine(browser) {
 
 /** HS2-A7X8F5: a handoff quotes this so nobody reads a pass on this host as other-platform evidence. */
 function logPlatformCfg(prepared, log) {
-  if (prepared.platformCfg?.files.length) log(`Platform cfg code deferred to CI: ${prepared.platformCfg.summary}`);
+  const scope = prepared.hostOnly ? 'outside host-only verification' : 'deferred to CI';
+  if (prepared.platformCfg?.files.length) log(`Platform cfg code ${scope}: ${prepared.platformCfg.summary}`);
   if (prepared.linuxWatcher && !prepared.linuxWatcher.runsHere)
-    log(`Linux-only watcher tests deferred to CI: ${prepared.linuxWatcher.summary}`);
+    log(`Linux-only watcher tests ${scope}: ${prepared.linuxWatcher.summary}`);
 }
 
 export function runGate(options = {}) {
@@ -1195,6 +1236,7 @@ export function runGate(options = {}) {
     profile,
     testPlan,
     smoke = false,
+    hostOnly = false,
     cargoOutputs = runner ? undefined : cargoGateOutputs(repo),
     log = console.log,
     env = withoutGitRepositoryEnv(process.env),
@@ -1220,6 +1262,7 @@ export function runGate(options = {}) {
     ticket,
     profile,
     smoke,
+    hostOnly,
     cargoOutputs,
     timingHistory: loadTimingHistory(timingPath(repo)),
   };
@@ -1232,9 +1275,9 @@ export function runGate(options = {}) {
     const resolved = profile ?? readTicketProfile(repo, { ticket, dirty: initial.dirty });
     const manifest = testPlan
       ? JSON.parse(readFileSync(resolve(repo, testPlan), 'utf8'))
-      : storedTestPlan(cache, { tree: initial.tree, base: initial.base, ticket: resolved.ticket });
+      : storedTestPlan(cache, { tree: initial.tree, base: initial.base, ticket: resolved.ticket, host_only: hostOnly });
     if (manifest) {
-      validateTestPlan(manifest, { ...initial, profile: resolved });
+      validateTestPlan(manifest, { ...initial, profile: resolved, hostOnly });
       if (analyzed?.length && JSON.stringify(analyzed) !== JSON.stringify(manifest.analyzed))
         throw new Error('HS2-RRNZYN: --t2-stage conflicts with the reviewed test plan.');
       if (proposed?.length && JSON.stringify(proposed) !== JSON.stringify(manifest.proposed))
@@ -1292,9 +1335,9 @@ export function runGate(options = {}) {
   const budgetLabel = before.budgetMs === null ? 'none' : `${before.budgetMs}ms`;
   const receiptPath = join(before.cache, `${before.key}.json`);
   const compatibility = resolve(repo, git(repo, ['rev-parse', '--git-path', 'hotsheet-root-gate']));
-  // HS2-9G0M3V: a smoke receipt is not root-gate evidence, so it never writes or clears the
-  // root-gate marker that serial prerequisite resumption reads.
-  const marker = before.smoke ? null : join(compatibility, before.tree);
+  // Serial prerequisite resumption reads the ordinary root-gate marker. Smoke and host-only
+  // receipts have their own scope and leave this marker untouched.
+  const marker = before.smoke || before.hostOnly ? null : join(compatibility, before.tree);
   const writeMarker = () => {
     if (!marker) return;
     mkdirSync(compatibility, { recursive: true });
@@ -1317,6 +1360,14 @@ export function runGate(options = {}) {
     return launchGateJob(repo, before.checks, jobArgs, { env });
   }
   const progress = jobPlanKey ? gateJobProgress(before.checks, jobPlanKey, jobWrite) : null;
+  if (before.hostOnly) {
+    const { platform, arch, omittedTargets, omittedChecks } = before.hostOnly;
+    log(
+      `Host-only verification (HS2-B5GH05) on ${platform}/${arch}; omitted matrix targets: ${omittedTargets.join(', ') || 'none'}`,
+    );
+    for (const { cwd, command, target } of omittedChecks)
+      log(`Omitted cross-target check for ${target}: ${cwd}: ${command}`);
+  }
   try {
     cargoOutputs?.assertOwned(before.checks, { initialize: !verify });
   } catch (error) {
@@ -1331,7 +1382,7 @@ export function runGate(options = {}) {
   const attempt = {
     id: `local:${randomUUID()}`,
     source: 'local',
-    cohort: `local-${before.mode}-${before.tier ?? 'T1'}`,
+    cohort: `local-${before.hostOnly ? 'host-only-' : ''}${before.mode}-${before.tier ?? 'T1'}`,
     startedAt: gateStarted,
     selected: selectedChecks,
     deferred: deferredChecks,
@@ -1584,6 +1635,7 @@ export function runGate(options = {}) {
           }
         : {}),
       browserCoverage,
+      ...(before.hostOnly ? { hostOnly: before.hostOnly } : {}),
       platformCfg: before.platformCfg,
       linuxWatcher: before.linuxWatcher,
       results,
@@ -1633,6 +1685,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const allowed = new Set([
       '--plan',
       '--full',
+      '--host-only',
       '--verify-receipt',
       '--base',
       '--timings',
@@ -1675,6 +1728,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         jobPlanKey: args.includes('--job-plan-key') ? args[args.indexOf('--job-plan-key') + 1] : undefined,
         inspect: args.includes('--plan'),
         full: args.includes('--full'),
+        hostOnly: args.includes('--host-only'),
         verify: args.includes('--verify-receipt'),
         base: args.includes('--base') ? args[args.indexOf('--base') + 1] : undefined,
         budgetMs: args.includes('--budget') ? parseBudget(args[args.indexOf('--budget') + 1]) : undefined,

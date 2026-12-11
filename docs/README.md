@@ -211,7 +211,9 @@ Local verification: [29-affected-local-verification.md](29-affected-local-verifi
 defines the affected package/browser gate, receipt invalidation, and full CI boundary
 (HS2-RS0FFT). Configured development strategies require a reviewed, exact-tree
 test plan with selected checks, explicit deferrals, and receipt binding
-(HS2-RRNZYN). Throughput validation remains HS2-H86J3G; HS2-DAA8AB's 2026-12-09 replay of CI
+(HS2-RRNZYN). During a CI outage, `scripts/check.sh --host-only` selects all
+affected native stages and records omitted coverage in a separate receipt
+(HS2-B5GH05). Throughput validation remains HS2-H86J3G; HS2-DAA8AB's 2026-12-09 replay of CI
 escapes against today's selection is in docs/29.
 The measured browser-like test investigation is
 [dom-test-pilot-2026-11-10.md](dom-test-pilot-2026-11-10.md) (HS2-3FQNGT).

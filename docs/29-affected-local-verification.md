@@ -742,6 +742,23 @@ changes still receive real-app visual review at wide, medium, and narrow sizes,
 including resize transitions. Overlapping tickets in an authorized batch share
 one review of the combined result.
 
+## Host-only verification
+
+During a declared CI outage, preview with `scripts/check.sh --host-only --plan`
+and run `scripts/check.sh --host-only` on the committed tree (HS2-B5GH05).
+The gate selects all affected native stages without a planning or runtime
+deadline. Add `--full` to select the full local catalog for the host. The
+`--budget` and `--smoke` options are incompatible with host-only verification.
+
+The plan, log and passing receipt name the host OS and architecture, omitted
+platform matrix targets, and excluded cross-target checks such as the Windows
+GNU Clippy pass on macOS. Verify the receipt by adding `--verify-receipt` to the original host-only
+command with its selection arguments. Reviewed plans, when required
+by the configured strategy, carry `"host_only": true`. Each mode uses its own
+plan and receipt. The ordinary gate owns the root-gate marker, and the push
+script enforces publication requirements. Record the outage and local results in the
+ticket as required by [the outage policy](34-development-strategies.md#ci-outage-fallback-hs2-8c276f).
+
 ## Evidence and push
 
 The executor hashes the committed tree, baseline, toolchain evidence, selected

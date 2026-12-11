@@ -17,12 +17,13 @@ Activate host-only verification automatically when the maintainer or provider
 reports that CI is unavailable, or when an outage prevents starting or checking
 the required runs. A failed or pending run follows the configured strategy.
 
-Run all affected checks for the current machine's OS and architecture. Expand
-the local budget so CI First does not leave affected host checks to the outage.
-Skip remote CI and every non-local platform check, including cross-target
-checks. If the gate wrapper selects a non-local stage, use its affected plan to
-run the host-native stages and record their outcomes. Keep the repository's
-test isolation, review, and publication safeguards.
+Run `scripts/check.sh --host-only` for all affected checks for the current
+machine's OS and architecture (HS2-B5GH05). The gate selects affected native
+checks without the CI First time limit. Skip remote CI and every non-local
+platform check, including cross-target checks. Keep the repository's test
+isolation, review, and publication safeguards. See
+[affected local verification](29-affected-local-verification.md#host-only-verification)
+for planning and receipt verification.
 
 Record the outage evidence, exact tree, host platform, commands and results,
 and omitted platform coverage in the ticket. Host results are the verification

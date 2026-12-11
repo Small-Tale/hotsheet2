@@ -2818,6 +2818,78 @@ test('HS2-140YMZ CI First validates route/OpenAPI completeness before an affecte
   assert.ok(!ran.includes(nextest), 'a route mismatch stops the gate before broad Rust tests');
 });
 
+test('HS2-B5GH05 selects all affected native stages and reports cross-target omissions', (t) => {
+  const f = fixture(t);
+  f.put('crates/hotsheet-cli/src/lib.rs', 'pub fn changed() {}\n');
+  f.git('add', 'crates/hotsheet-cli/src/lib.rs');
+  f.git('commit', '--quiet', '-m', 'synthetic Rust change');
+  const profile = ciFirstProfile();
+  const windows = 'node scripts/windows-cfg-check.mjs';
+  const ordinary = prepare(f.repo, undefined, false, f.options.versions, { profile });
+  assert.ok(ordinary.checks.some((stage) => stage.command === windows));
+  for (const full of [false, true]) {
+    const native = prepare(f.repo, undefined, full, f.options.versions, { profile, hostOnly: true });
+    const commands = native.checks.map((stage) => stage.command);
+    assert.ok(commands.includes('cargo lint'));
+    assert.ok(commands.includes('cargo nextest run --all-features --status-level leak'));
+    assert.ok(commands.includes('npm run build'));
+    assert.ok(!commands.includes(windows));
+    assert.equal(native.mode, full ? 'full' : 'selected');
+    assert.equal(native.bestEffort, false);
+    assert.equal(native.budgetMs, null);
+    assert.deepEqual(native.deferred, []);
+    assert.deepEqual(native.hostOnly.omittedChecks, [{ cwd: '.', command: windows, target: 'x86_64-pc-windows-gnu' }]);
+    assert.ok(native.hostOnly.omittedTargets.includes(process.platform === 'linux' ? 'macos-arm64' : 'linux-arm64'));
+    assert.equal(native.hostOnly.arch, process.arch);
+  }
+  assert.throws(
+    () => prepare(f.repo, undefined, false, f.options.versions, { profile, hostOnly: true, budgetMs: 1 }),
+    /--host-only cannot be combined with --budget/,
+  );
+  assert.throws(
+    () => prepare(f.repo, undefined, false, f.options.versions, { hostOnly: true, smoke: true }),
+    /--smoke cannot be combined/,
+  );
+});
+
+test('HS2-B5GH05 runs after the CI First clock expires and isolates host-only receipts', (t) => {
+  const f = fixture(t);
+  const profile = ciFirstProfile();
+  const ordinary = { ...f.options, profile };
+  const host = { ...ordinary, hostOnly: true };
+  const prepareFor = (options) => prepare(f.repo, undefined, false, f.options.versions, options);
+  const plan = prepareFor(host);
+  const ordinaryPlan = prepareFor(ordinary);
+  const marker = join(f.repo, f.git('rev-parse', '--git-path', 'hotsheet-root-gate'), plan.tree);
+  let now = 0;
+  const ran = [];
+  const lines = [];
+  const runner = (stage) => {
+    now += 60_001;
+    ran.push(stage.command);
+    return { status: 0 };
+  };
+  assert.equal(runGate({ ...ordinary, runner, clock: () => now }), 0);
+  assert.ok(existsSync(marker), 'normal verification writes the ordinary gate marker');
+  assert.throws(() => runGate({ ...host, verify: true }), /No valid exact-input local gate receipt/);
+  assert.ok(existsSync(marker), 'host-only verification never clears the ordinary marker');
+  rmSync(marker);
+
+  ran.length = 0;
+  assert.equal(runGate({ ...host, runner, clock: () => now, log: (line) => lines.push(line) }), 0);
+  assert.deepEqual(
+    ran,
+    plan.checks.map((stage) => stage.command),
+  );
+  assert.ok(!existsSync(marker), 'host-only verification leaves the ordinary marker alone');
+  assert.match(lines.join('\n'), /Host-only verification/);
+  const receipt = JSON.parse(readFileSync(join(plan.cache, `${plan.key}.json`), 'utf8'));
+  assert.deepEqual(receipt.hostOnly, plan.hostOnly);
+  assert.equal(runGate({ ...host, verify: true }), 0);
+  rmSync(join(ordinaryPlan.cache, `${ordinaryPlan.key}.json`));
+  assert.throws(() => runGate({ ...ordinary, verify: true }), /No valid exact-input local gate receipt/);
+});
+
 test('HS2-ZGS7JP best effort budgets a T2 ticket, needs no analyzed selection or plan, and lists deferrals', (t) => {
   const f = fixture(t);
   const profile = ciFirstProfile();

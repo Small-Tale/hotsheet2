@@ -100,3 +100,17 @@ test('HS2-RRNZYN mandatory checks and deferred CI coverage cannot be waived by a
   validateTestPlan(unknown, state);
   assert.deepEqual(planEstimate(unknown), { known_ms: 0, unknown_checks: 1 });
 });
+
+test('HS2-B5GH05 keeps reviewed host-only and normal plans separate for one tree', (t) => {
+  const cache = mkdtempSync(join(tmpdir(), 'hs2-b5gh05-plan-'));
+  t.after(() => rmSync(cache, { recursive: true, force: true }));
+  const ordinary = manifest();
+  const hostOnly = { ...ordinary, host_only: true };
+  assert.throws(() => validateTestPlan(hostOnly, state), /host-only mode changed/);
+  assert.throws(() => validateTestPlan(ordinary, { ...state, hostOnly: true }), /host-only mode changed/);
+  validateTestPlan(hostOnly, { ...state, hostOnly: true });
+  rememberTestPlan(cache, ordinary);
+  rememberTestPlan(cache, hostOnly);
+  assert.deepEqual(storedTestPlan(cache, ordinary), ordinary);
+  assert.deepEqual(storedTestPlan(cache, hostOnly), hostOnly);
+});
