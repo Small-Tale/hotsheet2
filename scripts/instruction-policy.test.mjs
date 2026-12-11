@@ -30,6 +30,21 @@ test('HS2-A47SCQ keeps one generated instruction owner and the local rule', () =
   assert.match(agents, /\.agents\/skills\/hotsheet\/SKILL\.md/);
 });
 
+test('HS2-5SGJYQ shares the Rulesync owner while keeping guidance sources local', () => {
+  assert.deepEqual(JSON.parse(read('.hotsheet2/guidance-owner.json')), {
+    owner: 'rulesync',
+    schema_version: 1,
+  });
+
+  const [, managedIgnore] = read('.gitignore').match(
+    /^# >>> Hot Sheet 2 \(managed; edit outside this block\) >>>\n([\s\S]*?)^# <<< Hot Sheet 2 <<</m,
+  ) ?? [];
+  assert.ok(managedIgnore, 'the managed Hot Sheet ignore block must exist');
+  assert.match(managedIgnore, /^\/\.hotsheet2\/\*$/m);
+  assert.match(managedIgnore, /^!\/\.hotsheet2\/guidance-owner\.json$/m);
+  assert.doesNotMatch(read('.gitignore'), /^!\/\.hotsheet2\/guidance-sources\.json$/m);
+});
+
 // HS2-JQAWX6 restored the workflow and UI judgment rules HS2-S2FZFM had dropped. Codex reads them only
 // when the project raises `project_doc_max_bytes` above this ceiling; HS2-S2FZFM's 28,000-byte target
 // is retired. Raise the ceiling only with a measured, reviewed reason.

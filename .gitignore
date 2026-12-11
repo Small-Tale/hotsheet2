@@ -3,15 +3,21 @@
 # applications can operate in one repository without overwriting each other.
 /.hotsheet/
 /.hs2-recovery/
-# HS2 project metadata is local except for the shared project settings file and the
-# project group and milestone registries, one committed file per entry (HS2-9KZSD4,
-# HS2-9PYNCN). Hot Sheet owns the block below and restores it when it writes into
+# HS2 project metadata is local except for the shared files and registries listed
+# below. Hot Sheet owns this block and restores it when it writes into
 # `.hotsheet2/` (HS2-61ZMVA).
 # >>> Hot Sheet 2 (managed; edit outside this block) >>>
 /.hotsheet2/*
 !/.hotsheet2/settings.json
 !/.hotsheet2/groups/
 !/.hotsheet2/milestones/
+!/.hotsheet2/orchestration.json
+!/.hotsheet2/orchestration-plan.json
+!/.hotsheet2/orchestration-policy.json
+!/.hotsheet2/orchestration-templates.json
+!/.hotsheet2/validation-profiles.json
+!/.hotsheet2/resource-claims.json
+!/.hotsheet2/guidance-owner.json
 # <<< Hot Sheet 2 <<<
 
 # --- Claude Code / AI-tool local + harness files ---
