@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Api } from './api';
+import { checkoutTicketCountsFixture } from './checkout-ticket-counts-fixture';
 import { githubAccountEndpoint } from './github-account-endpoint';
 import {
   parseAccountIdentity,
@@ -973,7 +974,11 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
   });
   it('accepts complete paged and provider queue rows', () => {
     const stored = { ...ticket, store: '/s' };
-    const page = { items: [stored], counts: { total: 1 }, next_cursor: 'v2.x' };
+    const page = {
+      items: [stored],
+      counts: checkoutTicketCountsFixture({ total: 1, queued: 1, open: 1 }),
+      next_cursor: 'v2.x',
+    };
     expect(parseTicketRow(stored)).toEqual(stored);
     expect(parseCheckoutTicketPage(page)).toEqual(page);
     const uncounted = { items: [], counts: null };

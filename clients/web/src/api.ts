@@ -1,5 +1,6 @@
 import { browserRandomId } from './browser-id';
 import { isTicketCollectionRead, responseChangeCursor, ticketReadCursors } from './change-read-gap';
+import type { CheckoutTicketCounts } from './checkout-ticket-counts-schema';
 import { ciClearQuery } from './ci-runs';
 import {
   type CommandDeliveryFailure,
@@ -741,6 +742,7 @@ export interface QueuedProviderResult {
   ticket: FullTicket;
 }
 export type { Checkout, CheckoutSource } from './checkout-response-schema';
+export type { CheckoutTicketCounts, SourceCompletion } from './checkout-ticket-counts-schema';
 export type {
   GuidanceBatchReview,
   GuidanceBatchSource,
@@ -883,32 +885,6 @@ export interface CheckoutTicketQuery extends CheckoutTicketFilters {
 export interface CheckoutTicketProjectionQuery extends CheckoutTicketFilters {
   /** Comma-separated row projection; `slug` and the source `store` are always kept. */
   fields: string;
-}
-export interface CheckoutTicketCounts {
-  total: number;
-  queued: number;
-  backlog: number;
-  archive: number;
-  trash?: number;
-  open: number;
-  up_next: number;
-  active: number;
-  /** Claims on other hosts; absent on older servers (HS2-J5HH6J). */
-  remote_active?: number;
-  started: number;
-  verified?: number;
-  completed_today: number;
-  completion_trend?: number[];
-  /** Each source's completion share, keyed the same on every host; absent on older servers (HS2-AP1ZCS). */
-  sources?: SourceCompletion[];
-}
-/** One source's completion numbers within checkout counts (HS2-AP1ZCS). */
-export interface SourceCompletion {
-  /** `instance:<store instance id>`, `store:<id>` for legacy store metadata, or `connection:<id>`. */
-  source: string;
-  started: number;
-  completed_today: number;
-  completion_trend: number[];
 }
 export interface CheckoutTicketPage<Row = TicketRow> {
   items: Row[];

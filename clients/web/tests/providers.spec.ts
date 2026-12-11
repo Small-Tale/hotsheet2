@@ -10,6 +10,7 @@ import WebSocket from 'ws';
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { ConversationMessage } from '../src/ai-conversation';
 import type { AdvisoryClaimStatus, ChangeEvent, FullTicket, MediaAnnotation, Note, TicketRow } from '../src/api';
+import { checkoutTicketCountsFixture } from '../src/checkout-ticket-counts-fixture';
 import type { ConversationExportPayload } from '../src/conversation-export';
 import { createConversationExportBridge } from '../src/conversation-export-bridge';
 import { CONVERSATION_DATABASE, CONVERSATION_RECORDS, type StoredConversation } from '../src/conversation-persistence';
@@ -16091,7 +16092,10 @@ test('shows Jira outbox attention, retry, discard, and a fresh v2 queued edit (H
     const path = decodeURIComponent(new URL(route.request().url()).pathname);
     if (path.endsWith('/tickets'))
       return route.fulfill({
-        json: { items: [row, external], counts: { total: 2, queued: 2, open: 2, up_next: 2, active: 0 } },
+        json: {
+          items: [row, external],
+          counts: checkoutTicketCountsFixture({ total: 2, queued: 2, open: 2, up_next: 2, started: 2 }),
+        },
       });
     if (path.endsWith('/tickets/jira-1:PROJ-7')) return route.fulfill({ json: externalFull });
     return route.fallback();
@@ -25490,7 +25494,7 @@ test('keeps primary 138-ticket interactions within the painted UI budget', async
   await page.route(/\/tickets(?:\?.*)?$/, (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     if (new URL(route.request().url()).searchParams.get('text') === 'PERF000')
-      return route.fulfill({ json: { items: [largeRows[1]], counts: { total: 1 } } });
+      return route.fulfill({ json: ticketsJson(route.request(), [largeRows[1]]) });
     return route.fulfill({
       json: ticketsJson(
         route.request(),
@@ -25787,7 +25791,7 @@ for (const viewport of [
       const url = new URL(route.request().url());
       if (url.searchParams.get('text') === 'QQRY00') {
         const items = url.searchParams.get('collection') === 'backlog' ? [] : [searchSlugRow];
-        return route.fulfill({ json: { items, counts: { total: items.length } } });
+        return route.fulfill({ json: ticketsJson(route.request(), items) });
       }
       if (url.searchParams.has('text')) return route.fallback();
       const rows = url.pathname.includes('/other-checkout/')
@@ -25796,7 +25800,7 @@ for (const viewport of [
       // `page_size` reads receive the page envelope (HS2-5T7QHE); the profile must feed the
       // same paged contract the app ships with, or its large project never renders.
       return route.fulfill({
-        json: url.searchParams.has('page_size') ? { items: rows, counts: { total: rows.length } } : rows,
+        json: ticketsJson(route.request(), rows),
       });
     });
     let connectionId: string | undefined;
@@ -34943,7 +34947,7 @@ test('pages the Archive newest-first in the active sort and appends older rows a
       start = Number(url.searchParams.get('cursor') ?? 0),
       body: Record<string, unknown> = {
         items: sorted.slice(start, start + size),
-        counts: { total: 260, queued: 0, backlog: 0, archive: 260, open: 0, up_next: 0, active: 0, started: 0 },
+        counts: checkoutTicketCountsFixture({ total: 260, archive: 260 }),
       };
     if (start + size < sorted.length) body.next_cursor = String(start + size);
     return route.fulfill({ json: body });
@@ -35011,7 +35015,7 @@ test('recovers from a stale Archive cursor by reloading page one instead of erro
       start = Number(url.searchParams.get('cursor') ?? 0),
       body: Record<string, unknown> = {
         items: archived.slice(start, start + size),
-        counts: { total: 260, queued: 0, backlog: 0, archive: 260, open: 0, up_next: 0, active: 0, started: 0 },
+        counts: checkoutTicketCountsFixture({ total: 260, archive: 260 }),
       };
     if (start + size < archived.length) body.next_cursor = String(start + size);
     return route.fulfill({ json: body });
@@ -37240,7 +37244,7 @@ test('switches and searches large ticket views without cloning every row into mo
     const query = new URL(route.request().url()).searchParams.get('text');
     if (!query) return route.fulfill({ json: ticketsJson(route.request(), largeRows) });
     const matches = largeRows.filter((ticket) => ticket.title.includes(query));
-    return route.fulfill({ json: { items: matches, counts: {} } });
+    return route.fulfill({ json: ticketsJson(route.request(), matches) });
   });
   await page.goto('/');
   await openMockedProject(page);

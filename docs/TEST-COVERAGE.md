@@ -5598,6 +5598,15 @@ private-directory removal, and preservation of the unexpected exception.
 - `clients/web/src/server-response-parsers.test.ts` covers legacy overview omissions,
   unfamiliar fields, malformed nested refs, wrong enum types and fractional rule versions.
 
+### Counted checkout page totals (HS2-BDE4K9)
+
+- `clients/web/src/checkout-count-envelope.test.ts` checks OpenAPI parity, complete
+  and older positive responses, extension preservation, missing totals, malformed known
+  values, and the ordinary board calculation that previously received NaN.
+- `clients/web/tests/checkout-ticket-counts-contract.spec.ts` checks native producer
+  counts, per-source completion data and count-free pages through the same Api used by
+  the shipped Queue and Columns. The existing real-server Columns test covers rendering.
+
 ### Provider account wire shape (HS2-FE0HBN)
 
 - Unit: `crates/hotsheet-ticketing/src/accounts.rs # hs2_fe0hbn_account_wire_shape_omits_unset_optionals`

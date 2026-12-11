@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { ticketsJson } from './ticket-page-fixture';
 
 const sourceProject = {
   id: 'source-project',
@@ -210,9 +211,7 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
       const results = query ? (target ? [canonical] : [...titleMatches, collision]) : rows;
       return route.fulfill({
         headers: target && query && !url.searchParams.has('page_size') ? { 'x-hotsheet-partial': 'true' } : undefined,
-        json: url.searchParams.has('page_size')
-          ? { items: results, counts: { all: results.length, queue: results.length, backlog: 0, archive: 0 } }
-          : results,
+        json: ticketsJson(request, results),
       });
     }
     if (!path.startsWith('/__hotsheet/')) return route.continue();

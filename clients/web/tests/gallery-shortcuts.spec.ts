@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
+import { ticketsJson } from './ticket-page-fixture';
 
 const row = {
   connection_id: 'git',
@@ -47,11 +48,7 @@ test('bare annotation shortcuts enter markup through its normal session at every
         },
       });
     if (path.endsWith('/tickets') && request.method() === 'GET')
-      return route.fulfill({
-        json: url.searchParams.has('page_size')
-          ? { items: [row], counts: { all: 1, queue: 1, backlog: 0, archive: 0 } }
-          : [row],
-      });
+      return route.fulfill({ json: ticketsJson(request, [row]) });
     if (path.endsWith('/checkouts/demo/tickets/git%3A1') && request.method() === 'GET')
       return route.fulfill({
         json: {

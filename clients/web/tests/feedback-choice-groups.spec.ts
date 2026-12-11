@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { backOnPhone, openTicketOnPhone, phoneReaderViews, ticketReader } from './phone-stack';
+import { ticketsJson } from './ticket-page-fixture';
 
 // HS2-83YCDP: a FEEDBACK NEEDED prompt with several CHOICE groups renders every group as its own
 // selection list (including the blank-line header form) and answers each group under its question.
@@ -106,11 +107,7 @@ async function mock(page: Page, where: 'note' | 'details', prompt = PROMPT) {
       return route.fulfill({ json: { ...ticket, feedback_needed: false } });
     }
     if (path.endsWith('/tickets') && request.method() === 'GET')
-      return route.fulfill({
-        json: url.searchParams.has('page_size')
-          ? { items: [row], counts: { all: 1, queue: 1, backlog: 0, archive: 0 } }
-          : [row],
-      });
+      return route.fulfill({ json: ticketsJson(request, [row]) });
     if (/\/tickets\/(git%3A1|HS2-GROUPS|1)$/.test(path) && request.method() === 'GET')
       return route.fulfill({ json: ticket });
     if (path.endsWith('/providers'))

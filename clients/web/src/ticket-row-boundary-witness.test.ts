@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Api } from './api';
+import { checkoutTicketCountsFixture } from './checkout-ticket-counts-fixture';
 import { ServerResponseShapeError } from './server-response-parsers';
 
+const counts = checkoutTicketCountsFixture({ total: 1, queued: 1, open: 1 });
 const fixture = {
   store: 'synthetic-source',
   connection_id: 'synthetic-source',
@@ -48,7 +50,7 @@ describe('HS2-55KMNR checkout row boundary', () => {
   });
 
   it('refuses a full row missing its qualified identity in a counted page', async () => {
-    serve({ items: [{ ...fixture, qualified_id: undefined }], counts: { total: 1 } });
+    serve({ items: [{ ...fixture, qualified_id: undefined }], counts });
     await expect(client().checkoutTicketPage(checkout)).rejects.toThrow(ServerResponseShapeError);
   });
 
@@ -98,10 +100,10 @@ describe('HS2-55KMNR checkout row boundary', () => {
 
   it('allows a counted projection to omit fields outside its request', async () => {
     const row = { slug: fixture.slug, store: fixture.store, title: fixture.title };
-    serve({ items: [row], counts: { total: 1 }, expression_applied: true });
+    serve({ items: [row], counts, expression_applied: true });
     await expect(client().checkoutTicketPage(checkout, 50, undefined, { fields: 'title' })).resolves.toEqual({
       items: [row],
-      counts: { total: 1 },
+      counts,
       expression_applied: true,
     });
   });

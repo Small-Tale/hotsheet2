@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { backOnPhone, openTicketOnPhone } from './phone-stack';
+import { ticketsJson } from './ticket-page-fixture';
 
 const row = {
   connection_id: 'git',
@@ -66,11 +67,7 @@ test('each image in one note opens its own gallery attachment', async ({ page })
         },
       });
     if (path.endsWith('/tickets') && request.method() === 'GET')
-      return route.fulfill({
-        json: url.searchParams.has('page_size')
-          ? { items: [row], counts: { all: 1, queue: 1, backlog: 0, archive: 0 } }
-          : [row],
-      });
+      return route.fulfill({ json: ticketsJson(request, [row]) });
     if (path.endsWith('/checkouts/demo/tickets/git%3A1') && request.method() === 'GET')
       return route.fulfill({ json: ticket });
     if (path.endsWith('/providers'))
