@@ -14,6 +14,7 @@ import {
   createProjectChangeWake,
   startProjectChangeStream,
 } from './project-change-poll';
+import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import { remoteProjectId } from './remote-projects/identity';
 
 const response = (cursor: number, kind?: string, overflow = false): PollResponse => ({
@@ -642,6 +643,49 @@ describe('project change WebSocket stream', () => {
     await Promise.resolve();
     expect(onEvents).toHaveBeenCalledTimes(1);
     stop();
+  });
+
+  it('starts a fresh handshake when a closed socket catch-up reports session loss (HS2-KENQ4F)', async () => {
+    const catchup = deferred<undefined>();
+    const lost = new Error(PROJECT_SESSION_LOST_MESSAGE);
+    const pollEvents = vi
+      .fn()
+      .mockResolvedValueOnce(response(4))
+      .mockImplementationOnce(() => catchup.promise.then(() => Promise.reject(lost)))
+      .mockResolvedValue(response(4));
+    const refresh = vi.fn().mockResolvedValue(undefined),
+      onError = vi.fn(),
+      sockets: FakeSocket[] = [];
+    const stop = startProjectChangeStream({
+      client: { pollEvents, changeWebSocketUrl: () => 'ws://localhost/project/ws/sync' },
+      refresh,
+      onError,
+      wait: vi.fn().mockResolvedValue(undefined),
+      openWebSocket: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        queueMicrotask(() => {
+          socket.open();
+        });
+        return socket as unknown as WebSocket;
+      },
+    });
+    try {
+      await vi.waitFor(() => {
+        expect(pollEvents).toHaveBeenCalledTimes(2);
+      });
+      sockets[0].close();
+      catchup.resolve(undefined);
+      await vi.waitFor(() => {
+        expect(sockets).toHaveLength(2);
+      });
+      expect(pollEvents.mock.calls.slice(0, 3).map(([cursor]) => cursor)).toEqual([undefined, 4, undefined]);
+      expect(onError).toHaveBeenCalledExactlyOnceWith(lost);
+      expect(refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      catchup.resolve(undefined);
+      stop();
+    }
   });
 
   it('falls back and backs off when an older socket sends a non-replayable event', async () => {

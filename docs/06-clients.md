@@ -2453,6 +2453,8 @@ checkout name>`, where the host is the machine name the peer last reported on th
   project, and the stream's bounded backoff paces retries; nothing polls on a timer. When the
   reopen fails, a toast says "Could not reconnect <project> after the host restarted: <reason>"
   once per lost episode, and later retries continue silently until one succeeds.
+  A session-lost reply from a closing socket's pending catch-up starts a fresh handshake
+  and rereads the ticket list after the project reopens (HS2-KENQ4F).
   A reopen the host reports as successful wakes the stream only once per lost episode
   (HS2-QKYMNJ): when the stream finds the session lost again before it was live, the reopen was
   futile, so the page shows the same toast once ("The host reopened <root>, but the project

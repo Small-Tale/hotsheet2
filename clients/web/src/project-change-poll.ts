@@ -1,4 +1,5 @@
 import type { Api, ChangeEvent, PollResponse } from './api';
+import { isProjectSessionLost } from './project-session-recovery';
 import { parseRemoteProjectId } from './remote-projects/identity';
 
 const TICKET_CHANGE_KINDS = new Set([
@@ -427,25 +428,28 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           ready = false,
           settled = false,
           failed = false,
+          failure: unknown,
           overflowed = false,
           reopen = false;
         const queued: unknown[] = [];
         let processing = Promise.resolve();
-        const finish = (reason?: unknown) => {
+        const finish = () => {
           if (settled) return;
           settled = true;
           globalThis.clearTimeout(openTimer);
           controller.signal.removeEventListener('abort', abort);
           void processing.finally(() => {
-            resolve({ reason, overflowed, reopen });
+            resolve({ reason: failure, overflowed, reopen });
           });
         };
         const fail = (reason: unknown) => {
           if (failed || overflowed) return;
           failed = true;
+          // Pending catch-up can report session loss after socket close starts finish().
+          failure = reason;
           options.onError?.(reason);
           const shouldClose = activeSocket?.readyState === 0 || activeSocket?.readyState === 1;
-          finish(reason);
+          finish();
           if (shouldClose) activeSocket?.close();
         };
         const accept = async (raw: unknown) => {
@@ -546,6 +550,10 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
         continue;
       }
       reconnecting = true;
+      if (isProjectSessionLost(outcome.reason)) {
+        cursor = undefined;
+        continue;
+      }
       if (!outcome.reason && !outcome.reopen) options.onError?.(new Error('Project change WebSocket closed.'));
       // HS2-Y0H2EE: use the same clock as socket stability so replay timing is testable.
       const fallbackStarted = now(),
