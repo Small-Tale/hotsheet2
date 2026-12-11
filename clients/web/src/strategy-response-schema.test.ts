@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  parseDevelopmentStrategyReport,
+  parseIntegrationStrategyReport,
+  ServerResponseShapeError,
+} from './server-response-parsers';
+
+const integrationReport = {
+  policy: { default: 'serial', future: 'policy', allowed: null },
+  registry: [{ name: 'serial', implemented: true, ticket: 'synthetic', summary: 'Test', future: 'registry' }],
+  future: 'discarded',
+};
+
+const developmentReport = {
+  policy: { version: 1, default: 'ci-first', green_main_goal_minutes: 60, custom: null, future: 'policy' },
+  effective: {
+    preset: 'ci-first',
+    source: 'project',
+    integration: 'serial',
+    local_gate: 'best-effort',
+    require_green_main_sha: true,
+    attribute_red_ci_before_completion: true,
+    push_without_receipt: false,
+    future: 'effective',
+  },
+  presets: ['ci-first'],
+  future: 'report',
+};
+
+const customStrategy = {
+  integration: 'serial',
+  local_gate: 'full-local',
+  minimum_tier: 'T1',
+  browser: true,
+  platform: false,
+  perf: false,
+  test_plan_timing: 'before-work',
+  ci_gate: 'CI',
+  red_ci_recovery: 'attribute-and-retry',
+  future: 'custom',
+};
+
+describe('strategy response schemas (HS2-NXF9H7)', () => {
+  it('normalizes legacy integration policy and keeps only nested extensions', () => {
+    expect(parseIntegrationStrategyReport(integrationReport)).toEqual({
+      policy: { ...integrationReport.policy, allowed: [] },
+      registry: integrationReport.registry,
+    });
+
+    const allowed = [
+      {
+        strategy: 'batch',
+        reason: 'Synthetic policy',
+        circuit_breaker: { max_red_batches: 2, max_red_minutes: 10, future: 'breaker' },
+        future: 'allowed',
+      },
+    ];
+    const policy = { ...integrationReport.policy, allowed };
+    expect(parseIntegrationStrategyReport({ ...integrationReport, policy, revision: 'fixture' })).toEqual({
+      policy,
+      registry: integrationReport.registry,
+      revision: 'fixture',
+    });
+  });
+
+  it('normalizes legacy development policy and keeps extensions on custom strategies', () => {
+    const effective = { ...developmentReport.effective, green_main_goal_minutes: null };
+    expect(parseDevelopmentStrategyReport(developmentReport)).toEqual({
+      ...developmentReport,
+      policy: { ...developmentReport.policy, custom: {} },
+      effective,
+    });
+
+    const policy = { ...developmentReport.policy, custom: { fixture: customStrategy } };
+    expect(
+      parseDevelopmentStrategyReport({
+        ...developmentReport,
+        policy,
+        effective: { ...developmentReport.effective, custom: customStrategy },
+      }),
+    ).toEqual({ ...developmentReport, policy, effective: { ...effective, custom: customStrategy } });
+  });
+
+  it('rejects invalid integration revisions and allowed strategies', () => {
+    expect(() => parseIntegrationStrategyReport({ ...integrationReport, revision: null })).toThrow(
+      ServerResponseShapeError,
+    );
+    expect(() =>
+      parseIntegrationStrategyReport({
+        ...integrationReport,
+        policy: { ...integrationReport.policy, allowed: [{ strategy: 'serial', reason: 'Invalid fixture' }] },
+      }),
+    ).toThrow(ServerResponseShapeError);
+  });
+
+  it('rejects invalid custom strategy values and fractional budgets', () => {
+    expect(() =>
+      parseDevelopmentStrategyReport({
+        ...developmentReport,
+        policy: { ...developmentReport.policy, custom: { fixture: { ...customStrategy, ci_gate: 'local' } } },
+      }),
+    ).toThrow(ServerResponseShapeError);
+    expect(() =>
+      parseDevelopmentStrategyReport({
+        ...developmentReport,
+        effective: { ...developmentReport.effective, local_budget_minutes: 1.5 },
+      }),
+    ).toThrow(ServerResponseShapeError);
+  });
+});
