@@ -15,16 +15,18 @@ if [[ "${1:-}" != prepared ]]; then
 fi
 
 deletes=()
-created=" "
+changed=" "
+written=" "
 while read -r old new ref; do
+  changed+="$ref "
   if [[ "$new" =~ ^0+$ ]]; then
     [[ "$ref" == refs/heads/* ]] || continue
     # `git branch -D` passes no expected old value (all zeros); read the tip, still present here.
     expected_old=$old
     [[ "$old" =~ ^0+$ ]] && old=$(git rev-parse --verify -q "$ref^{commit}" 2>/dev/null)
     [[ -n "$old" ]] && deletes+=("$old $ref $expected_old")
-  else
-    created+="$new "
+  elif [[ "$new" =~ ^[0-9a-f]+$ ]]; then
+    written+="$new "
   fi
 done
 
@@ -73,16 +75,42 @@ plain_move_source() {
 parent=$(ps -o args= -p "$PPID" 2>/dev/null || true)
 rename_source=$(plain_move_source "$parent" 2>/dev/null || true)
 
-# A branch whose tip carries no new patch relative to a remote main is shipped.
+# HS2-J80X5W: the prepared transaction still exposes old ref values. Only
+# unchanged refs and the objects being written can retain a deleted tip.
+ref_keeps_current_tip() {
+  [[ -n "$1" && "$changed" != *" $1 "* ]] || return 1
+  [[ -z "$2" || "$changed" != *" $2 "* ]]
+}
+
+existing_branch_retains() {
+  local tip=$1 refs candidate target
+  refs=$(git for-each-ref --format='%(refname) %(symref)' --contains "$tip" refs/heads refs/remotes 2>/dev/null) || return 1
+  while read -r candidate target; do
+    ref_keeps_current_tip "$candidate" "$target" && return 0
+  done <<< "$refs"
+  return 1
+}
+
+transaction_retains() {
+  local tip=$1 next
+  [[ "$written" == *" $tip "* ]] && return 0
+  # The list contains only object IDs from the prepared transaction.
+  for next in $written; do
+    git merge-base --is-ancestor "$tip" "$next" 2>/dev/null && return 0
+  done
+  return 1
+}
+
+# A branch whose tip carries no new patch relative to a surviving remote main is shipped.
 shipped_as_patches() {
-  local tip=$1 upstream comparison
-  while read -r upstream; do
-    [[ -z "$upstream" ]] && continue
+  local tip=$1 upstream target comparison
+  while read -r upstream target; do
+    ref_keeps_current_tip "$upstream" "$target" || continue
     # HS2-MRQDJW: a failed comparison can emit incomplete evidence.
     # HS2-5XM9BT: include every unmatched merge while filtering equivalent ordinary patches.
     comparison=$(git rev-list --right-only --cherry-pick "$upstream...$tip" -- 2>/dev/null) || continue
     [[ -z "$comparison" ]] && return 0
-  done < <(git for-each-ref --format='%(refname)' 'refs/remotes/*/main')
+  done < <(git for-each-ref --format='%(refname) %(symref)' 'refs/remotes/*/main')
   return 1
 }
 
@@ -90,10 +118,8 @@ status=0
 for entry in "${deletes[@]}"; do
   read -r tip ref expected_old <<< "$entry"
   [[ "$ref" == "$rename_source" && "$tip" == "$expected_old" ]] && continue
-  # Another local branch holding the same commits keeps them reachable.
-  [[ "$created" == *" $tip "* ]] && continue
-  git for-each-ref --format='%(refname)' --contains "$tip" refs/heads 2>/dev/null | grep -qvxF "$ref" && continue
-  [[ -n "$(git for-each-ref --count=1 --contains "$tip" refs/remotes 2>/dev/null)" ]] && continue
+  existing_branch_retains "$tip" && continue
+  transaction_retains "$tip" && continue
   shipped_as_patches "$tip" && continue
   short=${ref#refs/heads/}
   {

@@ -61,9 +61,12 @@ branch whose commits exist nowhere else. On 2026-12-10, worker handoffs held onl
 worktree branches were deleted and their objects pruned before integration. Deleting a
 branch also deletes its reflog, so nothing else kept the commits.
 
-The hook allows the delete when another local branch still contains the tip, or when any
-remote-tracking branch does. It also allows it when every commit is on a remote `main` as
-an equal patch, which covers a cherry-picked handoff. Patch equivalence requires
+The hook allows deletion when a local or remote-tracking branch retains the tip
+after the transaction. An exact or descendant tip written by the same transaction
+also keeps the work reachable. Proof from the existing refs excludes scheduled
+updates and deletions, including aliases to their prior values (HS2-J80X5W).
+A surviving remote `main` can also establish patch equivalence for a cherry-picked
+handoff. Patch equivalence requires
 a successful Git comparison. After a read failure, the hook can still accept
 proof from another tracking branch (HS2-MRQDJW). Each merge commit needs exact
 reachability because distinct resolutions can share the same parents (HS2-5XM9BT).

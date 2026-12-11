@@ -746,3 +746,66 @@ test('HS2-39Y68J forced renames protect each tip before Git removes its name', (
     f.dispose();
   }
 });
+
+test('HS2-J80X5W a transaction must leave a ref that retains each deleted tip', () => {
+  const f = fixture();
+  try {
+    const git = (...args) => run('git', args, f.repo).trim();
+    const base = git('rev-parse', 'main');
+    git('switch', '-q', '-c', 'handoff');
+    put(resolve(f.repo, 'handoff.txt'), 'synthetic handoff\n');
+    git('add', 'handoff.txt');
+    git('commit', '-q', '-m', 'Handoff patch');
+    const tip = git('rev-parse', 'handoff');
+    const descendant = git('commit-tree', `${tip}^{tree}`, '-p', tip, '-m', 'Retains handoff');
+    git('switch', '-q', 'main');
+    git('branch', 'copy', 'handoff');
+    git('config', 'core.hooksPath', '.githooks');
+
+    const transact = (...updates) =>
+      execFileSync('git', ['update-ref', '--stdin'], {
+        cwd: f.repo,
+        env: testGitEnv(),
+        input: ['start', ...updates, 'prepare', 'commit', ''].join('\n'),
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    const handoff = 'refs/heads/handoff';
+    const copy = 'refs/heads/copy';
+    const removeHandoff = `delete ${handoff}`;
+    const removeCopy = `delete ${copy}`;
+    const refused = (...updates) => {
+      assert.throws(() => transact(...updates), /HS2-WRNJXN: refusing to delete branch 'handoff'/);
+      assert.equal(git('rev-parse', handoff), tip);
+      assert.equal(git('rev-parse', copy), tip);
+    };
+
+    refused(removeHandoff, removeCopy);
+    refused(removeHandoff, `update ${copy} ${base} ${tip}`);
+
+    const tracking = 'refs/remotes/origin/main';
+    git('update-ref', tracking, tip);
+    refused(removeHandoff, removeCopy, `update ${tracking} ${base} ${tip}`);
+    refused(removeHandoff, removeCopy, `delete ${tracking}`);
+    assert.equal(git('rev-parse', tracking), tip);
+    git('update-ref', '-d', tracking);
+
+    git('symbolic-ref', tracking, copy);
+    refused(removeHandoff, removeCopy);
+    assert.equal(git('symbolic-ref', tracking), copy);
+    git('update-ref', '--no-deref', '-d', tracking);
+
+    const exact = 'refs/heads/exact';
+    transact(removeHandoff, removeCopy, `create ${exact} ${tip}`);
+    assert.equal(git('for-each-ref', '--format=%(refname)', handoff, copy), '');
+    assert.equal(git('rev-parse', exact), tip);
+
+    const next = 'refs/heads/descendant';
+    transact(`delete ${exact}`, `create ${next} ${descendant}`);
+    assert.equal(git('for-each-ref', '--format=%(refname)', exact), '');
+    assert.equal(git('rev-parse', next), descendant);
+    git('merge-base', '--is-ancestor', tip, next);
+  } finally {
+    f.dispose();
+  }
+});
