@@ -189,11 +189,11 @@ jobs:
 
       - name: Verify pinned ai-playbook guidance and snapshot tooling
         run: |
-          node --test scripts/instruction-policy.test.mjs scripts/sync-ai-playbook.test.mjs scripts/repository-env-isolation.test.mjs scripts/windows-line-endings.test.mjs
+          node --test --test-timeout=600000 scripts/instruction-policy.test.mjs scripts/sync-ai-playbook.test.mjs scripts/repository-env-isolation.test.mjs scripts/windows-line-endings.test.mjs
           node scripts/sync-ai-playbook.mjs --check --fetch
 
       - name: Validate feature double-coverage matrix
-        run: node --test scripts/check-test-coverage.test.mjs && node scripts/check-test-coverage.mjs
+        run: node --test --test-timeout=600000 scripts/check-test-coverage.test.mjs && node scripts/check-test-coverage.mjs
 
       - name: Install web client dependencies
         working-directory: clients/web
@@ -204,21 +204,21 @@ jobs:
         env:
           # Keep Ubuntu's global Zsh completion cache out of the disposable checkout (HS2-XM6M6M).
           skip_global_compinit: '1'
-        run: node --test --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/ci-cadence.test.mjs scripts/gate-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/integration-batch.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-edge-plan.test.mjs scripts/main-integration-window.test.mjs scripts/macos-dev-signing.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs
+        run: node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/ci-cadence.test.mjs scripts/gate-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/integration-batch.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-edge-plan.test.mjs scripts/main-integration-window.test.mjs scripts/macos-dev-signing.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs
 
       - name: Test browser shard completeness guard
-        run: node --test scripts/verify-playwright-shards.test.mjs
+        run: node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs
 
       - name: Verify pinned gitgist commit drafting
         run: |
           npm ci
-          node --test scripts/gitgist-tooling.test.mjs scripts/check-rulesync-generation.test.mjs
+          node --test --test-timeout=600000 scripts/gitgist-tooling.test.mjs scripts/check-rulesync-generation.test.mjs
       # AGENTS.md must equal the pinned Rulesync regeneration from the pinned ai-playbook commit (HS2-VA97HW).
       - name: Verify AGENTS.md equals the Rulesync regeneration
         run: node scripts/check-rulesync-generation.mjs --fetch
 
       - name: Validate the flaky-test quarantine list
-        run: node --test scripts/check-test-quarantine.test.mjs && node scripts/check-test-quarantine.mjs
+        run: node --test --test-timeout=600000 scripts/check-test-quarantine.test.mjs && node scripts/check-test-quarantine.mjs
 
       # nextest writes this JUnit report on every run (.config/nextest.toml, HS2-3PX1E4).
       - name: Slowest Rust tests

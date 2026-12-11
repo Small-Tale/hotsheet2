@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { desktopApp } from './desktop-draft-files-fixture';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 
 interface Box {
   x: number;
@@ -35,7 +36,6 @@ test('keeps the app toast clear of the terminal drawer restore button (HS2-T90WC
   baseURL,
   browserName,
 }) => {
-  test.setTimeout(120_000);
   // Hold each toast past its 2.5 s lifetime so the resize sequence runs while it is on screen.
   await context.addInitScript(() => {
     const original = window.setTimeout.bind(window);
@@ -80,7 +80,7 @@ test('keeps the app toast clear of the terminal drawer restore button (HS2-T90WC
         ),
       ).toBe('Show Terminal Drawer');
       // Let the Web Awesome show animation (inside the item's shadow root) settle for the capture.
-      await page.waitForTimeout(400);
+      await waitForSettledMotion(page);
       await page.screenshot({ path: `target/visual-captures/hs2-t90wcz-toast-${label}-${width}-${browserName}.png` });
     }
   } finally {

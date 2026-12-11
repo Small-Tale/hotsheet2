@@ -146,7 +146,6 @@ test('reveals a restored terminal workspace atomically and separates All Project
       });
     }
     if (path.endsWith('/terminals')) {
-      await new Promise((resolve) => setTimeout(resolve, 250));
       return route.fulfill({
         json: [
           { id: 'demo-shell', alive: true, busy: false, cwd: '/work/demo' },
@@ -172,18 +171,18 @@ test('reveals a restored terminal workspace atomically and separates All Project
       });
     return route.continue();
   });
-  const video = page.video();
+  const video = page.video(),
+    ticketRequest = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith('/tickets'));
   await page.goto('/');
   const restoring = page.locator('[data-project-restore-state="true"]');
-  await expect(restoring).toBeVisible();
-  await page.waitForTimeout(450);
+  await ticketRequest;
   await expect(restoring).toBeVisible();
   await expect(page.locator('[data-component="app-shell"]')).toHaveCount(0);
   await expect(page.locator('[data-component="terminal-drawer"]')).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-rpgs2s-atomic-restore-loading.png', fullPage: true });
   releaseTickets();
   const shell = page.locator('[data-component="app-shell"]');
-  await expect(shell).toBeVisible({ timeout: 5_000 });
+  await expect(shell).toBeVisible();
   await expect(restoring).toHaveCount(0);
   const drawer = page.locator('[data-component="terminal-drawer"]'),
     claimsFor = (terminalId: string) =>

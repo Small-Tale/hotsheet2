@@ -3373,7 +3373,7 @@ test('HS2-H03GBF a changed root test with an undeclared read fails locally under
 
   const profile = ciFirstProfile(1, ['tier:T1']);
   const plan = prepare(f.repo, undefined, false, f.options.versions, { profile });
-  const floor = 'node --test --import ./scripts/root-test-reads-preload.mjs scripts/platform-matrix.test.mjs';
+  const floor = 'node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs scripts/platform-matrix.test.mjs';
   const tooling = plan.checks.find((stage) => stage.group === 'tooling');
   assert.equal(plan.mode, 'full', 'a root script change keeps the full fallback');
   assert.ok(tooling, 'the whole tooling stage is still planned');

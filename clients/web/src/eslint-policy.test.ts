@@ -46,7 +46,7 @@ describe('web ESLint policy', () => {
     expect(config).toContain("name: 'dom-pilot'");
     expect(config).toContain("environment: 'jsdom'");
     expect(packageJson.scripts['test:unit:fast']).toContain('--project eslint-policy --project unit');
-    expect(config).not.toMatch(/\b(?:hookTimeout|testTimeout|maxWorkers)\b/);
+    expect(config).not.toMatch(/\bmaxWorkers\b/u);
   });
 
   it('HS2-V94A8M never waits for networkidle in browser tests while the change long poll stays open', () => {

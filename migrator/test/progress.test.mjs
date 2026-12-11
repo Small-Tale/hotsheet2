@@ -130,5 +130,5 @@ describe('measured export progress and complete attachment evidence', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 });

@@ -577,7 +577,7 @@ describe('cross-version export', () => {
       warning.mockRestore();
       rmSync(hs, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 
   it('bundled engine reads an OLD (0.3.x / v0.17.x) datadir — older schema, tables in template1', async () => {
     // Written by the old PGLite (0.3.x, which defaults its working DB to template1
@@ -601,7 +601,7 @@ describe('cross-version export', () => {
     } finally {
       rmSync(hs, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 
   it('reads a CURRENT (0.4.x / v0.18.0+) datadir end-to-end — tables in postgres, with edges', async () => {
     const hs = await makeDatadir(
@@ -620,7 +620,7 @@ describe('cross-version export', () => {
     } finally {
       rmSync(hs, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 });
 
 describe('attachments', () => {
@@ -757,7 +757,7 @@ describe('attachments', () => {
       rmSync(hs, { recursive: true, force: true });
       rmSync(outDir, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 });
 
 describe('column tolerance', () => {

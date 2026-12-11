@@ -470,7 +470,7 @@ before `lint:web` started, and an unused import in a web spec reached main.
 **Changed root tests check their reads before any suite (HS2-H03GBF).** A changed
 `scripts/*.test.mjs` from the tooling list, and every tooling test that
 `scripts/root-test-fixtures.json` declares for a changed file, also run in their own
-stage: `node --test --import ./scripts/root-test-reads-preload.mjs <those files>`. The
+stage: `node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs <those files>`. The
 stage belongs to the `always` floor, so it runs with the static checks and the CI First
 clock never defers it. A root script change selects the full gate, and the whole tooling
 stage runs after every suite, so on 2026-12-10 CI First deferred it twice

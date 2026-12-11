@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 
 import { descendantsIn, windowsProcessTable } from './windows-process-table.mjs';
 
@@ -17,7 +17,6 @@ const launcher = resolve(webRoot, 'scripts/owned-server.mjs');
 const vite = resolve(webRoot, 'node_modules/vite/bin/vite.js');
 const windows = process.platform === 'win32';
 // Process exits are awaited by state for up to 15 s each on a loaded gate host.
-vi.setConfig({ testTimeout: 30_000 });
 let fixtures;
 const recorded = [];
 const handles = [];
@@ -25,9 +24,9 @@ const handles = [];
 // They are swept by group id, which needs no process-table read: a pgid cannot name another process
 // while any member of the group is alive, so a successful group signal only reaches our fixtures.
 const groups = new Set();
-// HS2-XH1S69: an upper bound on every fixture's life, far beyond any test's bound, so a hard-killed
+// HS2-XH1S69: an upper bound on every fixture's life beyond the default test timeout, so a hard-killed
 // test run (no afterEach) cannot leave fixtures running for days.
-const FIXTURE_LIFETIME_MS = 5 * 60_000;
+const FIXTURE_LIFETIME_MS = 15 * 60_000;
 
 // The runner stands in for Playwright's test runner: detached webServer group, stdin pipe held open.
 const RUNNER = `
@@ -75,7 +74,7 @@ beforeAll(async () => {
     throw new Error('owned-server e2e cannot read the process table (`ps` unavailable); run it unsandboxed.');
   // Take the process-table helper's PowerShell cold start before any test's bounds start (HS2-S5BQRD).
   if (windows) await windowsProcessTable().warm();
-}, 150_000);
+});
 
 afterAll(async () => {
   if (windows) windowsProcessTable().close();
@@ -427,7 +426,7 @@ it('stops the real Vite fixture server and its esbuild service when the runner i
   } finally {
     await rm(cacheDir, { recursive: true, force: true });
   }
-}, 60_000);
+});
 
 if (!windows)
   it('sweeps an unrecorded foreign fixture and its SIGTERM-ignoring descendant by group (HS2-XH1S69)', async () => {

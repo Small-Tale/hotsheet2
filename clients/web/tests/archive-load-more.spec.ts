@@ -7,7 +7,6 @@ import { proxyFetch, realTicketServer } from './real-ticket-server';
 // to fetch only the first 200 rows and replace the list, so rows appended by Load more flashed and
 // vanished. A refresh now brings back every row already loaded for the same query.
 test('keeps rows appended by Load more when a concurrent change refreshes the list (HS2-9DF0DA)', async ({ page }) => {
-  test.setTimeout(180_000);
   const server = await realTicketServer();
   const ticketRequests: string[] = [];
   try {
@@ -65,11 +64,11 @@ test('keeps rows appended by Load more when a concurrent change refreshes the li
 
     // Another writer changes the project; the change event refreshes the open Archive list.
     ticketRequests.length = 0;
-    await server.request('/tickets', 'POST', { title: 'Concurrent change', category: 'task' });
-    await expect.poll(() => ticketRequests.length, { timeout: 20_000 }).toBeGreaterThan(0);
-    // The refresh asked for every loaded row, not just the first page, and the list kept them.
+    const refreshedTitle = 'Archived ticket updated by another writer';
+    await server.request(`/tickets/${ids.at(-1)}`, 'PATCH', { title: refreshedTitle });
+    // Seeing the updated title proves the browser applied the refresh before counting rows.
+    await expect(rows.filter({ hasText: refreshedTitle })).toHaveCount(1);
     expect(Math.max(...ticketRequests.map(Number))).toBeGreaterThanOrEqual(230);
-    await page.waitForTimeout(1_000);
     await expect(rows).toHaveCount(230);
     await page.screenshot({ path: 'target/visual-captures/hs2-9df0da-archive-after-change-1280.png' });
   } finally {

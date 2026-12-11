@@ -103,9 +103,10 @@ export default defineConfig({
   // needed a retry; each one gets a follow-up ticket (docs/test-quarantine.md, HS2-8YHY6V). Local runs
   // and the required `@ci-smoke` group never retry.
   retries: playwrightRetries(),
-  timeout: 60_000,
-  expect: { timeout: 10_000 },
+  timeout: 10 * 60_000,
+  expect: { timeout: 60_000 },
   webServer: {
+    timeout: 10 * 60_000,
     // The runner's stdin pipe bounds the server's lifetime: a runner ended by SIGTERM or SIGKILL
     // skips Playwright's teardown of this detached group, so EOF stops Vite instead (HS2-F6F8MA).
     // `exec` makes the launcher replace Playwright's `sh -c` and lead the group it sweeps: Ubuntu's

@@ -24,7 +24,7 @@ export const STAGE_GROUPS = {
   // HS2-V3R4JR: clippy for the Windows target, so Windows-only cfg errors fail before push.
   '.::node scripts/windows-cfg-check.mjs': 'rust',
   '.::cargo nextest run --all-features --status-level leak': 'rust',
-  '.::node --test scripts/verify-playwright-shards.test.mjs': 'tooling',
+  '.::node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs': 'tooling',
   '.::node scripts/check-test-coverage.mjs': 'always',
   'clients/web::node scripts/check-openapi-routes.mjs': 'always',
   '.::node scripts/check-test-quarantine.mjs': 'always',
@@ -95,7 +95,7 @@ export const ROOT_TOOLING_TESTS = [
 /** HS2-WC74CR: the tooling stage records what its tests read and fails on an undeclared fixture. */
 export const ROOT_TEST_READS_PRELOAD = './scripts/root-test-reads-preload.mjs';
 const rootTestCommand = (names, preload) =>
-  `node --test ${preload ? `--import ${preload} ` : ''}${names.map((name) => `scripts/${name}.test.mjs`).join(' ')}`;
+  `node --test --test-timeout=600000 ${preload ? `--import ${preload} ` : ''}${names.map((name) => `scripts/${name}.test.mjs`).join(' ')}`;
 /** Repository files and directories outside scripts/ that root tooling tests read (HS2-WC74CR). */
 export const ROOT_TEST_FIXTURES = readManifest(root);
 

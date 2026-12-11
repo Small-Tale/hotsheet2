@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
 import { expectProjectSidebarLayout, setLeftRail } from './project-sidebar-layout';
+import { waitForSettledMotion } from './settled-motion';
 
 test('HS2-4PNWAT keeps edited refs when a guidance refresh finishes before review', async ({ page }) => {
   await openDemoProject(page);
@@ -154,7 +155,7 @@ test('HS2-1YXCCW and HS2-F203CG review full pins in a settled responsive shell',
   });
   await pins.screenshot({ path: 'target/visual-captures/hs2-1yxccw-pins-medium.png' });
   // HS2-F203CG: the rails reach their endpoints before the resized main pane finishes painting.
-  await page.waitForTimeout(350);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-f203cg-guidance-medium.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(shell).toHaveAttribute('data-mobile', 'true');
@@ -704,7 +705,7 @@ test('Project guidance reviews local recommendations and keeps accept separate f
   const recommendationDialog = page.getByRole('dialog', { name: 'AI Guidance Recommendations' });
   await expect(recommendationDialog.getByText('New Guidance Recommendations Are Available')).toBeVisible();
   await expect(recommendationDialog.getByText('Evidence: Cargo.toml, Rust rule tags')).toHaveCount(2);
-  await page.waitForTimeout(400); // HS2-WEKNRD: capture after the dialog's entrance motion.
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-weknrd-dialog-wide.png' });
   await recommendationDialog.locator('[data-guidance-recommendations]').screenshot({
     path: 'target/visual-captures/hs2-qbxrfy-recommendations-wide.png',
@@ -1186,12 +1187,14 @@ test('project guidance picker searches, selects, applies, and reports versions a
   await visualRule.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'target/visual-captures/guidance-rules-phone.png' });
   await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'false');
   await expect(guidanceFooter).toBeVisible();
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/guidance-footer-medium.png' });
   await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'false');
   await expect(guidanceFooter).toBeVisible();
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/guidance-footer-wide-return.png' });
 });
 
@@ -1302,8 +1305,8 @@ test('Project guidance has its own Settings tab with an empty source state at wi
   await page.getByRole('button', { name: 'Project guidance' }).click();
   await setLeftRail(page, false, 'Settings Sidebar');
   await picker.getByText('Register a source to browse its rules and skills.').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(400);
   await expect(picker).toBeVisible();
+  await waitForSettledMotion(page);
   expect(await picker.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({ path: 'target/visual-captures/guidance-empty-tab-phone.png' });
 });
@@ -1324,10 +1327,10 @@ test('Project guidance reports a blocked bundled section at wide and phone sizes
     await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Project guidance' }).click();
     await setLeftRail(page, false, 'Settings Sidebar');
-    if (width === 390) await page.waitForTimeout(500);
     const picker = page.locator('[data-component="guidance-settings"]');
     await expect(picker.getByText('Bundled Guidance Needs Review')).toBeVisible();
     await expect(picker).toContainText('AGENTS.md: ticket-driven-work (local v1, bundled v6)');
+    await waitForSettledMotion(page);
     if (width === 390) {
       await expect(page.getByRole('button', { name: 'Show Settings Sidebar' })).toBeVisible();
       await page.evaluate(() => {
@@ -1381,13 +1384,13 @@ test('Project guidance keeps standalone Rulesync lock status separate from pinne
     await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Project guidance' }).click();
     await setLeftRail(page, false, 'Settings Sidebar');
-    if (width === 390) await page.waitForTimeout(500);
     const picker = page.locator('[data-component="guidance-settings"]');
     await expect(picker.getByText('Rulesync Lock Has Updates')).toBeVisible();
     await expect(picker).toContainText('Rulesync 38.0.0: outdated source locks');
     await expect(picker).toContainText('locked fcb8556bef14');
     await expect(picker).toContainText('observed 7cb9499a655a');
     await expect(picker).not.toContainText('Pinned to');
+    await waitForSettledMotion(page);
     expect(await picker.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
     await picker.screenshot({ path: `target/visual-captures/rulesync-outdated-${width}.png` });
     const localGuidance = picker.getByText('Hot Sheet saves unmarked local guidance');
@@ -1422,10 +1425,10 @@ test('HS2-C9FC2K shows pending Rulesync review until a ticket source is linked',
     await setLeftRail(page, true, 'Settings Sidebar');
     await page.getByRole('button', { name: 'Project guidance' }).click();
     await setLeftRail(page, false, 'Settings Sidebar');
-    if (width === 390) await page.waitForTimeout(500);
     const picker = page.locator('[data-component="guidance-settings"]');
     const notice = picker.getByText('Rulesync Guidance Review Pending');
     await expect(notice).toBeVisible();
+    await waitForSettledMotion(page);
     const box = await picker.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);

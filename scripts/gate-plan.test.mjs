@@ -142,8 +142,8 @@ test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-
       'cargo lint',
       'node scripts/windows-cfg-check.mjs',
       'cargo nextest run --all-features --status-level leak',
-      'node --test --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/ci-cadence.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-plan.test.mjs scripts/gate-edge-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/main-integration-window.test.mjs scripts/integration-batch.test.mjs scripts/macos-dev-signing.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs',
-      'node --test scripts/verify-playwright-shards.test.mjs',
+      'node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/ci-cadence.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-plan.test.mjs scripts/gate-edge-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/main-integration-window.test.mjs scripts/integration-batch.test.mjs scripts/macos-dev-signing.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs',
+      'node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs',
       'npm run lint',
       'npm run test:coverage',
       'npm run lint',
@@ -204,7 +204,7 @@ test('HS2-3ZJBRM scopes web lint and script-local tests by declared inputs', () 
 test('HS2-WC74CR selects the root tooling tests for a repository file they read as a fixture', () => {
   const tooling = stages.find((stage) => stageGroup(stage) === 'tooling');
   assert.ok(tooling);
-  assert.match(tooling.command, /^node --test --import \.\/scripts\/root-test-reads-preload\.mjs /);
+  assert.match(tooling.command, /^node --test --test-timeout=600000 --import \.\/scripts\/root-test-reads-preload\.mjs /);
   assert.ok(
     (ROOT_TEST_FIXTURES.fixtures['crates/hotsheet-cli/src/broken_pipe.rs'] ?? []).includes('gate-edge-plan'),
     'the recorded manifest names the fixture gate-edge-plan.test.mjs reads',
@@ -217,7 +217,7 @@ test('HS2-WC74CR selects the root tooling tests for a repository file they read 
   const readers = ROOT_TEST_FIXTURES.fixtures['crates/hotsheet-cli/src/broken_pipe.rs'];
   assert.equal(
     stage.command,
-    `node --test --import ./scripts/root-test-reads-preload.mjs ${ROOT_TOOLING_TESTS.filter((name) =>
+    `node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs ${ROOT_TOOLING_TESTS.filter((name) =>
       readers.includes(name),
     )
       .map((name) => `scripts/${name}.test.mjs`)
@@ -263,7 +263,7 @@ test('HS2-WC74CR selects the root tooling tests for a repository file they read 
   );
   assert.equal(
     added?.command,
-    'node --test --import ./scripts/root-test-reads-preload.mjs scripts/local-gate.test.mjs',
+    'node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs scripts/local-gate.test.mjs',
   );
 });
 
@@ -441,7 +441,7 @@ test('HS2-H03GBF a changed root test or fixture runs its tests under the preload
     directories: { 'clients/web/src/': ['local-gate'] },
     fixtures: { 'docs/13-drive-transport-interface.md': ['platform-matrix'] },
   };
-  const preload = 'node --test --import ./scripts/root-test-reads-preload.mjs';
+  const preload = 'node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs';
   // The 2026-12-10 escape: only the test changed.
   const changedTest = rootTestReadStage(['scripts/platform-matrix.test.mjs'], fixtures);
   assert.equal(changedTest.command, `${preload} scripts/platform-matrix.test.mjs`);

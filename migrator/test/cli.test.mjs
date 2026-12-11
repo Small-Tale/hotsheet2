@@ -85,7 +85,7 @@ describe('exporter command line (HS2-6JNDRY)', () => {
     `);
     await db.close();
     writeFileSync(join(hs, 'settings.json'), JSON.stringify({ appName: 'Synthetic', ticketPrefix: 'SYN' }));
-  }, 30000);
+  });
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -163,7 +163,7 @@ describe('exporter command line (HS2-6JNDRY)', () => {
     expect(events.map((event) => event.phase)).not.toContain('export_tickets');
     expect(events.at(-1)).toMatchObject({ phase: 'failed', error: expect.stringContaining('looks damaged') });
     expect(existsSync(out)).toBe(false);
-  }, 60000);
+  });
 
   it('accepts a dash-leading datadir after --', () => {
     const result = run(['--', '--not-a-flag']);
@@ -205,5 +205,5 @@ describe('exporter command line (HS2-6JNDRY)', () => {
     expect(result.status).toBe(0);
     expect(existsSync(join(cwd, 'hotsheet-export.json'))).toBe(true);
     expect(result.stderr).toContain('Wrote 2 ticket(s) to hotsheet-export.json');
-  }, 60000);
+  });
 });

@@ -8,6 +8,56 @@ import config from '../playwright.config';
 import { BRIDGE_OWNER_FILE } from '../scripts/playwright-bridge-home.mjs';
 import { projectTab } from '../tests/open-mocked-project';
 
+it('HS2-J0T5TF prevents new fixed Playwright waits', () => {
+  // HS2-35MB8R owns converting the remaining fixed waits. Lower the ceiling as they are removed.
+  const legacyWaits: Record<string, number> = {
+    'announcer.spec.ts': 4,
+    'bulk-status-sequencing.spec.ts': 2,
+    'change-poll-mux.spec.ts': 2,
+    'change-stream-worker.spec.ts': 4,
+    'client-update-notice.spec.ts': 2,
+    'compatibility.spec.ts': 3,
+    'dev-latency.spec.ts': 1,
+    'development-strategy-settings.spec.ts': 3,
+    'host-restart-session-recovery.spec.ts': 1,
+    'idle-cost.spec.ts': 1,
+    'markdown-click-edit.spec.ts': 3,
+    'milestones.spec.ts': 2,
+    'mobile-layout.spec.ts': 3,
+    'mobile-project-close.spec.ts': 3,
+    'project-sidebar-state.spec.ts': 3,
+    'project-startup.spec.ts': 4,
+    'project-tab-warm-cache.spec.ts': 6,
+    'providers.spec.ts': 172,
+    'saved-views.spec.ts': 4,
+    'search-scope.spec.ts': 3,
+    'staged-main-cadence.spec.ts': 2,
+    'systems.spec.ts': 2,
+    'terminal-clipboard.spec.ts': 6,
+    'terminal-drawer-bounds.spec.ts': 1,
+    'terminal-feedback.spec.ts': 5,
+    'terminal-liveness.spec.ts': 3,
+    'terminal-size-authority.spec.ts': 1,
+    'ticket-close.spec.ts': 1,
+    'ticket-edit-sequencing.spec.ts': 11,
+    'ticket-editor-autosave-transitions.spec.ts': 9,
+    'ticket-reader-stack.spec.ts': 9,
+    'touch-field-font.spec.ts': 2,
+    'typing-latency-profile.spec.ts': 26,
+    'ux-demo.spec.ts': 9,
+    'webkit-memory.spec.ts': 3,
+    'worker-availability.spec.ts': 4,
+    'worker-native-lifecycle.spec.ts': 4,
+  };
+  const tests = new URL('../tests/', import.meta.url);
+  for (const name of readdirSync(tests, { recursive: true, encoding: 'utf8' })) {
+    if (!/\.(?:spec|test)\.[cm]?[jt]sx?$/u.test(name)) continue;
+    const source = readFileSync(new URL(name, tests), 'utf8');
+    const waits = source.match(/\.waitForTimeout\s*\(/gu)?.length ?? 0;
+    expect(waits, name).toBeLessThanOrEqual(legacyWaits[name] ?? 0);
+  }
+});
+
 describe('Playwright output isolation (HS2-ZJJ4K6)', () => {
   it('rotates browser artifacts only under the generated directory excluded from UI doctor traversal', () => {
     expect(config.outputDir).toBe('target/playwright-test-results');
@@ -225,7 +275,7 @@ describe('Playwright action caps stay within the test budget (HS2-4DCFMG)', () =
   it('hs2_4dcfmg_no_uncommented_sub_budget_action_caps in tests/', () => {
     const tests = new URL('../tests/', import.meta.url),
       budget = config.timeout!;
-    expect(budget).toBe(60_000);
+    expect(budget).toBe(10 * 60_000);
     const offenders = readdirSync(tests)
       .filter((name) => name.endsWith('.ts'))
       .flatMap((name) =>

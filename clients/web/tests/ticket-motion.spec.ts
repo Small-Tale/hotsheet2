@@ -238,7 +238,7 @@ test('naturally moves a container overlay while both columns reflow together', a
 
 test('captures the container-stable cross-column overlay in flight', async ({ page }) => {
   await installFixture(page);
-  await page.evaluate(() => {
+  const capturedAnimations = await page.evaluateHandle(() => {
     const motion = (window as typeof window & { ticketMotion: typeof import('../src/ticket-motion') }).ticketMotion,
       source = document.querySelector<HTMLElement>('[data-column-id="not-started"]')!,
       destination = document.querySelector<HTMLElement>('[data-column-id="started"]')!;
@@ -258,8 +258,18 @@ test('captures the container-stable cross-column overlay in flight', async ({ pa
     const snapshot = motion.captureTicketMotion(document);
     destination.prepend(moving);
     motion.animateTicketMotion(snapshot, document, false);
+    const movingGhost = document.querySelector<HTMLElement>('[data-ticket-motion-ghost="move"]')!,
+      animations = [
+        ...source.getAnimations({ subtree: true }),
+        ...destination.getAnimations({ subtree: true }),
+        ...movingGhost.getAnimations(),
+      ];
+    for (const animation of animations) {
+      animation.pause();
+      animation.currentTime = 110;
+    }
+    return animations;
   });
-  await page.waitForTimeout(110);
   const ghost = page.locator('[data-ticket-motion-ghost="move"]');
   await expect(ghost).toBeAttached();
   await expect(ghost).not.toContainText('HS2-MOVING');
@@ -268,6 +278,10 @@ test('captures the container-stable cross-column overlay in flight', async ({ pa
     path: 'target/visual-captures/hs2-jgwtjj-ticket-motion-midflight-after.png',
     fullPage: true,
   });
-  await expect(page.locator('[data-ticket-motion-ghost="move"]')).toHaveCount(0);
+  await capturedAnimations.evaluate((animations) => {
+    for (const animation of animations) animation.finish();
+  });
+  await capturedAnimations.dispose();
+  await expect(ghost).toHaveCount(0);
   await expect(page.locator('[data-component="summary-row"][data-ticket-slug="HS2-MOVING"]')).toBeVisible();
 });

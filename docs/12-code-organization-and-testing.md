@@ -2178,9 +2178,15 @@ Every Playwright worker drives a browser against the one Vite dev server, so the
 CPU-bound on a single machine. Locally, `playwright.config.ts` starts from half the cores and gives
 back one worker per core of existing load beyond that half, down to three workers
 (`scripts/playwright-workers.mjs`, HS2-MHPHZB). CI keeps Playwright's default, and `--workers`
-or `HOTSHEET_PLAYWRIGHT_WORKERS` overrides the count. Tests get 60 s and assertions 10 s so a
-busy machine slows a run down instead of failing it. Tests still must wait for events or
-state, never for fixed delays.
+or `HOTSHEET_PLAYWRIGHT_WORKERS` overrides the count.
+
+The default maximum for an individual test is ten minutes in nextest, Playwright,
+Vitest, and the root Node test commands (HS2-J0T5TF). Playwright readiness assertions
+default to one minute and Vitest hooks to ten minutes. Suite and CI job budgets apply
+independently. Tests must tolerate a host running near CPU saturation. Synchronize
+on observable state, events, or explicit fixture handshakes. Advance a controlled
+clock when the test exercises time-dependent behavior. Never use a fixed
+wall-clock sleep to infer readiness.
 
 Local runs also lower their own CPU priority to nice 10 before Playwright starts its workers,
 browsers, and web server, which inherit it, so several parallel suites cannot starve the

@@ -1,5 +1,7 @@
 import { expect, type Locator, test } from '@playwright/test';
 
+import { waitForSettledMotion } from './settled-motion';
+
 /**
  * A submenu choice's icon and label insets once its submenu has finished opening. Wait for every
  * running animation in the document (and any ancestor shadow root), then require a few identical
@@ -164,7 +166,7 @@ test('keeps icon and label columns aligned across checked and plain rows (HS2-JF
     await model.hover();
     const choices = menu.getByRole('menu', { name: 'Model', exact: true }).locator(':scope > .kui-popup-menu__item');
     await expect(choices.first()).toBeVisible();
-    await page.waitForTimeout(400);
+    await waitForSettledMotion(page);
     const checked = await columns(choices.first()),
       other = await columns(choices.last());
     expect(Math.abs(checked.icon - other.icon)).toBeLessThan(1);

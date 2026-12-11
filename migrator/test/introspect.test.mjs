@@ -32,7 +32,7 @@ describe('introspectDatadir (HS2-Q77A53)', () => {
       await db.exec(DDL);
       await db.close();
     }
-  }, 60000);
+  });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   /** A fresh, empty temp root so leaked `hs1-introspect-*` directories are visible. */
@@ -71,7 +71,7 @@ describe('introspectDatadir (HS2-Q77A53)', () => {
     const tmpRoot = freshTmp();
     await expect(introspectDatadir(damaged, { log: () => {}, tmpRoot })).rejects.toThrow(/looks damaged/);
     expect(readdirSync(tmpRoot)).toEqual([]);
-  }, 30000);
+  });
 
   it('exits 2 with usage for bad arguments and 1 for a failure, and only runs as the entry script', () => {
     const run = (args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 60000 });
@@ -83,5 +83,5 @@ describe('introspectDatadir (HS2-Q77A53)', () => {
     const missing = run([join(root, 'missing', 'db')]);
     expect(missing.status).toBe(1);
     expect(missing.stderr).toMatch(/^hotsheet-introspect: \S/);
-  }, 60000);
+  });
 });

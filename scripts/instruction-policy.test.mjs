@@ -10,6 +10,19 @@ import { BASELINE_PATH, isProductionRustSource, swallowedResults, unreasonedCoun
 
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 
+test('HS2-J0T5TF keeps a ten-minute default per test across the test runners', () => {
+  for (const file of ['.config/nextest.toml', 'clients/web/src-tauri/.config/nextest.toml'])
+    assert.match(read(file), /slow-timeout = \{ period = "60s", terminate-after = 10 \}/u, file);
+  for (const file of ['clients/web/playwright.config.ts', 'spikes/kerf-webawesome/playwright.config.ts'])
+    assert.match(read(file), /^  timeout: 10 \* 60_000,/mu, file);
+  for (const file of ['clients/web/vitest.config.ts', 'migrator/vitest.config.mjs']) {
+    assert.match(read(file), /^    testTimeout: 10 \* 60_000,/mu, file);
+    assert.match(read(file), /^    hookTimeout: 10 \* 60_000,/mu, file);
+  }
+  for (const file of ['scripts/check-full.sh', '.github/workflows/ci.yml'])
+    assert.doesNotMatch(read(file), /\bnode --test (?!--test-timeout=600000 )/u, file);
+});
+
 test('HS2-A47SCQ keeps one generated instruction owner and the local rule', () => {
   const agents = read('AGENTS.md');
   const local = read('.rulesync/rules/project-local.md')

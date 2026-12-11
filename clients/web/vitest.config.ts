@@ -40,6 +40,8 @@ const testFiles = ['src/**/*.test.ts', 'scripts/**/*.test.mjs'];
 export default defineConfig({
   cacheDir: viteCacheDir,
   test: {
+    testTimeout: 10 * 60_000,
+    hookTimeout: 10 * 60_000,
     setupFiles: ['./src/source-format-matchers.ts'],
     // Vitest runs a project's globalSetup only when that project has files in the run. The
     // binary-spawning files form their own project whose setup builds the real CLI/server/

@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
 
 import type { FullTicket } from '../src/api';
+import { isMobileViewport } from '../src/mobile-layout';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 test('HS2-25TP3N saves human feedback and offers a project session chooser across resize', async ({ page }) => {
   const server = await realTicketServer();
@@ -98,30 +100,26 @@ test('HS2-25TP3N saves human feedback and offers a project session chooser acros
     // Hiding the inspector leaves the prompt up.
     await page.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
     await expect(choice).toBeVisible();
-    await page.setViewportSize({ width: 768, height: 850 });
-    await expect(choice).toBeVisible();
-    await page.waitForTimeout(500);
-    await expect
-      .poll(async () => {
-        const box = await choice.boundingBox();
-        return Boolean(box && box.x >= 0 && box.x + box.width <= 768);
-      })
-      .toBe(true);
-    await page.screenshot({ path: test.info().outputPath('feedback-chooser-medium.png') });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(choice).toBeVisible();
-    await page.waitForTimeout(500);
-    await expect
-      .poll(async () => {
-        const box = await choice.boundingBox();
-        return Boolean(box && box.x >= 0 && box.x + box.width <= 390);
-      })
-      .toBe(true);
-    await page.screenshot({ path: test.info().outputPath('feedback-chooser-narrow.png') });
-    await page.setViewportSize({ width: 1280, height: 850 });
-    await expect(choice).toBeVisible();
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: test.info().outputPath('feedback-chooser-wide-return.png') });
+    for (const [width, height, capture] of [
+      [768, 850, 'medium'],
+      [390, 844, 'narrow'],
+      [1280, 850, 'wide-return'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute(
+        'data-mobile',
+        String(isMobileViewport(width)),
+      );
+      await expect(choice).toBeVisible();
+      await waitForSettledMotion(page);
+      await expect
+        .poll(async () => {
+          const box = await choice.boundingBox();
+          return Boolean(box && box.x >= 0 && box.x + box.width <= width);
+        })
+        .toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`feedback-chooser-${capture}.png`) });
+    }
     await codex.click();
     await expect(choice).toHaveCount(0);
     await expect(page.locator('.app-toast, [data-component="app-toast"]').first()).toContainText('notified');

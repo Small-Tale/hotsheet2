@@ -150,7 +150,7 @@ describe('exportDatadir engine selection (HS2-D0V2NB)', () => {
       fetchMissingEngine: true,
       pgliteOptions: { database: 'postgres' },
     });
-  }, 30000);
+  });
 
   it('keeps every pglite-migrate cause when the fetched engine cannot open either database', async () => {
     openDataDir
@@ -159,5 +159,5 @@ describe('exportDatadir engine selection (HS2-D0V2NB)', () => {
     const hs = variant((db) => writeFileSync(join(db, 'PG_VERSION'), '18\n'));
     await expect(exportDatadir(hs, null)).rejects.toThrow(/postgres: postgres refused; template1: template1 refused/);
     expect(openDataDir).toHaveBeenCalledTimes(2);
-  }, 30000);
+  });
 });
