@@ -126,6 +126,7 @@ describe('web ESLint policy', () => {
     expect(offenders).toEqual([]);
   });
 
+  // HS2-3MM6RZ: the full-tree scan took 9.1 s at peak Mac load even without parent links.
   it('HS2-N8FTCK opens routeWebSocket upstreams only through the error-listening, stop-aware helper', () => {
     // `unrouteAll` leaves WebSocket routes installed, so after `stop()` a reconnecting page still
     // reaches the handler. A raw upstream socket opened there dials the stopped server, and without
@@ -143,25 +144,27 @@ describe('web ESLint policy', () => {
         if (!/\.[cm]?[jt]sx?$/.test(entry.name)) continue;
         const text = readFileSync(path, 'utf8');
         if (!text.includes('routeWebSocket(')) continue;
-        const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+        // HS2-3MM6RZ: this scan walks down the AST and supplies the source file for text and offsets.
+        const file = ts.createSourceFile(path, text, {
+          languageVersion: ts.ScriptTarget.Latest,
+          jsDocParsingMode: ts.JSDocParsingMode.ParseNone,
+        });
         const name = relative(tests, path).split(sep).join('/');
-        const visit = (node: ts.Node, handler: boolean) => {
-          if (
-            handler &&
-            ts.isNewExpression(node) &&
-            /WebSocket$/.test(node.expression.getText(file)) &&
-            !/WebSocketServer$/.test(node.expression.getText(file))
-          )
+        const inspectRoute = (node: ts.Node) => {
+          if (ts.isNewExpression(node) && node.expression.getText(file).endsWith('WebSocket'))
             offenders.push(`${name}:${String(file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1)}`);
-          const routed =
+          ts.forEachChild(node, inspectRoute);
+        };
+        const findRoute = (node: ts.Node) => {
+          if (
             ts.isCallExpression(node) &&
             ts.isPropertyAccessExpression(node.expression) &&
-            node.expression.name.text === 'routeWebSocket';
-          ts.forEachChild(node, (child) => {
-            visit(child, handler || routed);
-          });
+            node.expression.name.text === 'routeWebSocket'
+          )
+            inspectRoute(node);
+          else ts.forEachChild(node, findRoute);
         };
-        visit(file, false);
+        findRoute(file);
       }
     };
     scan(tests);
@@ -171,7 +174,7 @@ describe('web ESLint policy', () => {
     expect(helper).toMatch(/if \(stoppedHosts\.has\(host\)\) \{\n\s+closeRoute\(\);\n\s+return undefined;/);
     expect(helper).toContain("upstream.on('error', closeRoute);");
     expect(fixture).toMatch(/if \(host\) \{\n\s+stoppedHosts\.add\(host\);/);
-  });
+  }, 20_000);
 
   it('HS2-QY232J waits for the terminal drawer to finish opening before using New Drawer Item', () => {
     // New Drawer Item slides with the ~220 ms drawer-open transition; under load a click during it
@@ -296,9 +299,6 @@ describe('web ESLint policy', () => {
     expect(helper).toMatch(/event\.key === 'F10'/);
   });
 
-  // HS2-X3JM3J: each proof runs the real ESLint route; a typed lint of a src/ path builds the
-  // TypeScript program inside its case (2-13 s on a loaded gate host). The budget covers that work;
-  // no lint result is cached.
   describe('HS2-RY22P6 shares configuration setup across actual Node lint proofs', { timeout: 30_000 }, () => {
     const webRoot = join(import.meta.dirname, '..');
     const eslint = new ESLint({ cwd: webRoot });
@@ -308,11 +308,6 @@ describe('web ESLint policy', () => {
     beforeAll(async () => {
       // Config/plugin loading is shared setup, not the first file's lint work (HS2-RY22P6).
       await eslint.calculateConfigForFile(join(webRoot, 'eslint.config.mjs'));
-      // HS2-3VCGG1: the first typed lint of a src/ path builds the TypeScript program (3-5 s, far
-      // longer on a loaded gate host), which the first src/ proof paid inside its own 30 s case.
-      // Build it once here, under the same budget; each proof still runs its own real lint and no
-      // lint result is reused.
-      await eslint.lintText('export {};\n', { filePath: join(webRoot, 'src/trailing-task.test.ts') });
     }, 30_000);
     // HS2-2SPPTQ: preserve every real lint input without aggregating their work into one timed case.
     it.each([...scripts, 'eslint.config.mjs'])('HS2-2SPPTQ preserves HS2-HK6KMT lint coverage for %s', async (name) => {
@@ -330,43 +325,51 @@ describe('web ESLint policy', () => {
       expect(invalid.messages.map((message) => message.ruleId)).toContain('no-undef');
     });
 
-    it('HS2-K5E2KF rejects imports of the trailing-task implementation', async () => {
-      const [invalid] = await eslint.lintText(
-        "import { createTrailingTaskInternal } from './trailing-task-internal';\n",
-        {
-          filePath: join(webRoot, 'src/trailing-task.test.ts'),
-        },
-      );
-      expect(invalid.messages.map((message) => message.ruleId)).toContain('no-restricted-imports');
-      const publicSource = readFileSync(join(webRoot, 'src/trailing-task.ts'), 'utf8');
-      expect(publicSource.match(/^export (?:interface|function).*$/gm)).toEqual([
-        'export interface TrailingTask<T> {',
-        'export function createTrailingTask<T>(delayMs: number, run: (value: T) => void): TrailingTask<T> {',
-      ]);
-    });
+    describe('typed src lint proofs', () => {
+      beforeAll(async () => {
+        // HS2-3MM6RZ: the cold TS program took 61 s at peak Mac load. Only typed proofs wait for it.
+        // Keep the shared warm-up from HS2-3VCGG1. Each proof still runs its own lint.
+        await eslint.lintText('export {};\n', { filePath: join(webRoot, 'src/trailing-task.test.ts') });
+      }, 90_000);
 
-    it('HS2-ECT6FE rejects every form of the web APIs the desktop webview cannot show (HS2-JVSFES, HS2-WMZ6Z5)', async () => {
-      const forms = [
-        "alert('a');",
-        "confirm('a');",
-        "prompt('a');",
-        "window.alert('a');",
-        "window.confirm('a');",
-        "window.prompt('a');",
-        "globalThis.confirm('a');",
-        "self.prompt('a');",
-        "open('https://example.test');",
-        "window.open('https://example.test');",
-        "globalThis.open('https://example.test');",
-      ];
-      const [result] = await eslint.lintText(`${forms.join('\n')}\n`, {
-        filePath: join(webRoot, 'src/child-process.ts'),
+      it('HS2-K5E2KF rejects imports of the trailing-task implementation', async () => {
+        const [invalid] = await eslint.lintText(
+          "import { createTrailingTaskInternal } from './trailing-task-internal';\n",
+          {
+            filePath: join(webRoot, 'src/trailing-task.test.ts'),
+          },
+        );
+        expect(invalid.messages.map((message) => message.ruleId)).toContain('no-restricted-imports');
+        const publicSource = readFileSync(join(webRoot, 'src/trailing-task.ts'), 'utf8');
+        expect(publicSource.match(/^export (?:interface|function).*$/gm)).toEqual([
+          'export interface TrailingTask<T> {',
+          'export function createTrailingTask<T>(delayMs: number, run: (value: T) => void): TrailingTask<T> {',
+        ]);
       });
-      const banned = new Set(['no-alert', 'no-restricted-globals', 'no-restricted-properties']);
-      const flaggedLines = new Set(
-        result.messages.filter((message) => banned.has(message.ruleId ?? '')).map((message) => message.line),
-      );
-      expect([...flaggedLines].sort((left, right) => left - right)).toEqual(forms.map((_, index) => index + 1));
+
+      it('HS2-ECT6FE rejects every form of the web APIs the desktop webview cannot show (HS2-JVSFES, HS2-WMZ6Z5)', async () => {
+        const forms = [
+          "alert('a');",
+          "confirm('a');",
+          "prompt('a');",
+          "window.alert('a');",
+          "window.confirm('a');",
+          "window.prompt('a');",
+          "globalThis.confirm('a');",
+          "self.prompt('a');",
+          "open('https://example.test');",
+          "window.open('https://example.test');",
+          "globalThis.open('https://example.test');",
+        ];
+        const [result] = await eslint.lintText(`${forms.join('\n')}\n`, {
+          filePath: join(webRoot, 'src/child-process.ts'),
+        });
+        const banned = new Set(['no-alert', 'no-restricted-globals', 'no-restricted-properties']);
+        const flaggedLines = new Set(
+          result.messages.filter((message) => banned.has(message.ruleId ?? '')).map((message) => message.line),
+        );
+        expect([...flaggedLines].sort((left, right) => left - right)).toEqual(forms.map((_, index) => index + 1));
+      });
     });
 
     it('HS2-ECT6FE HS2-6S1346 HS2-0A7FWS allows no native dialog and opens windows only through openExternal', () => {
