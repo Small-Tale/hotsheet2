@@ -175,6 +175,96 @@ impl Fixture {
     }
 }
 
+#[tokio::test]
+async fn hs2_7cs248_rehosting_a_returned_store_retries_its_missing_watcher() {
+    use std::sync::{Arc, Barrier};
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new();
+    let linked = fixture.linked_store("linked.hs2", "LNK");
+    let instance_id = linked.ensure_instance_id().unwrap();
+    let id = multistore::store_url_id(&linked);
+    let away = fixture.root.join("away.hs2");
+
+    // Hosting publishes the entry before looking up permission rules. Hold that lock
+    // to move the actual store after publication and before watcher startup.
+    std::thread::scope(|scope| {
+        let held = fixture.state.permission_rule_paths.lock_or_recover();
+        let hosting = scope.spawn(|| fixture.state.host_store(linked.clone()));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !fixture.state.host.contains(&id) {
+            assert!(Instant::now() < deadline, "the store was not registered");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::rename(linked.root(), &away).unwrap();
+        drop(held);
+        assert!(hosting.join().unwrap().unwrap());
+    });
+    assert!(!linked.root().exists());
+    assert_eq!(fixture.watchers(), 0);
+
+    // The path alone cannot validate a different store's index or watcher.
+    let replacement = fixture.linked_store("linked.hs2", "OTHER");
+    assert_ne!(replacement.ensure_instance_id().unwrap(), instance_id);
+    assert!(!fixture.state.host_store(replacement).unwrap());
+    assert_eq!(fixture.watchers(), 0);
+    std::fs::rename(linked.root(), fixture.root.join("replacement.hs2")).unwrap();
+    std::fs::rename(&away, linked.root()).unwrap();
+    let restored = FsStore::open(linked.root()).unwrap();
+    let original = fixture.state.host.get(&id).unwrap();
+
+    let ready = Barrier::new(2);
+    std::thread::scope(|scope| {
+        let reopen = || {
+            ready.wait();
+            fixture.state.host_store(restored.clone()).unwrap()
+        };
+        let first = scope.spawn(reopen);
+        assert!(!reopen());
+        assert!(!first.join().unwrap());
+    });
+    assert_eq!(fixture.watchers(), 1, "the returned store has no watcher");
+    assert!(!fixture.state.host_store(restored.clone()).unwrap());
+    assert!(
+        !fixture
+            .state
+            .host_store(fixture.state.store.clone())
+            .unwrap()
+    );
+    assert_eq!(fixture.watchers(), 1, "rehosting spawned another watcher");
+    let retained = fixture.state.host.get(&id).unwrap();
+    assert!(Arc::ptr_eq(&retained.index, &original.index));
+    assert!(Arc::ptr_eq(&retained.freshness, &original.freshness));
+
+    let mut changes = fixture.state.subscribe();
+    let external = ops::create(
+        &restored,
+        Ulid::new(),
+        "LNK",
+        now(),
+        NewTicket {
+            title: "Created outside the server after rehosting".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let change = changes.recv().await.unwrap();
+            if change.store == id
+                && retained
+                    .read_index(|index| index.slug_candidates(&external.slug))
+                    .unwrap()
+                    == vec![external.id]
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the restarted watcher did not index the external write");
+}
+
 /// A source added to an open project is hosted and usable at once, and closing the project
 /// returns the hosted set and watcher count to their baseline.
 #[tokio::test]

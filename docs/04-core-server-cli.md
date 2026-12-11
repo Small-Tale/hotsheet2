@@ -1906,6 +1906,9 @@ deadline. The shared
   and note saves for the length of a whole-store read (HS2-P867K1).
   Watcher startup may create the direct `tickets/` child of an existing store. If the
   store has been removed, startup fails and leaves the original path absent (HS2-2CA8A9).
+  Explicitly rehosting the same registered store after it returns retries its missing
+  watcher and keeps the existing index. Concurrent reopens share one watcher. The
+  server startup path continues to own the primary store watcher (HS2-7CS248).
   Request handlers never run blocking store work on the async workers (HS2-9Z0Q8N): the
   router-wide `blocking_offload` layer runs every non-streaming request (auth plus handler)
   on tokio's blocking pool, so a handler stuck on a ticket-file `flock`, an index mutex, a
