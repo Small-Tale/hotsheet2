@@ -1264,6 +1264,10 @@ Reentrancy avoided`. So launchd itself runs a small relay in the per-user GUI (A
     `<home>/logs/terminal-relay.log`. A machine home other than `~/.hotsheet2` gets a label
     suffixed with a hash of that home, so a development or test home never replaces the
     real agent.
+  - **Desktop startup deadline (HS2-WN437Z).** The app waits up to ten seconds for its
+    bundled CLI to finish installation. If it times out, the app stops the installer's
+    process group, including helpers it spawned in that group, then starts the local
+    bridge. The LaunchAgent runs in its own launchd-managed process group.
   - **Idempotent install.** If the current definition is loaded and its relay answers,
     install changes nothing. For a changed definition, such as a moved binary, install stages the
     replacement before unloading the existing agent. A staging failure leaves the loaded agent
