@@ -1100,8 +1100,11 @@ while it is still writing. Setup creates a missing directory inside the project 
 a time from the existing project root and never recreates the root itself. A refresh that
 loses that race fails quietly instead of rebuilding the folder with `.codex/` or
 `opencode.json`, and the deleted project stays out of the remote project picker
-(HS2-4YEA4M). Machine-local targets outside the project, such as a client's user config,
-still create their parent directories.
+(HS2-4YEA4M). The server also keeps the checkout root absent if it disappears
+after project-open admission but before shared push-policy seeding or settings
+migration (HS2-7EQSWX). An existing checkout still receives its settings directory
+and migrated values. Machine-local targets outside the project, such as a client's
+user config, still create their parent directories.
 
 The stable local hosts (`npm run {prod,dev}:rebuild`) are deliberately pinned until the
 user restarts them: the production host runs startup copies of its client bundle and

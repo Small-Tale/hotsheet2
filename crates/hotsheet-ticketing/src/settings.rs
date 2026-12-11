@@ -201,6 +201,7 @@ pub struct Settings {
     project_root: PathBuf,
     legacy_roots: Vec<PathBuf>,
     project_owned: bool,
+    require_existing_project_root: bool,
     global_home: Option<PathBuf>,
 }
 
@@ -218,6 +219,7 @@ impl Settings {
             project_root: store_root.into(),
             legacy_roots: Vec::new(),
             project_owned: false,
+            require_existing_project_root: false,
             global_home: None,
         }
     }
@@ -230,6 +232,7 @@ impl Settings {
             legacy_roots: vec![project_root.clone()],
             project_root,
             project_owned: true,
+            require_existing_project_root: false,
             global_home: None,
         }
     }
@@ -255,6 +258,7 @@ impl Settings {
             project_root,
             legacy_roots,
             project_owned: true,
+            require_existing_project_root: false,
             global_home: None,
         }
     }
@@ -268,6 +272,13 @@ impl Settings {
         let mut settings = Self::new(project_root);
         settings.global_home = Some(global_home.into());
         settings
+    }
+
+    /// Scope writes to an already admitted project. A late write must not recreate a
+    /// project folder removed after admission. Machine-wide settings are independent.
+    pub fn requiring_existing_project_root(mut self) -> Self {
+        self.require_existing_project_root = true;
+        self
     }
 
     /// These settings with their machine-wide (Global) layer read from `global_home`, as a
@@ -742,7 +753,19 @@ impl Settings {
             .unwrap_or_else(|_| "{}".to_string());
         let path = self.path(scope);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            if !self.require_existing_project_root || scope == Scope::Global {
+                std::fs::create_dir_all(parent)?;
+            } else if self.project_owned {
+                // Create only the direct settings directory. If the project vanishes
+                // before this syscall or the atomic write, neither can recreate it.
+                match std::fs::create_dir(parent) {
+                    Ok(()) => {}
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::AlreadyExists && parent.is_dir() => {
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
         }
         let text = text + "\n";
         if !std::fs::read(&path).is_ok_and(|existing| existing == text.as_bytes()) {
@@ -1260,6 +1283,62 @@ mod tests {
         assert!(
             legacy_local.is_file(),
             "compatibility migration is non-destructive"
+        );
+    }
+
+    #[test]
+    fn hs2_7eqswx_open_settings_write_and_migrate_without_recreating_the_project() {
+        let fixture = tempfile::tempdir().unwrap();
+        let project = fixture.path().join("project");
+        let legacy_store = fixture.path().join("legacy-store");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::create_dir(&legacy_store).unwrap();
+        let settings = Settings::with_legacy_stores(&project, [&legacy_store])
+            .global_home_at(fixture.path().join("machine"))
+            .requiring_existing_project_root();
+        std::fs::write(
+            legacy_store.join(LEGACY_SHARED_FILE),
+            r#"{"legacy_setting":"preserved"}"#,
+        )
+        .unwrap();
+        settings.migrate_existing().unwrap();
+        let shared = project.join(SETTINGS_DIR).join(Scope::Shared.file_name());
+        assert!(shared.is_file());
+        assert_eq!(
+            settings.get("legacy_setting", Scope::Shared).unwrap(),
+            Some(serde_json::json!("preserved"))
+        );
+        settings
+            .set(
+                "push_policy",
+                serde_json::json!("push-per-ticket"),
+                Scope::Shared,
+            )
+            .unwrap();
+        assert_eq!(
+            settings.get("push_policy", Scope::Shared).unwrap(),
+            Some(serde_json::json!("push-per-ticket"))
+        );
+
+        let removed = fixture.path().join("removed");
+        std::fs::rename(&project, &removed).unwrap();
+        assert!(
+            settings
+                .set(
+                    "push_policy",
+                    serde_json::json!("push-per-ticket"),
+                    Scope::Shared
+                )
+                .is_err()
+        );
+        assert!(!project.exists());
+        assert!(settings.migrate_existing().is_err());
+        assert!(!project.exists());
+        assert!(
+            removed
+                .join(SETTINGS_DIR)
+                .join(Scope::Shared.file_name())
+                .is_file()
         );
     }
 

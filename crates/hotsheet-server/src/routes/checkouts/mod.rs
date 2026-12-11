@@ -86,7 +86,7 @@ pub(crate) async fn retry_pending_guidance(
 }
 
 fn schedule_setup_freshness(state: &AppState, checkout: &hotsheet_ticketing::checkouts::Checkout) {
-    let settings = checkout.settings();
+    let settings = checkout.settings().requiring_existing_project_root();
     let id = checkout.id.clone();
     if !state
         .setup_refreshes
@@ -439,7 +439,7 @@ pub(crate) async fn open_project(
     // Setup's plan writer adds a missing push policy. Seed it through Settings' locked
     // mutation before responding, so a background refresh cannot overwrite settings
     // saved immediately after a source-free project opens (HS2-TSXSH6).
-    let settings = checkout.settings();
+    let settings = checkout.settings().requiring_existing_project_root();
     if matches!(
         settings.get("push_policy", hotsheet_ticketing::Scope::Shared),
         Ok(None)

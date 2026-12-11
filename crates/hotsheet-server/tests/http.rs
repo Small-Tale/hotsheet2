@@ -10655,6 +10655,52 @@ args = ["--path", "{store}"]
 }
 
 #[tokio::test]
+async fn hs2_7eqswx_project_open_migration_does_not_recreate_a_removed_checkout() {
+    let (_primary, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let checkout = workspace.path().join("app");
+    let retired = workspace.path().join("removed-app");
+    let ticket_store = workspace.path().join("app.hs2");
+    std::fs::create_dir(&checkout).unwrap();
+    FsStore::init_git(&ticket_store, &StoreMetadata::new("APP")).unwrap();
+    std::fs::write(
+        ticket_store.join("hotsheet-settings.json"),
+        r#"{"enabled_plugins":[],"user_key":7}"#,
+    )
+    .unwrap();
+    let (st, mut refresh) = OpenBackgroundGate::install(
+        st.with_checkout_registry(workspace.path().join("checkouts.json")),
+        hotsheet_server::OpenBackgroundWork::SetupRefreshStarted,
+        hotsheet_server::OpenBackgroundWork::SetupRefreshFinished,
+    );
+    let opened = tokio::time::timeout(
+        OPEN_BACKGROUND_HANG_GUARD,
+        app(st).oneshot(authed(
+            "POST",
+            "/projects/open",
+            Some(&serde_json::json!({"root":checkout,"stores":[ticket_store]}).to_string()),
+        )),
+    )
+    .await
+    .expect("project open must not wait for the held setup refresh")
+    .unwrap();
+    assert_eq!(opened.status(), StatusCode::CREATED);
+    let settings: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(checkout.join(".hotsheet2/settings.json")).unwrap())
+            .unwrap();
+    assert_eq!(settings["push_policy"], "push-per-ticket");
+    assert_eq!(settings["user_key"], 7);
+
+    std::fs::rename(&checkout, &retired).unwrap();
+    refresh.release_and_finish().await;
+    assert!(
+        !checkout.exists(),
+        "legacy migration recreated the checkout"
+    );
+    assert!(retired.join(".hotsheet2/settings.json").is_file());
+}
+
+#[tokio::test]
 async fn hs2_52x9pn_opening_project_reports_a_refused_tool_config_and_refreshes_the_rest() {
     let (_primary, st) = state();
     let workspace = tempfile::tempdir().unwrap();

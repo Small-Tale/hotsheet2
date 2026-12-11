@@ -2430,6 +2430,13 @@ shared-settings replacement while a reader holds the previous file open in
 The checkout HTTP keyset test exercises opening a project and creating tickets
 while guidance setup refreshes the same settings file.
 
+HS2-7EQSWX covers project-open settings creation and legacy migration in
+`crates/hotsheet-ticketing/src/settings.rs`. The fixture moves the admitted checkout
+and verifies that neither a shared settings write nor migration recreates the old root.
+The HTTP test in `crates/hotsheet-server/tests/http.rs` holds the actual open-time migration,
+checks default seeding and legacy values on the existing checkout, then moves the checkout
+before resuming migration.
+
 HS2-X2A3C1 covers persisted-content command and kept-group revisions in server
 HTTP tests (stale editor, same-session overlap, missing precondition, restart),
 command workflow unit tests (tab conflict and draft retention), and the real-server
