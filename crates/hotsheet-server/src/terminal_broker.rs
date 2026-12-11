@@ -849,13 +849,25 @@ mod launch_relay;
 pub use launch_relay::run_launch_relay;
 
 fn broker_launch(current: Option<PathBuf>) -> (PathBuf, bool) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
     let sibling = current
         .as_ref()
         .and_then(|path| {
             path.parent()
                 .map(|dir| dir.join("hotsheet-terminal-broker"))
         })
-        .filter(|path| path.exists());
+        .filter(|path| {
+            path.is_file()
+                && CString::new(path.as_os_str().as_bytes()).is_ok_and(|name| {
+                    // SAFETY: name is a live, NUL-terminated pathname used only for an access check.
+                    unsafe {
+                        libc::faccessat(libc::AT_FDCWD, name.as_ptr(), libc::X_OK, libc::AT_EACCESS)
+                            == 0
+                    }
+                })
+        });
     if let Some(executable) = sibling {
         (executable, false)
     } else if let Some(exe) = current {
@@ -1261,7 +1273,28 @@ mod tests {
         std::fs::write(&server, "").unwrap();
         assert_eq!(broker_launch(Some(server.clone())), (server.clone(), true));
         let sibling = dir.path().join("hotsheet-terminal-broker");
+        // HS2-KCFF9T: neither a directory nor a non-executable file is a broker program.
+        std::fs::create_dir(&sibling).unwrap();
+        assert_eq!(broker_launch(Some(server.clone())), (server.clone(), true));
+        std::fs::remove_dir(&sibling).unwrap();
         std::fs::write(&sibling, "").unwrap();
+        std::fs::set_permissions(&sibling, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(broker_launch(Some(server.clone())), (server.clone(), true));
+        // A non-root owner cannot use another class's execute bits on its own file.
+        // SAFETY: geteuid takes no pointers and has no preconditions.
+        if unsafe { libc::geteuid() } != 0 {
+            std::fs::set_permissions(&sibling, std::fs::Permissions::from_mode(0o655)).unwrap();
+            assert_eq!(broker_launch(Some(server.clone())), (server.clone(), true));
+        }
+        std::fs::set_permissions(&sibling, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            broker_launch(Some(server.clone())),
+            (sibling.clone(), false)
+        );
+
+        let executable = dir.path().join("sibling-executable");
+        std::fs::rename(&sibling, &executable).unwrap();
+        std::os::unix::fs::symlink(&executable, &sibling).unwrap();
         assert_eq!(broker_launch(Some(server)), (sibling, false));
     }
 
