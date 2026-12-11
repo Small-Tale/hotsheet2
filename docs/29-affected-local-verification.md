@@ -760,7 +760,8 @@ command with its selection arguments. Reviewed plans, when required
 by the configured strategy, carry `"host_only": true`. Each mode uses its own
 plan and receipt. The ordinary gate owns the root-gate marker, and the push
 script enforces publication requirements. Record the outage and local results in the
-ticket as required by [the outage policy](34-development-strategies.md#ci-outage-fallback-hs2-8c276f).
+ticket as required by [the outage policy](34-development-strategies.md#ci-outage-fallback-hs2-8c276f),
+which also gives the separate verification and guarded publication commands.
 
 ## Evidence and push
 
