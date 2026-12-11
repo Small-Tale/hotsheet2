@@ -1,4 +1,5 @@
 //! HS2-R65SE1: invalid relay server paths fail before any launch control or agent write.
+#![cfg(unix)] // HS2-HGK6JB: the synthetic launchctl uses a Unix shell.
 #![cfg(target_os = "macos")]
 
 #[path = "../../test-support/workspace_bin.rs"]
