@@ -1093,9 +1093,14 @@ filenames and intent strings as inert text.
 
 ## 3.8 Concurrency & safety
 
-- **One index writer per machine per project**, guarded by a lightweight lock
-  (the server, or the CLI when no server runs). Readers use SQLite WAL mode for
-  concurrent reads.
+- **Concurrent readers and serialized writes.** The server and CLI can both write
+  the same store's index while WAL permits concurrent reads. SQLite serializes
+  write transactions with a 30-second busy timeout. The open lock covers opening,
+  initialization, and replacement, and is released before reconcile or rebuild
+  writes (§3.2, HS2-18FHVE). Each ticket write is atomic, including when nested in
+  a reconcile or rebuild (HS2-GSF7AH). A long CLI rebuild can exhaust the busy
+  timeout for another writer. The server's repair queue handles failed index
+  writes, and reconcile picks up stale rows after restart (§3.4).
 - **Corruption is a non-event.** A corrupt index is deleted and rebuilt from the ticket files.
   That holds wherever the corruption shows: at open, in the reconcile that follows open, in
   the server's watch reconcile (which then tells every client to reread), and in
