@@ -1781,10 +1781,24 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       rows = knownTicketRows(current.id).filter(
         (ticket) => targetKeys.includes(ticket.qualified_id) && isTrashedTicket(ticket),
       );
-    try {
-      for (const row of rows) await api.restoreCheckoutTicket(current.id, row.qualified_id);
-    } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+    let restored = 0;
+    let firstFailure: { slug: string; message: string } | undefined;
+    for (const row of rows) {
+      try {
+        await api.restoreCheckoutTicket(current.id, row.qualified_id);
+        restored += 1;
+      } catch (reason) {
+        firstFailure ??= { slug: row.slug, message: reason instanceof Error ? reason.message : String(reason) };
+      }
+    }
+    if (firstFailure) {
+      const message =
+        rows.length === 1
+          ? firstFailure.message
+          : `Restored ${restored} of ${rows.length} tickets. ${rows.length - restored} failed. ${firstFailure.slug} (${firstFailure.message})`;
+      reportBulkFailure(current, message);
+    } else if (rows.length > 0 && project()?.id === current.id) {
+      error.value = '';
     }
     await refreshProject({ showLoading: false });
   }

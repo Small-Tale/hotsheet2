@@ -7794,3 +7794,11 @@ and terminal dependencies anywhere in that chain.
 ### Rust toolchain gate preflight (HS2-YHG5HC)
 
 - `scripts/local-gate.test.mjs` accepts a plan with the pinned tools and rejects mismatched Rust, Cargo, or Cargo Clippy before the stage runner is invoked.
+
+### Partial Trash restore (HS2-0WD9AQ)
+
+`clients/web/tests/trash-restore.spec.ts` selects five tickets in the shipped
+Trash view backed by a real server. One refused restore leaves only that ticket
+in Trash, the other four regain their previous status, and the visible report
+names the refusal and counts both outcomes. A later retry restores the last
+ticket. The test captures the report at desktop, medium, and phone widths.

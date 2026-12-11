@@ -179,7 +179,10 @@ A Trash view appears directly below Archive while the project has soft-deleted
 tickets and moved tombstones, never Queue-owned Verified tickets. The board projection
 enforces that boundary even if a provider returns a mixed-status page. When every selected ticket is in Trash, the ticket menu
 offers Restore from Trash, which returns each ticket to the status recorded before it was
-deleted (Not Started when that is unknown). The Trash header also offers Empty Trash when
+deleted (Not Started when that is unknown). Restore attempts every selected ticket.
+If a batch has failures, the report gives the totals restored and failed and names
+the first refusal. Failed tickets remain in Trash and can be retried (HS2-0WD9AQ).
+The Trash header also offers Empty Trash when
 the checkout has a git-backed ticket source. Its confirmation states the number of tickets
 that will be permanently removed from the active store and that git history retains the
 files. Confirming closes the dialog immediately, projects an empty Trash, and returns to a
