@@ -9,6 +9,7 @@ import {
   TurnStreamReplayGuard,
   withHumanActor,
 } from './api';
+import { checkoutTicketCountsFixture } from './checkout-ticket-counts-fixture';
 import { RealtimeIncompatibleError } from './realtime-channel';
 import { serverInFlightCount } from './server-busy';
 
@@ -943,7 +944,9 @@ describe('bounded whole-checkout reads', () => {
   it('keeps counts and summary days on ordinary checkout pages', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(JSON.stringify({ items: [], counts: { total: 0 } }), { status: 200 }));
+      .mockResolvedValue(
+        new Response(JSON.stringify({ items: [], counts: checkoutTicketCountsFixture() }), { status: 200 }),
+      );
     await new Api('/api').checkoutTicketPage('demo', 50, 'v2.next', { sort: 'title' });
     const url = new URL(fetchMock.mock.calls[0][0] as string, 'http://host');
     expect(url.searchParams.get('page_size')).toBe('50');

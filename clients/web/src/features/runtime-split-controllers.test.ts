@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiHttpError, type CheckoutTicketQuery, type TicketRow } from '../api';
 import { ticketReadCursors } from '../change-read-gap';
+import { checkoutTicketCountsFixture } from '../checkout-ticket-counts-fixture';
 import type { ProjectCloseDialogState } from '../components/project-close-dialog';
 import type { ProjectRestoreFailure } from '../components/project-restore-error';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
@@ -1376,7 +1377,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         return Response.json({
           items: params.has('cursor') ? [row('HS2-PAGE2')] : [row('HS2-PAGE1')],
           next_cursor: params.has('cursor') ? null : 'second',
-          counts: { total: 2, queued: 2, backlog: 0, archive: 0, open: 2, up_next: 0, active: 2, started: 2 },
+          counts: checkoutTicketCountsFixture({ total: 2, queued: 2, open: 2, active: 2, started: 2 }),
         });
       }),
     );
@@ -1467,7 +1468,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
               ? [{ ...row('HS2-LATE', true), tags: ['x'], group: 'orchestration' }]
               : [row('HS2-LATE', true)],
           next_cursor: boolean && !params.has('cursor') ? 'second' : null,
-          counts: { total: 2, queued: 2, backlog: 0, archive: 0, open: 2, up_next: 0, active: 0, started: 2 },
+          counts: checkoutTicketCountsFixture({ total: 2, queued: 2, open: 2, started: 2 }),
         });
       }),
     );
@@ -1547,7 +1548,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
         blocked_by: [],
         claim_count: 0,
       }),
-      counts = { total: 2, queued: 2, backlog: 0, archive: 0, open: 2, up_next: 0, active: 0, started: 2 };
+      counts = checkoutTicketCountsFixture({ total: 2, queued: 2, open: 2, started: 2 });
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof fetch>(async (url) => {
@@ -1649,7 +1650,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
           counts:
             params.get('counts') === 'false'
               ? null
-              : { total: 2, queued: 2, backlog: 0, archive: 0, open: 2, up_next: 0, active: 0, started: 2 },
+              : checkoutTicketCountsFixture({ total: 2, queued: 2, open: 2, started: 2 }),
           source_errors: membership && unavailable ? ['provider does not support attachment search'] : [],
         });
       }),
@@ -1745,7 +1746,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
           items = searchParams.get('status') === 'backlog' ? [] : candidates;
         return Response.json({
           items,
-          counts: { total: 3, queued: 3, backlog: 0, archive: 0, open: 3, up_next: 0, active: 0, started: 3 },
+          counts: checkoutTicketCountsFixture({ total: 3, queued: 3, open: 3, started: 3 }),
         });
       }),
     );
@@ -1810,7 +1811,7 @@ describe('runtime-split feature owners (HS2-3JGWTV)', () => {
       fetchMock = vi.fn<typeof fetch>(async () =>
         Response.json({
           items: [],
-          counts: { total: 0, queued: 0, backlog: 0, archive: 0, open: 0, up_next: 0, active: 0, started: 0 },
+          counts: checkoutTicketCountsFixture(),
         }),
       );
     vi.stubGlobal('fetch', fetchMock);

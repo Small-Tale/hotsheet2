@@ -127,6 +127,7 @@ async function mockProject(page: Page, usageResponse: unknown = usage) {
           items: [row],
           counts: {
             total: 1,
+            queued: 1,
             open: 1,
             not_started: 0,
             started: 1,
@@ -136,6 +137,7 @@ async function mockProject(page: Page, usageResponse: unknown = usage) {
             archive: 0,
             trash: 0,
             up_next: 0,
+            active: 0,
             feedback_needed: 0,
             completed_today: 0,
             in_progress: 1,

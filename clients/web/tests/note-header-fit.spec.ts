@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { backOnPhone, openTicketOnPhone, ticketSurface } from './phone-stack';
+import { ticketsJson } from './ticket-page-fixture';
 
 // HS2-D6RRST: a FEEDBACK NEEDED note card in the sidebar inspector keeps its header on one line.
 // The hover-revealed Edit Note and Delete Note actions take no width at rest, so the "Feedback
@@ -69,11 +70,7 @@ async function mock(page: Page) {
         },
       });
     if (path.endsWith('/tickets') && request.method() === 'GET')
-      return route.fulfill({
-        json: url.searchParams.has('page_size')
-          ? { items: [row], counts: { all: 1, queue: 1, backlog: 0, archive: 0 } }
-          : [row],
-      });
+      return route.fulfill({ json: ticketsJson(request, [row]) });
     if (/\/tickets\/(git%3A1|HS2-HEADER|1)$/.test(path) && request.method() === 'GET')
       return route.fulfill({ json: ticket });
     if (path.endsWith('/providers'))

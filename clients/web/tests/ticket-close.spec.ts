@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
+import { ticketsJson } from './ticket-page-fixture';
 
 const sourceProject = {
   id: 'source-project',
@@ -281,22 +282,7 @@ test('closes a duplicate within its project and opens a historical cross-project
       const results = query ? (target ? [canonical] : [...titleMatches, linkedCanonical, collision]) : rows;
       return route.fulfill({
         headers: !target && query && !url.searchParams.has('page_size') ? { 'x-hotsheet-partial': 'true' } : undefined,
-        json: url.searchParams.has('page_size')
-          ? {
-              items: results,
-              counts: {
-                all: results.length,
-                queue: results.length,
-                backlog: 0,
-                archive: 0,
-                open: 0,
-                up_next: 0,
-                active: 0,
-                started: 0,
-                completed_today: 0,
-              },
-            }
-          : results,
+        json: ticketsJson(request, results),
       });
     }
     if (!path.startsWith('/__hotsheet/')) return route.continue();

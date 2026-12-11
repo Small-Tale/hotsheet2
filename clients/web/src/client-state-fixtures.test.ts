@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { filterAdvancedSearchResults } from './advanced-search';
 import type { CheckoutTicketQuery, CustomView, PollResponse, TicketRow } from './api';
+import { checkoutTicketCountsFixture } from './checkout-ticket-counts-fixture';
 import { selectAllTickets, type TicketSelectionState, updateTicketSelection } from './components/ticket-selection';
 import { createWorkspaceSearchController, type SidebarSearchCounts } from './features/workspace-search';
 import type { InlineSearchToken } from './inline-search';
@@ -248,11 +249,17 @@ describe('portable client-state v1 fixtures (HS2-H6RRZN)', () => {
         active.set(step.view, owner.refreshTicketSearch());
       } else {
         const query = views.get(step.view)!;
-        requests
-          .get(query)!
-          .resolve(
-            Response.json({ items: step.rows!.map(row), next_cursor: null, counts: { total: step.rows!.length } }),
-          );
+        requests.get(query)!.resolve(
+          Response.json({
+            items: step.rows!.map(row),
+            next_cursor: null,
+            counts: checkoutTicketCountsFixture({
+              total: step.rows!.length,
+              queued: step.rows!.length,
+              open: step.rows!.length,
+            }),
+          }),
+        );
         await active.get(step.view);
       }
       expect(
