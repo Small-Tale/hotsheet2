@@ -627,7 +627,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
         // draft signal waits for the typing pause (HS2-EQTXTJ, HS2-98ZVPE).
         field.closest<HTMLElement>('[data-title-mirror]')?.setAttribute('data-title-mirror', value);
         titleDraftInput.schedule(value);
-        if (value.trim()) titleAutosave.schedule(value);
+        titleAutosave.schedule(value);
       },
       finish: () => {
         flushDraftInputs();

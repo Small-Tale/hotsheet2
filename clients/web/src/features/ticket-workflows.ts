@@ -978,7 +978,13 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     const storage = draftStorage(),
       key = frame ? linkedFrameDraftKey(frame, field, noteId) : selectedDraftKey(field, noteId);
     if (!storage || !key) return undefined;
-    const plan = planTicketDraftRestore(loadRestorableTicketDraft(storage, key), current);
+    const stored = loadRestorableTicketDraft(storage, key);
+    if (field === 'title' && stored && !stored.draft.trim()) {
+      // A cleared title supersedes an older recovery copy but cannot replace the saved title.
+      clearTicketDraft(storage, key);
+      return undefined;
+    }
+    const plan = planTicketDraftRestore(stored, current);
     if (plan.kind === 'none') {
       if (plan.clear) clearTicketDraft(storage, key);
       return undefined;
@@ -1164,8 +1170,10 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       retry: selectedRetry('blocked_reason', trimmed),
     },
   );
+  const saveTitle = savingDraft('title', (value: string) => updateSelectedTracked({ title: value.trim() }), plain);
   const titleAutosave = createFocusLossAutosave(
-    savingDraft('title', (value: string) => updateSelectedTracked({ title: value.trim() }), plain),
+    // Treat a blank title as current local input so a flush cannot send its previous prefix (HS2-8WVSR1).
+    async (value: string) => !value.trim() || saveTitle(value),
     {
       persist: (value) => {
         persistSelectedDraft('title', state.titleDraftBase, value);

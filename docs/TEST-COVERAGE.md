@@ -1329,6 +1329,12 @@ autosave side: a failure from any flush (blur or page hide) is kept for its dest
 it is forgotten on success, newer typing, cancel, or a cancel while the save is in flight;
 and an autosave without retry options keeps the flush-only behavior (HS2-Y0VRXR).
 
+HS2-8WVSR1 in `clients/web/tests/ticket-editor-autosave-transitions.spec.ts`
+persists a partially deleted title locally, then clears it. Page hide and a
+refresh that removes the ticket each keep the prefix and invalid value out of
+the write API. After reloading, the editor opens on the saved title and commits
+the next valid title.
+
 HS2-X7TXDG covers a drop on the shipped linked reader while Details is dirty and
 the attachment response carries a newer text revision and token. The following
 blur either merges both edits or opens the existing conflict card without a write.

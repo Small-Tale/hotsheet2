@@ -90,6 +90,7 @@ const note = (id: string, text: string): Note => ({
 /** A two-ticket mocked project whose ticket writes and reads the test can hold, fail, or change. */
 async function mockProject(page: Page) {
   const server = {
+    items: rows,
     details: { '01': 'Intro', '02': 'Neighbour' } as Record<string, string>,
     titles: { '01': 'Edited ticket', '02': 'Neighbour ticket' } as Record<string, string>,
     blocked: { '01': null, '02': null } as Record<string, string | null>,
@@ -167,16 +168,16 @@ async function mockProject(page: Page) {
     if (path.endsWith('/tickets') && method === 'GET')
       return route.fulfill({
         json: {
-          items: rows,
+          items: server.items,
           counts: {
-            total: 2,
-            queued: 2,
+            total: server.items.length,
+            queued: server.items.length,
             backlog: 0,
             archive: 0,
-            open: 2,
+            open: server.items.length,
             up_next: 0,
-            active: 2,
-            started: 2,
+            active: server.items.length,
+            started: server.items.length,
             completed_today: 0,
             completion_trend: [0, 0, 0, 0, 0, 0, 0],
           },
@@ -703,6 +704,57 @@ const otherEditors = [
     sent: (patch: Patch) => patch.title,
   },
 ] as const;
+
+for (const boundary of ['page hide', 'a refresh that removes the ticket'] as const)
+  test(`a cleared title replaces the recoverable prefix without saving it on ${boundary} (HS2-8WVSR1)`, async ({
+    page,
+  }, testInfo) => {
+    const server = await mockProject(page);
+    await openProject(page);
+    await ticketRow(page, 'HS2-EDIT').click();
+    const inspector = page.locator('#app-right-rail');
+    const heading = inspector.locator('[data-action="edit-ticket-title"]');
+    const editor = inspector.getByRole('textbox', { name: 'Ticket Title' });
+    await heading.dblclick();
+    await expect(editor).toBeFocused();
+    await editor.fill('Fi');
+    await editor.fill('F');
+    await expect.poll(() => storedDrafts(page)).toEqual([{ base: 'Edited ticket', draft: 'F' }]);
+    const cleared = boundary === 'page hide' ? '' : '  ';
+    await editor.fill(cleared);
+    await editor.blur();
+    await expect(editor).toHaveValue(cleared);
+    expect(server.patches).toEqual([]);
+
+    if (boundary === 'page hide') {
+      await page.screenshot({ path: testInfo.outputPath('hs2-8wvsr1-cleared-title.png'), animations: 'disabled' });
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+    } else {
+      server.items = rows.filter((item) => item.id !== '01');
+      await expect.poll(() => server.polls.length).toBeGreaterThan(0);
+      await server.polls.shift()!.fulfill({
+        json: {
+          cursor: 2,
+          events: [ticketChangeEvent('changed', { connection_id: 'git-local', native_id: '01', slug: 'HS2-EDIT' })],
+          overflow: false,
+        },
+      });
+      await expect(ticketRow(page, 'HS2-EDIT')).toHaveCount(0);
+      server.items = rows;
+    }
+    await expect.poll(() => storedDrafts(page)).toEqual([{ base: 'Edited ticket', draft: cleared }]);
+    await page.reload();
+    await ticketRow(page, 'HS2-EDIT').click();
+    await heading.dblclick();
+    await expect(editor).toHaveValue('Edited ticket');
+    expect(server.patches).toEqual([]);
+    await expect.poll(() => storedDrafts(page)).toEqual([]);
+
+    await editor.fill('Replacement title');
+    await editor.blur();
+    await expect(heading).toHaveText('Replacement title');
+    expect(server.patches.map((patch) => patch.title)).toEqual(['Replacement title']);
+  });
 
 for (const editorCase of otherEditors)
   test(`a failed ${editorCase.name} save is retried by the next focus loss and closes once it commits (HS2-Y0VRXR)`, async ({

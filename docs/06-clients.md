@@ -1260,7 +1260,10 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   when the page hides, or when the app finishes the edit explicitly, and it merges against
   that edit-start value, so one editing session produces one write (and one git commit)
   instead of one per pause, and nothing this client typed can come back as "their"
-  version. Changing to the compact layout finishes a focused inspector Details edit
+  version. Clearing a title supersedes any partially deleted text in the save queue.
+  A blank or whitespace-only title stays in the open editor and is never sent to the
+  server. Reopening after a blank edit starts from the saved title (HS2-8WVSR1).
+  Changing to the compact layout finishes a focused inspector Details edit
   before removing its textarea so the same draft appears in the pushed reader (HS2-T25VJF).
   Reopening an editor whose local copy differs from its base restores the copy on
   the same base (a toast says so); if the ticket changed meanwhile the copy is merged when
