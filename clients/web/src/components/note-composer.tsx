@@ -18,6 +18,7 @@ export function NoteComposer({ value = '' }: { value?: string }) {
             name="new-note-body"
             aria-label="New note"
             placeholder="Write a note…"
+            data-nav-focus
             autofocus
           >
             {value}

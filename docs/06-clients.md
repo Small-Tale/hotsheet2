@@ -1317,6 +1317,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   When a reader switches between desktop and phone, a focused Details draft stays open
   with its focus and text selection. Back saves the draft to its owning ticket before
   unwinding that frame (HS2-N2Q5VQ).
+  The new-note composer also keeps its draft, focus, and selection when its reader
+  changes presentation. Resizing does not post the note. Leaving the composer or
+  selecting Add Note still finishes the draft (HS2-D10DF6).
   A linked reader's Details, note, blocked-reason, title, or tags save first auto-resolves a
   concurrent remote edit with the same three-way merge as the inspector. Only a real
   overlap that cannot merge shows the inspector's `TicketFieldConflict` card. That card is

@@ -1313,6 +1313,12 @@ HS2-N2Q5VQ uses the same-slug linked reader test in that spec to keep Details fo
 unsaved across desktop, medium, phone, and return transitions. Each Back writes once to
 the qualified ticket in the owning project.
 
+HS2-D10DF6 uses `clients/web/tests/ticket-reader-stack.spec.ts` to verify that the workspace
+and linked reader keep a new-note draft, focus, and selection through the same transitions.
+The breakpoint sends no write. A subsequent blur in the workspace reader and Add Note in
+the linked reader each send exactly one write to the owning project.
+`clients/web/src/ticket-reader-focus.test.ts` pins the retiring field's guard and selection handoff.
+
 `clients/web/tests/ticket-reader-stack.spec.ts # keeps a linked reader overlap recoverable in the conflict card beneath its field (HS2-JT2AFG)`
 walks a linked reader overlap through the shipped reader stack:
 

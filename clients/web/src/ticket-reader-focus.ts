@@ -61,6 +61,8 @@ function readerEditSelector(source: HTMLInputElement | HTMLTextAreaElement) {
   }
   const details = INSPECTOR_AND_EDITOR_TARGETS.markdownSourceField.selector;
   if (source.matches(details)) return `textarea${details}`;
+  const composer = INSPECTOR_AND_EDITOR_TARGETS.newNoteBodyField.selector;
+  if (source.matches(composer)) return `textarea${composer}`;
   const { noteId, noteResponse, offset } = source.dataset;
   if (!noteId) return;
   const note = `[data-note-id="${CSS.escape(noteId)}"]`;

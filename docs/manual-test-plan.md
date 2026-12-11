@@ -66,6 +66,10 @@ note and a feedback reply, and press Minimize; confirm ⌘M still minimizes the 
 ⌥⇧⌘M minimizes the reader. Quit and relaunch the app, then restore the ticket from the
 floating control and confirm the note and reply text return. Repeat with VoiceOver to hear
 the control's name, its draft indicator, and the list's Restore All and Close All.
+For HS2-D10DF6, start a new note in the reader and select part of the draft. Without
+leaving the field, resize from 1280 to 390 and back to 1280 pixels before the idle save.
+Confirm the draft stays focused, the selection survives, and no note appears. Move focus
+outside the composer to finish it once. Repeat in a linked reader and finish with Add Note.
 For HS2-3JR0ZH, start a synthetic new ticket with a title, details, and a staged file, press
 the composer's Minimize, then quit and relaunch; restore _New ticket: <title>_ from the same
 control and confirm every field and the staged file return before creating it.

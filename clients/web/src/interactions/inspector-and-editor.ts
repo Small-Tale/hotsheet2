@@ -934,7 +934,8 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
         saveNewNote(composerKey(target));
       },
       finish: (target) => {
-        saveNewNote(composerKey(target));
+        // HS2-D10DF6: replacing the reader on resize is still the same composition.
+        if (!isReaderEditMoving(target)) saveNewNote(composerKey(target));
       },
     }),
   );

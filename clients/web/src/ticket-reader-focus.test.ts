@@ -88,28 +88,32 @@ it('HS2-XBWGP6 resolves the current reader when nesting changes or the reader cl
   expect(f.close.focus).toHaveBeenCalledOnce();
 });
 
-function movingFilenameFixture() {
+function movingFieldFixture(field: 'filename' | 'composer') {
   const frames: FrameRequestCallback[] = [];
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
   vi.stubGlobal('CSS', { escape: (value: string) => value });
-  class Filename {
+  class Field {
     readonly disabled = false;
     readonly selectionStart = 5;
     readonly selectionEnd = 9;
     readonly selectionDirection = 'backward';
     readonly focus = vi.fn();
     readonly setSelectionRange = vi.fn();
-    matches = () => true;
+    matches = (selector: string) =>
+      selector === (field === 'filename' ? '[name="attachment-filename"]' : '[name="new-note-body"]');
     closest = (selector: string) => {
       if (selector === '[data-attachment-id]') return { dataset: { attachmentId: 'test-attachment' } };
       if (selector.includes('data-reader-active')) return { dataset: { readerFrameId: 'test-frame' } };
       return null;
     };
   }
+  class Filename extends Field {}
+  class Composer extends Field {}
   vi.stubGlobal('HTMLInputElement', Filename);
-  vi.stubGlobal('HTMLTextAreaElement', class extends Filename {});
-  const source = new Filename(),
-    replacement = new Filename(),
+  vi.stubGlobal('HTMLTextAreaElement', Composer);
+  const FieldType = field === 'filename' ? Filename : Composer,
+    source = new FieldType(),
+    replacement = new FieldType(),
     body = {},
     querySelectorAll = vi.fn(() => [source, replacement]);
   const document: EventTarget & { activeElement: unknown } = Object.assign(new EventTarget(), {
@@ -123,8 +127,11 @@ function movingFilenameFixture() {
   return { document, source, replacement, body, querySelectorAll, frame };
 }
 
-it('HS2-70JPMF guards only the old attachment field until its replacement takes focus', () => {
-  const f = movingFilenameFixture(),
+it.each([
+  ['HS2-70JPMF', 'filename', '[data-attachment-id="test-attachment"] input[name="attachment-filename"]'],
+  ['HS2-D10DF6', 'composer', 'textarea[name="new-note-body"]'],
+] as const)('(%s) guards only the retiring %s field until its replacement takes focus', (_ticket, field, selector) => {
+  const f = movingFieldFixture(field),
     source = f.source as unknown as Element;
   carryTicketReaderEditFocus(f.document as unknown as Document);
   expect(isReaderEditMoving(source)).toBe(true);
@@ -135,7 +142,7 @@ it('HS2-70JPMF guards only the old attachment field until its replacement takes 
   });
   f.frame();
   expect(f.querySelectorAll).toHaveBeenCalledWith(
-    '[data-component="ticket-reader"][data-reader-active="true"][data-reader-frame-id="test-frame"] [data-attachment-id="test-attachment"] input[name="attachment-filename"]',
+    `[data-component="ticket-reader"][data-reader-active="true"][data-reader-frame-id="test-frame"] ${selector}`,
   );
   expect(f.replacement.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
   expect(f.replacement.setSelectionRange).toHaveBeenCalledExactlyOnceWith(5, 9, 'backward');
@@ -143,7 +150,7 @@ it('HS2-70JPMF guards only the old attachment field until its replacement takes 
 });
 
 it('HS2-70JPMF retires the focus handoff when a newer pointer action owns focus', () => {
-  const f = movingFilenameFixture(),
+  const f = movingFieldFixture('filename'),
     source = f.source as unknown as Element;
   carryTicketReaderEditFocus(f.document as unknown as Document);
   f.document.dispatchEvent(new Event('pointerdown'));

@@ -1507,6 +1507,73 @@ test('adds and deletes notes and records the started phase in a link-opened read
   );
 });
 
+for (const surface of ['workspace', 'linked'] as const) {
+  test(`keeps an unsent note focused across the phone breakpoint in the ${surface} reader (HS2-D10DF6)`, async ({
+    page,
+  }) => {
+    const mutations: Array<{ projectId: string; ticketId: string; patch: Record<string, unknown> }> = [];
+    await mockLayeredProjects(page, mutations);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openProjects(page);
+    const inspector = page.locator('#app-right-rail');
+    if (surface === 'workspace') await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
+    else await inspector.getByRole('link', { name: '@target-project/HS2-LINK01' }).click();
+    const reader = ticketReader(
+        page,
+        surface === 'workspace' ? 'Read and edit KF-ROOT01 in Kerf' : 'Read and edit HS2-LINK01 in Hot Sheet 2',
+      ),
+      composer = reader.getByRole('textbox', { name: 'New note' }),
+      composerForm = reader.locator('[data-component="note-composer"]'),
+      draft = 'A synthetic note with an unfinished second line.\nThe last words are still in progress.';
+    await reader.locator('[data-action="add-ticket-note"]').first().click();
+    await expect(composer).toBeFocused();
+    await composer.fill(draft);
+    await composerForm.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('composer-wide.png'), animations: 'disabled' });
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await expect(composer).toBeFocused();
+    await composerForm.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('composer-medium.png'), animations: 'disabled' });
+
+    // Draft input is coalesced. The breakpoint must move even text typed immediately before it.
+    await composer.evaluate((field: HTMLTextAreaElement) => {
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
+    await composer.pressSequentially(' Draft continues.');
+    const continuedDraft = `${draft} Draft continues.`;
+    await composer.evaluate((field: HTMLTextAreaElement) => {
+      field.setSelectionRange(8, 17, 'backward');
+    });
+    for (const [label, width, height] of [
+      ['phone', 390, 844],
+      ['wide-again', 1280, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(phoneReaderViews(page)).toHaveCount(label === 'phone' ? 1 : 0);
+      await expect(composer).toHaveValue(continuedDraft);
+      await expect(composer).toBeFocused();
+      // KF-VV96WK tracks Kerf's selection direction across renders.
+      await expect(composer).toHaveJSProperty('selectionStart', 8);
+      await expect(composer).toHaveJSProperty('selectionEnd', 17);
+      expect(mutations).toEqual([]);
+      await composerForm.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: test.info().outputPath(`composer-${label}.png`), animations: 'disabled' });
+      if (label === 'phone') {
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await expect(composer).toBeFocused();
+        await page.screenshot({ path: test.info().outputPath('composer-phone-dark.png'), animations: 'disabled' });
+        await page.emulateMedia({ colorScheme: 'light' });
+      }
+    }
+    if (surface === 'workspace') await composer.blur();
+    else await reader.getByRole('button', { name: 'Add Note', exact: true }).click();
+    await expect(composer).toHaveCount(0);
+    await expect
+      .poll(() => mutations.map(({ projectId, patch }) => [projectId, patch.note]))
+      .toEqual([[surface === 'workspace' ? 'source-project' : 'target-project', continuedDraft]]);
+  });
+}
+
 test('records the started phase from the workspace reader through the selected ticket (HS2-ANRXAE)', async ({
   page,
 }) => {
