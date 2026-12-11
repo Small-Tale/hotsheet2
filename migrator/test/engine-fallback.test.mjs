@@ -2,18 +2,28 @@
 // another Postgres major. The bundled PGLite throws the same initialization error for a
 // damaged datadir, so a damaged PG17 copy must fail with guidance and never fetch.
 // All clusters here are synthetic, written by the bundled engine in a temp directory.
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodeFs from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
-const openDataDir = vi.fn();
-vi.mock('pglite-migrate', () => ({ openDataDir }));
+// HS2-TDKTY7: Vitest can start the next case while a timed-out export is still running.
+// The export copy carries its fixture marker, so a late probe can only reach its own spy.
+const ENGINE_CASE_MARKER = '.hs2-engine-test-case';
+const openDataDirByCase = new Map();
+vi.mock('pglite-migrate', () => ({
+  openDataDir(work, ...args) {
+    const owner = readFileSync(join(work, ENGINE_CASE_MARKER), 'utf8');
+    const open = openDataDirByCase.get(owner);
+    if (!open) throw new Error('No pglite-migrate fixture owns this datadir copy');
+    return open(work, ...args);
+  },
+}));
 
-const { BUNDLED_PG_MAJOR, exportDatadir, isBundledInitFailure, readDatadirMajor, shouldFetchEngine } =
+const { BUNDLED_PG_MAJOR, copyDatabase, exportDatadir, isBundledInitFailure, readDatadirMajor, shouldFetchEngine } =
   await import('../src/export.mjs');
 
 // The bundled engine's measured failures (PGLite 0.4.6): one message for a datadir of
@@ -98,26 +108,27 @@ describe('exportDatadir engine selection (HS2-D0V2NB)', () => {
     await db.close();
   });
   afterAll(() => {
+    openDataDirByCase.clear();
     for (const dir of [seed, ...scratch]) rmSync(dir, { recursive: true, force: true });
   });
-  beforeEach(() => {
-    openDataDir.mockReset();
-  });
 
-  /** A copy of the seeded `.hotsheet` with `mutate` applied to its `db/`. */
+  /** A copied and optionally damaged cluster with its own engine mock. */
   function variant(mutate) {
     const hs = mkdtempSync(join(tmpdir(), 'hs2-engine-case-'));
     scratch.push(hs);
     cpSync(seed, hs, { recursive: true });
-    mutate(join(hs, 'db'));
-    return hs;
+    const db = join(hs, 'db');
+    const owner = basename(hs);
+    const openDataDir = vi.fn();
+    writeFileSync(join(db, ENGINE_CASE_MARKER), owner);
+    openDataDirByCase.set(owner, openDataDir);
+    mutate(db);
+    return { hs, openDataDir };
   }
 
   it('opens a healthy bundled-major datadir without touching pglite-migrate', async () => {
-    const out = await exportDatadir(
-      variant(() => {}),
-      null,
-    );
+    const { hs, openDataDir } = variant(() => {});
+    const out = await exportDatadir(hs, null);
     expect(out.tickets.map((t) => t.ticket_number)).toEqual(['HS-1']);
     expect(openDataDir).not.toHaveBeenCalled();
   });
@@ -130,7 +141,7 @@ describe('exportDatadir engine selection (HS2-D0V2NB)', () => {
   ])(
     'fails a damaged datadir with %s and never fetches an engine',
     async (_name, mutate) => {
-      const hs = variant(mutate);
+      const { hs, openDataDir } = variant(mutate);
       await expect(exportDatadir(hs, null)).rejects.toThrow(/looks damaged.*No engine was downloaded/s);
       expect(openDataDir).not.toHaveBeenCalled();
     },
@@ -138,11 +149,11 @@ describe('exportDatadir engine selection (HS2-D0V2NB)', () => {
   );
 
   it('hands a datadir stamped with another major to pglite-migrate', async () => {
+    const { hs, openDataDir } = variant((db) => writeFileSync(join(db, 'PG_VERSION'), '18\n'));
     const fetched = new PGlite();
     await fetched.exec(`create table tickets (id serial primary key, ticket_number text, title text not null);
       insert into tickets (ticket_number, title) values ('HS-7', 'from fetched engine');`);
     openDataDir.mockResolvedValueOnce(fetched);
-    const hs = variant((db) => writeFileSync(join(db, 'PG_VERSION'), '18\n'));
     const out = await exportDatadir(hs, null);
     expect(out.tickets.map((t) => t.ticket_number)).toEqual(['HS-7']);
     expect(openDataDir).toHaveBeenCalledTimes(1);
@@ -153,11 +164,36 @@ describe('exportDatadir engine selection (HS2-D0V2NB)', () => {
   });
 
   it('keeps every pglite-migrate cause when the fetched engine cannot open either database', async () => {
+    const { hs, openDataDir } = variant((db) => writeFileSync(join(db, 'PG_VERSION'), '18\n'));
     openDataDir
       .mockRejectedValueOnce(new Error('postgres refused'))
       .mockRejectedValueOnce(new Error('template1 refused'));
-    const hs = variant((db) => writeFileSync(join(db, 'PG_VERSION'), '18\n'));
     await expect(exportDatadir(hs, null)).rejects.toThrow(/postgres: postgres refused; template1: template1 refused/);
     expect(openDataDir).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps late fallback probes on the originating datadir copy (HS2-TDKTY7)', async () => {
+    const { openDataDir } = await import('pglite-migrate');
+    const [first, next] = Array.from({ length: 2 }, () => {
+      const fixture = variant(() => {});
+      const work = mkdtempSync(join(tmpdir(), 'hs2-engine-export-copy-'));
+      scratch.push(work);
+      copyDatabase(nodeFs, nodePath, join(fixture.hs, 'db'), work);
+      return { work, open: fixture.openDataDir };
+    });
+
+    first.open.mockResolvedValueOnce('first fixture');
+    const { promise, resolve } = Promise.withResolvers();
+    const late = promise.then(() => openDataDir(first.work));
+    next.open
+      .mockRejectedValueOnce(new Error('postgres refused'))
+      .mockRejectedValueOnce(new Error('template1 refused'));
+    resolve();
+
+    await expect(late).resolves.toBe('first fixture');
+    expect(next.open).not.toHaveBeenCalled();
+    await expect(openDataDir(next.work)).rejects.toThrow('postgres refused');
+    await expect(openDataDir(next.work)).rejects.toThrow('template1 refused');
+    expect(first.open).toHaveBeenCalledExactlyOnceWith(first.work);
   });
 });
