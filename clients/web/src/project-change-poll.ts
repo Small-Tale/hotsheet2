@@ -370,7 +370,8 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
       epoch = options.resume?.epoch,
       reconnecting = options.resume !== undefined,
       rebuildAfterOverflow = false,
-      retryDelay = retryMs;
+      retryDelay = retryMs,
+      overflowDelay = retryMs;
     const nap = napper(controller.signal, options.wake, () => {
       retryDelay = retryMs;
     });
@@ -531,16 +532,21 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
         );
       });
       if (wasAborted(controller.signal)) return;
+      // A caught-up socket that served for a while is healthy, even if it eventually overflows.
+      if (liveSince !== undefined && now() - liveSince >= stableMs) {
+        retryDelay = retryMs;
+        overflowDelay = retryMs;
+      }
       if (outcome.overflowed) {
         rebuildAfterOverflow = true;
         cursor = undefined;
-        await wait(retryMs, nap.start());
+        // A fresh cursor or a few live events cannot show that the next socket will keep up (HS2-NY3V9A).
+        await wait(overflowDelay, nap.start());
+        overflowDelay = nap.woke() ? retryMs : Math.min(Math.max(overflowDelay * 2, retryMs), maxRetryMs);
         continue;
       }
       reconnecting = true;
       if (!outcome.reason && !outcome.reopen) options.onError?.(new Error('Project change WebSocket closed.'));
-      // A socket that served live for a while was healthy: replay and reconnect promptly.
-      if (liveSince !== undefined && now() - liveSince >= stableMs) retryDelay = retryMs;
       // HS2-Y0H2EE: use the same clock as socket stability so replay timing is testable.
       const fallbackStarted = now(),
         window = nap.start();

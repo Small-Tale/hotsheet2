@@ -477,6 +477,10 @@ filtered events and compares them with replay. `remote-change-cursor.spec.ts` pa
 a browser with a real Rust server and verifies two ticket changes arrive on one
 socket without replay or placeholder delivery. `change-stream-worker.test.ts`
 checks that a following genuine gap still reconnects and replays.
+HS2-NY3V9A: `project-change-poll.test.ts` drives repeated overflow frames through
+the shared transport and checks the growing, capped delay even after visible
+events and a fresh cursor. A stable socket and an interrupted wait each reset
+the delay. Each overflow rebuilds once.
 `features/pairing-requests.test.ts` walks the first silent read, announced arrivals,
 approved and expired requests, the local expiry timer, cursor deduplication, resync after a
 restart, coalescing, no grant, a grant lost mid-read, 401/403, 503, failed reads, the open

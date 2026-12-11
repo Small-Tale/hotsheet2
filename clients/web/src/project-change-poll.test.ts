@@ -334,6 +334,88 @@ describe('project change long polling', () => {
 });
 
 describe('project change WebSocket stream', () => {
+  it('backs off repeated overflows until a caught-up socket stays healthy (HS2-NY3V9A)', async () => {
+    const sockets: FakeSocket[] = [],
+      onEvents = vi.fn().mockResolvedValue(undefined),
+      onError = vi.fn(),
+      refresh = vi.fn().mockResolvedValue(undefined),
+      wait = vi.fn().mockResolvedValue(undefined),
+      wake = createProjectChangeWake();
+    let cursor = 10,
+      clock = 0;
+    const pollEvents = vi.fn(() => Promise.resolve(response(cursor)));
+    const stop = startProjectChangeStream({
+      client: { pollEvents, changeWebSocketUrl: () => 'ws://localhost/project/ws/sync' },
+      refresh,
+      onEvents,
+      onError,
+      wait,
+      wake,
+      now: () => clock,
+      retryMs: 500,
+      maxRetryMs: 2_000,
+      webSocketStableMs: 10_000,
+      openWebSocket: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        queueMicrotask(() => {
+          socket.open();
+        });
+        return socket as unknown as WebSocket;
+      },
+    });
+
+    try {
+      const lifetimes = [100, 100, 100, 100, 10_000, 100, 100];
+      for (const [index, lifetime] of lifetimes.entries()) {
+        await vi.waitFor(() => {
+          expect(pollEvents).toHaveBeenCalledTimes((index + 1) * 2);
+        });
+        const socket = sockets[index];
+        // A short-lived socket can deliver a valid event before it falls behind again.
+        cursor += 1;
+        socket.message({ ...response(cursor, 'activity').events[0], cursor });
+        await vi.waitFor(() => {
+          expect(onEvents).toHaveBeenCalledTimes(index + 1);
+        });
+        const interrupt = index === lifetimes.length - 2;
+        if (interrupt)
+          wait.mockImplementationOnce(
+            (_milliseconds: number, signal: AbortSignal) =>
+              new Promise<void>((resolve) => {
+                signal.addEventListener(
+                  'abort',
+                  () => {
+                    resolve();
+                  },
+                  { once: true },
+                );
+              }),
+          );
+        clock += lifetime;
+        cursor += 1;
+        socket.message('overflow');
+        expect(socket.readyState).toBe(3);
+        if (interrupt) {
+          await vi.waitFor(() => {
+            expect(wait).toHaveBeenCalledTimes(index + 1);
+          });
+          expect(refresh).toHaveBeenCalledTimes(index);
+          wake.wake();
+        }
+      }
+      await vi.waitFor(() => {
+        expect(refresh).toHaveBeenCalledTimes(lifetimes.length);
+      });
+      expect(wait.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([
+        500, 1_000, 2_000, 2_000, 500, 1_000, 500,
+      ]);
+      expect(onError).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
+  });
+
   it.each([false, true])(
     'rebuilds at a fresh cursor after a socket overflows during catch-up (HS2-8H4ZTX, HS2-BMBWF9), restart: %s',
     async (restarted) => {

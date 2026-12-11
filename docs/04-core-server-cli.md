@@ -704,6 +704,10 @@ Responsibilities:
   literal text frame `overflow` before closing the socket (HS2-8H4ZTX). The frame
   carries no cursor or event data. The client obtains a fresh cursor from
   `/ws/poll`, rebuilds its projection, and then subscribes again.
+  Repeated overflows double the recovery wait from 500 ms up to 30 seconds
+  before another rebuild. The backoff resets after a caught-up socket serves
+  for at least ten seconds or when an explicit stream wake interrupts the wait
+  (HS2-NY3V9A).
   Each poll response carries the opaque `epoch` of the server's in-memory ring.
   A restarted server uses a fresh epoch even when its cursor reuses the old
   number. The web client reconciles current state when it encounters a new epoch
