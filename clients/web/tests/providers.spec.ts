@@ -18482,7 +18482,7 @@ test('animates ticket moves, arrivals, and departures in sequence', async ({ pag
   await expect(incoming).toHaveCSS('visibility', 'visible');
 });
 
-test('naturally makes room before fading in a ticket created from the composer', async ({ page }) => {
+test('naturally makes room before fading in a ticket created from the composer (HS2-1DE6KR)', async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 760 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await mockProject(page);
@@ -18494,57 +18494,92 @@ test('naturally makes room before fading in a ticket created from the composer',
   expect(before).not.toBeNull();
   await page.getByRole('button', { name: 'New ticket…' }).click();
   await page.getByRole('textbox', { name: 'Ticket Title' }).fill('Naturally animated incoming ticket');
-  // Record the incoming ghost's own fade animation when the ghost is inserted, and whether it ran to
-  // its end. Reading the animation, not sampled frames, holds at any host speed: a fixed 200ms wait
-  // raced it (HS2-FGHVY4), and per-frame samples on the Windows ARM64 runner never landed inside the
-  // 160 ms fade (HS2-8CDFYM).
-  await page.evaluate(() => {
-    const record: { opacity: string[]; duration: number; playState: string; finished: boolean }[] = [];
-    (window as unknown as { __ghostFades: typeof record }).__ghostFades = record;
-    const observer = new MutationObserver(() => {
-      const node = document.querySelector<HTMLElement>(
-        '[data-ticket-motion-ghost="incoming"][data-ticket-motion-slug="HS2-NEW001"]',
+  // Both animations play naturally. Capture the objects before a slow test runner can miss a frame.
+  const motion = await page.evaluateHandle(() => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- Call the original animate on each observed element (HS2-1DE6KR).
+    const animate = Element.prototype.animate;
+    const records: Array<{
+      kind: 'sibling' | 'incoming';
+      delay: number;
+      duration: number;
+      verticalOffsets: number[];
+      opacity: string[];
+      attached: boolean;
+      realCardHidden: boolean;
+      finished: boolean;
+    }> = [];
+    Element.prototype.animate = function (
+      keyframes: Keyframe[] | PropertyIndexedKeyframes | null,
+      options?: number | KeyframeAnimationOptions,
+    ) {
+      const animation = animate.call(this, keyframes, options),
+        effect = animation.effect,
+        incoming = this.matches('[data-ticket-motion-ghost="incoming"][data-ticket-motion-slug="HS2-NEW001"]'),
+        sibling =
+          this.matches('[data-component="ticket-list-row-container"]') &&
+          this.closest('[data-column-id="not-started"]') &&
+          this.querySelector('[data-ticket-slug="HS2-NEXT01"]');
+      if ((!incoming && !sibling) || !(effect instanceof KeyframeEffect)) return animation;
+
+      const frames = effect.getKeyframes(),
+        timing = effect.getTiming(),
+        realCard = incoming
+          ? document.querySelector('[data-column-id="not-started"] [data-ticket-slug="HS2-NEW001"]')?.parentElement
+          : undefined,
+        entry: (typeof records)[number] = {
+          kind: incoming ? 'incoming' : 'sibling',
+          delay: Number(timing.delay),
+          duration: Number(timing.duration),
+          verticalOffsets: frames.flatMap(({ transform }) =>
+            typeof transform === 'string' ? [new DOMMatrixReadOnly(transform).m42] : [],
+          ),
+          opacity: frames.map((frame) => String(frame.opacity)),
+          attached: this.isConnected,
+          realCardHidden: realCard?.style.visibility === 'hidden',
+          finished: false,
+        };
+      records.push(entry);
+      void animation.finished.then(
+        () => {
+          entry.finished = true;
+        },
+        () => undefined,
       );
-      if (!node) return;
-      observer.disconnect();
-      for (const animation of node.getAnimations()) {
-        const effect = animation.effect as KeyframeEffect,
-          entry = {
-            opacity: effect.getKeyframes().map((frame) => String(frame.opacity)),
-            duration: Number(effect.getTiming().duration),
-            playState: animation.playState,
-            finished: false,
-          };
-        record.push(entry);
-        void animation.finished.then(
-          () => {
-            entry.finished = true;
-          },
-          () => undefined,
-        );
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
+      return animation;
+    };
+    return records;
   });
   await page.getByRole('button', { name: 'Create ticket' }).click();
   const incoming = page.locator('[data-column-id="not-started"] [data-ticket-slug="HS2-NEW001"]').locator('..'),
     ghost = page.locator('[data-ticket-motion-ghost="incoming"][data-ticket-motion-slug="HS2-NEW001"]');
-  await expect(ghost).toBeAttached();
-  await expect(incoming).toHaveCSS('visibility', 'hidden');
-  await expect.poll(async () => existing.evaluate((element) => getComputedStyle(element).transform)).not.toBe('none');
-  // The existing card is displaced downward to make room (mid-flight or settled, it never moves up).
-  await expect.poll(async () => (await existing.boundingBox())?.y ?? 0).toBeGreaterThan(before!.y);
+  await expect
+    .poll(async () => (await motion.jsonValue()).filter((entry) => entry.finished).map((entry) => entry.kind))
+    .toEqual(['sibling', 'incoming']);
+  const [displacement, fade] = await motion.jsonValue();
+  expect(displacement).toMatchObject({ kind: 'sibling', attached: true, finished: true, delay: 0 });
+  expect(displacement.duration).toBeGreaterThan(0);
+  expect(displacement.verticalOffsets).toHaveLength(2);
+  expect(displacement.verticalOffsets[0]).toBeLessThan(0);
+  expect(displacement.verticalOffsets[1]).toBe(0);
+  expect(fade).toMatchObject({
+    kind: 'incoming',
+    attached: true,
+    realCardHidden: true,
+    finished: true,
+    opacity: ['0', '1'],
+  });
+  expect(fade.duration).toBeGreaterThan(0);
+  expect(fade.delay).toBeGreaterThanOrEqual(displacement.duration);
+
   await expect(ghost).toHaveCount(0);
   await expect(incoming).toHaveCSS('visibility', 'visible');
-  // The ghost faded from transparent to opaque over a real duration and ran to its end: the product
-  // played the fade rather than skipping to the settled state.
-  const fades = await page.evaluate(
-    () =>
-      (window as unknown as { __ghostFades: { opacity: string[]; duration: number; finished: boolean }[] })
-        .__ghostFades,
-  );
-  expect(fades).toEqual([expect.objectContaining({ opacity: ['0', '1'], finished: true })]);
-  expect(fades[0].duration).toBeGreaterThan(0);
+  const settled = await existing.boundingBox(),
+    inserted = await incoming.boundingBox();
+  expect(settled).not.toBeNull();
+  expect(inserted).not.toBeNull();
+  expect(settled!.y).toBeGreaterThan(before!.y);
+  expect(inserted!.y).toBeLessThan(settled!.y);
+  await motion.dispose();
 });
 
 test('finishes local ticket creation motion without redundantly reconciling its acknowledged long-poll event', async ({
