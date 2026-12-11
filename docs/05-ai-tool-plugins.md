@@ -170,6 +170,10 @@ Setup apply holds the shared Settings lock and re-reads the settings file before
 adding a missing policy (HS2-0F2QC2). It preserves keys written after planning.
 If the policy changed after planning, apply stops before writing and asks for a
 new setup plan so the generated instructions match the policy.
+A refresh plan also verifies the checkout directory it was built for (HS2-KN1AT8).
+If the directory is missing or another checkout occupies that path, apply stops
+before writing and asks for a fresh plan. The check runs again after waiting for
+the shared Settings lock.
 
 Claude's `.claude/skills/hotsheet/SKILL.md` and Codex's
 `.agents/skills/hotsheet/SKILL.md` are fully managed plugin artifacts kept synchronized

@@ -2982,6 +2982,11 @@ tests prevent list/reopen/read from silently trusting a replacement, require
 review before assigning an identity, and update shared links; a real HTTP test
 checks conflict and reviewed access, while Chromium checks the same-path review
 and persistent warning at wide and narrow widths.
+HS2-KN1AT8 covers refresh plans held across a checkout move, same-path replacement,
+and an atomic alias switch while waiting for the shared Settings lock in
+`crates/hotsheet-plugins/src/setup.rs`. Both original and replacement files remain
+unchanged, and a fresh plan installs the managed files alongside authored
+instructions and MCP entries.
 
 HS2-6DHS8B covers cropped-rendition cache recency, byte and entry eviction,
 in-progress file preservation, concurrent publication, and oversized bypass in
