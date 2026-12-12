@@ -271,7 +271,8 @@ test('captures the container-stable cross-column overlay in flight', async ({ pa
     return animations;
   });
   const ghost = page.locator('[data-ticket-motion-ghost="move"]');
-  await expect(ghost).toBeAttached();
+  await expect(ghost).toBeVisible();
+  await expect(ghost).toHaveAttribute('data-ticket-motion-slug', 'HS2-MOVING');
   await expect(ghost).not.toContainText('HS2-MOVING');
   await expect(page.locator('[data-component="summary-row"][data-ticket-slug="HS2-MOVING"]')).toHaveCount(1);
   await page.screenshot({
@@ -279,7 +280,7 @@ test('captures the container-stable cross-column overlay in flight', async ({ pa
     fullPage: true,
   });
   await capturedAnimations.evaluate((animations) => {
-    for (const animation of animations) animation.finish();
+    for (const animation of animations) animation.play();
   });
   await capturedAnimations.dispose();
   await expect(ghost).toHaveCount(0);
