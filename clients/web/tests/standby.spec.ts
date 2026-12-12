@@ -608,6 +608,20 @@ test('standby includes remote project tabs, labelled with their host, until the 
       json: { epoch_ms: 1, stores: [store('hs2', 'Hot Sheet 2', 'api-ab12cd', 'stalled', host.now)] },
     }),
   );
+  // HS2-VCAMNW: report activity during standby so exiting always opens the away digest.
+  await page.route('**/stores/*/live-tokens**', (route) => {
+    const url = new URL(route.request().url()),
+      storeId = decodeURIComponent(/\/stores\/([^/]+)\/live-tokens/u.exec(url.pathname)?.[1] ?? '');
+    return route.fulfill({
+      json: {
+        store: storeId,
+        since_ms: Number(url.searchParams.get('since_ms')),
+        until_ms: Number(url.searchParams.get('until_ms')),
+        tokens: 8_000,
+        complete: true,
+      },
+    });
+  });
   await page.getByRole('button', { name: 'Add Project' }).click();
   await page.getByRole('button', { name: 'Local Project' }).click();
   await expect(page.getByRole('tab', { name: /Build host · API/ })).toBeVisible({ timeout: 30_000 });
@@ -634,17 +648,14 @@ test('standby includes remote project tabs, labelled with their host, until the 
     await expectFits(page);
     await page.screenshot({ path: `target/visual-captures/hs2-rvq2j5-remote-standby-${name}.png` });
   }
-  // HS2-C5XSRH: the away digest now counts the remote store's snapshot token minutes. The synthetic
-  // stores record tokens in the minute the test started, which counts only when standby began within a
-  // minute of it, so leaving standby may or may not open the digest. Dismiss it whenever it blocks; the
-  // digest's own remote-tab coverage is the HS2-C5XSRH test below.
-  await page.addLocatorHandler(page.locator('[data-away-digest="true"]'), async (digest) => {
-    await digest.getByRole('button', { name: 'Dismiss' }).click();
-  });
   await page.keyboard.press('Escape');
   await expect(screen).toHaveCount(0);
+  const digest = page.getByRole('dialog', { name: 'While you were away' });
+  await expect(digest).toBeVisible();
+  await digest.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(digest).toHaveCount(0);
 
-  // Closing the remote tab removes its row and callout.
+  // HS2-VCAMNW: dismissing the dialog moves the pointer. Hover the tab afterward.
   await page.getByRole('tab', { name: /Build host · API/ }).hover();
   await page.getByRole('button', { name: 'Close Build host · API' }).click();
   await page.getByRole('button', { name: 'Close Project' }).click();
