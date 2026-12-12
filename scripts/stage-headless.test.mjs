@@ -6,11 +6,12 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { stageHeadless } from './stage-headless.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
 for (const extension of ['', '.exe']) {
-  test(`HS2-5P32MR headless package stages a complete relocatable prefix (${extension || 'Unix'})`, (t) => {
+  test(`HS2-5P32MR headless package stages a complete relocatable prefix (${extension || 'Unix'})`, ROOT_TEST_OPTIONS, (t) => {
     const root = mkdtempSync(join(tmpdir(), 'hotsheet-headless-'));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const build = join(root, 'build');

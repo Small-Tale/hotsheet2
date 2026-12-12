@@ -18,6 +18,7 @@ import {
   workerIdleGaps,
 } from './throughput-baseline.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const at = (n) => Date.parse('2026-10-27T10:00:00Z') + n * 60_000;
 const iso = (n) => new Date(at(n)).toISOString();
@@ -25,7 +26,7 @@ const source = 'a'.repeat(40),
   other = 'b'.repeat(40),
   head = 'c'.repeat(40);
 
-test('HS2-34PWSK registers baseline regressions in local and CI gates', () => {
+test('HS2-34PWSK registers baseline regressions in local and CI gates', ROOT_TEST_OPTIONS, () => {
   for (const relative of ['./check-full.sh', '../.github/workflows/ci.yml']) {
     const source = readFileSync(new URL(relative, import.meta.url), 'utf8');
     const commands = source.split('\n').filter((line) => /\bnode --test\b/.test(line));
@@ -81,7 +82,7 @@ const args = (extra = {}) => ({
   ...extra,
 });
 
-test('HS2-34PWSK parses claims and sanitizes prose into exact operation identifiers', () => {
+test('HS2-34PWSK parses claims and sanitizes prose into exact operation identifiers', ROOT_TEST_OPTIONS, () => {
   const text = `---\nslug: HS2-SYN001\nstatus: completed\nclaim_history:\n- id: c1\n  kind: claim\n  worker: w1\n  at: ${iso(2)}\n---\n<!-- hotsheet:note:begin n1 created_at: ${iso(1)} actor_id_hex: 726f6f74 -->\n## Worker assignment\nOperation \`op-1\` private synthetic prose op-10.\n<!-- hotsheet:note:end -->`;
   const parsed = parseTicket(text),
     safe = evidenceTicket(parsed, ['op-1', 'op-10']);
@@ -94,7 +95,7 @@ test('HS2-34PWSK parses claims and sanitizes prose into exact operation identifi
   );
 });
 
-test('HS2-34PWSK exact source, required push and first completed green produce verified completion', () => {
+test('HS2-34PWSK exact source, required push and first completed green produce verified completion', ROOT_TEST_OPTIONS, () => {
   const t = assignmentTimeline(args({ runs: [run(1, 30, 48), run(2, 35, 40)] }));
   assert.equal(t.integratedSha, source);
   assert.equal(t.integratedAt, at(30));
@@ -106,7 +107,7 @@ test('HS2-34PWSK exact source, required push and first completed green produce v
   assert.equal(t.cohort, 'unknown');
 });
 
-test('HS2-4273QB durable assignment transitions replace missing note proxies and expose review time', () => {
+test('HS2-4273QB durable assignment transitions replace missing note proxies and expose review time', ROOT_TEST_OPTIONS, () => {
   const transitions = [
     { kind: 'offered', at: iso(0), actor: { role: 'dispatcher', id: 'd' } },
     { kind: 'accepted', at: iso(2), actor: { role: 'worker', id: 'w1' } },
@@ -154,7 +155,7 @@ test('HS2-4273QB durable assignment transitions replace missing note proxies and
   assert.equal(outside.handoffAt, undefined);
 });
 
-test('HS2-34PWSK same-slug subjects and unproven cherry-picks never establish source integration', () => {
+test('HS2-34PWSK same-slug subjects and unproven cherry-picks never establish source integration', ROOT_TEST_OPTIONS, () => {
   const unrelated = { sha: other, subject: 'HS2-SYN001 same slug', at: at(30) };
   assert.equal(assignmentTimeline(args({ mainCommits: [unrelated] })).integratedSha, undefined);
   assert.equal(
@@ -168,7 +169,7 @@ test('HS2-34PWSK same-slug subjects and unproven cherry-picks never establish so
   assert.equal(assignmentTimeline(args({ isAncestor: () => false })).integratedAt, undefined);
 });
 
-test('HS2-34PWSK returned original and another-worker correction cannot borrow each other’s evidence', () => {
+test('HS2-34PWSK returned original and another-worker correction cannot borrow each other’s evidence', ROOT_TEST_OPTIONS, () => {
   const t = ticket();
   t.notes.push(
     { id: 'r', at: at(21), kind: 'return', operations: ['op-1'], commits: [] },
@@ -208,7 +209,7 @@ test('HS2-34PWSK returned original and another-worker correction cannot borrow e
   );
 });
 
-test('HS2-34PWSK missing, duplicate or mismatched handoffs and missing addressed notes remain unknown', () => {
+test('HS2-34PWSK missing, duplicate or mismatched handoffs and missing addressed notes remain unknown', ROOT_TEST_OPTIONS, () => {
   for (const mutate of [
     (t) => t.notes.pop(),
     (t) => t.notes.push({ ...t.notes[1], id: 'dup' }),
@@ -223,7 +224,7 @@ test('HS2-34PWSK missing, duplicate or mismatched handoffs and missing addressed
   }
 });
 
-test('HS2-34PWSK findings completion uses the typed note id and never counts as shipped code', () => {
+test('HS2-34PWSK findings completion uses the typed note id and never counts as shipped code', ROOT_TEST_OPTIONS, () => {
   const t = ticket();
   t.notes[1].kind = 'findings';
   const result = assignmentTimeline(
@@ -236,7 +237,7 @@ test('HS2-34PWSK findings completion uses the typed note id and never counts as 
   assert.equal(s.verifiedShippedCompletedTickets, 0);
 });
 
-test('HS2-34PWSK failed, pending, nonrequired and out-of-window CI cannot verify throughput', () => {
+test('HS2-34PWSK failed, pending, nonrequired and out-of-window CI cannot verify throughput', ROOT_TEST_OPTIONS, () => {
   for (const extra of [
     { conclusion: 'failure' },
     { status: 'in_progress' },
@@ -259,7 +260,7 @@ test('HS2-34PWSK failed, pending, nonrequired and out-of-window CI cannot verify
   assert.equal(assignmentTimeline(args({ assignment: { ...assignment, phase: 'ci' } })).verifiedAt, undefined);
 });
 
-test('HS2-34PWSK bounds every joined event and excludes unknown or outside assignment cohorts', () => {
+test('HS2-34PWSK bounds every joined event and excludes unknown or outside assignment cohorts', ROOT_TEST_OPTIONS, () => {
   const t = ticket();
   t.claims[0].at = at(61);
   assert.equal(assignmentTimeline(args({ ticket: t })).claimAt, undefined);
@@ -275,7 +276,7 @@ test('HS2-34PWSK bounds every joined event and excludes unknown or outside assig
   assert.throws(() => summarize([], { windowStart: Infinity, windowEnd: at(60) }));
 });
 
-test('HS2-34PWSK gaps use the same worker generation and include missing release opportunities', () => {
+test('HS2-34PWSK gaps use the same worker generation and include missing release opportunities', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(
     workerIdleGaps([
       { worker: 'w', generation: 'g', claimAt: 1, releaseAt: 3 },
@@ -288,7 +289,7 @@ test('HS2-34PWSK gaps use the same worker generation and include missing release
   assert.equal(distribution([-1, undefined, 2]).unknown, 2);
 });
 
-test('HS2-34PWSK frozen identifier-only inputs replay without a CLI, Git or network', () => {
+test('HS2-34PWSK frozen identifier-only inputs replay without a CLI, Git or network', ROOT_TEST_OPTIONS, () => {
   const input = {
     assignments: [assignment],
     tickets: { 'HS2-SYN001': ticket() },
@@ -305,7 +306,7 @@ test('HS2-34PWSK frozen identifier-only inputs replay without a CLI, Git or netw
   );
 });
 
-test('HS2-34PWSK collector verifies a real cherry-pick independently of same-slug subjects', () => {
+test('HS2-34PWSK collector verifies a real cherry-pick independently of same-slug subjects', ROOT_TEST_OPTIONS, () => {
   const dir = mkdtempSync(join(tmpdir(), 'hs2-34pwsk-git-'));
   const git = (...args) =>
     execFileSync('git', ['-C', dir, ...args], {
@@ -354,7 +355,7 @@ const withEvents = (status, events) => ({
   statusEvents: events.map(([s, n]) => ({ status: s, at: at(n) })),
 });
 
-test('HS2-G8P7CP parses status-change activity, ignores other activity, and keeps it in snapshots', () => {
+test('HS2-G8P7CP parses status-change activity, ignores other activity, and keeps it in snapshots', ROOT_TEST_OPTIONS, () => {
   const text = [
     `---\nslug: HS2-SYN001\nstatus: archive\n---`,
     activity('a1', 3, 'Started'),
@@ -375,7 +376,7 @@ test('HS2-G8P7CP parses status-change activity, ignores other activity, and keep
   assert.equal(ticketCompletion(parsed, undefined), at(45));
 });
 
-test('HS2-G8P7CP a ticket completed after covering green and later archived counts as verified', () => {
+test('HS2-G8P7CP a ticket completed after covering green and later archived counts as verified', ROOT_TEST_OPTIONS, () => {
   for (const status of ['verified', 'archive']) {
     const events = [
       ['started', 2],
@@ -402,7 +403,7 @@ test('HS2-G8P7CP a ticket completed after covering green and later archived coun
   assert.equal(early.verifiedAt, undefined);
 });
 
-test('HS2-G8P7CP an archived or deleted ticket that never completed has no completion', () => {
+test('HS2-G8P7CP an archived or deleted ticket that never completed has no completion', ROOT_TEST_OPTIONS, () => {
   for (const [status, events] of [
     [
       'archive',
@@ -432,7 +433,7 @@ test('HS2-G8P7CP an archived or deleted ticket that never completed has no compl
   }
 });
 
-test('HS2-G8P7CP a reopened ticket loses its completion until it completes again', () => {
+test('HS2-G8P7CP a reopened ticket loses its completion until it completes again', ROOT_TEST_OPTIONS, () => {
   const reopened = withEvents('started', [
     ['completed', 45],
     ['started', 48],
@@ -455,7 +456,7 @@ test('HS2-G8P7CP a reopened ticket loses its completion until it completes again
   assert.equal(t.verifiedAt, at(52));
 });
 
-test('HS2-G8P7CP snapshots without status history use the phase-report completion for any closed status', () => {
+test('HS2-G8P7CP snapshots without status history use the phase-report completion for any closed status', ROOT_TEST_OPTIONS, () => {
   for (const status of ['completed', 'verified', 'archive'])
     assert.equal(assignmentTimeline(args({ ticket: { ...ticket(), status } })).verifiedAt, at(50), status);
   for (const status of ['started', 'backlog', 'deleted'])

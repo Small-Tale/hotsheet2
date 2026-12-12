@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { decide, startedFullRuns, WINDOW_MINUTES } from './ci-cadence.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const head = 'a'.repeat(40);
 const older = 'b'.repeat(40);
@@ -20,7 +21,7 @@ const run = (id, overrides = {}) => ({
   ...overrides,
 });
 
-test('HS2-WKEN4X a push dispatches a full run only when none started in the window', () => {
+test('HS2-WKEN4X a push dispatches a full run only when none started in the window', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(
     { ...decide({ event: 'push', headSha: head, now, runs: [] }), reason: undefined },
     { dispatch: true, quick: false, reason: undefined },
@@ -34,7 +35,7 @@ test('HS2-WKEN4X a push dispatches a full run only when none started in the wind
   assert.equal(decide({ event: 'push', headSha: head, now, runs: [run(9, { createdAt: minutesAgo(WINDOW_MINUTES + 1) })] }).dispatch, true);
 });
 
-test('HS2-WKEN4X a queued, running or failed full run counts as started; a cancelled one does not', () => {
+test('HS2-WKEN4X a queued, running or failed full run counts as started; a cancelled one does not', ROOT_TEST_OPTIONS, () => {
   for (const overrides of [
     { status: 'queued', conclusion: '' },
     { status: 'in_progress', conclusion: '' },
@@ -57,7 +58,7 @@ test('HS2-WKEN4X a queued, running or failed full run counts as started; a cance
   assert.deepEqual(startedFullRuns([null, run(2)]).map((entry) => entry.databaseId), [2]);
 });
 
-test('HS2-WKEN4X the schedule dispatches only for an uncovered head and never runs cheap jobs', () => {
+test('HS2-WKEN4X the schedule dispatches only for an uncovered head and never runs cheap jobs', ROOT_TEST_OPTIONS, () => {
   const uncovered = decide({ event: 'schedule', headSha: head, now, runs: [run(1)] });
   assert.deepEqual([uncovered.dispatch, uncovered.quick], [true, false]);
   const covered = decide({ event: 'schedule', headSha: head, now, runs: [run(2, { headSha: head, createdAt: minutesAgo(600) })] });
@@ -67,14 +68,14 @@ test('HS2-WKEN4X the schedule dispatches only for an uncovered head and never ru
   assert.equal(decide({ event: 'schedule', headSha: head, now, runs: [run(4, { headSha: head, conclusion: 'cancelled' })] }).dispatch, true);
 });
 
-test('HS2-WKEN4X refuses other events and malformed input', () => {
+test('HS2-WKEN4X refuses other events and malformed input', ROOT_TEST_OPTIONS, () => {
   assert.throws(() => decide({ event: 'workflow_dispatch', headSha: head, now, runs: [] }), /does not decide/);
   assert.throws(() => decide({ event: 'push', headSha: 'abc', now, runs: [] }), /full head commit/);
   assert.throws(() => decide({ event: 'push', headSha: head, now: Number.NaN, runs: [] }), /finite/);
   assert.throws(() => decide({ event: 'push', headSha: head, now, runs: {} }), /non-array/);
 });
 
-test('HS2-WKEN4X CI runs only full on main and CI quick calls it for the cheap jobs', () => {
+test('HS2-WKEN4X CI runs only full on main and CI quick calls it for the cheap jobs', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const quick = readFileSync(new URL('../.github/workflows/ci-quick.yml', import.meta.url), 'utf8');
   const triggers = ci.slice(ci.indexOf('\non:\n'), ci.indexOf('\nconcurrency:'));

@@ -7,13 +7,14 @@ import { JobProgress } from './job-progress.mjs';
 import JobVitestReporter from './job-vitest-reporter.mjs';
 import JobPlaywrightReporter from './job-playwright-reporter.mjs';
 import { gateJobKey, gateJobProgress, launchGateJob } from './job-gate-progress.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 function capture() {
   const rows = [];
   return { rows, write: (line) => rows.push(JSON.parse(line.slice('HOTSHEET_JOB_V1 '.length))) };
 }
 
-test('HS2-YD292M bounded snapshots have stable identities and increasing sequences', () => {
+test('HS2-YD292M bounded snapshots have stable identities and increasing sequences', ROOT_TEST_OPTIONS, () => {
   const c = capture();
   const progress = new JobProgress(c.write);
   progress.suite('one', 'Synthetic', { total: 3, passed: 1 });
@@ -31,7 +32,7 @@ test('HS2-YD292M bounded snapshots have stable identities and increasing sequenc
   assert.ok(c.rows.every((r) => r.label.length <= 160));
 });
 
-test('HS2-YD292M Vitest snapshots count final case states and collection failures', () => {
+test('HS2-YD292M Vitest snapshots count final case states and collection failures', ROOT_TEST_OPTIONS, () => {
   const c = capture();
   const reporter = new JobVitestReporter(c);
   const states = ['passed', 'failed', 'skipped', 'pending'];
@@ -58,7 +59,7 @@ test('HS2-YD292M Vitest snapshots count final case states and collection failure
   assert.ok(c.rows.every((r) => !r.label.startsWith('/')));
 });
 
-test('HS2-YD292M Playwright retries replace results and missing cases cannot pass', () => {
+test('HS2-YD292M Playwright retries replace results and missing cases cannot pass', ROOT_TEST_OPTIONS, () => {
   const c = capture();
   const reporter = new JobPlaywrightReporter(c);
   const cases = ['a', 'b'].map((id) => ({
@@ -80,7 +81,7 @@ test('HS2-YD292M Playwright retries replace results and missing cases cannot pas
   assert.equal(c.rows.at(-1).status, 'cancelled');
 });
 
-test('HS2-YD292M gate identity ignores receipts and maps all selected transitions', () => {
+test('HS2-YD292M gate identity ignores receipts and maps all selected transitions', ROOT_TEST_OPTIONS, () => {
   const checks = [
     { cwd: '.', command: 'synthetic first', estimateMs: 10 },
     { cwd: '.', command: 'synthetic second', estimateMs: 20 },
@@ -108,7 +109,7 @@ test('HS2-YD292M gate identity ignores receipts and maps all selected transition
   assert.equal(unknown.rows[0].eta_ms, undefined);
 });
 
-test('HS2-YD292M gate launch is one owned invocation with qualified ticket and scrubbed environment', () => {
+test('HS2-YD292M gate launch is one owned invocation with qualified ticket and scrubbed environment', ROOT_TEST_OPTIONS, () => {
   const checks = [{ cwd: '.', command: 'synthetic' }];
   let call;
   const code = launchGateJob('/synthetic', checks, ['--job', '--ticket', 'connection:native'], {
@@ -126,7 +127,7 @@ test('HS2-YD292M gate launch is one owned invocation with qualified ticket and s
   assert.equal(call[2].env.GIT_DIR, undefined);
 });
 
-test('HS2-E6Z4TE real missing Jobs executable reports only its basename and error code', (t) => {
+test('HS2-E6Z4TE real missing Jobs executable reports only its basename and error code', ROOT_TEST_OPTIONS, (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'hs2-job-launch-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   assert.throws(
@@ -138,7 +139,7 @@ test('HS2-E6Z4TE real missing Jobs executable reports only its basename and erro
   );
 });
 
-test('HS2-E6Z4TE malformed Jobs spawn details use bounded fallback labels', () => {
+test('HS2-E6Z4TE malformed Jobs spawn details use bounded fallback labels', ROOT_TEST_OPTIONS, () => {
   const error = Object.assign(new Error('synthetic raw spawn message'), {
     path: `C:\\synthetic-parent\\${'x'.repeat(81)}`,
     code: `${'A'.repeat(32)}1`,
@@ -149,7 +150,7 @@ test('HS2-E6Z4TE malformed Jobs spawn details use bounded fallback labels', () =
   });
 });
 
-test('HS2-E6Z4TE synchronous Jobs spawn errors also use bounded diagnostics', () => {
+test('HS2-E6Z4TE synchronous Jobs spawn errors also use bounded diagnostics', ROOT_TEST_OPTIONS, () => {
   const error = Object.assign(new Error('synthetic raw spawn message'), {
     path: 'C:\\synthetic-parent\\hotsheet-cli.exe',
     code: 'EACCES',

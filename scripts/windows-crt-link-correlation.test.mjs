@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 import { correlate, LIMITS, linkCommand, linkerText, main, parseVerboseLink } from './windows-crt-link-correlation.mjs';
 import { memberIdentity, memberSpelling } from './windows-crt-directives.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 // HS2-9E879K: synthetic fixtures only. Paths are invented Windows-shaped strings; no real build log,
 // machine path or credential is copied.
@@ -48,7 +49,7 @@ const cargoStream = (text) =>
     JSON.stringify({ reason: 'build-finished', success: true }),
   ].join('\n');
 
-test('HS2-9E879K refuses mixed target, mixed link, cached and missing Cargo attribution', (t) => {
+test('HS2-9E879K refuses mixed target, mixed link, cached and missing Cargo attribution', ROOT_TEST_OPTIONS, (t) => {
   const verbose = event(`linker stdout: ${VERBOSE}`),
     other = {
       package_id: 'path+file:///synthetic#other@0.1.0',
@@ -159,7 +160,7 @@ function fixture(
   };
 }
 
-test('HS2-9E879K relinks exactly one owned test target with verbose linker output and no CRT flags', () => {
+test('HS2-9E879K relinks exactly one owned test target with verbose linker output and no CRT flags', ROOT_TEST_OPTIONS, () => {
   const args = linkCommand({ packageName: 'hotsheet-ticketing', testName: 'file_lock_process' });
   assert.deepEqual(args, [
     'rustc',
@@ -177,7 +178,7 @@ test('HS2-9E879K relinks exactly one owned test target with verbose linker outpu
   assert.ok(!args.some((arg) => /NODEFAULTLIB|\/M[DT]d?\b|crt-static/i.test(arg)), 'no CRT or suppression flag');
 });
 
-test('HS2-9E879K reads only linker diagnostics from Cargo JSON and parses selections and LNK4098', () => {
+test('HS2-9E879K reads only linker diagnostics from Cargo JSON and parses selections and LNK4098', ROOT_TEST_OPTIONS, () => {
   const text = linkerText(cargoStream(VERBOSE));
   assert.ok(!text.includes('unused variable'));
   const parsed = parseVerboseLink(text);
@@ -191,7 +192,7 @@ test('HS2-9E879K reads only linker diagnostics from Cargo JSON and parses select
   assert.deepEqual(parsed.lnk4098, { MSVCRTD: 1 });
 });
 
-test('HS2-9E879K correlates exact, basename and ambiguous candidate matches', () => {
+test('HS2-9E879K correlates exact, basename and ambiguous candidate matches', ROOT_TEST_OPTIONS, () => {
   const debug = {
     library: 'MSVCRTD',
     artifact: 'vcpkg/debug/lib/dav1d.lib',
@@ -218,7 +219,7 @@ test('HS2-9E879K correlates exact, basename and ambiguous candidate matches', ()
   assert.deepEqual(correlate([debug], [{ archive: 'other.lib', member: 'lib.c.obj' }]), []);
 });
 
-test('HS2-9E879K confirms a current link only when it both warns about MSVCRTD and loads an MSVCRTD requester', (t) => {
+test('HS2-9E879K confirms a current link only when it both warns about MSVCRTD and loads an MSVCRTD requester', ROOT_TEST_OPTIONS, (t) => {
   const { code, calls, report, logs } = fixture(t, {
     previous: { ticket: 'HS2-9E879K', status: 'completed', currentLinkConfirmed: true, stale: true },
   });
@@ -246,7 +247,7 @@ test('HS2-9E879K confirms a current link only when it both warns about MSVCRTD a
   assert.ok(logs.some((line) => line.includes('currentLinkConfirmed=true')));
 });
 
-test('HS2-9E879K does not confirm without an LNK4098 emission or with only ambiguous matches', (t) => {
+test('HS2-9E879K does not confirm without an LNK4098 emission or with only ambiguous matches', ROOT_TEST_OPTIONS, (t) => {
   const quiet = fixture(t, {
     stdout: cargoStream(
       VERBOSE.split('\r\n')
@@ -272,7 +273,7 @@ test('HS2-9E879K does not confirm without an LNK4098 emission or with only ambig
   assert.equal(ambiguous.report.currentLinkConfirmed, false);
 });
 
-test('HS2-9E879K replaces earlier evidence with an explicit failure for every unusable input', (t) => {
+test('HS2-9E879K replaces earlier evidence with an explicit failure for every unusable input', ROOT_TEST_OPTIONS, (t) => {
   const previous = { ticket: 'HS2-9E879K', status: 'completed', currentLinkConfirmed: true };
   const cases = [
     [{ directives: null }, 2, 'directive_report_missing'],
@@ -296,7 +297,7 @@ test('HS2-9E879K replaces earlier evidence with an explicit failure for every un
   assert.equal(failedLink.report.cargoExit, 101);
 });
 
-test('HS2-9E879K bounds every kept list while recording the true totals', (t) => {
+test('HS2-9E879K bounds every kept list while recording the true totals', ROOT_TEST_OPTIONS, (t) => {
   const many = Array.from({ length: LIMITS.searched + 25 }, (_, index) => `    Searching C:\\libs\\lib${index}.lib:`);
   const { report } = fixture(t, { stdout: cargoStream([...many, VERBOSE].join('\n')) });
   assert.equal(report.librariesSearched.kept.length, LIMITS.searched);
@@ -304,7 +305,7 @@ test('HS2-9E879K bounds every kept list while recording the true totals', (t) =>
   assert.equal(report.provenance.unavailable.length, 0);
 });
 
-test('HS2-9E879K refuses stale, missing and malformed provenance before relinking and replaces old positives', (t) => {
+test('HS2-9E879K refuses stale, missing and malformed provenance before relinking and replaces old positives', ROOT_TEST_OPTIONS, (t) => {
   const valid = directiveReport().provenance;
   for (const field of ['sourceSha', 'runId', 'runAttempt']) {
     for (const value of [undefined, null, '', 'invalid', field === 'sourceSha' ? 'b'.repeat(40) : '123']) {
@@ -340,7 +341,7 @@ test('HS2-9E879K refuses stale, missing and malformed provenance before relinkin
   assert.equal(sameShaCase.report.directiveSourceMatches, true);
 });
 
-test('HS2-9E879K retains every CRT directive for an exact loaded member', (t) => {
+test('HS2-9E879K retains every CRT directive for an exact loaded member', ROOT_TEST_OPTIONS, (t) => {
   const directives = directiveReport();
   directives.requesters.MSVCRT = [{ ...directives.requesters.MSVCRTD[0] }];
   const { report } = fixture(t, { directives });
@@ -351,7 +352,7 @@ test('HS2-9E879K retains every CRT directive for an exact loaded member', (t) =>
   );
 });
 
-test('HS2-9E879K replaces a prior positive when Cargo cannot resolve a unique requested target', (t) => {
+test('HS2-9E879K replaces a prior positive when Cargo cannot resolve a unique requested target', ROOT_TEST_OPTIONS, (t) => {
   for (const metadata of [
     { error: { code: 'ENOENT' } },
     { status: 101, stdout: '' },
@@ -371,7 +372,7 @@ test('HS2-9E879K replaces a prior positive when Cargo cannot resolve a unique re
   }
 });
 
-test('HS2-9E879K never calls a privacy-reduced legacy member identity exact', (t) => {
+test('HS2-9E879K never calls a privacy-reduced legacy member identity exact', ROOT_TEST_OPTIONS, (t) => {
   const legacy = directiveReport();
   legacy.requesters.MSVCRTD = [
     { artifact: 'vcpkg/installed/x64-windows-static-md/debug/lib/dav1d.lib', member: 'thread.obj', kind: 'synthetic' },
@@ -386,7 +387,7 @@ test('HS2-9E879K never calls a privacy-reduced legacy member identity exact', (t
   assert.equal(result.report.candidateMatches.kept[0].match, 'basename');
 });
 
-test('HS2-9E879K distinguishes same-basename members and rejects malformed member identities', (t) => {
+test('HS2-9E879K distinguishes same-basename members and rejects malformed member identities', ROOT_TEST_OPTIONS, (t) => {
   const raw = 'C:\\build\\other\\thread.obj',
     stdout = cargoStream(`Loaded ${DEBUG_DAV1D}(${raw})\nLINK : warning LNK4098: defaultlib 'MSVCRTD' conflicts`);
   for (const identity of [
@@ -418,7 +419,7 @@ test('HS2-9E879K distinguishes same-basename members and rejects malformed membe
   }
 });
 
-test('HS2-6W1S76 retains bounded selected identity and spelling shape without confirming a basename match', (t) => {
+test('HS2-6W1S76 retains bounded selected identity and spelling shape without confirming a basename match', ROOT_TEST_OPTIONS, (t) => {
   const producer = 'C:\\build\\dav1d\\src\\lib.c.obj';
   const red = fixture(t, {
     stdout: cargoStream(`Loaded ${DEBUG_DAV1D}(lib.c.obj)\nLINK : warning LNK4098: defaultlib 'MSVCRTD' conflicts`),
@@ -441,7 +442,7 @@ test('HS2-6W1S76 retains bounded selected identity and spelling shape without co
   assert.deepEqual(confirmed.selectedMemberSpelling, { kind: 'drive_absolute', segments: 5 });
 });
 
-test('HS2-K2NSCE confirms one basename in the selected qualified archive and rejects duplicates', (t) => {
+test('HS2-K2NSCE confirms one basename in the selected qualified archive and rejects duplicates', ROOT_TEST_OPTIONS, (t) => {
   const warning = "LINK : warning LNK4098: defaultlib 'MSVCRTD' conflicts";
   const selected = cargoStream(`Loaded ${DEBUG_DAV1D}(lib.c.obj)\n${warning}`);
   const directives = directiveReport();
@@ -490,7 +491,7 @@ test('HS2-K2NSCE confirms one basename in the selected qualified archive and rej
   );
 });
 
-test('HS2-6W1S76 rejects malformed producer spelling metadata from an input report', (t) => {
+test('HS2-6W1S76 rejects malformed producer spelling metadata from an input report', ROOT_TEST_OPTIONS, (t) => {
   const directives = directiveReport();
   directives.requesters.MSVCRTD[0].memberSpelling = { kind: 'C:/private', segments: 5 };
   const result = fixture(t, { directives });
@@ -500,7 +501,7 @@ test('HS2-6W1S76 rejects malformed producer spelling metadata from an input repo
   assert.doesNotMatch(JSON.stringify(result.report), /C:\/private/);
 });
 
-test('HS2-9E879K retains the exact matched digest for same-archive same-basename report audit', (t) => {
+test('HS2-9E879K retains the exact matched digest for same-archive same-basename report audit', ROOT_TEST_OPTIONS, (t) => {
   const first = memberIdentity('C:/build/a/thread.obj'),
     second = memberIdentity('C:/build/b/thread.obj'),
     directives = directiveReport();
@@ -524,7 +525,7 @@ test('HS2-9E879K retains the exact matched digest for same-archive same-basename
   assert.ok(!JSON.stringify(result.report).includes('build/a'), 'digest remains private');
 });
 
-test('HS2-9E879K confirms only a fresh exact target diagnostic without borrowing unrelated evidence', (t) => {
+test('HS2-9E879K confirms only a fresh exact target diagnostic without borrowing unrelated evidence', ROOT_TEST_OPTIONS, (t) => {
   const other = { package_id: 'other', target: { ...TARGET, name: 'dependency' } };
   const unrelatedWarning = JSON.stringify({
     ...JSON.parse(event("linker stdout: LINK : warning LNK4098: defaultlib 'MSVCRTD' conflicts")),
@@ -559,7 +560,7 @@ test('HS2-9E879K confirms only a fresh exact target diagnostic without borrowing
   );
 });
 
-test('HS2-9E879K never confirms basename-only, different archive or outside-root sanitization matches', (t) => {
+test('HS2-9E879K never confirms basename-only, different archive or outside-root sanitization matches', ROOT_TEST_OPTIONS, (t) => {
   const warning = "LINK : warning LNK4098: defaultlib 'MSVCRTD' conflicts with use of other libs";
   for (const archive of [RELEASE_DAV1D, 'dav1d.lib', 'C:\\elsewhere\\dav1d.lib']) {
     const result = fixture(t, { stdout: cargoStream(`Loaded ${archive}(lib.c.obj)\n${warning}`) });
@@ -579,7 +580,7 @@ test('HS2-9E879K never confirms basename-only, different archive or outside-root
   assert.ok(!JSON.stringify(result.report).includes('elsewhere'));
 });
 
-test('HS2-9E879K normalizes archive separators, case and dot segments for qualified exact matches', () => {
+test('HS2-9E879K normalizes archive separators, case and dot segments for qualified exact matches', ROOT_TEST_OPTIONS, () => {
   const candidate = {
     library: 'MSVCRTD',
     artifact: 'target/debug/lib/dav1d.lib',
@@ -596,7 +597,7 @@ test('HS2-9E879K normalizes archive separators, case and dot segments for qualif
   assert.equal(correlate([candidate], [{ archive: 'target/../dav1d.lib', member: 'thread.obj' }])[0].match, 'basename');
 });
 
-test('HS2-9E879K registers its real regression suite in both root gates', () => {
+test('HS2-9E879K registers its real regression suite in both root gates', ROOT_TEST_OPTIONS, () => {
   // HS2-RS0FFT keeps the complete registered stages in the full package catalog.
   for (const path of ['../scripts/check-full.sh', '../.github/workflows/ci.yml']) {
     const source = readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -608,7 +609,7 @@ test('HS2-9E879K registers its real regression suite in both root gates', () => 
   }
 });
 
-test('HS2-9E879K correlates after the directive report in the native job, unmasked and flag-free', () => {
+test('HS2-9E879K correlates after the directive report in the native job, unmasked and flag-free', ROOT_TEST_OPTIONS, () => {
   // HS2-WSE3FJ: the daily platform workflow's Windows targets own the native build and diagnostics.
   const workflow = readFileSync(new URL('../.github/workflows/platforms.yml', import.meta.url), 'utf8');
   const job = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));

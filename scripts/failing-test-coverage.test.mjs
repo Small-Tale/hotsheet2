@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { DEFAULT_LIMIT, commands, junitFailures, main, parseArgs, relabel } from './failing-test-coverage.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 // The shape nextest writes (synthetic crate, binary and test names).
 const JUNIT = `<?xml version="1.0" encoding="UTF-8"?>
@@ -38,7 +39,7 @@ DA:9,1
 end_of_record
 `;
 
-test('HS2-WJFE7P junitFailures lists failed and errored tests once, bounded, and skips unusable ids', () => {
+test('HS2-WJFE7P junitFailures lists failed and errored tests once, bounded, and skips unusable ids', ROOT_TEST_OPTIONS, () => {
   const { failures, skipped } = junitFailures(JUNIT);
   assert.deepEqual(failures, [
     { binaryId: 'synthetic-core', name: 'store::tests::rejects_gap' },
@@ -54,7 +55,7 @@ test('HS2-WJFE7P junitFailures lists failed and errored tests once, bounded, and
   assert.equal(DEFAULT_LIMIT, 5);
 });
 
-test('HS2-WJFE7P relabel names every record after the test and drops blank lines', () => {
+test('HS2-WJFE7P relabel names every record after the test and drops blank lines', ROOT_TEST_OPTIONS, () => {
   const labeled = relabel(REPORT, 'store::tests::rejects_gap');
   assert.equal(
     labeled,
@@ -76,7 +77,7 @@ test('HS2-WJFE7P relabel names every record after the test and drops blank lines
   assert.equal(relabel('', 'x'), '');
 });
 
-test('HS2-WJFE7P commands rerun one test against the existing build, behind the wrapper', () => {
+test('HS2-WJFE7P commands rerun one test against the existing build, behind the wrapper', ROOT_TEST_OPTIONS, () => {
   const plan = commands({ binaryId: 'synthetic-server::http', name: 'routes::refuses_stale' }, 'out.lcov', [
     'wrap',
     '--',
@@ -97,7 +98,7 @@ test('HS2-WJFE7P commands rerun one test against the existing build, behind the 
   assert.deepEqual(plan[2].argv.slice(-4), ['report', '--lcov', '--output-path', 'out.lcov']);
 });
 
-test('HS2-WJFE7P parseArgs requires the report paths and keeps the wrapper words', () => {
+test('HS2-WJFE7P parseArgs requires the report paths and keeps the wrapper words', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(
     parseArgs(['--junit', 'j.xml', '--out', 'o.lcov', '--limit', '3', '--', 'dbus-run-session', '--', 'x']),
     {
@@ -112,7 +113,7 @@ test('HS2-WJFE7P parseArgs requires the report paths and keeps the wrapper words
   assert.throws(() => parseArgs(['--what']), /unknown argument/);
 });
 
-test('HS2-WJFE7P main writes labelled coverage per failed test and reports failed steps', () => {
+test('HS2-WJFE7P main writes labelled coverage per failed test and reports failed steps', ROOT_TEST_OPTIONS, () => {
   const calls = [];
   const written = {};
   let reportFor = null;
@@ -157,7 +158,7 @@ test('HS2-WJFE7P main writes labelled coverage per failed test and reports faile
   rmSync(scratch, { recursive: true, force: true });
 });
 
-test('HS2-WJFE7P main without a JUnit report writes nothing', () => {
+test('HS2-WJFE7P main without a JUnit report writes nothing', ROOT_TEST_OPTIONS, () => {
   const written = {};
   const summary = main(['--junit', 'no-such-junit.xml', '--out', 'o.lcov'], {
     run: () => assert.fail('nothing runs'),

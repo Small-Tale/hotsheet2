@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { formatAnnotations, formatSummary, parseArgs, retriedTests, run } from "./playwright-retries.mjs";
+import { ROOT_TEST_OPTIONS } from "./root-test-options.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // A real Playwright 1.63 JSON report (retries: 2): one test passes on its retry, one fails every
@@ -14,20 +15,20 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = path.join(here, "fixtures/playwright-retries/playwright.json");
 const report = () => JSON.parse(fs.readFileSync(fixture, "utf8"));
 
-test("lists only the tests that passed after a retry", () => {
+test("lists only the tests that passed after a retry", ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(retriedTests(report()), [
     { project: "", location: "a.spec.mjs:4", title: "tabs › passes after one retry", attempts: 2, failures: 1 },
   ]);
 });
 
-test("a run with no retries and an empty report list nothing", () => {
+test("a run with no retries and an empty report list nothing", ROOT_TEST_OPTIONS, () => {
   const clean = report();
   clean.suites[0].suites = [];
   assert.deepEqual(retriedTests(clean), []);
   assert.deepEqual(retriedTests({}), []);
 });
 
-test("names the project and escapes table cells", () => {
+test("names the project and escapes table cells", ROOT_TEST_OPTIONS, () => {
   const retried = retriedTests({
     suites: [
       {
@@ -49,11 +50,11 @@ test("names the project and escapes table cells", () => {
   assert.match(formatSummary([...retried, ...retried]), /2 tests failed and then passed on a retry/);
 });
 
-test("the summary says so when nothing needed a retry", () => {
+test("the summary says so when nothing needed a retry", ROOT_TEST_OPTIONS, () => {
   assert.match(formatSummary([]), /None: every test passed on its first attempt/);
 });
 
-test("the summary and annotations list every retried test", () => {
+test("the summary and annotations list every retried test", ROOT_TEST_OPTIONS, () => {
   const retried = retriedTests(report());
   const summary = formatSummary(retried);
   assert.match(summary, /1 test failed and then passed on a retry/);
@@ -63,7 +64,7 @@ test("the summary and annotations list every retried test", () => {
   ]);
 });
 
-test("parses the report and the optional summary file", () => {
+test("parses the report and the optional summary file", ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(parseArgs(["r.json"]), { report: "r.json", summary: undefined });
   assert.deepEqual(parseArgs(["r.json", "--summary", "s.md"]), { report: "r.json", summary: "s.md" });
   assert.throws(() => parseArgs([]), /usage/);
@@ -71,7 +72,7 @@ test("parses the report and the optional summary file", () => {
   assert.throws(() => parseArgs(["a.json", "b.json"]), /unexpected argument/);
 });
 
-test("run appends the summary and logs one warning per retried test", () => {
+test("run appends the summary and logs one warning per retried test", ROOT_TEST_OPTIONS, () => {
   const appended = [];
   const logged = [];
   run([fixture, "--summary", "summary.md"], { append: (file, text) => appended.push([file, text]), log: (line) => logged.push(line) });
@@ -83,7 +84,7 @@ test("run appends the summary and logs one warning per retried test", () => {
   assert.equal(logged[1], "1 browser test needed a retry.");
 });
 
-test("the CLI writes the job summary and exits 0", () => {
+test("the CLI writes the job summary and exits 0", ROOT_TEST_OPTIONS, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "playwright-retries-"));
   const summary = path.join(dir, "summary.md");
   const result = spawnSync(process.execPath, [path.join(here, "playwright-retries.mjs"), fixture, "--summary", summary], { encoding: "utf8" });

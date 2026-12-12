@@ -12,6 +12,7 @@ import {
   validateTestPlan,
   verifyTestPlanSelection,
 } from './gate-test-plan.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const profile = { ticket: 'conn:native', developmentStrategy: { preset: 'risk-guided', source: 'ticket' } };
 const state = { tree: 'tree-a', base: 'base-a', changes: ['a', 'b'], profile };
@@ -41,7 +42,7 @@ const prepared = {
   ],
 };
 
-test('HS2-RRNZYN persists an exact-tree reviewed plan and binds receipt selection', (t) => {
+test('HS2-RRNZYN persists an exact-tree reviewed plan and binds receipt selection', ROOT_TEST_OPTIONS, (t) => {
   const cache = mkdtempSync(join(tmpdir(), 'hs2-rrnzyn-'));
   t.after(() => rmSync(cache, { recursive: true, force: true }));
   const plan = validateTestPlan(manifest(), state);
@@ -63,7 +64,7 @@ test('HS2-RRNZYN persists an exact-tree reviewed plan and binds receipt selectio
   );
 });
 
-test('HS2-RRNZYN changed tree, diff, strategy or ticket requires a new reviewed plan', () => {
+test('HS2-RRNZYN changed tree, diff, strategy or ticket requires a new reviewed plan', ROOT_TEST_OPTIONS, () => {
   for (const change of [
     { tree: 'tree-b' },
     { base: 'base-b' },
@@ -74,7 +75,7 @@ test('HS2-RRNZYN changed tree, diff, strategy or ticket requires a new reviewed 
     assert.throws(() => validateTestPlan(manifest(), { ...state, ...change }), /HS2-RRNZYN/);
 });
 
-test('HS2-RRNZYN mandatory checks and deferred CI coverage cannot be waived by a plan', () => {
+test('HS2-RRNZYN mandatory checks and deferred CI coverage cannot be waived by a plan', ROOT_TEST_OPTIONS, () => {
   const missing = manifest();
   missing.selected = [];
   assert.throws(() => verifyTestPlanSelection(missing, prepared), /selected checks changed/);
@@ -101,7 +102,7 @@ test('HS2-RRNZYN mandatory checks and deferred CI coverage cannot be waived by a
   assert.deepEqual(planEstimate(unknown), { known_ms: 0, unknown_checks: 1 });
 });
 
-test('HS2-B5GH05 keeps reviewed host-only and normal plans separate for one tree', (t) => {
+test('HS2-B5GH05 keeps reviewed host-only and normal plans separate for one tree', ROOT_TEST_OPTIONS, (t) => {
   const cache = mkdtempSync(join(tmpdir(), 'hs2-b5gh05-plan-'));
   t.after(() => rmSync(cache, { recursive: true, force: true }));
   const ordinary = manifest();

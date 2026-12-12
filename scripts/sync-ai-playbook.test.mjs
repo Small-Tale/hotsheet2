@@ -15,13 +15,14 @@ import {
   validateLock,
 } from './sync-ai-playbook.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
-test('rule packaging is removed without changing the managed body', () => {
+test('rule packaging is removed without changing the managed body', ROOT_TEST_OPTIONS, () => {
   assert.equal(ruleBody('---\nroot: true\n---\n\nbody\n'), 'body\n');
   assert.throws(() => ruleBody('body'), /frontmatter/);
 });
 
-test('snapshot rejects unknown, duplicate, and incomplete rule identities', () => {
+test('snapshot rejects unknown, duplicate, and incomplete rule identities', ROOT_TEST_OPTIONS, () => {
   const root = path.resolve(import.meta.dirname, '..');
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'guidance/ai-playbook.lock.json')));
   checkBundled(root, lock);
@@ -30,7 +31,7 @@ test('snapshot rejects unknown, duplicate, and incomplete rule identities', () =
   assert.throws(() => validateLock({ ...lock, rules: lock.rules.map(() => lock.rules[0]) }), /Invalid snapshot/);
 });
 
-test('HS2-Y84WA5 keeps the Rulesync example on the reviewed playbook commit', () => {
+test('HS2-Y84WA5 keeps the Rulesync example on the reviewed playbook commit', ROOT_TEST_OPTIONS, () => {
   const root = path.resolve(import.meta.dirname, '..');
   const bundled = JSON.parse(fs.readFileSync(path.join(root, 'guidance/ai-playbook.lock.json')));
   const example = JSON.parse(fs.readFileSync(path.join(root, 'guidance/rulesync/rulesync.lock')));
@@ -43,7 +44,7 @@ test('HS2-Y84WA5 keeps the Rulesync example on the reviewed playbook commit', ()
   for (const { integrity } of Object.values(source.rules)) assert.match(integrity, /^sha256-[a-f0-9]{64}$/);
 });
 
-test('real git source produces an offline bundle, detects drift, and restores it', () => {
+test('real git source produces an offline bundle, detects drift, and restores it', ROOT_TEST_OPTIONS, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hotsheet-playbook-test-'));
   try {
     const source = path.join(root, 'source'),

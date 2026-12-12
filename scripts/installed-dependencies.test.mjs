@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { installedDependencies, verifyInstalledDependencies } from './installed-dependencies.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 // HS2-PNBH4X: synthetic packages only; nothing here runs npm.
 function packageFixture(t, { lock, installed, manifest } = {}) {
@@ -45,14 +46,14 @@ function packageFixture(t, { lock, installed, manifest } = {}) {
   return { dir, put };
 }
 
-test('HS2-PNBH4X an exact install passes and an absent optional platform package is allowed', (t) => {
+test('HS2-PNBH4X an exact install passes and an absent optional platform package is allowed', ROOT_TEST_OPTIONS, (t) => {
   const { dir } = packageFixture(t);
   const state = installedDependencies(dir);
   assert.deepEqual(state.problems, []);
   assert.match(state.digest, /^[0-9a-f]{64}$/);
 });
 
-test('HS2-PNBH4X a lockfile advanced without npm ci is rejected with the installed and locked versions', (t) => {
+test('HS2-PNBH4X a lockfile advanced without npm ci is rejected with the installed and locked versions', ROOT_TEST_OPTIONS, (t) => {
   // The worktree-branch-update shape: the lockfile now wants 1.0.1, node_modules still has 1.0.0.
   const { dir } = packageFixture(t, {
     lock: {
@@ -68,7 +69,7 @@ test('HS2-PNBH4X a lockfile advanced without npm ci is rejected with the install
   ]);
 });
 
-test('HS2-PNBH4X missing installs, missing packages, and extraneous packages are each named', (t) => {
+test('HS2-PNBH4X missing installs, missing packages, and extraneous packages are each named', ROOT_TEST_OPTIONS, (t) => {
   assert.deepEqual(installedDependencies(packageFixture(t, { installed: null }).dir).problems, [
     'dependencies are not installed (node_modules/.package-lock.json is missing)',
   ]);
@@ -83,12 +84,12 @@ test('HS2-PNBH4X missing installs, missing packages, and extraneous packages are
   ]);
 });
 
-test('HS2-PNBH4X a manifest that drifted from its lockfile is rejected', (t) => {
+test('HS2-PNBH4X a manifest that drifted from its lockfile is rejected', ROOT_TEST_OPTIONS, (t) => {
   const { dir } = packageFixture(t, { manifest: { name: 'synthetic', dependencies: { kerf: '2.0.0' } } });
   assert.deepEqual(installedDependencies(dir).problems, ['package.json dependencies differs from package-lock.json']);
 });
 
-test('HS2-PNBH4X a fresh npm ci (new installed tree) changes the receipt digest', (t) => {
+test('HS2-PNBH4X a fresh npm ci (new installed tree) changes the receipt digest', ROOT_TEST_OPTIONS, (t) => {
   const { dir, put } = packageFixture(t);
   const before = installedDependencies(dir).digest;
   put('node_modules/.package-lock.json', {
@@ -100,7 +101,7 @@ test('HS2-PNBH4X a fresh npm ci (new installed tree) changes the receipt digest'
   assert.notEqual(after.digest, before);
 });
 
-test('HS2-PNBH4X verification skips lockfile-free directories and names the exact fix for stale ones', (t) => {
+test('HS2-PNBH4X verification skips lockfile-free directories and names the exact fix for stale ones', ROOT_TEST_OPTIONS, (t) => {
   const good = packageFixture(t);
   const stale = packageFixture(t, { installed: {} });
   const root = join(good.dir, '..');
@@ -115,7 +116,7 @@ test('HS2-PNBH4X verification skips lockfile-free directories and names the exac
   );
 });
 
-test('HS2-R0XY7S both rebuild scripts reject stale web dependencies before cargo or server stop', (t) => {
+test('HS2-R0XY7S both rebuild scripts reject stale web dependencies before cargo or server stop', ROOT_TEST_OPTIONS, (t) => {
   const root = mkdtempSync(join(tmpdir(), 'hs2-r0xy7s-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const web = join(root, 'clients', 'web');

@@ -55,9 +55,10 @@ import {
 } from './platform-cfg.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { gateJobKey } from './job-gate-progress.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const fullScript = readFileSync(new URL('./check-full.sh', import.meta.url), 'utf8');
-test('HS2-YD292M real gate transitions report planned checks and receipt reuse', (t) => {
+test('HS2-YD292M real gate transitions report planned checks and receipt reuse', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const profile = ciFirstProfile(10);
   const options = { ...f.options, profile };
@@ -72,7 +73,7 @@ test('HS2-YD292M real gate transitions report planned checks and receipt reuse',
   assert.equal(rows.filter((r) => r.status === 'succeeded').length, prepared.checks.length);
   assert.throws(() => runGate({ ...options, ...job, jobPlanKey: 'changed', runner: () => assert.fail('changed plan executed') }), /plan changed/);
 });
-test('HS2-RS0FFT tool versions exclude changing login-shell session messages', () => {
+test('HS2-RS0FFT tool versions exclude changing login-shell session messages', ROOT_TEST_OPTIONS, () => {
   assert.equal(parseToolVersion('rustc --version', 'Restored session: synthetic time\nrustc 1.97.0\n'), 'rustc 1.97.0');
   assert.equal(parseToolVersion('node --version', 'Restored session: another time\nv22.23.2\n'), 'v22.23.2');
   assert.throws(() => parseToolVersion('cargo --version', 'no version'), /unavailable/);
@@ -106,7 +107,7 @@ function fixture(t) {
   };
 }
 
-test('HS2-YHG5HC the pinned Rust and Clippy versions are checked before stages run', (t) => {
+test('HS2-YHG5HC the pinned Rust and Clippy versions are checked before stages run', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('rust-toolchain.toml', '[toolchain]\nchannel = "1.97.0"\n');
   f.git('add', 'rust-toolchain.toml');
@@ -135,7 +136,7 @@ test('HS2-YHG5HC the pinned Rust and Clippy versions are checked before stages r
   }
 });
 
-test('HS2-DKES52 store selection stays in the gate process and out of its stage shell (HS2-VRWEYP)', (t) => {
+test('HS2-DKES52 store selection stays in the gate process and out of its stage shell (HS2-VRWEYP)', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   // Zsh startup may write a completion cache. Keep that state outside the exact Git tree.
   const zshStartupDir = mkdtempSync(join(tmpdir(), 'hs2-dkes52-zsh-'));
@@ -180,7 +181,7 @@ test('HS2-DKES52 store selection stays in the gate process and out of its stage 
   assert.equal(f.git('status', '--porcelain'), '');
 });
 
-test('HS2-QQYP1J gate stages never inherit explicit browser fixture binaries', (t) => {
+test('HS2-QQYP1J gate stages never inherit explicit browser fixture binaries', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const zshStartupDir = mkdtempSync(join(tmpdir(), 'hs2-qqyp1j-zsh-'));
   t.after(() => rmSync(zshStartupDir, { recursive: true, force: true }));
@@ -254,7 +255,7 @@ function cargoOutputFixture(t) {
   return { first, outputs, second, policy, marker };
 }
 
-test('HS2-XTEMXF refuses sequential foreign Cargo output before accepting any cached gate result', (t) => {
+test('HS2-XTEMXF refuses sequential foreign Cargo output before accepting any cached gate result', ROOT_TEST_OPTIONS, (t) => {
   const { first, outputs, second, policy, marker } = cargoOutputFixture(t);
   const shared = join(outputs, 'shared');
   const intermediate = join(outputs, 'intermediate');
@@ -311,7 +312,7 @@ test('HS2-XTEMXF refuses sequential foreign Cargo output before accepting any ca
   );
 });
 
-test('HS2-XTEMXF keeps ordinary worktree output and refuses populated custom or foreign worktree aliases', (t) => {
+test('HS2-XTEMXF keeps ordinary worktree output and refuses populated custom or foreign worktree aliases', ROOT_TEST_OPTIONS, (t) => {
   const { first, outputs, second, policy, marker } = cargoOutputFixture(t);
   const stage = { command: 'cargo nextest run --all-features' };
   const claim = (owner) => owner.assertOwned([{ cargoOutput: owner.forStage(stage) }], { initialize: true });
@@ -336,7 +337,7 @@ test('HS2-XTEMXF keeps ordinary worktree output and refuses populated custom or 
   }
 });
 
-test('HS2-XTEMXF two concurrent worktree claims for one empty custom target have one owner', async (t) => {
+test('HS2-XTEMXF two concurrent worktree claims for one empty custom target have one owner', ROOT_TEST_OPTIONS, async (t) => {
   const { first, outputs, second, policy } = cargoOutputFixture(t);
   const shared = join(outputs, 'concurrent');
   const source = `
@@ -376,7 +377,7 @@ test('HS2-XTEMXF two concurrent worktree claims for one empty custom target have
   assert.doesNotThrow(() => paths.assertOwned([{ cargoOutput: paths.forStage({ command: 'cargo nextest run --all-features' }) }]));
 });
 
-test('HS2-RS0FFT client selection omits unrelated Rust and keeps policy and real-server smoke', (t) => {
+test('HS2-RS0FFT client selection omits unrelated Rust and keeps policy and real-server smoke', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const p = prepare(f.repo, undefined, false, f.options.versions);
   assert.equal(p.mode, 'selected');
@@ -388,7 +389,7 @@ test('HS2-RS0FFT client selection omits unrelated Rust and keeps policy and real
   assert.ok(p.stages.filter((stage) => !stage.selected).every((stage) => stage.reasons.length));
 });
 
-test('HS2-RRNZYN server auth change forces the shipped-flow browser contract', (t) => {
+test('HS2-RRNZYN server auth change forces the shipped-flow browser contract', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   f.put('crates/hotsheet-server/src/auth.rs', 'pub fn synthetic_auth() {}\n');
@@ -402,7 +403,7 @@ test('HS2-RRNZYN server auth change forces the shipped-flow browser contract', (
   assert.ok(p.checks.some((stage) => stage.command === 'npm run test:fixtures'));
 });
 
-test('HS2-PDNJA0 router and OpenAPI edits run the real-server browser contract locally', (t) => {
+test('HS2-PDNJA0 router and OpenAPI edits run the real-server browser contract locally', ROOT_TEST_OPTIONS, (t) => {
   for (const changed of ['crates/hotsheet-server/src/lib.rs', 'docs/contracts/v1/openapi.yaml']) {
     const f = fixture(t);
     f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -423,7 +424,7 @@ test('HS2-PDNJA0 router and OpenAPI edits run the real-server browser contract l
   }
 });
 
-test('HS2-K1WG2E watcher source edits run the HTTP watcher contract first, retries off', (t) => {
+test('HS2-K1WG2E watcher source edits run the HTTP watcher contract first, retries off', ROOT_TEST_OPTIONS, (t) => {
   assert.deepEqual(watcherStages(['crates/hotsheet-server/src/routes/tickets.rs', 'clients/web/src/app.ts']), []);
   for (const changed of [
     'crates/hotsheet-server/src/watcher.rs',
@@ -450,7 +451,7 @@ test('HS2-K1WG2E watcher source edits run the HTTP watcher contract first, retri
   }
 });
 
-test('HS2-E13GV2 Linux-only watcher cases run on Linux and are named as deferred elsewhere', (t) => {
+test('HS2-E13GV2 Linux-only watcher cases run on Linux and are named as deferred elsewhere', ROOT_TEST_OPTIONS, (t) => {
   const changes = ['crates/hotsheet-server/src/watcher.rs'];
   assert.equal(linuxWatcherCoverage(['crates/hotsheet-server/src/routes/tickets.rs'], 'darwin'), null);
   const mac = linuxWatcherCoverage(changes, 'darwin');
@@ -475,7 +476,7 @@ test('HS2-E13GV2 Linux-only watcher cases run on Linux and are named as deferred
   }
 });
 
-test('HS2-55MWQ9 a private web candidate cannot replace the required unit stage or receipt inputs', (t) => {
+test('HS2-55MWQ9 a private web candidate cannot replace the required unit stage or receipt inputs', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('clients/web/src/trailing-task-internal.ts', 'export const delay = 250;\n');
   f.put('clients/web/src/trailing-task.ts', "import { createTrailingTaskInternal } from './trailing-task-internal';\n");
@@ -499,7 +500,7 @@ test('HS2-55MWQ9 a private web candidate cannot replace the required unit stage 
   assert.equal(runGate({ ...f.options, verify: true }), 0);
 });
 
-test('HS2-3ZJBRM scoped lint receipts track web inputs while global format tracks docs', (t) => {
+test('HS2-3ZJBRM scoped lint receipts track web inputs while global format tracks docs', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const keys = () => {
     const checks = prepare(f.repo, undefined, false, f.options.versions).checks;
@@ -521,7 +522,7 @@ test('HS2-3ZJBRM scoped lint receipts track web inputs while global format track
   assert.notEqual(keys().lint, docs.lint);
 });
 
-test('HS2-RS0FFT receipts reuse unchanged inputs and invalidate toolchain and baseline', (t) => {
+test('HS2-RS0FFT receipts reuse unchanged inputs and invalidate toolchain and baseline', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   let count = 0;
   const runner = () => {
@@ -537,7 +538,7 @@ test('HS2-RS0FFT receipts reuse unchanged inputs and invalidate toolchain and ba
   assert.throws(() => runGate({ ...f.options, verify: true }), /No valid/);
 });
 
-test('HS2-XW38CB Playwright worker, retry and quarantine overrides are receipt inputs', (t) => {
+test('HS2-XW38CB Playwright worker, retry and quarantine overrides are receipt inputs', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const key = () => prepare(f.repo, undefined, false, f.options.versions, { tier: 'T1', budgetMs: 300000 }).key;
   const names = ['HOTSHEET_PLAYWRIGHT_WORKERS', 'HOTSHEET_PLAYWRIGHT_RETRIES', 'HOTSHEET_RUN_QUARANTINED'];
@@ -561,7 +562,7 @@ test('HS2-XW38CB Playwright worker, retry and quarantine overrides are receipt i
   }
 });
 
-test('HS2-GN06JT budget and analyzed set are exact receipt inputs', (t) => {
+test('HS2-GN06JT budget and analyzed set are exact receipt inputs', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const one = prepare(f.repo, undefined, false, f.options.versions, { tier: 'T1', budgetMs: 300000 });
   const two = prepare(f.repo, undefined, false, f.options.versions, { tier: 'T1', budgetMs: 600000 });
@@ -581,7 +582,7 @@ test('HS2-GN06JT budget and analyzed set are exact receipt inputs', (t) => {
   );
 });
 
-test('HS2-ARJNJV an AI proposal is additive, bounded, and bound into the receipt', (t) => {
+test('HS2-ARJNJV an AI proposal is additive, bounded, and bound into the receipt', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const build = 'clients/web::npm run build';
   const baseline = prepare(f.repo, undefined, false, f.options.versions, { tier: 'T1', budgetMs: 1 });
@@ -602,7 +603,7 @@ test('HS2-ARJNJV an AI proposal is additive, bounded, and bound into the receipt
   assert.throws(() => runGate({ ...f.options, verify: true, tier: 'T1', budgetMs: 1 }), /No valid/);
 });
 
-test('HS2-PANVH5 emits unitless uncapped and millisecond numeric budgets on failure, success and reuse', (t) => {
+test('HS2-PANVH5 emits unitless uncapped and millisecond numeric budgets on failure, success and reuse', ROOT_TEST_OPTIONS, (t) => {
   for (const { selection, label } of [
     { selection: { tier: 'T2', analyzed: ['clients/web::npm run build'] }, label: 'none' },
     { selection: { tier: 'T1', budgetMs: 300000 }, label: '300000ms' },
@@ -668,7 +669,7 @@ test('HS2-PANVH5 emits unitless uncapped and millisecond numeric budgets on fail
   }
 });
 
-test('HS2-GN06JT gate and config changes keep the full fallback', (t) => {
+test('HS2-GN06JT gate and config changes keep the full fallback', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('scripts/gate-budget.json', JSON.stringify({ defaultBudgetMs: 600000 }));
   f.git('add', 'scripts/gate-budget.json');
@@ -680,7 +681,7 @@ test('HS2-GN06JT gate and config changes keep the full fallback', (t) => {
   assert.ok(result.stages.filter((stage) => stage.group !== undefined).every((stage) => stage.selected));
 });
 
-test('HS2-VQ5ND5 missing ticket uses the default budgeted profile', (t) => {
+test('HS2-VQ5ND5 missing ticket uses the default budgeted profile', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const result = prepare(f.repo, undefined, false, f.options.versions);
   assert.equal(result.tier, 'T1');
@@ -693,7 +694,7 @@ test('HS2-VQ5ND5 missing ticket uses the default budgeted profile', (t) => {
   );
 });
 
-test('HS2-VQ5ND5 tagged ticket yields a deeper affected plan', (t) => {
+test('HS2-VQ5ND5 tagged ticket yields a deeper affected plan', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const profile = profileFromTags({
     qualified_id: 'git:synthetic',
@@ -712,7 +713,7 @@ test('HS2-VQ5ND5 tagged ticket yields a deeper affected plan', (t) => {
   assert.throws(() => prepare(f.repo, undefined, false, f.options.versions, { profile, tier: 'T2' }), /conflicts/);
 });
 
-test('HS2-VQ5ND5 profile tags change receipt identity and select performance checks', (t) => {
+test('HS2-VQ5ND5 profile tags change receipt identity and select performance checks', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const basic = profileFromTags({ qualified_id: 'git:synthetic', tags: ['tier:T1'] });
   const perf = profileFromTags({ qualified_id: 'git:synthetic', tags: ['tier:T1', 'testing:perf'] });
@@ -723,7 +724,7 @@ test('HS2-VQ5ND5 profile tags change receipt identity and select performance che
   assert.ok(after.checks.some((stage) => stage.reasons.includes('testing:perf selects the web performance baseline')));
 });
 
-test('HS2-A4HD9X maps testing:perf to direct Rust, migrator and web baselines', (t) => {
+test('HS2-A4HD9X maps testing:perf to direct Rust, migrator and web baselines', ROOT_TEST_OPTIONS, (t) => {
   assert.deepEqual(performanceStages(['docs/07-migration.md']), []);
   assert.equal(performanceStages(['scripts/perf-ticketing.mjs'])[0].command, 'node scripts/perf-ticketing.mjs');
   assert.deepEqual(
@@ -761,13 +762,13 @@ test('HS2-A4HD9X maps testing:perf to direct Rust, migrator and web baselines', 
   );
 });
 
-test('HS2-GN06JT invalid checked-in budget config fails closed', (t) => {
+test('HS2-GN06JT invalid checked-in budget config fails closed', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('scripts/gate-budget.json', JSON.stringify({ defaultBudgetMs: 0, typo: true }));
   assert.throws(() => prepare(f.repo, undefined, false, f.options.versions), /Checked-in gate budget config/);
 });
 
-test('HS2-TCCKRZ completed stage samples exclude receipt reuse', (t) => {
+test('HS2-TCCKRZ completed stage samples exclude receipt reuse', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const runner = () => {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
@@ -780,7 +781,7 @@ test('HS2-TCCKRZ completed stage samples exclude receipt reuse', (t) => {
   assert.deepEqual(inspectTimings(f.repo), first);
 });
 
-test('HS2-TCCKRZ headless CI import seeds timing estimates without running a gate', (t) => {
+test('HS2-TCCKRZ headless CI import seeds timing estimates without running a gate', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const artifacts = join(f.repo, 'target/ci-artifacts');
   mkdirSync(artifacts, { recursive: true });
@@ -798,7 +799,7 @@ test('HS2-TCCKRZ headless CI import seeds timing estimates without running a gat
   assert.throws(() => importCiTimings(f.repo, join(f.repo, 'missing')), /No CI timing artifacts/);
 });
 
-test('HS2-RS0FFT source and lock changes invalidate receipts and lock changes select full', (t) => {
+test('HS2-RS0FFT source and lock changes invalidate receipts and lock changes select full', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   runGate({ ...f.options, runner: () => ({ status: 0 }) });
   f.put('clients/web/src/example.ts', 'export const value = 3;\n');
@@ -813,7 +814,7 @@ test('HS2-RS0FFT source and lock changes invalidate receipts and lock changes se
   assert.equal(prepare(f.repo, undefined, false, f.options.versions).mode, 'full');
 });
 
-test('HS2-RS0FFT dirty and mid-run changed inputs never produce successful evidence', (t) => {
+test('HS2-RS0FFT dirty and mid-run changed inputs never produce successful evidence', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('untracked', 'synthetic\n');
   assert.throws(() => runGate({ ...f.options, runner: () => ({ status: 0 }) }), /clean checkout/);
@@ -832,7 +833,7 @@ test('HS2-RS0FFT dirty and mid-run changed inputs never produce successful evide
   );
 });
 
-test('HS2-RS0FFT failure propagates and cannot be accepted by a receipt check', (t) => {
+test('HS2-RS0FFT failure propagates and cannot be accepted by a receipt check', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   let calls = 0;
   assert.equal(
@@ -850,7 +851,7 @@ test('HS2-RS0FFT failure propagates and cannot be accepted by a receipt check', 
   assert.throws(() => runGate({ ...f.options, verify: true }), /No valid/);
 });
 
-test('HS2-RS0FFT a new unrelated Rust-only input reuses unchanged web evidence', (t) => {
+test('HS2-RS0FFT a new unrelated Rust-only input reuses unchanged web evidence', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   runGate({ ...f.options, runner: () => ({ status: 0 }) });
   f.put('plugins/shared/synthetic.md', 'synthetic guidance\n');
@@ -871,7 +872,7 @@ test('HS2-RS0FFT a new unrelated Rust-only input reuses unchanged web evidence',
   assert.ok(!ran.includes('npm run test:unit'));
 });
 
-test('HS2-RS0FFT bounded browser selection includes affected terminal and timeline parents', () => {
+test('HS2-RS0FFT bounded browser selection includes affected terminal and timeline parents', ROOT_TEST_OPTIONS, () => {
   const terminal = browserStages(['clients/web/src/terminal-viewport.ts'], false);
   assert.ok(terminal.some((stage) => stage.command.includes('terminal-feedback.spec.ts')));
   const timeline = browserStages(['clients/web/src/ticket-timeline-data.ts'], false);
@@ -884,7 +885,7 @@ test('HS2-RS0FFT bounded browser selection includes affected terminal and timeli
   assert.ok(shared.some((stage) => stage.command.includes('providers.spec.ts')));
 });
 
-test('HS2-QGP012 schedules both sidebar cases before wide suites for locked Kerf changes', (t) => {
+test('HS2-QGP012 schedules both sidebar cases before wide suites for locked Kerf changes', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const lock = 'clients/web/package-lock.json';
   const installed = 'clients/web/node_modules/.package-lock.json';
@@ -948,7 +949,7 @@ test('HS2-QGP012 schedules both sidebar cases before wide suites for locked Kerf
   }
 });
 
-test('HS2-79GJYG runs shared demo-state smoke before broad browser selection', () => {
+test('HS2-79GJYG runs shared demo-state smoke before broad browser selection', ROOT_TEST_OPTIONS, () => {
   const changes = ['clients/web/src/ux-demo/app-shell-demo.tsx', 'clients/web/src/ux-demo/components/demo-state.ts'];
   for (const full of [false, true]) {
     const stages = browserStages(changes, full, [], {}, { files: ['tests/ux-demo.spec.ts'], reasons: [] });
@@ -974,7 +975,7 @@ test('HS2-79GJYG runs shared demo-state smoke before broad browser selection', (
   );
 });
 
-test('HS2-WWZS75 app startup changes select the degraded WebKit boot spec', () => {
+test('HS2-WWZS75 app startup changes select the degraded WebKit boot spec', ROOT_TEST_OPTIONS, () => {
   for (const path of ['clients/web/src/app/runtime.tsx', 'clients/web/src/main.tsx', 'clients/web/src/browser-id.ts']) {
     const stages = browserStages([path], false);
     assert.ok(
@@ -993,7 +994,7 @@ test('HS2-WWZS75 app startup changes select the degraded WebKit boot spec', () =
   );
 });
 
-test('HS2-4CX8DH keeps terminal rail and atomic startup regressions ahead of budgeted suites', (t) => {
+test('HS2-4CX8DH keeps terminal rail and atomic startup regressions ahead of budgeted suites', ROOT_TEST_OPTIONS, (t) => {
   const rail = "npx playwright test 'tests/ux-demo.spec.ts' --grep 'HS2-174S6X' --retries 0";
   const startup =
     "npx playwright test 'tests/providers.spec.ts' --grep 'keeps remembered-project startup atomic and does not report its intentional work' --retries 0";
@@ -1031,7 +1032,7 @@ test('HS2-4CX8DH keeps terminal rail and atomic startup regressions ahead of bud
   assert.ok(!browserStages(['clients/web/src/terminal-bulk-input.ts'], false).some((stage) => stage.earlyBrowser));
 });
 
-test('HS2-P9A21R selects phone navigation and resize after workspace chrome changes', () => {
+test('HS2-P9A21R selects phone navigation and resize after workspace chrome changes', ROOT_TEST_OPTIONS, () => {
   const stages = browserStages(['clients/web/src/components/workspace-controls.tsx'], false);
   assert.ok(
     stages.some((stage) => stage.command.includes('projects Kerf workspace segments through mode transitions')),
@@ -1045,7 +1046,7 @@ test('HS2-P9A21R selects phone navigation and resize after workspace chrome chan
   );
 });
 
-test('HS2-P9A21R selects bounded search-title remeasurement for every workspace chrome owner', () => {
+test('HS2-P9A21R selects bounded search-title remeasurement for every workspace chrome owner', ROOT_TEST_OPTIONS, () => {
   for (const path of [
     'clients/web/src/components/workspace-controls.tsx',
     'clients/web/src/components/app-shell.css',
@@ -1067,7 +1068,7 @@ test('HS2-P9A21R selects bounded search-title remeasurement for every workspace 
   );
 });
 
-test('HS2-4S22C4 selects workspace search width and focus cases for app-shell and workspace toolbar changes', () => {
+test('HS2-4S22C4 selects workspace search width and focus cases for app-shell and workspace toolbar changes', ROOT_TEST_OPTIONS, () => {
   for (const path of [
     'clients/web/src/components/app-shell.tsx',
     'clients/web/src/components/app-shell.css',
@@ -1102,7 +1103,7 @@ test('HS2-4S22C4 selects workspace search width and focus cases for app-shell an
   );
 });
 
-test('HS2-RS0FFT identifies a changed parent in a browser file larger than the default subprocess buffer', (t) => {
+test('HS2-RS0FFT identifies a changed parent in a browser file larger than the default subprocess buffer', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const path = 'clients/web/tests/providers.spec.ts';
   const content =
@@ -1119,7 +1120,7 @@ test('HS2-RS0FFT identifies a changed parent in a browser file larger than the d
   );
 });
 
-test('HS2-P9A21R selects every generated theme case through a stable title prefix', (t) => {
+test('HS2-P9A21R selects every generated theme case through a stable title prefix', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const path = 'clients/web/tests/providers.spec.ts';
   const content =
@@ -1138,7 +1139,7 @@ test('HS2-P9A21R selects every generated theme case through a stable title prefi
   assert.ok(provider[0].command.includes('workspace mode transitions in '));
 });
 
-test('HS2-P9A21R keeps shared edits after an indented test on full-file coverage', (t) => {
+test('HS2-P9A21R keeps shared edits after an indented test on full-file coverage', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const path = 'clients/web/tests/providers.spec.ts';
   const content =
@@ -1157,7 +1158,7 @@ test('HS2-P9A21R keeps shared edits after an indented test on full-file coverage
   assert.equal(provider[0].command.includes('--grep'), false);
 });
 
-test('HS2-3R7DK6 scopes renamed tests and nested body edits while guarding shared edits and removals', async (t) => {
+test('HS2-3R7DK6 scopes renamed tests and nested body edits while guarding shared edits and removals', ROOT_TEST_OPTIONS, async (t) => {
   const original = [
     "test('old provider case', async () => {",
     "  await page.route('**/path', async (route) => {",
@@ -1212,7 +1213,7 @@ test('HS2-3R7DK6 scopes renamed tests and nested body edits while guarding share
   }
 });
 
-test('HS2-3R7DK6 keeps a changed provider case even when the exercise index requests the whole file', () => {
+test('HS2-3R7DK6 keeps a changed provider case even when the exercise index requests the whole file', ROOT_TEST_OPTIONS, () => {
   const files = ['clients/web/tests/providers.spec.ts'];
   const result = browserStages(files, false, ['changed case'], {}, { providerWhole: true }, true);
   assert.ok(result.some((stage) => stage.browser?.files?.some(
@@ -1227,7 +1228,7 @@ test('HS2-3R7DK6 keeps a changed provider case even when the exercise index requ
   ));
 });
 
-test('HS2-5PTT2Y a sandboxed failure names the sandbox; a pass or an unsandboxed failure does not', (t) => {
+test('HS2-5PTT2Y a sandboxed failure names the sandbox; a pass or an unsandboxed failure does not', ROOT_TEST_OPTIONS, (t) => {
   const run = (env, status) => {
     const f = fixture(t);
     const lines = [];
@@ -1245,7 +1246,7 @@ test('HS2-5PTT2Y a sandboxed failure names the sandbox; a pass or an unsandboxed
   assert.doesNotMatch(passed.text, /HS2-5PTT2Y/);
 });
 
-test('HS2-6PH6EV a stage launch failure explains the failure and leaves no passing evidence', (t) => {
+test('HS2-6PH6EV a stage launch failure explains the failure and leaves no passing evidence', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const before = prepare(f.repo, undefined, false, f.options.versions);
   const executable = join(f.repo, 'synthetic-missing-stage-shell');
@@ -1286,7 +1287,7 @@ test('HS2-6PH6EV a stage launch failure explains the failure and leaves no passi
   }
 });
 
-test('HS2-BNAYKG a bare check reuses only the exact passing T2 receipt for the tree', (t) => {
+test('HS2-BNAYKG a bare check reuses only the exact passing T2 receipt for the tree', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const build = 'clients/web::npm run build';
   let runs = 0;
@@ -1314,7 +1315,7 @@ test('HS2-BNAYKG a bare check reuses only the exact passing T2 receipt for the t
   assert.equal(runs, ran);
 });
 
-test('HS2-Q5XAAK bare push check reuses the explicit ticket receipt without weakening identity', (t) => {
+test('HS2-Q5XAAK bare push check reuses the explicit ticket receipt without weakening identity', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const base = profileFromTags({ qualified_id: 'git:synthetic', tags: ['tier:T2'] });
   const explicit = { ...base, reason: 'explicit --ticket; tier from tier:T2' };
@@ -1340,7 +1341,7 @@ test('HS2-Q5XAAK bare push check reuses the explicit ticket receipt without weak
   assert.throws(() => runGate({ ...f.options, profile: changed, runner, verify: true }), /--t2-stage/);
 });
 
-test('HS2-RRNZYN reviewed selection persists into exact-input receipt and bare push verification', (t) => {
+test('HS2-RRNZYN reviewed selection persists into exact-input receipt and bare push verification', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const profile = {
     ...profileFromTags({ qualified_id: 'git:HS2-RRNZYN', tags: ['tier:T2'] }),
@@ -1414,7 +1415,7 @@ test('HS2-RRNZYN reviewed selection persists into exact-input receipt and bare p
   assert.throws(() => runGate({ ...f.options, profile, verify: true }), /require --test-plan/);
 });
 
-test('HS2-PNBH4X a stale install blocks the gate and a reinstall changes every receipt key', (t) => {
+test('HS2-PNBH4X a stale install blocks the gate and a reinstall changes every receipt key', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const lock = {
     lockfileVersion: 3,
@@ -1522,7 +1523,7 @@ function exerciseFixture() {
   return { sources, specs };
 }
 
-test('HS2-N7EY18 a terminal runtime change selects the specs that route its attach socket', () => {
+test('HS2-N7EY18 a terminal runtime change selects the specs that route its attach socket', ROOT_TEST_OPTIONS, () => {
   const index = exerciseIndex([web('src/terminal-viewport-runtime.ts')], exerciseFixture());
   assert.deepEqual(index.files, ['tests/terminal-safari.spec.ts']);
   // The helper that routes the socket reaches the provider test that calls it.
@@ -1539,7 +1540,7 @@ test('HS2-N7EY18 a terminal runtime change selects the specs that route its atta
   );
 });
 
-test('HS2-N7EY18 the checked-in runtime, replay stream and socket bridge select every attach-socket spec', () => {
+test('HS2-N7EY18 the checked-in runtime, replay stream and socket bridge select every attach-socket spec', ROOT_TEST_OPTIONS, () => {
   for (const path of [
     'src/terminal-viewport-runtime.ts',
     'src/terminal-replay-stream.ts',
@@ -1555,7 +1556,7 @@ test('HS2-N7EY18 the checked-in runtime, replay stream and socket bridge select 
   }
 });
 
-test('HS2-R1D0S5 a component change selects the provider cases that render it in the shipped parent', () => {
+test('HS2-R1D0S5 a component change selects the provider cases that render it in the shipped parent', ROOT_TEST_OPTIONS, () => {
   const fixture = exerciseFixture();
   const index = exerciseIndex([web('src/components/ticket-search-field.tsx')], fixture);
   assert.deepEqual(index.providerTitles, [
@@ -1585,7 +1586,7 @@ test('HS2-R1D0S5 a component change selects the provider cases that render it in
   );
 });
 
-test('HS2-N7EY18 HS2-R1D0S5 an unrelated module pulls neither the attach specs nor the syntax-help cases', () => {
+test('HS2-N7EY18 HS2-R1D0S5 an unrelated module pulls neither the attach specs nor the syntax-help cases', ROOT_TEST_OPTIONS, () => {
   const fixture = exerciseFixture();
   const unrelated = exerciseIndex([web('src/unrelated-format.ts')], fixture);
   assert.deepEqual(unrelated.files, ['tests/badge.spec.ts']);
@@ -1606,7 +1607,7 @@ test('HS2-N7EY18 HS2-R1D0S5 an unrelated module pulls neither the attach specs n
   assert.ok(real.files.includes('tests/ticket-timeline-usage.spec.ts'));
 });
 
-test('HS2-N7EY18 shared spec setup, a fixture module and a direct import select the whole file', () => {
+test('HS2-N7EY18 shared spec setup, a fixture module and a direct import select the whole file', ROOT_TEST_OPTIONS, () => {
   const { sources, specs } = exerciseFixture();
   specs.set(web('tests/shared-setup.spec.ts'), "page.locator('.badge-count');\ntest.use({});\n");
   specs.set(web('tests/socket-fixture.ts'), 'export const attach = (id) => `/terminals/${id}/attach`;\n');
@@ -1633,7 +1634,7 @@ test('HS2-N7EY18 shared spec setup, a fixture module and a direct import select 
   assert.ok(!stages.some((stage) => stage.command.startsWith('npx playwright test tests/providers.spec.ts --grep ')));
 });
 
-test('HS2-MZJQYD a data-component forwarded through a shared banner selects the specs of every shipped parent', () => {
+test('HS2-MZJQYD a data-component forwarded through a shared banner selects the specs of every shipped parent', ROOT_TEST_OPTIONS, () => {
   const banner = [
     "import './shell-banner.css';",
     'export function ShellBanner({ tone, component, ...banner }) {',
@@ -1703,7 +1704,7 @@ test('HS2-MZJQYD a data-component forwarded through a shared banner selects the 
   assert.ok(stages.some((stage) => stage.command.includes("'tests/hs1-migration.spec.ts'")));
 });
 
-test('HS2-HPT7HX a module that renders another block BEM element selects the spec tests that query it', () => {
+test('HS2-HPT7HX a module that renders another block BEM element selects the spec tests that query it', ROOT_TEST_OPTIONS, () => {
   const field = [
     "import { TicketSearchHelp } from './ticket-search-help';",
     'export function TicketSearchField() {',
@@ -1778,7 +1779,7 @@ test('HS2-HPT7HX a module that renders another block BEM element selects the spe
   );
 });
 
-test('HS2-MZJQYD data-component helpers read literal, forwarded and passed names', () => {
+test('HS2-MZJQYD data-component helpers read literal, forwarded and passed names', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(
     dataComponentNames(
       '<div data-component="hs1-job-banner" /><p data-component={\'reader-pane\'} data-component="list" />',
@@ -1802,7 +1803,7 @@ test('HS2-MZJQYD data-component helpers read literal, forwarded and passed names
   ]);
 });
 
-test('HS2-N7EY18 route and class hooks come from template, regex and BEM sources', () => {
+test('HS2-N7EY18 route and class hooks come from template, regex and BEM sources', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(routeHooks('const r = /^\\/__hotsheet\\/project-api\\/([^/]+)\\/terminals\\/([^/]+)\\/attach$/;'), [
     'project-api/*/terminals',
     'terminals/*/attach',
@@ -1876,7 +1877,7 @@ function demoFixture() {
   return { sources, specs };
 }
 
-test('HS2-N7EY18 HS2-R1D0S5 a shared ux-demo fixture change selects the demo tests that render it (HS2-EWF0FT escape)', () => {
+test('HS2-N7EY18 HS2-R1D0S5 a shared ux-demo fixture change selects the demo tests that render it (HS2-EWF0FT escape)', ROOT_TEST_OPTIONS, () => {
   const fixture = demoFixture();
   const changed = web('src/ux-demo/content-components-demo.tsx');
   assert.deepEqual(demoEntryIds(fixture.sources.get(changed)), ['note-card', 'markdown-editor', 'ticket-reader']);
@@ -1915,7 +1916,7 @@ test('HS2-N7EY18 HS2-R1D0S5 a shared ux-demo fixture change selects the demo tes
 const smokeConfig = readFileSync(new URL('./gate-smoke.json', import.meta.url), 'utf8');
 const coverageValidator = readFileSync(new URL('./check-test-coverage.mjs', import.meta.url), 'utf8');
 
-test('HS2-9G0M3V the smoke profile runs only the declared checks and defers the affected suites to CI', (t) => {
+test('HS2-9G0M3V the smoke profile runs only the declared checks and defers the affected suites to CI', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('scripts/gate-smoke.json', smokeConfig);
   f.git('add', '.');
@@ -1938,7 +1939,7 @@ test('HS2-9G0M3V the smoke profile runs only the declared checks and defers the 
   assert.notEqual(prepare(f.repo, undefined, false, f.options.versions).key, p.key);
 });
 
-test('HS2-61Z0JD malformed coverage evidence fails smoke before a receipt, then corrected evidence passes', (t) => {
+test('HS2-61Z0JD malformed coverage evidence fails smoke before a receipt, then corrected evidence passes', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('scripts/gate-smoke.json', smokeConfig);
   f.put('scripts/check-test-coverage.mjs', coverageValidator);
@@ -1988,7 +1989,7 @@ test('HS2-61Z0JD malformed coverage evidence fails smoke before a receipt, then 
   assert.throws(() => runGate({ ...f.options, verify: true }), /No valid/);
 });
 
-test('HS2-9G0M3V a smoke receipt is exact, reusable, and never root-gate evidence', (t) => {
+test('HS2-9G0M3V a smoke receipt is exact, reusable, and never root-gate evidence', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('scripts/gate-smoke.json', smokeConfig);
   f.git('add', '.');
@@ -2014,7 +2015,7 @@ test('HS2-9G0M3V a smoke receipt is exact, reusable, and never root-gate evidenc
   assert.throws(() => runGate({ ...f.options, smoke: true, verify: true }), /No valid/);
 });
 
-test('HS2-9G0M3V a failed smoke check records no receipt so nothing is pushed', (t) => {
+test('HS2-9G0M3V a failed smoke check records no receipt so nothing is pushed', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('scripts/gate-smoke.json', smokeConfig);
   f.git('add', '.');
@@ -2024,7 +2025,7 @@ test('HS2-9G0M3V a failed smoke check records no receipt so nothing is pushed', 
   assert.throws(() => runGate({ ...f.options, smoke: true, verify: true }), /No valid/);
 });
 
-test('HS2-9G0M3V the smoke profile refuses selection flags, browser suites and malformed declarations', (t) => {
+test('HS2-9G0M3V the smoke profile refuses selection flags, browser suites and malformed declarations', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('scripts/gate-smoke.json', smokeConfig);
   f.git('add', '.');
@@ -2049,7 +2050,7 @@ test('HS2-9G0M3V the smoke profile refuses selection flags, browser suites and m
   }
 });
 
-test('HS2-A7X8F5 platform cfg ranges cover gated items, whole files and cfg! lines only', () => {
+test('HS2-A7X8F5 platform cfg ranges cover gated items, whole files and cfg! lines only', ROOT_TEST_OPTIONS, () => {
   const text = [
     '#[cfg(target_os = "linux")]', // 1
     'fn linux_only() {', // 2
@@ -2078,7 +2079,7 @@ test('HS2-A7X8F5 platform cfg ranges cover gated items, whole files and cfg! lin
   assert.deepEqual(platformCfgRanges('#[cfg(feature = "x")]\nfn f() {}\n'), []);
 });
 
-test('HS2-A7X8F5 changed lines report removals, additions and cfg-declared modules', () => {
+test('HS2-A7X8F5 changed lines report removals, additions and cfg-declared modules', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(changedLines('@@ -3,2 +3 @@\n-a\n-b\n+c\n@@ -10,0 +11,2 @@\n+d\n+e\n'), {
     removed: [3, 4],
     added: [3, 11, 12],
@@ -2113,7 +2114,7 @@ test('HS2-A7X8F5 changed lines report removals, additions and cfg-declared modul
   assert.match(some.summary, /^1 Rust file change platform cfg code \(src\/win\.rs:1\); only the macOS branches/);
 });
 
-test('HS2-A7X8F5 the gate plan, receipt and output name platform cfg code deferred to CI', (t) => {
+test('HS2-A7X8F5 the gate plan, receipt and output name platform cfg code deferred to CI', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('crates/demo/src/lib.rs', 'pub fn shared() {}\n');
   f.git('add', '.');
@@ -2163,7 +2164,7 @@ test('HS2-A7X8F5 the gate plan, receipt and output name platform cfg code deferr
 
 const INVENTORY = 'labels converted demo specimens through Kerf CatalogExample, not app-owned stages (HS2-Z3FMEZ)';
 
-test('HS2-B42XMS a changed specimen count adds the catalog specimen inventory', () => {
+test('HS2-B42XMS a changed specimen count adds the catalog specimen inventory', ROOT_TEST_OPTIONS, () => {
   assert.equal(catalogSpecimenCount('<CatalogExample a/>\n<CatalogExample\n b/> <CatalogExamples/>'), 2);
   const realSpec = readFileSync(new URL('../clients/web/tests/ux-demo.spec.ts', import.meta.url), 'utf8');
   assert.deepEqual(specimenInventoryTitles(realSpec), [INVENTORY]);
@@ -2213,7 +2214,7 @@ test('HS2-B42XMS a changed specimen count adds the catalog specimen inventory', 
   assert.deepEqual(wholeWithInventory.inventoryTitles, [INVENTORY]);
 });
 
-test('HS2-SB0EFN runs changed catalog counts before a whole providers file in CI First', (t) => {
+test('HS2-SB0EFN runs changed catalog counts before a whole providers file in CI First', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const runtime = 'clients/web/src/app/runtime.tsx';
   const providers = 'clients/web/tests/providers.spec.ts';
@@ -2312,7 +2313,7 @@ test('HS2-SB0EFN runs changed catalog counts before a whole providers file in CI
   assert.ok(withChangedInventory.some((command) => command.includes('operates the project tab bar')));
 });
 
-test('HS2-B42XMS planning selects the inventory when a single-word demo entry gains a specimen', (t) => {
+test('HS2-B42XMS planning selects the inventory when a single-word demo entry gains a specimen', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const demo = (count) =>
     [
@@ -2363,7 +2364,7 @@ test('HS2-B42XMS planning selects the inventory when a single-word demo entry ga
 
 const AUDIT = 'every UX demo keeps its editable text fields at 16px or larger';
 
-test('HS2-1DF5PQ the catalog walk resolves to its own test title, or the whole file from a helper', () => {
+test('HS2-1DF5PQ the catalog walk resolves to its own test title, or the whole file from a helper', ROOT_TEST_OPTIONS, () => {
   const spec = [
     "test.describe('touch phone audit', () => {",
     `  test('${AUDIT}', async ({ page }) => {`,
@@ -2386,7 +2387,7 @@ test('HS2-1DF5PQ the catalog walk resolves to its own test title, or the whole f
   assert.deepEqual(catalogWalkingTitles(real), { titles: [AUDIT], unresolved: false });
 });
 
-test('HS2-1DF5PQ a new or changed demo selects the catalog-walking audit by title', () => {
+test('HS2-1DF5PQ a new or changed demo selects the catalog-walking audit by title', ROOT_TEST_OPTIONS, () => {
   const sources = new Map([
     [
       web('src/ux-demo/announcer-overlay-demo.tsx'),
@@ -2444,7 +2445,7 @@ test('HS2-1DF5PQ a new or changed demo selects the catalog-walking audit by titl
   assert.equal(audit[0].command, `npx playwright test 'tests/touch-field-font.spec.ts' --grep '${AUDIT}'`);
 });
 
-test('HS2-5340N1 a failed suite stage reruns only its failed cases on the same inputs', (t) => {
+test('HS2-5340N1 a failed suite stage reruns only its failed cases on the same inputs', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const reportPath = join(f.repo, '.git', 'synthetic-playwright.json');
   const target = (stage) => stage.command.startsWith("npx playwright test 'tests/contracts.spec.ts'");
@@ -2543,7 +2544,7 @@ test('HS2-5340N1 a failed suite stage reruns only its failed cases on the same i
   ]);
 });
 
-test('HS2-664XN4 an interrupted nextest report forces the next attempt to run the whole stage', (t) => {
+test('HS2-664XN4 an interrupted nextest report forces the next attempt to run the whole stage', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const command = 'cargo nextest run --all-features --status-level leak';
   const report = {
@@ -2581,7 +2582,7 @@ test('HS2-664XN4 an interrupted nextest report forces the next attempt to run th
   assert.deepEqual(attempts, [command, command]);
 });
 
-test('HS2-7KCRKQ interrupted full and narrowed Playwright runs force a full-stage rerun', (t) => {
+test('HS2-7KCRKQ interrupted full and narrowed Playwright runs force a full-stage rerun', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const root = join(f.repo, 'clients/web');
   const path = join(f.repo, '.git', 'synthetic-playwright.json');
@@ -2648,7 +2649,7 @@ test('HS2-7KCRKQ interrupted full and narrowed Playwright runs force a full-stag
   assert.equal(commands.at(-1), full);
 });
 
-test('HS2-5340N1 an unprovable failure or changed inputs rerun the whole suite stage', (t) => {
+test('HS2-5340N1 an unprovable failure or changed inputs rerun the whole suite stage', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const reportPath = join(f.repo, '.git', 'synthetic-playwright.json');
   const target = (stage) => stage.command.startsWith("npx playwright test 'tests/contracts.spec.ts'");
@@ -2712,14 +2713,14 @@ test('HS2-5340N1 an unprovable failure or changed inputs rerun the whole suite s
   assert.ok(whole(commands.at(-1)), 'changed inputs invalidate the targeted record');
 });
 
-test('HS2-XTQHPK every gate stage inherits the OS keychain kill switch', () => {
+test('HS2-XTQHPK every gate stage inherits the OS keychain kill switch', ROOT_TEST_OPTIONS, () => {
   // Importing the gate sets it on process.env, which every stage and spawned binary inherits.
   assert.equal(process.env.HOTSHEET_NATIVE_SECRETS, 'deny');
   const source = readFileSync(new URL('./local-gate.mjs', import.meta.url), 'utf8');
   assert.match(source, /^process\.env\.HOTSHEET_NATIVE_SECRETS = 'deny';$/m);
 });
 
-test('HS2-RS0SYH runs every nextest stage without fail-fast so its report lists every case', () => {
+test('HS2-RS0SYH runs every nextest stage without fail-fast so its report lists every case', ROOT_TEST_OPTIONS, () => {
   const nextest = { kind: 'nextest' };
   const full = 'cargo nextest run --all-features --status-level leak';
   assert.equal(instrumentedCommand(full, nextest), `${full} --no-fail-fast`);
@@ -2745,7 +2746,7 @@ test('HS2-RS0SYH runs every nextest stage without fail-fast so its report lists 
   assert.equal(instrumentedCommand('cargo fmt --all --check', null), 'cargo fmt --all --check');
 });
 
-test('HS2-JJ0V2F gate keeps JSON and line output with opt-in local attempt progress', () => {
+test('HS2-JJ0V2F gate keeps JSON and line output with opt-in local attempt progress', ROOT_TEST_OPTIONS, () => {
   const command = 'npx playwright test a.spec.ts';
   const report = { kind: 'playwright' };
   const local = { HOTSHEET_PLAYWRIGHT_PROGRESS_DIR: '/private/synthetic/run' };
@@ -2769,7 +2770,7 @@ function ciFirstProfile(minutes = 1, tags = ['tier:T2']) {
   });
 }
 
-test('HS2-PQVRR1 CI First validates feature coverage before an affected Rust suite', (t) => {
+test('HS2-PQVRR1 CI First validates feature coverage before an affected Rust suite', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('crates/hotsheet-cli/src/lib.rs', 'pub fn synthetic_gate_change() {}\n');
   f.git('add', 'crates/hotsheet-cli/src/lib.rs');
@@ -2792,7 +2793,7 @@ test('HS2-PQVRR1 CI First validates feature coverage before an affected Rust sui
   assert.ok(!ran.includes(nextest), 'a coverage failure stops the gate before the broad Rust suite');
 });
 
-test('HS2-140YMZ CI First validates route/OpenAPI completeness before an affected Rust suite', (t) => {
+test('HS2-140YMZ CI First validates route/OpenAPI completeness before an affected Rust suite', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('crates/hotsheet-server/src/lib.rs', 'pub fn synthetic_route_change() {}\n');
   f.git('add', 'crates/hotsheet-server/src/lib.rs');
@@ -2818,7 +2819,7 @@ test('HS2-140YMZ CI First validates route/OpenAPI completeness before an affecte
   assert.ok(!ran.includes(nextest), 'a route mismatch stops the gate before broad Rust tests');
 });
 
-test('HS2-B5GH05 selects all affected native stages and reports cross-target omissions', (t) => {
+test('HS2-B5GH05 selects all affected native stages and reports cross-target omissions', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('crates/hotsheet-cli/src/lib.rs', 'pub fn changed() {}\n');
   f.git('add', 'crates/hotsheet-cli/src/lib.rs');
@@ -2852,7 +2853,7 @@ test('HS2-B5GH05 selects all affected native stages and reports cross-target omi
   );
 });
 
-test('HS2-B5GH05 runs after the CI First clock expires and isolates host-only receipts', (t) => {
+test('HS2-B5GH05 runs after the CI First clock expires and isolates host-only receipts', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const profile = ciFirstProfile();
   const ordinary = { ...f.options, profile };
@@ -2890,7 +2891,7 @@ test('HS2-B5GH05 runs after the CI First clock expires and isolates host-only re
   assert.throws(() => runGate({ ...ordinary, verify: true }), /No valid exact-input local gate receipt/);
 });
 
-test('HS2-ZGS7JP best effort budgets a T2 ticket, needs no analyzed selection or plan, and lists deferrals', (t) => {
+test('HS2-ZGS7JP best effort budgets a T2 ticket, needs no analyzed selection or plan, and lists deferrals', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const profile = ciFirstProfile();
   assert.equal(profile.budgetMs, 60_000);
@@ -2947,7 +2948,7 @@ test('HS2-ZGS7JP best effort budgets a T2 ticket, needs no analyzed selection or
   );
 });
 
-test('HS2-JRCAGB a timing update changes the next plan without discarding an in-flight gate', (t) => {
+test('HS2-JRCAGB a timing update changes the next plan without discarding an in-flight gate', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const profile = ciFirstProfile();
   const path = join(f.repo, '.git', 'hotsheet-gate-timings.json');
@@ -2988,7 +2989,7 @@ test('HS2-JRCAGB a timing update changes the next plan without discarding an in-
   assert.ok(receipt.bestEffort.ran.includes(`clients/web::${contract}`));
 });
 
-test('HS2-PTDKWV a passing receipt stays verifiable after timing-only reselection, and only then', (t) => {
+test('HS2-PTDKWV a passing receipt stays verifiable after timing-only reselection, and only then', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const profile = ciFirstProfile();
   const timings = join(f.repo, '.git', 'hotsheet-gate-timings.json');
@@ -3049,7 +3050,7 @@ test('HS2-PTDKWV a passing receipt stays verifiable after timing-only reselectio
   assert.equal(runs, ran);
 });
 
-test('hs2_c8pwwv_web_test_change_runs_web_eslint_before_suites_and_past_the_clock', (t) => {
+test('hs2_c8pwwv_web_test_change_runs_web_eslint_before_suites_and_past_the_clock', ROOT_TEST_OPTIONS, (t) => {
   // HS2-CSPDW8's change set: web specs, a shared tests/ helper and a src/ policy test only.
   const f = fixture(t);
   f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
@@ -3088,7 +3089,7 @@ test('hs2_c8pwwv_web_test_change_runs_web_eslint_before_suites_and_past_the_cloc
   assert.deepEqual(receipt.bestEffort.runtimeDeferred, ids.slice(firstSuite));
 });
 
-test('hs2_c8pwwv_a_failing_suite_cannot_hide_web_eslint', (t) => {
+test('hs2_c8pwwv_a_failing_suite_cannot_hide_web_eslint', ROOT_TEST_OPTIONS, (t) => {
   // A full gate (as for a stack that touches scripts/) whose Rust suite fails still ran web ESLint.
   const f = fixture(t);
   const plan = prepare(f.repo, undefined, true, f.options.versions);
@@ -3113,7 +3114,7 @@ test('hs2_c8pwwv_a_failing_suite_cannot_hide_web_eslint', (t) => {
   assert.ok(ran.includes('clients/web::npm run lint:web'), 'web ESLint ran before the suite failed');
 });
 
-test('HS2-ZGS7JP a failing best-effort stage still fails the gate and records no receipt', (t) => {
+test('HS2-ZGS7JP a failing best-effort stage still fails the gate and records no receipt', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const profile = ciFirstProfile(10);
   const plan = prepare(f.repo, undefined, false, f.options.versions, { profile });
@@ -3122,7 +3123,7 @@ test('HS2-ZGS7JP a failing best-effort stage still fails the gate and records no
   assert.throws(() => runGate({ ...f.options, profile, verify: true }), /No valid/);
 });
 
-test('HS2-NP5T0A reports runtime-deferred browser evidence without changing the plan', (t) => {
+test('HS2-NP5T0A reports runtime-deferred browser evidence without changing the plan', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('clients/web/playwright.config.ts', "export default defineConfig({ use: { browserName: 'chromium' } });");
   f.put('clients/web/package.json', JSON.stringify({ scripts: { 'test:fixtures': 'node build.mjs' } }));
@@ -3179,7 +3180,7 @@ test('HS2-NP5T0A reports runtime-deferred browser evidence without changing the 
   assert.match(lines.find((line) => line.startsWith('Browser engines run locally:')), /owned-browser-flow/);
 });
 
-test('HS2-FXY4M2 browser stages rank changed specs, named regressions, exercised and heuristic cases', () => {
+test('HS2-FXY4M2 browser stages rank changed specs, named regressions, exercised and heuristic cases', ROOT_TEST_OPTIONS, () => {
   const changedSpec = 'clients/web/tests/drawer-tab-order.spec.ts';
   const stages = browserStages(
     [changedSpec, 'clients/web/src/components/app-shell.css', 'clients/web/src/terminal-view.ts'],
@@ -3221,7 +3222,7 @@ test('HS2-FXY4M2 browser stages rank changed specs, named regressions, exercised
   ]);
 });
 
-test('HS2-FXY4M2 CI First caps browser files after the floor and names the deferrals in log and receipt', (t) => {
+test('HS2-FXY4M2 CI First caps browser files after the floor and names the deferrals in log and receipt', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put('clients/web/tests/example.spec.ts', "import { test } from '@playwright/test';\ntest('example', async () => {});\n");
   f.put('clients/web/src/terminal-view.ts', 'export const terminal = 1;\n');
@@ -3283,7 +3284,7 @@ test('HS2-FXY4M2 CI First caps browser files after the floor and names the defer
   );
 });
 
-test('HS2-5XX64Y a hookless startup change selects the provider cases bound to it', () => {
+test('HS2-5XX64Y a hookless startup change selects the provider cases bound to it', ROOT_TEST_OPTIONS, () => {
   const sources = new Map([
     [web('src/features/project-lifecycle.ts'), 'export const reveal = () => undefined;\n'],
     [web('src/app/runtime.tsx'), "import { reveal } from '../features/project-lifecycle';\n"],
@@ -3318,7 +3319,7 @@ test('HS2-5XX64Y a hookless startup change selects the provider cases bound to i
   assert.deepEqual(fallback.files, ['tests/providers.spec.ts']);
 });
 
-test('HS2-5XX64Y the HS2-A3J61P change selects the HS2-CN0CS7 startup case in the real repo', () => {
+test('HS2-5XX64Y the HS2-A3J61P change selects the HS2-CN0CS7 startup case in the real repo', ROOT_TEST_OPTIONS, () => {
   for (const path of ['src/app/runtime.tsx', 'src/features/project-lifecycle.ts', 'src/remote-tab-reveal.ts']) {
     const index = exerciseIndexForRepo(repoRoot, [web(path)]);
     assert.ok(
@@ -3328,7 +3329,7 @@ test('HS2-5XX64Y the HS2-A3J61P change selects the HS2-CN0CS7 startup case in th
   }
 });
 
-test('HS2-5XX64Y every lifecycle binding names real paths and markers that resolve in its spec', () => {
+test('HS2-5XX64Y every lifecycle binding names real paths and markers that resolve in its spec', ROOT_TEST_OPTIONS, () => {
   for (const binding of LIFECYCLE_BINDINGS) {
     for (const path of binding.paths) assert.ok(existsSync(join(repoRoot, path)), `${path} exists`);
     const spec = readFileSync(join(repoRoot, 'clients/web', binding.spec), 'utf8');
@@ -3337,7 +3338,7 @@ test('HS2-5XX64Y every lifecycle binding names real paths and markers that resol
   }
 });
 
-test('HS2-N6QQYX browser witnesses never select a quarantined title Playwright grep-inverts', () => {
+test('HS2-N6QQYX browser witnesses never select a quarantined title Playwright grep-inverts', ROOT_TEST_OPTIONS, () => {
   const quarantined = 'keeps primary 138-ticket interactions within the painted UI budget @quarantine HS2-WGZMQE';
   const exercised = { specs: [], providerTitles: [quarantined, 'records a launch'] };
   const stages = browserStages(['clients/web/src/state.ts'], false, [quarantined], {}, exercised, true);
@@ -3353,7 +3354,7 @@ test('HS2-N6QQYX browser witnesses never select a quarantined title Playwright g
 // repository file that scripts/root-test-fixtures.json does not declare. Under CI First the budget is
 // spent before any suite starts, so the whole tooling stage is deferred to CI, yet the gate still fails
 // locally: the changed test runs under the real read-tracking preload with the static checks.
-test('HS2-H03GBF a changed root test with an undeclared read fails locally under the CI First budget', (t) => {
+test('HS2-H03GBF a changed root test with an undeclared read fails locally under the CI First budget', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   for (const path of ['scripts/root-test-reads.mjs', 'scripts/root-test-reads-preload.mjs', 'clients/web/scripts/repository-env.mjs'])
     f.put(path, readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
@@ -3373,7 +3374,7 @@ test('HS2-H03GBF a changed root test with an undeclared read fails locally under
 
   const profile = ciFirstProfile(1, ['tier:T1']);
   const plan = prepare(f.repo, undefined, false, f.options.versions, { profile });
-  const floor = 'node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs scripts/platform-matrix.test.mjs';
+  const floor = 'node --test --import ./scripts/root-test-reads-preload.mjs scripts/platform-matrix.test.mjs';
   const tooling = plan.checks.find((stage) => stage.group === 'tooling');
   assert.equal(plan.mode, 'full', 'a root script change keeps the full fallback');
   assert.ok(tooling, 'the whole tooling stage is still planned');
@@ -3426,7 +3427,7 @@ test('HS2-H03GBF a changed root test with an undeclared read fails locally under
 // starts, so `npm run test:unit` is deferred to CI, yet the gate still fails locally: the policy tests
 // the spec change reaches run with the static checks. The runner stands in for Vitest with the
 // policy's own rule, a cap under the 60 s budget without its reason comment.
-test('HS2-FR24AC a spec with an uncommented sub-budget cap fails locally under the CI First budget', (t) => {
+test('HS2-FR24AC a spec with an uncommented sub-budget cap fails locally under the CI First budget', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   f.put(
     'clients/web/src/playwright-config.test.ts',

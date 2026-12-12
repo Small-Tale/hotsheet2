@@ -26,6 +26,7 @@ import {
 } from './gate-plan.mjs';
 import { selectBudget, staticCheckStage } from './gate-budget.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const realCheck = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'check-full.sh'), 'utf8');
 const stages = parseCheckScript(realCheck);
@@ -39,7 +40,7 @@ const selectedGroups = (changes, fixtures = noFixtures) => {
   };
 };
 
-test('HS2-FCCRCK reads every stage of the real scripts/check.sh and classifies each one', () => {
+test('HS2-FCCRCK reads every stage of the real scripts/check.sh and classifies each one', ROOT_TEST_OPTIONS, () => {
   assert.equal(stages.length, 21); // HS2-140YMZ adds the early route/OpenAPI check after HS2-PQVRR1 coverage.
   assert.deepEqual(
     stages.filter((stage) => stageGroup(stage) === undefined),
@@ -57,7 +58,7 @@ test('HS2-FCCRCK reads every stage of the real scripts/check.sh and classifies e
   ]);
 });
 
-test('HS2-FCCRCK an unclassified gate stage forces the full gate', () => {
+test('HS2-FCCRCK an unclassified gate stage forces the full gate', ROOT_TEST_OPTIONS, () => {
   const extended = parseCheckScript(`${realCheck}\ncargo deny check\n`);
   const result = plan({ stages: extended, changes: ['clients/web/src/app.ts'] });
   assert.equal(result.mode, 'full');
@@ -66,7 +67,7 @@ test('HS2-FCCRCK an unclassified gate stage forces the full gate', () => {
   assert.throws(() => parseCheckScript(`${realCheck}\npython3 unexpected.py\n`), /Unrecognized gate statement/);
 });
 
-test('HS2-FCCRCK selects each package and its dependents from source-derived edges', () => {
+test('HS2-FCCRCK selects each package and its dependents from source-derived edges', ROOT_TEST_OPTIONS, () => {
   const always = ['always'];
   assert.deepEqual(selectedGroups(['clients/web/src/app.ts']), {
     mode: 'selected',
@@ -93,7 +94,7 @@ test('HS2-FCCRCK selects each package and its dependents from source-derived edg
   assert.deepEqual(selectedGroups(['docs/ux-components.md']).groups, ['always', 'web', 'web_lint']);
 });
 
-test('HS2-FCCRCK falls back to the full gate for gate, config, lock, toolchain, guidance and unknown paths', () => {
+test('HS2-FCCRCK falls back to the full gate for gate, config, lock, toolchain, guidance and unknown paths', ROOT_TEST_OPTIONS, () => {
   for (const path of [
     'scripts/check.sh',
     'scripts/gate-plan.mjs',
@@ -133,7 +134,7 @@ test('HS2-FCCRCK falls back to the full gate for gate, config, lock, toolchain, 
   assert.equal(plan({ stages, changes: ['crates/x.rs'], fallback: ['base cannot be resolved'] }).mode, 'full');
 });
 
-test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-wide checks', () => {
+test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-wide checks', ROOT_TEST_OPTIONS, () => {
   const result = plan({ stages, changes: ['clients/web/src/app.ts'], fixtures: noFixtures });
   const omitted = result.stages.filter((stage) => !stage.selected);
   assert.deepEqual(
@@ -142,7 +143,7 @@ test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-
       'cargo lint',
       'node scripts/windows-cfg-check.mjs',
       'cargo nextest run --all-features --status-level leak',
-      'node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/ci-cadence.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-plan.test.mjs scripts/gate-edge-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/main-integration-window.test.mjs scripts/integration-batch.test.mjs scripts/macos-dev-signing.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs',
+      'node --test --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/ci-cadence.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-plan.test.mjs scripts/gate-edge-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/main-integration-window.test.mjs scripts/integration-batch.test.mjs scripts/macos-dev-signing.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs',
       'npm run lint',
       'npm run test:coverage',
       'npm run lint',
@@ -153,7 +154,7 @@ test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-
   assert.ok(omitted.every((stage) => /^no changed path reaches the \w+ group$/.test(stage.reasons[0])));
   for (const command of [
     'cargo fmt --all --check',
-    'node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs',
+    'node --test scripts/verify-playwright-shards.test.mjs',
     'node scripts/check-test-coverage.mjs',
     'npm run format:sources:check',
     'npm run lint:web',
@@ -161,7 +162,7 @@ test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-
     assert.ok(result.stages.some((stage) => stage.command === command && stage.selected));
 });
 
-test('HS2-3ZJBRM scopes web lint and script-local tests by declared inputs', () => {
+test('HS2-3ZJBRM scopes web lint and script-local tests by declared inputs', ROOT_TEST_OPTIONS, () => {
   const selected = (paths, command) => {
     const result = plan({ stages, changes: paths, fixtures: noFixtures });
     return { mode: result.mode, stage: result.stages.find((stage) => stage.command === command) };
@@ -201,10 +202,10 @@ test('HS2-3ZJBRM scopes web lint and script-local tests by declared inputs', () 
 
 // HS2-WC74CR: gate-edge-plan.test.mjs reads crates/hotsheet-cli/src/broken_pipe.rs as a live fixture, and a
 // change to that file selected the Rust, web and migrator groups but not the root tooling tests (HS2-3RTF0G).
-test('HS2-WC74CR selects the root tooling tests for a repository file they read as a fixture', () => {
+test('HS2-WC74CR selects the root tooling tests for a repository file they read as a fixture', ROOT_TEST_OPTIONS, () => {
   const tooling = stages.find((stage) => stageGroup(stage) === 'tooling');
   assert.ok(tooling);
-  assert.match(tooling.command, /^node --test --test-timeout=600000 --import \.\/scripts\/root-test-reads-preload\.mjs /);
+  assert.match(tooling.command, /^node --test --import \.\/scripts\/root-test-reads-preload\.mjs /);
   assert.ok(
     (ROOT_TEST_FIXTURES.fixtures['crates/hotsheet-cli/src/broken_pipe.rs'] ?? []).includes('gate-edge-plan'),
     'the recorded manifest names the fixture gate-edge-plan.test.mjs reads',
@@ -217,7 +218,7 @@ test('HS2-WC74CR selects the root tooling tests for a repository file they read 
   const readers = ROOT_TEST_FIXTURES.fixtures['crates/hotsheet-cli/src/broken_pipe.rs'];
   assert.equal(
     stage.command,
-    `node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs ${ROOT_TOOLING_TESTS.filter((name) =>
+    `node --test --import ./scripts/root-test-reads-preload.mjs ${ROOT_TOOLING_TESTS.filter((name) =>
       readers.includes(name),
     )
       .map((name) => `scripts/${name}.test.mjs`)
@@ -263,7 +264,7 @@ test('HS2-WC74CR selects the root tooling tests for a repository file they read 
   );
   assert.equal(
     added?.command,
-    'node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs scripts/local-gate.test.mjs',
+    'node --test --import ./scripts/root-test-reads-preload.mjs scripts/local-gate.test.mjs',
   );
 });
 
@@ -289,7 +290,7 @@ function repository(t) {
   return { repo, git, write };
 }
 
-test('HS2-FCCRCK collects committed, staged, unstaged, deleted and untracked changes and marks a dirty tree', (t) => {
+test('HS2-FCCRCK collects committed, staged, unstaged, deleted and untracked changes and marks a dirty tree', ROOT_TEST_OPTIONS, (t) => {
   const { repo, git, write } = repository(t);
   write('clients/web/src/app.ts', 'export const app = 2;\n');
   git('commit', '--quiet', '-am', 'committed web change');
@@ -311,7 +312,7 @@ test('HS2-FCCRCK collects committed, staged, unstaged, deleted and untracked cha
   );
 });
 
-test('HS2-FCCRCK uses the merge base, and an unknown or unrelated base forces the full gate', (t) => {
+test('HS2-FCCRCK uses the merge base, and an unknown or unrelated base forces the full gate', ROOT_TEST_OPTIONS, (t) => {
   const { repo, git, write } = repository(t);
   const base = git('rev-parse', 'HEAD');
   git('checkout', '--quiet', '-b', 'feature');
@@ -333,7 +334,7 @@ test('HS2-FCCRCK uses the merge base, and an unknown or unrelated base forces th
   assert.equal(JSON.parse(verified.join('\n')).verifiedTree, git('rev-parse', 'HEAD^{tree}'));
 });
 
-test('HS2-FCCRCK execution runs selected stages in order and propagates the first failure or signal', () => {
+test('HS2-FCCRCK execution runs selected stages in order and propagates the first failure or signal', ROOT_TEST_OPTIONS, () => {
   const selected = [
     { cwd: '.', command: 'first' },
     { cwd: '.', command: 'second' },
@@ -354,7 +355,7 @@ test('HS2-FCCRCK execution runs selected stages in order and propagates the firs
   assert.equal(execute(selected, { runner: () => ({ status: 0 }) }).status, 0);
 });
 
-test('HS2-6PH6EV shadow execution reports only the executable and launch error code', (t) => {
+test('HS2-6PH6EV shadow execution reports only the executable and launch error code', ROOT_TEST_OPTIONS, (t) => {
   const { repo } = repository(t);
   const executable = join(repo, 'synthetic-missing-stage-shell');
   const outcome = spawnSync(executable, ['synthetic-private-arg'], {
@@ -390,7 +391,7 @@ test('HS2-6PH6EV shadow execution reports only the executable and launch error c
   assert.equal(interrupted.results[0].launchDiagnostic, undefined);
 });
 
-test('HS2-FCCRCK execute mode never touches the root-gate tree cache', (t) => {
+test('HS2-FCCRCK execute mode never touches the root-gate tree cache', ROOT_TEST_OPTIONS, (t) => {
   const { repo, git, write } = repository(t);
   write('clients/web/src/app.ts', 'export const app = 4;\n');
   git('commit', '--quiet', '-am', 'web change');
@@ -412,7 +413,7 @@ test('HS2-FCCRCK execute mode never touches the root-gate tree cache', (t) => {
 
 // HS2-E6NFF6: CI hand-lists root `node --test` files; a file missing there (main-integration-window,
 // HS2-Z8189B) stayed green in CI while the local gate failed it.
-test('HS2-E6NFF6 CI runs every root policy and tooling test the local gate runs', () => {
+test('HS2-E6NFF6 CI runs every root policy and tooling test the local gate runs', ROOT_TEST_OPTIONS, () => {
   const workflow = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), '..', '.github/workflows/ci.yml'),
     'utf8',
@@ -436,12 +437,12 @@ test('HS2-E6NFF6 CI runs every root policy and tooling test the local gate runs'
 
 // HS2-H03GBF: a changed root tooling test, or one a changed fixture reaches, runs under the read-tracking
 // preload as a static floor stage, so the CI First budget never defers its undeclared-read check.
-test('HS2-H03GBF a changed root test or fixture runs its tests under the preload as an undeferrable floor', () => {
+test('HS2-H03GBF a changed root test or fixture runs its tests under the preload as an undeferrable floor', ROOT_TEST_OPTIONS, () => {
   const fixtures = {
     directories: { 'clients/web/src/': ['local-gate'] },
     fixtures: { 'docs/13-drive-transport-interface.md': ['platform-matrix'] },
   };
-  const preload = 'node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs';
+  const preload = 'node --test --import ./scripts/root-test-reads-preload.mjs';
   // The 2026-12-10 escape: only the test changed.
   const changedTest = rootTestReadStage(['scripts/platform-matrix.test.mjs'], fixtures);
   assert.equal(changedTest.command, `${preload} scripts/platform-matrix.test.mjs`);
@@ -486,8 +487,8 @@ test('HS2-H03GBF a changed root test or fixture runs its tests under the preload
   assert.ok(order.indexOf(changedTest.command) < nextest, 'before the Rust suite');
 });
 
-test('HS2-WGY9E1 runs the browser shard policy before budgeted suites', () => {
-  const command = 'node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs';
+test('HS2-WGY9E1 runs the browser shard policy before budgeted suites', ROOT_TEST_OPTIONS, () => {
+  const command = 'node --test scripts/verify-playwright-shards.test.mjs';
   for (const path of ['.github/workflows/ci.yml', 'scripts/verify-playwright-shards.test.mjs']) {
     const changes = [path];
     const result = plan({ stages, changes });
@@ -510,7 +511,7 @@ test('HS2-WGY9E1 runs the browser shard policy before budgeted suites', () => {
 
 // HS2-FR24AC: the web counterpart of HS2-H03GBF. A changed spec, or a web file a policy test reads,
 // selects those cheap Vitest files as an always-run floor stage the CI First clock never defers.
-test('HS2-FR24AC a changed spec or a file a web test reads selects its policy tests as an undeferrable floor', () => {
+test('HS2-FR24AC a changed spec or a file a web test reads selects its policy tests as an undeferrable floor', ROOT_TEST_OPTIONS, () => {
   const tests = [
     { path: 'src/playwright-config.test.ts', source: "readdirSync(new URL('../tests/', import.meta.url))" },
     { path: 'src/eslint-policy.test.ts', source: "readFileSync(new URL('../tests/ticket-groups.spec.ts', import.meta.url))" },

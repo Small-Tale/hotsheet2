@@ -16,6 +16,7 @@ import {
   strategyCliCandidates,
   withDevelopmentStrategy,
 } from './gate-ticket-profile.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const ticket = (slug, tags = [], claimed_by = null, connection_id = 'git') => ({
   slug,
@@ -26,14 +27,14 @@ const ticket = (slug, tags = [], claimed_by = null, connection_id = 'git') => ({
   qualified_id: `${connection_id}:${slug}`,
 });
 
-test('HS2-BF79YX unset policy preserves existing local selection', () => {
+test('HS2-BF79YX unset policy preserves existing local selection', ROOT_TEST_OPTIONS, () => {
   const profile = profileFromTags(ticket('HS2-A', ['tier:T1']));
   assert.equal(withDevelopmentStrategy(profile, {}, undefined), profile);
   assert.equal(developmentStrategyFromSettings({}), null);
   assert.equal(developmentStrategyFromSettings({ development_strategy: { version: 1 } }).preset, 'ticket-assured');
 });
 
-test('HS2-RRNZYN configured strategy uses the CLI resolver and fails when unavailable', () => {
+test('HS2-RRNZYN configured strategy uses the CLI resolver and fails when unavailable', ROOT_TEST_OPTIONS, () => {
   const profile = profileFromTags(ticket('HS2-RRNZYN', ['tier:T1', 'development-strategy:steady-main']));
   const settings = { development_strategy: { version: 2, default: 'ticket-assured' } };
   const resolved = resolveConfiguredDevelopmentStrategy('/synthetic/project', profile, settings, (_binary, args) => {
@@ -66,7 +67,7 @@ test('HS2-RRNZYN configured strategy uses the CLI resolver and fails when unavai
   assert.equal(unconfigured.developmentStrategy, undefined);
 });
 
-test('HS2-RRNZYN worktree locator lets CLI resolve an external store from cwd', (t) => {
+test('HS2-RRNZYN worktree locator lets CLI resolve an external store from cwd', ROOT_TEST_OPTIONS, (t) => {
   const root = mkdtempSync(join(tmpdir(), 'hs2-rrnzyn-locator-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'worktree');
@@ -90,7 +91,7 @@ test('HS2-RRNZYN worktree locator lets CLI resolve an external store from cwd', 
   assert.equal(resolved.deep, true);
 });
 
-test('HS2-BF79YX maps presets and ticket/session/project precedence', () => {
+test('HS2-BF79YX maps presets and ticket/session/project precedence', ROOT_TEST_OPTIONS, () => {
   const settings = {
     development_strategy: { version: 1, default: 'steady-main', green_main_goal_minutes: 360 },
     integration_strategies: { allowed: [{ strategy: 'ci-staged', reason: 'green main' }] },
@@ -120,7 +121,7 @@ test('HS2-BF79YX maps presets and ticket/session/project precedence', () => {
   assert.equal(withDevelopmentStrategy(profile, settings, undefined).deep, false);
 });
 
-test('HS2-BF79YX rejects invalid or unauthorized gate policy', () => {
+test('HS2-BF79YX rejects invalid or unauthorized gate policy', ROOT_TEST_OPTIONS, () => {
   assert.throws(
     () => developmentStrategyFromSettings({ development_strategy: { version: 1, extra: true } }),
     /Invalid versioned/,
@@ -186,7 +187,7 @@ const customSettings = {
   integration_strategies: { allowed: [{ strategy: 'ci-staged', staging_branch: 'integration', reason: 'green main' }] },
 };
 
-test('HS2-ARJNJV named custom strategies raise floors and preserve precedence and rollback', () => {
+test('HS2-ARJNJV named custom strategies raise floors and preserve precedence and rollback', ROOT_TEST_OPTIONS, () => {
   assert.equal(developmentStrategyFromSettings(customSettings).preset, 'fast');
   const selected = withDevelopmentStrategy(profileFromTags(ticket('HS2-A', ['tier:T0'])), customSettings, undefined);
   assert.equal(selected.tier, 'T1');
@@ -214,7 +215,7 @@ test('HS2-ARJNJV named custom strategies raise floors and preserve precedence an
   assert.equal(developmentStrategyFromSettings(rollback).preset, 'ticket-assured');
 });
 
-test('HS2-ARJNJV refuses unsupported custom capabilities and invalid constraints', () => {
+test('HS2-ARJNJV refuses unsupported custom capabilities and invalid constraints', ROOT_TEST_OPTIONS, () => {
   const withFast = (fast) => ({
     ...customSettings,
     development_strategy: { ...customSettings.development_strategy, custom: { fast, strict: strictCustom } },
@@ -253,7 +254,7 @@ test('HS2-ARJNJV refuses unsupported custom capabilities and invalid constraints
   );
 });
 
-test('HS2-VQ5ND5 explicit ticket outranks commit and claim; commit outranks claim', () => {
+test('HS2-VQ5ND5 explicit ticket outranks commit and claim; commit outranks claim', ROOT_TEST_OPTIONS, () => {
   const tickets = [ticket('HS2-A', [], 'worker'), ticket('HS2-B'), ticket('HS2-C')];
   assert.equal(
     chooseTicket({ explicit: 'HS2-C', subject: 'HS2-B change', workerId: 'worker', tickets }).ticket.slug,
@@ -267,7 +268,7 @@ test('HS2-VQ5ND5 explicit ticket outranks commit and claim; commit outranks clai
   assert.equal(chooseTicket({ subject: 'HS2-B change', tickets }).ticket.qualified_id, 'git:HS2-B');
 });
 
-test('HS2-VQ5ND5 ambiguous or missing ticket references use the default profile', () => {
+test('HS2-VQ5ND5 ambiguous or missing ticket references use the default profile', ROOT_TEST_OPTIONS, () => {
   const tickets = [ticket('HS2-A', [], 'worker'), ticket('HS2-B', [], 'worker')];
   assert.match(chooseTicket({ subject: 'HS2-A HS2-B change', workerId: 'worker', tickets }).reason, /names 2/);
   assert.match(chooseTicket({ dirty: true, workerId: 'worker', tickets }).reason, /2 live claims/);
@@ -278,7 +279,7 @@ test('HS2-VQ5ND5 ambiguous or missing ticket references use the default profile'
   );
 });
 
-test('HS2-VQ5ND5 combines known tags and validates tiers and budget overrides', () => {
+test('HS2-VQ5ND5 combines known tags and validates tiers and budget overrides', ROOT_TEST_OPTIONS, () => {
   const profile = profileFromTags(
     ticket('HS2-A', [
       'tier:T0',
@@ -299,7 +300,7 @@ test('HS2-VQ5ND5 combines known tags and validates tiers and budget overrides', 
   assert.throws(() => profileFromTags(ticket('HS2-A', ['tier:T2', 'test-budget:15m'])), /no time budget/);
 });
 
-test('HS2-E5EX0M a machine-wide provider the gate cannot list does not hide the ticket', () => {
+test('HS2-E5EX0M a machine-wide provider the gate cannot list does not hide the ticket', ROOT_TEST_OPTIONS, () => {
   const dir = mkdtempSync(join(tmpdir(), 'hs2-e5ex0m-'));
   const savedPath = process.env.PATH;
   const savedWorker = process.env.HOTSHEET_WORKER_ID;
@@ -413,7 +414,7 @@ function syntheticCheckout(dir, link) {
 }
 
 for (const layout of ['in-tree store', 'external store locator'])
-  test(`HS2-EBZ0CS ticket lookup lists only the checkout's linked Git store, with secrets denied (${layout})`, () => {
+  test(`HS2-EBZ0CS ticket lookup lists only the checkout's linked Git store, with secrets denied (${layout})`, ROOT_TEST_OPTIONS, () => {
     const dir = mkdtempSync(join(tmpdir(), 'hs2-ebz0cs-'));
     const savedPath = process.env.PATH;
     const savedWorker = process.env.HOTSHEET_WORKER_ID;
@@ -473,7 +474,7 @@ for (const layout of ['in-tree store', 'external store locator'])
     }
   });
 
-test('HS2-EBZ0CS never lists a non-Git connection, even when no Git connection names the linked store', () => {
+test('HS2-EBZ0CS never lists a non-Git connection, even when no Git connection names the linked store', ROOT_TEST_OPTIONS, () => {
   const connections = [
     { connection_id: 'github-a', provider: 'github', locator: 'synthetic-org/a' },
     { connection_id: 'jira-b', provider: 'jira', locator: 'https://jira.example.invalid' },
@@ -483,7 +484,7 @@ test('HS2-EBZ0CS never lists a non-Git connection, even when no Git connection n
   assert.deepEqual(linkedGitConnections(connections.slice(0, 2), ['/synthetic/linked']), []);
 });
 
-test('HS2-Y183ZJ strategy resolution tries the newest CLI first and fails plainly when none can resolve it', (t) => {
+test('HS2-Y183ZJ strategy resolution tries the newest CLI first and fails plainly when none can resolve it', ROOT_TEST_OPTIONS, (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'hs2-y183zj-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const older = join(dir, 'older-hotsheet-cli');
@@ -545,7 +546,7 @@ test('HS2-Y183ZJ strategy resolution tries the newest CLI first and fails plainl
   );
 });
 
-test('HS2-ZGS7JP CI First maps to serial best effort with a bounded, configurable budget', () => {
+test('HS2-ZGS7JP CI First maps to serial best effort with a bounded, configurable budget', ROOT_TEST_OPTIONS, () => {
   const settings = { development_strategy: { version: 1, default: 'ci-first' } };
   assert.deepEqual(developmentStrategyFromSettings(settings), {
     preset: 'ci-first',

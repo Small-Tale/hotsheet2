@@ -17,6 +17,7 @@ import {
   parseDirectives,
   summarize,
 } from './windows-crt-directives.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 // Synthetic dumpbin output shaped like `/ARCHIVEMEMBERS /DIRECTIVES` on a CMake Debug archive and
 // on a Rust rlib whose LLVM objects use `-defaultlib:` forms. No real build paths are copied.
@@ -54,7 +55,7 @@ Archive member name at 200: sqlite3.o/
    -defaultlib:"oldnames"
 `;
 
-test('HS2-1R2RGQ parses per-member default libraries and runtime mismatch tags', () => {
+test('HS2-1R2RGQ parses per-member default libraries and runtime mismatch tags', ROOT_TEST_OPTIONS, () => {
   const members = parseDirectives(ARCHIVE);
   assert.deepEqual(
     members.map((member) => [member.member.split('\\').at(-1), member.defaultlibs, member.runtimeLibrary]),
@@ -75,7 +76,7 @@ test('HS2-1R2RGQ parses per-member default libraries and runtime mismatch tags',
   assert.deepEqual(parseDirectives('File Type: LIBRARY\n\n  Summary\n'), []);
 });
 
-test('HS2-K2NSCE counts all archive basenames, including members without directives', () => {
+test('HS2-K2NSCE counts all archive basenames, including members without directives', ROOT_TEST_OPTIONS, () => {
   const source = `${ARCHIVE}\nArchive member name at A10: /44 C:\\other\\read.obj\nArchive member name at B20: no-directive.obj`;
   const counts = archiveMemberNameCounts(source);
   assert.equal(counts.get('read.obj'), 2);
@@ -84,7 +85,7 @@ test('HS2-K2NSCE counts all archive basenames, including members without directi
   assert.equal(counts.has(''), false);
 });
 
-test('HS2-1R2RGQ reports only relative artifact identities', () => {
+test('HS2-1R2RGQ reports only relative artifact identities', ROOT_TEST_OPTIONS, () => {
   const roots = [
     ['target', 'C:\\work\\target'],
     ['vcpkg', 'C:\\vcpkg'],
@@ -102,7 +103,7 @@ test('HS2-1R2RGQ reports only relative artifact identities', () => {
   assert.equal(identity('C:\\work\\target\\', roots), 'target');
 });
 
-test('HS2-9E879K preserves complete private member identity before display sanitization', () => {
+test('HS2-9E879K preserves complete private member identity before display sanitization', ROOT_TEST_OPTIONS, () => {
   const first = memberIdentity('/0     C:\\build\\a\\thread.obj');
   assert.match(first.sha256, /^[a-f0-9]{64}$/);
   assert.equal(first.version, 1);
@@ -112,14 +113,14 @@ test('HS2-9E879K preserves complete private member identity before display sanit
   assert.doesNotMatch(JSON.stringify(first), /build|thread|C:/);
 });
 
-test('HS2-6W1S76 reports only a private member spelling shape', () => {
+test('HS2-6W1S76 reports only a private member spelling shape', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(memberSpelling('/0     C:\\build\\a\\thread.obj'), { kind: 'drive_absolute', segments: 4 });
   assert.deepEqual(memberSpelling('C__build_a_thread.obj'), { kind: 'basename', segments: 1 });
   assert.deepEqual(memberSpelling('src\\thread.obj'), { kind: 'relative_path', segments: 2 });
   assert.doesNotMatch(JSON.stringify(memberSpelling('C:\\private\\name.obj')), /private|name|C:/);
 });
 
-test('HS2-1R2RGQ bounds cached candidates to native outputs and the selected vcpkg triplet', () => {
+test('HS2-1R2RGQ bounds cached candidates to native outputs and the selected vcpkg triplet', ROOT_TEST_OPTIONS, () => {
   const root = mkdtempSync(join(tmpdir(), 'hs2-1r2rgq-'));
   try {
     const target = join(root, 'target');
@@ -157,7 +158,7 @@ test('HS2-1R2RGQ bounds cached candidates to native outputs and the selected vcp
   }
 });
 
-test('HS2-1R2RGQ summarizes requesters per C runtime', () => {
+test('HS2-1R2RGQ summarizes requesters per C runtime', ROOT_TEST_OPTIONS, () => {
   const summary = summarize([
     {
       artifact: 'target/a.lib',
@@ -188,7 +189,7 @@ function fixtureRepo(withArtifact = true) {
   return repo;
 }
 
-test('HS2-1R2RGQ fails explicitly without dumpbin or without artifacts', () => {
+test('HS2-1R2RGQ fails explicitly without dumpbin or without artifacts', ROOT_TEST_OPTIONS, () => {
   const lines = [];
   const repo = fixtureRepo(false);
   try {
@@ -213,7 +214,7 @@ test('HS2-1R2RGQ fails explicitly without dumpbin or without artifacts', () => {
   }
 });
 
-test('HS2-1R2RGQ reports requesting members and fails when every artifact is unreadable', () => {
+test('HS2-1R2RGQ reports requesting members and fails when every artifact is unreadable', ROOT_TEST_OPTIONS, () => {
   const repo = fixtureRepo();
   try {
     const lines = [];
@@ -254,7 +255,7 @@ test('HS2-1R2RGQ reports requesting members and fails when every artifact is unr
   }
 });
 
-test('HS2-1R2RGQ wires the diagnostic after the native Windows build without masking', () => {
+test('HS2-1R2RGQ wires the diagnostic after the native Windows build without masking', ROOT_TEST_OPTIONS, () => {
   // HS2-WSE3FJ: the daily platform workflow's Windows targets own this diagnostic; their full
   // nextest run includes every native Windows test the per-commit job used to select.
   const workflow = readFileSync(new URL('../.github/workflows/platforms.yml', import.meta.url), 'utf8');
@@ -289,7 +290,7 @@ test('HS2-1R2RGQ wires the diagnostic after the native Windows build without mas
 });
 
 for (const failure of ['dumpbin_unavailable', 'no_candidates'])
-  test(`HS2-1R2RGQ replaces a cached report when ${failure}`, () => {
+  test(`HS2-1R2RGQ replaces a cached report when ${failure}`, ROOT_TEST_OPTIONS, () => {
     const repo = fixtureRepo(false);
     try {
       const output = join(repo, 'target/crt-directives/report.json');
@@ -321,7 +322,7 @@ for (const failure of ['dumpbin_unavailable', 'no_candidates'])
     }
   });
 
-test('HS2-1R2RGQ actual entry point replaces cached evidence before a missing-tool exit', () => {
+test('HS2-1R2RGQ actual entry point replaces cached evidence before a missing-tool exit', ROOT_TEST_OPTIONS, () => {
   const repo = fixtureRepo(false);
   try {
     const output = join(repo, 'target/crt-directives/report.json');
@@ -346,7 +347,7 @@ test('HS2-1R2RGQ actual entry point replaces cached evidence before a missing-to
   }
 });
 
-test('HS2-1R2RGQ labels cached candidates and never copies unvalidated provenance', () => {
+test('HS2-1R2RGQ labels cached candidates and never copies unvalidated provenance', ROOT_TEST_OPTIONS, () => {
   const repo = fixtureRepo();
   try {
     const lines = [];

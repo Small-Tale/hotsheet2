@@ -19,6 +19,7 @@ import {
   verifyReviewedStagedAttempt,
   waitingCommit,
 } from './ci-gate.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const oldSha = 'a'.repeat(40);
 const greenSha = 'b'.repeat(40);
@@ -92,7 +93,7 @@ function stagedAttemptFixture(t) {
   };
 }
 
-test('HS2-ZACTSP verifies the exact historical staged attempt after the branch advances', (t) => {
+test('HS2-ZACTSP verifies the exact historical staged attempt after the branch advances', ROOT_TEST_OPTIONS, (t) => {
   const { selected, candidate, withResponse, assertRefsIntact, assertProviderCalls } = stagedAttemptFixture(t);
   for (const suffix of ['', `@${selected.branch}`, `@refs/heads/${selected.branch}`]) {
     const response = { ...candidate, path: candidate.path + suffix };
@@ -109,7 +110,7 @@ test('HS2-ZACTSP verifies the exact historical staged attempt after the branch a
   assertRefsIntact();
 });
 
-test('HS2-ZACTSP rejects mismatched, indirect and unsuitable GitHub attempt evidence', (t) => {
+test('HS2-ZACTSP rejects mismatched, indirect and unsuitable GitHub attempt evidence', ROOT_TEST_OPTIONS, (t) => {
   const { selected, candidate, laterHead, withResponse, assertProviderCalls, assertRefsIntact } = stagedAttemptFixture(t);
   const unsuitable = [
     { id: 913 },
@@ -148,7 +149,7 @@ test('HS2-ZACTSP rejects mismatched, indirect and unsuitable GitHub attempt evid
   assertRefsIntact();
 });
 
-test('HS2-ZACTSP rejects noncanonical selectors and absent Git evidence before reading the provider', (t) => {
+test('HS2-ZACTSP rejects noncanonical selectors and absent Git evidence before reading the provider', ROOT_TEST_OPTIONS, (t) => {
   const { selected, withResponse, assertProviderCalls, assertRefsIntact } = stagedAttemptFixture(t);
   const run = withResponse({ status: 0, stdout: '{}' });
   const invalid = [
@@ -219,13 +220,13 @@ const recordedRuns = [
   },
 ];
 
-test('selects the latest successful main push CI run, regardless of input order', () => {
+test('selects the latest successful main push CI run, regardless of input order', ROOT_TEST_OPTIONS, () => {
   assert.equal(latestGreenRun(recordedRuns)?.headSha, greenSha);
   assert.equal(latestGreenRun([]), null);
   assert.throws(() => latestGreenRun({}), /non-array/);
 });
 
-test('HS2-WSE3FJ never counts a daily, manual or called platform run as a per-commit gate', () => {
+test('HS2-WSE3FJ never counts a daily, manual or called platform run as a per-commit gate', ROOT_TEST_OPTIONS, () => {
   const platformRuns = ['schedule', 'workflow_dispatch', 'push'].map((event, index) => ({
     conclusion: 'success',
     status: 'completed',
@@ -243,7 +244,7 @@ test('HS2-WSE3FJ never counts a daily, manual or called platform run as a per-co
   assert.equal(latestGreenRun([scheduledCi, ...recordedRuns])?.headSha, greenSha);
 });
 
-test('HS2-WKEN4X counts a dispatched full CI run on main but never a CI quick or scheduled run', () => {
+test('HS2-WKEN4X counts a dispatched full CI run on main but never a CI quick or scheduled run', ROOT_TEST_OPTIONS, () => {
   const dispatched = { ...recordedRuns[1], event: 'workflow_dispatch', headSha: futureSha, databaseId: 30, createdAt: '2026-11-04T09:00:00Z' };
   assert.equal(latestGreenRun([dispatched, ...recordedRuns])?.databaseId, 30);
   const quick = { ...dispatched, workflowName: 'CI quick', event: 'push', databaseId: 31, createdAt: '2026-11-04T10:00:00Z' };
@@ -252,7 +253,7 @@ test('HS2-WKEN4X counts a dispatched full CI run on main but never a CI quick or
   assert.equal(latestGreenRun([quick, scheduled, dispatched])?.databaseId, 30);
 });
 
-test('reads only listed ticket slugs and final-testing note markers', () => {
+test('reads only listed ticket slugs and final-testing note markers', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(startedSlugs('*● HS2-ABC started title mentions HS2-OTHER\n● HS2-DEF started title\n'), [
     'HS2-ABC',
     'HS2-DEF',
@@ -279,7 +280,7 @@ test('reads only listed ticket slugs and final-testing note markers', () => {
   );
 });
 
-test('coverage distinguishes ancestor, non-ancestor, and missing local objects', () => {
+test('coverage distinguishes ancestor, non-ancestor, and missing local objects', ROOT_TEST_OPTIONS, () => {
   const run = (_binary, args) => ({ status: args[0] === 'merge-base' ? 0 : 0 });
   assert.equal(isCovered(oldSha, greenSha, run), 'covered');
   assert.equal(
@@ -295,7 +296,7 @@ test('coverage distinguishes ancestor, non-ancestor, and missing local objects',
   assert.throws(() => isCovered('short', greenSha, run), /full commit SHAs/);
 });
 
-test('HS2-HBGGRQ streams a large ticket without losing its final CI marker', async () => {
+test('HS2-HBGGRQ streams a large ticket without losing its final CI marker', ROOT_TEST_OPTIONS, async () => {
   const script = `
     process.stdout.write('status: started\\nstarted_phase: final_testing\\n');
     process.stdout.write('<!-- hotsheet:notes:begin -->\\n');
@@ -309,7 +310,7 @@ test('HS2-HBGGRQ streams a large ticket without losing its final CI marker', asy
   );
 });
 
-test('reports only explicit final-testing tickets covered by the green run', async () => {
+test('reports only explicit final-testing tickets covered by the green run', ROOT_TEST_OPTIONS, async () => {
   const calls = [];
   const run = (binary, args) => {
     calls.push([binary, ...args]);
@@ -337,7 +338,7 @@ test('reports only explicit final-testing tickets covered by the green run', asy
   assert.ok(calls.some((call) => call[0] === 'gh' && call.includes('--branch') && call.includes('main')));
 });
 
-test('HS2-C7WNH7 reads a recent completed success omitted by the success-filtered listing', async () => {
+test('HS2-C7WNH7 reads a recent completed success omitted by the success-filtered listing', ROOT_TEST_OPTIONS, async () => {
   const recent = recordedRuns[1];
   const older = recordedRuns[3];
   const calls = [];
@@ -362,7 +363,7 @@ test('HS2-C7WNH7 reads a recent completed success omitted by the success-filtere
   assert.ok(!listings[0].includes('--status'));
 });
 
-test('HS2-C7WNH7 retains older eligible successes when recent results cannot authorize completion', async () => {
+test('HS2-C7WNH7 retains older eligible successes when recent results cannot authorize completion', ROOT_TEST_OPTIONS, async () => {
   const recent = recordedRuns[1];
   const invalid = [
     { status: 'queued' },
@@ -400,7 +401,7 @@ test('HS2-C7WNH7 retains older eligible successes when recent results cannot aut
   ]);
 });
 
-test('HS2-C7WNH7 preserves an empty gate and surfaces listing errors', async () => {
+test('HS2-C7WNH7 preserves an empty gate and surfaces listing errors', ROOT_TEST_OPTIONS, async () => {
   const empty = (binary) => {
     assert.equal(binary, 'gh');
     return { status: 0, stdout: '[]' };
@@ -415,7 +416,7 @@ test('HS2-C7WNH7 preserves an empty gate and surfaces listing errors', async () 
   await assert.rejects(gateStatus({ run: offline }), /synthetic listing failure/);
 });
 
-test('HS2-GX570J verifies an exact successful push CI run omitted by the listings', async () => {
+test('HS2-GX570J verifies an exact successful push CI run omitted by the listings', ROOT_TEST_OPTIONS, async () => {
   const recent = recordedRuns[1];
   const older = recordedRuns[3];
   const calls = [];
@@ -443,7 +444,7 @@ test('HS2-GX570J verifies an exact successful push CI run omitted by the listing
   assert.equal((await gateStatus({ covers: futureSha, runId: recent.databaseId, run })).covers, 'uncovered');
 });
 
-test('HS2-GX570J exact lookup ignores inherited repository overrides', () => {
+test('HS2-GX570J exact lookup ignores inherited repository overrides', ROOT_TEST_OPTIONS, () => {
   const source = `
     import assert from 'node:assert/strict';
     import { gateStatus } from ${JSON.stringify(new URL('./ci-gate.mjs', import.meta.url).href)};
@@ -477,7 +478,7 @@ test('HS2-GX570J exact lookup ignores inherited repository overrides', () => {
   });
 });
 
-test('HS2-GX570J rejects exact run evidence outside the selected push gate', async () => {
+test('HS2-GX570J rejects exact run evidence outside the selected push gate', ROOT_TEST_OPTIONS, async () => {
   const recent = recordedRuns[1];
   const runId = recent.databaseId;
   for (const change of [
@@ -509,7 +510,7 @@ test('HS2-GX570J rejects exact run evidence outside the selected push gate', asy
   await assert.rejects(gateStatus({ covers: greenSha, runId: '2', run: cannotRead }), /positive run id/);
 });
 
-test('HS2-GX570J status requires a positive safe decimal run id with a full covered SHA', () => {
+test('HS2-GX570J status requires a positive safe decimal run id with a full covered SHA', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(parseStatusArgs(['status', '--run', '46931184865', '--covers', greenSha]), {
     branch: 'main',
     covers: greenSha,
@@ -522,7 +523,7 @@ test('HS2-GX570J status requires a positive safe decimal run id with a full cove
   assert.throws(() => parseStatusArgs(['status', '--run', '2', '--run', '3', '--covers', greenSha]), /usage/);
 });
 
-test('HS2-GT57BQ status reads the covering run on a ci-staged integration branch', async () => {
+test('HS2-GT57BQ status reads the covering run on a ci-staged integration branch', ROOT_TEST_OPTIONS, async () => {
   const staged = recordedRuns.map((run) => (run.headBranch === 'other' ? { ...run, headBranch: 'integration' } : run));
   assert.equal(latestGreenRun(staged, 'integration')?.headSha, futureSha);
   assert.equal(latestGreenRun(staged)?.headSha, greenSha);
@@ -555,7 +556,7 @@ test('HS2-GT57BQ status reads the covering run on a ci-staged integration branch
     assert.throws(() => parseStatusArgs(args), /usage/);
 });
 
-test('HS2-W4BC5Q translates the newest CI run into a hotsheet-cli ci report', () => {
+test('HS2-W4BC5Q translates the newest CI run into a hotsheet-cli ci report', ROOT_TEST_OPTIONS, () => {
   const run = {
     status: 'completed',
     conclusion: 'failure',
@@ -602,7 +603,7 @@ test('HS2-W4BC5Q translates the newest CI run into a hotsheet-cli ci report', ()
   assert.ok(!odd.includes('--run-url') && !odd.includes('--branch'));
 });
 
-test('HS2-W4BC5Q reports best effort and never throws', () => {
+test('HS2-W4BC5Q reports best effort and never throws', ROOT_TEST_OPTIONS, () => {
   const calls = [];
   const fake = (results) => (binary, args) => {
     calls.push([binary, ...args]);

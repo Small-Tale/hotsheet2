@@ -31,6 +31,7 @@ import {
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { parseLog } from './ci-failure-parse.mjs';
 import { relabel } from './failing-test-coverage.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
@@ -115,7 +116,7 @@ const failure = (overrides) => ({
 });
 const summary = (ranking) => ranking.suspects.map(({ slug, signal, confidence }) => `${slug} ${signal} ${confidence}`);
 
-test('HS2-HAHX20 a single obvious culprit: the ticket that changed the failing test file ranks first', () => {
+test('HS2-HAHX20 a single obvious culprit: the ticket that changed the failing test file ranks first', ROOT_TEST_OPTIONS, () => {
   const ranking = rankFailure(
     failure({ framework: 'nextest', test: 'demo-core parser::tests::parses_header', binary: 'demo-core' }),
     tickets(A, B, C),
@@ -128,7 +129,7 @@ test('HS2-HAHX20 a single obvious culprit: the ticket that changed the failing t
   assert.match(ranking.reasoning, /^TS-AAAAAA changed crates\/demo-core\/src\/parser\.rs, which the failure names\.$/);
 });
 
-test('HS2-HAHX20 shared files: tickets tied on the strongest signal split confidence and keep batch order', () => {
+test('HS2-HAHX20 shared files: tickets tied on the strongest signal split confidence and keep batch order', ROOT_TEST_OPTIONS, () => {
   const both = ['TS-DDDDDD', ['clients/web/src/widget.test.ts']];
   const also = ['TS-EEEEEE', ['clients/web/src/widget.test.ts', 'docs/readme.md']];
   const ranking = rankFailure(
@@ -140,7 +141,7 @@ test('HS2-HAHX20 shared files: tickets tied on the strongest signal split confid
   assert.match(ranking.reasoning, /tied on failure_file_changed with TS-EEEEEE/);
 });
 
-test('HS2-HAHX20 no signal: every batch ticket is equally suspect at low confidence', () => {
+test('HS2-HAHX20 no signal: every batch ticket is equally suspect at low confidence', ROOT_TEST_OPTIONS, () => {
   const ranking = rankFailure(
     failure({ framework: 'step', kind: 'step', job: 'Migrator tests', step: 'Run' }),
     tickets(A, B, C),
@@ -151,7 +152,7 @@ test('HS2-HAHX20 no signal: every batch ticket is equally suspect at low confide
   assert.match(ranking.reasoning, /all 3 tickets are equally suspect/);
 });
 
-test('HS2-HAHX20 each weaker signal: imports, browser exercise, crate dependency and area ownership', () => {
+test('HS2-HAHX20 each weaker signal: imports, browser exercise, crate dependency and area ownership', ROOT_TEST_OPTIONS, () => {
   const repo = memoryRepo();
   const imports = rankFailure(
     failure({ framework: 'vitest', test: 'src/widget.test.ts > widget', file: 'src/widget.test.ts' }),
@@ -211,7 +212,7 @@ const MODULES = {
   'clients/web/src/render.test.ts': "test('renders', () => {});\n",
 };
 
-test('HS2-73RY95 Rust module uses rank a used sibling module above the rest of the crate', () => {
+test('HS2-73RY95 Rust module uses rank a used sibling module above the rest of the crate', ROOT_TEST_OPTIONS, () => {
   const repo = memoryRepo(MODULES);
   assert.deepEqual([...rustModuleClosure('crates/demo-store/src/index/tests.rs', repo)].sort(), [
     'crates/demo-store/src/format.rs',
@@ -269,7 +270,7 @@ test('HS2-73RY95 Rust module uses rank a used sibling module above the rest of t
   ]);
 });
 
-test('HS2-73RY95 per-test coverage ranks covered changes; suite-level and zero-hit records do not', () => {
+test('HS2-73RY95 per-test coverage ranks covered changes; suite-level and zero-hit records do not', ROOT_TEST_OPTIONS, () => {
   const repo = memoryRepo(MODULES);
   const lcov = [
     'TN:src/render.test.ts',
@@ -340,7 +341,7 @@ test('HS2-73RY95 per-test coverage ranks covered changes; suite-level and zero-h
   assert.ok(SIGNALS.module_uses_changed > SIGNALS.same_crate);
 });
 
-test('HS2-HAHX20 unknown files are reported and fall back to the job area instead of failing', () => {
+test('HS2-HAHX20 unknown files are reported and fall back to the job area instead of failing', ROOT_TEST_OPTIONS, () => {
   const ranking = rankFailure(
     failure({
       framework: 'vitest',
@@ -357,7 +358,7 @@ test('HS2-HAHX20 unknown files are reported and fall back to the job area instea
   assert.deepEqual(summary(ranking), ['TS-AAAAAA area_owner 20']);
 });
 
-test('HS2-HAHX20 path resolution: package-relative, runner-absolute, nextest module and integration paths', () => {
+test('HS2-HAHX20 path resolution: package-relative, runner-absolute, nextest module and integration paths', ROOT_TEST_OPTIONS, () => {
   const files = new Set(Object.keys(SOURCES));
   assert.equal(resolvePath('src/widget.ts', files), 'clients/web/src/widget.ts');
   assert.equal(
@@ -374,7 +375,7 @@ test('HS2-HAHX20 path resolution: package-relative, runner-absolute, nextest mod
   assert.equal(areaOf('README.md'), '.');
 });
 
-test('HS2-HAHX20 attribute: one proposal per distinct failure with the marker, suspects and identifiers only', () => {
+test('HS2-HAHX20 attribute: one proposal per distinct failure with the marker, suspects and identifiers only', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog(readFileSync(join(fixtures, 'attempt-2.log'), 'utf8'));
   const result = attribute({
     manifest: manifestFor([A, B, C]),
@@ -416,7 +417,7 @@ test('HS2-HAHX20 attribute: one proposal per distinct failure with the marker, s
   assert.ok(flaky.every((proposal) => proposal.suspects.length === 0 && proposal.tags.includes('flaky-test')));
 });
 
-test('HS2-HAHX20 the manifest is validated and changed files come from the shipping commits when absent', () => {
+test('HS2-HAHX20 the manifest is validated and changed files come from the shipping commits when absent', ROOT_TEST_OPTIONS, () => {
   assert.throws(() => validateManifest({ version: 2 }), /version must be 1/);
   assert.throws(() => validateManifest({ version: 1, batch_id: 'b', tickets: [] }), /at least one ticket/);
   assert.throws(
@@ -444,7 +445,7 @@ test('HS2-HAHX20 the manifest is validated and changed files come from the shipp
   assert.deepEqual(calls, [['git', 'diff-tree', '--no-commit-id', '--name-only', '-r', '-m', '--root', SHA('4')]]);
 });
 
-test('HS2-HAHX20 arguments: run or saved logs, a run id for idempotency, and a store unless dry-run', () => {
+test('HS2-HAHX20 arguments: run or saved logs, a run id for idempotency, and a store unless dry-run', ROOT_TEST_OPTIONS, () => {
   assert.throws(() => parseArgs([]), /--manifest is required/);
   assert.throws(() => parseArgs(['--manifest', 'm']), /give --run/);
   assert.throws(() => parseArgs(['--manifest', 'm', '--log', 'l']), /--run-id is required/);
@@ -471,7 +472,7 @@ test('HS2-HAHX20 arguments: run or saved logs, a run id for idempotency, and a s
   assert.equal(options['dry-run'], true);
 });
 
-test('HS2-HAHX20 fetchRun reads every attempt through gh and refuses a run still in progress', () => {
+test('HS2-HAHX20 fetchRun reads every attempt through gh and refuses a run still in progress', ROOT_TEST_OPTIONS, () => {
   const logs = {
     1: readFileSync(join(fixtures, 'attempt-1.log'), 'utf8'),
     2: readFileSync(join(fixtures, 'attempt-2.log'), 'utf8'),
@@ -497,7 +498,7 @@ test('HS2-HAHX20 fetchRun reads every attempt through gh and refuses a run still
   );
 });
 
-test("HS2-WJFE7P a red run's failing-test coverage artifact feeds ranking; a run without one adds none", () => {
+test("HS2-WJFE7P a red run's failing-test coverage artifact feeds ranking; a run without one adds none", ROOT_TEST_OPTIONS, () => {
   // What scripts/failing-test-coverage.mjs uploads: llvm-cov records labelled with the failing test.
   const uploaded = relabel(
     [
@@ -628,7 +629,7 @@ function memoryStore(slugs) {
   return { tickets, calls, run };
 }
 
-test('HS2-HAHX20 filing is idempotent per run and failure: re-runs reuse tickets, links and notes', () => {
+test('HS2-HAHX20 filing is idempotent per run and failure: re-runs reuse tickets, links and notes', ROOT_TEST_OPTIONS, () => {
   const store = mkdtempSync(join(tmpdir(), 'hs2-hahx20-unit-'));
   try {
     const connection = storeConnection(store);
@@ -669,7 +670,7 @@ test('HS2-HAHX20 filing is idempotent per run and failure: re-runs reuse tickets
   }
 });
 
-test('HS2-HAHX20 a suspect on another connection is reported as an unsupported link, never guessed', () => {
+test('HS2-HAHX20 a suspect on another connection is reported as an unsupported link, never guessed', ROOT_TEST_OPTIONS, () => {
   const store = mkdtempSync(join(tmpdir(), 'hs2-hahx20-unit-'));
   try {
     const manifest = manifestFor([A]);
@@ -701,7 +702,7 @@ test('HS2-HAHX20 a suspect on another connection is reported as an unsupported l
 const cliBinary = process.env.HS2_HOTSHEET_CLI ?? join(root, 'target/debug/hotsheet-cli');
 test(
   'HS2-HAHX20 end to end: files follow-ups once, links suspects, and a re-run changes nothing',
-  { skip: existsSync(cliBinary) ? false : `no hotsheet-cli at ${cliBinary}; build it or set HS2_HOTSHEET_CLI` },
+  { ...ROOT_TEST_OPTIONS, skip: existsSync(cliBinary) ? false : `no hotsheet-cli at ${cliBinary}; build it or set HS2_HOTSHEET_CLI` },
   () => {
     const base = mkdtempSync(join(tmpdir(), 'hs2-hahx20-e2e-'));
     try {

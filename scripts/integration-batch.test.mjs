@@ -23,6 +23,7 @@ import {
 } from './integration-batch.mjs';
 import { integrationRecordPath } from './integration-record.mjs';
 import { inspectStagedBatchAnchor, produceStagedBatchAnchor } from './staged-batch-anchor.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const MAIN = 'b'.repeat(40);
 const SOURCE_1 = '1'.repeat(40);
@@ -116,7 +117,7 @@ function scratch(t) {
   return directory;
 }
 
-test('HS2-9G0M3V the manifest note carries the CI gate commit ci-gate reads and every batch fact', () => {
+test('HS2-9G0M3V the manifest note carries the CI gate commit ci-gate reads and every batch fact', ROOT_TEST_OPTIONS, () => {
   const note = manifestNote(batch(), batch().tickets[0], 'hotsheet2-0123456789ab');
   assert.ok(note.startsWith('## Batch manifest\n'));
   assert.ok(note.endsWith(`${MARKER} batch-1`));
@@ -144,7 +145,7 @@ test('HS2-9G0M3V the manifest note carries the CI gate commit ci-gate reads and 
   assert.equal(waitingCommit(ticket), MAIN);
 });
 
-test('HS2-9G0M3V record writes one manifest note and integration record per ticket, idempotently', () => {
+test('HS2-9G0M3V record writes one manifest note and integration record per ticket, idempotently', ROOT_TEST_OPTIONS, () => {
   const recorded = [];
   const { run, calls } = fake({ shown: { 'HS2-BBB222': `---\n---\n${MARKER} batch-1\n` } });
   const result = record(options, { run, recordIntegrationFn: (input) => recorded.push(input) });
@@ -181,7 +182,7 @@ test('HS2-9G0M3V record writes one manifest note and integration record per tick
   }
 });
 
-test('HS2-9G0M3V ci records nothing while the batch run is missing, running or cancelled', () => {
+test('HS2-9G0M3V ci records nothing while the batch run is missing, running or cancelled', ROOT_TEST_OPTIONS, () => {
   const completed = (conclusion) => ({
     databaseId: 9,
     status: 'completed',
@@ -203,7 +204,7 @@ test('HS2-9G0M3V ci records nothing while the batch run is missing, running or c
   }
 });
 
-test('HS2-9G0M3V a green batch run records success once and makes every ticket completable', () => {
+test('HS2-9G0M3V a green batch run records success once and makes every ticket completable', ROOT_TEST_OPTIONS, () => {
   const { run, calls } = fake({
     runs: [
       { databaseId: 7, status: 'completed', conclusion: 'failure', headSha: MAIN, event: 'push', workflowName: 'CI', createdAt: '2026-11-05T00:00:00Z' },
@@ -233,7 +234,7 @@ test('HS2-9G0M3V a green batch run records success once and makes every ticket c
   assert.equal(again.status, 'green');
 });
 
-test('HS2-9G0M3V a red batch run is attributed and its non-flaky follow-ups recorded', (t) => {
+test('HS2-9G0M3V a red batch run is attributed and its non-flaky follow-ups recorded', ROOT_TEST_OPTIONS, (t) => {
   const red = { databaseId: 11, status: 'completed', conclusion: 'failure', headSha: MAIN, event: 'push', workflowName: 'CI', createdAt: '2026-11-05T00:00:00Z' };
   const { run, calls } = fake({
     runs: [red],
@@ -263,7 +264,7 @@ test('HS2-9G0M3V a red batch run is attributed and its non-flaky follow-ups reco
   assert.ok(calls.some((call) => call.args.includes('batch-follow-ups')));
 });
 
-test('HS2-9G0M3V a red run without filed failures stays blocked, and an attributed replay skips filing', (t) => {
+test('HS2-9G0M3V a red run without filed failures stays blocked, and an attributed replay skips filing', ROOT_TEST_OPTIONS, (t) => {
   const red = { databaseId: 12, status: 'completed', conclusion: 'timed_out', headSha: MAIN, event: 'push', workflowName: 'CI', createdAt: '2026-11-05T00:00:00Z' };
   const empty = fake({ runs: [red], attribution: { filed: [{ key: 'k2', kind: 'flaky', slug: 'HS2-DDD444' }] } });
   const blocked = ci(options, { run: empty.run, scratch: scratch(t) });
@@ -284,7 +285,7 @@ test('HS2-9G0M3V a red run without filed failures stays blocked, and an attribut
   assert.ok(!attributed.calls.some((call) => call.binary === process.execPath));
 });
 
-test('HS2-9G0M3V recover clears the breaker only from the newest green main push run', () => {
+test('HS2-9G0M3V recover clears the breaker only from the newest green main push run', ROOT_TEST_OPTIONS, () => {
   const none = fake();
   assert.equal(recover(options, { run: none.run }).status, 'red');
   assert.ok(!none.calls.some((call) => call.args.includes('batch-recover')));
@@ -298,7 +299,7 @@ test('HS2-9G0M3V recover clears the breaker only from the newest green main push
   assert.deepEqual(args.slice(args.indexOf('--run')), ['--run', '21', '--main-commit', MAIN]);
 });
 
-test('HS2-9G0M3V helpers pick the exact batch run and build the attribution manifest', () => {
+test('HS2-9G0M3V helpers pick the exact batch run and build the attribution manifest', ROOT_TEST_OPTIONS, () => {
   assert.equal(batchRun([{ headSha: MAIN, workflowName: 'Platforms', event: 'push', databaseId: 1 }], MAIN), null);
   // HS2-WKEN4X: a dispatched full CI run counts; a CI quick run never does.
   assert.equal(batchRun([{ headSha: MAIN, workflowName: 'CI', event: 'workflow_dispatch', databaseId: 2, createdAt: '2026-11-05T00:00:00Z' }], MAIN)?.databaseId, 2);
@@ -321,7 +322,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const cliBinary = process.env.HS2_HOTSHEET_CLI ?? join(repoRoot, 'target/debug/hotsheet-cli');
 test(
   'HS2-9G0M3V end to end: open, push once, record, red CI follow-ups gate completion, breaker recovery',
-  { skip: existsSync(cliBinary) ? false : `no hotsheet-cli at ${cliBinary}; build it or set HS2_HOTSHEET_CLI` },
+  { ...ROOT_TEST_OPTIONS, skip: existsSync(cliBinary) ? false : `no hotsheet-cli at ${cliBinary}; build it or set HS2_HOTSHEET_CLI` },
   (t) => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), 'hs2-9g0m3v-e2e-')));
     t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -499,7 +500,7 @@ const stagedRun = (conclusion, databaseId = 21) => ({
   createdAt: '2026-11-05T00:00:00Z',
 });
 
-test('HS2-GT57BQ a staged manifest gates on the staged SHA and defers integration records until promotion', () => {
+test('HS2-GT57BQ a staged manifest gates on the staged SHA and defers integration records until promotion', ROOT_TEST_OPTIONS, () => {
   const note = manifestNote(stagedBatch(), stagedBatch().tickets[0], 'hotsheet2-0123456789ab');
   const manifest = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(note)[1]);
   assert.equal(manifest.staged_commit, STAGED);
@@ -519,7 +520,7 @@ test('HS2-GT57BQ a staged manifest gates on the staged SHA and defers integratio
   assert.deepEqual(recorded, []);
 });
 
-test('HS2-GT57BQ ci reads the staging branch run once and a green batch waits for promotion', () => {
+test('HS2-GT57BQ ci reads the staging branch run once and a green batch waits for promotion', ROOT_TEST_OPTIONS, () => {
   const { run, calls } = stagedFake('ci', { runs: [stagedRun('success')] });
   const result = ci(options, { run });
   assert.deepEqual([result.status, result.completable, result.next], ['green', false, 'promote']);
@@ -532,7 +533,7 @@ test('HS2-GT57BQ ci reads the staging branch run once and a green batch waits fo
   assert.equal(calls.filter((call) => call.binary === 'gh').length, 1);
 });
 
-test('HS2-0BJ1A3 a CI outage reports a missed cadence risk without moving main', () => {
+test('HS2-0BJ1A3 a CI outage reports a missed cadence risk without moving main', ROOT_TEST_OPTIONS, () => {
   const fixture = stagedFake('ci');
   const run = (binary, args, input) => binary === 'gh'
     ? { status: 1, stdout: '', stderr: 'synthetic CI outage' }
@@ -544,7 +545,7 @@ test('HS2-0BJ1A3 a CI outage reports a missed cadence risk without moving main',
   assert.ok(!fixture.calls.some((call) => call.args?.includes('batch-promote')));
 });
 
-test('HS2-GT57BQ a red staged run is attributed against the staged SHA and points at re-staging', (t) => {
+test('HS2-GT57BQ a red staged run is attributed against the staged SHA and points at re-staging', ROOT_TEST_OPTIONS, (t) => {
   const { run, calls } = stagedFake('ci', {
     runs: [stagedRun('failure')],
     attribution: { filed: [{ key: 'k1', kind: 'failure', slug: 'HS2-CCC333', links: ['HS2-AAA111'] }] },
@@ -555,7 +556,7 @@ test('HS2-GT57BQ a red staged run is attributed against the staged SHA and point
   assert.equal(calls.find((call) => call.binary === process.execPath).manifest.shipping_sha, STAGED);
 });
 
-test('HS2-GT57BQ promote fast-forwards main through push.sh, records the promotion, then integrations', () => {
+test('HS2-GT57BQ promote fast-forwards main through push.sh, records the promotion, then integrations', ROOT_TEST_OPTIONS, () => {
   const recorded = [];
   const { run, calls } = stagedFake('green');
   const result = promote(options, { run, recordIntegrationFn: (input) => recorded.push(input) });
@@ -575,7 +576,7 @@ test('HS2-GT57BQ promote fast-forwards main through push.sh, records the promoti
   assert.equal(calls.filter((call) => call.binary === 'bash').length, before);
 });
 
-test('HS2-GT57BQ promotion is refused for unpromotable batches and when main moved', () => {
+test('HS2-GT57BQ promotion is refused for unpromotable batches and when main moved', ROOT_TEST_OPTIONS, () => {
   for (const state of ['ci', 'red', 'restaged']) {
     const { run } = stagedFake(state);
     assert.throws(() => promote(options, { run, recordIntegrationFn: () => {} }), /only a green staged batch/);
@@ -676,7 +677,7 @@ function publishedStagedTip(t) {
   };
 }
 
-test('HS2-MYCHV4 two clones project an already-published exact tip after staging advanced', (t) => {
+test('HS2-MYCHV4 two clones project an already-published exact tip after staging advanced', ROOT_TEST_OPTIONS, (t) => {
   const f = publishedStagedTip(t);
   assert.equal(f.git(f.recovery, 'rev-parse', 'refs/remotes/origin/main'), f.base);
   assert.equal(f.git(f.remote, 'rev-parse', 'refs/heads/integration'), f.later);
@@ -700,7 +701,7 @@ test('HS2-MYCHV4 two clones project an already-published exact tip after staging
   assert.ok(!f.calls.some(({ binary, args }) => binary === 'bash' || (binary === 'git' && args[0] === 'push')));
 });
 
-test('HS2-MYCHV4 local Green cannot stand in for the recorded exact staging push result', (t) => {
+test('HS2-MYCHV4 local Green cannot stand in for the recorded exact staging push result', ROOT_TEST_OPTIONS, (t) => {
   const f = publishedStagedTip(t);
   const changes = [
     { conclusion: 'failure' },
@@ -721,7 +722,7 @@ test('HS2-MYCHV4 local Green cannot stand in for the recorded exact staging push
   assert.ok(!f.calls.some(({ args }) => args.includes('batch-promote') || args[0] === 'fetch'));
 });
 
-test('HS2-MYCHV4 stale tracking, unavailable origin and mismatched mappings fail closed', (t) => {
+test('HS2-MYCHV4 stale tracking, unavailable origin and mismatched mappings fail closed', ROOT_TEST_OPTIONS, (t) => {
   const f = publishedStagedTip(t);
   const member = f.ledger.batches['batch-1'].tickets[0];
   f.git(f.recovery, 'fetch', '-q', 'origin', 'integration');
@@ -737,7 +738,7 @@ test('HS2-MYCHV4 stale tracking, unavailable origin and mismatched mappings fail
   assert.ok(!f.calls.some(({ args }) => args.includes('batch-promote')));
 });
 
-test('HS2-MYCHV4 recovery refuses to write a member mapping changed during projection', (t) => {
+test('HS2-MYCHV4 recovery refuses to write a member mapping changed during projection', ROOT_TEST_OPTIONS, (t) => {
   const f = publishedStagedTip(t);
   const run = (binary, args, extra) => {
     const result = f.run(binary, args, extra);
@@ -750,7 +751,7 @@ test('HS2-MYCHV4 recovery refuses to write a member mapping changed during proje
   }), /operations changed during recovery/);
 });
 
-test('HS2-706ETM refuses invalid members and shipping outside the owning stage', (t) => {
+test('HS2-706ETM refuses invalid members and shipping outside the owning stage', ROOT_TEST_OPTIONS, (t) => {
   const f = publishedStagedTip(t);
   const before = f.git(f.remote, 'show-ref');
   const parent = f.ledger.batches.parent.tickets[0];
@@ -786,7 +787,7 @@ test('HS2-706ETM refuses invalid members and shipping outside the owning stage',
   assert.equal(f.git(f.remote, 'show-ref'), before);
 });
 
-test('HS2-706ETM refuses altered ancestry and rechecks the projected stage identity', (t) => {
+test('HS2-706ETM refuses altered ancestry and rechecks the projected stage identity', ROOT_TEST_OPTIONS, (t) => {
   const f = publishedStagedTip(t);
   const member = f.ledger.batches.parent.tickets[0];
   f.git(f.recovery, 'fetch', '-q', 'origin', 'main');
@@ -852,7 +853,7 @@ function stagedObjectFixture(t) {
   return { root, remote, writer, reader, env, executeGit, git, base, sourceOne, sourceTwo, stagedOne, promoted };
 }
 
-test('HS2-91NE78 inspects detached staged sources retained only by an exact portable anchor', (t) => {
+test('HS2-91NE78 inspects detached staged sources retained only by an exact portable anchor', ROOT_TEST_OPTIONS, (t) => {
   const { root, remote, writer, reader, env, executeGit, git, base, sourceOne, sourceTwo, stagedOne, promoted } =
     stagedObjectFixture(t);
   for (const source of [sourceOne, sourceTwo])
@@ -1040,7 +1041,7 @@ function stagedAnchorReview(t) {
   };
 }
 
-test('HS2-MRBG0T produces the same portable detached anchor from the exact reviewed staged attempt', (t) => {
+test('HS2-MRBG0T produces the same portable detached anchor from the exact reviewed staged attempt', ROOT_TEST_OPTIONS, (t) => {
   const {
     root, writer, reader, remote, env, git, common, ledgerPath, statePath, review, verifier,
     seenRequests, expectedRequest, githubRun, sources, sourceOne, sourceTwo, stagedOne, promoted,
@@ -1104,7 +1105,7 @@ test('HS2-MRBG0T produces the same portable detached anchor from the exact revie
   assert.deepEqual(inspectStagedBatchAnchor(reader, produced.anchor), produced);
 });
 
-test('HS2-MRBG0T refuses unreviewed sources, stale history and unsuitable CI before emitting an object', (t) => {
+test('HS2-MRBG0T refuses unreviewed sources, stale history and unsuitable CI before emitting an object', ROOT_TEST_OPTIONS, (t) => {
   const { writer, git, ledger, ledgerPath, review, verifier, seenRequests, sources, base } = stagedAnchorReview(t);
   const unchanged = () => ({
     objects: git(writer, 'count-objects', '-v'),
@@ -1196,7 +1197,7 @@ test('HS2-MRBG0T refuses unreviewed sources, stale history and unsuitable CI bef
   }
 });
 
-test('HS2-GT57BQ CI runs on the default staging branch the strategy and push wrapper use', () => {
+test('HS2-GT57BQ CI runs on the default staging branch the strategy and push wrapper use', ROOT_TEST_OPTIONS, () => {
   const workflow = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../.github/workflows/ci.yml'), 'utf8');
   // HS2-WKEN4X: a main push starts `CI quick`; the full `CI` workflow still runs per staged push.
   assert.match(workflow, /^on:\n {2}push:\n {4}branches: \[integration\]\n/m);

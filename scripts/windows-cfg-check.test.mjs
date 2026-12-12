@@ -6,6 +6,7 @@ import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 
 import { cargoArgs, checkEnv, LINT_FLAGS, main, STUBS, TARGET, TARGET_DIR, writeStubs } from './windows-cfg-check.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const posixOnly = { skip: process.platform === 'win32' ? 'the stubs are POSIX shell scripts' : false };
 
@@ -15,7 +16,7 @@ function temp(t) {
   return dir;
 }
 
-test('HS2-V3R4JR runs the cargo lint deny set for the Windows GNU target', () => {
+test('HS2-V3R4JR runs the cargo lint deny set for the Windows GNU target', ROOT_TEST_OPTIONS, () => {
   const alias = /^lint = "(.+)"$/m.exec(readFileSync(new URL('../.cargo/config.toml', import.meta.url), 'utf8'));
   assert.ok(alias, 'the cargo lint alias exists');
   const lint = alias[1].split(' -- ')[1].split(' ');
@@ -35,7 +36,7 @@ test('HS2-V3R4JR runs the cargo lint deny set for the Windows GNU target', () =>
   assert.deepEqual(args.slice(args.indexOf('--') + 1), LINT_FLAGS);
 });
 
-test('HS2-V3R4JR points only the Windows target at the stubs and drops an sccache wrapper', () => {
+test('HS2-V3R4JR points only the Windows target at the stubs and drops an sccache wrapper', ROOT_TEST_OPTIONS, () => {
   const base = { PATH: '/usr/bin', RUSTC_WRAPPER: 'sccache', CARGO_BUILD_RUSTC_WRAPPER: 'sccache', HOME: '/h' };
   const env = checkEnv(base, '/s');
   assert.equal(env.CC_x86_64_pc_windows_gnu, '/s/tools/cc');
@@ -57,7 +58,7 @@ test('HS2-V3R4JR points only the Windows target at the stubs and drops an sccach
   );
 });
 
-test('HS2-V3R4JR stubs answer the probes and write the outputs build scripts expect', posixOnly, (t) => {
+test('HS2-V3R4JR stubs answer the probes and write the outputs build scripts expect', { ...ROOT_TEST_OPTIONS, ...posixOnly }, (t) => {
   const dir = temp(t);
   writeStubs(dir);
   const sh = (name, args) => spawnSync(join(dir, name), args, { cwd: dir, encoding: 'utf8' });
@@ -80,7 +81,7 @@ test('HS2-V3R4JR stubs answer the probes and write the outputs build scripts exp
   assert.equal(statSync(join(dir, 'tools/cc')).mtimeMs, before);
 });
 
-test('HS2-V3R4JR adds a missing target, runs the stubbed clippy and reports its failure', (t) => {
+test('HS2-V3R4JR adds a missing target, runs the stubbed clippy and reports its failure', ROOT_TEST_OPTIONS, (t) => {
   const repo = temp(t);
   const calls = [];
   const logs = [];
@@ -121,7 +122,7 @@ test('HS2-V3R4JR adds a missing target, runs the stubbed clippy and reports its 
   assert.deepEqual(logs, []);
 });
 
-test('HS2-V3R4JR skips on a Windows host and refuses unknown arguments', () => {
+test('HS2-V3R4JR skips on a Windows host and refuses unknown arguments', ROOT_TEST_OPTIONS, () => {
   const run = () => assert.fail('nothing runs');
   const logs = [];
   assert.equal(main([], { platform: 'win32', run, log: (line) => logs.push(line) }), 0);
@@ -129,7 +130,7 @@ test('HS2-V3R4JR skips on a Windows host and refuses unknown arguments', () => {
   assert.equal(main(['--fast'], { platform: 'linux', run, log: () => {} }), 2);
 });
 
-test('HS2-V3R4JR per-commit CI runs the check on Linux', () => {
+test('HS2-V3R4JR per-commit CI runs the check on Linux', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const job = /\n {2}windows-cfg:\n([\s\S]*?)(?=\n {2}[\w-]+:\n|$)/.exec(ci);
   assert.ok(job, 'ci.yml has a windows-cfg job');

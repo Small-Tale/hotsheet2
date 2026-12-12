@@ -13,6 +13,7 @@ import {
   tokenize,
   writePartial,
 } from './gate-case-rerun.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 export function playwrightReport(cases) {
   const files = new Map();
@@ -69,7 +70,7 @@ const junit = (cases) =>
 
 const PLAYWRIGHT = "npx playwright test 'tests/a.spec.ts' 'tests/b.spec.ts' --grep 'smoke|core' --workers 4";
 
-test('HS2-5340N1 tokenizes only plain and single-quoted command words', () => {
+test('HS2-5340N1 tokenizes only plain and single-quoted command words', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(tokenize(PLAYWRIGHT), [
     'npx',
     'playwright',
@@ -85,7 +86,7 @@ test('HS2-5340N1 tokenizes only plain and single-quoted command words', () => {
     assert.equal(tokenize(unsupported), null, unsupported);
 });
 
-test('HS2-5340N1 narrows Playwright to anchored failed locations and keeps its options', () => {
+test('HS2-5340N1 narrows Playwright to anchored failed locations and keeps its options', ROOT_TEST_OPTIONS, () => {
   const failed = [{ selector: 'a.spec.ts:12' }, { selector: 'a.spec.ts:12' }, { selector: 'nested/b.spec.ts:40' }];
   assert.equal(
     narrowedCommand(PLAYWRIGHT, 'playwright', failed),
@@ -98,7 +99,7 @@ test('HS2-5340N1 narrows Playwright to anchored failed locations and keeps its o
   assert.equal(narrowedCommand(PLAYWRIGHT, 'playwright', []), null);
 });
 
-test('HS2-5340N1 narrows Vitest to failed files and an anchored, escaped full-name pattern', () => {
+test('HS2-5340N1 narrows Vitest to failed files and an anchored, escaped full-name pattern', ROOT_TEST_OPTIONS, () => {
   const command = narrowedCommand('npm run test:unit', 'vitest', [
     { selector: { file: 'src/a.test.ts', name: 'group keeps (1+1) at $5' } },
     { selector: { file: 'src/b.test.ts', name: "it's ready" } },
@@ -110,7 +111,7 @@ test('HS2-5340N1 narrows Vitest to failed files and an anchored, escaped full-na
   assert.equal(narrowedCommand('npm run test:other', 'vitest', [{ selector: { file: 'a', name: 'b' } }]), null);
 });
 
-test('HS2-5340N1 narrows nextest with exact binary and test filters', () => {
+test('HS2-5340N1 narrows nextest with exact binary and test filters', ROOT_TEST_OPTIONS, () => {
   const base = 'cargo nextest run --all-features --status-level leak';
   assert.equal(
     narrowedCommand(base, 'nextest', [
@@ -122,7 +123,7 @@ test('HS2-5340N1 narrows nextest with exact binary and test filters', () => {
   assert.equal(narrowedCommand(`${base} -E 'test(x)'`, 'nextest', [{ selector: { binary: 'a', name: 'b' } }]), null);
 });
 
-test('HS2-5340N1 reads final outcomes and selectors from each runner report', () => {
+test('HS2-5340N1 reads final outcomes and selectors from each runner report', ROOT_TEST_OPTIONS, () => {
   const root = '/synthetic/web';
   const playwright = reportCases(
     'playwright',
@@ -198,7 +199,7 @@ const run = (overrides) => ({
   ...overrides,
 });
 
-test('HS2-5340N1 records failed cases only when the whole run is provable', () => {
+test('HS2-5340N1 records failed cases only when the whole run is provable', ROOT_TEST_OPTIONS, () => {
   const partial = partialFromRun(run());
   assert.equal(partial.total, 3);
   assert.deepEqual(
@@ -229,7 +230,7 @@ test('HS2-5340N1 records failed cases only when the whole run is provable', () =
   );
 });
 
-test('HS2-664XN4 narrows only a complete nextest failure and verifies the full targeted rerun', () => {
+test('HS2-664XN4 narrows only a complete nextest failure and verifies the full targeted rerun', ROOT_TEST_OPTIONS, () => {
   const transcript = (selected, executed) =>
     `    Starting ${selected} tests across 1 binary\n     Summary [ 0.134s] ${executed} tests run: 1 failed\n`;
   const body = junit([
@@ -265,7 +266,7 @@ test('HS2-664XN4 narrows only a complete nextest failure and verifies the full t
   assert.equal(judgeNarrowedRun(partial, { ...rerun, transcript: transcript(2, 1) }).result, 'full');
 });
 
-test('HS2-5340N1 judges targeted reruns: pass, narrow again, extra failure, or fall back', () => {
+test('HS2-5340N1 judges targeted reruns: pass, narrow again, extra failure, or fall back', ROOT_TEST_OPTIONS, () => {
   const partial = partialFromRun(run());
   const report = (nine, twenty, extra = []) =>
     playwrightReport([
@@ -316,7 +317,7 @@ test('HS2-5340N1 judges targeted reruns: pass, narrow again, extra failure, or f
     assert.equal(judgeNarrowedRun(partial, { root, ...value }).result, 'full', reason);
 });
 
-test('HS2-7KCRKQ rejects incomplete Playwright reports and wrapped signal exits', () => {
+test('HS2-7KCRKQ rejects incomplete Playwright reports and wrapped signal exits', ROOT_TEST_OPTIONS, () => {
   const failed = { line: 9, title: 'fails', status: 'failed' };
   const skipped = { line: 10, title: 'intentionally skipped', status: 'skipped' };
   const complete = playwrightReport([failed, skipped]);
@@ -341,7 +342,7 @@ test('HS2-7KCRKQ rejects incomplete Playwright reports and wrapped signal exits'
   assert.equal(judgeNarrowedRun(partial, { status: 130, body: complete }).result, 'full');
 });
 
-test('HS2-5340N1 a stored record is reused only for the same stage key and command', (t) => {
+test('HS2-5340N1 a stored record is reused only for the same stage key and command', ROOT_TEST_OPTIONS, (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'hs2-5340n1-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, 'stage.partial.json');

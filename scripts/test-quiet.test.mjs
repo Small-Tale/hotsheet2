@@ -7,12 +7,13 @@ import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { TIERS, MAX_LINE_CHARS, failureExcerpts, parseArgs, runTier, stripAnsi, summaryLines } from "./test-quiet.mjs";
+import { ROOT_TEST_OPTIONS } from "./root-test-options.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Real runner output captured from deliberately failing nextest, Vitest, and Playwright runs.
 const fixture = (name) => fs.readFileSync(path.join(here, "fixtures/test-quiet", name), "utf8");
 
-test("nextest failure keeps one fuller block per test, ending at the panic", () => {
+test("nextest failure keeps one fuller block per test, ending at the panic", ROOT_TEST_OPTIONS, () => {
   const { excerpts, omitted } = failureExcerpts("rust", fixture("nextest-fail.txt"));
   assert.equal(omitted, 0);
   assert.equal(excerpts.length, 1, "the as-it-happens FAIL line and the final block are one failure");
@@ -24,7 +25,7 @@ test("nextest failure keeps one fuller block per test, ending at the panic", () 
   ]);
 });
 
-test("nextest excerpts over the cap keep the head and the panic at the tail", () => {
+test("nextest excerpts over the cap keep the head and the panic at the tail", ROOT_TEST_OPTIONS, () => {
   const { excerpts } = failureExcerpts("rust", fixture("nextest-fail.txt"), { maxLines: 6 });
   const lines = excerpts[0].split("\n");
   assert.equal(lines.length, 7, "six kept lines plus the elision marker");
@@ -33,7 +34,7 @@ test("nextest excerpts over the cap keep the head and the panic at the tail", ()
   assert.match(excerpts[0], /RUST_BACKTRACE/);
 });
 
-test("vitest dot output yields the FAIL block up to the separator", () => {
+test("vitest dot output yields the FAIL block up to the separator", ROOT_TEST_OPTIONS, () => {
   const { excerpts } = failureExcerpts("web-unit", fixture("vitest-fail.txt"));
   assert.equal(excerpts.length, 1);
   assert.match(excerpts[0], /^ FAIL {2}a\.test\.mjs > fails here/);
@@ -45,7 +46,7 @@ test("vitest dot output yields the FAIL block up to the separator", () => {
   ]);
 });
 
-test("playwright line output yields numbered failures, with or without a project", () => {
+test("playwright line output yields numbered failures, with or without a project", ROOT_TEST_OPTIONS, () => {
   const text = fixture("playwright-fail.txt");
   const { excerpts } = failureExcerpts("web-e2e", text);
   assert.equal(excerpts.length, 1);
@@ -57,7 +58,7 @@ test("playwright line output yields numbered failures, with or without a project
   assert.match(failureExcerpts("web-e2e", withProject).excerpts[0], /\[chromium\].*\n\n {4}Error: boom$/);
 });
 
-test("HS2-JJ0V2F quiet browser runs add opt-in progress alongside line output", () => {
+test("HS2-JJ0V2F quiet browser runs add opt-in progress alongside line output", ROOT_TEST_OPTIONS, () => {
   const local = { HOTSHEET_PLAYWRIGHT_PROGRESS_DIR: "/private/synthetic/run" };
   const args = (passed, env) => TIERS["web-e2e"].steps(passed, env).at(-1).args.slice(2);
   assert.deepEqual(args([], local), ["--reporter=line,../../scripts/playwright-shard-progress.mjs"]);
@@ -68,20 +69,20 @@ test("HS2-JJ0V2F quiet browser runs add opt-in progress alongside line output", 
   assert.deepEqual(args(["--list"], local), ["--reporter=line", "--list"]);
 });
 
-test("excerpt count is capped and the remainder is counted", () => {
+test("excerpt count is capped and the remainder is counted", ROOT_TEST_OPTIONS, () => {
   const text = Array.from({ length: 5 }, (_, i) => ` FAIL  f${i}.test.ts > t\nError ${i}\n⎯⎯⎯`).join("\n");
   const { excerpts, omitted } = failureExcerpts("migrator", text, { maxFailures: 2 });
   assert.deepEqual(excerpts, [" FAIL  f0.test.ts > t\nError 0", " FAIL  f1.test.ts > t\nError 1"]);
   assert.equal(omitted, 3);
 });
 
-test("ANSI colour codes are stripped before matching", () => {
+test("ANSI colour codes are stripped before matching", ROOT_TEST_OPTIONS, () => {
   assert.equal(stripAnsi("\u001b[31mFAIL\u001b[39m"), "FAIL");
   const colored = "\u001b[1m\u001b[31m FAIL \u001b[39m\u001b[22m a.test.ts > t\nboom\n";
   assert.match(failureExcerpts("web-unit", colored).excerpts[0], /^ FAIL {2}a\.test\.ts > t\nboom$/);
 });
 
-test("argument parsing", () => {
+test("argument parsing", ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(parseArgs(["rust", "--", "-p", "hotsheet-cli"]), {
     tiers: ["rust"],
     maxFailures: 8,
@@ -113,7 +114,7 @@ function node(script, cwd) {
   return { cwd, command: process.execPath, args: ["-e", script] };
 }
 
-test("a passing tier prints one line and writes the full output to the log", async () => {
+test("a passing tier prints one line and writes the full output to the log", ROOT_TEST_OPTIONS, async () => {
   const logDir = tempDir();
   const step = node("console.log('noise'.repeat(3)); console.log('     Summary [   1.0s] 3 tests run: 3 passed')", logDir);
   const { code, log, report } = await runTier("rust", { logDir, steps: [step] });
@@ -122,7 +123,7 @@ test("a passing tier prints one line and writes the full output to the log", asy
   assert.match(fs.readFileSync(log, "utf8"), /noisenoisenoise/);
 });
 
-test("a failing tier reports excerpts from real runner output and keeps the exit code", async () => {
+test("a failing tier reports excerpts from real runner output and keeps the exit code", ROOT_TEST_OPTIONS, async () => {
   const logDir = tempDir();
   const fixturePath = path.join(here, "fixtures/test-quiet/vitest-fail.txt");
   const step = node(`process.stdout.write(require('fs').readFileSync(${JSON.stringify(fixturePath)}, 'utf8')); process.exit(1)`, logDir);
@@ -133,7 +134,7 @@ test("a failing tier reports excerpts from real runner output and keeps the exit
   assert.doesNotMatch(report, /stdout \| a\.test\.mjs/, "test console output stays in the log");
 });
 
-test("a failed build step stops the tier and falls back to the output tail", async () => {
+test("a failed build step stops the tier and falls back to the output tail", ROOT_TEST_OPTIONS, async () => {
   const logDir = tempDir();
   const build = node("console.error('error[E0425]: cannot find value'); process.exit(101)", logDir);
   const tests = node("require('fs').writeFileSync('ran', '')", logDir);
@@ -144,7 +145,7 @@ test("a failed build step stops the tier and falls back to the output tail", asy
   assert.equal(fs.existsSync(path.join(logDir, "ran")), false, "tests do not run after a failed build");
 });
 
-test("HS2-5PTT2Y sandboxed Rust and browser failures name the sandbox without changing the exit code", async () => {
+test("HS2-5PTT2Y sandboxed Rust and browser failures name the sandbox without changing the exit code", ROOT_TEST_OPTIONS, async () => {
   const logDir = tempDir();
   const failing = node("console.log('     Summary [   1.0s] 2 tests run: 1 passed, 1 failed'); process.exit(100)", logDir);
   const passing = node("console.log('     Summary [   1.0s] 2 tests run: 2 passed')", logDir);
@@ -165,7 +166,7 @@ test("HS2-5PTT2Y sandboxed Rust and browser failures name the sandbox without ch
   }
 });
 
-test("excerpt and fallback lines are clipped to a readable width", async () => {
+test("excerpt and fallback lines are clipped to a readable width", ROOT_TEST_OPTIONS, async () => {
   const long = "x".repeat(MAX_LINE_CHARS + 50);
   assert.equal(failureExcerpts("web-unit", ` FAIL  a.test.ts > t\n${long}\n`).excerpts[0].split("\n")[1], `${"x".repeat(MAX_LINE_CHARS)} …`);
   const logDir = tempDir();
@@ -175,7 +176,7 @@ test("excerpt and fallback lines are clipped to a readable width", async () => {
   assert.match(fs.readFileSync(log, "utf8"), new RegExp(`x{${MAX_LINE_CHARS + 50}}`), "the log keeps the full line");
 });
 
-test("a missing runner is reported, not thrown", async () => {
+test("a missing runner is reported, not thrown", ROOT_TEST_OPTIONS, async () => {
   const logDir = tempDir();
   const { code, report } = await runTier("migrator", {
     logDir,
@@ -185,13 +186,13 @@ test("a missing runner is reported, not thrown", async () => {
   assert.match(report, /hs2-no-such-runner: spawn hs2-no-such-runner ENOENT/);
 });
 
-test("the command line rejects bad usage with exit 2", () => {
+test("the command line rejects bad usage with exit 2", ROOT_TEST_OPTIONS, () => {
   const result = spawnSync(process.execPath, [path.join(here, "test-quiet.mjs"), "bogus"], { encoding: "utf8" });
   assert.equal(result.status, 2);
   assert.match(result.stderr, /unknown tier: bogus\nusage:/);
 });
 
-test("HS2-SFVWN5 Rust and browser tiers build an isolated fixture before execution", () => {
+test("HS2-SFVWN5 Rust and browser tiers build an isolated fixture before execution", ROOT_TEST_OPTIONS, () => {
   for (const tier of ["rust", "web-e2e"]) {
     const steps = TIERS[tier].steps([]);
     assert.equal(steps[0].command, "cargo");
@@ -201,7 +202,7 @@ test("HS2-SFVWN5 Rust and browser tiers build an isolated fixture before executi
   }
 });
 
-test("HS2-ET5FF1 quiet Rust entry points retain leak names with supported nextest status levels", () => {
+test("HS2-ET5FF1 quiet Rust entry points retain leak names with supported nextest status levels", ROOT_TEST_OPTIONS, () => {
   const args = TIERS.rust.steps([]).find((step) => step.args[0] === "nextest").args;
   assert.equal(args[args.indexOf("--status-level") + 1], "leak");
   assert.equal(args[args.indexOf("--final-status-level") + 1], "fail", "nextest has no final leak level");
@@ -223,7 +224,7 @@ for (const outcome of [
   },
   { name: "failing leak", code: 100, statuses: "   LEAK-FAIL [   0.100s] fixture named_failure\n", counts: "1 failed" },
 ]) {
-  test(`HS2-ET5FF1 ${outcome.name} keeps named diagnostics and the runner exit code`, async () => {
+  test(`HS2-ET5FF1 ${outcome.name} keeps named diagnostics and the runner exit code`, ROOT_TEST_OPTIONS, async () => {
     const logDir = tempDir();
     const output = `        PASS [   0.001s] fixture ordinary_success\n${outcome.statuses}     Summary [   0.110s] ${outcome.counts}\n`;
     const step = node(`process.stdout.write(${JSON.stringify(output)}); process.exit(${outcome.code})`, logDir);
@@ -244,7 +245,7 @@ for (const outcome of [
   });
 }
 
-test('HS2-AVAHQ2 remote scratch uses one fixed Rust suite and keeps its sibling prebuild', () => {
+test('HS2-AVAHQ2 remote scratch uses one fixed Rust suite and keeps its sibling prebuild', ROOT_TEST_OPTIONS, () => {
   const tier = 'rust-remote-scratch';
   const [build, run] = TIERS[tier].steps([]);
   assert.deepEqual(build, TIERS.rust.steps([])[0]);
@@ -270,7 +271,7 @@ test('HS2-AVAHQ2 remote scratch uses one fixed Rust suite and keeps its sibling 
   assert.throws(() => parseArgs(['rust', '--require-zero']), /applies only/);
 });
 
-test("HS2-AVAHQ2 remote scratch isolates only the test and preserves residue and the runner's status", async () => {
+test("HS2-AVAHQ2 remote scratch isolates only the test and preserves residue and the runner's status", ROOT_TEST_OPTIONS, async () => {
   const tier = 'rust-remote-scratch';
   const logDir = tempDir();
   const ambient = tempDir();
@@ -311,7 +312,7 @@ test("HS2-AVAHQ2 remote scratch isolates only the test and preserves residue and
   }
 });
 
-test('HS2-AVAHQ2 clean remote scratch removes the owned empty directory', async () => {
+test('HS2-AVAHQ2 clean remote scratch removes the owned empty directory', ROOT_TEST_OPTIONS, async () => {
   const logDir = tempDir();
   const result = await runTier('rust-remote-scratch', {
     logDir,
@@ -324,7 +325,7 @@ test('HS2-AVAHQ2 clean remote scratch removes the owned empty directory', async 
   assert.equal(fs.existsSync(result.scratch.root), false);
 });
 
-test('HS2-AVAHQ2 failed sibling prebuild never creates a measured test scope', async () => {
+test('HS2-AVAHQ2 failed sibling prebuild never creates a measured test scope', ROOT_TEST_OPTIONS, async () => {
   const logDir = tempDir();
   const build = node('process.exit(101)', logDir);
   const run = node("require('node:fs').writeFileSync('ran', '')", logDir);

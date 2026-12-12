@@ -24,10 +24,11 @@ import {
   TEST_ENV,
   undeclaredReads,
 } from './root-test-reads.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const preload = pathToFileURL(fileURLToPath(new URL('./root-test-reads-preload.mjs', import.meta.url))).href;
 
-test('HS2-WC74CR maps read targets to repository paths and keeps only fixture candidates', () => {
+test('HS2-WC74CR maps read targets to repository paths and keeps only fixture candidates', ROOT_TEST_OPTIONS, () => {
   const root = resolve('/synthetic/repo');
   assert.equal(repositoryPath(root, '/synthetic/repo/crates/a/src/lib.rs'), 'crates/a/src/lib.rs');
   assert.equal(repositoryPath(root, 'docs/x.md', root), 'docs/x.md');
@@ -44,7 +45,7 @@ test('HS2-WC74CR maps read targets to repository paths and keeps only fixture ca
   assert.equal(rootTestName(root, undefined), null);
 });
 
-test('HS2-WC74CR reports each read entry point and skips write-only opens', async () => {
+test('HS2-WC74CR reports each read entry point and skips write-only opens', ROOT_TEST_OPTIONS, async () => {
   const seen = [];
   const calls = [];
   const fake = { promises: {} };
@@ -72,7 +73,7 @@ test('HS2-WC74CR reports each read entry point and skips write-only opens', asyn
   assert.equal(opensForReading('wx'), false);
 });
 
-test('HS2-WC74CR builds a sorted manifest and names only undeclared reads', () => {
+test('HS2-WC74CR builds a sorted manifest and names only undeclared reads', ROOT_TEST_OPTIONS, () => {
   const manifest = buildManifest({
     'gate-edge-plan': ['crates/hotsheet-cli/src/broken_pipe.rs', 'docs/a.md'],
     'local-gate': ['docs/a.md'],
@@ -99,7 +100,7 @@ test('HS2-WC74CR builds a sorted manifest and names only undeclared reads', () =
   assert.deepEqual(undeclaredReads(undefined, 'x', ['b', 'a', 'a']), ['a', 'b']);
 });
 
-test('HS2-WC74CR declared directories cover new files for their readers only', () => {
+test('HS2-WC74CR declared directories cover new files for their readers only', ROOT_TEST_OPTIONS, () => {
   const directories = { 'clients/web/src/': ['local-gate'] };
   const manifest = buildManifest(
     { 'local-gate': ['clients/web/src/a.ts', 'docs/b.md'], 'browser-engines': ['clients/web/src/a.ts'] },
@@ -166,7 +167,7 @@ function repository(t) {
   return { repo, run };
 }
 
-test('HS2-WC74CR fails a root test that reads an undeclared repository file, directly or in a child', (t) => {
+test('HS2-WC74CR fails a root test that reads an undeclared repository file, directly or in a child', ROOT_TEST_OPTIONS, (t) => {
   const { repo, run } = repository(t);
   const failed = run();
   const output = `${failed.stdout}${failed.stderr}`;
@@ -194,7 +195,7 @@ test('HS2-WC74CR fails a root test that reads an undeclared repository file, dir
   assert.equal(passed.status, 0, `${passed.stdout}${passed.stderr}`);
 });
 
-test('HS2-WC74CR record mode writes each test file reads for the generator instead of failing', (t) => {
+test('HS2-WC74CR record mode writes each test file reads for the generator instead of failing', ROOT_TEST_OPTIONS, (t) => {
   const { repo, run } = repository(t);
   const record = join(repo, 'record');
   mkdirSync(record);
@@ -207,7 +208,7 @@ test('HS2-WC74CR record mode writes each test file reads for the generator inste
   ]);
 });
 
-test('HS2-KR98YW the tooling preload keeps a session development strategy out of root tests', () => {
+test('HS2-KR98YW the tooling preload keeps a session development strategy out of root tests', ROOT_TEST_OPTIONS, () => {
   const probe = spawnSync(
     process.execPath,
     [

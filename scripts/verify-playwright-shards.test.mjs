@@ -37,6 +37,7 @@ import {
 } from './playwright-shard-plan.mjs';
 import { manifestChanges, refreshTimings, selectRuns, timingSource } from './playwright-shard-timings-refresh.mjs';
 import { verifyPlaywrightShards } from './verify-playwright-shards.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 function fixture(shards) {
   const root = mkdtempSync(resolve(tmpdir(), 'hs2-shard-'));
@@ -51,7 +52,7 @@ function fixture(shards) {
   return { root, artifacts, destination };
 }
 
-test('HS2-BQ86NN accepts exactly five separate browser shard artifacts', (context) => {
+test('HS2-BQ86NN accepts exactly five separate browser shard artifacts', ROOT_TEST_OPTIONS, (context) => {
   const { root, artifacts, destination } = fixture([1, 2, 3, 4, 5]);
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const reports = ['report-1.zip', 'report-2.zip', 'report-3.zip', 'report-4.zip', 'report-5.zip'];
@@ -59,21 +60,21 @@ test('HS2-BQ86NN accepts exactly five separate browser shard artifacts', (contex
   assert.deepEqual(readdirSync(destination).sort(), reports);
 });
 
-test('HS2-BQ86NN refuses the old four-shard set before merging', (context) => {
+test('HS2-BQ86NN refuses the old four-shard set before merging', ROOT_TEST_OPTIONS, (context) => {
   const { root, artifacts, destination } = fixture([1, 2, 3, 4]);
   context.after(() => rmSync(root, { recursive: true, force: true }));
   assert.throws(() => verifyPlaywrightShards(artifacts, destination, 5), /expected.*playwright-blob-5/);
   assert.equal(existsSync(destination), false);
 });
 
-test('HS2-6CK09C refuses the observed odd-shard-only CI run before merging', (context) => {
+test('HS2-6CK09C refuses the observed odd-shard-only CI run before merging', ROOT_TEST_OPTIONS, (context) => {
   const { root, artifacts, destination } = fixture([1, 3]);
   context.after(() => rmSync(root, { recursive: true, force: true }));
   assert.throws(() => verifyPlaywrightShards(artifacts, destination, 4), /expected.*playwright-blob-2/);
   assert.equal(existsSync(destination), false);
 });
 
-test('HS2-6CK09C refuses a wrong or extra report inside a named shard', (context) => {
+test('HS2-6CK09C refuses a wrong or extra report inside a named shard', ROOT_TEST_OPTIONS, (context) => {
   const { root, artifacts, destination } = fixture([1, 2, 3, 4]);
   context.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(resolve(artifacts, 'playwright-blob-2', 'unexpected.zip'), 'synthetic');
@@ -81,7 +82,7 @@ test('HS2-6CK09C refuses a wrong or extra report inside a named shard', (context
   assert.equal(existsSync(destination), false);
 });
 
-test('HS2-ZZ17V8 accepts exactly six separate browser shard artifacts', (context) => {
+test('HS2-ZZ17V8 accepts exactly six separate browser shard artifacts', ROOT_TEST_OPTIONS, (context) => {
   const { root, artifacts, destination } = fixture([1, 2, 3, 4, 5, 6]);
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const reports = [1, 2, 3, 4, 5, 6].map((shard) => `report-${shard}.zip`);
@@ -92,7 +93,7 @@ test('HS2-ZZ17V8 accepts exactly six separate browser shard artifacts', (context
   assert.equal(existsSync(fiveOnly.destination), false);
 });
 
-test('HS2-ZZ17V8 keeps the workflow label, duration plan and preflight on the same six shards', () => {
+test('HS2-ZZ17V8 keeps the workflow label, duration plan and preflight on the same six shards', ROOT_TEST_OPTIONS, () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const localGate = readFileSync(new URL('./check-full.sh', import.meta.url), 'utf8');
   const gatePlan = readFileSync(new URL('./gate-plan.mjs', import.meta.url), 'utf8');
@@ -130,12 +131,12 @@ test('HS2-ZZ17V8 keeps the workflow label, duration plan and preflight on the sa
     /verify-playwright-shards\.mjs clients\/web\/all-blob-reports clients\/web\/verified-blob-reports 6/,
   );
   assert.doesNotMatch(workflow, /merge-multiple: true/);
-  assert.match(workflow, /run: node --test --test-timeout=600000 scripts\/verify-playwright-shards\.test\.mjs/);
-  assert.match(localGate, /node --test --test-timeout=600000 scripts\/verify-playwright-shards\.test\.mjs/);
-  assert.match(gatePlan, /\.::node --test --test-timeout=600000 scripts\/verify-playwright-shards\.test\.mjs/);
+  assert.match(workflow, /run: node --test scripts\/verify-playwright-shards\.test\.mjs/);
+  assert.match(localGate, /node --test scripts\/verify-playwright-shards\.test\.mjs/);
+  assert.match(gatePlan, /\.::node --test scripts\/verify-playwright-shards\.test\.mjs/);
 });
 
-test('HS2-BQ86NN keeps started and completed attempts readable before Playwright finalizes', (context) => {
+test('HS2-BQ86NN keeps started and completed attempts readable before Playwright finalizes', ROOT_TEST_OPTIONS, (context) => {
   const { root } = fixture([]);
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const outputFile = resolve(root, 'shard.jsonl');
@@ -169,7 +170,7 @@ test('HS2-BQ86NN keeps started and completed attempts readable before Playwright
   assert.deepEqual(records().at(-1), { event: 'run-end', status: 'passed', durationMs: 409 });
 });
 
-test('HS2-H9TT1R records only the first usable in-root failure location', (context) => {
+test('HS2-H9TT1R records only the first usable in-root failure location', ROOT_TEST_OPTIONS, (context) => {
   const { root } = fixture([]);
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const outputFile = resolve(root, 'shard.jsonl');
@@ -201,7 +202,7 @@ test('HS2-H9TT1R records only the first usable in-root failure location', (conte
   assert.doesNotMatch(output, /synthetic-private-marker|outside\.ts|relative\.ts/);
 });
 
-test('HS2-SZ9NE2 gives each local reporter a separate private append-only timeline', (context) => {
+test('HS2-SZ9NE2 gives each local reporter a separate private append-only timeline', ROOT_TEST_OPTIONS, (context) => {
   const { root } = fixture([]);
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const directory = resolve(root, 'new-output');
@@ -237,7 +238,7 @@ test('HS2-SZ9NE2 gives each local reporter a separate private append-only timeli
   assert.deepEqual(statuses.sort(), ['failed', 'passed']);
 });
 
-test('HS2-BQ86NN uploads each progress file separately from blob report merging', () => {
+test('HS2-BQ86NN uploads each progress file separately from blob report merging', ROOT_TEST_OPTIONS, () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   assert.match(workflow, /--reporter=blob,\.\.\/\.\.\/scripts\/playwright-shard-progress\.mjs/);
   assert.match(workflow, /name: Upload the shard's incremental progress\s+if: always\(\)/);
@@ -276,7 +277,7 @@ const shardOf = (plan, title) =>
   plan.shards.find((shard) => shard.units.some((unit) => unit.tests.some((test) => test.titlePath.at(-1) === title)))
     ?.index;
 
-test('HS2-ZZ17V8 balances shards by measured duration rather than test count', () => {
+test('HS2-ZZ17V8 balances shards by measured duration rather than test count', ROOT_TEST_OPTIONS, () => {
   // Count-based sharding would give shard 1 both slow tests; duration balance separates them.
   const list = listReport({
     'a.spec.ts': ['slow one', 'slow two', 'quick one', 'quick two', 'quick three', 'quick four'],
@@ -298,7 +299,7 @@ test('HS2-ZZ17V8 balances shards by measured duration rather than test count', (
   assert.deepEqual(plan.coverage, { measured: 6, estimated: 0 });
 });
 
-test('HS2-ZZ17V8 plans identically from the same list and runs every test exactly once', () => {
+test('HS2-ZZ17V8 plans identically from the same list and runs every test exactly once', ROOT_TEST_OPTIONS, () => {
   const list = listReport({
     'b.spec.ts': ['one', 'two', { describe: 'group', tests: ['three', 'four'] }],
     'c.spec.ts': ['five', 'six', 'seven'],
@@ -317,7 +318,7 @@ test('HS2-ZZ17V8 plans identically from the same list and runs every test exactl
   assert.throws(() => shardSelection(first.shards, 4), /outside 1\.\.3/);
 });
 
-test('HS2-ZZ17V8 estimates unmeasured tests from their file median, then the suite median', () => {
+test('HS2-ZZ17V8 estimates unmeasured tests from their file median, then the suite median', ROOT_TEST_OPTIONS, () => {
   const model = timingModel(
     manifestFor({ 'd.spec.ts-0': 2_000, 'd.spec.ts-1': 4_000, 'd.spec.ts-2': 30_000, 'e.spec.ts-0': 1_000 }),
   );
@@ -328,7 +329,7 @@ test('HS2-ZZ17V8 estimates unmeasured tests from their file median, then the sui
   assert.equal(timingModel(undefined).weightMs({ file: 'x', id: 'y' }), 10_000);
 });
 
-test('HS2-ZZ17V8 keeps prefix-matching tests together and leaves undescribable titles to the inverted shard', () => {
+test('HS2-ZZ17V8 keeps prefix-matching tests together and leaves undescribable titles to the inverted shard', ROOT_TEST_OPTIONS, () => {
   // A test-list entry selects every test whose title path it prefixes: a test titled "group"
   // beside a describe "group" must share a shard. A title containing the delimiter cannot be named.
   const list = listReport({
@@ -347,7 +348,7 @@ test('HS2-ZZ17V8 keeps prefix-matching tests together and leaves undescribable t
   assert.equal(describable('f.spec.ts', ['a > b']), true);
 });
 
-test('HS2-ZZ17V8 refuses a plan that would run a test twice', () => {
+test('HS2-ZZ17V8 refuses a plan that would run a test twice', ROOT_TEST_OPTIONS, () => {
   const tests = listedTests(listReport({ 'g.spec.ts': ['one', 'two'] }));
   const unit = (test) => ({ lines: [describe(test)], tests: [test], weightMs: 1 });
   const valid = [
@@ -368,7 +369,7 @@ test('HS2-ZZ17V8 refuses a plan that would run a test twice', () => {
   assert.throws(() => planShards({ suites: [] }, undefined, 2), /no tests/);
 });
 
-test('HS2-ZZ17V8 builds canonical timings from first attempts and rejects hand-edited ones', () => {
+test('HS2-ZZ17V8 builds canonical timings from first attempts and rejects hand-edited ones', ROOT_TEST_OPTIONS, () => {
   const progress = [
     { event: 'attempt-end', id: 'z', file: 'b.spec.ts', retry: 0, status: 'passed', durationMs: 1_049 },
     { event: 'attempt-end', id: 'z', file: 'b.spec.ts', retry: 1, status: 'passed', durationMs: 90_000 },
@@ -395,7 +396,7 @@ test('HS2-ZZ17V8 builds canonical timings from first attempts and rejects hand-e
   assert.throws(() => checkManifest(reordered), /generated form/);
 });
 
-test('HS2-P8N19Y manual timings keep complete records after an interrupted write', (context) => {
+test('HS2-P8N19Y manual timings keep complete records after an interrupted write', ROOT_TEST_OPTIONS, (context) => {
   const root = mkdtempSync(resolve(tmpdir(), 'hs2-shard-tail-'));
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const planner = fileURLToPath(new URL('./playwright-shard-plan.mjs', import.meta.url));
@@ -422,7 +423,7 @@ test('HS2-P8N19Y manual timings keep complete records after an interrupted write
   assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')).files, { 'synthetic.spec.ts': { first: 1200, last: 700 } });
 });
 
-test('HS2-P8N19Y rejects malformed complete rows and keeps automated timing input strict', (context) => {
+test('HS2-P8N19Y rejects malformed complete rows and keeps automated timing input strict', ROOT_TEST_OPTIONS, (context) => {
   const root = mkdtempSync(resolve(tmpdir(), 'hs2-shard-tail-strict-'));
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const planner = fileURLToPath(new URL('./playwright-shard-plan.mjs', import.meta.url));
@@ -447,14 +448,14 @@ test('HS2-P8N19Y rejects malformed complete rows and keeps automated timing inpu
   }
 });
 
-test('HS2-ZZ17V8 checks in canonical timings for the browser suite', () => {
+test('HS2-ZZ17V8 checks in canonical timings for the browser suite', ROOT_TEST_OPTIONS, () => {
   const text = readFileSync(new URL('../.github/playwright-shard-timings.json', import.meta.url), 'utf8');
   const manifest = checkManifest(text);
   const measured = Object.values(manifest.files).reduce((sum, tests) => sum + Object.keys(tests).length, 0);
   assert.ok(measured > 1_000, `only ${measured} measured browser tests`);
 });
 
-test('HS2-ZZ17V8 requires every listed test exactly once in the merged report', () => {
+test('HS2-ZZ17V8 requires every listed test exactly once in the merged report', ROOT_TEST_OPTIONS, () => {
   const list = listReport({ 'h.spec.ts': ['one', 'two', { describe: 'group', tests: ['three'] }] });
   assert.equal(verifyMergedReport(list, list), 3);
   const missing = listReport({ 'h.spec.ts': ['one', { describe: 'group', tests: ['three'] }] });
@@ -477,7 +478,7 @@ const withResults = (report, resultsOf) => {
   return copy;
 };
 
-test('HS2-TZ98BM reports measured shard drift and asks for a refresh only past its limits', () => {
+test('HS2-TZ98BM reports measured shard drift and asks for a refresh only past its limits', ROOT_TEST_OPTIONS, () => {
   const list = listReport({ 'd.spec.ts': ['one', 'two', 'three', 'four'] });
   const manifest = manifestFor({
     'd.spec.ts-0': 10_000,
@@ -537,7 +538,7 @@ test('HS2-TZ98BM reports measured shard drift and asks for a refresh only past i
   assert.equal(UNMEASURED_LIMIT, 0.1);
 });
 
-test('HS2-TZ98BM selects the newest green main push runs and names them in ascending order', () => {
+test('HS2-TZ98BM selects the newest green main push runs and names them in ascending order', ROOT_TEST_OPTIONS, () => {
   const runs = [
     { databaseId: 30, conclusion: 'success', event: 'push', headBranch: 'main' },
     { databaseId: 50, conclusion: 'failure', event: 'push', headBranch: 'main' },
@@ -588,7 +589,7 @@ const attemptEnd = (id, durationMs, retry = 0) => ({
   durationMs,
 });
 
-test('HS2-TZ98BM refreshes timings deterministically from green runs and skips expired artifacts', () => {
+test('HS2-TZ98BM refreshes timings deterministically from green runs and skips expired artifacts', ROOT_TEST_OPTIONS, () => {
   const progressByRun = {
     101: { 1: [attemptEnd('x', 4_000)], 2: [attemptEnd('y', 2_000), attemptEnd('y', 80_000, 1)] },
     102: { 1: [attemptEnd('x', 6_000), attemptEnd('y', 2_200)] },
@@ -627,14 +628,14 @@ test('HS2-TZ98BM refreshes timings deterministically from green runs and skips e
   );
 });
 
-test('HS2-TZ98BM summarizes what a refresh changed', () => {
+test('HS2-TZ98BM summarizes what a refresh changed', ROOT_TEST_OPTIONS, () => {
   const before = { version: 1, source: 'a', files: { 'a.spec.ts': { k: 1_000, m: 1_000, gone: 500 } } };
   const after = { version: 1, source: 'b', files: { 'a.spec.ts': { k: 1_200, m: 2_000, fresh: 700 } } };
   assert.deepEqual(manifestChanges(before, after), { added: 1, removed: 1, changed: 1, total: 3 });
   assert.deepEqual(manifestChanges(undefined, after), { added: 3, removed: 0, changed: 0, total: 3 });
 });
 
-test('HS2-TZ98BM runs the warning-only drift check after the merged-report coverage check', () => {
+test('HS2-TZ98BM runs the warning-only drift check after the merged-report coverage check', ROOT_TEST_OPTIONS, () => {
   const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   assert.ok(
     workflow.indexOf('name: Browser shard timing drift') >

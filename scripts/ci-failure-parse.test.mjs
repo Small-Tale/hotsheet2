@@ -15,18 +15,19 @@ import {
   parseVitestJson,
   splitLog,
 } from './ci-failure-parse.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), 'fixtures/ci-failure-attribution');
 const gh = (job, step, lines) => lines.map((text, index) => `${job}\t${step}\t2026-11-05T06:00:0${index % 10}.1234567Z ${text}`).join('\n');
 const ids = (entries) => entries.map(identity).sort();
 
-test('HS2-HAHX20 splits gh --log-failed lines into job, step and text and strips ANSI and timestamps', () => {
+test('HS2-HAHX20 splits gh --log-failed lines into job, step and text and strips ANSI and timestamps', ROOT_TEST_OPTIONS, () => {
   const [line, bare] = splitLog('job a\tstep b\t﻿2026-11-05T06:00:00.0000000Z \u001b[31mFAIL\u001b[0m x\nplain text');
   assert.deepEqual(line, { job: 'job a', step: 'step b', text: 'FAIL x' });
   assert.deepEqual(bare, { job: '', step: '', text: 'plain text' });
 });
 
-test('HS2-HAHX20 nextest: final failures, timeouts and signals, deduplicated; retried passes are flaky', () => {
+test('HS2-HAHX20 nextest: final failures, timeouts and signals, deduplicated; retried passes are flaky', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog(gh('rust', 'Test', [
     '        FAIL [   0.120s] (  3/ 40) demo-core parser::tests::parses_header',
     '     TIMEOUT [  60.000s] demo-cli::cli waits_forever',
@@ -49,7 +50,7 @@ test('HS2-HAHX20 nextest: final failures, timeouts and signals, deduplicated; re
   assert.equal(header.step, 'Test');
 });
 
-test('HS2-HAHX20 vitest: test and file-level failures, with and without a project label', () => {
+test('HS2-HAHX20 vitest: test and file-level failures, with and without a project label', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog(gh('web', 'unit', [
     ' FAIL  src/widget.test.ts > widget > renders the label',
     ' FAIL  |unit| src/a/b.test.tsx > nested > case',
@@ -65,7 +66,7 @@ test('HS2-HAHX20 vitest: test and file-level failures, with and without a projec
   assert.equal(parsed.failures.find((failure) => failure.test === 'src/broken.test.ts').file, 'src/broken.test.ts');
 });
 
-test('HS2-HAHX20 Playwright: the summary sections decide failed and flaky; one failure covers every browser', () => {
+test('HS2-HAHX20 Playwright: the summary sections decide failed and flaky; one failure covers every browser', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog(gh('browser (shard 1/4)', 'Run', [
     '  1) [chromium] › tests/board.spec.ts:10:3 › board › opens a card ────────────',
     '  2) [webkit] › tests/board.spec.ts:10:3 › board › opens a card (retry #1) ────',
@@ -82,13 +83,13 @@ test('HS2-HAHX20 Playwright: the summary sections decide failed and flaky; one f
   assert.deepEqual(ids(parsed.flaky), ['playwright:tests/menu.spec.ts › menu closes']);
 });
 
-test('HS2-HAHX20 Playwright without a summary: every numbered header is a failure', () => {
+test('HS2-HAHX20 Playwright without a summary: every numbered header is a failure', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog(gh('browser', 'Run', ['  1) [chromium] › tests/a.spec.ts:1:1 › one ──', '##[error]Process completed with exit code 1.']));
   assert.deepEqual(ids(parsed.failures), ['playwright:tests/a.spec.ts › one']);
   assert.deepEqual(parsed.flaky, []);
 });
 
-test('HS2-TF0FE2 Playwright deduplicates default-project failures and retries with explicit labels', () => {
+test('HS2-TF0FE2 Playwright deduplicates default-project failures and retries with explicit labels', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog(gh('Full Playwright suite (shard 5/5)', 'Run shard', [
     '  1) tests/providers.spec.ts:34435:1 › reports a synthetic empty-state failure ───',
     '  2) [webkit] › tests/providers.spec.ts:34435:1 › reports a synthetic empty-state failure (retry #1) ───',
@@ -109,7 +110,7 @@ test('HS2-TF0FE2 Playwright deduplicates default-project failures and retries wi
   assert.deepEqual(parsed.flaky[0].projects, []);
 });
 
-test('HS2-TF0FE2 Playwright keeps runner-level failures only when the step has no case evidence', () => {
+test('HS2-TF0FE2 Playwright keeps runner-level failures only when the step has no case evidence', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog([
     gh('fmt · clippy · test', 'Web Chromium smoke flows', [
       '  1) tests/providers.spec.ts:4539:1 › shows the synthetic source mark @ci-smoke ───',
@@ -128,7 +129,7 @@ test('HS2-TF0FE2 Playwright keeps runner-level failures only when the step has n
   assert.deepEqual(parsed.flaky, []);
 });
 
-test('HS2-JA68D9 a completed flaky shard cannot reclassify a truncated failed shard', () => {
+test('HS2-JA68D9 a completed flaky shard cannot reclassify a truncated failed shard', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog([
     gh('shard 1', 'Run shard', [
       '  1) [chromium] › tests/a.spec.ts:1:1 › hard failure ───',
@@ -147,7 +148,7 @@ test('HS2-JA68D9 a completed flaky shard cannot reclassify a truncated failed sh
   assert.deepEqual(parsed.flaky[0].projects, []);
 });
 
-test('HS2-JA68D9 permanent observations deduplicate across steps and retain all reported projects', () => {
+test('HS2-JA68D9 permanent observations deduplicate across steps and retain all reported projects', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog([
     gh('browser', 'Run Chromium', [
       '  1) [chromium] › tests/a.spec.ts:1:1 › hard failure ───',
@@ -173,7 +174,7 @@ test('HS2-JA68D9 permanent observations deduplicate across steps and retain all 
   assert.deepEqual(parsed.flaky, []);
 });
 
-test('HS2-HAHX20 node --test: spec failing-test summary and TAP with locations, ignoring suites', () => {
+test('HS2-HAHX20 node --test: spec failing-test summary and TAP with locations, ignoring suites', ROOT_TEST_OPTIONS, () => {
   const spec = parseLog(gh('root', 'node tests', ['✖ failing tests:', '', 'test at scripts/tool.test.mjs:5:1', '✖ tool formats output (1.5ms)', '  AssertionError']));
   assert.deepEqual(ids(spec.failures), ['node-test:scripts/tool.test.mjs > tool formats output']);
   assert.equal(spec.failures[0].file, 'scripts/tool.test.mjs');
@@ -199,7 +200,7 @@ test('HS2-HAHX20 node --test: spec failing-test summary and TAP with locations, 
   ]);
 });
 
-test('HS2-HAHX20 step diagnostics: rustc errors (not warnings), rustfmt, tsc, ESLint and Prettier locations', () => {
+test('HS2-HAHX20 step diagnostics: rustc errors (not warnings), rustfmt, tsc, ESLint and Prettier locations', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog([
     gh('rust', 'Clippy', ['error: unused variable: `x`', '  --> crates/demo-core/src/lexer.rs:4:9', 'warning: dead code', '  --> crates/demo-core/src/other.rs:1:1', 'error[E0308]: mismatched types', '  --> crates/demo-core/src/parser.rs:2:2']),
     gh('rust', 'Format', ['Diff in /home/runner/work/repo/repo/crates/demo-core/src/lib.rs at line 3:']),
@@ -219,7 +220,7 @@ test('HS2-HAHX20 step diagnostics: rustc errors (not warnings), rustfmt, tsc, ES
   assert.equal(identity(parsed.failures[0]), 'rustc:rust / Clippy');
 });
 
-test('HS2-HAHX20 a failed step with no recognizable output is one step failure; a clean step is none', () => {
+test('HS2-HAHX20 a failed step with no recognizable output is one step failure; a clean step is none', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog([
     gh('migrator', 'Run', ['Segmentation fault (core dumped)', '##[error]Process completed with exit code 139.']),
     gh('migrator', 'Setup', ['all good']),
@@ -228,12 +229,12 @@ test('HS2-HAHX20 a failed step with no recognizable output is one step failure; 
   assert.equal(parsed.failures[0].excerpt, '##[error]Process completed with exit code 139.');
 });
 
-test('HS2-HAHX20 excerpts are single identifier lines bounded in length', () => {
+test('HS2-HAHX20 excerpts are single identifier lines bounded in length', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog(gh('web', 'unit', [` FAIL  src/a.test.ts > ${'x'.repeat(400)}`]));
   assert.ok(parsed.failures[0].excerpt.length <= EXCERPT_LIMIT);
 });
 
-test('HS2-HAHX20 JUnit, vitest JSON and Playwright JSON reports', () => {
+test('HS2-HAHX20 JUnit, vitest JSON and Playwright JSON reports', ROOT_TEST_OPTIONS, () => {
   const junit = parseJUnit(`<testsuites><testsuite name="demo-core">
     <testcase name="parser::tests::parses_header" classname="demo-core"><failure message="x"/></testcase>
     <testcase name="lexer::tests::ok" classname="demo-core"/>
@@ -267,7 +268,7 @@ test('HS2-HAHX20 JUnit, vitest JSON and Playwright JSON reports', () => {
   assert.throws(() => parseReport('{"other":1}'), /unrecognized test report/);
 });
 
-test('HS2-HAHX20 attempts: a failure that cleared on re-run is flaky; one that recurs stays a failure', () => {
+test('HS2-HAHX20 attempts: a failure that cleared on re-run is flaky; one that recurs stays a failure', ROOT_TEST_OPTIONS, () => {
   const latest = parseLog(readFileSync(join(fixtures, 'attempt-2.log'), 'utf8'));
   const earlier = parseLog(readFileSync(join(fixtures, 'attempt-1.log'), 'utf8'));
   const combined = combineAttempts(latest, [earlier]);

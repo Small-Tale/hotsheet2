@@ -14,6 +14,7 @@ import {
   selectTargets,
   TAURI_TARGETS,
 } from './platform-matrix.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/platforms.yml', import.meta.url), 'utf8');
 const gasPreprocessor = readFileSync(new URL('./install-windows-arm64-gas-preprocessor.ps1', import.meta.url), 'utf8');
@@ -21,7 +22,7 @@ const awsLcCompiler = readFileSync(new URL('./configure-windows-arm64-aws-lc.ps1
 const dav1dPort = (file) => readFileSync(new URL(`../.github/vcpkg-ports/dav1d/${file}`, import.meta.url), 'utf8');
 const ids = (entries) => entries.map(({ target }) => target);
 
-test('HS2-31RGRK covers the maintainer platform set with stable target ids and runners', () => {
+test('HS2-31RGRK covers the maintainer platform set with stable target ids and runners', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(
     CORE_TARGETS.map(({ target, runner }) => [target, runner]),
     [
@@ -42,7 +43,7 @@ test('HS2-31RGRK covers the maintainer platform set with stable target ids and r
     assert.equal(entry.bundle_args, entry.os === 'macos' ? '--bundles app' : '--no-bundle');
 });
 
-test('HS2-31RGRK selects all, groups, and single targets, and rejects unknown ids', () => {
+test('HS2-31RGRK selects all, groups, and single targets, and rejects unknown ids', ROOT_TEST_OPTIONS, () => {
   const all = selectTargets('all');
   assert.equal(all.core.length, 5);
   assert.equal(all.tauri.length, 5);
@@ -57,7 +58,7 @@ test('HS2-31RGRK selects all, groups, and single targets, and rejects unknown id
   assert.throws(() => selectTargets('linux-x86_64,solaris'), /Unknown platform target "solaris"/);
 });
 
-test('HS2-31RGRK never emits an empty matrix', () => {
+test('HS2-31RGRK never emits an empty matrix', ROOT_TEST_OPTIONS, () => {
   const lines = planOutputs('linux-arm64');
   assert.ok(lines.includes('has_core=true'));
   assert.ok(lines.includes('has_tauri=false'));
@@ -66,7 +67,7 @@ test('HS2-31RGRK never emits an empty matrix', () => {
   assert.match(workflow, /if: needs\.plan\.outputs\.has_tauri == 'true'/);
 });
 
-test('HS2-6CVSWX plans duration-balanced browser shards for every selected core target', () => {
+test('HS2-6CVSWX plans duration-balanced browser shards for every selected core target', ROOT_TEST_OPTIONS, () => {
   assert.ok(BROWSER_SHARDS >= 4, 'two workers ran past 180 minutes; each shard needs a fraction of the suite');
   const core = selectTargets('core').core;
   const shards = browserShards(core);
@@ -92,7 +93,7 @@ test('HS2-6CVSWX plans duration-balanced browser shards for every selected core 
   assert.ok(planOutputs('tauri').includes(`browsers=${JSON.stringify({ include: [] })}`));
 });
 
-test('HS2-6CVSWX runs the platform browser suite in shards and merges one report per target', () => {
+test('HS2-6CVSWX runs the platform browser suite in shards and merges one report per target', ROOT_TEST_OPTIONS, () => {
   const section = (from, to) => workflow.slice(workflow.indexOf(`\n  ${from}:`), workflow.indexOf(`\n  ${to}:`));
   const core = section('core', 'browsers'),
     browsers = section('browsers', 'browser-report'),
@@ -155,7 +156,7 @@ test('HS2-6CVSWX runs the platform browser suite in shards and merges one report
   );
 });
 
-test('HS2-TNV95E selects the focused Intel GPU job only by its explicit id', () => {
+test('HS2-TNV95E selects the focused Intel GPU job only by its explicit id', ROOT_TEST_OPTIONS, () => {
   for (const [selection, core, tauri] of [
     ['all', 5, 5],
     ['core', 5, 0],
@@ -184,7 +185,7 @@ test('HS2-TNV95E selects the focused Intel GPU job only by its explicit id', () 
   assert.match(job, /--success-output immediate -E 'test\(hs2_tnv95e\)'/);
 });
 
-test('HS2-31RGRK keeps the platform workflow out of the per-commit CI gate', () => {
+test('HS2-31RGRK keeps the platform workflow out of the per-commit CI gate', ROOT_TEST_OPTIONS, () => {
   assert.match(workflow, /^name: Platforms$/m, 'scripts/ci-gate.mjs counts only the CI workflow');
   const triggers = workflow.slice(workflow.indexOf('\non:'), workflow.indexOf('\npermissions:'));
   assert.match(triggers, /\n {2}schedule:/);
@@ -193,7 +194,7 @@ test('HS2-31RGRK keeps the platform workflow out of the per-commit CI gate', () 
   assert.doesNotMatch(triggers, /\n {2}(push|pull_request):/);
 });
 
-test('HS2-BCCF8J installs a verified gas-preprocessor for both native Windows arm64 jobs', () => {
+test('HS2-BCCF8J installs a verified gas-preprocessor for both native Windows arm64 jobs', ROOT_TEST_OPTIONS, () => {
   for (const job of [
     workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:')),
     workflow.slice(workflow.indexOf('\n  tauri:')),
@@ -214,7 +215,7 @@ test('HS2-BCCF8J installs a verified gas-preprocessor for both native Windows ar
   assert.match(gasPreprocessor, /\$env:GITHUB_PATH/);
 });
 
-test('HS2-MX0N0G patches the pinned converter to resolve tbz and tbnz numeric targets', () => {
+test('HS2-MX0N0G patches the pinned converter to resolve tbz and tbnz numeric targets', ROOT_TEST_OPTIONS, () => {
   const oldPattern = /\$oldBranchPattern = '([^']+)'/.exec(gasPreprocessor)?.[1];
   const newPattern = /\$newBranchPattern = '([^']+)'/.exec(gasPreprocessor)?.[1];
   assert.equal(oldPattern, 'cbn?z|adr|tbz');
@@ -230,7 +231,7 @@ test('HS2-MX0N0G patches the pinned converter to resolve tbz and tbnz numeric ta
   assert.equal(branchTarget(newPattern, 'tbz x14, #0, 7f'), '7f');
 });
 
-test('HS2-GY4938 installs dav1d from the pinned overlay port with the MSVC 14.52 header fix', () => {
+test('HS2-GY4938 installs dav1d from the pinned overlay port with the MSVC 14.52 header fix', ROOT_TEST_OPTIONS, () => {
   for (const job of [
     workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:')),
     workflow.slice(workflow.indexOf('\n  tauri:')),
@@ -252,7 +253,7 @@ test('HS2-GY4938 installs dav1d from the pinned overlay port with the MSVC 14.52
   assert.match(patch, /\+#ifndef __has_include_next\n\+#define __has_include_next\(x\) 0\n\+#endif/);
 });
 
-test('HS2-ZW0PVE force-includes the __has_include_next fallback into x64 Windows C builds', () => {
+test('HS2-ZW0PVE force-includes the __has_include_next fallback into x64 Windows C builds', ROOT_TEST_OPTIONS, () => {
   for (const job of [
     workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:')),
     workflow.slice(workflow.indexOf('\n  tauri:')),
@@ -269,7 +270,7 @@ test('HS2-ZW0PVE force-includes the __has_include_next fallback into x64 Windows
   assert.match(header, /#ifndef __has_include_next\n#define __has_include_next\(x\) 0\n#endif/);
 });
 
-test('HS2-XW91TJ selects a verified ARM64 assembler for aws-lc-sys', () => {
+test('HS2-XW91TJ selects a verified ARM64 assembler for aws-lc-sys', ROOT_TEST_OPTIONS, () => {
   for (const job of [
     workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:')),
     workflow.slice(workflow.indexOf('\n  tauri:')),
@@ -294,7 +295,7 @@ test('HS2-XW91TJ selects a verified ARM64 assembler for aws-lc-sys', () => {
   assert.doesNotMatch(awsLcCompiler, /NO_ASM|PREBUILT_NASM/);
 });
 
-test('HS2-HK3RMC sends rav1e ARM assembly to the same verified clang-cl in both native jobs', () => {
+test('HS2-HK3RMC sends rav1e ARM assembly to the same verified clang-cl in both native jobs', ROOT_TEST_OPTIONS, () => {
   for (const job of [
     workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:')),
     workflow.slice(workflow.indexOf('\n  tauri:')),
@@ -314,7 +315,7 @@ test('HS2-HK3RMC sends rav1e ARM assembly to the same verified clang-cl in both 
   assert.doesNotMatch(awsLcCompiler, /CC=cl|NO_ASM|PREBUILT_NASM/);
 });
 
-test('HS2-31RGRK reports every target separately without masking failures', () => {
+test('HS2-31RGRK reports every target separately without masking failures', ROOT_TEST_OPTIONS, () => {
   // Core, browser shards, merged browser reports and Tauri (HS2-6CVSWX added the two browser jobs).
   assert.equal(workflow.match(/fail-fast: false/g)?.length, 4);
   assert.equal(workflow.match(/name: \$\{\{ matrix\.target \}\}/g)?.length, 5, 'stable job names for HS2-C6P32J');
@@ -322,7 +323,7 @@ test('HS2-31RGRK reports every target separately without masking failures', () =
   assert.match(workflow, /node scripts\/platform-matrix\.mjs --targets "\$TARGETS"/);
 });
 
-test('HS2-31RGRK runs the full suite on every core target', () => {
+test('HS2-31RGRK runs the full suite on every core target', ROOT_TEST_OPTIONS, () => {
   const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
   for (const step of [
     'cargo fmt --all --check',
@@ -349,14 +350,14 @@ test('HS2-31RGRK runs the full suite on every core target', () => {
   assert.match(core, /dav1d:\$env:TRIPLET/);
 });
 
-test('HS2-D4HJZC runs every platform Rust test after the first failure', () => {
+test('HS2-D4HJZC runs every platform Rust test after the first failure', ROOT_TEST_OPTIONS, () => {
   const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
   const rust = core.split('\n').find((line) => line.includes('cargo nextest run --all-features'));
   assert.ok(rust, 'the core target runs the Rust suite');
   assert.match(rust, /--no-fail-fast$/, 'nextest fail-fast would hide later native results');
 });
 
-test('HS2-CY9WM2 builds Linux Rust tests with line tables only and reports disk use on failure', () => {
+test('HS2-CY9WM2 builds Linux Rust tests with line tables only and reports disk use on failure', ROOT_TEST_OPTIONS, () => {
   const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
   const steps = core.split('\n      - ');
   const step = (name) => steps.find((text) => text.startsWith(`name: ${name}`)) ?? '';
@@ -385,7 +386,7 @@ test('HS2-CY9WM2 builds Linux Rust tests with line tables only and reports disk 
   assert.ok(index('Disk usage at failure') < index('Reclaim Rust test build output (Linux)'));
 });
 
-test('HS2-31RGRK keeps the Windows CRT diagnostics after the native build', () => {
+test('HS2-31RGRK keeps the Windows CRT diagnostics after the native build', ROOT_TEST_OPTIONS, () => {
   const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
   const order = [
     'cargo nextest run --all-features',
@@ -404,7 +405,7 @@ test('HS2-31RGRK keeps the Windows CRT diagnostics after the native build', () =
   assert.doesNotMatch(core, /NODEFAULTLIB|crt-static|\/MDd?\b/i);
 });
 
-test('HS2-WSE3FJ opts the Windows targets into the ignored native Credential Manager round trip', () => {
+test('HS2-WSE3FJ opts the Windows targets into the ignored native Credential Manager round trip', ROOT_TEST_OPTIONS, () => {
   const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
   const step = core.slice(core.indexOf('Exercise the native Credential Manager round trip (Windows)'));
   assert.match(step, /matrix\.os == 'windows'/);
@@ -417,7 +418,7 @@ test('HS2-WSE3FJ opts the Windows targets into the ignored native Credential Man
   assert.doesNotMatch(ci, /runs-on: (windows|macos)|ubuntu-24\.04-arm/, 'per-commit CI runs Linux x86_64 only');
 });
 
-test('HS2-31RGRK builds and tests the Tauri desktop shell as its own targets', () => {
+test('HS2-31RGRK builds and tests the Tauri desktop shell as its own targets', ROOT_TEST_OPTIONS, () => {
   const tauri = workflow.slice(workflow.indexOf('\n  tauri:'));
   assert.match(tauri, /npm run desktop:prepare/);
   assert.match(tauri, /cargo nextest run --manifest-path clients\/web\/src-tauri\/Cargo\.toml/);
@@ -426,7 +427,7 @@ test('HS2-31RGRK builds and tests the Tauri desktop shell as its own targets', (
   assert.doesNotMatch(tauri, /APPLE_SIGNING_IDENTITY|TAURI_SIGNING_PRIVATE_KEY/, 'the daily build is unsigned');
 });
 
-test('HS2-947AVT runs the desktop shell tests from its own nextest config', () => {
+test('HS2-947AVT runs the desktop shell tests from its own nextest config', ROOT_TEST_OPTIONS, () => {
   const tauri = workflow.slice(workflow.indexOf('\n  tauri:'));
   const step = tauri.match(/run: (cargo nextest run --manifest-path clients\/web\/src-tauri\/Cargo\.toml.*)$/m)?.[1];
   assert.ok(step, 'the tauri target runs the desktop nextest suite');
@@ -449,7 +450,7 @@ test('HS2-947AVT runs the desktop shell tests from its own nextest config', () =
     );
 });
 
-test('HS2-H37V5P formats and lints the desktop shell workspace on every Tauri target', () => {
+test('HS2-H37V5P formats and lints the desktop shell workspace on every Tauri target', ROOT_TEST_OPTIONS, () => {
   const tauri = workflow.slice(workflow.indexOf('\n  tauri:'));
   const at = (step) => {
     const index = tauri.indexOf(step);
@@ -468,7 +469,7 @@ test('HS2-H37V5P formats and lints the desktop shell workspace on every Tauri ta
   assert.equal(deny(alias), deny(config.match(/^lint = "(.*)"$/m)?.[1] ?? ''));
 });
 
-test('HS2-WTETE8 installs Playwright browsers before the web unit tests that launch Chromium', () => {
+test('HS2-WTETE8 installs Playwright browsers before the web unit tests that launch Chromium', ROOT_TEST_OPTIONS, () => {
   const step = (name) => {
     const at = workflow.indexOf(`- name: ${name}`);
     assert.notEqual(at, -1, `missing step: ${name}`);
@@ -481,7 +482,7 @@ test('HS2-WTETE8 installs Playwright browsers before the web unit tests that lau
   assert.ok(browsers < step('Build isolated browser fixtures'));
 });
 
-test('HS2-VK3FC7 configures the Ubuntu archive before both browser shard installs', () => {
+test('HS2-VK3FC7 configures the Ubuntu archive before both browser shard installs', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const shard = ci.slice(ci.indexOf('\n  browser-full:'), ci.indexOf('\n  browser-full-report:'));
   const archive = shard.indexOf('run: bash .github/scripts/prefer-ubuntu-archive.sh');
@@ -493,7 +494,7 @@ test('HS2-VK3FC7 configures the Ubuntu archive before both browser shard install
 
 test(
   'HS2-VK3FC7 chooses a working Ubuntu index and bounds HTTP and HTTPS package stalls',
-  {
+  { ...ROOT_TEST_OPTIONS,
     skip: process.platform === 'win32',
   },
   (t) => {
@@ -575,7 +576,7 @@ test(
 
 test(
   'HS2-F2WBD7 excludes only the standalone Microsoft prod list on hosted Ubuntu 26.04',
-  { skip: process.platform === 'win32' },
+  { ...ROOT_TEST_OPTIONS, skip: process.platform === 'win32' },
   (t) => {
     const script = readFileSync(new URL('../.github/scripts/prefer-ubuntu-archive.sh', import.meta.url), 'utf8');
     const known =
@@ -637,7 +638,7 @@ test(
   },
 );
 
-test('HS2-MM68CT names the MSVC linker after activating MSVC in every Windows job', () => {
+test('HS2-MM68CT names the MSVC linker after activating MSVC in every Windows job', ROOT_TEST_OPTIONS, () => {
   const activate = '- name: Activate the MSVC compiler for native AVIF libraries (Windows)';
   const point = '- name: Point rustc at the MSVC linker (Windows)';
   const count = (needle) => workflow.split(needle).length - 1;
@@ -654,7 +655,7 @@ test('HS2-MM68CT names the MSVC linker after activating MSVC in every Windows jo
   assert.equal(workflow.split("Where-Object { $_.Source -like '*\\Git\\usr\\bin\\*' }").length - 1, count(point));
 });
 
-test('HS2-CTC6BA and HS2-3SF6DQ bound Rust caches and free runner disk before restore', () => {
+test('HS2-CTC6BA and HS2-3SF6DQ bound Rust caches and free runner disk before restore', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const job = (id, next) => ci.slice(ci.indexOf(`\n  ${id}:`), ci.indexOf(`\n  ${next}:`));
   for (const [id, next, cacheKey] of [
@@ -699,7 +700,7 @@ test('HS2-CTC6BA and HS2-3SF6DQ bound Rust caches and free runner disk before re
   assert.match(script, /if \[ -e "\$path" \]; then/, 'each removal is guarded');
 });
 
-test('HS2-P9S2VT frees Linux runner disk before the build and reclaims Rust test output before the web suites', () => {
+test('HS2-P9S2VT frees Linux runner disk before the build and reclaims Rust test output before the web suites', ROOT_TEST_OPTIONS, () => {
   const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
   const at = (needle) => {
     const index = core.indexOf(needle);
@@ -733,7 +734,7 @@ test('HS2-P9S2VT frees Linux runner disk before the build and reclaims Rust test
   assert.doesNotMatch(script, /rm -rf[^\n]*target\/nextest/, 'the JUnit report stays for the upload step');
 });
 
-test('HS2-V1EKWV frees compiler-job disk after Nextest and before rebuilding isolated web fixtures', () => {
+test('HS2-V1EKWV frees compiler-job disk after Nextest and before rebuilding isolated web fixtures', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const check = ci.slice(ci.indexOf('\n  check:'), ci.indexOf('\n  windows-cfg:'));
   const ordered = [
@@ -759,7 +760,7 @@ test('HS2-V1EKWV frees compiler-job disk after Nextest and before rebuilding iso
 
 test(
   'HS2-V1EKWV reclaim keeps named binaries, linker inputs, and JUnit',
-  { skip: process.platform === 'win32' },
+  { ...ROOT_TEST_OPTIONS, skip: process.platform === 'win32' },
   (t) => {
     const root = mkdtempSync(join(tmpdir(), 'hs2-reclaim-test-output-'));
     t.after(() => rmSync(root, { force: true, recursive: true }));
@@ -794,7 +795,7 @@ test(
   },
 );
 
-test('HS2-G172SG installs both Linux native dependency sets through the bounded retry helper', () => {
+test('HS2-G172SG installs both Linux native dependency sets through the bounded retry helper', ROOT_TEST_OPTIONS, () => {
   const steps = workflow
     .split(/\n(?= {6}- name: )/u)
     .filter((step) => step.includes('apt-install-retry.sh libdav1d-dev'));
@@ -808,7 +809,7 @@ test('HS2-G172SG installs both Linux native dependency sets through the bounded 
 
 test(
   'HS2-G172SG re-runs apt-get update between bounded attempts; HS2-QXX81G recovers from one timeout',
-  { skip: process.platform === 'win32' || !['/usr/bin/timeout', '/bin/timeout'].some((path) => existsSync(path)) },
+  { ...ROOT_TEST_OPTIONS, skip: process.platform === 'win32' || !['/usr/bin/timeout', '/bin/timeout'].some((path) => existsSync(path)) },
   (t) => {
     const script = fileURLToPath(new URL('../.github/scripts/apt-install-retry.sh', import.meta.url));
     const dir = mkdtempSync(join(tmpdir(), 'hotsheet-apt-retry-'));
@@ -1000,7 +1001,7 @@ test(
 );
 
 // HS2-QXX81G: the reaper never signals dpkg, and every lock the retry needs is awaited.
-test('HS2-QXX81G reaps only apt processes and waits on every apt and dpkg lock', () => {
+test('HS2-QXX81G reaps only apt processes and waits on every apt and dpkg lock', ROOT_TEST_OPTIONS, () => {
   const text = readFileSync(new URL('../.github/scripts/apt-install-retry.sh', import.meta.url), 'utf8');
   const reaper = text.slice(text.indexOf('reap_apt() {'), text.indexOf('# Wait, bounded'));
   assert.match(reaper, /pkill "-\$signal" -x apt-get/u);
@@ -1020,7 +1021,7 @@ test('HS2-QXX81G reaps only apt processes and waits on every apt and dpkg lock',
 
 // HS2-RHH42B: the per-commit gate and the Platforms font step install through the same helper,
 // so a mid-publish mirror 404 is retried everywhere rather than failing a single-shot apt-get.
-test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.yml', () => {
+test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.yml', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   // platforms.yml: core native deps, core fonts, browser shard runtime and fonts (HS2-6CVSWX), Tauri.
   const expected = { 'ci.yml': 6, 'platforms.yml': 5 };
