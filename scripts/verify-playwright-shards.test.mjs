@@ -130,9 +130,9 @@ test('HS2-ZZ17V8 keeps the workflow label, duration plan and preflight on the sa
     /verify-playwright-shards\.mjs clients\/web\/all-blob-reports clients\/web\/verified-blob-reports 6/,
   );
   assert.doesNotMatch(workflow, /merge-multiple: true/);
-  assert.match(workflow, /run: node --test scripts\/verify-playwright-shards\.test\.mjs/);
-  assert.match(localGate, /node --test scripts\/verify-playwright-shards\.test\.mjs/);
-  assert.match(gatePlan, /\.::node --test scripts\/verify-playwright-shards\.test\.mjs/);
+  assert.match(workflow, /run: node --test --test-timeout=600000 scripts\/verify-playwright-shards\.test\.mjs/);
+  assert.match(localGate, /node --test --test-timeout=600000 scripts\/verify-playwright-shards\.test\.mjs/);
+  assert.match(gatePlan, /\.::node --test --test-timeout=600000 scripts\/verify-playwright-shards\.test\.mjs/);
 });
 
 test('HS2-BQ86NN keeps started and completed attempts readable before Playwright finalizes', (context) => {

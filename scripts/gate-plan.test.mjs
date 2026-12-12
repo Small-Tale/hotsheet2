@@ -143,7 +143,6 @@ test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-
       'node scripts/windows-cfg-check.mjs',
       'cargo nextest run --all-features --status-level leak',
       'node --test --test-timeout=600000 --import ./scripts/root-test-reads-preload.mjs scripts/test-quiet.test.mjs scripts/test-profile.test.mjs scripts/gate-timings.test.mjs scripts/gate-review.test.mjs scripts/playwright-retries.test.mjs scripts/ci-gate.test.mjs scripts/ci-cadence.test.mjs scripts/ci-completion-proposal.test.mjs scripts/verified-worktree-cleanup.test.mjs scripts/ci-failure-parse.test.mjs scripts/ci-failure-attribution.test.mjs scripts/failing-test-coverage.test.mjs scripts/integration-record.test.mjs scripts/gate-plan.test.mjs scripts/gate-edge-plan.test.mjs scripts/gate-budget.test.mjs scripts/gate-test-plan.test.mjs scripts/gate-case-rerun.test.mjs scripts/gate-ticket-profile.test.mjs scripts/local-gate.test.mjs scripts/job-progress.test.mjs scripts/installed-dependencies.test.mjs scripts/git-hooks.test.mjs scripts/windows-crt-directives.test.mjs scripts/windows-crt-link-correlation.test.mjs scripts/throughput-baseline.test.mjs scripts/main-integration-options.test.mjs scripts/main-integration-authority.test.mjs scripts/main-integration-window.test.mjs scripts/integration-batch.test.mjs scripts/macos-dev-signing.test.mjs scripts/platform-matrix.test.mjs scripts/browser-engines.test.mjs scripts/root-test-reads.test.mjs scripts/windows-cfg-check.test.mjs scripts/script-test-temp-cleanup.test.mjs',
-      'node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs',
       'npm run lint',
       'npm run test:coverage',
       'npm run lint',
@@ -154,6 +153,7 @@ test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-
   assert.ok(omitted.every((stage) => /^no changed path reaches the \w+ group$/.test(stage.reasons[0])));
   for (const command of [
     'cargo fmt --all --check',
+    'node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs',
     'node scripts/check-test-coverage.mjs',
     'npm run format:sources:check',
     'npm run lint:web',
@@ -484,6 +484,28 @@ test('HS2-H03GBF a changed root test or fixture runs its tests under the preload
   const nextest = order.indexOf('cargo nextest run --all-features --status-level leak');
   assert.ok(order.indexOf(changedTest.command) < tooling, 'before the whole tooling stage');
   assert.ok(order.indexOf(changedTest.command) < nextest, 'before the Rust suite');
+});
+
+test('HS2-WGY9E1 runs the browser shard policy before budgeted suites', () => {
+  const command = 'node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs';
+  for (const path of ['.github/workflows/ci.yml', 'scripts/verify-playwright-shards.test.mjs']) {
+    const changes = [path];
+    const result = plan({ stages, changes });
+    const budget = selectBudget({
+      stages: result.stages,
+      changes,
+      history: { stages: {} },
+      budgetMs: 1,
+      tier: 'T0',
+      full: result.mode === 'full',
+      bestEffort: true,
+    });
+    const guard = budget.stages.find((stage) => stage.command === command);
+    assert.ok(guard?.selected && guard.floor, path);
+    assert.ok(staticCheckStage(guard), path);
+    const nextest = budget.stages.findIndex((stage) => stage.command.startsWith('cargo nextest '));
+    assert.ok(nextest > budget.stages.indexOf(guard), path);
+  }
 });
 
 // HS2-FR24AC: the web counterpart of HS2-H03GBF. A changed spec, or a web file a policy test reads,

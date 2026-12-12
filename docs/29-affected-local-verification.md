@@ -465,7 +465,9 @@ and spike `lint`/`typecheck`) run before every suite in every gate mode, keeping
 relative `check-full.sh` order, and the CI First clock never defers them. Before this, web
 ESLint ran after `cargo nextest`: a stacked full gate stopped on two nextest load flakes
 before `lint:web` started, and an unused import in a web spec reached main.
-`staticCheckStage` in `scripts/gate-budget.mjs` is the one predicate for both rules.
+`staticCheckStage` in `scripts/gate-budget.mjs` is the one predicate for both rules. The browser
+shard policy also runs in this floor and checks the ten-minute Node watchdog in
+the workflow and local gate commands (HS2-WGY9E1).
 
 **Changed root tests check their reads before any suite (HS2-H03GBF).** A changed
 `scripts/*.test.mjs` from the tooling list, and every tooling test that

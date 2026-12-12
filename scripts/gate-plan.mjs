@@ -24,7 +24,8 @@ export const STAGE_GROUPS = {
   // HS2-V3R4JR: clippy for the Windows target, so Windows-only cfg errors fail before push.
   '.::node scripts/windows-cfg-check.mjs': 'rust',
   '.::cargo nextest run --all-features --status-level leak': 'rust',
-  '.::node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs': 'tooling',
+  // HS2-WGY9E1: check workflow and shard-plan consistency before budgeted suites.
+  '.::node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs': 'always',
   '.::node scripts/check-test-coverage.mjs': 'always',
   'clients/web::node scripts/check-openapi-routes.mjs': 'always',
   '.::node scripts/check-test-quarantine.mjs': 'always',
