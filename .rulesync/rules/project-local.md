@@ -56,6 +56,17 @@ rapid coalescing, focus moves, edits after save, and reload recovery.
 application logic in pure modules with sibling tests; no import-time listeners,
 timers, or polling. See `docs/12-code-organization-and-testing.md`.
 
+## December 18 beta feature lock (HS2-HE748C)
+
+Preserve beta scope. Put new work in Future Work unless it blocks an agreed
+beta workflow, packaging, data integrity, or required verification. Record
+the blocker and link existing work. Finish actionable Started beta tickets
+first, prioritizing verification and release blockers and work ready to ship.
+Reuse handoffs and respect live claims. Before starting fresh beta work,
+record why it is required and which blocker it resolves or why Started work
+cannot advance. Keep Future Work out of beta dispatch. During the CI outage,
+integrate serially and bound host-only test load.
+
 ## Ticket verification and push policy
 
 Push policy: `push-per-ticket`. The maintainer has authorized routine
