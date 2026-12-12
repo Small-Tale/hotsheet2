@@ -709,6 +709,132 @@ describe('Start Orchestration with and without a saved policy (HS2-D9KP86, HS2-T
   });
 });
 
+describe('plan updates retain the draft state across older reads (HS2-NNAXAE)', () => {
+  const drafting = { update_id: 'update-1', state: 'drafting', outcome: 'started', draft_steps: 2 };
+  const idle = { state: 'idle', goals: [], goal_count: 1, steps: 2, placement_automatic: false };
+
+  function planningRead() {
+    let start!: () => void;
+    let resolve!: (answer: Record<string, unknown>) => void;
+    let reject!: (error: Error) => void;
+    const started = new Promise<void>((notify) => {
+      start = notify;
+    });
+    const answer = new Promise<Record<string, unknown>>((accept, refuse) => {
+      resolve = accept;
+      reject = refuse;
+    });
+    return { start, started, answer, resolve, reject };
+  }
+
+  function setup(reads: ReturnType<typeof planningRead>[], accepted = () => Promise.resolve(drafting)) {
+    const project = { id: 'orch', name: 'Orch', root: '/synthetic/orch', apiPath: '/api/orch' } as Project;
+    const toasts: string[] = [];
+    const update = vi.fn(accepted);
+    const viewMode = signal<WorkspaceViewMode>('orchestration');
+    const known: Record<string, unknown> = {
+      orchestrationTimeline: (_owner: string, after?: string) =>
+        after ? new Promise<never>(() => undefined) : Promise.resolve(demoTimeline('proposed')),
+      orchestrationPlanning: () => {
+        const read = reads.shift();
+        read?.start();
+        return read?.answer ?? new Promise<never>(() => undefined);
+      },
+      updateOrchestrationPlan: update,
+    };
+    const client = new Proxy(known, {
+      get: (target, key: string) => target[key] ?? (() => new Promise<never>(() => undefined)),
+    }) as unknown as Api;
+    const personId = () => 'person-1';
+    const controller = createOrchestrationViewController({
+      project: () => project,
+      viewMode,
+      fallbackViewMode: () => 'list',
+      orchestrationViewMode: signal<OrchestrationProjectViewMode>('orchestration'),
+      mobile: () => false,
+      confirm: () => Promise.resolve(false),
+      showToast: (toast) => void toasts.push(toast),
+      openTicket: () => Promise.resolve(),
+      showPermissionRequest: () => Promise.resolve(),
+      openOrchestrationSettings: () => undefined,
+      persistWorkspacePreferences: () => undefined,
+      planner: createServerPlanner({ choice: () => ({ tool: 'claude' }), client: () => client, personId }),
+      personId,
+      createClient: () => client,
+      orchestrationProject: () => true,
+    });
+    return { controller, project, toasts, update, viewMode };
+  }
+
+  it.each(['idle', 'failed'] as const)('ignores a pre-update %s read and accepts the next plan', async (result) => {
+    const earlier = planningRead(),
+      later = planningRead(),
+      { controller, project, update } = setup([earlier, later]);
+    try {
+      await earlier.started;
+      await controller.updatePlan();
+      expect(update).toHaveBeenCalledOnce();
+      expect(controller.planning.value).toBe('updating');
+
+      if (result === 'idle') earlier.resolve(idle);
+      else earlier.reject(new Error('disconnected'));
+      await earlier.answer.catch(() => undefined);
+      expect(controller.planning.value).toBe('updating');
+
+      controller.sessionsChanged(project.id);
+      await later.started;
+      later.resolve(idle);
+      await later.answer;
+      expect(controller.planning.value).toBe('idle');
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('keeps the outstanding plan read authoritative after a refused update', async () => {
+    const read = planningRead(),
+      { controller, toasts } = setup([read], () => Promise.reject(new Error('busy')));
+    try {
+      await read.started;
+      await controller.updatePlan();
+      expect(toasts).toEqual(['Update Plan failed: busy']);
+      read.resolve(idle);
+      await read.answer;
+      expect(controller.planning.value).toBe('idle');
+    } finally {
+      controller.dispose();
+    }
+  });
+
+  it('keeps the reopened view when its previous generation receives the update acknowledgement', async () => {
+    const earlier = planningRead(),
+      reopened = planningRead();
+    let acknowledge!: (answer: typeof drafting) => void;
+    const updateAnswer = new Promise<typeof drafting>((resolve) => {
+      acknowledge = resolve;
+    });
+    const { controller, update, viewMode } = setup([earlier, reopened], () => updateAnswer);
+    try {
+      await earlier.started;
+      const updating = controller.updatePlan();
+      expect(update).toHaveBeenCalledOnce();
+      viewMode.value = 'list';
+      viewMode.value = 'orchestration';
+      await reopened.started;
+      reopened.resolve({ ...idle, state: 'ended' });
+      await reopened.answer;
+
+      earlier.resolve(idle);
+      await earlier.answer;
+      acknowledge(drafting);
+      await updating;
+      expect(controller.planning.value).toBe('ended');
+    } finally {
+      controller.dispose();
+    }
+  });
+});
+
 describe('Show Planner opens the planning session’s tab (HS2-FA8G9J)', () => {
   it('reads the planner’s terminal from plan show', () => {
     expect(plannerTerminalOf({ session: { session: { checkout_id: 'orch', session_id: 't-1' } } })).toEqual({
