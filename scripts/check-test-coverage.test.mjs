@@ -5,6 +5,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 
 import { validateMatrix } from "./check-test-coverage.mjs";
+import { ROOT_TEST_OPTIONS } from "./root-test-options.mjs";
 
 /** HS2-SMJDWT: each fixture root is removed by its test's teardown; the suite then proves none is left. */
 const createdRoots = [];
@@ -26,48 +27,48 @@ function fixture(status = "double-covered", e2e = "`e2e.rs`") {
 <!-- coverage-matrix:end -->`;
 }
 
-test("accepts a coherent double-covered feature", (t) => {
+test("accepts a coherent double-covered feature", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const file of ["req.md", "unit.rs", "e2e.rs"]) fs.writeFileSync(path.join(root, file), "");
   assert.deepEqual(validateMatrix(root, fixture()), { count: 1, failures: [] });
 });
 
-test("accepts semicolon-separated requirement documents", (t) => {
+test("accepts semicolon-separated requirement documents", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const file of ["req.md", "client.md", "unit.rs", "e2e.rs"]) fs.writeFileSync(path.join(root, file), "");
   const matrix = fixture().replace("req.md", "req.md; client.md");
   assert.deepEqual(validateMatrix(root, matrix), { count: 1, failures: [] });
 });
 
-test("accepts evidence descriptions after a file reference", (t) => {
+test("accepts evidence descriptions after a file reference", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const file of ["req.md", "unit.rs", "e2e.rs"]) fs.writeFileSync(path.join(root, file), "");
   const matrix = fixture().replace("`unit.rs`", "`unit.rs # runs the --check mode`");
   assert.deepEqual(validateMatrix(root, matrix), { count: 1, failures: [] });
 });
 
-test("accepts a Hot Sheet ticket slug for externally attached manual evidence", (t) => {
+test("accepts a Hot Sheet ticket slug for externally attached manual evidence", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const file of ["req.md", "unit.rs", "e2e.rs"]) fs.writeFileSync(path.join(root, file), "");
   const matrix = fixture().replace("| — | double-covered |", "| HS2-ABC123 # attached evidence | double-covered |");
   assert.deepEqual(validateMatrix(root, matrix), { count: 1, failures: [] });
 });
 
-test("accepts multiple semicolon-separated Hot Sheet evidence tickets", (t) => {
+test("accepts multiple semicolon-separated Hot Sheet evidence tickets", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const file of ["req.md", "unit.rs", "e2e.rs"]) fs.writeFileSync(path.join(root, file), "");
   const matrix = fixture().replace("| — | double-covered |", "| HS2-ABC123; HS2-DEF456 | double-covered |");
   assert.deepEqual(validateMatrix(root, matrix), { count: 1, failures: [] });
 });
 
-test("rejects a dishonest double-covered status", (t) => {
+test("rejects a dishonest double-covered status", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const file of ["req.md", "unit.rs"]) fs.writeFileSync(path.join(root, file), "");
   const result = validateMatrix(root, fixture("double-covered", "—"));
   assert.ok(result.failures.some((failure) => failure.includes("requires unit and E2E")));
 });
 
-test("rejects feature rows after the coverage matrix end marker", (t) => {
+test("rejects feature rows after the coverage matrix end marker", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const file of ["req.md", "unit.rs", "e2e.rs"]) fs.writeFileSync(path.join(root, file), "");
   const matrix = `${fixture()}\n| hidden-feature | req.md | Hidden | \`unit.rs\` | \`e2e.rs\` | — | double-covered |`;
@@ -76,7 +77,7 @@ test("rejects feature rows after the coverage matrix end marker", (t) => {
 });
 
 
-test("validates padded feature rows and ignores formatted table separators", (t) => {
+test("validates padded feature rows and ignores formatted table separators", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const file of ["req.md", "unit.rs", "e2e.rs"]) fs.writeFileSync(path.join(root, file), "");
   const matrix = fixture()

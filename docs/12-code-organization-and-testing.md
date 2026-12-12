@@ -2192,9 +2192,12 @@ back one worker per core of existing load beyond that half, down to three worker
 or `HOTSHEET_PLAYWRIGHT_WORKERS` overrides the count.
 
 The default maximum for an individual test is ten minutes in nextest, Playwright,
-Vitest, and the root Node test commands (HS2-J0T5TF). Playwright readiness assertions
-default to one minute and Vitest hooks to ten minutes. Suite and CI job budgets apply
-independently. Tests must tolerate a host running near CPU saturation. Synchronize
+Vitest, and root Node tooling (HS2-J0T5TF). Root test files pass
+`ROOT_TEST_OPTIONS` from `scripts/root-test-options.mjs` at native test
+declarations so Node retains file isolation and reporter locations (HS2-WVN2R3).
+Playwright readiness assertions default to one minute and
+Vitest hooks to ten minutes. Suite and CI job budgets apply independently.
+Tests must tolerate a host running near CPU saturation. Synchronize
 on observable state, events, or explicit fixture handshakes. Advance a controlled
 clock when the test exercises time-dependent behavior. Never use a fixed
 wall-clock sleep to infer readiness.

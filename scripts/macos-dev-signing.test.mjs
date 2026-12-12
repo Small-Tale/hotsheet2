@@ -8,10 +8,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const helper = fileURLToPath(new URL('./macos-dev-signing-identity.sh', import.meta.url));
 
-test('HS2-FYXRRM development signing bundle imports into a keychain', { skip: process.platform !== 'darwin' }, () => {
+test('HS2-FYXRRM development signing bundle imports into a keychain', { ...ROOT_TEST_OPTIONS, skip: process.platform !== 'darwin' }, () => {
   const directory = mkdtempSync(join(tmpdir(), 'hs2-fyxrrm-'));
   const keychain = join(directory, 'probe.keychain-db');
   try {

@@ -21,6 +21,7 @@ import {
   summarizeTimings,
   timingEstimate,
 } from './gate-timings.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'hs2-tcckrz-'));
@@ -55,7 +56,7 @@ function wholeBrowserReport() {
   };
 }
 
-test('HS2-2MAA9Q qualifies only actual local complete Chromium invocations', (t) => {
+test('HS2-2MAA9Q qualifies only actual local complete Chromium invocations', ROOT_TEST_OPTIONS, (t) => {
   const { dir } = fixture(t);
   playwrightSources(dir);
   const timing = (report, command = providerCommand) =>
@@ -91,7 +92,7 @@ test('HS2-2MAA9Q qualifies only actual local complete Chromium invocations', (t)
   assert.doesNotMatch(instrumentedCommand(providerCommand, build, { HOTSHEET_RUN_QUARANTINED: '1' }), /--forbid-only/);
 });
 
-test('HS2-2MAA9Q qualifies whole-file timings per spec in a mixed-engine report', (t) => {
+test('HS2-2MAA9Q qualifies whole-file timings per spec in a mixed-engine report', ROOT_TEST_OPTIONS, (t) => {
   const { dir } = fixture(t);
   playwrightSources(dir);
   const firefox = 'firefox-profile.spec.ts';
@@ -130,7 +131,7 @@ test('HS2-2MAA9Q qualifies whole-file timings per spec in a mixed-engine report'
   assert.deepEqual(keys(), ordinary, 'unsupported project declarations keep only ordinary timing');
 });
 
-test('HS2-2MAA9Q keeps generic imports and focused observations out of the whole-file cohort', (t) => {
+test('HS2-2MAA9Q keeps generic imports and focused observations out of the whole-file cohort', ROOT_TEST_OPTIONS, (t) => {
   const { dir, history } = fixture(t);
   const root = join(dir, 'clients/web');
   playwrightSources(root);
@@ -158,7 +159,7 @@ test('HS2-2MAA9Q keeps generic imports and focused observations out of the whole
   assert.ok(reportCaseObservations('playwright', body, root).some(({ id }) => id.startsWith(`playwright:${providerFile}#`)));
 });
 
-test('HS2-TCCKRZ unknown costs stay unknown and local p75 outranks distinct CI host samples', () => {
+test('HS2-TCCKRZ unknown costs stay unknown and local p75 outranks distinct CI host samples', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(timingEstimate(), { ms: null, samples: 0, host: 'unknown' });
   const entries = [100, 200, 300, 400].map((ms) => ({ ms, host: 'ci' }));
   assert.deepEqual(timingEstimate(entries), { ms: 300, samples: 4, host: 'ci' });
@@ -166,7 +167,7 @@ test('HS2-TCCKRZ unknown costs stay unknown and local p75 outranks distinct CI h
   assert.deepEqual(timingEstimate(entries), { ms: 250, samples: 2, host: 'local' });
 });
 
-test('HS2-TCCKRZ history trims each key to a bounded window and rejects invalid samples', (t) => {
+test('HS2-TCCKRZ history trims each key to a bounded window and rejects invalid samples', ROOT_TEST_OPTIONS, (t) => {
   const { history } = fixture(t);
   const data = loadTimingHistory(history);
   for (let ms = 1; ms <= 25; ms += 1) assert.equal(appendTiming(data, 'stages', '.: cargo lint', ms), true);
@@ -179,7 +180,7 @@ test('HS2-TCCKRZ history trims each key to a bounded window and rejects invalid 
   });
 });
 
-test('HS2-TCCKRZ only completed executed stages enter timing history', (t) => {
+test('HS2-TCCKRZ only completed executed stages enter timing history', ROOT_TEST_OPTIONS, (t) => {
   const { history } = fixture(t);
   recordCompletedGate(history, [
     {
@@ -200,7 +201,7 @@ test('HS2-TCCKRZ only completed executed stages enter timing history', (t) => {
   assert.equal(JSON.parse(readFileSync(history, 'utf8')).version, 1);
 });
 
-test('HS2-TCCKRZ parses actual runner report shapes into safe file and binary keys', (t) => {
+test('HS2-TCCKRZ parses actual runner report shapes into safe file and binary keys', ROOT_TEST_OPTIONS, (t) => {
   const { dir } = fixture(t);
   const report = (name) => readFileSync(new URL(`./fixtures/test-profile/${name}`, import.meta.url), 'utf8');
   mkdirSync(join(dir, 'crates/hotsheet-plugins/src'), { recursive: true });
@@ -233,7 +234,7 @@ test('HS2-TCCKRZ parses actual runner report shapes into safe file and binary ke
   );
 });
 
-test('HS2-TCCKRZ CI import seeds missing local estimates with separate host provenance', (t) => {
+test('HS2-TCCKRZ CI import seeds missing local estimates with separate host provenance', ROOT_TEST_OPTIONS, (t) => {
   const { dir, history } = fixture(t);
   const vitest = join(dir, 'vitest.json');
   writeFileSync(
@@ -270,7 +271,7 @@ test('HS2-TCCKRZ CI import seeds missing local estimates with separate host prov
   assert.equal(loadTimingHistory(history).files['nextest:crates/hotsheet-plugins/src/setup.rs'], undefined);
 });
 
-test('HS2-TCCKRZ concurrent workers retain both timing samples', async (t) => {
+test('HS2-TCCKRZ concurrent workers retain both timing samples', ROOT_TEST_OPTIONS, async (t) => {
   const { history } = fixture(t);
   const moduleUrl = new URL('./gate-timings.mjs', import.meta.url).href;
   const source = `import { recordCompletedGate } from ${JSON.stringify(moduleUrl)}; recordCompletedGate(process.argv[1], [{ cwd: '.', command: 'cargo lint', status: 0, ms: 100 }]);`;
@@ -288,7 +289,7 @@ test('HS2-TCCKRZ concurrent workers retain both timing samples', async (t) => {
   assert.equal(loadTimingHistory(history).stages['.: cargo lint'].length, 2);
 });
 
-test('HS2-5RDMEV records failed, interrupted, reused and deferred checks without false fast passes', (t) => {
+test('HS2-5RDMEV records failed, interrupted, reused and deferred checks without false fast passes', ROOT_TEST_OPTIONS, (t) => {
   const { history } = fixture(t);
   const base = { id: 'local:run-1', source: 'local', cohort: 'local-T2', startedAt: 100,
     selected: ['rust', 'web'], deferred: ['browser'], checks: [
@@ -314,7 +315,7 @@ test('HS2-5RDMEV records failed, interrupted, reused and deferred checks without
   assert.equal(summary.cohorts.find((row) => row.cohort === 'local-T2').checks.find((row) => row.id === 'rust').reused, 0);
 });
 
-test('HS2-5RDMEV bounds attempts and rejects path or raw diagnostic identities', (t) => {
+test('HS2-5RDMEV bounds attempts and rejects path or raw diagnostic identities', ROOT_TEST_OPTIONS, (t) => {
   const { history } = fixture(t);
   for (let index = 0; index < 25; index += 1) recordAttempt(history, {
     id: `local:${index}`, source: 'local', selected: ['check'], checks: [{ id: 'check', outcome: 'fail', category: 'exit:1' }],
@@ -324,7 +325,7 @@ test('HS2-5RDMEV bounds attempts and rejects path or raw diagnostic identities',
   assert.throws(() => recordAttempt(history, { id: 'local:private', source: 'local', selected: [], checks: [{ id: 'x', outcome: 'raw error: /Users/private' }] }), /Invalid/);
 });
 
-test('HS2-5RDMEV imports failed CI case observations and deduplicates run attempts', (t) => {
+test('HS2-5RDMEV imports failed CI case observations and deduplicates run attempts', ROOT_TEST_OPTIONS, (t) => {
   const { dir, history } = fixture(t);
   const file = join(dir, 'vitest.json');
   writeFileSync(file, JSON.stringify({ success: false, testResults: [{ name: join(dir, 'clients/web/src/a.test.ts'),
@@ -352,7 +353,7 @@ test('HS2-5RDMEV imports failed CI case observations and deduplicates run attemp
   assert.equal(reportCaseObservations('vitest', JSON.stringify({ testResults: [{ name: 'C:\\ci\\clients\\web\\src\\win.test.ts', assertionResults: [{ fullName: 'works', status: 'passed', duration: 2 }] }] }), roots.vitest)[0].id.startsWith('vitest:src/win.test.ts#'), true);
 });
 
-test('HS2-5RDMEV real gate records failed execution, passing retry, and receipt reuse without changing status', (t) => {
+test('HS2-5RDMEV real gate records failed execution, passing retry, and receipt reuse without changing status', ROOT_TEST_OPTIONS, (t) => {
   const { dir } = fixture(t);
   const git = (...args) => execFileSync('git', args, { cwd: dir, env: withoutGitRepositoryEnv(process.env), encoding: 'utf8' }).trim();
   const put = (file, body) => { mkdirSync(dirname(join(dir, file)), { recursive: true }); writeFileSync(join(dir, file), body); };

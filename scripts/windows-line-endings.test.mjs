@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -20,7 +21,7 @@ function git(cwd, ...args) {
   });
 }
 
-test('HS2-AHE5SV Windows autocrlf checkout keeps formatted text and executable shebangs LF', () => {
+test('HS2-AHE5SV Windows autocrlf checkout keeps formatted text and executable shebangs LF', ROOT_TEST_OPTIONS, () => {
   const temporary = mkdtempSync(join(tmpdir(), 'hs2-windows-eol-'));
   const source = join(temporary, 'source');
   const checkout = join(temporary, 'checkout');

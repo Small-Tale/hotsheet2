@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseMainPushArgs } from './main-integration-options.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
-test('HS2-FGNNZP only enables a journal on the exact ordinary origin smoke push', () => {
+test('HS2-FGNNZP only enables a journal on the exact ordinary origin smoke push', ROOT_TEST_OPTIONS, () => {
   const identity = ['--integrator-id', 'integrator', '--integrator-session', 'generation', '--assignment', 'op'];
   const smoke = ['--gate-arg', '--smoke'];
   const base = ['--gate-arg', '--base', '--gate-arg', 'a'.repeat(40)];
@@ -17,7 +18,7 @@ test('HS2-FGNNZP only enables a journal on the exact ordinary origin smoke push'
   ]) assert.throws(() => parseMainPushArgs(args), /--batch-journal requires/);
 });
 
-test('HS2-Q390N2 explicit test override is standalone only', () => {
+test('HS2-Q390N2 explicit test override is standalone only', ROOT_TEST_OPTIONS, () => {
   assert.equal(parseMainPushArgs(['--standalone', '--skip-tests']).skipTests, true);
   assert.equal(parseMainPushArgs(['--standalone']).skipTests, false);
   assert.throws(() => parseMainPushArgs(['--skip-tests']), /requires --standalone/);
@@ -27,14 +28,14 @@ test('HS2-Q390N2 explicit test override is standalone only', () => {
   );
 });
 
-test('HS2-BND42N freezes one named remote and main target', () => {
+test('HS2-BND42N freezes one named remote and main target', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(parseMainPushArgs([]).remote, 'origin');
   assert.deepEqual(parseMainPushArgs(['--atomic', 'origin', 'HEAD:main']).target, 'refs/heads/main');
   assert.deepEqual(parseMainPushArgs(['origin', 'main']).source, 'main');
   assert.deepEqual(parseMainPushArgs(['origin', 'main:refs/heads/main', '--porcelain']).gitFlags, ['--porcelain']);
 });
 
-test('HS2-RZ7DB9 completion intent requires one qualified serial main gate', () => {
+test('HS2-RZ7DB9 completion intent requires one qualified serial main gate', ROOT_TEST_OPTIONS, () => {
   const intent = ['--completion-intent', 'reviewed.json'];
   const gate = ['--gate-arg', '--ticket', '--gate-arg', 'local:01M80000000000000000000000'];
   assert.equal(parseMainPushArgs([]).completionIntent, null);
@@ -51,7 +52,7 @@ test('HS2-RZ7DB9 completion intent requires one qualified serial main gate', () 
     assert.throws(() => parseMainPushArgs(args), /--completion-intent/);
 });
 
-test('HS2-BND42N forwards only analyzed gate options and exact pool identity', () => {
+test('HS2-BND42N forwards only analyzed gate options and exact pool identity', ROOT_TEST_OPTIONS, () => {
   const parsed = parseMainPushArgs([
     '--integrator-id',
     'owner',
@@ -71,7 +72,7 @@ test('HS2-BND42N forwards only analyzed gate options and exact pool identity', (
   assert.equal(parsed.assignment, 'handoff');
 });
 
-test('HS2-BND42N rejects force, deletion, URL, arbitrary ref and receipt bypass', () => {
+test('HS2-BND42N rejects force, deletion, URL, arbitrary ref and receipt bypass', ROOT_TEST_OPTIONS, () => {
   for (const args of [
     ['--force'],
     ['--delete'],
@@ -95,7 +96,7 @@ test('HS2-BND42N rejects force, deletion, URL, arbitrary ref and receipt bypass'
     assert.throws(() => parseMainPushArgs(args), args.join(' '));
 });
 
-test('HS2-9G0M3V a batch push names every member, its phase tickets and only the smoke gate', () => {
+test('HS2-9G0M3V a batch push names every member, its phase tickets and only the smoke gate', ROOT_TEST_OPTIONS, () => {
   const identity = ['--integrator-id', 'owner', '--integrator-session', 'generation'];
   const parsed = parseMainPushArgs([
     ...identity,
@@ -127,7 +128,7 @@ test('HS2-9G0M3V a batch push names every member, its phase tickets and only the
     assert.throws(() => parseMainPushArgs(args), args.join(' '));
 });
 
-test('HS2-GT57BQ staged and promote pushes name the integration branch or one exact SHA', () => {
+test('HS2-GT57BQ staged and promote pushes name the integration branch or one exact SHA', ROOT_TEST_OPTIONS, () => {
   const identity = ['--integrator-id', 'i', '--integrator-session', 'g'];
   const staged = parseMainPushArgs(['--staged', ...identity, '--gate-arg', '--smoke']);
   assert.equal(staged.mode, 'staged');

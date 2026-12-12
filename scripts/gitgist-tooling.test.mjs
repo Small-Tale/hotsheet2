@@ -19,6 +19,7 @@ import test from 'node:test';
 
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { destinations } from './sync-ai-playbook.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const json = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'));
@@ -50,7 +51,7 @@ const matches = (pattern, path) =>
       .replaceAll('?', '.')}$`,
   ).test(path);
 
-test('HS2-VA97HW pins gitgist exactly and declares the commit drafting entry points', () => {
+test('HS2-VA97HW pins gitgist exactly and declares the commit drafting entry points', ROOT_TEST_OPTIONS, () => {
   const manifest = json('package.json');
   assert.equal(manifest.private, true);
   assert.equal(manifest.author, 'Small Tale Inc.');
@@ -74,7 +75,7 @@ test('HS2-VA97HW pins gitgist exactly and declares the commit drafting entry poi
   assert.equal(JSON.parse(readFileSync(installed, 'utf8')).version, VERSION);
 });
 
-test('HS2-VA97HW configures only documented keys with signed-in, key-free providers', async () => {
+test('HS2-VA97HW configures only documented keys with signed-in, key-free providers', ROOT_TEST_OPTIONS, async () => {
   const { parseConfig, DEFAULT_EXCLUDES } = await gitgist();
   const raw = json('gitgist.config.json');
   const config = parseConfig(raw, 'gitgist.config.json');
@@ -86,7 +87,7 @@ test('HS2-VA97HW configures only documented keys with signed-in, key-free provid
     assert.ok(!DEFAULT_EXCLUDES.includes(pattern), `${pattern} repeats a built-in gitgist exclusion`);
 });
 
-test('HS2-VA97HW documents every exclusion beside its reason and keeps each one live', () => {
+test('HS2-VA97HW documents every exclusion beside its reason and keeps each one live', ROOT_TEST_OPTIONS, () => {
   const local = readFileSync(join(root, '.rulesync/rules/project-local.md'), 'utf8');
   const rows = guidanceTable(local);
   const { exclude } = json('gitgist.config.json');
@@ -176,7 +177,7 @@ function synthetic({ claude, codex }) {
   return { npm, log, prompt, dispose: () => rmSync(base, { recursive: true, force: true }) };
 }
 
-test('HS2-VA97HW drafts offline through the actual entry point without invoking a provider', async () => {
+test('HS2-VA97HW drafts offline through the actual entry point without invoking a provider', ROOT_TEST_OPTIONS, async () => {
   await gitgist();
   const repo = synthetic({ claude: 'exit 97', codex: 'exit 98' });
   try {
@@ -197,7 +198,7 @@ test('HS2-VA97HW drafts offline through the actual entry point without invoking 
   }
 });
 
-test('HS2-VA97HW drafts with signed-in claude, retries codex, and withholds excluded diff bodies', async () => {
+test('HS2-VA97HW drafts with signed-in claude, retries codex, and withholds excluded diff bodies', ROOT_TEST_OPTIONS, async () => {
   await gitgist();
   const repo = synthetic({
     claude: 'echo "not signed in" >&2\nexit 9',

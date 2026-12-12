@@ -33,6 +33,7 @@ import {
   verifyMainPush,
   verifySerialCompletionPublication,
 } from './main-integration-window.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const source = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const run = (program, args, cwd, env = withoutGitRepositoryEnv(process.env), input) =>
@@ -187,7 +188,7 @@ async function waitForFile(path, running) {
   }
 }
 
-test('HS2-W110HQ release or replacement after lookup preserves one immutable reservation snapshot', () => {
+test('HS2-W110HQ release or replacement after lookup preserves one immutable reservation snapshot', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   const ref = 'refs/hotsheet/main-integration-window';
   try {
@@ -234,7 +235,7 @@ test('HS2-W110HQ release or replacement after lookup preserves one immutable res
   }
 });
 
-test('HS2-W110HQ absent reservations differ from Git failures and malformed snapshots', () => {
+test('HS2-W110HQ absent reservations differ from Git failures and malformed snapshots', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     assert.equal(readWindow(f.repo), null);
@@ -255,7 +256,7 @@ test('HS2-W110HQ absent reservations differ from Git failures and malformed snap
   }
 });
 
-test('HS2-822EVF retries one transient ref read and keeps a valid reservation', () => {
+test('HS2-822EVF retries one transient ref read and keeps a valid reservation', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   const ref = 'refs/hotsheet/main-integration-window';
   try {
@@ -300,7 +301,7 @@ test('HS2-822EVF retries one transient ref read and keeps a valid reservation', 
   }
 });
 
-test('HS2-822EVF selects the linked ticket store and preserves an explicit source override', () => {
+test('HS2-822EVF selects the linked ticket store and preserves an explicit source override', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const store = resolve(f.root, 'tickets');
@@ -315,7 +316,7 @@ test('HS2-822EVF selects the linked ticket store and preserves an explicit sourc
   }
 });
 
-test("HS2-67N8SJ a linked worktree uses the shipping checkout's store link before the repo path", () => {
+test("HS2-67N8SJ a linked worktree uses the shipping checkout's store link before the repo path", ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const store = resolve(f.root, 'tickets');
@@ -361,7 +362,7 @@ for (const shape of [
   'directory_at_ref',
   'invalid_packed_oid',
 ])
-  test(`HS2-BYDMV4 real Git physical ref ${shape} cannot disguise corruption as absence`, () => {
+  test(`HS2-BYDMV4 real Git physical ref ${shape} cannot disguise corruption as absence`, ROOT_TEST_OPTIONS, () => {
     const f = fixture(),
       ref = 'refs/hotsheet/main-integration-window';
     try {
@@ -409,7 +410,7 @@ for (const shape of [
     }
   });
 
-test('HS2-BYDMV4 unresolved lookup diagnostics and subprocess faults cannot become absence', () => {
+test('HS2-BYDMV4 unresolved lookup diagnostics and subprocess faults cannot become absence', ROOT_TEST_OPTIONS, () => {
   for (const result of [
     { status: 1, stderr: 'synthetic diagnostic in any language' },
     { status: 1, stderr: '\n' },
@@ -438,7 +439,7 @@ test('HS2-BYDMV4 unresolved lookup diagnostics and subprocess faults cannot beco
   }
 });
 
-test('HS2-BYDMV4 fallback uses typed absence and rejects unsupported or failed capability', () => {
+test('HS2-BYDMV4 fallback uses typed absence and rejects unsupported or failed capability', ROOT_TEST_OPTIONS, () => {
   const ref = 'refs/hotsheet/main-integration-window';
   const f = fixture();
   try {
@@ -475,7 +476,7 @@ test('HS2-BYDMV4 fallback uses typed absence and rejects unsupported or failed c
   }
 });
 
-test('HS2-BYDMV4 a new owner between unresolved lookup and existence requires a fresh snapshot', () => {
+test('HS2-BYDMV4 a new owner between unresolved lookup and existence requires a fresh snapshot', ROOT_TEST_OPTIONS, () => {
   for (const release of [false, true]) {
     const f = fixture(),
       ref = 'refs/hotsheet/main-integration-window';
@@ -520,7 +521,7 @@ test('HS2-BYDMV4 a new owner between unresolved lookup and existence requires a 
   }
 });
 
-test('HS2-BYDMV4 malformed blobs and nonblob objects remain hard failures', () => {
+test('HS2-BYDMV4 malformed blobs and nonblob objects remain hard failures', ROOT_TEST_OPTIONS, () => {
   const f = fixture(),
     ref = 'refs/hotsheet/main-integration-window';
   try {
@@ -598,7 +599,7 @@ function expiredRef(f) {
   return { oid, head, ref };
 }
 
-test('HS2-BYDMV4 actual push retries unresolved presence and replaces only its fresh captured owner', () => {
+test('HS2-BYDMV4 actual push retries unresolved presence and replaces only its fresh captured owner', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const { head, ref } = expiredRef(f),
@@ -628,7 +629,7 @@ await pushMain(${JSON.stringify(f.repo)}, []);
   }
 });
 
-test('HS2-BYDMV4 existing acquisition budget expires with an actionable unresolved-ref error', () => {
+test('HS2-BYDMV4 existing acquisition budget expires with an actionable unresolved-ref error', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const { oid, ref } = expiredRef(f),
@@ -672,7 +673,7 @@ finally { Date.now = originalNow; }
   }
 });
 
-test('HS2-BYDMV4 owner verification cannot retry or grant authority to unresolved presence', () => {
+test('HS2-BYDMV4 owner verification cannot retry or grant authority to unresolved presence', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const { oid, head, ref } = expiredRef(f),
@@ -700,7 +701,7 @@ catch (error) { console.error(error.message); process.exitCode = 1; }
   }
 });
 
-test('HS2-BYDMV4 a clean live-owner read resets unresolved expiry to ordinary contention', () => {
+test('HS2-BYDMV4 a clean live-owner read resets unresolved expiry to ordinary contention', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const { oid: expiredOid, head, ref } = expiredRef(f),
@@ -756,7 +757,7 @@ finally { Date.now = originalNow; }
   }
 });
 
-test('HS2-BYDMV4 a failed real CAS with unresolved reread stays inside acquisition retry', () => {
+test('HS2-BYDMV4 a failed real CAS with unresolved reread stays inside acquisition retry', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const { head, ref } = expiredRef(f),
@@ -803,7 +804,7 @@ await pushMain(${JSON.stringify(f.repo)}, []);
   }
 });
 
-test('HS2-BND42N expired owner is replaced and its ref is released', () => {
+test('HS2-BND42N expired owner is replaced and its ref is released', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     run('git', ['config', 'core.hooksPath', resolve(f.repo, '.githooks')], f.repo);
@@ -836,7 +837,7 @@ test('HS2-BND42N expired owner is replaced and its ref is released', () => {
   }
 });
 
-test('HS2-BND42N remote writer rejects the push before it verifies', () => {
+test('HS2-BND42N remote writer rejects the push before it verifies', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     gated(f);
@@ -857,7 +858,7 @@ test('HS2-BND42N remote writer rejects the push before it verifies', () => {
   }
 });
 
-test('HS2-BND42N a live pool fences standalone push without mutating its state', () => {
+test('HS2-BND42N a live pool fences standalone push without mutating its state', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const canonical = realpathSync(f.repo);
@@ -883,7 +884,7 @@ test('HS2-BND42N a live pool fences standalone push without mutating its state',
   }
 });
 
-test('HS2-822EVF standalone push uses the linked store for pool authority', () => {
+test('HS2-822EVF standalone push uses the linked store for pool authority', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const store = resolve(f.root, 'tickets');
@@ -908,7 +909,7 @@ test('HS2-822EVF standalone push uses the linked store for pool authority', () =
   }
 });
 
-test('HS2-Q390N2 explicit standalone push skips local gate but verifies its reservation', () => {
+test('HS2-Q390N2 explicit standalone push skips local gate but verifies its reservation', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     put(f.env.HS2_TEST_FAIL, 'fail gate if it runs\n');
@@ -923,7 +924,7 @@ test('HS2-Q390N2 explicit standalone push skips local gate but verifies its rese
   }
 });
 
-test('HS2-CV0JC8 ordinary push verifies a precomputed receipt and never runs the gate', () => {
+test('HS2-CV0JC8 ordinary push verifies a precomputed receipt and never runs the gate', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const remoteBefore = () =>
@@ -976,7 +977,7 @@ test('HS2-CV0JC8 ordinary push verifies a precomputed receipt and never runs the
   }
 });
 
-test('HS2-BND42N ticket phase advances at the gate and confirmed-push boundaries', () => {
+test('HS2-BND42N ticket phase advances at the gate and confirmed-push boundaries', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const cli = resolve(f.root, 'bin/hotsheet-cli');
@@ -994,7 +995,7 @@ test('HS2-BND42N ticket phase advances at the gate and confirmed-push boundaries
   }
 });
 
-test('HS2-TXBXTT standalone push verifies its qualified ticket before editing either phase', () => {
+test('HS2-TXBXTT standalone push verifies its qualified ticket before editing either phase', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const cli = resolve(f.root, 'bin/hotsheet-cli');
@@ -1077,7 +1078,7 @@ test('HS2-TXBXTT standalone push verifies its qualified ticket before editing ei
   }
 });
 
-test('HS2-BND42N full selection is verified again inside the push hook', () => {
+test('HS2-BND42N full selection is verified again inside the push hook', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     gated(f, ['--gate-arg', '--full']);
@@ -1200,7 +1201,7 @@ test('HS2-BND42N two worktrees serialize the push and reject the superseded writ
   }
 });
 
-test("HS2-Z333GJ accepts only this repository's .githooks, absolute or relative, from the checkout and its worktrees", () => {
+test("HS2-Z333GJ accepts only this repository's .githooks, absolute or relative, from the checkout and its worktrees", ROOT_TEST_OPTIONS, () => {
   const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'hs2-z333gj-')));
   try {
     const repo = resolve(root, 'repo'),
@@ -1333,7 +1334,7 @@ exec "${realGit}" "$@"
   }
 });
 
-test('HS2-RY0ZMX gate diagnostics list other gates and windows, never this push, with the load', () => {
+test('HS2-RY0ZMX gate diagnostics list other gates and windows, never this push, with the load', ROOT_TEST_OPTIONS, () => {
   const listing = [
     `${process.pid} 00:05 node scripts/main-integration-window.mjs push origin main`,
     '4101 12:30 node scripts/local-gate.mjs --ticket HS2-SYNTHETIC',
@@ -1479,7 +1480,7 @@ const stagedLedger = (state, sha, tripped = false) => ({
 
 const integrator = ['--integrator-id', 'i', '--integrator-session', 'g'];
 
-test('HS2-FGNNZP seals before a guarded push and replays local batch projections without another push', () => {
+test('HS2-FGNNZP seals before a guarded push and replays local batch projections without another push', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const git = (repo, ...args) => run('git', args, repo, f.env);
@@ -1612,7 +1613,7 @@ test('HS2-FGNNZP seals before a guarded push and replays local batch projections
   }
 });
 
-test('HS2-GT57BQ staged pushes move only the integration branch and promotion fast-forwards main exactly', () => {
+test('HS2-GT57BQ staged pushes move only the integration branch and promotion fast-forwards main exactly', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const env = withoutGitRepositoryEnv(f.env);
@@ -1651,7 +1652,7 @@ test('HS2-GT57BQ staged pushes move only the integration branch and promotion fa
   }
 });
 
-test('HS2-GT57BQ promotion is refused once main moved and no longer fast-forwards', () => {
+test('HS2-GT57BQ promotion is refused once main moved and no longer fast-forwards', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const env = withoutGitRepositoryEnv(f.env);
@@ -1700,7 +1701,7 @@ function independentClone(f) {
   return other;
 }
 
-test('HS2-P0G8XN derives a different ticket epoch for each local code owner acquisition', () => {
+test('HS2-P0G8XN derives a different ticket epoch for each local code owner acquisition', ROOT_TEST_OPTIONS, () => {
   const repo = mkdtempSync(resolve(tmpdir(), 'hs2-p0g8xn-'));
   try {
     const env = withoutGitRepositoryEnv(process.env);
@@ -1743,7 +1744,7 @@ test('HS2-P0G8XN derives a different ticket epoch for each local code owner acqu
   }
 });
 
-test('HS2-P0G8XN retains the exact prepared acquisition for the existing guard without publishing', async () => {
+test('HS2-P0G8XN retains the exact prepared acquisition for the existing guard without publishing', ROOT_TEST_OPTIONS, async () => {
   const root = mkdtempSync(resolve(tmpdir(), 'hs2-p0g8xn-prepare-'));
   try {
     const repo = resolve(root, 'code');
@@ -1825,7 +1826,7 @@ test('HS2-P0G8XN retains the exact prepared acquisition for the existing guard w
   }
 });
 
-test('HS2-556ABR refuses managed acquisition and hook proofs with common Git history metadata', () => {
+test('HS2-556ABR refuses managed acquisition and hook proofs with common Git history metadata', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     managed(f.repo, f.env);
@@ -1857,7 +1858,7 @@ test('HS2-556ABR refuses managed acquisition and hook proofs with common Git his
   }
 });
 
-test('HS2-RZ7DB9 guarded main pairs one immutable intent and reuses it after a rejected code push', async () => {
+test('HS2-RZ7DB9 guarded main pairs one immutable intent and reuses it after a rejected code push', ROOT_TEST_OPTIONS, async () => {
   const f = fixture();
   try {
     gated(f);
@@ -2000,7 +2001,7 @@ test('HS2-RZ7DB9 guarded main pairs one immutable intent and reuses it after a r
   }
 });
 
-test('HS2-RZ7DB9 reads an optional exact completion intent from a fetched code marker', () => {
+test('HS2-RZ7DB9 reads an optional exact completion intent from a fetched code marker', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     gated(f);
@@ -2043,7 +2044,7 @@ test('HS2-RZ7DB9 reads an optional exact completion intent from a fetched code m
   }
 });
 
-test('HS2-RZ7DB9 recovers the paired intent from two reviewed remotes after code owner handover', async () => {
+test('HS2-RZ7DB9 recovers the paired intent from two reviewed remotes after code owner handover', ROOT_TEST_OPTIONS, async () => {
   const f = fixture();
   try {
     gated(f);
@@ -2162,7 +2163,7 @@ test('HS2-RZ7DB9 recovers the paired intent from two reviewed remotes after code
   }
 });
 
-test('HS2-ZGW4XK carries the acquisition through long guarded owner history and same-clone reacquisition', () => {
+test('HS2-ZGW4XK carries the acquisition through long guarded owner history and same-clone reacquisition', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     gated(f);
@@ -2387,7 +2388,7 @@ fi
   },
 );
 
-test('HS2-BZ36JS managed staging and promotion pair exact ref updates and reject stale green SHA', () => {
+test('HS2-BZ36JS managed staging and promotion pair exact ref updates and reject stale green SHA', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     gated(f);
@@ -2449,7 +2450,7 @@ test('HS2-BZ36JS managed staging and promotion pair exact ref updates and reject
   }
 });
 
-test('HS2-BZ36JS unavailable atomic support still allows local edits and handoffs', () => {
+test('HS2-BZ36JS unavailable atomic support still allows local edits and handoffs', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     gated(f);
@@ -2483,7 +2484,7 @@ test('HS2-BZ36JS unavailable atomic support still allows local edits and handoff
   }
 });
 
-test('HS2-QP2AM2 a stalled Git launch is transient and the heartbeat skips it while the lease lasts', () => {
+test('HS2-QP2AM2 a stalled Git launch is transient and the heartbeat skips it while the lease lasts', ROOT_TEST_OPTIONS, () => {
   // A launch that times out or is killed twice is a transient error that names the likely host stall.
   for (const stalled of [
     { error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }), status: null },
@@ -2564,7 +2565,7 @@ const selectionFor = (preset) => ({
   push_without_receipt: preset === 'ci-first',
 });
 
-test('HS2-ZGS7JP CI First pushes main without a full-gate receipt, keeping the reservation and remote checks', () => {
+test('HS2-ZGS7JP CI First pushes main without a full-gate receipt, keeping the reservation and remote checks', ROOT_TEST_OPTIONS, () => {
   const f = strategyFixture(selectionFor('ci-first'));
   try {
     put(f.env.HS2_TEST_FAIL, 'fail gate if it runs\n');
@@ -2592,7 +2593,7 @@ test('HS2-ZGS7JP CI First pushes main without a full-gate receipt, keeping the r
 });
 
 for (const preset of ['ticket-assured', 'steady-main', 'risk-guided', null])
-  test(`HS2-ZGS7JP ${preset ?? 'an unresolvable strategy'} still refuses a main push without a receipt`, () => {
+  test(`HS2-ZGS7JP ${preset ?? 'an unresolvable strategy'} still refuses a main push without a receipt`, ROOT_TEST_OPTIONS, () => {
     const f = strategyFixture(preset && selectionFor(preset));
     try {
       const refused = spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' });

@@ -7,6 +7,7 @@ import test from 'node:test';
 import { exactCoveringRun } from './ci-gate.mjs';
 import { completionPublicationMapping, integrationRecordPath, recordIntegration } from './integration-record.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const run = (program, args, cwd) =>
   execFileSync(program, args, { cwd, env: withoutGitRepositoryEnv(process.env), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -38,7 +39,7 @@ function commit(repo, name, content) {
 
 const ticket = '@project-a/connection-a:ticket-123';
 
-test('HS2-39D5YS records a reviewed rewritten source after remote main contains it', () => {
+test('HS2-39D5YS records a reviewed rewritten source after remote main contains it', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     git(f.repo, 'switch', '-c', 'worker');
@@ -108,7 +109,7 @@ test('HS2-39D5YS records a reviewed rewritten source after remote main contains 
   }
 });
 
-test('HS2-39D5YS records multiple source and shipping commits without duplicate operations', () => {
+test('HS2-39D5YS records multiple source and shipping commits without duplicate operations', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const first = commit(f.repo, 'one', 'one\n');
@@ -144,7 +145,7 @@ test('HS2-39D5YS records multiple source and shipping commits without duplicate 
   }
 });
 
-test('HS2-RZ7DB9 binds a publication marker to one immutable mapping and one exact CI run', () => {
+test('HS2-RZ7DB9 binds a publication marker to one immutable mapping and one exact CI run', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     git(f.repo, 'switch', '-c', 'worker');
@@ -209,7 +210,7 @@ test('HS2-RZ7DB9 binds a publication marker to one immutable mapping and one exa
   }
 });
 
-test('HS2-RZ7DB9 checks the exact GitHub run owner before evaluating checked-out ancestry', () => {
+test('HS2-RZ7DB9 checks the exact GitHub run owner before evaluating checked-out ancestry', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     git(f.repo, 'switch', '-c', 'unrelated');

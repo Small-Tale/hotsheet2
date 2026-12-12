@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { classifyRuns, command, evaluate, parseTicket, refresh, register } from './ci-completion-proposal.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 // HS2-K7W2N0: every temp root this file creates is removed when the file's tests finish.
 const tempRoots = [];
@@ -39,7 +40,7 @@ function note(id, body) {
   return `<!-- hotsheet:note:begin ${id} created_at: 2026-10-28T00:00:00Z -->\n${body}\n<!-- hotsheet:note:end -->\n`;
 }
 
-test('HS2-1C1565 parses scope and qualified follow-ups without copying ticket prose', () => {
+test('HS2-1C1565 parses scope and qualified follow-ups without copying ticket prose', ROOT_TEST_OPTIONS, () => {
   const parsed = parseTicket(markdown(note('review-1', '## Review return\nSynthetic finding')));
   assert.equal(parsed.slug, 'HS2-1C1565');
   assert.deepEqual(parsed.followUps, ['@project/git-two:01M11111111111111111111111']);
@@ -47,7 +48,7 @@ test('HS2-1C1565 parses scope and qualified follow-ups without copying ticket pr
   assert.ok(!JSON.stringify(parsed).includes('Synthetic'));
 });
 
-test('HS2-1C1565 only a successful covering main push CI run is green', () => {
+test('HS2-1C1565 only a successful covering main push CI run is green', ROOT_TEST_OPTIONS, () => {
   const runs = [
     run(5, source, 'completed', 'success', '2026-10-28T00:00:00Z', { headBranch: 'worker' }),
     run(6, integrated, 'completed', 'failure', '2026-10-28T01:00:00Z'),
@@ -126,7 +127,7 @@ function fixture({ kind = 'code', phase = 'ci', review = '', dirty = false, head
   };
 }
 
-test('HS2-1C1565 refreshes a durable proposal without duplicate writes and rechecks evidence', () => {
+test('HS2-1C1565 refreshes a durable proposal without duplicate writes and rechecks evidence', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   const path = register({ project: f.project, store: f.store, assignment: 'operation-1', integrated, worktree: f.worktree }, f.fake);
   assert.equal(JSON.parse(readFileSync(path, 'utf8')).record.sourceBranch, 'worker');
@@ -150,7 +151,7 @@ test('HS2-1C1565 refreshes a durable proposal without duplicate writes and reche
   assert.ok(readFileSync(path, 'utf8').includes('review-2'));
 });
 
-test('HS2-39D5YS requires a qualified durable mapping and accepts a reviewed unequal patch', () => {
+test('HS2-39D5YS requires a qualified durable mapping and accepts a reviewed unequal patch', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ projectId: 'project' });
   const path = register({ project: f.project, store: f.store, assignment: 'operation-1', integrated, worktree: f.worktree }, f.fake);
   const green = [run(1, integrated, 'completed', 'success', '2026-10-28T01:00:00Z')];
@@ -172,7 +173,7 @@ test('HS2-39D5YS requires a qualified durable mapping and accepts a reviewed une
   assert.match(refresh(path, { run: f.fake, runs: green }).reasons.join(' '), /remote main ancestry/);
 });
 
-test('HS2-1C1565 blocks dirty, missing, unmapped, returned and stale-generation cleanup', () => {
+test('HS2-1C1565 blocks dirty, missing, unmapped, returned and stale-generation cleanup', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ dirty: true });
   const path = register({ project: f.project, store: f.store, assignment: 'operation-1', integrated, worktree: f.worktree }, f.fake);
   const green = [run(1, integrated, 'completed', 'success', '2026-10-28T01:00:00Z')];
@@ -193,7 +194,7 @@ test('HS2-1C1565 blocks dirty, missing, unmapped, returned and stale-generation 
   assert.match(refresh(path, { run: f.fake, runs: green }).reasons.join(' '), /integrator session changed/);
 });
 
-test('HS2-1C1565 findings-only handoff has no fabricated CI or worktree gate', () => {
+test('HS2-1C1565 findings-only handoff has no fabricated CI or worktree gate', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ kind: 'findings', phase: 'verifying' });
   const path = register({ project: f.project, store: f.store, assignment: 'operation-1' }, f.fake);
   const proposal = refresh(path, { run: f.fake, runs: null });
@@ -204,7 +205,7 @@ test('HS2-1C1565 findings-only handoff has no fabricated CI or worktree gate', (
   assert.equal(f.calls.some(({ binary }) => binary === 'gh'), false);
 });
 
-test('HS2-1C1565 unavailable provider evidence remains explicit and cannot approve completion', () => {
+test('HS2-1C1565 unavailable provider evidence remains explicit and cannot approve completion', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   const path = register({ project: f.project, store: f.store, assignment: 'operation-1', integrated, worktree: f.worktree }, f.fake);
   f.setProvider(false);
@@ -214,7 +215,7 @@ test('HS2-1C1565 unavailable provider evidence remains explicit and cannot appro
   assert.match(proposal.reasons.join(' '), /provider evidence is unavailable/);
 });
 
-test('HS2-1C1565 rejects main checkout as cleanup target and same-slug wrong-store tickets', () => {
+test('HS2-1C1565 rejects main checkout as cleanup target and same-slug wrong-store tickets', ROOT_TEST_OPTIONS, () => {
   const main = fixture();
   const green = [run(1, integrated, 'completed', 'success', '2026-10-28T01:00:00Z')];
   assert.throws(() => register({ project: main.project, store: main.store, assignment: 'operation-1', integrated, worktree: main.project }, main.fake), /must not be the main checkout/);
@@ -242,7 +243,7 @@ test('HS2-1C1565 rejects main checkout as cleanup target and same-slug wrong-sto
   assert.equal(wrongIdProposal.ready, false);
 });
 
-test('HS2-1C1565 evaluate rejects stale ticket and independent gate evidence', () => {
+test('HS2-1C1565 evaluate rejects stale ticket and independent gate evidence', ROOT_TEST_OPTIONS, () => {
   const record = { operation: 'op', ticket: ref, workerGeneration: 'worker', integrator: { id: 'integrator', generation: 'one' }, ticketRevision: 'one', kind: 'code', sourceCommit: source, integrated };
   const evidence = {
     assignment: { id: 'op', ticket: ref, generation: 'worker', phase: 'ci', handoff: { kind: 'code', commit: source } },
@@ -258,7 +259,7 @@ test('HS2-1C1565 evaluate rejects stale ticket and independent gate evidence', (
   ]);
 });
 
-test('HS2-1C1565 real CLI process replays a registered proposal and refuses changed scope', () => {
+test('HS2-1C1565 real CLI process replays a registered proposal and refuses changed scope', ROOT_TEST_OPTIONS, () => {
   const root = tempRoot('hs2-1c1565-process-');
   const project = join(root, 'project'), bare = join(root, 'origin.git'), worker = join(root, 'worker'), bin = join(root, 'bin'), store = join(root, 'store');
   for (const path of [project, bin, store]) mkdirSync(path, { recursive: true });
@@ -316,7 +317,7 @@ test('HS2-1C1565 real CLI process replays a registered proposal and refuses chan
   assert.match(stale.stdout, /ticket changed since registration/);
 });
 
-test('HS2-9BH8GF reads a ticket larger than the 1 MiB spawnSync default through a real child', () => {
+test('HS2-9BH8GF reads a ticket larger than the 1 MiB spawnSync default through a real child', ROOT_TEST_OPTIONS, () => {
   // About 2 MiB of synthetic history before the last note, like a long-lived store ticket.
   const history = Array.from({ length: 2048 }, (_, index) => note(`history-${index}`, 'x'.repeat(1024))).join('');
   const text = markdown(`${history}${note('review-last', '## Review return\nSynthetic finding')}`);

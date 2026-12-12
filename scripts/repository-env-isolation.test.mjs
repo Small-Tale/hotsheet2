@@ -15,6 +15,7 @@ import { join, relative, resolve } from 'node:path';
 import test from 'node:test';
 
 import { removeGitRepositoryEnv, withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const SCANNED = ['scripts', 'clients/web/scripts', 'clients/web/tests', 'migrator'];
@@ -98,7 +99,7 @@ export function gitEnvironmentViolations(text) {
   return violations;
 }
 
-test('HS2-KKDZF4 every Node git spawn uses the scrubbed repository environment', () => {
+test('HS2-KKDZF4 every Node git spawn uses the scrubbed repository environment', ROOT_TEST_OPTIONS, () => {
   const self = resolve(import.meta.filename);
   const failures = sources()
     .filter((path) => path !== self)
@@ -108,7 +109,7 @@ test('HS2-KKDZF4 every Node git spawn uses the scrubbed repository environment',
   assert.deepEqual(failures, []);
 });
 
-test('HS2-KKDZF4 the scan rejects each way a fixture can inherit the hook environment', () => {
+test('HS2-KKDZF4 the scan rejects each way a fixture can inherit the hook environment', ROOT_TEST_OPTIONS, () => {
   const header = "import { execFileSync, spawnSync } from 'node:child_process';\n";
   const clean = `${header}import { withoutGitRepositoryEnv } from './repository-env.mjs';\n`;
   assert.deepEqual(gitEnvironmentViolations(`${header}execFileSync('git', ['status'], { env: {} });`), [
@@ -133,7 +134,7 @@ test('HS2-KKDZF4 the scan rejects each way a fixture can inherit the hook enviro
   );
 });
 
-test('HS2-KKDZF4 the local gate scrubs the repository environment before any stage', () => {
+test('HS2-KKDZF4 the local gate scrubs the repository environment before any stage', ROOT_TEST_OPTIONS, () => {
   const gate = readFileSync(join(root, 'scripts/local-gate.mjs'), 'utf8');
   const entry = gate.indexOf('if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {');
   assert.ok(entry > 0);

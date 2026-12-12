@@ -15,6 +15,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const source = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /**
@@ -88,7 +89,7 @@ function fixture() {
   return { root, repo, dispose: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test('HS2-3NXPGC fixture Git reads the isolated test config, so no detached maintenance outlives a case', () => {
+test('HS2-3NXPGC fixture Git reads the isolated test config, so no detached maintenance outlives a case', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     assert.equal(run('git', ['config', '--get', 'maintenance.auto'], f.repo).trim(), 'false');
@@ -103,12 +104,12 @@ test('HS2-3NXPGC fixture Git reads the isolated test config, so no detached main
   assert.equal(existsSync(f.root), false);
 });
 
-test('HS2-RS0FFT required gate uses receipt validation without an environment bypass', () => {
+test('HS2-RS0FFT required gate uses receipt validation without an environment bypass', ROOT_TEST_OPTIONS, () => {
   assert.match(readFileSync(resolve(source, 'scripts/check.sh'), 'utf8'), /local-gate\.mjs/);
   assert.doesNotMatch(readFileSync(resolve(source, '.githooks/pre-push'), 'utf8'), /HOTSHEET_GATE_PASSED_TREE/);
 });
 
-test('HS2-BND42N reserves main to push a gated tree and rejects direct main push', () => {
+test('HS2-BND42N reserves main to push a gated tree and rejects direct main push', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const log = resolve(f.root, 'gate.log');
@@ -159,7 +160,7 @@ test('HS2-BND42N reserves main to push a gated tree and rejects direct main push
   }
 });
 
-test('HS2-CD3D2T pre-commit rejects staged whitespace before formatting', () => {
+test('HS2-CD3D2T pre-commit rejects staged whitespace before formatting', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const bin = resolve(f.root, 'bin');
@@ -184,7 +185,7 @@ test('HS2-CD3D2T pre-commit rejects staged whitespace before formatting', () => 
   }
 });
 
-test('HS2-9EGWC4 pre-commit checks only whitespace for a registry-only commit', () => {
+test('HS2-9EGWC4 pre-commit checks only whitespace for a registry-only commit', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const bin = resolve(f.root, 'bin');
@@ -225,7 +226,7 @@ test('HS2-9EGWC4 pre-commit checks only whitespace for a registry-only commit', 
   }
 });
 
-test('HS2-9EGWC4 pre-push lets only a registry-only fast-forward skip the gate and window', () => {
+test('HS2-9EGWC4 pre-push lets only a registry-only fast-forward skip the gate and window', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     // Without a reservation the main-window verification (run through zsh) refuses.
@@ -294,7 +295,7 @@ test('HS2-9EGWC4 pre-push lets only a registry-only fast-forward skip the gate a
   }
 });
 
-test('HS2-ENKHFH pre-push classifies large registry and mixed changes within its normal reservation path', () => {
+test('HS2-ENKHFH pre-push classifies large registry and mixed changes within its normal reservation path', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const bin = resolve(f.root, 'bin');
@@ -331,7 +332,7 @@ test('HS2-ENKHFH pre-push classifies large registry and mixed changes within its
   }
 });
 
-test('HS2-9PYNCN milestone registry entries take the registry fast paths like group entries', () => {
+test('HS2-9PYNCN milestone registry entries take the registry fast paths like group entries', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const bin = resolve(f.root, 'bin');
@@ -390,7 +391,7 @@ test('HS2-9PYNCN milestone registry entries take the registry fast paths like gr
   }
 });
 
-test('HS2-0BP0G8 pre-push lets a merge-pending-only push skip the gate but nothing else', () => {
+test('HS2-0BP0G8 pre-push lets a merge-pending-only push skip the gate but nothing else', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const bin = resolve(f.root, 'bin');
@@ -451,7 +452,7 @@ test('HS2-0BP0G8 pre-push lets a merge-pending-only push skip the gate but nothi
   }
 });
 
-test('HS2-JEC9P8 skips the gate when an unreserved push updates no refs', () => {
+test('HS2-JEC9P8 skips the gate when an unreserved push updates no refs', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const remote = resolve(f.root, 'remote.git');
@@ -482,7 +483,7 @@ test('HS2-JEC9P8 skips the gate when an unreserved push updates no refs', () => 
   }
 });
 
-test('HS2-12K3FN pre-push lets a delete-only push of non-main branches skip the gate', () => {
+test('HS2-12K3FN pre-push lets a delete-only push of non-main branches skip the gate', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const bin = resolve(f.root, 'bin');
@@ -547,7 +548,7 @@ test('HS2-12K3FN pre-push lets a delete-only push of non-main branches skip the 
   }
 });
 
-test('HS2-WRNJXN refuses to delete a local branch whose commits are on no remote branch', () => {
+test('HS2-WRNJXN refuses to delete a local branch whose commits are on no remote branch', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const remote = resolve(f.root, 'remote.git');
@@ -617,7 +618,7 @@ test('HS2-WRNJXN refuses to delete a local branch whose commits are on no remote
   }
 });
 
-test('HS2-MRQDJW a failed patch comparison cannot authorize a branch deletion', () => {
+test('HS2-MRQDJW a failed patch comparison cannot authorize a branch deletion', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const git = (...args) => run('git', args, f.repo).trim();
@@ -661,7 +662,7 @@ test('HS2-MRQDJW a failed patch comparison cannot authorize a branch deletion', 
   }
 });
 
-test('HS2-5XM9BT keeps a merge with a unique resolution even when its parents are published', () => {
+test('HS2-5XM9BT keeps a merge with a unique resolution even when its parents are published', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const git = (...args) => run('git', args, f.repo).trim();
@@ -702,7 +703,7 @@ test('HS2-5XM9BT keeps a merge with a unique resolution even when its parents ar
   }
 });
 
-test('HS2-39Y68J forced renames protect each tip before Git removes its name', () => {
+test('HS2-39Y68J forced renames protect each tip before Git removes its name', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const git = (...args) => run('git', args, f.repo).trim();
@@ -747,7 +748,7 @@ test('HS2-39Y68J forced renames protect each tip before Git removes its name', (
   }
 });
 
-test('HS2-J80X5W a transaction must leave a ref that retains each deleted tip', () => {
+test('HS2-J80X5W a transaction must leave a ref that retains each deleted tip', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {
     const git = (...args) => run('git', args, f.repo).trim();

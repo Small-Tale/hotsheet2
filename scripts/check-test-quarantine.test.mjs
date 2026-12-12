@@ -5,6 +5,7 @@ import path from "node:path";
 import test, { after } from "node:test";
 
 import { listedQuarantines, readSources, sourceMarkers, validateQuarantine } from "./check-test-quarantine.mjs";
+import { ROOT_TEST_OPTIONS } from "./root-test-options.mjs";
 
 /** HS2-SMJDWT: each fixture root is removed by its test's teardown; the suite then proves none is left. */
 const createdRoots = [];
@@ -29,7 +30,7 @@ ${rows.join("\n")}
 
 const rustRow = "| HS2-AAAAAA | rust | `crates/x/src/lib.rs` | `claims_race` | 2026-10-16 | lease timing on a loaded runner |";
 
-test("finds Rust, Vitest, and Playwright markers", () => {
+test("finds Rust, Vitest, and Playwright markers", ROOT_TEST_OPTIONS, () => {
   const markers = sourceMarkers({
     "crates/x/src/lib.rs": '#[test]\n#[ignore = "quarantine HS2-AAAAAA: lease timing"]\nfn claims_race() {}',
     "clients/web/src/a.test.ts": "it.skipIf(quarantined('HS2-BBBBBB'))('flaky', () => {});",
@@ -43,11 +44,11 @@ test("finds Rust, Vitest, and Playwright markers", () => {
   ]);
 });
 
-test("an empty list with no markers passes", () => {
+test("an empty list with no markers passes", ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(validateQuarantine({ "a.rs": "fn main() {}" }, list()), []);
 });
 
-test("every marker needs a row and every row a marker", () => {
+test("every marker needs a row and every row a marker", ROOT_TEST_OPTIONS, () => {
   const files = { "crates/x/src/lib.rs": '#[ignore = "quarantine HS2-AAAAAA: lease timing"]' };
   assert.deepEqual(validateQuarantine(files, list(rustRow)), []);
   assert.deepEqual(validateQuarantine(files, list()), [
@@ -58,14 +59,14 @@ test("every marker needs a row and every row a marker", () => {
   ]);
 });
 
-test("rows must be complete and the markers present", () => {
+test("rows must be complete and the markers present", ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(listedQuarantines(list("| HS2-AAAAAA | rust | | x | 2026-10-16 | r |")).failures, [
     "malformed quarantine row: | HS2-AAAAAA | rust | | x | 2026-10-16 | r |",
   ]);
   assert.deepEqual(validateQuarantine({}, "no markers"), ["quarantine list markers are missing"]);
 });
 
-test("reads sources under the scan roots and skips build and fixture directories", (t) => {
+test("reads sources under the scan roots and skips build and fixture directories", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const [file, text] of [
     ["crates/x/src/lib.rs", "a"],
@@ -80,7 +81,7 @@ test("reads sources under the scan roots and skips build and fixture directories
   assert.deepEqual(readSources(root), { "crates/x/src/lib.rs": "a", "clients/web/tests/s.spec.ts": "d" });
 });
 
-test("the repository's quarantine list matches its markers", () => {
+test("the repository's quarantine list matches its markers", ROOT_TEST_OPTIONS, () => {
   const root = path.resolve(import.meta.dirname, "..");
   assert.deepEqual(validateQuarantine(readSources(root), fs.readFileSync(path.join(root, "docs/test-quarantine.md"), "utf8")), []);
 });

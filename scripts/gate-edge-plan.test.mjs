@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { edgePreview, edgePreviewForRepo, rustConsumersFromMetadata, rustPrivateBodyOnly } from './gate-edge-plan.mjs';
 import { parseCheckScript, plan } from './gate-plan.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const rustPath = 'crates/hotsheet-cli/src/broken_pipe.rs';
@@ -40,7 +41,7 @@ function cargoMetadataFixture(extraPackages = []) {
   return { workspace_members: packages.map(({ id }) => id), packages };
 }
 
-test('HS2-A9KKS6 validates the declared Cargo graph in smaller and larger workspaces', () => {
+test('HS2-A9KKS6 validates the declared Cargo graph in smaller and larger workspaces', ROOT_TEST_OPTIONS, () => {
   const small = cargoMetadataFixture();
   small.packages.push({ id: 'registry:serde', name: 'serde', dependencies: [] });
   assert.deepEqual(rustConsumersFromMetadata(small, 'hotsheet-cli'), [
@@ -63,7 +64,7 @@ test('HS2-A9KKS6 validates the declared Cargo graph in smaller and larger worksp
   ]);
 });
 
-test('HS2-A9KKS6 refuses missing, duplicate and dangling Cargo graph records', () => {
+test('HS2-A9KKS6 refuses missing, duplicate and dangling Cargo graph records', ROOT_TEST_OPTIONS, () => {
   const cases = [
     ['missing lists', {}],
     [
@@ -92,7 +93,7 @@ test('HS2-A9KKS6 refuses missing, duplicate and dangling Cargo graph records', (
   for (const [reason, graph] of cases) assert.equal(rustConsumersFromMetadata(graph, 'hotsheet-cli'), null, reason);
 });
 
-test('HS2-55MWQ9 private Rust body changes name direct tests and all Cargo consumers', () => {
+test('HS2-55MWQ9 private Rust body changes name direct tests and all Cargo consumers', ROOT_TEST_OPTIONS, () => {
   const before = readFileSync(join(root, rustPath), 'utf8');
   const after = before.replace('message.contains("Broken pipe")', 'message.contains("broken pipe")');
   assert.equal(rustPrivateBodyOnly(before, after), true);
@@ -111,7 +112,7 @@ test('HS2-55MWQ9 private Rust body changes name direct tests and all Cargo consu
   );
 });
 
-test('HS2-DNNM6M resolves the declared workspace and falls back for ambiguous metadata', () => {
+test('HS2-DNNM6M resolves the declared workspace and falls back for ambiguous metadata', ROOT_TEST_OPTIONS, () => {
   const cli = { id: 'cli', name: 'hotsheet-cli', dependencies: [] };
   const unrelated = { id: 'leaf', name: 'hotsheet-leaf', dependencies: [] };
   const consumer = {
@@ -139,7 +140,7 @@ test('HS2-DNNM6M resolves the declared workspace and falls back for ambiguous me
   for (const graph of ambiguous) assert.equal(rustConsumersFromMetadata(graph, cli.name), null);
 });
 
-test('HS2-55MWQ9 public, mixed, missing, and ambiguous Rust changes retain the broad gate', () => {
+test('HS2-55MWQ9 public, mixed, missing, and ambiguous Rust changes retain the broad gate', ROOT_TEST_OPTIONS, () => {
   const before = readFileSync(join(root, rustPath), 'utf8');
   const consumers = ['hotsheet-cli', 'hotsheet-mcp', 'hotsheet-server'];
   for (const after of [
@@ -163,7 +164,7 @@ test('HS2-55MWQ9 public, mixed, missing, and ambiguous Rust changes retain the b
   assert.equal(edgePreview({ changes: ['scripts/check.sh'] }).mode, 'broad');
 });
 
-test('HS2-55MWQ9 private web module has public-contract and shipped-parent checks', () => {
+test('HS2-55MWQ9 private web module has public-contract and shipped-parent checks', ROOT_TEST_OPTIONS, () => {
   const candidate = edgePreview({ changes: [webPath], webBoundaryReady: true });
   assert.equal(candidate.mode, 'candidate');
   assert.ok(candidate.suggestedStages.some((item) => item.command.includes('src/trailing-task.test.ts')));
@@ -176,7 +177,7 @@ test('HS2-55MWQ9 private web module has public-contract and shipped-parent check
   );
 });
 
-test('HS2-55MWQ9 representative private, public-contract and cross-package plans retain full affected checks', () => {
+test('HS2-55MWQ9 representative private, public-contract and cross-package plans retain full affected checks', ROOT_TEST_OPTIONS, () => {
   const required = (path) => plan({ stages: fullStages, changes: [path] });
   const privateWeb = required(webPath);
   assert.ok(privateWeb.stages.some((item) => item.selected && item.command === 'npm run test:unit'));
@@ -201,7 +202,7 @@ test('HS2-55MWQ9 representative private, public-contract and cross-package plans
   assert.ok(unknown.stages.every((item) => item.selected));
 });
 
-test('HS2-55MWQ9 repository proof requires an existing changed private file and all boundary inputs', (t) => {
+test('HS2-55MWQ9 repository proof requires an existing changed private file and all boundary inputs', ROOT_TEST_OPTIONS, (t) => {
   const repo = mkdtempSync(join(tmpdir(), 'hs2-55mwq9-edge-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const put = (path, body) => {

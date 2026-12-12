@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import test from 'node:test';
 import { BASELINE_PATH, isProductionRustSource, swallowedResults, unreasonedCounts } from './swallowed-results.mjs';
+import { ROOT_TEST_OPTIONS, ROOT_TEST_TIMEOUT_MS } from './root-test-options.mjs';
 
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 
-test('HS2-J0T5TF keeps a ten-minute default per test across the test runners', () => {
+test('HS2-J0T5TF keeps a ten-minute default per test across the test runners', ROOT_TEST_OPTIONS, () => {
   for (const file of ['.config/nextest.toml', 'clients/web/src-tauri/.config/nextest.toml'])
     assert.match(read(file), /slow-timeout = \{ period = "60s", terminate-after = 10 \}/u, file);
   for (const file of ['clients/web/playwright.config.ts', 'spikes/kerf-webawesome/playwright.config.ts'])
@@ -19,11 +21,64 @@ test('HS2-J0T5TF keeps a ten-minute default per test across the test runners', (
     assert.match(read(file), /^    testTimeout: 10 \* 60_000,/mu, file);
     assert.match(read(file), /^    hookTimeout: 10 \* 60_000,/mu, file);
   }
-  for (const file of ['scripts/check-full.sh', '.github/workflows/ci.yml'])
-    assert.doesNotMatch(read(file), /\bnode --test (?!--test-timeout=600000 )/u, file);
+  assert.equal(ROOT_TEST_TIMEOUT_MS, 600_000);
 });
 
-test('HS2-A47SCQ keeps one generated instruction owner and the local rule', () => {
+test('HS2-WVN2R3 preserves Node file isolation with independent root test deadlines', ROOT_TEST_OPTIONS, () => {
+  for (const file of ['scripts/check-full.sh', 'scripts/gate-plan.mjs', '.github/workflows/ci.yml'])
+    assert.doesNotMatch(read(file), /--test-(?:timeout|isolation)\b/u, file);
+
+  const tests = readdirSync(new URL('.', import.meta.url)).filter((name) => name.endsWith('.test.mjs'));
+  for (const file of tests) {
+    const source = read(`scripts/${file}`);
+    assert.match(source, /^import [^\n]+ from ['"]node:test['"];$/mu, file);
+    assert.match(source, /^import \{ ROOT_TEST_OPTIONS[^\n]* \} from ['"]\.\/root-test-options\.mjs['"];$/mu, file);
+    assert.match(source, /\btest\(\s*[^\n]*,\s*(?:\{\s*\.\.\.)?ROOT_TEST_OPTIONS,/u, file);
+  }
+});
+
+test('HS2-WVN2R3 applies the root default separately to each case', ROOT_TEST_OPTIONS, (context) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hs2-node-deadlines-'));
+  context.after(() => rmSync(dir, { recursive: true, force: true }));
+  const timeout = 400;
+  // Keep the same shared options and shorten only the configured duration.
+  const options = read('scripts/root-test-options.mjs').replace(
+    /^export const ROOT_TEST_TIMEOUT_MS = [^;]+;$/mu,
+    `export const ROOT_TEST_TIMEOUT_MS = ${timeout};`,
+  );
+  writeFileSync(join(dir, 'root-test-options.mjs'), options);
+  const fixture = join(dir, 'probe.test.mjs');
+  writeFileSync(
+    fixture,
+    `import { setTimeout as pause } from 'node:timers/promises';
+import test, { it } from 'node:test';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
+for (let i = 1; i <= 3; i++) test('serial case ' + i, ROOT_TEST_OPTIONS, () => pause(180));
+test('default deadline', ROOT_TEST_OPTIONS, () => pause(800));
+it('explicit deadline', { ...ROOT_TEST_OPTIONS, timeout: 35 }, () => pause(800));
+`,
+  );
+
+  const env = withoutGitRepositoryEnv(process.env);
+  // The fixture needs its own isolated runner, outside the parent's test context.
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_OPTIONS;
+  const probe = spawnSync(process.execPath, ['--test', '--test-reporter=tap', fixture], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    env,
+  });
+  assert.ifError(probe.error);
+  assert.equal(probe.status, 1, probe.stderr);
+  assert.match(probe.stdout, /^# pass 3$/mu);
+  assert.match(probe.stdout, /^# cancelled 2$/mu);
+  assert.match(probe.stdout, /not ok 4 - default deadline[\s\S]*?test timed out after 400ms/u);
+  assert.match(probe.stdout, /not ok 5 - explicit deadline[\s\S]*?test timed out after 35ms/u);
+  assert.match(probe.stdout, /^  location: '[^\r\n]+[\\/]probe\.test\.mjs:5:1'$/mu);
+  assert.match(probe.stdout, /^  location: '[^\r\n]+[\\/]probe\.test\.mjs:6:1'$/mu);
+});
+
+test('HS2-A47SCQ keeps one generated instruction owner and the local rule', ROOT_TEST_OPTIONS, () => {
   const agents = read('AGENTS.md');
   const local = read('.rulesync/rules/project-local.md')
     .replace(/^---\n[\s\S]*?\n---\n/, '')
@@ -43,7 +98,7 @@ test('HS2-A47SCQ keeps one generated instruction owner and the local rule', () =
   assert.match(agents, /\.agents\/skills\/hotsheet\/SKILL\.md/);
 });
 
-test('HS2-5SGJYQ shares the Rulesync owner while keeping guidance sources local', () => {
+test('HS2-5SGJYQ shares the Rulesync owner while keeping guidance sources local', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(JSON.parse(read('.hotsheet2/guidance-owner.json')), {
     owner: 'rulesync',
     schema_version: 1,
@@ -63,7 +118,7 @@ test('HS2-5SGJYQ shares the Rulesync owner while keeping guidance sources local'
 // is retired. Raise the ceiling only with a measured, reviewed reason.
 const ROOT_INSTRUCTION_CEILING = 40_000;
 
-test('HS2-JQAWX6 selects the essential shared rules inside a measured instruction budget', () => {
+test('HS2-JQAWX6 selects the essential shared rules inside a measured instruction budget', ROOT_TEST_OPTIONS, () => {
   const agents = read('AGENTS.md');
   const selection = JSON.parse(read('guidance/rulesync/project-selection.json'));
   const bytes = Buffer.byteLength(agents, 'utf8');
@@ -87,7 +142,7 @@ test('HS2-JQAWX6 selects the essential shared rules inside a measured instructio
   assert.match(agents, /Push policy: `push-per-ticket`/);
 });
 
-test('HS2-5BNWVN keeps the shared provisional gate and local assignment rules', () => {
+test('HS2-5BNWVN keeps the shared provisional gate and local assignment rules', ROOT_TEST_OPTIONS, () => {
   const agents = read('AGENTS.md');
   assert.equal(agents.match(/Provisional dependents \(opt-in\)/g)?.length, 1);
   assert.match(agents, /committed speculation policy.*pending covering gate/);
@@ -101,7 +156,7 @@ test('HS2-5BNWVN keeps the shared provisional gate and local assignment rules', 
   );
 });
 
-test('HS2-DKSN1H installs the selected playbook skills in both tool mirrors', () => {
+test('HS2-DKSN1H installs the selected playbook skills in both tool mirrors', ROOT_TEST_OPTIONS, () => {
   const selection = JSON.parse(read('guidance/rulesync/project-selection.json'));
   assert.deepEqual(selection.skills, ['ui-ux-review', 'security-review', 'feature-health']);
   for (const skill of selection.skills) {
@@ -111,7 +166,7 @@ test('HS2-DKSN1H installs the selected playbook skills in both tool mirrors', ()
   }
 });
 
-test('HS2-XJRJ9Z keeps the reviewed local guidance once in generated instructions', () => {
+test('HS2-XJRJ9Z keeps the reviewed local guidance once in generated instructions', ROOT_TEST_OPTIONS, () => {
   const agents = read('AGENTS.md');
   const local = read('.rulesync/rules/project-local.md')
     .replace(/^---\n[\s\S]*?\n---\n/, '')
@@ -119,7 +174,7 @@ test('HS2-XJRJ9Z keeps the reviewed local guidance once in generated instruction
   assert.equal(agents.split(local).length - 1, 1);
 });
 
-test('HS2-EJ8JTG pins authoritative tier tags and analyzed T2 testing', () => {
+test('HS2-EJ8JTG pins authoritative tier tags and analyzed T2 testing', ROOT_TEST_OPTIONS, () => {
   const local = read('.rulesync/rules/project-local.md');
   const agents = read('AGENTS.md');
   const worker = read('plugins/shared/role-skills/hotsheet-worker.md');
@@ -140,7 +195,7 @@ test('HS2-EJ8JTG pins authoritative tier tags and analyzed T2 testing', () => {
   assert.match(integrator, /Record deferred\s+checks and the covering main CI run in the completion note/);
 });
 
-test('HS2-ZGS7JP the CI First deviation keeps the push protections and attributes red CI', () => {
+test('HS2-ZGS7JP the CI First deviation keeps the push protections and attributes red CI', ROOT_TEST_OPTIONS, () => {
   for (const source of [read('.rulesync/rules/project-local.md'), read('AGENTS.md')]) {
     assert.match(
       source,
@@ -155,7 +210,7 @@ test('HS2-ZGS7JP the CI First deviation keeps the push protections and attribute
   }
 });
 
-test('HS2-8C276F switches to host-only verification during a CI outage and restores the configured strategy', () => {
+test('HS2-8C276F switches to host-only verification during a CI outage and restores the configured strategy', ROOT_TEST_OPTIONS, () => {
   for (const file of ['.rulesync/rules/project-local.md', 'AGENTS.md', 'docs/34-development-strategies.md']) {
     const source = read(file);
     const [, section] = source.split('CI outage fallback (HS2-8C276F)');
@@ -173,7 +228,7 @@ test('HS2-8C276F switches to host-only verification during a CI outage and resto
   }
 });
 
-test('HS2-8XMVEM scopes the normal CI budget and completion evidence to available CI', () => {
+test('HS2-8XMVEM scopes the normal CI budget and completion evidence to available CI', ROOT_TEST_OPTIONS, () => {
   for (const file of ['.rulesync/rules/project-local.md', 'AGENTS.md']) {
     const source = read(file).replace(/\s+/g, ' ');
     assert.match(
@@ -191,7 +246,7 @@ test('HS2-8XMVEM scopes the normal CI budget and completion evidence to availabl
   }
 });
 
-test('HS2-39D5YS requires an explicit integration record before worker cleanup', () => {
+test('HS2-39D5YS requires an explicit integration record before worker cleanup', ROOT_TEST_OPTIONS, () => {
   const integrator = read('plugins/shared/role-skills/hotsheet-integrator.md');
   assert.match(integrator, /scripts\/integration-record\.mjs/);
   assert.match(integrator, /--ticket\s+@<project-id>\/<connection-id>:<native-id>/);
@@ -200,7 +255,7 @@ test('HS2-39D5YS requires an explicit integration record before worker cleanup',
   assert.match(integrator, /integration record is durable/);
 });
 
-test('HS2-HR3ZX4 finalization invokes guarded worktree cleanup', () => {
+test('HS2-HR3ZX4 finalization invokes guarded worktree cleanup', ROOT_TEST_OPTIONS, () => {
   for (const file of ['plugins/codex/SKILL.md', 'plugins/claude/SKILL.md']) {
     const skill = read(file);
     assert.match(skill, /After green covering main CI, complete the ticket and release its claim/);
@@ -212,7 +267,7 @@ test('HS2-HR3ZX4 finalization invokes guarded worktree cleanup', () => {
   assert.match(integrator, /--operation <assignment-id>/);
 });
 
-test('HS2-MFD44D runs notification process transitions on native Windows', () => {
+test('HS2-MFD44D runs notification process transitions on native Windows', ROOT_TEST_OPTIONS, () => {
   // HS2-WSE3FJ: the daily platform workflow's Windows targets run the whole nextest workspace,
   // which includes the hotsheet-notify hs2_mfd44d process regressions.
   const workflow = read('.github/workflows/platforms.yml');
@@ -227,7 +282,7 @@ test('HS2-MFD44D runs notification process transitions on native Windows', () =>
   assert.match(targets, /runner: 'windows-11-arm'/);
 });
 
-test('HS2-F9062F makes effective strategy resolution and precedence executable guidance', () => {
+test('HS2-F9062F makes effective strategy resolution and precedence executable guidance', ROOT_TEST_OPTIONS, () => {
   const local = read('.rulesync/rules/project-local.md');
   const agents = read('AGENTS.md');
   for (const text of [local, agents]) {
@@ -268,7 +323,7 @@ test('HS2-F9062F makes effective strategy resolution and precedence executable g
   }
 });
 
-test('HS2-Q390N2 pins the explicit standalone fast-push deviation', () => {
+test('HS2-Q390N2 pins the explicit standalone fast-push deviation', ROOT_TEST_OPTIONS, () => {
   for (const source of [read('.rulesync/rules/project-local.md'), read('AGENTS.md')]) {
     assert.match(source, /scripts\/push\.sh --standalone\s+--skip-tests/);
     assert.match(
@@ -279,7 +334,7 @@ test('HS2-Q390N2 pins the explicit standalone fast-push deviation', () => {
   }
 });
 
-test('HS2-M0ANR4 role skills keep completed side-branch work on merge-pending/<SLUG>', () => {
+test('HS2-M0ANR4 role skills keep completed side-branch work on merge-pending/<SLUG>', ROOT_TEST_OPTIONS, () => {
   const worker = read('plugins/shared/role-skills/hotsheet-worker.md');
   const integrator = read('plugins/shared/role-skills/hotsheet-integrator.md');
   const dispatcher = read('plugins/shared/role-skills/hotsheet-dispatcher.md');
@@ -367,7 +422,7 @@ const machinePath = ([, home, encoded, volume]) => ({
   name: machinePathName(home ?? encoded ?? volume),
 });
 
-test('HS2-FXF07C tracked files carry no machine-local home or volume paths', () => {
+test('HS2-FXF07C tracked files carry no machine-local home or volume paths', ROOT_TEST_OPTIONS, () => {
   const violations = [];
   const used = new Set();
   for (const file of trackedFiles()) {
@@ -399,7 +454,7 @@ test('HS2-FXF07C tracked files carry no machine-local home or volume paths', () 
   }
 });
 
-test('HS2-FXF07C the machine-path scan rejects real-looking paths and accepts synthetic ones', () => {
+test('HS2-FXF07C the machine-path scan rejects real-looking paths and accepts synthetic ones', ROOT_TEST_OPTIONS, () => {
   // The probes are assembled at run time so this file never holds the paths it rejects.
   const who = ['j', 'doe'].join('');
   const disk = ['Work', 'Disk'].join('');
@@ -449,7 +504,7 @@ function rustSuppressions(text) {
   return found;
 }
 
-test('HS2-FXF07C Rust lint suppressions carry a reason with a ticket slug and stay capped per file', () => {
+test('HS2-FXF07C Rust lint suppressions carry a reason with a ticket slug and stay capped per file', ROOT_TEST_OPTIONS, () => {
   const unreasoned = [];
   const overCap = [];
   for (const file of trackedFiles('*.rs')) {
@@ -465,7 +520,7 @@ test('HS2-FXF07C Rust lint suppressions carry a reason with a ticket slug and st
   assert.deepEqual(overCap, [], `at most ${RUST_SUPPRESSIONS_PER_FILE} lint suppressions per Rust file`);
 });
 
-test('HS2-FXF07C the Rust suppression scan reads every accepted reason form', () => {
+test('HS2-FXF07C the Rust suppression scan reads every accepted reason form', ROOT_TEST_OPTIONS, () => {
   const reasoned = (source) => rustSuppressions(source).map((entry) => entry.reasoned);
   assert.deepEqual(reasoned('#[allow(dead_code)]\nfn a() {}'), [false]);
   assert.deepEqual(reasoned('#[allow(dead_code)] // HS2-ABC123\nfn a() {}'), [false]);
@@ -501,7 +556,7 @@ function eslintDisables(text) {
   return found;
 }
 
-test('HS2-DJ4BX5 ESLint disables carry a reason with a ticket slug and stay capped per file', () => {
+test('HS2-DJ4BX5 ESLint disables carry a reason with a ticket slug and stay capped per file', ROOT_TEST_OPTIONS, () => {
   const unreasoned = [];
   const overCap = [];
   for (const file of trackedFiles(...ESLINT_SOURCES)) {
@@ -517,7 +572,7 @@ test('HS2-DJ4BX5 ESLint disables carry a reason with a ticket slug and stay capp
   assert.deepEqual(overCap, [], `at most ${ESLINT_DISABLES_PER_FILE} ESLint disables per file`);
 });
 
-test('HS2-DJ4BX5 the ESLint disable scan reads every directive form', () => {
+test('HS2-DJ4BX5 the ESLint disable scan reads every directive form', ROOT_TEST_OPTIONS, () => {
   // Probes are assembled at run time so this file never holds a directive it would reject.
   const d = ['eslint', 'disable'].join('-');
   const reasoned = (source) => eslintDisables(source).map((entry) => entry.reasoned);
@@ -540,7 +595,7 @@ test('HS2-DJ4BX5 the ESLint disable scan reads every directive form', () => {
 // config rejects them in web source; this covers every tracked text file, in each comment syntax.
 const PRETTIER_IGNORE = /^[ \t]*(?:\/\/|\/\*|\{\/\*|<!--|#)[ \t]*prettier-ignore\b/gm;
 
-test('HS2-DJ4BX5 no tracked file carries a prettier-ignore directive', () => {
+test('HS2-DJ4BX5 no tracked file carries a prettier-ignore directive', ROOT_TEST_OPTIONS, () => {
   const found = [];
   for (const file of trackedFiles()) {
     const text = trackedText(file);
@@ -552,7 +607,7 @@ test('HS2-DJ4BX5 no tracked file carries a prettier-ignore directive', () => {
   assert.deepEqual(found, [], 'let the formatter own layout; restructure the code instead');
 });
 
-test('HS2-DJ4BX5 the prettier-ignore scan finds directives but not prose', () => {
+test('HS2-DJ4BX5 the prettier-ignore scan finds directives but not prose', ROOT_TEST_OPTIONS, () => {
   const p = ['prettier', 'ignore'].join('-');
   const hits = (source) => (source.match(PRETTIER_IGNORE) ?? []).length;
   assert.equal(hits(`// ${p}\nconst a = [1,2];`), 1);
@@ -562,7 +617,7 @@ test('HS2-DJ4BX5 the prettier-ignore scan finds directives but not prose', () =>
 
 // HS2-59F69Y: every npm script the instructions name, as `npm run <script>` or as the Kerf root
 // check's `kerf:check`, exists in the root or web package, so guidance never names a missing gate.
-test('HS2-59F69Y names only npm scripts that exist', () => {
+test('HS2-59F69Y names only npm scripts that exist', ROOT_TEST_OPTIONS, () => {
   const agents = read('AGENTS.md');
   const scripts = new Set(
     ['package.json', 'clients/web/package.json'].flatMap((name) => Object.keys(JSON.parse(read(name)).scripts ?? {})),
@@ -576,7 +631,7 @@ test('HS2-59F69Y names only npm scripts that exist', () => {
 // HS2-FW64Z1: the broker protocol module owns the one classification of an "unsupported" reply
 // (`Response::is_unsupported_request`), and terminal routes report broker failures through
 // `ApiError::terminal_broker` with a stable code instead of a bare 500.
-test('HS2-FW64Z1 no Rust caller matches broker reply text or returns an untyped broker 500', () => {
+test('HS2-FW64Z1 no Rust caller matches broker reply text or returns an untyped broker 500', ROOT_TEST_OPTIONS, () => {
   const owner = 'crates/hotsheet-terminals/src/broker.rs';
   const textMatch = /starts_with\(\s*"bad request/;
   const untyped = /INTERNAL_SERVER_ERROR,\s*format!\(\s*"broker: /;
@@ -594,7 +649,7 @@ test('HS2-FW64Z1 no Rust caller matches broker reply text or returns an untyped 
 // HS2-536K1P: a production `let _ = ...;` or `expr.ok();` that throws a failure away logs it or
 // carries a reason comment (docs/04 Diagnostics, HS2-PD8NJ6). Files keep at most their baseline
 // count of unreasoned discards; a file below its entry must lower it, so the cap only decreases.
-test('HS2-536K1P unreasoned discarded results stay at or below the per-file baseline', () => {
+test('HS2-536K1P unreasoned discarded results stay at or below the per-file baseline', ROOT_TEST_OPTIONS, () => {
   const baseline = JSON.parse(read(BASELINE_PATH)).files;
   const counts = unreasonedCounts();
   const raised = [];
@@ -609,7 +664,7 @@ test('HS2-536K1P unreasoned discarded results stay at or below the per-file base
   assert.deepEqual(stale, [], 'lower the cap: run `node scripts/swallowed-results.mjs --write`');
 });
 
-test('HS2-536K1P the discard scan reads reasons, bindings and test scopes', () => {
+test('HS2-536K1P the discard scan reads reasons, bindings and test scopes', ROOT_TEST_OPTIONS, () => {
   const reasoned = (source) => swallowedResults(source).map((entry) => entry.reasoned);
   const d = ['let', '_ ='].join(' ');
   assert.deepEqual(reasoned(`fn a() { ${d} tx.send(1); }`), [false]);
@@ -645,7 +700,7 @@ const CARGO_INSTALL = /\bcargo install(?![\w-])[^\n&;|`"')]*/g;
 const unlockedCargoInstalls = (text) =>
   [...text.matchAll(CARGO_INSTALL)].filter((match) => !/(?:^|\s)--locked(?![\w-])/.test(match[0]));
 
-test('HS2-YND25G every cargo install command uses the committed lockfile', () => {
+test('HS2-YND25G every cargo install command uses the committed lockfile', ROOT_TEST_OPTIONS, () => {
   const violations = [];
   for (const file of trackedFiles()) {
     // This file names the command in prose and assembles its rejected probes at run time.
@@ -659,7 +714,7 @@ test('HS2-YND25G every cargo install command uses the committed lockfile', () =>
   assert.deepEqual(violations, [], 'add --locked so installed binaries use the dependency versions CI tests');
 });
 
-test('HS2-YND25G the cargo install scan reads each command separately', () => {
+test('HS2-YND25G the cargo install scan reads each command separately', ROOT_TEST_OPTIONS, () => {
   // Assembled at run time so this file never holds the commands it rejects.
   const install = ['cargo', 'install'].join(' ');
   const hits = (text) => unlockedCargoInstalls(text).map((match) => match[0].trim());
@@ -695,7 +750,7 @@ const rustVersionMismatches = (toolchainText, manifests) => {
   return mismatches;
 };
 
-test('HS2-EGKPBP rust-version matches the pinned toolchain channel', () => {
+test('HS2-EGKPBP rust-version matches the pinned toolchain channel', ROOT_TEST_OPTIONS, () => {
   const manifests = Object.fromEntries(RUST_VERSION_MANIFESTS.map((file) => [file, read(file)]));
   assert.deepEqual(
     rustVersionMismatches(read('rust-toolchain.toml'), manifests),
@@ -704,7 +759,7 @@ test('HS2-EGKPBP rust-version matches the pinned toolchain channel', () => {
   );
 });
 
-test('HS2-EGKPBP the rust-version check catches a mismatch', () => {
+test('HS2-EGKPBP the rust-version check catches a mismatch', ROOT_TEST_OPTIONS, () => {
   const toolchain = '[toolchain]\nchannel = "1.97.0"\n';
   const check = (manifest) => rustVersionMismatches(toolchain, { 'a/Cargo.toml': manifest });
   assert.deepEqual(check('rust-version = "1.97"\n'), []);

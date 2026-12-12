@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
 import { buildGateReview, formatGateReview, parseReviewArgs } from './gate-review.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const day = 86_400_000;
 const gate = 'gate:.:0123456789abcdef';
@@ -68,7 +69,7 @@ function fixture() {
   return { attempts: [...local, ...ci, ci[0]] }; // CI import replay is idempotent.
 }
 
-test('HS2-6QEZB0 separates local/CI cohorts and preserves fail-fast denominators and reuse', () => {
+test('HS2-6QEZB0 separates local/CI cohorts and preserves fail-fast denominators and reuse', ROOT_TEST_OPTIONS, () => {
   const report = buildGateReview(fixture(), { sort: 'name' });
   assert.equal(report.retainedAttempts, 5);
   const local = report.cohorts.find((cohort) => cohort.source === 'local');
@@ -93,7 +94,7 @@ test('HS2-6QEZB0 separates local/CI cohorts and preserves fail-fast denominators
   assert.equal(ci.observedRecoveries, 1);
 });
 
-test('HS2-6QEZB0 keeps parallel file and case compute separate from gate wall time', () => {
+test('HS2-6QEZB0 keeps parallel file and case compute separate from gate wall time', ROOT_TEST_OPTIONS, () => {
   const report = buildGateReview(fixture(), { source: 'local', area: 'vitest' });
   const vitest = report.cohorts[0].areas[0].stages[0];
   assert.equal(vitest.files[0].metrics.cost.totalMs, 60);
@@ -106,7 +107,7 @@ test('HS2-6QEZB0 keeps parallel file and case compute separate from gate wall ti
   assert.match(formatGateReview(report), /may overlap/);
 });
 
-test('HS2-6QEZB0 keeps nextest case names under an unknown source file while retaining mapped files', () => {
+test('HS2-6QEZB0 keeps nextest case names under an unknown source file while retaining mapped files', ROOT_TEST_OPTIONS, () => {
   const rustFile = 'nextest:crates/hotsheet-cli/tests/cli.rs';
   const rustCase = 'nextest:hotsheet-cli::cli cli::opens_synthetic_project';
   const playwrightFile = 'playwright:tests/synthetic.spec.ts';
@@ -127,7 +128,7 @@ test('HS2-6QEZB0 keeps nextest case names under an unknown source file while ret
   assert.deepEqual(areas.find((item) => item.id === 'playwright').stages[0].files[0].cases.map((item) => item.id), [playwrightCase]);
 });
 
-test('HS2-6QEZB0 reports sparse and missing data without fabricated rates or unsafe identifiers', () => {
+test('HS2-6QEZB0 reports sparse and missing data without fabricated rates or unsafe identifiers', ROOT_TEST_OPTIONS, () => {
   const history = fixture();
   history.attempts[0].checks.push(check('/Users/private/name', 'fail', 100, 'secret'));
   history.attempts[0].checks.push(check(gate, 'fail', null, 'customer text'));
@@ -146,7 +147,7 @@ test('HS2-6QEZB0 reports sparse and missing data without fabricated rates or uns
   );
 });
 
-test('HS2-6QEZB0 compares only observed periods within one source and platform cohort', () => {
+test('HS2-6QEZB0 compares only observed periods within one source and platform cohort', ROOT_TEST_OPTIONS, () => {
   const history = {
     attempts: [
       attempt('a', day, [check(gate, 'pass', 10)]),
@@ -164,7 +165,7 @@ test('HS2-6QEZB0 compares only observed periods within one source and platform c
   assert.equal(report.cohorts[0].areas[0].stages.find((stage) => stage.id === gate).metrics.fail, 0);
 });
 
-test('HS2-6QEZB0 does not call a pass-before-failure sequence a recovery', () => {
+test('HS2-6QEZB0 does not call a pass-before-failure sequence a recovery', ROOT_TEST_OPTIONS, () => {
   const history = fixture();
   const first = history.attempts.find((attempt) => attempt.id === 'ci:run:1:job:1');
   const second = history.attempts.find((attempt) => attempt.id === 'ci:run:2:job:1');
@@ -173,7 +174,7 @@ test('HS2-6QEZB0 does not call a pass-before-failure sequence a recovery', () =>
   assert.equal(buildGateReview(history, { source: 'ci' }).cohorts[0].observedRecoveries, 0);
 });
 
-test('HS2-6QEZB0 CLI filters and exports a real bounded ledger without requiring a browser', (t) => {
+test('HS2-6QEZB0 CLI filters and exports a real bounded ledger without requiring a browser', ROOT_TEST_OPTIONS, (t) => {
   const root = mkdtempSync(join(tmpdir(), 'hs2-6qezb0-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const history = join(root, 'history.json');

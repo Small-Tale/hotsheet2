@@ -18,6 +18,7 @@ import {
   workflowRuns,
 } from './browser-engines.mjs';
 import { browserEvidence } from './local-gate.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const repo = new URL('..', import.meta.url).pathname;
 const read = (path) => readFileSync(join(repo, path), 'utf8');
@@ -29,14 +30,14 @@ const specs = {
   'tests/profile.spec.ts': { use: 'firefox', launched: [], optIn: ['HOTSHEET_PROFILE'] },
 };
 
-test('HS2-HW6VED the config default is Chromium and an unknown config shape is refused', () => {
+test('HS2-HW6VED the config default is Chromium and an unknown config shape is refused', ROOT_TEST_OPTIONS, () => {
   assert.equal(defaultEngine(read('clients/web/playwright.config.ts')), 'chromium');
   assert.equal(defaultEngine("export default defineConfig({ use: { browserName: 'webkit' } });"), 'webkit');
   assert.throws(() => defaultEngine('export default defineConfig({ projects: [] });'), /projects/);
   assert.throws(() => defaultEngine("use: { browserName: 'netscape' }"), /Unknown/);
 });
 
-test('HS2-HW6VED specs report launched engines, browserName overrides and whole-file opt-ins', () => {
+test('HS2-HW6VED specs report launched engines, browserName overrides and whole-file opt-ins', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(
     specEngines(
       "import { expect, test, webkit, type Page } from '@playwright/test';\nconst b = await webkit.launch();",
@@ -61,7 +62,7 @@ test('HS2-HW6VED specs report launched engines, browserName overrides and whole-
   assert.deepEqual(specEngines("test.skip(browserName !== 'chromium', 'x');\ntest('a', () => {});").optIn, []);
 });
 
-test('HS2-FBHPYH recognizes manual WebKit fixture launches without a raw engine import', () => {
+test('HS2-FBHPYH recognizes manual WebKit fixture launches without a raw engine import', ROOT_TEST_OPTIONS, () => {
   const fixture = "import { manualWebKitTest as test } from './browser-slot';";
   assert.deepEqual(specEngines(fixture).launched, []);
   assert.deepEqual(
@@ -70,7 +71,7 @@ test('HS2-FBHPYH recognizes manual WebKit fixture launches without a raw engine 
   );
 });
 
-test('HS2-HW6VED a command resolves npm scripts and ignores non-test Playwright commands', () => {
+test('HS2-HW6VED a command resolves npm scripts and ignores non-test Playwright commands', ROOT_TEST_OPTIONS, () => {
   const scripts = { 'test:e2e': 'npm run test:fixtures && playwright test', 'test:fixtures': 'node build.mjs' };
   assert.equal(playwrightInvocation('npm run test:e2e', scripts), 'playwright test');
   assert.equal(playwrightInvocation('npm run test:fixtures', scripts), null);
@@ -88,7 +89,7 @@ test('HS2-HW6VED a command resolves npm scripts and ignores non-test Playwright 
   );
 });
 
-test('HS2-HW6VED a focused WebKit command is never reported as a full engine matrix', () => {
+test('HS2-HW6VED a focused WebKit command is never reported as a full engine matrix', ROOT_TEST_OPTIONS, () => {
   const focused = commandCoverage("playwright test tests/plain.spec.ts --browser=webkit --grep '@ci-webkit'", {
     engine: 'chromium',
     specs,
@@ -127,7 +128,7 @@ test('HS2-HW6VED a focused WebKit command is never reported as a full engine mat
   assert.throws(() => commandCoverage('npx playwright test --browser=lynx', { engine: 'chromium', specs }), /Unknown/);
 });
 
-test('HS2-HW6VED workflow steps are read per job, including block scalars and continuations', () => {
+test('HS2-HW6VED workflow steps are read per job, including block scalars and continuations', ROOT_TEST_OPTIONS, () => {
   const runs = workflowRuns(
     [
       'on:',
@@ -162,7 +163,7 @@ test('HS2-HW6VED workflow steps are read per job, including block scalars and co
   ]);
 });
 
-test('HS2-HW6VED the documented browser engine matrix equals the one derived from the workflows', () => {
+test('HS2-HW6VED the documented browser engine matrix equals the one derived from the workflows', ROOT_TEST_OPTIONS, () => {
   const doc = read('docs/12-code-organization-and-testing.md');
   const match = /<!-- browser-engine-matrix:begin -->([\s\S]*?)<!-- browser-engine-matrix:end -->/.exec(doc);
   assert.ok(match, 'docs/12 keeps the browser engine matrix between its markers');
@@ -194,7 +195,7 @@ test('HS2-HW6VED the documented browser engine matrix equals the one derived fro
   );
 });
 
-test('HS2-HW6VED every full-suite job records its actual engines in the job summary', () => {
+test('HS2-HW6VED every full-suite job records its actual engines in the job summary', ROOT_TEST_OPTIONS, () => {
   for (const [workflow, job] of [
     ['.github/workflows/ci.yml', 'browser-full-report'],
     // HS2-6CVSWX: Platforms merges each target's shard reports in its own job.
@@ -212,7 +213,7 @@ test('HS2-HW6VED every full-suite job records its actual engines in the job summ
   }
 });
 
-test('HS2-HW6VED a run report counts tests by default engine and lists spec-launched engines', () => {
+test('HS2-HW6VED a run report counts tests by default engine and lists spec-launched engines', ROOT_TEST_OPTIONS, () => {
   const report = {
     config: { projects: [{ name: '', use: {} }] },
     suites: [
@@ -243,7 +244,7 @@ test('HS2-HW6VED a run report counts tests by default engine and lists spec-laun
   );
 });
 
-test('HS2-HW6VED gate evidence annotates selected and deferred browser stages with real engines', (t) => {
+test('HS2-HW6VED gate evidence annotates selected and deferred browser stages with real engines', ROOT_TEST_OPTIONS, (t) => {
   const evidence = browserEvidence(
     repo,
     [

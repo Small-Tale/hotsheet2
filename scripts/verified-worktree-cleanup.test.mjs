@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { cleanup, command } from './verified-worktree-cleanup.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 // HS2-K7W2N0: every temp root this file creates is removed when the file's tests finish.
 const tempRoots = [];
@@ -384,7 +385,7 @@ function fixture({ cherryPick = false, batch = false, superseded = false, differ
   };
 }
 
-test('HS2-GYSR6T requires the exact linked worktree gate receipt', () => {
+test('HS2-GYSR6T requires the exact linked worktree gate receipt', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   unlinkSync(f.gate);
@@ -392,14 +393,14 @@ test('HS2-GYSR6T requires the exact linked worktree gate receipt', () => {
   assert.equal(existsSync(f.worktree), true);
 });
 
-test('HS2-GYSR6T requires the integrator receipt for a reviewed handoff', () => {
+test('HS2-GYSR6T requires the integrator receipt for a reviewed handoff', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   unlinkSync(f.integratorGate);
   assert.throws(() => cleanup({ ...f.options, operation: 'operation' }, { run: f.run }), /gate in the integrator/);
   assert.equal(existsSync(f.worktree), true);
 });
 
-test('HS2-HR3ZX4 removes only a clean verified direct worktree and branch', () => {
+test('HS2-HR3ZX4 removes only a clean verified direct worktree and branch', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   mkdirSync(join(f.worktree, 'target'));
@@ -412,7 +413,7 @@ test('HS2-HR3ZX4 removes only a clean verified direct worktree and branch', () =
   assert.equal(cleanup(f.options, { run: f.run }).state, 'already_removed');
 });
 
-test('HS2-JBDXTP refuses removal when another checkout uses the retiring Rust target', () => {
+test('HS2-JBDXTP refuses removal when another checkout uses the retiring Rust target', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   const target = join(f.worktree, 'target');
@@ -428,7 +429,7 @@ test('HS2-JBDXTP refuses removal when another checkout uses the retiring Rust ta
   assert.equal(existsSync(join(f.common, 'hotsheet-worktree-cleanup')), false);
 });
 
-test('HS2-JBDXTP finds an intermediate checkout even when the final dependency is elsewhere', () => {
+test('HS2-JBDXTP finds an intermediate checkout even when the final dependency is elsewhere', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   const consumer = join(f.root, 'consumer');
@@ -461,7 +462,7 @@ test('HS2-JBDXTP finds an intermediate checkout even when the final dependency i
   assert.equal(existsSync(f.worktree), false);
 });
 
-test('HS2-HR3ZX4 refuses dirty, locked, claimed, active, and unmerged worktrees', () => {
+test('HS2-HR3ZX4 refuses dirty, locked, claimed, active, and unmerged worktrees', ROOT_TEST_OPTIONS, () => {
   for (const condition of [
     'dirty',
     'locked',
@@ -498,7 +499,7 @@ test('HS2-HR3ZX4 refuses dirty, locked, claimed, active, and unmerged worktrees'
   }
 });
 
-test('HS2-HR3ZX4 requires a durable record for a reviewed operation', () => {
+test('HS2-HR3ZX4 requires a durable record for a reviewed operation', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   assert.throws(
     () => cleanup({ ...f.options, operation: 'operation' }, { run: f.run }),
@@ -507,7 +508,7 @@ test('HS2-HR3ZX4 requires a durable record for a reviewed operation', () => {
   assert.equal(existsSync(f.worktree), true);
 });
 
-test('HS2-HR3ZX4 verifies a cherry-picked handoff record and exact reviewed branch', () => {
+test('HS2-HR3ZX4 verifies a cherry-picked handoff record and exact reviewed branch', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ cherryPick: true });
   unlinkSync(f.gate);
   const qualified = `@${projectId}/${connection}:${native}`;
@@ -585,7 +586,7 @@ function recordSupersededReplay(f) {
   git(f.project, 'update-ref', `refs/hotsheet/integration-source/${f.replacement}`, f.replacement);
 }
 
-test('HS2-HQD4QZ removes a reviewed superseded source only after its exact replay shipped', () => {
+test('HS2-HQD4QZ removes a reviewed superseded source only after its exact replay shipped', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ cherryPick: true, batch: true, superseded: true });
   recordSupersededReplay(f);
   unlinkSync(f.integratorGate);
@@ -594,7 +595,7 @@ test('HS2-HQD4QZ removes a reviewed superseded source only after its exact repla
   assert.equal(git(f.project, 'rev-parse', `refs/hotsheet/integration-source/${f.source}`), f.source);
 });
 
-test('HS2-HQD4QZ refuses ambiguous or unlinked superseded replays', () => {
+test('HS2-HQD4QZ refuses ambiguous or unlinked superseded replays', ROOT_TEST_OPTIONS, () => {
   for (const tamper of ['notes', 'transition', 'ambiguous', 'record', 'patch', 'batch', 'receipt', 'claim', 'handles', 'dirty']) {
     const f = fixture({ cherryPick: true, batch: true, superseded: true, differentReplayPatch: tamper === 'patch' });
     recordSupersededReplay(f);
@@ -615,7 +616,7 @@ test('HS2-HQD4QZ refuses ambiguous or unlinked superseded replays', () => {
   }
 });
 
-test('HS2-EVHMV3 verifies a reviewed findings-only worktree without inventing a code gate', () => {
+test('HS2-EVHMV3 verifies a reviewed findings-only worktree without inventing a code gate', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ findings: true });
   unlinkSync(f.gate);
   assert.equal(cleanup({ ...f.options, operation: 'operation', dryRun: true }, { run: f.run }).state, 'verified');
@@ -623,7 +624,7 @@ test('HS2-EVHMV3 verifies a reviewed findings-only worktree without inventing a 
   assert.equal(cleanup({ ...f.options, operation: 'operation' }, { run: f.run }).state, 'removed');
 });
 
-test('HS2-EVHMV3 rejects incomplete findings evidence and active worktrees', () => {
+test('HS2-EVHMV3 rejects incomplete findings evidence and active worktrees', ROOT_TEST_OPTIONS, () => {
   for (const tamper of ['claim', 'phase', 'notes', 'attachment', 'head', 'ci', 'handles', 'dirty']) {
     const f = fixture({ findings: true });
     unlinkSync(f.gate);
@@ -640,7 +641,7 @@ test('HS2-EVHMV3 rejects incomplete findings evidence and active worktrees', () 
   }
 });
 
-test('HS2-EVHMV3 accepts an attributed red batch only after covering descendant CI', () => {
+test('HS2-EVHMV3 accepts an attributed red batch only after covering descendant CI', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ cherryPick: true, batch: true });
   recordReviewedHandoff(f, { proposal: false });
   unlinkSync(f.integratorGate);
@@ -660,7 +661,7 @@ test('HS2-EVHMV3 accepts an attributed red batch only after covering descendant 
   assert.equal(cleanup({ ...f.options, operation: 'operation', dryRun: true }, { run: f.run }).state, 'verified');
 });
 
-test('HS2-EVHMV3 rejects unrelated or failed red-batch correction evidence', () => {
+test('HS2-EVHMV3 rejects unrelated or failed red-batch correction evidence', ROOT_TEST_OPTIONS, () => {
   for (const tamper of ['unattributed', 'missing-followup', 'same-ci', 'same-head', 'old-ci', 'early-completed-ci',
     'noncovering-ci', 'failed-ci', 'wrong-tree', 'missing-archive', 'dirty']) {
     const f = fixture({ cherryPick: true, batch: true });
@@ -696,7 +697,7 @@ test('HS2-EVHMV3 rejects unrelated or failed red-batch correction evidence', () 
   }
 });
 
-test('HS2-EVHMV3 verifies reviewed retired code with a unique shipped replacement', () => {
+test('HS2-EVHMV3 verifies reviewed retired code with a unique shipped replacement', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ cherryPick: true, batch: true, superseded: true, retiredCode: true });
   recordSupersededReplay(f);
   unlinkSync(f.integratorGate);
@@ -705,7 +706,7 @@ test('HS2-EVHMV3 verifies reviewed retired code with a unique shipped replacemen
   assert.equal(git(f.project, 'rev-parse', `refs/hotsheet/integration-source/${f.source}`), f.source);
 });
 
-test('HS2-EVHMV3 allows a reviewed retired sibling when both have one shipped replacement', () => {
+test('HS2-EVHMV3 allows a reviewed retired sibling when both have one shipped replacement', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ cherryPick: true, batch: true, superseded: true,
     retiredCode: true, retiredCodeSibling: true });
   recordSupersededReplay(f);
@@ -713,7 +714,7 @@ test('HS2-EVHMV3 allows a reviewed retired sibling when both have one shipped re
   assert.equal(cleanup({ ...f.options, operation: 'operation', dryRun: true }, { run: f.run }).state, 'verified');
 });
 
-test('HS2-EVHMV3 refuses retired code without exact review, replacement, or archive proof', () => {
+test('HS2-EVHMV3 refuses retired code without exact review, replacement, or archive proof', ROOT_TEST_OPTIONS, () => {
   for (const tamper of ['review', 'ambiguous', 'commit', 'batch', 'archive', 'claim', 'handles', 'dirty']) {
     const f = fixture({ cherryPick: true, batch: true, superseded: true, retiredCode: true });
     recordSupersededReplay(f);
@@ -731,14 +732,14 @@ test('HS2-EVHMV3 refuses retired code without exact review, replacement, or arch
   }
 });
 
-test('HS2-X4MM1P cleans a retired findings handoff only through its unique shipped replacement', () => {
+test('HS2-X4MM1P cleans a retired findings handoff only through its unique shipped replacement', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ cherryPick: true, batch: true, retiredFindings: true });
   recordReviewedHandoff(f, { proposal: false });
   unlinkSync(f.integratorGate);
   assert.equal(cleanup({ ...f.options, operation: 'operation' }, { run: f.run }).state, 'removed');
 });
 
-test('HS2-X4MM1P refuses active, ambiguous, unmatched, or unshipped retired findings', () => {
+test('HS2-X4MM1P refuses active, ambiguous, unmatched, or unshipped retired findings', ROOT_TEST_OPTIONS, () => {
   for (const tamper of ['active', 'ambiguous', 'review', 'replacement', 'recovery', 'batch', 'receipt']) {
     const f = fixture({ cherryPick: true, batch: true, retiredFindings: true });
     recordReviewedHandoff(f, { proposal: false });
@@ -755,7 +756,7 @@ test('HS2-X4MM1P refuses active, ambiguous, unmatched, or unshipped retired find
   }
 });
 
-test('HS2-VKGV08 and HS2-54M43C accept mixed ledger spellings backed by exact cwd results', () => {
+test('HS2-VKGV08 and HS2-54M43C accept mixed ledger spellings backed by exact cwd results', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ cherryPick: true, batch: true });
   recordReviewedHandoff(f, { proposal: false });
   unlinkSync(f.integratorGate);
@@ -765,7 +766,7 @@ test('HS2-VKGV08 and HS2-54M43C accept mixed ledger spellings backed by exact cw
   assert.equal(existsSync(join(f.project, 'unrelated-local-edit.txt')), true);
 });
 
-test('HS2-8W51AA accepts an aborted attempt followed by one exact green shipped batch', () => {
+test('HS2-8W51AA accepts an aborted attempt followed by one exact green shipped batch', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ cherryPick: true, batch: true });
   recordReviewedHandoff(f, { proposal: false });
   unlinkSync(f.integratorGate);
@@ -774,7 +775,7 @@ test('HS2-8W51AA accepts an aborted attempt followed by one exact green shipped 
   assert.equal(existsSync(f.worktree), false);
 });
 
-test('HS2-8W51AA still refuses ambiguous and non-green effective batch histories', () => {
+test('HS2-8W51AA still refuses ambiguous and non-green effective batch histories', ROOT_TEST_OPTIONS, () => {
   for (const history of ['two-green', 'only-aborted', 'aborted-then-red']) {
     const f = fixture({ cherryPick: true, batch: true });
     recordReviewedHandoff(f, { proposal: false });
@@ -790,7 +791,7 @@ test('HS2-8W51AA still refuses ambiguous and non-green effective batch histories
   }
 });
 
-test('HS2-AYPN79 cleans a completed handoff after its worker refills on another ticket', () => {
+test('HS2-AYPN79 cleans a completed handoff after its worker refills on another ticket', ROOT_TEST_OPTIONS, () => {
   const f = fixture({ cherryPick: true, batch: true });
   recordReviewedHandoff(f, { proposal: false });
   unlinkSync(f.integratorGate);
@@ -799,7 +800,7 @@ test('HS2-AYPN79 cleans a completed handoff after its worker refills on another 
   assert.equal(existsSync(f.worktree), false);
 });
 
-test('HS2-VKGV08 refuses dispatcher batches with mismatched coordinator or ledger source commits', () => {
+test('HS2-VKGV08 refuses dispatcher batches with mismatched coordinator or ledger source commits', ROOT_TEST_OPTIONS, () => {
   for (const tamper of ['coordinator', 'ledger']) {
     const f = fixture({ cherryPick: true, batch: true });
     recordReviewedHandoff(f, { proposal: false });
@@ -815,7 +816,7 @@ test('HS2-VKGV08 refuses dispatcher batches with mismatched coordinator or ledge
   }
 });
 
-test('HS2-VKGV08 and HS2-54M43C reject red, mismatched, and unsuccessful batch evidence', () => {
+test('HS2-VKGV08 and HS2-54M43C reject red, mismatched, and unsuccessful batch evidence', ROOT_TEST_OPTIONS, () => {
   for (const tamper of [
     'red',
     'wrong-commit',
@@ -856,7 +857,7 @@ test('HS2-VKGV08 and HS2-54M43C reject red, mismatched, and unsuccessful batch e
 const hasBranch = (f) =>
   command('git', ['show-ref', '--verify', '--quiet', `refs/heads/${f.branch}`], f.project).status === 0;
 
-test('HS2-HR3ZX4 HS2-EBART6 reports a partial cleanup, then resumes only the branch deletion', () => {
+test('HS2-HR3ZX4 HS2-EBART6 reports a partial cleanup, then resumes only the branch deletion', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   f.interrupt();
@@ -887,7 +888,7 @@ test('HS2-HR3ZX4 HS2-EBART6 reports a partial cleanup, then resumes only the bra
   assert.deepEqual(repeated.mutations, { worktree: 'already_removed', branch: 'absent' });
 });
 
-test('HS2-HR3ZX4 refuses an interrupted retry when its branch moved', () => {
+test('HS2-HR3ZX4 refuses an interrupted retry when its branch moved', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   f.interrupt();
@@ -908,7 +909,7 @@ function lagLocalMain(f) {
   return base;
 }
 
-test('HS2-EBART6 removes the branch by confirmed origin/main ancestry while local main lags', () => {
+test('HS2-EBART6 removes the branch by confirmed origin/main ancestry while local main lags', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   lagLocalMain(f);
@@ -921,7 +922,7 @@ test('HS2-EBART6 removes the branch by confirmed origin/main ancestry while loca
   assert.equal(hasBranch(f), false);
 });
 
-test('HS2-EBART6 finishes an interrupted cleanup while local main lags origin/main', () => {
+test('HS2-EBART6 finishes an interrupted cleanup while local main lags origin/main', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   lagLocalMain(f);
@@ -940,7 +941,7 @@ function divergeRemote(f) {
   return diverged;
 }
 
-test('HS2-EBART6 preserves the worktree and branch when origin/main is missing, stale, or diverged', () => {
+test('HS2-EBART6 preserves the worktree and branch when origin/main is missing, stale, or diverged', ROOT_TEST_OPTIONS, () => {
   for (const condition of ['missing', 'stale', 'diverged']) {
     const f = fixture();
     f.phase(null);
@@ -967,7 +968,7 @@ test('HS2-EBART6 preserves the worktree and branch when origin/main is missing, 
   }
 });
 
-test('HS2-EBART6 keeps the branch when origin/main diverges after a partial cleanup', () => {
+test('HS2-EBART6 keeps the branch when origin/main diverges after a partial cleanup', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   f.interrupt();
@@ -989,7 +990,7 @@ function ciFirstFixture(options = {}) {
   return f;
 }
 
-test('HS2-9KY275 removes a restacked CI First worktree by shipped patch and green covering CI', () => {
+test('HS2-9KY275 removes a restacked CI First worktree by shipped patch and green covering CI', ROOT_TEST_OPTIONS, () => {
   const f = ciFirstFixture();
   const dry = cleanup({ ...f.options, dryRun: true }, { run: f.run });
   assert.equal(dry.state, 'verified');
@@ -1006,7 +1007,7 @@ test('HS2-9KY275 removes a restacked CI First worktree by shipped patch and gree
 
 // HS2-EA6DWX: Git's default patch-id strips whitespace, so a restack that shipped a different
 // string literal, indentation or tab counted as the source patch and the branch was deleted.
-test('HS2-EA6DWX refuses CI First cleanup when the shipped patch differs only in whitespace', () => {
+test('HS2-EA6DWX refuses CI First cleanup when the shipped patch differs only in whitespace', ROOT_TEST_OPTIONS, () => {
   for (const [name, sourceContent, shippedContent] of [
     ['string literal', 'sep = ", "\n', 'sep = ","\n'],
     ['indent', 'steps:\n  - run: build\n', 'steps:\n    - run: build\n'],
@@ -1019,7 +1020,7 @@ test('HS2-EA6DWX refuses CI First cleanup when the shipped patch differs only in
   }
 });
 
-test('HS2-EA6DWX refuses CI First cleanup when Git cannot compute a verbatim patch id', () => {
+test('HS2-EA6DWX refuses CI First cleanup when Git cannot compute a verbatim patch id', ROOT_TEST_OPTIONS, () => {
   const f = ciFirstFixture();
   const run = (binary, args, cwd, input) =>
     binary === 'git' && args[0] === 'patch-id'
@@ -1030,7 +1031,7 @@ test('HS2-EA6DWX refuses CI First cleanup when Git cannot compute a verbatim pat
   assert.equal(hasBranch(f), true);
 });
 
-test('HS2-EA6DWX still removes a CI First worktree whose restack shipped the identical patch', () => {
+test('HS2-EA6DWX still removes a CI First worktree whose restack shipped the identical patch', ROOT_TEST_OPTIONS, () => {
   const content = 'sep = ", "\n\tindented\n';
   const f = ciFirstFixture({ sourceContent: content, shippedContent: content });
   assert.equal(cleanup({ ...f.options, dryRun: true }, { run: f.run }).proof, 'ci-first-patch');
@@ -1039,7 +1040,7 @@ test('HS2-EA6DWX still removes a CI First worktree whose restack shipped the ide
   assert.equal(hasBranch(f), false);
 });
 
-test('HS2-9KY275 accepts an unrestacked CI First fast-forward without a receipt', () => {
+test('HS2-9KY275 accepts an unrestacked CI First fast-forward without a receipt', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   f.phase(null);
   unlinkSync(f.gate);
@@ -1048,7 +1049,7 @@ test('HS2-9KY275 accepts an unrestacked CI First fast-forward without a receipt'
   assert.equal(hasBranch(f), false);
 });
 
-test('HS2-9KY275 passes the ticket strategy override to the resolver', () => {
+test('HS2-9KY275 passes the ticket strategy override to the resolver', ROOT_TEST_OPTIONS, () => {
   const f = ciFirstFixture();
   f.tags(['tier:T1', 'development-strategy:ticket-assured']);
   f.strategy({ preset: 'ticket-assured', source: 'ticket', push_without_receipt: false });
@@ -1061,7 +1062,7 @@ test('HS2-9KY275 passes the ticket strategy override to the resolver', () => {
   assert.equal(hasBranch(f), true);
 });
 
-test('HS2-9KY275 refuses CI First cleanup while covering CI is red or pending', () => {
+test('HS2-9KY275 refuses CI First cleanup while covering CI is red or pending', ROOT_TEST_OPTIONS, () => {
   for (const condition of ['failure', 'cancelled', 'in_progress', 'queued']) {
     const f = ciFirstFixture();
     if (condition === 'in_progress' || condition === 'queued') f.ciStatus(condition);
@@ -1072,7 +1073,7 @@ test('HS2-9KY275 refuses CI First cleanup while covering CI is red or pending', 
   }
 });
 
-test('HS2-9KY275 refuses CI First cleanup with unique local commits or dirty files', () => {
+test('HS2-9KY275 refuses CI First cleanup with unique local commits or dirty files', ROOT_TEST_OPTIONS, () => {
   for (const condition of ['unique-commit', 'unique-earlier-commit', 'merge', 'tracked-edit', 'untracked',
     'other-shipping']) {
     const f = ciFirstFixture();
@@ -1108,7 +1109,7 @@ test('HS2-9KY275 refuses CI First cleanup with unique local commits or dirty fil
   }
 });
 
-test('HS2-9KY275 keeps the receipt requirement for other strategies or an unresolved strategy', () => {
+test('HS2-9KY275 keeps the receipt requirement for other strategies or an unresolved strategy', ROOT_TEST_OPTIONS, () => {
   for (const value of [
     { preset: 'risk-guided', source: 'project', push_without_receipt: false },
     { preset: 'ticket-assured', source: 'project', push_without_receipt: false },
@@ -1127,7 +1128,7 @@ test('HS2-9KY275 keeps the receipt requirement for other strategies or an unreso
   }
 });
 
-test('HS2-9KY275 resumes an interrupted CI First cleanup by re-proving the shipped patch', () => {
+test('HS2-9KY275 resumes an interrupted CI First cleanup by re-proving the shipped patch', ROOT_TEST_OPTIONS, () => {
   const f = ciFirstFixture();
   f.interrupt();
   const partial = cleanup(f.options, { run: f.run });
@@ -1141,7 +1142,7 @@ test('HS2-9KY275 resumes an interrupted CI First cleanup by re-proving the shipp
   assert.equal(hasBranch(f), false);
 });
 
-test('HS2-9KY275 keeps an interrupted CI First branch whose patch left origin/main', () => {
+test('HS2-9KY275 keeps an interrupted CI First branch whose patch left origin/main', ROOT_TEST_OPTIONS, () => {
   const f = ciFirstFixture();
   f.interrupt();
   assert.equal(cleanup(f.options, { run: f.run }).state, 'partial');
@@ -1161,7 +1162,7 @@ function ciFirstHandoffFixture() {
   return f;
 }
 
-test('HS2-77QE0T removes a restacked CI First reviewed handoff by shipped patch and green CI', () => {
+test('HS2-77QE0T removes a restacked CI First reviewed handoff by shipped patch and green CI', ROOT_TEST_OPTIONS, () => {
   const f = ciFirstHandoffFixture();
   const dry = cleanup({ ...f.options, dryRun: true }, { run: f.run });
   assert.equal(dry.state, 'verified');
@@ -1174,7 +1175,7 @@ test('HS2-77QE0T removes a restacked CI First reviewed handoff by shipped patch 
   assert.equal(git(f.project, 'rev-parse', `refs/hotsheet/integration-source/${f.source}`), f.source);
 });
 
-test('HS2-77QE0T refuses a CI First handoff with red or pending CI, unshipped commits, or dirty files', () => {
+test('HS2-77QE0T refuses a CI First handoff with red or pending CI, unshipped commits, or dirty files', ROOT_TEST_OPTIONS, () => {
   for (const condition of ['failure', 'in_progress', 'unique-commit', 'tracked-edit', 'untracked', 'claim',
     'missing-record', 'missing-archive', 'other-shipping']) {
     const f = ciFirstHandoffFixture();
@@ -1214,7 +1215,7 @@ test('HS2-77QE0T refuses a CI First handoff with red or pending CI, unshipped co
   }
 });
 
-test('HS2-77QE0T keeps the integrator receipt for other strategies and batch handoffs', () => {
+test('HS2-77QE0T keeps the integrator receipt for other strategies and batch handoffs', ROOT_TEST_OPTIONS, () => {
   for (const value of [{ preset: 'risk-guided', source: 'project', push_without_receipt: false }, null]) {
     const f = ciFirstHandoffFixture();
     f.strategy(value);
@@ -1246,7 +1247,7 @@ function serialDispatcherFixture() {
   return f;
 }
 
-test('HS2-KVDCP3 removes a serial CI First dispatcher handoff mapped by its handoff and integration record', () => {
+test('HS2-KVDCP3 removes a serial CI First dispatcher handoff mapped by its handoff and integration record', ROOT_TEST_OPTIONS, () => {
   const f = serialDispatcherFixture();
   const dry = cleanup({ ...f.options, dryRun: true }, { run: f.run });
   assert.equal(dry.state, 'verified');
@@ -1259,7 +1260,7 @@ test('HS2-KVDCP3 removes a serial CI First dispatcher handoff mapped by its hand
   assert.equal(git(f.project, 'rev-parse', `refs/hotsheet/integration-source/${f.source}`), f.source);
 });
 
-test('HS2-KVDCP3 refuses a serial dispatcher handoff without every independent mapping', () => {
+test('HS2-KVDCP3 refuses a serial dispatcher handoff without every independent mapping', ROOT_TEST_OPTIONS, () => {
   for (const condition of ['handoff-commit', 'record-source', 'record-shipping', 'missing-record',
     'missing-archive', 'not-ci-first', 'red-ci', 'unique-commit']) {
     const f = serialDispatcherFixture();
@@ -1304,7 +1305,7 @@ test('HS2-KVDCP3 refuses a serial dispatcher handoff without every independent m
   }
 });
 
-test('HS2-KVDCP3 keeps the batch member mapping when the handoff belongs to a batch', () => {
+test('HS2-KVDCP3 keeps the batch member mapping when the handoff belongs to a batch', ROOT_TEST_OPTIONS, () => {
   // A ledger member that names another source commit is never bypassed by the serial rule.
   const f = fixture({ cherryPick: true, batch: true });
   recordReviewedHandoff(f, { proposal: false });

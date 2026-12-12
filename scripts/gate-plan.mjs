@@ -25,7 +25,7 @@ export const STAGE_GROUPS = {
   '.::node scripts/windows-cfg-check.mjs': 'rust',
   '.::cargo nextest run --all-features --status-level leak': 'rust',
   // HS2-WGY9E1: check workflow and shard-plan consistency before budgeted suites.
-  '.::node --test --test-timeout=600000 scripts/verify-playwright-shards.test.mjs': 'always',
+  '.::node --test scripts/verify-playwright-shards.test.mjs': 'always',
   '.::node scripts/check-test-coverage.mjs': 'always',
   'clients/web::node scripts/check-openapi-routes.mjs': 'always',
   '.::node scripts/check-test-quarantine.mjs': 'always',
@@ -96,7 +96,7 @@ export const ROOT_TOOLING_TESTS = [
 /** HS2-WC74CR: the tooling stage records what its tests read and fails on an undeclared fixture. */
 export const ROOT_TEST_READS_PRELOAD = './scripts/root-test-reads-preload.mjs';
 const rootTestCommand = (names, preload) =>
-  `node --test --test-timeout=600000 ${preload ? `--import ${preload} ` : ''}${names.map((name) => `scripts/${name}.test.mjs`).join(' ')}`;
+  `node --test ${preload ? `--import ${preload} ` : ''}${names.map((name) => `scripts/${name}.test.mjs`).join(' ')}`;
 /** Repository files and directories outside scripts/ that root tooling tests read (HS2-WC74CR). */
 export const ROOT_TEST_FIXTURES = readManifest(root);
 

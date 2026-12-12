@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { authorizeMainState, identityRepairHint } from './main-integration-window.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
 const project = 'checkout-123456789abc';
 const source = 'a'.repeat(64);
@@ -16,7 +17,7 @@ const state = () => ({
 });
 const authorize = (pool, request = value) => authorizeMainState(pool, request, project, source, now);
 
-test('HS2-BND42N absent and retained pools have explicit standalone rules', () => {
+test('HS2-BND42N absent and retained pools have explicit standalone rules', ROOT_TEST_OPTIONS, () => {
   assert.equal(authorize(null), 'standalone');
   assert.throws(() => authorize(null, { ...value, identity: { id: 'i', session: 'g' } }));
   assert.throws(() => authorize(state()), /explicit --standalone/);
@@ -25,7 +26,7 @@ test('HS2-BND42N absent and retained pools have explicit standalone rules', () =
   assert.equal(authorize({ ...state(), stopped: 'drained' }, { ...value, standalone: true }), 'standalone');
 });
 
-test('HS2-BND42N exact live integrator generation and code handoff fence push', () => {
+test('HS2-BND42N exact live integrator generation and code handoff fence push', ROOT_TEST_OPTIONS, () => {
   const pool = state();
   pool.integrator = { id: 'i', generation: 'g', expires_at: now + 1 };
   const owner = { ...value, identity: { id: 'i', session: 'g' } };
@@ -40,7 +41,7 @@ test('HS2-BND42N exact live integrator generation and code handoff fence push', 
   assert.throws(() => authorize(pool, { ...owner, assignment: 'handoff' }), /sole integrating code/);
 });
 
-test('HS2-BND42N expired review fence and incompatible source fail closed', () => {
+test('HS2-BND42N expired review fence and incompatible source fail closed', ROOT_TEST_OPTIONS, () => {
   const pool = state();
   pool.integrator = { id: 'i', generation: 'g', expires_at: now - 1 };
   pool.assignments.handoff = { id: 'handoff', phase: 'integrating', commit: 'b'.repeat(40) };
@@ -55,7 +56,7 @@ test('HS2-BND42N expired review fence and incompatible source fail closed', () =
   assert.throws(() => authorize(pool, { ...value, standalone: true }), /Incompatible/);
 });
 
-test('HS2-67N8SJ an id mismatch names the exact repair-identity command; a schema mismatch does not', () => {
+test('HS2-67N8SJ an id mismatch names the exact repair-identity command; a schema mismatch does not', ROOT_TEST_OPTIONS, () => {
   const request = { ...value, standalone: true, sourceStore: '/stores/tickets' };
   const stale = (pool) => () => authorizeMainState(pool, request, project, source, now, null, '/checkouts/hotsheet2');
   const repair =
@@ -78,7 +79,7 @@ test('HS2-67N8SJ an id mismatch names the exact repair-identity command; a schem
   );
 });
 
-test('HS2-9G0M3V a batch push needs a batch integrator and exactly the integrating members', () => {
+test('HS2-9G0M3V a batch push needs a batch integrator and exactly the integrating members', ROOT_TEST_OPTIONS, () => {
   const pool = { ...state(), version: 8 };
   pool.integrator = { id: 'i', generation: 'g', expires_at: now + 1, strategy: 'batch' };
   const code = (id) => ({ id, phase: 'integrating', handoff: { kind: 'code', commit: 'b'.repeat(40) } });
@@ -108,7 +109,7 @@ test('HS2-9G0M3V a batch push needs a batch integrator and exactly the integrati
   );
 });
 
-test('HS2-JBAD2Z the push wrapper reads a schema-nine pool with worker preferences', () => {
+test('HS2-JBAD2Z the push wrapper reads a schema-nine pool with worker preferences', ROOT_TEST_OPTIONS, () => {
   // HS2-6WFCZR persists schema nine for worker preferences; they live on worker sessions,
   // which the wrapper does not read, so a schema-nine batch pool authorizes unchanged.
   const pool = { ...state(), version: 9 };
@@ -133,7 +134,7 @@ test('HS2-JBAD2Z the push wrapper reads a schema-nine pool with worker preferenc
   assert.throws(() => authorize(pool, batch), /Incompatible/);
 });
 
-test('HS2-GT57BQ a ci-staged integrator stages, promotes only a green staged SHA and reaches main serially only when tripped', () => {
+test('HS2-GT57BQ a ci-staged integrator stages, promotes only a green staged SHA and reaches main serially only when tripped', ROOT_TEST_OPTIONS, () => {
   const pool = { ...state(), version: 8 };
   pool.integrator = { id: 'i', generation: 'g', expires_at: now + 1, strategy: 'ci-staged' };
   const code = (id) => ({ id, phase: 'integrating', handoff: { kind: 'code', commit: 'b'.repeat(40) } });

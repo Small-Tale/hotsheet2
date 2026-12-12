@@ -18,8 +18,9 @@ import {
   KEPT_EXTRA_MS,
   unitEstimate,
 } from './gate-browser-budget.mjs';
+import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
 
-test('HS2-RRNZYN identifies auth, claims, sync and shared-state boundaries for browser proof', () => {
+test('HS2-RRNZYN identifies auth, claims, sync and shared-state boundaries for browser proof', ROOT_TEST_OPTIONS, () => {
   for (const path of [
     'crates/hotsheet-server/src/auth.rs',
     'crates/hotsheet-ticketing/src/claim.rs',
@@ -55,7 +56,7 @@ const history = {
 const choose = (overrides = {}) =>
   selectBudget({ stages: all, changes: ['clients/web/src/app.ts'], history, budgetMs: 300, ...overrides });
 
-test('HS2-GN06JT parses bounded positive durations', () => {
+test('HS2-GN06JT parses bounded positive durations', ROOT_TEST_OPTIONS, () => {
   assert.equal(parseBudget('5m'), 300000);
   assert.equal(parseBudget('300s'), 300000);
   assert.equal(parseBudget('1h'), 3600000);
@@ -63,7 +64,7 @@ test('HS2-GN06JT parses bounded positive durations', () => {
     assert.throws(() => parseBudget(invalid), /Budget/);
 });
 
-test('HS2-GN06JT mandatory floor runs even over budget and reports it', () => {
+test('HS2-GN06JT mandatory floor runs even over budget and reports it', ROOT_TEST_OPTIONS, () => {
   const result = choose({ budgetMs: 50 });
   assert.equal(result.floorOverBudget, true);
   assert.equal(result.floorEstimateMs, 255);
@@ -78,7 +79,7 @@ test('HS2-GN06JT mandatory floor runs even over budget and reports it', () => {
   );
 });
 
-test('HS2-3ZJBRM web lint remains mandatory when its declared inputs change', () => {
+test('HS2-3ZJBRM web lint remains mandatory when its declared inputs change', ROOT_TEST_OPTIONS, () => {
   const scoped = stage('clients/web', 'npm run lint:web', 'web_lint');
   const result = selectBudget({
     stages: [scoped],
@@ -91,7 +92,7 @@ test('HS2-3ZJBRM web lint remains mandatory when its declared inputs change', ()
   assert.equal(result.selected[0]?.budgetReason, 'mandatory floor');
 });
 
-test('HS2-V3R4JR the Windows cfg clippy pass stays in the floor like cargo lint', () => {
+test('HS2-V3R4JR the Windows cfg clippy pass stays in the floor like cargo lint', ROOT_TEST_OPTIONS, () => {
   const rust = [
     stage('.', 'cargo lint', 'rust'),
     stage('.', 'node scripts/windows-cfg-check.mjs', 'rust'),
@@ -104,7 +105,7 @@ test('HS2-V3R4JR the Windows cfg clippy pass stays in the floor like cargo lint'
   );
 });
 
-test('HS2-GN06JT public assets and contracts keep their direct suites in the floor', () => {
+test('HS2-GN06JT public assets and contracts keep their direct suites in the floor', ROOT_TEST_OPTIONS, () => {
   for (const path of ['clients/web/public/favicon-32.png', 'docs/contracts/api.json']) {
     const result = choose({ changes: [path], budgetMs: 1 });
     assert.ok(
@@ -132,7 +133,7 @@ test('HS2-GN06JT public assets and contracts keep their direct suites in the flo
   assert.ok(assets.selected.some((item) => item.command === rust.command));
 });
 
-test('HS2-GN06JT relevance fills measured headroom and defers unknown cost to CI', () => {
+test('HS2-GN06JT relevance fills measured headroom and defers unknown cost to CI', ROOT_TEST_OPTIONS, () => {
   const docs = choose({ changes: ['docs/06-clients.md'], budgetMs: 220 });
   assert.ok(docs.selected.some((item) => item.command === 'npm run test:unit'));
   assert.ok(!docs.selected.some((item) => item.command.startsWith('npx playwright')));
@@ -165,7 +166,7 @@ test('HS2-GN06JT relevance fills measured headroom and defers unknown cost to CI
   assert.ok(ciOnly.deferred.some((item) => item.command === 'npm run test:unit' && item.estimateHost === 'ci'));
 });
 
-test('HS2-GN06JT T2 analyzed selection has no budget and never widens by cost', () => {
+test('HS2-GN06JT T2 analyzed selection has no budget and never widens by cost', ROOT_TEST_OPTIONS, () => {
   const result = choose({ changes: ['docs/06-clients.md'], tier: 'T2', budgetMs: null, analyzed: [stageId(browser)] });
   assert.ok(result.selected.some((item) => item.command === browser.command));
   assert.ok(result.selected.some((item) => item.command === fixtures.command));
@@ -176,7 +177,7 @@ test('HS2-GN06JT T2 analyzed selection has no budget and never widens by cost', 
   assert.throws(() => choose({ analyzed: [stageId(browser)] }), /requires T2/);
 });
 
-test('HS2-ARJNJV proposed checks add only affected registered stages without dropping the floor', () => {
+test('HS2-ARJNJV proposed checks add only affected registered stages without dropping the floor', ROOT_TEST_OPTIONS, () => {
   const result = choose({ changes: ['docs/06-clients.md'], budgetMs: 1, proposed: [stageId(browser)] });
   assert.ok(
     result.selected.some(
@@ -198,7 +199,7 @@ test('HS2-ARJNJV proposed checks add only affected registered stages without dro
   assert.ok(t2.selected.some((item) => item.command === browser.command));
 });
 
-test('HS2-GN06JT fallback stays full and unrelated stages remain omitted otherwise', () => {
+test('HS2-GN06JT fallback stays full and unrelated stages remain omitted otherwise', ROOT_TEST_OPTIONS, () => {
   const omitted = stage('migrator', 'npm run test:coverage', 'migrator', false);
   const selected = choose({ stages: [...all, omitted], full: true, budgetMs: 50 });
   assert.equal(selected.stages.find((item) => item.command === omitted.command).selected, false);
@@ -206,7 +207,7 @@ test('HS2-GN06JT fallback stays full and unrelated stages remain omitted otherwi
   assert.equal(selected.floorOverBudget, false);
 });
 
-test('HS2-ZGS7JP best effort budgets T2 like T1, takes analyzed stages as requests, and names its deferrals', () => {
+test('HS2-ZGS7JP best effort budgets T2 like T1, takes analyzed stages as requests, and names its deferrals', ROOT_TEST_OPTIONS, () => {
   const docs = ['docs/06-clients.md'];
   const result = choose({ changes: docs, tier: 'T2', budgetMs: 220, bestEffort: true });
   assert.equal(result.bestEffort, true);
@@ -301,7 +302,7 @@ const playwrightCommands = (stages) =>
   stages.filter((item) => item.command.startsWith('npx playwright')).map((item) => item.command);
 const KEPT_REASON = 'HS2-FXY4M2: cases that exercise the changed module are kept, even over budget';
 
-test('HS2-2MAA9Q preserves exact AppShell witnesses without admitting a large mixed Provider cohort', () => {
+test('HS2-2MAA9Q preserves exact AppShell witnesses without admitting a large mixed Provider cohort', ROOT_TEST_OPTIONS, () => {
   const changedSpec = 'clients/web/tests/mobile-layout.spec.ts';
   const changes = ['clients/web/src/components/app-shell.css', changedSpec];
   const named = 'exact indexed provider witness';
@@ -338,7 +339,7 @@ test('HS2-2MAA9Q preserves exact AppShell witnesses without admitting a large mi
   assert.ok(budget(old, explicitBrowser).selected.some(providerFile), 'explicit full browser coverage retains the whole file');
 });
 
-test('HS2-FXY4M2 under budget runs every browser case and defers nothing', () => {
+test('HS2-FXY4M2 under budget runs every browser case and defers nothing', ROOT_TEST_OPTIONS, () => {
   // The 250 s floor leaves 350 s. Changed 20 s (with the fixture build), kept demo 85 s and
   // b.spec.ts 45 s, then reg 25 s, a.spec.ts 65 s and c.spec.ts 30 s: 270 s in all.
   const result = chooseBrowser();
@@ -361,7 +362,7 @@ test('HS2-FXY4M2 under budget runs every browser case and defers nothing', () =>
   assert.equal(result.floorOverBudget, false);
 });
 
-test('HS2-FXY4M2 over budget keeps changed-module cases and defers the other ranks by name', () => {
+test('HS2-FXY4M2 over budget keeps changed-module cases and defers the other ranks by name', ROOT_TEST_OPTIONS, () => {
   // The 250 s floor of 380 s leaves 130 s. The changed case and the kept cases plan 150 s, so the
   // last kept file (b.spec.ts, 40 s plus its command) is kept 20 s over budget. Nothing else fits.
   const result = chooseBrowser({ budgetMs: 380_000 });
@@ -385,7 +386,7 @@ test('HS2-FXY4M2 over budget keeps changed-module cases and defers the other ran
   assert.equal(result.floorOverBudget, true, 'the kept cases count toward the floor');
 });
 
-test('HS2-FXY4M2 a floor over budget still runs the changed spec and the changed-module cases', () => {
+test('HS2-FXY4M2 a floor over budget still runs the changed spec and the changed-module cases', ROOT_TEST_OPTIONS, () => {
   const result = chooseBrowser({ budgetMs: 200_000 });
   for (const item of floorStages)
     assert.ok(
@@ -408,7 +409,7 @@ test('HS2-FXY4M2 a floor over budget still runs the changed spec and the changed
   assert.deepEqual([result.browserBudget.selected, result.browserBudget.deferred], [0, 3]);
 });
 
-test('HS2-FXY4M2 the kept-case cap trims a large changed-module set cheapest first, deterministically', () => {
+test('HS2-FXY4M2 the kept-case cap trims a large changed-module set cheapest first, deterministically', ROOT_TEST_OPTIONS, () => {
   assert.equal(KEPT_EXTRA_MS, 180_000);
   const unit = (file, estimateMs, order) => ({
     file,
@@ -465,7 +466,7 @@ test('HS2-FXY4M2 the kept-case cap trims a large changed-module set cheapest fir
   assert.deepEqual(result.browserBudget.deferredCases, ['b2', 'b3', 'b4', 'b5', 'b6'].map((name) => `tests/big.spec.ts --grep ${name}`));
 });
 
-test('HS2-FXY4M2 browser selection is deterministic and independent of stage order', () => {
+test('HS2-FXY4M2 browser selection is deterministic and independent of stage order', ROOT_TEST_OPTIONS, () => {
   const first = chooseBrowser({ budgetMs: 380_000 });
   assert.deepEqual(chooseBrowser({ budgetMs: 380_000 }), first);
   const reordered = chooseBrowser({
@@ -477,7 +478,7 @@ test('HS2-FXY4M2 browser selection is deterministic and independent of stage ord
   assert.deepEqual(reordered.browserBudget, first.browserBudget);
 });
 
-test('HS2-FXY4M2 a changed spec is always selected first, even when nothing else fits', () => {
+test('HS2-FXY4M2 a changed spec is always selected first, even when nothing else fits', ROOT_TEST_OPTIONS, () => {
   for (const budgetMs of [1, 260_000, 380_000, 600_000]) {
     const result = chooseBrowser({ budgetMs });
     assert.equal(playwrightCommands(result.selected)[0], changedGrep.command, `budget ${budgetMs}`);
@@ -498,7 +499,7 @@ test('HS2-FXY4M2 a changed spec is always selected first, even when nothing else
   assert.deepEqual(playwrightCommands(split.deferred), ["npx playwright test 'tests/a.spec.ts'"]);
 });
 
-test('HS2-FXY4M2 unknown, proposed, forced and non-best-effort browser stages keep their rules', () => {
+test('HS2-FXY4M2 unknown, proposed, forced and non-best-effort browser stages keep their rules', ROOT_TEST_OPTIONS, () => {
   const unknown = chooseBrowser({ history: { ...browserHistory, files: {} } });
   assert.deepEqual(playwrightCommands(unknown.selected), [changedGrep.command], 'a changed spec runs unsampled');
   assert.ok(unknown.deferred.every((item) => item.budgetReason === 'unknown cost deferred to CI'));
@@ -514,7 +515,7 @@ test('HS2-FXY4M2 unknown, proposed, forced and non-best-effort browser stages ke
   assert.ok(budgeted.selected.some((item) => item.command === demoGrep.command));
 });
 
-test('HS2-FXY4M2 per-case estimates use recorded case timings, else the declared case share', () => {
+test('HS2-FXY4M2 per-case estimates use recorded case timings, else the declared case share', ROOT_TEST_OPTIONS, () => {
   assert.equal(countDeclaredTests("test('a', () => {});\ntest.skip(`b`, f);\n  test.describe('c');\nmytest('d')"), 2);
   const unit = { file: 'tests/demo.spec.ts', grep: 'one' };
   assert.equal(unitEstimate(unit, { history: browserHistory, caseCounts: browserCaseCounts }).ms, 20_000);
@@ -538,7 +539,7 @@ test('HS2-FXY4M2 per-case estimates use recorded case timings, else the declared
   assert.equal(BROWSER_COMMAND_OVERHEAD_MS, 5_000);
 });
 
-test('hs2_c8pwwv_static_checks_are_classified_and_ordered_before_suites', () => {
+test('hs2_c8pwwv_static_checks_are_classified_and_ordered_before_suites', ROOT_TEST_OPTIONS, () => {
   for (const [cwd, command, group] of [
     ['.', 'cargo fmt --all --check', 'always'],
     ['.', 'cargo lint', 'rust'],
