@@ -3769,8 +3769,8 @@ mod watcher_tests {
             .expect("the live stream's change was announced")
             .unwrap();
         assert_eq!(event.kind, "repository_changed");
-        let reads = probe.reads();
-        assert!(reads >= 2);
+        // The broadcast can wake this task before the monitor records the read (HS2-CZ3E5R).
+        wait_for_monitor("the completed live comparison", || probe.reads() >= 2);
         assert!(receiver.try_recv().is_err(), "one change, one announcement");
         assert_eq!(
             probe.bridge_reads(),
