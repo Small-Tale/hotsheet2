@@ -7,6 +7,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect, test } from 'vitest';
 
+import { publishInterruptedSummary } from './local-host-fixture-owner.mjs';
+
 const windows = process.platform === 'win32';
 const ownerModule = new URL('./local-host-fixture-owner.mjs', import.meta.url).href;
 const childProgram = 'process.on("SIGTERM", () => {}); console.log("ready"); setInterval(() => {}, 60000);';
@@ -90,6 +92,34 @@ async function readSummary(path) {
   } while (Date.now() < deadline);
   throw new Error('The detached cleanup owner did not report interruption');
 }
+
+test('HS2-CKS05J exposes the cleanup summary only after its write completes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hs2-cleanup-summary-'));
+  const path = join(root, 'interrupted-summary.json');
+  const { promise: opened, resolve: markOpened } = Promise.withResolvers();
+  const { promise: resume, resolve: releaseWrite } = Promise.withResolvers();
+  const summary = { normal: false, exited: [42] };
+  const published = publishInterruptedSummary(root, summary, async (pending, data, options) => {
+    await writeFile(pending, '', options);
+    markOpened();
+    await resume;
+    await writeFile(pending, data);
+  });
+  try {
+    await Promise.race([opened, published]);
+    await expect(stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
+    releaseWrite();
+    await published;
+    expect(await readSummary(path)).toEqual(summary);
+  } finally {
+    releaseWrite();
+    try {
+      await published;
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+});
 
 test.each(['SIGTERM', 'SIGKILL'])(
   'HS2-NDAWVQ cleans only the cancelled fixture after %s',

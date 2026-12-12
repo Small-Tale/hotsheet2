@@ -1,7 +1,7 @@
 import { execFile, fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, openSync } from 'node:fs';
-import { lstat, mkdtemp, readdir, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -259,6 +259,14 @@ export async function startLocalHostFixture(buildParent) {
   };
 }
 
+export async function publishInterruptedSummary(root, summary, write = writeFile) {
+  const path = join(root, 'interrupted-summary.json');
+  const pending = path + '.pending';
+  // HS2-CKS05J: the reader treats the final filename as the readiness signal.
+  await write(pending, JSON.stringify(summary) + '\n', { flag: 'wx' });
+  await rename(pending, path);
+}
+
 async function runGuardian({ roots, workerPid }) {
   const identity = async (root) => {
     const info = await lstat(root);
@@ -302,7 +310,7 @@ async function runGuardian({ roots, workerPid }) {
         // Existing fixture hooks remove the synthetic stores. Keeping the log open does not
         // prevent the owner from closing its process, including on Windows.
       } else {
-        await writeFile(join(roots.data, 'interrupted-summary.json'), JSON.stringify(summary) + '\n');
+        await publishInterruptedSummary(roots.data, summary);
       }
       success = true;
     } catch (error) {
