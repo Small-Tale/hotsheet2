@@ -34,19 +34,6 @@ test('HS2-KX87JC replays a short worker lease into the rebuilt Workers view with
         '--lease-seconds',
         '60',
       );
-      await pool(
-        'register',
-        '--role',
-        'worker',
-        '--id',
-        workerId,
-        '--session',
-        'w1',
-        '--route',
-        'human',
-        '--lease-seconds',
-        '10',
-      );
     },
   });
   try {
@@ -80,16 +67,44 @@ test('HS2-KX87JC replays a short worker lease into the rebuilt Workers view with
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await openMockedProject(page);
-    await page.locator('[data-segment-value="workers"]').first().click();
+    const workersPath = `/checkouts/${server.checkoutId}/workers`;
+    await Promise.all([
+      page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname === apiPath + workersPath && url.searchParams.has('after');
+      }),
+      page.locator('[data-segment-value="workers"]').first().click(),
+    ]);
+    // HS2-QM1S76: Start the short lease after the Workers stream has a cursor to replay it from.
+    await execute(
+      server.cli,
+      [
+        '-C',
+        server.store,
+        'coordination',
+        '--project',
+        server.root,
+        'register',
+        '--role',
+        'worker',
+        '--id',
+        workerId,
+        '--session',
+        'w1',
+        '--route',
+        'human',
+        '--lease-seconds',
+        '10',
+      ],
+      { cwd: server.root, env: withoutGitRepositoryEnv(server.env) },
+    );
 
     const column = page.locator(`[data-worker-column="${workerId}"]`);
     await expect(column).toBeVisible({ timeout: 30_000 });
     // A human return route has no observed terminal connection, so availability is unknown.
     await expect(column).toContainText('Availability unknown');
     const view = () =>
-      server.request<{ workers: Array<{ id: string }>; past_workers: number }>(
-        `/checkouts/${server.checkoutId}/workers?wait_ms=0`,
-      );
+      server.request<{ workers: Array<{ id: string }>; past_workers: number }>(`${workersPath}?wait_ms=0`);
     expect((await view()).workers.some((worker) => worker.id === workerId)).toBe(true);
     await page.screenshot({ path: test.info().outputPath('workers-wide-live.png') });
     const beforeIdle = workerRequests.length;
