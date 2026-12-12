@@ -7768,7 +7768,8 @@ back, removed and recreated; the parent removed, recreated and a store created i
 moved inside the new parent (the watch re-anchored); the parent moved away and back; the
 grandparent removed and the chain recreated at once; on Linux and macOS (HS2-ET0TWJ) the
 grandparent flipped away and back; ten rounds each of root flips, parent flips and parent removal with recreation without
-waiting; a dropped watch reports nothing more.
+waiting; a dropped watch reports nothing more. On macOS the fixture waits for a native notice matching
+the recreated root and its immediate parent before moving the root again (HS2-DZHYB3).
 
 ### Root watch plan off macOS (HS2-CRXWR9)
 
