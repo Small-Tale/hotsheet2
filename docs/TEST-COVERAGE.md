@@ -1678,6 +1678,11 @@ medium, narrow, and wide again. `desktop-storage-smoke.mjs` recovers bytes acros
 Chromium and WebKit through the production bridge. The packaged app relaunch is in the
 manual plan.
 
+HS2-CWRM4V checks both attachment acknowledgment orders across a reversed composer exit in
+`clients/web/tests/desktop-draft-screening.spec.ts`. Create remains disabled while one retained
+write is pending and enables after both settle. Submitting stores both files with their original
+bytes.
+
 HS2-P36R6N pins settled project-sidebar capture readiness in
 `clients/web/tests/project-sidebar-layout.ts`: expected collapsed state plus resting content
 geometry, including the desktop restore frame, precede a capture. Checking for running

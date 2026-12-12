@@ -3045,9 +3045,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         }),
       );
     } finally {
-      activeComposerScreenings.delete(screening);
-      if (composerAttachmentEpoch === epoch && project()?.id === origin.id)
-        composerScreening.value = activeComposerScreenings.size > 0;
+      // Reversing a close keeps pending screenings. Reset discards them (HS2-CWRM4V).
+      if (activeComposerScreenings.delete(screening)) composerScreening.value = activeComposerScreenings.size > 0;
     }
   }
   async function submitNewTicket() {

@@ -4210,6 +4210,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   too ([desktop guide](tauri-desktop.md), HS2-791W19). A staged file whose recovery copy fails
   to save stays attached and is retried on the next change; one that cannot be read on restore
   keeps its reference for the next reopen. The existing attachment warning reports both.
+  Reopening during the exit keeps the draft and its active attachment staging. Create stays
+  disabled until all retained staging operations settle, regardless of response order. A completed
+  Cancel discards its draft and its earlier replies do not block Create in a new draft (HS2-CWRM4V).
   Its expanded first row keeps the title beside the
   category and an immediately trailing **destination control** (HS2-SMH0K5): an icon toggle for
   the shown destination, a star for **Up Next** or the Backlog clock for **Backlog**, with a
