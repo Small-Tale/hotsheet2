@@ -258,16 +258,27 @@ test('captures the container-stable cross-column overlay in flight', async ({ pa
     const snapshot = motion.captureTicketMotion(document);
     destination.prepend(moving);
     motion.animateTicketMotion(snapshot, document, false);
+    // HS2-PN54KV: Hold the midpoint while the driver verifies and captures the overlay.
+    for (const animation of document.getAnimations()) {
+      animation.pause();
+      animation.currentTime = 110;
+    }
   });
-  await page.waitForTimeout(110);
+
   const ghost = page.locator('[data-ticket-motion-ghost="move"]');
-  await expect(ghost).toBeAttached();
+  await expect(ghost).toBeVisible();
+  await expect(ghost).toHaveAttribute('data-ticket-motion-slug', 'HS2-MOVING');
   await expect(ghost).not.toContainText('HS2-MOVING');
   await expect(page.locator('[data-component="summary-row"][data-ticket-slug="HS2-MOVING"]')).toHaveCount(1);
   await page.screenshot({
     path: 'target/visual-captures/hs2-jgwtjj-ticket-motion-midflight-after.png',
     fullPage: true,
   });
-  await expect(page.locator('[data-ticket-motion-ghost="move"]')).toHaveCount(0);
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      animation.play();
+    }
+  });
+  await expect(ghost).toHaveCount(0);
   await expect(page.locator('[data-component="summary-row"][data-ticket-slug="HS2-MOVING"]')).toBeVisible();
 });
