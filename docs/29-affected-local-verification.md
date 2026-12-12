@@ -76,6 +76,12 @@ independent reachability for each tip that Git removes. Git can remove an
 already-protected source name before rejecting an unsafe destination replacement
 (HS2-39Y68J).
 
+After `git pack-refs` writes a branch to the packed ref file, Git prunes the loose
+copy. The hook accepts that prune when the Git operation is packing with pruning
+enabled and the packed file already holds the same branch name and exact old tip
+(HS2-FTH4JP). Ordinary branch deletion still needs independent reachability even
+when a packed copy of the branch exists.
+
 Otherwise it aborts the transaction and names the fix: push the branch as
 `merge-pending/<SLUG>` first, which the workflow already requires of any handoff. For a
 deliberate discard, set `HOTSHEET_ALLOW_UNSHIPPED_BRANCH_DELETE=1` for that one command.
