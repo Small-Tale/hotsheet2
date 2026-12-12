@@ -158,8 +158,6 @@ test('client contracts accept real ticket and replay responses', async () => {
   expect(new Set(ids).size).toBe(ids.length);
 
   const ajv = contractValidator();
-  for (const [name, value] of Object.entries(openapi.components.schemas))
-    expect(() => ajv.compile({ ...value, components: openapi.components }), name).not.toThrow();
   ajv.addSchema(contract('change-event.schema.json'));
   const change = ajv.getSchema(
     'https://raw.githubusercontent.com/Small-Tale/hotsheet2/main/docs/contracts/v1/change-event.schema.json',

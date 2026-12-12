@@ -2503,8 +2503,9 @@ receipt. `HS2-TVASVW` covers the direct-poll fallback's connection use.
 
 HS2-E9AWV8 covers the first versioned client transport contract. The route
 inventory check in `clients/web/tests/contracts.spec.ts` compares every server
-router path and method to OpenAPI, then validates compatibility, ticket, row,
-and replay responses from a real server against the core schemas. HS2-PCTXMJ
+router path and method to OpenAPI and compiles every OpenAPI component schema.
+The separate real-server case validates compatibility, ticket, row, and replay
+responses against the core schemas (HS2-4EA9KM). HS2-PCTXMJ
 uses a loopback peer that closes before sending the expected realtime frame.
 The contract fixture reports the close code and releases its frame listeners.
 HS2-W2GFD7 checks calendar dates, offset-bearing timestamps and numeric integers
