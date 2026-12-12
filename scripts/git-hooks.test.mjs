@@ -703,6 +703,50 @@ test('HS2-5XM9BT keeps a merge with a unique resolution even when its parents ar
   }
 });
 
+test('HS2-FTH4JP packs an unpublished branch without allowing its deletion', ROOT_TEST_OPTIONS, () => {
+  const f = fixture();
+  try {
+    const git = (...args) => run('git', args, f.repo).trim();
+    const ref = 'refs/heads/unpublished';
+    const loose = resolve(f.repo, '.git', ref);
+    const packed = resolve(f.repo, '.git/packed-refs');
+    const base = git('rev-parse', 'main');
+    const tip = git('commit-tree', `${base}^{tree}`, '-p', base, '-m', 'Unpublished handoff');
+    const advanced = git('commit-tree', `${tip}^{tree}`, '-p', tip, '-m', 'Later unpublished handoff');
+    const checkPacked = (oid) => assert.ok(readFileSync(packed, 'utf8').split('\n').includes(`${oid} ${ref}`));
+    const refuseDeletes = (oid) => {
+      assert.throws(() => git('branch', '-D', 'unpublished'), /HS2-WRNJXN: refusing to delete branch 'unpublished'/);
+      assert.throws(() => git('update-ref', '-d', ref, oid), /HS2-WRNJXN: refusing to delete branch 'unpublished'/);
+      assert.equal(git('rev-parse', ref), oid);
+    };
+    git('update-ref', ref, tip);
+    git('config', 'core.hooksPath', '.githooks');
+
+    git('-C', f.repo, '-c', 'maintenance.auto=false', 'pack-refs', '--all', '--no-prune');
+    checkPacked(tip);
+    assert.equal(readFileSync(loose, 'utf8').trim(), tip);
+    refuseDeletes(tip);
+
+    git('-C', f.repo, '-c', 'maintenance.auto=false', 'pack-refs', '--all', '--prune');
+    checkPacked(tip);
+    assert.equal(existsSync(loose), false);
+    refuseDeletes(tip);
+
+    // A newer loose tip must remain protected even with a shadow in the packed file.
+    git('update-ref', ref, advanced, tip);
+    checkPacked(tip);
+    assert.equal(readFileSync(loose, 'utf8').trim(), advanced);
+    refuseDeletes(advanced);
+
+    git('maintenance', 'run', '--task=pack-refs');
+    checkPacked(advanced);
+    assert.equal(existsSync(loose), false);
+    assert.equal(git('rev-parse', ref), advanced);
+  } finally {
+    f.dispose();
+  }
+});
+
 test('HS2-39Y68J forced renames protect each tip before Git removes its name', ROOT_TEST_OPTIONS, () => {
   const f = fixture();
   try {

@@ -32,26 +32,37 @@ done
 
 [[ ${#deletes[@]} -eq 0 ]] && exit 0
 [[ "${HOTSHEET_ALLOW_UNSHIPPED_BRANCH_DELETE:-}" == 1 ]] && exit 0
-# HS2-39Y68J: Git removes the source name in its own transaction. Only a recognized
-# plain move can exempt that source. A force move needs proof before either removal.
-plain_move_source() {
-  local -a words operands=()
-  local index=1 arg options=1 move=0 branch
+# Read only the Git operations with a recognized ref-preserving cleanup step.
+git_parent_command() {
+  local -a words
+  local index=1
   read -ra words <<< "$1"
   case "${words[0]:-}" in
     git|*/git|git.exe|*/git.exe|*\\git.exe) ;;
     *) return 1 ;;
   esac
-  while [[ "${words[index]:-}" != branch ]]; do
+  while :; do
     case "${words[index]:-}" in
-      -C|-c|--config-env) (( index += 2 )) ;;
-      -C?*|-c?*|--config-env=*|--git-dir=*|--work-tree=*|--namespace=*|--no-optional-locks)
+      branch|pack-refs) printf '%s\n' "${words[*]:index}"; return ;;
+      -C|-c|--config-env|--git-dir|--work-tree|--namespace)
+        [[ -n "${words[index+1]:-}" ]] || return 1
+        (( index += 2 )) ;;
+      -C?*|-c?*|--config-env=*|--git-dir=*|--work-tree=*|--namespace=*|--exec-path=*|\
+        -p|-P|--paginate|--no-pager|--bare|--no-optional-locks|--no-replace-objects|--no-lazy-fetch|--no-advice)
         (( index += 1 )) ;;
       *) return 1 ;;
     esac
   done
+}
 
-  for arg in "${words[@]:index+1}"; do
+# HS2-39Y68J: Git removes the source name in its own transaction. Only a recognized
+# plain move can exempt that source. A force move needs proof before either removal.
+plain_move_source() {
+  local -a words operands=()
+  local arg options=1 move=0 branch
+  read -ra words <<< "$1"
+  [[ "${words[0]:-}" == branch ]] || return 1
+  for arg in "${words[@]:1}"; do
     if (( options )); then
       case "$arg" in
         -m|--move) move=1; continue ;;
@@ -72,8 +83,35 @@ plain_move_source() {
     *) return 1 ;;
   esac
 }
-parent=$(ps -o args= -p "$PPID" 2>/dev/null || true)
-rename_source=$(plain_move_source "$parent" 2>/dev/null || true)
+
+pack_prunes_loose_refs() {
+  local -a words
+  local index=1 prune=1
+  read -ra words <<< "$1"
+  [[ "${words[0]:-}" == pack-refs ]] || return 1
+  while (( index < ${#words[@]} )); do
+    case "${words[index]}" in
+      --prune) prune=1 ;;
+      --no-prune) prune=0 ;;
+      --all|--no-all|--auto|--no-auto|--include=*|--exclude=*|--no-include|--no-exclude) ;;
+      --include|--exclude)
+        (( index += 1 ))
+        [[ -n "${words[index]:-}" ]] || return 1 ;;
+      --) (( index + 1 == ${#words[@]} )) || return 1 ;;
+      *) return 1 ;;
+    esac
+    (( index += 1 ))
+  done
+  (( prune ))
+}
+
+parent=$(ps -ww -o args= -p "$PPID" 2>/dev/null || true)
+operation=$(git_parent_command "$parent" || true)
+rename_source=$(plain_move_source "$operation" 2>/dev/null || true)
+packed_refs=
+if pack_prunes_loose_refs "$operation"; then
+  packed_refs=$(git rev-parse --git-path packed-refs 2>/dev/null || true)
+fi
 
 # HS2-J80X5W: the prepared transaction still exposes old ref values. Only
 # unchanged refs and the objects being written can retain a deleted tip.
@@ -118,6 +156,12 @@ status=0
 for entry in "${deletes[@]}"; do
   read -r tip ref expected_old <<< "$entry"
   [[ "$ref" == "$rename_source" && "$tip" == "$expected_old" ]] && continue
+  # HS2-FTH4JP: pack-refs writes the packed copy first, then prunes the loose file.
+  # An exact old tip and name must already be in the packed file before that prune.
+  if [[ -n "$packed_refs" && "$tip" == "$expected_old" ]] &&
+    grep -Fqx -- "$tip $ref" "$packed_refs" 2>/dev/null; then
+    continue
+  fi
   existing_branch_retains "$tip" && continue
   transaction_retains "$tip" && continue
   shipped_as_patches "$tip" && continue
