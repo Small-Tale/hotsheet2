@@ -3490,10 +3490,11 @@ terminal id join the project view. A hook without this binding remains unavailab
 to the project view, even if its cwd is inside the checkout. Its cursor includes
 exact lease deadlines and connection observations;
 long polling wakes on filesystem changes, connection registration/activity, and
-busy-window expiry without periodic requests. A connection without an explicit
-terminal return-route binding appears with its connection identity and an
-unresolved coordination role, separately from a live coordination lease. Each
-assignment operation and live claim remains a distinct row even for one ticket.
+busy-window or coordination lease expiry without periodic requests (HS2-X02H47).
+A connection without an explicit terminal return-route binding appears with its
+connection identity and an unresolved coordination role, separately from a live
+coordination lease. Each assignment operation and live claim remains a distinct
+row even for one ticket.
 Assignment rows expose typed handoff evidence and any integration suspension,
 including its main commit, without exposing raw prompts or credentials.
 Headless reads set `connection_coverage: false`;
