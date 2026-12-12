@@ -272,7 +272,14 @@ export function createDevApp(
       return context.notFound();
     // The device-list long poll carries its cursor in the query (HS2-DXM0YN).
     const search = new URL(context.req.url).search;
-    return browserAuthRequest(`${path}${search}`, context.req.raw, path.startsWith('/remote-auth/owner'));
+    const request = context.req.raw;
+    try {
+      return await browserAuthRequest(`${path}${search}`, request, path.startsWith('/remote-auth/owner'));
+    } catch (error) {
+      // The client has disconnected. Only its own cancellation ends this forward silently (HS2-VVEHJ7).
+      if (request.signal.aborted && Object.is(error, request.signal.reason)) return context.body(null, 204);
+      throw error;
+    }
   });
   // The development latency monitor's durable log (HS2-ZGBQ5Q): the browser posts each slow
   // interaction/request once (event-driven, never polled); GET reads the recent reports back.

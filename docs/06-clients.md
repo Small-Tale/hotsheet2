@@ -2360,6 +2360,10 @@ checkout name>`, where the host is the machine name the peer last reported on th
   In the Vite development server, the Hono bridge handles `POST /__hotsheet/change-mux/poll`,
   `POST /__hotsheet/remote/projects/open`, and `GET /__hotsheet/remote/projects/migration-jobs`
   with its registered route validation and access rules (HS2-HPFVMH).
+  When an HTTP browser auth forward rejects with the initiating browser request's own
+  cancellation, the bridge settles it without logging a server failure. Shared bootstrap
+  and independent requests continue, and other forwarding failures use the usual error path
+  (HS2-VVEHJ7).
   Startup readiness is the server's own signal, its instance registration plus a healthy
   probe, checked with a 100 ms to 1 s backoff rather than a fixed attempt count. A server that
   holds the store's writer lock but has not registered counts as starting. The wait ends early
