@@ -325,13 +325,35 @@ test.describe('desktop draft attachment persistence (HS2-791W19)', () => {
       await openNewTicket(page, true);
       await stage(page, [{ name: 'cancelled.bin', bytes: [5, 5] }]);
       await hold.started;
+      // Reopening during the exit reverses Cancel and deliberately keeps the draft (HS2-NY4BXY).
+      const nativeClose = await dialog(page).evaluateHandle((composer) => {
+        const state = { completed: false };
+        composer.addEventListener(
+          'close',
+          () => {
+            state.completed = true;
+          },
+          { once: true },
+        );
+        return state;
+      });
       await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect.poll(() => nativeClose.evaluate((state) => state.completed)).toBe(true);
+      await nativeClose.dispose();
       await openNewTicket(page);
+      await expect(dialog(page).getByText('cancelled.bin', { exact: true })).toHaveCount(0);
       await dialog(page).getByRole('textbox', { name: 'Ticket Title' }).fill('Synthetic replacement');
       const saved = responded(page, 'PUT');
       await stage(page, [{ name: 'replacement.bin', bytes: [8, 9] }]);
       await saved;
+      const lateResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes('/__hotsheet/desktop-draft-files') &&
+          response.request().method() === 'PUT' &&
+          new URL(response.url()).searchParams.get('key') === key,
+      );
       hold.release();
+      expect((await lateResponse).ok()).toBe(true);
       await expect(dialog(page).getByRole('textbox', { name: 'Ticket Title' })).toHaveValue('Synthetic replacement');
       await expect(dialog(page).getByText('cancelled.bin', { exact: true })).toHaveCount(0);
       await expect(dialog(page).getByText("Couldn't", { exact: false })).toHaveCount(0);
