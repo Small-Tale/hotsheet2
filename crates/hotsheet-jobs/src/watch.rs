@@ -2350,8 +2350,8 @@ mod tests {
             self.reports(what);
         }
 
-        /// Before moving a recreated root again, wait for the Linux callback that observed
-        /// its new watch under the immediate parent.
+        /// Before moving a recreated root again, wait for the callback that observed its
+        /// replacement registration on platforms that expose that identity.
         fn reports_rearmed(&self, what: &str, root: &Path) {
             #[cfg(target_os = "linux")]
             {
@@ -2367,7 +2367,9 @@ mod tests {
                     )
                 });
             }
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(target_os = "macos")]
+            self.reports_recreated_parent(what, root);
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
             {
                 let _ = root;
                 self.reports(what);
