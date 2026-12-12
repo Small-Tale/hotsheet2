@@ -160,7 +160,10 @@ for (const scheme of ['light', 'dark'] as const)
 
       // A headless change reaches the open client through the change stream, without a reload.
       await expect(page.getByLabel(/^Workers View/)).toHaveCount(1);
-      execFileSync(server.cli, ['settings', 'set', 'features.workers-view', 'off'], { env: server.env });
+      execFileSync(server.cli, ['-C', server.store, 'settings', 'set', 'features.workers-view', 'off'], {
+        cwd: server.root,
+        env: server.env,
+      });
       await server.request('/feature-settings/changed', 'POST');
       await expect(page.getByLabel(/^Workers View/)).toHaveCount(0);
       await expect(features.getByRole('switch', { name: 'Workers view' })).not.toBeChecked();
