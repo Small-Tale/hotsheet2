@@ -14574,6 +14574,96 @@ fn feature_areas_are_set_headlessly_as_idempotent_machine_wide_settings() {
 }
 
 #[test]
+fn hs2_3mkhvq_machine_feature_write_preserves_checkout_worklist_and_index() {
+    use hotsheet_model::{Timestamp, Ulid};
+    use hotsheet_ticketing::{FsStore, NewTicket, StoreMetadata, ops, worklist::CHECKOUT_WORKLIST};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("machine");
+    let checkout = root.path().join("checkout");
+    std::fs::create_dir(&checkout).unwrap();
+    let store =
+        FsStore::init_git(root.path().join("source.hs2"), &StoreMetadata::new("SYN")).unwrap();
+    ops::create(
+        &store,
+        Ulid::new(),
+        "SYN",
+        Timestamp::new("2026-01-01T00:00:00Z"),
+        NewTicket {
+            title: "Synthetic Up Next work".into(),
+            category: "issue".into(),
+            up_next: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    hotsheet_cli::link_store(store.root(), &checkout).unwrap();
+    let run = || {
+        let mut command = hs(store.root());
+        command.current_dir(&checkout).env("HOTSHEET_HOME", &home);
+        command
+    };
+    run()
+        .args(["checkout", "register"])
+        .arg(&checkout)
+        .arg("--store")
+        .arg(store.root())
+        .assert()
+        .success();
+
+    let worklist = checkout.join(CHECKOUT_WORKLIST);
+    let sentinel = "synthetic feature worklist sentinel\n";
+    std::fs::write(&worklist, sentinel).unwrap();
+    let index = home.join("index");
+    assert!(!index.exists());
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let instance = hotsheet_cli::external_launch::instance_path(&home, store.root());
+    std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
+    std::fs::write(
+        instance,
+        serde_json::json!({
+            "pid": std::process::id(),
+            "url": format!("http://{}", listener.local_addr().unwrap()),
+            "secret": "synthetic-feature-secret",
+            "store_path": store.root(),
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let server = std::thread::spawn(move || capture_one_request(listener));
+    run()
+        .args(["settings", "set", "features.workers-view", "off"])
+        .assert()
+        .success()
+        .stderr(predicate::str::is_empty())
+        .stdout("Set features.workers-view in global (machine-wide)\n");
+    let (request, secret, body) = server.join().unwrap();
+    assert_eq!(request, "POST /feature-settings/changed HTTP/1.1");
+    assert_eq!(secret, "synthetic-feature-secret");
+    assert!(body.is_empty());
+    let global: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(home.join("settings.json")).unwrap()).unwrap();
+    assert_eq!(global["features.workers-view"], false);
+    assert_eq!(std::fs::read_to_string(&worklist).unwrap(), sentinel);
+    assert!(!index.exists());
+
+    run()
+        .args([
+            "settings",
+            "set",
+            "auto_context",
+            r#"[{"type":"category","key":"issue","text":"Synthetic worklist guidance"}]"#,
+        ])
+        .assert()
+        .success();
+    let refreshed = std::fs::read_to_string(&worklist).unwrap();
+    assert!(refreshed.contains("Synthetic Up Next work"));
+    assert!(refreshed.contains("Synthetic worklist guidance"));
+    assert!(index.is_dir());
+}
+
+#[test]
 fn headless_standby_settings_changes_notify_running_servers() {
     // HS2-A5BTTK: each `settings set standby.*` announces itself to every running server, which
     // pushes the `standby_settings` event open clients re-read on.

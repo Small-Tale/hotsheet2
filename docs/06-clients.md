@@ -7185,6 +7185,7 @@ project needs ([05](05-ai-tool-plugins.md), HS2-TJQFNS), setup reports
 - **One machine-wide choice.** Each choice is a server setting, `features.<id>` in `${HOTSHEET_HOME}/settings.json`. It applies to every client of the host, phones included.
   - REST: `GET`/`PUT /feature-settings`. A PUT merges, and `null` clears a choice to its default. `POST /feature-settings/changed` announces a headless write.
   - CLI: `hotsheet-cli settings set features.<id> on|off|default` sets or clears a choice. Repeating it changes nothing. `settings get features.<id>` prints the effective `on` or `off`.
+  - A headless feature write leaves checkout worklists and their ticket indexes untouched (HS2-3MKHVQ).
   - Every change pushes a cursored `feature_settings` change event. Clients re-read on that event and on each stream resync, never on a timer.
   - The desktop reads and saves this computer's choices (and Standby's) through an open local project's server, even while a remote tab is selected; a remote tab answers only when no local project is open. Remote tabs share the bridge's origin, so the client re-reads when that source changes, not when the URL origin does. Before this, opening on a remote tab showed the other machine's choices until a switch saved this computer's (HS2-N3QBVG).
 - **New defaults reach everyone.** A choice that was never set takes the registered default. On upgrade, every install gets the new defaults with no migration and no notice.

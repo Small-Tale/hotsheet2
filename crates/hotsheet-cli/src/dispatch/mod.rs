@@ -249,6 +249,14 @@ impl Cmd {
 
     /// Whether a successful run refreshes the registered checkouts' worklists.
     pub(crate) fn refreshes_worklists(&self) -> bool {
+        // HS2-3MKHVQ: machine feature writes do not change a checkout's worklist.
+        if let Cmd::Settings {
+            cmd: setup::SettingsCmd::Set { key, .. },
+        } = self
+            && hotsheet_ticketing::features::is_feature_key(key)
+        {
+            return false;
+        }
         #[cfg(windows)]
         if matches!(self, Cmd::ClaimRunChild { .. }) {
             return false;
