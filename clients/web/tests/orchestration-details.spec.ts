@@ -2205,14 +2205,38 @@ test('HS2-F1BKQ0 a plan conflict and a damaged checked-in plan say what is wrong
     const shared = JSON.parse(await readFile(sharedPath, 'utf8')) as { steps: Array<Record<string, unknown>> };
     // This machine kept the first step from before the plan was checked in, with another preferred tool.
     const first = shared.steps.find((step) => (step.target as { native_id: string }).native_id === plan.first.id)!;
-    const local = JSON.parse(await readFile(localPath, 'utf8')) as Record<string, unknown>;
-    await writeFile(
-      localPath,
-      JSON.stringify({
-        ...local,
-        steps: [{ step: { ...first, owner_checkout_id: server.checkoutId, tool: 'codex' } }],
-      }),
-    );
+    // HS2-QSS4ZF: a plan observation can already be staging the previous local snapshot.
+    // Wait for migration's plan locks to confirm the competing definition without discarding it.
+    const migration = `${server.url}/checkouts/${server.checkoutId}/orchestration/readiness/migrate`;
+    await expect
+      .poll(
+        async () => {
+          const local = JSON.parse(await readFile(localPath, 'utf8')) as Record<string, unknown>;
+          await writeFile(
+            localPath,
+            JSON.stringify({
+              ...local,
+              steps: [{ step: { ...first, owner_checkout_id: server.checkoutId, tool: 'codex' } }],
+            }),
+          );
+          const response = await fetch(migration, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Hotsheet-Secret': server.secret },
+            body: JSON.stringify({ discard_local: false }),
+          });
+          const result: unknown = await response.json();
+          if (response.status === 409) {
+            expect(result).toMatchObject({ code: 'plan_conflict' });
+            return true;
+          }
+          // An earlier observation erased the injection. Reapply it to the latest snapshot.
+          expect(response.status).toBe(200);
+          expect(result).toMatchObject({ migrated: [], already_shared: [], discarded: [] });
+          return false;
+        },
+        { timeout: 10_000 },
+      )
+      .toBe(true);
     await page.setViewportSize({ width: 1440, height: 900 });
     await openOrchestration(page, server);
     const view = page.locator('[data-orchestration-view="true"]');
