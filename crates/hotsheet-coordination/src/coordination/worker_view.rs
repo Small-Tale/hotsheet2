@@ -452,6 +452,12 @@ enum Wake {
     Status,
 }
 
+/// Delay to the whole-second boundary at which the snapshot treats a lease as expired.
+fn expiry_delay(expiry: i64, now: time::OffsetDateTime) -> Duration {
+    let seconds = u64::try_from(expiry.saturating_sub(now.unix_timestamp())).unwrap_or_default();
+    Duration::from_secs(seconds).saturating_sub(Duration::from_nanos(u64::from(now.nanosecond())))
+}
+
 /// Observable progress of one worker-snapshot wait (HS2-QVWZDP).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WatchStep {
@@ -489,7 +495,13 @@ impl Coordinator {
         max_wait: Duration,
         cancelled: Option<&AtomicBool>,
     ) -> Result<Snapshot, CoordinationError> {
-        self.watch_worker_snapshot_observed(after, max_wait, cancelled, &mut |_| {})
+        self.watch_worker_snapshot_observed(
+            after,
+            max_wait,
+            cancelled,
+            time::OffsetDateTime::now_utc,
+            &mut |_| {},
+        )
     }
 
     /// The wait loop, reporting each [`WatchStep`] so tests can synchronize on
@@ -499,6 +511,7 @@ impl Coordinator {
         after: &str,
         max_wait: Duration,
         cancelled: Option<&AtomicBool>,
+        clock: impl Fn() -> time::OffsetDateTime,
         observe: &mut dyn FnMut(WatchStep),
     ) -> Result<Snapshot, CoordinationError> {
         let (sender, receiver) = mpsc::channel();
@@ -552,8 +565,8 @@ impl Coordinator {
         let _producer = self.producer_wake(move |event| {
             let _ = written.send(Wake::Event(event)); // the receiver may be gone; nothing to tell
         });
-        let now = time::OffsetDateTime::now_utc().unix_timestamp();
-        let mut snapshot = self.snapshot(now)?;
+        let mut sampled_at = clock().unix_timestamp();
+        let mut snapshot = self.snapshot(sampled_at)?;
         if WorkerView::worker_state_cursor(&snapshot) != after || max_wait.is_zero() {
             return Ok(snapshot);
         }
@@ -564,7 +577,7 @@ impl Coordinator {
                 observe(WatchStep::Cancelled);
                 return Ok(snapshot);
             }
-            let now = time::OffsetDateTime::now_utc().unix_timestamp();
+            let now = clock();
             let next_expiry = snapshot
                 .state
                 .integrator
@@ -573,17 +586,15 @@ impl Coordinator {
                 .chain(snapshot.state.workers.values())
                 .map(|session| session.expires_at)
                 .chain(snapshot.live_claims.iter().map(|claim| claim.expires_at))
-                .filter(|at| *at > now)
+                // HS2-X02H47: a cancellation slice can cross an expiry before the next
+                // iteration. Only a snapshot read has incorporated that transition.
+                .filter(|at| *at > sampled_at)
                 .min();
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 return Ok(snapshot);
             }
-            let wait = next_expiry.map_or(remaining, |at| {
-                remaining.min(Duration::from_secs(
-                    u64::try_from(at - now).unwrap_or_default(),
-                ))
-            });
+            let wait = next_expiry.map_or(remaining, |at| remaining.min(expiry_delay(at, now)));
             let slice = if cancelled.is_some() {
                 wait.min(Duration::from_millis(250))
             } else {
@@ -593,8 +604,14 @@ impl Coordinator {
             // at the re-check interval (local files only).
             let pending = watcher.recheck().filter(|pending| *pending < slice);
             let slice = pending.unwrap_or(slice);
+            // An already-due lease takes priority over unrelated queued events.
+            let wake = if wait.is_zero() {
+                Err(mpsc::RecvTimeoutError::Timeout)
+            } else {
+                receiver.recv_timeout(slice)
+            };
             // The step a read is reported as, when this wake calls for one.
-            let read = match receiver.recv_timeout(slice) {
+            let read = match wake {
                 Ok(Wake::Status) => Some(WatchStep::StreamStatus),
                 Ok(Wake::Event(Ok(event))) => {
                     let tickets = self.source.join("tickets");
@@ -639,7 +656,8 @@ impl Coordinator {
                     settings_directory_watched = true;
                 }
                 observe(step);
-                snapshot = self.snapshot(time::OffsetDateTime::now_utc().unix_timestamp())?;
+                sampled_at = clock().unix_timestamp();
+                snapshot = self.snapshot(sampled_at)?;
                 if WorkerView::worker_state_cursor(&snapshot) != after {
                     return Ok(snapshot);
                 }
@@ -917,6 +935,7 @@ mod tests {
                         &cursor,
                         max_wait,
                         cancelled.as_deref(),
+                        time::OffsetDateTime::now_utc,
                         &mut |step| step_sender.send(step).unwrap(),
                     )
                     .unwrap();
@@ -1305,6 +1324,132 @@ mod tests {
         assert!(tickets.iter().any(|ticket| ticket.assignment_id.as_deref()
             == Some("offered-new")
             && ticket.assignment_phase == Some(Phase::Offered)));
+    }
+
+    #[test]
+    fn hs2_x02h47_expiry_delay_uses_the_fractional_wall_clock() {
+        let expiry = crate::coordination::tests::NOW;
+        let boundary = time::OffsetDateTime::from_unix_timestamp(expiry).unwrap();
+        assert_eq!(
+            expiry_delay(expiry, boundary - time::Duration::milliseconds(25)),
+            Duration::from_millis(25)
+        );
+        assert_eq!(expiry_delay(expiry, boundary), Duration::ZERO);
+        assert_eq!(
+            expiry_delay(expiry, boundary + time::Duration::milliseconds(25)),
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn hs2_x02h47_expiry_crossing_a_cancellation_slice_replays_the_cursor() {
+        use std::cell::Cell;
+        use time::{Duration as WallDuration, OffsetDateTime};
+
+        for advance_ms in [Some(0), Some(125), None] {
+            let (_root, coordinator) = crate::coordination::tests::fixture();
+            let registered_at = crate::coordination::tests::NOW;
+            let lease_seconds = 20;
+            let expires_at =
+                OffsetDateTime::from_unix_timestamp(registered_at + lease_seconds).unwrap();
+            coordinator
+                .register(
+                    Role::Worker,
+                    "short-worker",
+                    "gen-1",
+                    registered_at,
+                    lease_seconds,
+                    ReturnRoute::HumanRelay,
+                )
+                .unwrap();
+            coordinator
+                .register(
+                    Role::Integrator,
+                    "integrator",
+                    "gen-1",
+                    registered_at,
+                    120,
+                    ReturnRoute::HumanRelay,
+                )
+                .unwrap();
+
+            let stream = hotsheet_jobs::watch::InProcessStream::default();
+            *coordinator.stream.lock().unwrap() = Some(stream.clone());
+            let clock = Cell::new(if advance_ms.is_some() {
+                expires_at - WallDuration::milliseconds(750)
+            } else {
+                expires_at
+            });
+            let initial = coordinator.snapshot(clock.get().unix_timestamp()).unwrap();
+            let cursor = WorkerView::worker_state_cursor(&initial);
+            assert!(initial.live_integrator);
+            assert_eq!(
+                initial.live_workers.iter().any(|id| id == "short-worker"),
+                advance_ms.is_some()
+            );
+
+            let cancelled = AtomicBool::new(false);
+            let mut live = false;
+            let mut steps = Vec::new();
+            let result = coordinator
+                .watch_worker_snapshot_observed(
+                    &cursor,
+                    CHANGE_WAIT,
+                    Some(&cancelled),
+                    || clock.get(),
+                    &mut |step| {
+                        if step == WatchStep::StreamStatus {
+                            live = true;
+                            stream.hold();
+                        }
+                        if live {
+                            steps.push(step);
+                        }
+                        if live && step == WatchStep::IdleSlice {
+                            match advance_ms {
+                                Some(ms) if clock.get() < expires_at => {
+                                    clock.set(expires_at + WallDuration::milliseconds(ms));
+                                }
+                                // A second idle slice means the timed cursor wake was lost.
+                                _ => cancelled.store(true, Ordering::Relaxed),
+                            }
+                        }
+                    },
+                )
+                .unwrap();
+
+            assert!(result.live_integrator);
+            assert!(!result.live_workers.iter().any(|id| id == "short-worker"));
+            let view = WorkerView::from_snapshot(
+                &result,
+                clock.get().unix_timestamp(),
+                &BTreeMap::new(),
+                false,
+            );
+            assert_eq!(view.past_workers, 1);
+            assert!(!view.workers.iter().any(|row| row.id == "short-worker"));
+            if advance_ms.is_some() {
+                assert_ne!(WorkerView::worker_state_cursor(&result), cursor);
+                assert_eq!(
+                    steps,
+                    [
+                        WatchStep::StreamStatus,
+                        WatchStep::IdleSlice,
+                        WatchStep::Rescanned
+                    ],
+                );
+            } else {
+                assert_eq!(WorkerView::worker_state_cursor(&result), cursor);
+                assert_eq!(
+                    steps,
+                    [
+                        WatchStep::StreamStatus,
+                        WatchStep::IdleSlice,
+                        WatchStep::Cancelled
+                    ],
+                );
+            }
+        }
     }
 
     #[test]
