@@ -37,6 +37,55 @@ fn hs2_nx2bab_snapshots_workspace_binaries_in_the_artifact_profile() {
     }
 }
 
+#[test]
+fn hs2_j1fn6d_resolves_split_and_colocated_nextest_profiles() {
+    let root = std::env::current_dir().unwrap();
+    let profile = root.join("build/host/debug");
+    let deps = profile.join("deps");
+    let artifacts = root.join("artifacts/host/debug");
+    let build_script_search = root.join("build/output");
+    for candidate in [&artifacts, &profile] {
+        let paths = std::env::join_paths([&build_script_search, candidate, &deps]).unwrap();
+        assert_eq!(
+            workspace_bin::artifact_profile_from_library_path(&deps, &paths).as_ref(),
+            Some(candidate)
+        );
+    }
+}
+
+#[test]
+fn hs2_j1fn6d_rejects_missing_mismatched_and_ambiguous_nextest_profiles() {
+    let root = std::env::current_dir().unwrap();
+    let deps = root.join("build/host/debug/deps");
+    let other_deps = root.join("other/host/debug/deps");
+    let artifacts = root.join("artifacts/host/debug");
+    let unrelated = root.join("unrelated/host/debug");
+    let release = root.join("artifacts/host/release");
+    let invalid: &[&[&Path]] = &[
+        &[],
+        &[&deps],
+        &[&artifacts, &other_deps],
+        &[&deps, &artifacts],
+        &[Path::new("relative/debug"), &deps],
+        &[&release, &deps],
+        &[&artifacts, &deps, &unrelated, &deps],
+    ];
+    for &entries in invalid {
+        let paths = std::env::join_paths(entries).unwrap();
+        assert_eq!(
+            workspace_bin::artifact_profile_from_library_path(&deps, &paths),
+            None,
+            "{entries:?}"
+        );
+    }
+    let examples = root.join("build/host/debug/examples");
+    let paths = std::env::join_paths([&artifacts, &examples]).unwrap();
+    assert_eq!(
+        workspace_bin::artifact_profile_from_library_path(&examples, &paths),
+        None
+    );
+}
+
 fn rust_sources(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
