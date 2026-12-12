@@ -1203,8 +1203,9 @@ disconnected and unconfirmed labels, same-cursor recovery, and capped backoff in
 `clients/web/src/worker-view-stream.test.ts`. The private real-server
 `clients/web/tests/worker-availability.spec.ts` checks short-lease expiry, idle
 request rate, source 503 after a live snapshot, no stale Available card, and
-same-cursor recovery. Wide, medium, phone, and returned-wide captures are attached
-to HS2-KX87JC.
+same-cursor recovery. HS2-QM1S76 registers the ten-second worker lease after the
+browser opens its first Workers cursor replay. Wide, medium, phone, and returned-wide
+captures are attached to HS2-KX87JC.
 
 HS2-R0E39D: `clients/web/tests/worker-native-lifecycle.spec.ts` runs the real
 worker CLI against a private synthetic project and rebuilt Workers view. It kills
