@@ -7486,9 +7486,12 @@ the vanished parent absent, can create a missing `tickets/` child in a valid sto
 accepts the same child when another startup creates it. A file at that path remains intact.
 HS2-7CS248 moves a synthetic Git store after real registration and before watcher startup.
 `crates/hotsheet-server/src/checkout_source_hosting_tests.rs` restores that store, reopens it
-concurrently, and verifies that the single restarted watcher indexes an external write in
-the retained index. A different store at the same path and a rehost of the primary leave
-the registered-store watcher map alone.
+concurrently, and verifies that the single restarted watcher publishes a change for that
+store and that the external slug maps to the exact ticket ID in the retained index within
+one ten-second wait. HS2-QRV3BG covers index repair after a single matching notification
+and verifies that foreign and store-less notifications do not start an index check.
+A different store at the same path and a rehost of the primary leave the registered-store
+watcher map alone.
 
 ### Probe-proven native registrations (HS2-190GDZ)
 

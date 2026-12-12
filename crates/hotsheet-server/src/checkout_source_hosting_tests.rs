@@ -175,6 +175,89 @@ impl Fixture {
     }
 }
 
+async fn wait_for_store_index(
+    changes: &mut tokio::sync::broadcast::Receiver<ChangeEvent>,
+    store_id: &str,
+    mut indexed: impl FnMut() -> bool,
+) {
+    loop {
+        if changes.recv().await.unwrap().store == store_id {
+            break;
+        }
+    }
+    // A watcher can publish before index repair, and repair may be silent (HS2-QRV3BG).
+    while !indexed() {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}
+
+fn store_change(store: &str) -> ChangeEvent {
+    ChangeEvent {
+        store: store.into(),
+        kind: "changed".into(),
+        ..ChangeEvent::withheld(1)
+    }
+}
+
+#[tokio::test]
+async fn hs2_qrv3bg_observes_index_repair_after_one_matching_notification() {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    let (events, mut changes) = tokio::sync::broadcast::channel(4);
+    let (first_probe, probed) = tokio::sync::oneshot::channel();
+    let mut first_probe = Some(first_probe);
+    let repaired = Cell::new(false);
+    events.send(store_change("restored")).unwrap();
+
+    let verify = wait_for_store_index(&mut changes, "restored", || {
+        let indexed = repaired.get();
+        if let Some(first_probe) = first_probe.take() {
+            first_probe.send(()).unwrap();
+        }
+        indexed
+    });
+    let repair = async {
+        probed.await.unwrap();
+        repaired.set(true);
+    };
+    tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(verify, repair);
+    })
+    .await
+    .expect("index repair required a second notification");
+}
+
+#[tokio::test]
+async fn hs2_qrv3bg_waits_for_a_notification_from_the_restored_store() {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    use futures_util::FutureExt as _;
+
+    let (events, mut changes) = tokio::sync::broadcast::channel(4);
+    let checked = Cell::new(false);
+    events.send(store_change("other")).unwrap();
+    events.send(ChangeEvent::withheld(1)).unwrap();
+
+    let verify = wait_for_store_index(&mut changes, "restored", || {
+        checked.set(true);
+        true
+    });
+    tokio::pin!(verify);
+    assert!(verify.as_mut().now_or_never().is_none());
+    assert!(
+        !checked.get(),
+        "an unrelated notification opened the index check"
+    );
+
+    events.send(store_change("restored")).unwrap();
+    tokio::time::timeout(Duration::from_secs(2), verify)
+        .await
+        .expect("the matching notification was ignored");
+    assert!(checked.get());
+}
+
 #[tokio::test]
 async fn hs2_7cs248_rehosting_a_returned_store_retries_its_missing_watcher() {
     use std::sync::{Arc, Barrier};
@@ -248,19 +331,15 @@ async fn hs2_7cs248_rehosting_a_returned_store_retries_its_missing_watcher() {
         },
     )
     .unwrap();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let change = changes.recv().await.unwrap();
-            if change.store == id
-                && retained
-                    .read_index(|index| index.slug_candidates(&external.slug))
-                    .unwrap()
-                    == vec![external.id]
-            {
-                break;
-            }
-        }
-    })
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        wait_for_store_index(&mut changes, &id, || {
+            retained
+                .read_index(|index| index.slug_candidates(&external.slug))
+                .unwrap()
+                == vec![external.id]
+        }),
+    )
     .await
     .expect("the restarted watcher did not index the external write");
 }
