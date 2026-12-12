@@ -494,20 +494,38 @@ for (const mode of ['main thread', 'worker'] as const)
 for (const advertisesMux of [true, false]) {
   test(`an older bridge ${advertisesMux ? 'rejecting' : 'omitting'} the mux keeps direct polls bounded`, async ({
     page,
+    context,
   }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    const directPolls: string[] = [];
+    const directPolls = new Set<string>();
+    const activePolls = new Set<Request>();
     let muxRequests = 0;
     let chosen = 0;
-    let activePolls = 0;
     let maxActivePolls = 0;
+    const cursorWait = (url: URL) =>
+      url.searchParams.has('since') ? Number(url.searchParams.get('timeout_ms') ?? 0) : 0;
+    // HS2-XP4H58: count live cursor waits. Chromium can cancel a request before the mock returns.
+    context.on('request', (request) => {
+      if (!request.url().includes('/ws/poll')) return;
+      const url = new URL(request.url());
+      const project = projects.find(({ apiPath }) => url.pathname === `${apiPath}/ws/poll`);
+      if (project && cursorWait(url) > 0) {
+        directPolls.add(project.id);
+        activePolls.add(request);
+        maxActivePolls = Math.max(maxActivePolls, activePolls.size);
+      }
+    });
+    const settle = (request: Request) => activePolls.delete(request);
+    context.on('requestfinished', settle);
+    context.on('requestfailed', settle);
     await page.routeWebSocket(/.*/, (socket) => {
       void socket.close();
     });
     await page.route(appRequests, async (route) => {
       const request = route.request(),
-        path = decodeURIComponent(new URL(request.url()).pathname);
+        url = new URL(request.url()),
+        path = decodeURIComponent(url.pathname);
       if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) {
         const root = (request.postDataJSON() as { root: string }).root;
         const selected = projects.find((project) => project.root === root) ?? projects[0];
@@ -526,11 +544,8 @@ for (const advertisesMux of [true, false]) {
         return route.fulfill({ status: 404, body: 'Not Found' });
       }
       if (path.endsWith('/ws/poll')) {
-        directPolls.push(path);
-        activePolls += 1;
-        maxActivePolls = Math.max(maxActivePolls, activePolls);
-        await new Promise((resolve) => setTimeout(resolve, 800));
-        activePolls -= 1;
+        const wait = cursorWait(url);
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, Math.min(wait, 800)));
         return route.fulfill({ json: { cursor: 1, events: [], overflow: false } }).catch(() => undefined);
       }
       if (path.endsWith('/providers'))
@@ -571,7 +586,7 @@ for (const advertisesMux of [true, false]) {
     });
     await openAllProjects(page);
     await expect(page.locator('[data-ticket-slug="HS2-HOTEL1"]')).toBeVisible();
-    await expect.poll(() => new Set(directPolls).size, { timeout: 10_000 }).toBe(projects.length);
+    await expect.poll(() => directPolls.size, { timeout: 10_000 }).toBe(projects.length);
     expect(maxActivePolls).toBeLessThanOrEqual(4);
     const permissions = await page.evaluate(
       async () => (await fetch('/__hotsheet/project-api/alpha-project/permissions')).status,
