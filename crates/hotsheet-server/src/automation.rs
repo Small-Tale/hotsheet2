@@ -900,6 +900,7 @@ mod tests {
         launches: Arc<Mutex<Vec<SessionRequest>>>,
         /// Each recorded launch's start report, by ticket slug, until the test reports it.
         finishers: Arc<Mutex<Vec<(String, Finished)>>>,
+        subscriber: tokio::task::JoinHandle<()>,
     }
 
     impl Harness {
@@ -951,7 +952,7 @@ mod tests {
         let launches = Arc::new(Mutex::new(Vec::new()));
         let finishers = Arc::new(Mutex::new(Vec::new()));
         let (launched, finishing) = (launches.clone(), finishers.clone());
-        drop(spawn_engine(
+        let subscriber = spawn_engine(
             state.clone(),
             Arc::new(move |request: SessionRequest, finished: Finished| {
                 finishing
@@ -961,7 +962,7 @@ mod tests {
                 launched.lock().unwrap().push(request);
             }),
             outside_wait,
-        ));
+        );
         Harness {
             _dir: dir,
             state,
@@ -969,6 +970,7 @@ mod tests {
             code,
             launches,
             finishers,
+            subscriber,
         }
     }
 
@@ -1099,7 +1101,7 @@ mod tests {
     /// still is. The second engine stands for the next server run on the same store.
     #[tokio::test(flavor = "multi_thread")]
     async fn hs2_qx5jww_a_restart_does_not_offer_a_ticket_to_the_rules_again() {
-        let harness = harness();
+        let mut harness = harness();
         set_rules(
             &harness,
             serde_json::json!([
@@ -1117,6 +1119,10 @@ mod tests {
             crate::automation_offered::OfferedRecord::path(&harness.entry.store).exists(),
             "the offer is recorded on disk"
         );
+
+        // HS2-QJ0P9Q: finish stopping the first subscriber before announcing either write.
+        harness.subscriber.abort();
+        assert!((&mut harness.subscriber).await.unwrap_err().is_cancelled());
 
         // The next server run: a new engine with an empty in-memory set.
         let relaunched = Arc::new(Mutex::new(Vec::<String>::new()));
