@@ -540,6 +540,7 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
   /** HS2-YSRT6Y: no explicit goal is open, so planning works through all open tickets. */
   const defaultGoal = signal(false);
   const planning = signal<string | undefined>(undefined);
+  let confirmedPlanUpdates = 0;
   /** HS2-FA8G9J: the planning session's terminal, from `plan show`. */
   const plannerTerminal = signal<PlannerTerminal | undefined>(undefined);
   const disposers: Array<() => void> = [];
@@ -717,9 +718,10 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
   );
 
   async function refreshPlanning(current: Project, run: number) {
+    const updatesBeforeRead = confirmedPlanUpdates;
     try {
       const view = await clientFor(current).orchestrationPlanning(current.id);
-      if (run === generation)
+      if (run === generation && updatesBeforeRead === confirmedPlanUpdates)
         batch(() => {
           planning.value = planningPhase(view);
           plannerTerminal.value = plannerTerminalOf(view);
@@ -727,7 +729,7 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
           defaultGoal.value = planningDefaultGoal(view);
         });
     } catch {
-      if (run === generation) {
+      if (run === generation && updatesBeforeRead === confirmedPlanUpdates) {
         planning.value = undefined;
         plannerTerminal.value = undefined;
       }
@@ -1885,12 +1887,17 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
 
   /** HS2-190RDX: Update Plan, while the current plan keeps running; no pause is needed. */
   async function updatePlan() {
-    const current = dependencies.project();
+    const current = dependencies.project(),
+      run = generation;
     if (!current || busy.value || !planner.availability(current).available) return;
     busy.value = true;
     try {
       dependencies.showToast(await planner.update(current));
-      planning.value = 'updating';
+      if (run === generation) {
+        // HS2-NNAXAE: a read issued before this confirmation can still describe the old plan.
+        confirmedPlanUpdates += 1;
+        planning.value = 'updating';
+      }
     } catch (reason) {
       dependencies.showToast(`Update Plan failed: ${describeRefusal(reason)}`);
     } finally {

@@ -6446,6 +6446,9 @@ replays the planner through CLI and MCP using automatic provider selection.
   updating state and Cancel), `orchestration-view.test.ts` (`planningPhase`
   `updating`, the planner adapter's update, cancel and refusals) and
   `tests/orchestration-view.spec.ts # HS2-190RDX` in the real shell.
+- `orchestration-view.test.ts # HS2-NNAXAE` holds a plan read across confirmation,
+  verifies that earlier idle or failed reads preserve the drafting state, and checks
+  later reads, a refused update and a reopened view.
 
 ### A planner asks instead of stalling (HS2-N5BDE4)
 

@@ -6364,6 +6364,9 @@ for a finished one its `reason`, `conflicts` or `swap` (`kept`, `added`, `change
 `removed`). The Orchestration view's header shows **Update Plan** beside Start
 Orchestration or Pause once there is a plan; while an update drafts it reads
 `· Updating Plan` and offers **Cancel Plan Update** in its place (§26.26).
+Once the current view receives an update confirmation, earlier plan reads cannot
+replace its drafting state. A later plan read can still show completion, cancellation,
+or failure (HS2-NNAXAE).
 
 ### Headless surface
 
