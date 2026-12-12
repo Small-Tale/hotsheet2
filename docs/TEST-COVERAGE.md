@@ -7337,9 +7337,10 @@ ticketing, extsync, CLI, MCP and server suites, and the OpenAPI routes are regen
 - Plan health (HS2-F1BKQ0): `shared_plan_tests.rs # hs2_f1bkq0` folds ok, a local conflict a
   discard resolves, damaged checked-in data (merge markers, a newer version) and damaged
   local data, writing nothing; the runtime test reads a real conflict through the router
-  and clears it with a person's discard; the spec makes a real conflict and real merge
-  markers, keeps the checked-in plan through the confirmation, and sees the plan return
-  after the merge is resolved.
+  and clears it with a person's discard. The spec confirms the synthetic conflicting
+  definition under the plan locks before checking the banner (HS2-QSS4ZF). It keeps the
+  checked-in plan through confirmation, shows real merge markers as damaged, and sees
+  the plan return after the merge is resolved.
 
 ### Terminal ownership after shell navigation (HS2-S46J0W)
 
