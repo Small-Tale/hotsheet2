@@ -2102,7 +2102,11 @@ skip-while-the-lease-lasts rule, which never tolerates a lost reservation. These
 synthetic local Git tests, including a selection-keyed full receipt in the push hook;
 real multi-machine throughput remains measured by the integration
 baseline and CI. `docs/12-code-organization-and-testing.md` records the local
-setup command and reservation workflow. HS2-TXBXTT covers qualified native ID
+setup command and reservation workflow. HS2-XAPR6V checks explicit host-only
+argument compatibility and uses a guarded push to a disposable bare remote to
+check missing, ordinary-mode, stale-tree and matching native receipts under
+CI First. The test observes the receipt check before the reservation, inside
+it, and from the pre-push hook. HS2-TXBXTT covers qualified native ID
 and slug phase routing through a real standalone push, and refuses a foreign
 store, an external provider, or a mismatched identity before writing either phase
 or moving the remote. HS2-W110HQ adds deterministic real Git-object

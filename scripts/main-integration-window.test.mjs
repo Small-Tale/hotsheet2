@@ -2594,6 +2594,49 @@ test('HS2-ZGS7JP CI First pushes main without a full-gate receipt, keeping the r
   }
 });
 
+test('HS2-XAPR6V guarded host-only publication requires its exact receipt under CI First', ROOT_TEST_OPTIONS, () => {
+  const f = strategyFixture(selectionFor('ci-first'));
+  try {
+    const push = () =>
+      spawnSync('bash', ['scripts/push.sh', '--standalone', '--gate-arg=--host-only'], {
+        cwd: f.repo,
+        env: f.env,
+        encoding: 'utf8',
+      });
+    const remoteHead = () => run('git', ['for-each-ref', '--format=%(objectname)', 'refs/heads/main'], f.remote);
+    const assertRefused = (expectedRemote) => {
+      const refused = push();
+      assert.notEqual(refused.status, 0);
+      assert.match(refused.stderr, /No exact-tree gate receipt/);
+      assert.match(refused.stderr, /scripts\/check\.sh --host-only/);
+      assert.doesNotMatch(refused.stderr, /CI First \(HS2-ZGS7JP\)/);
+      assert.equal(readWindow(f.repo), null);
+      assert.equal(remoteHead(), expectedRemote);
+    };
+
+    assertRefused('');
+    assert.equal(existsSync(f.env.HS2_TEST_GATE_LOG), false);
+    run('bash', ['scripts/check.sh'], f.repo, f.env);
+    assertRefused('');
+
+    run('bash', ['scripts/check.sh', '--host-only'], f.repo, f.env);
+    const beforePublish = readFileSync(f.env.HS2_TEST_VERIFY_LOG, 'utf8');
+    const head = run('git', ['rev-parse', 'HEAD'], f.repo);
+    const published = push();
+    assert.equal(published.status, 0, published.stderr);
+    assert.doesNotMatch(published.stderr, /ci-gate\.mjs status --covers|pushing main without a full-gate receipt/);
+    assert.equal(remoteHead(), head);
+    assert.equal(readWindow(f.repo), null);
+    assert.equal(readFileSync(f.env.HS2_TEST_VERIFY_LOG, 'utf8'), `${beforePublish}verify\nverify\nverify\n`);
+
+    commit(f.repo, 'changed after host-only proof', f.env);
+    assertRefused(head);
+    assert.equal(readFileSync(f.env.HS2_TEST_GATE_LOG, 'utf8'), 'gate\ngate\n');
+  } finally {
+    f.dispose();
+  }
+});
+
 for (const preset of ['ticket-assured', 'steady-main', 'risk-guided', null])
   test(`HS2-ZGS7JP ${preset ?? 'an unresolvable strategy'} still refuses a main push without a receipt`, ROOT_TEST_OPTIONS, () => {
     const f = strategyFixture(preset && selectionFor(preset));

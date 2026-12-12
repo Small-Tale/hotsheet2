@@ -25,27 +25,27 @@ isolation, review, and publication safeguards. See
 [affected local verification](29-affected-local-verification.md#host-only-verification)
 for planning and receipt verification.
 
-For a serial standalone push under CI First (HS2-D89338), confirm the resolver
-reports `ci-first` and `push_without_receipt: true`. From the clean, committed
+For ordinary serial publication during the outage (HS2-XAPR6V), use the
+host-only selection for both the gate and guarded push. From the clean, committed
 checkout, set `ticket` to the ticket slug or qualified ID and run these commands.
 
 ```sh
 scripts/check.sh --host-only --ticket "$ticket" &&
-  scripts/push.sh --standalone --gate-arg --ticket --gate-arg "$ticket"
+  scripts/push.sh --standalone --gate-arg=--host-only --gate-arg --ticket --gate-arg "$ticket"
 ```
 
-Pass `--host-only` directly to the check. The publisher accepts the ticket
-argument through `--gate-arg` and enforces the clean checkout, main-writer
-reservation, fast-forward, and remote confirmation checks. Its standard CI First
-status message still describes the normal CI workflow. During the outage, use
-the host results as verification evidence.
+Forward the same selection arguments, including an explicit base or full mode
+when used. The publisher and pre-push hook verify the matching host-only
+receipt through their existing exact-tree checks, including when the configured
+strategy is CI First. The clean-checkout, main-writer reservation, fast-forward,
+and remote confirmation checks still apply.
 
 Record the outage evidence, exact verified tree, host OS and architecture,
 commands and results, and omitted targets and checks in the ticket. Record the
-confirmed remote commit after publication. A host-only receipt is separate from
-the ordinary receipt. Keep any ordinary receipt requirement. A publication path
-whose tooling requires an actual CI run remains pending at that boundary. Resume
-the configured strategy when CI is available again.
+confirmed remote commit after publication. The host-only receipt applies to
+the explicit host-only push. Ordinary pushes retain their configured admission.
+A publication path that requires an actual CI run remains pending at that boundary.
+Resume the configured strategy when CI is available again.
 
 HS2-ZACTSP adds a historical staged CI attempt verifier in `scripts/ci-gate.mjs`.
 It checks an explicitly reviewed GitHub.com repository, staging branch, full

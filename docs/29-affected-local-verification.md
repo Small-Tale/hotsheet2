@@ -766,10 +766,11 @@ platform matrix targets, and excluded cross-target checks such as the Windows
 GNU Clippy pass on macOS. Verify the receipt by adding `--verify-receipt` to the original host-only
 command with its selection arguments. Reviewed plans, when required
 by the configured strategy, carry `"host_only": true`. Each mode uses its own
-plan and receipt. The ordinary gate owns the root-gate marker, and the push
-script enforces publication requirements. Record the outage and local results in the
-ticket as required by [the outage policy](34-development-strategies.md#ci-outage-fallback-hs2-8c276f),
-which also gives the separate verification and guarded publication commands.
+plan and receipt. The ordinary gate owns the root-gate marker. For a guarded
+serial push during the outage, pass `--gate-arg=--host-only` and the same gate
+selection arguments to `scripts/push.sh` so publication verifies the native
+receipt (HS2-XAPR6V). Record the outage and local results in the ticket as
+required by [the outage policy](34-development-strategies.md#ci-outage-fallback-hs2-8c276f).
 
 ## Evidence and push
 

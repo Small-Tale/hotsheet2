@@ -1189,6 +1189,8 @@ export async function effectiveStrategy(repo, options) {
  */
 export async function ciFirstPush(repo, options, resolveStrategy = effectiveStrategy) {
   if (options.mode !== 'main' || options.skipTests || options.gateArgs.includes('--smoke')) return false;
+  // HS2-XAPR6V: an explicit outage push requires its native receipt even under CI First.
+  if (options.gateArgs.includes('--host-only')) return false;
   let selection;
   try {
     selection = await resolveStrategy(repo, options);

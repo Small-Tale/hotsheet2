@@ -3,6 +3,7 @@ const fullSha = /^[0-9a-f]{40}$/i;
 const canonicalGitTicket = /^[A-Za-z0-9][A-Za-z0-9._-]*:[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const allowedGitFlags = new Set(['--quiet', '-q', '--verbose', '-v', '--porcelain', '--atomic']);
 const valuedGateFlags = new Set(['--ticket', '--t2-stage', '--base', '--budget', '--tier']);
+const booleanGateFlags = new Set(['--full', '--smoke', '--host-only']);
 
 // HS2-GT57BQ: the ci-staged integration branch; the Rust policy validates the same shape.
 export function validStagingBranch(name) {
@@ -132,7 +133,7 @@ export function parseMainPushArgs(args) {
   if (result.skipTests && result.gateArgs.length)
     throw new Error('--skip-tests cannot be combined with gate options');
   if (identity.id) result.identity = identity;
-  const singleGateFlags = new Set(['--full', '--smoke', '--ticket', '--base', '--budget', '--tier']);
+  const singleGateFlags = new Set([...booleanGateFlags, '--ticket', '--base', '--budget', '--tier']);
   const seenGateFlags = new Set();
   for (let index = 0; index < result.gateArgs.length; index++) {
     const arg = result.gateArgs[index];
@@ -140,10 +141,16 @@ export function parseMainPushArgs(args) {
       if (seenGateFlags.has(arg)) throw new Error(`Duplicate gate option: ${arg}`);
       seenGateFlags.add(arg);
     }
-    if (arg === '--full' || arg === '--smoke') continue;
+    if (booleanGateFlags.has(arg)) continue;
     if (!valuedGateFlags.has(arg)) throw new Error(`Unsupported gate option: ${arg}`);
     if (!result.gateArgs[++index] || result.gateArgs[index].startsWith('--'))
       throw new Error(`${arg} requires a value`);
+  }
+  // HS2-XAPR6V: outage receipts belong to ordinary main publication.
+  if (seenGateFlags.has('--host-only')) {
+    if (result.mode !== 'main') throw new Error('--host-only requires ordinary main publication');
+    if (seenGateFlags.has('--smoke') || seenGateFlags.has('--budget'))
+      throw new Error('--host-only cannot be combined with --smoke or --budget');
   }
   // HS2-9G0M3V: the smoke profile is one declared check set, never combined with selection flags.
   if (

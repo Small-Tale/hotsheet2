@@ -96,6 +96,25 @@ test('HS2-BND42N rejects force, deletion, URL, arbitrary ref and receipt bypass'
     assert.throws(() => parseMainPushArgs(args), args.join(' '));
 });
 
+test('HS2-XAPR6V host-only receipt selection is limited to ordinary main publication', ROOT_TEST_OPTIONS, () => {
+  const hostOnly = ['--gate-arg=--host-only'];
+  assert.deepEqual(parseMainPushArgs([...hostOnly, '--gate-arg=--full']).gateArgs, ['--host-only', '--full']);
+  const identity = ['--integrator-id', 'owner', '--integrator-session', 'generation'];
+  for (const args of [
+    [...hostOnly, ...hostOnly],
+    [...hostOnly, '--gate-arg=--smoke'],
+    [...hostOnly, '--gate-arg=--budget', '--gate-arg=10m'],
+    [...hostOnly, '--standalone', '--skip-tests'],
+    [...hostOnly, ...identity, '--staged'],
+    [...hostOnly, ...identity, '--promote', 'a'.repeat(40)],
+  ]) {
+    assert.throws(
+      () => parseMainPushArgs(args),
+      /Duplicate gate option|cannot be combined|ordinary main|runs no local gate/,
+    );
+  }
+});
+
 test('HS2-9G0M3V a batch push names every member, its phase tickets and only the smoke gate', ROOT_TEST_OPTIONS, () => {
   const identity = ['--integrator-id', 'owner', '--integrator-session', 'generation'];
   const parsed = parseMainPushArgs([
