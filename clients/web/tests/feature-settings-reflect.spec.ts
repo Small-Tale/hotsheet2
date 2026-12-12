@@ -1,9 +1,12 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 import { expect, type Page, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+
+const execute = promisify(execFile);
 
 /**
  * HS2-N3QBVG: App Settings › Features shows the machine's saved choices, including after the page
@@ -48,11 +51,15 @@ async function showFeatures(page: Page) {
 test('HS2-N3QBVG Features shows saved choices on open, after a reload, and after a late read', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 1100 });
-  const server = await realTicketServer({ features: 'defaults' });
+  const server = await realTicketServer({
+    features: 'defaults',
+    // HS2-62GQ9X: save the machine choices before starting the server that will read them.
+    seed: async ({ cli, env, root }) => {
+      for (const setting of ['features.drive', 'features.ai-chat'])
+        await execute(cli, ['settings', 'set', setting, 'on'], { cwd: root, env });
+    },
+  });
   try {
-    // Choices saved on the machine before this client opens (as after a rebuild).
-    for (const setting of ['features.drive', 'features.ai-chat'])
-      execFileSync(server.cli, ['settings', 'set', setting, 'on'], { env: server.env });
     let release!: () => void;
     const hold = new Promise<void>((resolve) => {
       release = resolve;
