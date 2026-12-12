@@ -1111,6 +1111,103 @@ async fn a_slow_viewer_under_heavy_output_still_gets_input_to_the_pty() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_kkybcd_direct_viewer_can_type_before_draining_the_initial_replay() {
+    use std::time::Duration;
+
+    const REPLAY_BYTES: usize = 4 * 1024 * 1024;
+    const INPUT: &str = "typed-while-replay-is-held";
+    const READY: &str = "replay-ready\r\n";
+    let wait = Duration::from_secs(20);
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let home = dir.path().join("machine-home");
+    hotsheet_ticketing::Settings::with_global_home(dir.path(), &home)
+        .set(
+            hotsheet_ticketing::terminal_limits::REPLAY_BYTES_SETTING,
+            serde_json::json!(REPLAY_BYTES),
+            hotsheet_ticketing::Scope::Global,
+        )
+        .unwrap();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_machine_home(&home);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app(state)).await.unwrap() });
+
+    let marker = dir.path().join("input.txt");
+    let script = format!(
+        "stty -echo; head -c {REPLAY_BYTES} /dev/zero | LC_ALL=C tr '\\000' R; printf 'replay-ready\\n'; IFS= read -r value; printf %s \"$value\" > '{}'; exec cat",
+        marker.display()
+    );
+    tokio::task::spawn_blocking(move || {
+        let terminal = format!("http://{addr}/terminals");
+        let agent = hotsheet_http::agent();
+        let body = serde_json::json!({ "id": "held-replay", "command": "/bin/sh", "args": ["-c", script] });
+        agent
+            .post(&terminal)
+            .header("x-hotsheet-secret", SECRET)
+            .header("content-type", "application/json")
+            .send(&body.to_string())
+            .unwrap();
+        let deadline = std::time::Instant::now() + wait;
+        while std::time::Instant::now() < deadline {
+            let response = agent
+                .get(&format!("{terminal}/held-replay"))
+                .header("x-hotsheet-secret", SECRET)
+                .call()
+                .unwrap();
+            let value: serde_json::Value =
+                serde_json::from_str(&response.into_body().read_to_string().unwrap()).unwrap();
+            let replay = value["scrollback"].as_str().unwrap();
+            if replay.len() == REPLAY_BYTES && replay.ends_with(READY) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("terminal never filled the initial replay and reached its input read");
+    })
+    .await
+    .unwrap();
+
+    let url = format!("ws://{addr}/terminals/held-replay/attach?secret={SECRET}");
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4 * 1024).unwrap();
+    let stream = socket.connect(addr).await.unwrap();
+    let (mut ws, _) = tokio_tungstenite::client_async(url, stream).await.unwrap();
+    ws.send(WsMessage::Text(format!("{INPUT}\n").into()))
+        .await
+        .unwrap();
+    ws.send(WsMessage::Text(r#"{"terminal_ping":11}"#.into()))
+        .await
+        .unwrap();
+    // Read no replay until the shell proves it received the input over this socket.
+    tokio::time::timeout(wait, async {
+        loop {
+            if std::fs::read_to_string(&marker).ok().as_deref() == Some(INPUT) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("direct terminal input must reach the shell before the viewer reads the replay");
+
+    tokio::time::timeout(wait, async {
+        let Some(Ok(WsMessage::Binary(replay))) = ws.next().await else {
+            panic!("terminal replay must be the first WebSocket frame");
+        };
+        assert_eq!(replay.len(), REPLAY_BYTES);
+        assert!(replay.ends_with(READY.as_bytes()));
+        assert!(matches!(ws.next().await, Some(Ok(WsMessage::Text(text))) if text.starts_with(r#"{"pty_size":{"#)));
+        assert!(matches!(ws.next().await, Some(Ok(WsMessage::Text(text))) if text.as_str() == r#"{"terminal_liveness":1}"#));
+        assert!(matches!(ws.next().await, Some(Ok(WsMessage::Text(text))) if text.as_str() == r#"{"terminal_pong":11}"#));
+    })
+    .await
+    .expect("the viewer must drain the ordered preamble and receive the queued reply");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slow_broker_viewer_under_heavy_output_still_gets_input_to_the_pty() {
     use hotsheet_server::terminal_broker::TerminalBroker;
     use std::sync::Arc;

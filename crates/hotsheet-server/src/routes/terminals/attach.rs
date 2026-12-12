@@ -16,7 +16,7 @@ use hotsheet_terminals::{
     PendingOutput, SizeClaimOwner, VIEWER_QUEUE_FRAMES, ViewerFrame, pump_viewer_output,
 };
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 #[derive(Deserialize)]
 pub(crate) struct AttachParams {
@@ -330,6 +330,12 @@ async fn outbound_messages(outbound: Outbound, replay: ReplayOptions) -> Vec<Mes
     }
 }
 
+struct DirectPreamble {
+    snapshot: hotsheet_terminals::Replay,
+    term: std::sync::Arc<hotsheet_terminals::Terminal>,
+    written: watch::Sender<bool>,
+}
+
 /// Own a viewer's send half (HS2-J52ZJ7): write pongs ahead of queued output, so a liveness
 /// probe is never stuck behind a backlog, then queued frames in order. Ends when the output
 /// queue closes (the terminal ended; the socket is closed) or a send fails.
@@ -338,7 +344,38 @@ async fn write_viewer(
     mut frames: mpsc::Receiver<Outbound>,
     mut control: mpsc::Receiver<Message>,
     replay: ReplayOptions,
+    preamble: Option<DirectPreamble>,
 ) {
+    if let Some(DirectPreamble {
+        snapshot,
+        term,
+        written,
+    }) = preamble
+    {
+        // The replay (including an empty replay) and the applied size precede the liveness
+        // hello and any queued replies. Only the send half waits on this preamble (HS2-KKYBCD).
+        for message in replay_messages(
+            replay,
+            ReplayKind::Replay,
+            snapshot.data,
+            Some(snapshot.position),
+        )
+        .await
+        {
+            if sink.send(message).await.is_err() {
+                return;
+            }
+        }
+        if let Some(current) = term.current_size()
+            && sink.send(terminal_size_message(&current)).await.is_err()
+        {
+            return;
+        }
+        if sink.send(terminal_liveness_hello()).await.is_err() {
+            return;
+        }
+        written.send_replace(true);
+    }
     loop {
         let messages = tokio::select! {
             biased;
@@ -371,13 +408,13 @@ fn queue_pong(control: &mpsc::Sender<Message>, seq: u64) -> bool {
     )
 }
 
-/// Drive one attached viewer: send the attach preamble (replay, size, liveness hello), then
-/// run output on a pump and a writer task while this task reads the viewer's input and size
-/// claims, so input reaches the PTY however far behind the viewer's output is (HS2-J52ZJ7).
+/// Drive one attached viewer: the writer sends the attach preamble (replay, size, liveness
+/// hello) and pumped output while this task reads the viewer's input and size claims, so input
+/// reaches the PTY even when the viewer is blocked on the initial replay (HS2-KKYBCD).
 /// When the attach ends, including a remote attach cancelled by revocation, the viewport's size
 /// claim is dropped so the size self-heals (HS2-3EDFG2).
 async fn terminal_attach_loop(
-    mut socket: WebSocket,
+    socket: WebSocket,
     term: std::sync::Arc<hotsheet_terminals::Terminal>,
     state: AppState,
     terminal_id: String,
@@ -395,48 +432,31 @@ async fn terminal_attach_loop(
         owner: SizeClaimOwner::next(),
     };
 
-    // An empty binary replay is still the attach boundary. Reconnecting browsers use it to
-    // atomically clear stale emulator state without blanking while waiting for a payload.
-    let replay_messages = replay_messages(
-        replay,
-        ReplayKind::Replay,
-        snapshot.data,
-        Some(snapshot.position),
-    )
-    .await;
-    for message in replay_messages {
-        if socket.send(message).await.is_err() {
-            return;
-        }
-    }
-    // The size channel only reports changes, so a viewer of a stable-size terminal would never
-    // learn the PTY grid. Report the applied size right after the replay (HS2-7Y1BQ2); the size
-    // receiver is already subscribed, so a concurrent change still arrives after this frame.
-    if let Some(current) = term.current_size()
-        && socket.send(terminal_size_message(&current)).await.is_err()
-    {
-        return;
-    }
-
-    // The liveness hello follows the attach preamble (replay, then size), so viewers that read
-    // those two frames first are unaffected (HS2-51HQ3S).
-    if socket.send(terminal_liveness_hello()).await.is_err() {
-        return;
-    }
-
     let (sink, mut inbound) = socket.split();
     let (frames_tx, frames_rx) = mpsc::channel(VIEWER_QUEUE_FRAMES);
     let (control_tx, control_rx) = mpsc::channel(CONTROL_QUEUE);
+    let (written, mut output_start) = watch::channel(false);
+    let mut notification_start = output_start.clone();
     // The pump returns when the terminal's output ended (or the viewer is gone). Its frames go
     // first, then the end, so the viewer gets every last byte before the ended close
     // (HS2-QWT94V).
     let ended_tx = frames_tx.clone();
     let pump_term = term.clone();
     let pump = AttachTask(tokio::spawn(async move {
+        if output_start.wait_for(|written| *written).await.is_err() {
+            return;
+        }
         pump_viewer_output::<Outbound>(pump_term, rx, size_rx, frames_tx).await;
         let _ = ended_tx.send(Outbound::Ended).await;
     }));
     let notification_pump = AttachTask(tokio::spawn(async move {
+        if notification_start
+            .wait_for(|written| *written)
+            .await
+            .is_err()
+        {
+            return;
+        }
         let mut scanner = hotsheet_terminals::OscScanner::new();
         loop {
             match notification_rx.recv().await {
@@ -453,7 +473,15 @@ async fn terminal_attach_loop(
         }
     }));
     let mut writer = AttachTask(tokio::spawn(write_viewer(
-        sink, frames_rx, control_rx, replay,
+        sink,
+        frames_rx,
+        control_rx,
+        replay,
+        Some(DirectPreamble {
+            snapshot,
+            term: term.clone(),
+            written,
+        }),
     )));
 
     loop {
@@ -619,7 +647,7 @@ async fn broker_attach_loop(
         id.clone(),
     )));
     let mut writer = AttachTask(tokio::spawn(write_viewer(
-        sink, frames_rx, control_rx, replay,
+        sink, frames_rx, control_rx, replay, None,
     )));
 
     loop {

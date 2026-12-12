@@ -5942,6 +5942,9 @@ Default policy (= tmux `window-size latest`, which is exactly the maintainer's a
   one replays the held keys when it opens. Keys typed into a half-open socket are therefore
   delivered rather than lost before the 15 s stale window notices (**HS2-J52ZJ7**). A server
   without the liveness hello is never probed.
+- A slow direct viewer can still send input while its initial replay is blocked. The direct
+  WebSocket reads input independently of the writer, which sends replay, applied size, and the
+  liveness hello in order before queued replies and live output (**HS2-KKYBCD**).
 - Activating the read-only dashboard counts each visible fixed 80×24 tile as that
   PTY's local sizing claimant. A grid tile cannot accept keyboard input, but entering
   the terminal-specific surface is still a deliberate request to render its TUI at
