@@ -352,10 +352,12 @@ Three other local environment effects look like regressions but are not:
   `first_launch::launched(workspace_bin::path(name), args)`.
 - When Cargo places intermediate and final outputs in separate directories, the snapshot
   belongs to the final artifact profile (HS2-NX2BAB). The helper uses Cargo or Nextest's
-  package binary path when present. Tests without a package binary use the absolute
-  `CARGO_TARGET_DIR` and `CARGO_BUILD_BUILD_DIR` set by the local gate. Pass both resolved
-  paths for direct split runs of those tests so the helper can carry the profile suffix
-  from the intermediate directory to the artifact directory. The server's owned
+  package binary path when present, then the absolute `CARGO_TARGET_DIR` and
+  `CARGO_BUILD_BUILD_DIR` set by the local gate. For direct Nextest runs without either
+  hint, it accepts a unique adjacent artifact profile and running test's `deps` directory
+  on Nextest's dynamic library path (HS2-J1FN6D). If that pair is unavailable or
+  ambiguous, pass both resolved roots for a direct split run. The ordinary co-located
+  default remains the test executable's profile. The server's owned
   provider and webhook admission children and its remote fake agents also resolve
   binaries through this helper. The migrator’s Node fixtures use the shared debug
   binary resolver to launch the standalone migrator and CLI from the artifact profile.

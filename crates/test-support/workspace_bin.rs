@@ -31,6 +31,7 @@
 //! never spawn `env!("CARGO_BIN_EXE_<name>")` or `Command::cargo_bin` directly.
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -65,12 +66,20 @@ fn profile_dir() -> PathBuf {
     if let Some(profile) = package_binary_profile() {
         return profile;
     }
-    let mut dir = std::env::current_exe().expect("locate the test executable");
-    dir.pop();
-    if dir.ends_with("deps") {
-        dir.pop();
-    }
-    configured_artifact_profile(&dir).unwrap_or(dir)
+    let executable = std::env::current_exe().expect("locate the test executable");
+    let test_dir = executable
+        .parent()
+        .expect("locate the test executable directory");
+    let profile = if test_dir.ends_with("deps") {
+        test_dir
+            .parent()
+            .expect("locate Cargo's intermediate profile")
+    } else {
+        test_dir
+    };
+    configured_artifact_profile(profile)
+        .or_else(|| nextest_artifact_profile(test_dir))
+        .unwrap_or_else(|| profile.to_path_buf())
 }
 
 fn package_binary_profile() -> Option<PathBuf> {
@@ -100,6 +109,40 @@ fn configured_artifact_profile(test_profile: &Path) -> Option<PathBuf> {
     }
     let build = hotsheet_sync::paths::canonicalize(build).ok()?;
     Some(target.join(test_profile.strip_prefix(build).ok()?))
+}
+
+fn nextest_artifact_profile(test_dir: &Path) -> Option<PathBuf> {
+    if std::env::var_os("NEXTEST").as_deref()? != "1" {
+        return None;
+    }
+    let loader_path = if cfg!(target_os = "macos") {
+        "DYLD_FALLBACK_LIBRARY_PATH"
+    } else if cfg!(windows) {
+        "PATH"
+    } else {
+        "LD_LIBRARY_PATH"
+    };
+    let paths = std::env::var_os(format!("NEXTEST_{loader_path}"))
+        .or_else(|| std::env::var_os(loader_path))?;
+    artifact_profile_from_library_path(test_dir, &paths)
+}
+
+/// Nextest puts Cargo's artifact profile immediately before its intermediate deps
+/// directory on the dynamic library path (HS2-J1FN6D).
+pub(crate) fn artifact_profile_from_library_path(
+    test_dir: &Path,
+    library_path: &OsStr,
+) -> Option<PathBuf> {
+    if !test_dir.ends_with("deps") {
+        return None;
+    }
+    let profile_name = test_dir.parent()?.file_name()?;
+    let paths = std::env::split_paths(library_path).collect::<Vec<_>>();
+    let mut pairs = paths.windows(2).filter(|pair| {
+        pair[1] == test_dir && pair[0].is_absolute() && pair[0].file_name() == Some(profile_name)
+    });
+    let artifact = &pairs.next()?[0];
+    pairs.next().is_none().then(|| artifact.clone())
 }
 
 fn snapshot() -> PathBuf {
