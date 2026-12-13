@@ -11,14 +11,13 @@ Two uses drive the design (decided 2026-11-03, HS2-H3WPPY):
 2. **Non-ticket resources**, for example a local macOS VM that allows one automation
    process at a time.
 
-This document covers the contract, the built-in local machine backend, the CLI, MCP,
-and server surfaces, and backend configurations with namespace and data-source binding
-(§36.13); the `hotsheet-resource-claims` crate implements them. The built-in Git-ref
-backend and the routing of a bound ticket source's claims through it are §36.14; the
-other backends are design only, and §36.9 names their tickets. The claim on a Git-backed
-ticket ([10-assignment-and-collaboration.md](10-assignment-and-collaboration.md)) goes
-through a claim backend when its store is bound to a `git_ref` configuration (§36.14);
-otherwise it is unchanged.
+Local (§36.6), Git-ref (§36.14) and Upstash Redis REST (§36.17) are built-in
+resource backends. Hot Sheet also serves resource namespaces through external
+claim-backend plugins (§36.16). The CLI, MCP and server use the shared
+`hotsheet-resource-claims` contract. Configuration and bindings are in §36.13.
+For [Git-backed ticket claims](10-assignment-and-collaboration.md), a store
+bound to `git_ref` uses that backend. Other Git stores use the usual ticket-claim
+path.
 
 ## 36.1 Model
 
@@ -100,13 +99,14 @@ by that codec: `--meta worker=hmac-sha256:w-1` stores the digest of `w-1`. Ticke
 holder fields use `enc:v1:` for the display label and `hmac-sha256:` for worker,
 session, and operation ids. Metadata never carries customer-derived content.
 
-One 32-byte key per backend configuration keys both codecs and the renewal-token digest
-through separate derivations. The `KeyProvider` trait supplies it. The local machine
-backend keeps its key in `<HOTSHEET_HOME>/resource-claims/key`, created on first use
-with mode `0600`; a key file that other users can read is refused. Remote
-configurations keep their key in the OS credential store under the account the
-configuration names (`resource-claims.<id>`), shared between machines by an explicit
-export and import (§36.13, HS2-JJWESD).
+The `KeyProvider` trait supplies a 32-byte key for the metadata codecs. The
+local backend also derives a separate key for its renewal-token digest (§36.4).
+The local machine backend creates its key file at
+`<HOTSHEET_HOME>/resource-claims/key` with mode `0600` on first use and
+requires that only its owner can read it. When a remote configuration uses a
+metadata key, it keeps it in the OS credential store under the configured
+account (`resource-claims.<id>`). Sharing the key between machines requires an
+explicit export and import (§36.13, HS2-JJWESD).
 
 ## 36.4 Renewal tokens
 
@@ -117,9 +117,10 @@ change any other claim.
 - The token names its own claim (`hsrc1.<target>.<claim id>.<secret>`), so a task that
   holds nothing else, such as one inside a VM, can renew or release with the token
   alone.
-- The backend stores only a keyed HMAC-SHA-256 digest of the whole token. Changing any
-  part of a token, including re-addressing its secret at another claim, fails as
-  `token_invalid`.
+- The local backend stores a keyed HMAC-SHA-256 digest of the entire token.
+  Git-ref and Upstash store an unkeyed SHA-256 digest of the entire token.
+  The external plugin protocol supplies that SHA-256 digest (§36.16).
+  A mismatched digest for the addressed claim returns `token_invalid`.
 - Release revokes the token. A token whose claim was replaced by a later grant is
   `not_holder`.
 - The token is shown once. Hot Sheet cannot recover a lost token; the lease lapses.
@@ -152,21 +153,21 @@ polls on a fixed interval.
 | `expired`             | The claim's lease had lapsed                                              |
 | `not_holder`          | A later claim has replaced the one the token or fencing token names       |
 | `token_invalid`       | The renewal token is malformed, unknown, revoked, or for another claim    |
-| `backend_unreachable` | The backend could not be reached; nothing changed                         |
+| `backend_unreachable` | The backend was unavailable or remote publication could not be confirmed  |
 | `unsupported`         | The backend does not offer the operation                                  |
 | `invalid`             | The request is malformed (a name, a duration, metadata)                   |
 | `capacity`            | A bounded store is full                                                   |
 | `corrupt`             | Stored state is unreadable or of an unknown schema; it is not overwritten |
+| `interrupted`         | A signal or cancellation ended the wait and its registration was removed  |
 | `storage`             | A local file operation failed                                             |
 
-**An acquire with no confirmed answer leaves no claim behind (HS2-Q9HWQC).** A remote
-backend mints the renewal token before it asks the backend, so an acquire whose answer is
+**Recovering from an acquire with no confirmed answer (HS2-Q9HWQC).** Hot Sheet
+mints the renewal token before it asks a remote backend, so an acquire whose answer is
 lost (a timeout, a cut connection, an unreadable reply, a stopped plugin) may have been
 granted anyway, and an exclusive grant whose token nobody received would hold the resource
-for its whole lease. The acquire therefore releases with the token it minted, which never
-left the process, before it reports the failure, as the server does for a parked grant whose
-client disconnected (§36.10). The same applies to a grant Hot Sheet refuses after the backend
-made it (an external plugin's invalid claim). The code stays the failure's own
+for its whole lease. Hot Sheet tries to release with the token it minted before reporting
+the failure, as the server does for a parked grant whose client disconnected (§36.10).
+The same applies when Hot Sheet rejects a grant it received, such as a plugin's invalid claim. The code stays the failure's own
 (`backend_unreachable`, `invalid` or `storage`), and the message adds that the claim it took
 anyway was released; when that release cannot be confirmed either, it says a claim may
 remain until its lease ends instead of implying nothing changed. A failure the backend
@@ -316,8 +317,9 @@ serverless MCP shim need no running server.
   `show --wait` waits for the resource to become free without claiming it.
 - **Metadata** values are encoded as §36.3 describes before they are stored.
 - **Errors** carry the codes of §36.5. HTTP statuses: `invalid` 400, `token_invalid` 403,
-  `not_holder` 409, `expired` 410, `unsupported` 501, `backend_unreachable` 503,
-  `capacity` 507, `corrupt` and `storage` 500. The error text starts with the code.
+  `not_holder` 409, `expired` 410, `unsupported` 501, `backend_unreachable` and
+  `interrupted` 503, `capacity` 507, `corrupt` and `storage` 500. The error text
+  starts with the code.
 - **Actors.** The MCP tool accepts `actor_role` and `actor_id` like every mutating tool,
   but a claim records its holder only through metadata.
 
@@ -446,13 +448,13 @@ work does, as §36.1 prescribes.
 A **configuration** names one claim backend. Namespaces and ticket data sources are
 **bound** to configurations; several may share one, and none has to.
 
-| Field        | Meaning                                                                                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | 1 to 64 characters of `a-z`, `0-9`, `.`, `_`, `-`                                                                            |
-| `kind`       | `local` (§36.6) or `git_ref` (the Git-ref compare-and-swap, §36.14)                                                          |
-| `settings`   | Non-secret settings from a per-kind allow-list: none for `local`; `remote` (default `origin`) and `repository` for `git_ref` |
-| `credential` | The OS credential-store account that holds the configuration's 32-byte key (`resource-claims.<id>`), never a value           |
-| `offline`    | `fail_closed` (default) or `provisional` (§36.7); `local` takes only `fail_closed`                                           |
+| Field        | Meaning                                                                                                                                                                                                                                 |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | 1 to 64 characters of `a-z`, `0-9`, `.`, `_`, `-`                                                                                                                                                                                       |
+| `kind`       | `local` (§36.6), `git_ref` (§36.14), `external` (§36.16), or `upstash_redis` (§36.17)                                                                                                                                                   |
+| `settings`   | Non-secret settings: none for `local`; `remote` (default `origin`) and `repository` for `git_ref`; `plugin` and manifest-declared non-secret settings for `external`; `url` and optional `prefix` (default `hs2rc`) for `upstash_redis` |
+| `credential` | Optional OS credential-store account for the configuration's 32-byte metadata key (`resource-claims.<id>`)                                                                                                                              |
+| `offline`    | `fail_closed` (default); `provisional` is available for `git_ref` (§36.7)                                                                                                                                                               |
 
 A setting outside the allow-list is refused, so a token typed as a setting never reaches
 a file. Output never contains key material except `backend key --export`, which prints
@@ -484,15 +486,15 @@ A Git store bound to a `git_ref` configuration routes its ticket claims through 
 `unchanged`, `removed` or `absent`), and take `--project <dir>` to use the project
 scope.
 
-| Command                                                                                                                               | Effect                                                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hotsheet-cli resource backend add <id> --kind local\|git-ref [--setting k=v]... [--credential] [--offline fail-closed\|provisional]` | Add or update a configuration; with `--credential`, print the key next steps                                                                       |
-| `hotsheet-cli resource backend list` / `show <id>`                                                                                    | Configurations and what is bound to each                                                                                                           |
-| `hotsheet-cli resource backend test <id>`                                                                                             | One real cheap call (a namespace listing, or `git ls-remote` of the claim refs) and a key check; exits non-zero with the next steps when not ready |
-| `hotsheet-cli resource backend remove <id>`                                                                                           | Remove; refused (`in_use`) while anything in that scope is bound to it                                                                             |
-| `hotsheet-cli resource backend key <id> --generate\|--import\|--export`                                                               | Create the key, store one exported from another machine (standard input), or print it                                                              |
-| `hotsheet-cli resource namespace bind <ns> --backend <id>` / `unbind <ns>`                                                            | Serve a namespace through a configuration, or return it to the machine's local backend                                                             |
-| `hotsheet-cli resource source bind <source>\|--store <path> --backend <id>\|--like <source>` / `unbind`                               | Bind a ticket data source; `--like` reuses another source's configuration                                                                          |
+| Command                                                                                                                                                        | Effect                                                                                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hotsheet-cli resource backend add <id> --kind local\|git-ref\|external\|upstash-redis [--setting k=v]... [--credential] [--offline fail-closed\|provisional]` | Add or update a configuration. With `--credential`, set up the metadata key (§36.15).                                                              |
+| `hotsheet-cli resource backend list` / `show <id>`                                                                                                             | Configurations and what is bound to each                                                                                                           |
+| `hotsheet-cli resource backend test <id>`                                                                                                                      | One real cheap call (a namespace listing, or `git ls-remote` of the claim refs) and a key check; exits non-zero with the next steps when not ready |
+| `hotsheet-cli resource backend remove <id>`                                                                                                                    | Remove; refused (`in_use`) while anything in that scope is bound to it                                                                             |
+| `hotsheet-cli resource backend key <id> --generate\|--import\|--export`                                                                                        | Create the key, store one exported from another machine (standard input), or print it                                                              |
+| `hotsheet-cli resource namespace bind <ns> --backend <id>` / `unbind <ns>`                                                                                     | Serve a namespace through a configuration, or return it to the machine's local backend                                                             |
+| `hotsheet-cli resource source bind <source>\|--store <path> --backend <id>\|--like <source>` / `unbind`                                                        | Bind a ticket data source; `--like` reuses another source's configuration                                                                          |
 
 `acquire`, `renew`, `release`, `show` and `list` take `--project <dir>` too, and `show`
 and `list` report the namespace's `configuration` and `offline` policy.
@@ -846,9 +848,10 @@ before the failure is reported (HS2-Q9HWQC, §36.5).
   Before every run Hot Sheet recomputes the digest; an unapproved plugin, or one with any file
   added, removed, renamed or edited, is refused without running and the error names
   `hotsheet-cli resource plugin trust <id>`. A repeated `add` never re-trusts changed code.
-- **Collisions and load errors.** The built-in ids (`local`, `git-ref`, `upstash-redis`,
-  `external`) win a collision; a plugin that takes one fails to load. A directory that fails to
-  load is listed in `load_errors` of `resource plugin list` and never hides the others.
+- **Collisions and load errors.** Reserved IDs are `local`, `git-ref`, `git_ref`,
+  `upstash`, `upstash-redis`, `upstash_redis`, and `external`. A plugin using any of
+  these IDs fails to load. `resource plugin list` lists failed directories in
+  `load_errors` alongside the plugins that loaded.
 - **Fail closed.** An unreachable plugin refuses the claim; a `provisional` offline policy is not
   offered for external backends. Ticket claims do not route through an external backend yet
   (HS2-3SJ8JX): `resource source bind` refuses one and a store bound to one refuses to claim.
@@ -926,10 +929,12 @@ pruned with HS2-FYXHA6.
   The close works the same on every platform, Windows included (HS2-4XC2Y3): the agent shuts its
   connection down with the standard library's socket shutdown, with no platform-specific lookup.
   A transport-level test pins that the closer ends a blocked read on its own stream only.
-- **Rate limits and errors.** A 429 is retried at most three times after the `Retry-After` delay
-  (capped at 2 s); more is `backend_unreachable` naming the configuration. A 401 is `unsupported`
-  and names `resource backend secret <id> token`; a refused command is a storage error; an unreachable
-  service fails closed.
+- **Rate limits and errors.** A REST command receiving 429 makes at most three
+  attempts total, including the first request. The two possible retries wait for
+  `Retry-After` (capped at 2 s), or 250 ms when the service gives no usable delay.
+  A 429 on the final attempt returns `backend_unreachable` and names the configuration.
+  A 401 returns `unsupported` and names `resource backend secret <id> token`.
+  A refused command is a storage error. An unreachable service fails closed.
 - **Ticket claims** do not route through this backend yet (HS2-3SJ8JX); `resource source bind`
   refuses it.
 
