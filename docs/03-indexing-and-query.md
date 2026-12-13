@@ -155,51 +155,83 @@ reconcile re-indexes that ticket.
 
 ## 3.3 Index schema (sketch)
 
+The SQL below reflects shipped schema v30 (HS2-N9SNDJ).
+The [`SCHEMA` constant in `hotsheet-index`](../crates/hotsheet-index/src/lib.rs)
+owns the current definition.
+
 ```sql
 CREATE TABLE tickets (
-  store_id      TEXT NOT NULL,        -- which store physically holds the file (derived from location)
-  id            TEXT NOT NULL,        -- ULID
-  slug          TEXT NOT NULL,        -- store-prefixed display slug (e.g. HS-7F3K9Q / SEC-2M8XQ1)
-  title         TEXT NOT NULL,
-  details       TEXT,
-  category      TEXT,
-  priority      TEXT,                 -- highest|high|default|low|lowest
-  status        TEXT,                 -- not_started|started|completed|verified|backlog|archive|deleted|moved
-  moved_to_store TEXT,                -- set only on a 'moved' tombstone (§2.13) → redirect target
-  close_reason  TEXT,                 -- completed|not_planned|duplicate|obsolete|works_as_designed (§2.6a); NULL = open
-  duplicate_of  TEXT,                 -- qualified project/source/native ref, or a legacy bare ULID
-  closed_at     TEXT,
-  up_next       INTEGER NOT NULL DEFAULT 0,
-  tags_json     TEXT NOT NULL DEFAULT '[]',
-  created_at    TEXT, updated_at TEXT, completed_at TEXT, verified_at TEXT,
-  created_sort_key BLOB NOT NULL, updated_sort_key BLOB NOT NULL,  -- derived timestamp keys (schema 28, HS2-6G4M4D)
-  claimed_by    TEXT, claim_lease_expires_at TEXT, claim_eta_at TEXT, claim_started_at TEXT, worker_label TEXT, claim_host TEXT, claim_count INTEGER DEFAULT 0,  -- claim_host: HS2-DQJPW0; rows report claim_origin relative to the reader
-  latest_confidence INTEGER,          -- derived ops::latest_confidence (0-100) of a completed/verified ticket; NULL otherwise (HS2-RD4M29)
-  -- provenance for incremental reindex:
-  file_path     TEXT NOT NULL,
-  git_blob_oid  TEXT,                 -- content hash for change detection (§3.4)
-  content_hash  TEXT NOT NULL,        -- fallback hash when not in git yet
-  PRIMARY KEY (store_id, id)          -- full identity is store + ULID (§2.2.1); lets a moved
-);                                    --   tombstone in store A coexist with the live copy in store B
-
+  rowid           INTEGER PRIMARY KEY,
+  store_id        TEXT NOT NULL,
+  id              TEXT NOT NULL,
+  slug            TEXT NOT NULL,
+  title           TEXT NOT NULL,
+  details         TEXT NOT NULL DEFAULT '',
+  category        TEXT,
+  priority        TEXT,
+  priority_rank   INTEGER NOT NULL DEFAULT 2,
+  status          TEXT,
+  started_phase   TEXT,
+  started_phase_since TEXT,
+  status_rank     INTEGER NOT NULL DEFAULT 0,
+  close_reason    TEXT,
+  duplicate_of    TEXT,
+  closed_at       TEXT,
+  up_next         INTEGER NOT NULL DEFAULT 0,
+  feedback_needed INTEGER NOT NULL DEFAULT 0,
+  tags_json       TEXT NOT NULL DEFAULT '[]',
+  blocked_by_json TEXT NOT NULL DEFAULT '[]',
+  blocked_reason  TEXT,
+  group_name      TEXT,
+  group_key       TEXT,
+  milestone_id    TEXT,
+  due_on          TEXT,
+  legacy_number   TEXT,
+  created_by_json TEXT,
+  attachment_names_json TEXT NOT NULL DEFAULT '[]',
+  has_media_annotation INTEGER NOT NULL DEFAULT 0,
+  created_at      TEXT, updated_at TEXT, completed_at TEXT, verified_at TEXT,
+  created_sort_key BLOB NOT NULL, updated_sort_key BLOB NOT NULL,
+  claimed_by      TEXT, claim_lease_expires_at TEXT, claim_eta_at TEXT, claim_started_at TEXT, worker_label TEXT, claim_host TEXT, claim_count INTEGER DEFAULT 0,
+  latest_confidence INTEGER,
+  file_path       TEXT NOT NULL,
+  content_hash    TEXT NOT NULL,
+  UNIQUE(store_id, id)
+);
+CREATE INDEX idx_tickets_status ON tickets(store_id, status);
+CREATE INDEX idx_tickets_group ON tickets(store_id, group_key)
+  WHERE group_key IS NOT NULL;
+CREATE INDEX idx_tickets_milestone ON tickets(store_id, milestone_id)
+  WHERE milestone_id IS NOT NULL;
 CREATE INDEX idx_tickets_duplicate_target ON tickets(store_id, duplicate_of)
   WHERE close_reason = 'duplicate';
-CREATE TABLE tags       (store_id TEXT, ticket_id TEXT, tag TEXT);           -- denormalized for fast tag facets
-CREATE TABLE blocked_by (store_id TEXT, ticket_id TEXT, blocks_on_id TEXT);  -- flat dependency edges (blocks_on_id is a ULID, resolved to its live instance)
-CREATE TABLE assignees  (store_id TEXT, ticket_id TEXT, person TEXT);        -- denormalized assignees (git email) for "assigned to me" + query-builder facets
-CREATE TABLE reviews    (store_id TEXT, ticket_id TEXT, person TEXT, kind TEXT); -- review_requests (kind: work|feedback|review|fyi) — §10.2
-
-CREATE VIRTUAL TABLE tickets_fts USING fts5(
-  slug, title, tags, details, notes, attachments, legacy_number,
-  tokenize='trigram case_sensitive 1'   -- Rust lowercases values before indexing
-);
-
-CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT);   -- schema version, last full reindex, watermark
+CREATE TABLE phase_spans (store_id TEXT NOT NULL, ticket_id TEXT NOT NULL, phase TEXT NOT NULL, duration_ms INTEGER NOT NULL);
+CREATE INDEX idx_phase_spans ON phase_spans(store_id, phase);
+CREATE INDEX idx_phase_spans_ticket ON phase_spans(store_id, ticket_id);
+CREATE TABLE tags (store_id TEXT, ticket_id TEXT, tag TEXT);
+CREATE INDEX idx_tags ON tags(store_id, tag);
+CREATE TABLE assignees (store_id TEXT, ticket_id TEXT, assignee TEXT);
+CREATE INDEX idx_assignees ON assignees(store_id, assignee);
+CREATE TABLE reviews (store_id TEXT, ticket_id TEXT, who TEXT, requested_by TEXT);
+CREATE INDEX idx_reviews ON reviews(store_id, who);
+CREATE INDEX idx_reviews_requested_by ON reviews(store_id, requested_by);
+CREATE VIRTUAL TABLE tickets_fts USING fts5(slug, title, tags, details, notes, attachments, legacy_number, tokenize='trigram case_sensitive 1');
+CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT);
 ```
 
-Tags and notes are indexed into concatenated FTS columns so one query covers ticket
-identity, visible metadata, Markdown details, and note bodies; the authoritative values
-remain in the ticket file.
+Each ticket row is unique on `(store_id, id)` (§2.2.1). The SQLite `rowid`
+links the row to its FTS entry. The separate `phase_spans` table stores durations
+by phase, and `tags`, `assignees`, and `reviews` support facet queries. Blocker
+references are stored in `tickets.blocked_by_json`. Move redirects remain in the
+authoritative ticket file (§2.13). `content_hash` tracks source changes (§3.4),
+and timestamp sort keys support chronological queries (HS2-6G4M4D). The
+`close_reason` is NULL for an open ticket (§2.6a). `duplicate_of` holds a
+qualified reference or a legacy bare ULID.
+
+Before indexing, Rust lowercases the slug, title, joined tags, details, note
+text, attachment names, and legacy number. FTS indexes those fields with a
+case-sensitive trigram tokenizer. The authoritative values remain in the ticket
+file.
 
 Reverse duplicate lookup returns only source id, slug, and title for matching targets. The
 partial index is maintained by the existing upsert/delete operations, so retargeting,
