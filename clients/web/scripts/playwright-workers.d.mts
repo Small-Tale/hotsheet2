@@ -5,6 +5,13 @@ export declare function localPlaywrightWorkers(input: {
   ci?: boolean;
 }): number | undefined;
 
+export declare function localProviderParallelWorkers(input: {
+  args: string[] | null;
+  workers: number | undefined;
+  override?: string;
+  ci: boolean;
+}): 2 | undefined;
+
 export declare const DEFAULT_PLAYWRIGHT_NICE: number;
 
 export declare function playwrightNiceness(input: {
