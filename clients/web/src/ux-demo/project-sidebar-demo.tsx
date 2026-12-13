@@ -154,6 +154,7 @@ export const sidebarCommands: CommandNavigationItem[] = [
     // The tooltip names what a click does (HS2-17Y2EC).
     actionLabel: 'Auto-Start in a New AI Session',
   },
+  { id: 'cleanup', label: 'Cleanup', color: 'transparent', icon: 'soap-dispenser-droplet', kind: 'shell' },
 ];
 
 /** One sidebar specimen in a sidebar-width (272px) Kerf frame (HS2-5K0VN4), with the shared sidebar event log below it. Resizing

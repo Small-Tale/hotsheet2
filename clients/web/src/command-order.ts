@@ -8,7 +8,7 @@ export type CommandDropTarget =
   { kind: 'row'; id: string; position: CommandDropPosition } | { kind: 'group'; group: string };
 
 /** The normalized group key of a command; blank means ungrouped. */
-export function commandGroupKey(command: CommandDefinition): string {
+export function commandGroupKey(command: Pick<CommandDefinition, 'group'>): string {
   return command.group?.trim() || '';
 }
 
@@ -87,22 +87,22 @@ export function reorderCommandsMultiple(
 }
 
 /** One rendered section of the editor list: the ungrouped section (blank group) or a named group. */
-export interface CommandGroupSection {
+export interface CommandGroupSection<T = CommandDefinition> {
   group: string;
-  commands: CommandDefinition[];
+  commands: T[];
 }
 
 /**
  * Group commands for display: the ungrouped section first (only when non-empty), then named groups in
  * first-seen order, then any still-empty `extraGroups` (added via "Add group") appended at the end.
  */
-export function commandGroupSections(
-  commands: readonly CommandDefinition[],
+export function commandGroupSections<T extends Pick<CommandDefinition, 'group'>>(
+  commands: readonly T[],
   extraGroups: readonly string[] = [],
-): CommandGroupSection[] {
+): CommandGroupSection<T>[] {
   const order: string[] = [];
-  const buckets = new Map<string, CommandDefinition[]>();
-  const ensure = (group: string): CommandDefinition[] => {
+  const buckets = new Map<string, T[]>();
+  const ensure = (group: string): T[] => {
     let bucket = buckets.get(group);
     if (!bucket) {
       bucket = [];
@@ -116,7 +116,7 @@ export function commandGroupSections(
     const key = group.trim();
     if (key) ensure(key);
   }
-  const sections: CommandGroupSection[] = [];
+  const sections: CommandGroupSection<T>[] = [];
   const ungrouped = buckets.get('');
   if (ungrouped?.length) sections.push({ group: '', commands: ungrouped });
   for (const group of order) sections.push({ group, commands: buckets.get(group) ?? [] });

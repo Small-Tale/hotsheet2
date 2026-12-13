@@ -23,6 +23,7 @@ import {
   Wand,
 } from 'lucide';
 
+import { commandGroupSections } from '../command-order';
 import { lucideCatalogVersion } from '../lucide-catalog';
 import { resolveCommandIcon } from './command-icon';
 import { COMMAND_CUSTOMIZATION_COLORS, resolveCommandColor } from './customization-palette';
@@ -76,11 +77,7 @@ function commandTooltip(command: CommandNavigationItem): string {
   return command.actionLabel ? `Click: ${command.actionLabel}. ${history}` : history;
 }
 export function CommandNavigation({ label, commands, expanded, collapsedGroups = [] }: CommandNavigationProps) {
-  const groups = commands.reduce<Map<string, CommandNavigationItem[]>>((result, command) => {
-    const group = command.group?.trim() || '';
-    result.set(group, [...(result.get(group) ?? []), command]);
-    return result;
-  }, new Map());
+  const groups = commandGroupSections(commands);
   return (
     <section
       class="command-navigation"
@@ -90,7 +87,7 @@ export function CommandNavigation({ label, commands, expanded, collapsedGroups =
       <List gap="2xs">
         <ListHeader label={label} action="toggle-command-group" expanded={expanded} toggle />
         {expanded &&
-          [...groups].map(([group, items]) => {
+          groups.map(({ group, commands: items }) => {
             const groupExpanded = !group || !collapsedGroups.includes(group);
             return (
               <List gap="2xs" rootAttributes={{ 'data-command-group': group || undefined }}>

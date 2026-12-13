@@ -1466,7 +1466,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
 
 - **Custom project commands.** The sidebar renders machine-local typed command
   definitions as collapsible groups with running feedback, stop confirmation, latest
-  outcome, and press-and-hold output history. The disclosure arrows of Project Commands and
+  outcome, and press-and-hold output history. The sidebar and Project Settings › Commands
+  show ungrouped commands first, followed by named groups in first-seen order and each
+  group's stored command order (HS2-K1PXHX). The disclosure arrows of Project Commands and
   each named group are borderless nested glyphs. They end on the same column as the
   command rows' trailing type icons, at every width (HS2-F3FTCF). Kerf's toggle `ListHeader`
   shares the `ListItem` content inset (KF-HZKKK9). Shell and AI commands record each launch

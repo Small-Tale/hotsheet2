@@ -2,11 +2,46 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import type { CommandDefinition } from '../api';
+import { CommandNavigation } from './command-navigation';
 import { COMMAND_EDITOR_DIALOG_ID, CommandSettingsEditor } from './command-settings-editor';
 
 const css = readFileSync(new URL('./command-settings-editor.css', import.meta.url), 'utf8');
 
 describe('CommandSettingsEditor', () => {
+  it('uses the same command order as the sidebar for mixed stored group order (HS2-K1PXHX)', () => {
+    const stored: CommandDefinition[] = [
+      { id: 'check', title: 'Run checks', kind: 'shell', command: 'check', group: 'Quality' },
+      { id: 'build', title: 'Run build', kind: 'shell', command: 'build', group: 'Release' },
+      { id: 'cleanup', title: 'Run cleanup', kind: 'shell', command: 'cleanup' },
+      { id: 'report', title: 'Run report', kind: 'shell', command: 'report', group: ' Quality ' },
+    ];
+    for (const [commands, expected] of [
+      [stored, ['cleanup', 'check', 'report', 'build']],
+      [
+        [stored[1], stored[3], stored[2], stored[0]],
+        ['cleanup', 'build', 'report', 'check'],
+      ],
+    ] as const) {
+      const editor = String(CommandSettingsEditor({ commands: [...commands] })),
+        sidebar = String(
+          CommandNavigation({
+            label: 'Project Commands',
+            expanded: true,
+            commands: commands.map(({ id, title, group }) => ({ id, label: title, group, color: '', icon: '' })),
+          }),
+        );
+      for (const [markup, attribute] of [
+        [editor, 'data-command-id'],
+        [sidebar, 'data-item-id'],
+      ]) {
+        const offsets = expected.map((id) => markup.indexOf(`${attribute}="${id}"`));
+        expect(offsets.every((offset) => offset >= 0)).toBe(true);
+        expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
+      }
+    }
+  });
+
   it('puts the description, group headers, and row grips on one text edge (HS2-1711Z5)', () => {
     // Rows are Kerf ListActionRows that own their item geometry; no app row rule remains (HS2-7BBRJT).
     expect(css).not.toMatch(/\.command-settings-editor__row[ ,:[{]/);

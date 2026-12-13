@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
-import { showProjectSidebarAt } from './project-sidebar-layout';
+import { setLeftRail, showProjectSidebarAt } from './project-sidebar-layout';
 import { waitForSettledMotion } from './settled-motion';
 
 // HS2-F3FTCF: the sidebar command groups' disclosure arrows are borderless nested glyphs, so they end on
@@ -59,14 +59,20 @@ const commands = [
   command('push', 'git push', 'shell', 'Git', 'git-compare-arrows'),
 ];
 
-async function mockProject(page: Page) {
+async function mockProject(page: Page, initialCommands = commands) {
+  let storedCommands = initialCommands;
   await page.route(appRequests, async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
       path = url.pathname;
     if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) return route.fulfill({ status: 201, json: project });
     if (path === '/__hotsheet/folders/choose') return route.fulfill({ json: { path: '/work/demo' } });
-    if (path.endsWith('/commands') && request.method() === 'GET') return route.fulfill({ json: commands });
+    if (path.endsWith('/commands') && request.method() === 'GET') return route.fulfill({ json: storedCommands });
+    if (path.endsWith('/commands') && request.method() === 'PUT') {
+      storedCommands = request.postDataJSON();
+      return route.fulfill({ json: storedCommands });
+    }
+    if (path.endsWith('/command-groups')) return route.fulfill({ json: [] });
     if (path.endsWith('/providers'))
       return route.fulfill({
         json: [
@@ -164,5 +170,72 @@ test('aligns sidebar group disclosure arrows with command trailing icons (HS2-F3
       for (const icon of measured.trailing)
         expect(Math.abs(arrow - icon), `${label} arrow vs icon`).toBeLessThanOrEqual(0.5);
     await navigation.screenshot({ path: testInfo.outputPath(`hs2-f3ftcf-${label}.png`), animations: 'disabled' });
+  }
+});
+
+test('keeps command order aligned with Project Settings after a group drag (HS2-K1PXHX)', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 2048, height: 1152 });
+  await mockProject(page, [commands[1], commands[2], { ...commands[0], title: 'Cleanup' }, ...commands.slice(3)]);
+  await page.goto('/');
+  await openMockedProject(page);
+  const navigation = page.locator('[data-component="command-navigation"]'),
+    editor = page.locator('[data-component="command-settings-editor"]'),
+    sidebarIds = () =>
+      navigation
+        .locator('[data-action="run-command"]')
+        .evaluateAll((buttons) => buttons.map((button) => (button as HTMLElement).dataset.itemId)),
+    editorIds = () =>
+      editor
+        .locator('.command-settings-editor__row')
+        .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.commandId)),
+    initial = ['verify', 'hygiene', 'everything', 'status', 'push'],
+    afterDrag = ['verify', 'hygiene', 'status', 'push', 'everything'];
+  await expect.poll(sidebarIds).toEqual(initial);
+  await waitForSettledMotion(page);
+  await navigation.screenshot({ path: testInfo.outputPath('sidebar-ungrouped-first.png'), animations: 'disabled' });
+
+  await page.getByLabel('Settings View').click();
+  await setLeftRail(page, true, 'Settings Sidebar');
+  await page.getByRole('button', { name: 'Commands', exact: true }).click();
+  await expect.poll(editorIds).toEqual(initial);
+  await waitForSettledMotion(page);
+  await editor.screenshot({ path: testInfo.outputPath('settings-ungrouped-first.png'), animations: 'disabled' });
+
+  const moved = editor.locator('.command-settings-editor__row[data-command-id="everything"]'),
+    target = editor.locator('[data-command-group-drop="Git"]'),
+    dataTransfer = await page.evaluateHandle(() => new DataTransfer()),
+    saved = page.waitForResponse(
+      (response) => response.url().endsWith('/commands') && response.request().method() === 'PUT',
+    );
+  await moved.dispatchEvent('dragstart', { dataTransfer });
+  await target.dispatchEvent('dragover', { dataTransfer });
+  await target.dispatchEvent('drop', { dataTransfer });
+  await moved.dispatchEvent('dragend', { dataTransfer });
+  expect((await saved).ok()).toBe(true);
+  await expect.poll(editorIds).toEqual(afterDrag);
+
+  await page.getByLabel('List View').click();
+  await expect.poll(sidebarIds).toEqual(afterDrag);
+  const quality = navigation.getByRole('button', { name: 'Quality', exact: true });
+  await quality.click();
+  await expect(quality).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(sidebarIds).toEqual(['verify', 'status', 'push', 'everything']);
+  await quality.click();
+  await expect.poll(sidebarIds).toEqual(afterDrag);
+  for (const [width, height, colorScheme] of [
+    [1100, 800, 'light'],
+    [390, 844, 'dark'],
+    [2048, 1152, 'light'],
+  ] as const) {
+    await page.emulateMedia({ colorScheme });
+    await showProjectSidebarAt(page, width, height);
+    await expect.poll(sidebarIds).toEqual(afterDrag);
+    await waitForSettledMotion(page);
+    await navigation.screenshot({
+      path: testInfo.outputPath(`sidebar-after-drag-${width}.png`),
+      animations: 'disabled',
+    });
   }
 });
