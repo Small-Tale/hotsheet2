@@ -240,8 +240,6 @@ export function AnnouncerOverlay({
         presentation={surfacePresentation}
         pinnable={false}
         closable={false}
-        // Kerf's default description says moving pins it; a persistent surface is always pinned (KF-4T907F).
-        moveDescription="Drag the title or press the arrow keys to move it; hold Shift to move farther."
         preferredWidth={expanded ? remify(960) : remify(320)}
         height={expanded ? remify(560) : remify(320)}
         minHeight={remify(200)}
