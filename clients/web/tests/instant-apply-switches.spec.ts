@@ -434,14 +434,22 @@ test('HS2-KGAA88 Project Settings scope chips show where each value comes from, 
     await expect(page.getByText(/Teammates get it after you commit and push/).first()).toBeVisible();
     expect((await layers()).layers).toMatchObject({ shared: false, local: null });
 
-    // Move it to this machine: the shared value stays, overridden here.
-    await chip.click();
-    await page
-      .getByRole('menu')
-      .getByRole('menuitemcheckbox', { name: /^Only on / })
-      .click();
+    // Choose this machine by keyboard. Shared remains, overridden here.
+    await chip.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu'),
+      local = menu.getByRole('menuitemradio', { name: /^Only on / });
+    await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName('Shared with project');
+    await expect(local).not.toBeChecked();
+    await page.keyboard.press('o');
+    await expect(local).toBeFocused();
+    await settle(page);
+    await page.screenshot({ path: test.info().outputPath('hs2-h6f4bv-automation-radio-menu.png') });
+    await page.keyboard.press('Enter');
+    await expect(menu).toHaveCount(0);
     await expect(chip).toHaveAccessibleName(/Storage: Only on /);
     await expect(project).toContainText('Overrides Shared with project (Off)');
+    expect((await layers()).layers).toMatchObject({ shared: false, local: false });
     await page.screenshot({ path: test.info().outputPath('hs2-kgaa88-automation-override-1280.png') });
 
     // Editing now writes the override, not the shared value.
@@ -521,10 +529,11 @@ test('HS2-BDW1BN Terminals and Permissions scope chips move, override, reset and
     await expect(chip).toHaveAccessibleName('Use my global shell history Storage: Built-in default');
     await chip.click();
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitemcheckbox')).toHaveText([/^All projects on /, /^Only on /]);
+    await expect(menu.getByRole('menuitemradio')).toHaveText([/^All projects on /, /^Only on /]);
+    await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(0);
     await expect(menu.getByText('Shared with project')).toHaveCount(0);
     // From the built-in default, the chosen scope stores the shown value (Off).
-    await menu.getByRole('menuitemcheckbox', { name: /^All projects on / }).click();
+    await menu.getByRole('menuitemradio', { name: /^All projects on / }).click();
     await expect(chip).toHaveAccessibleName(/Storage: From All projects on /);
     expect((await layers(key)).layers).toMatchObject({ global: false, local: null });
     await expect(history).not.toBeChecked();
@@ -544,10 +553,8 @@ test('HS2-BDW1BN Terminals and Permissions scope chips move, override, reset and
 
     // Keep a value only on this machine: it overrides the machine-wide one, and edits stay here.
     await chip.click();
-    await page
-      .getByRole('menu')
-      .getByRole('menuitemcheckbox', { name: /^Only on / })
-      .click();
+    await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(0);
+    await menu.getByRole('menuitemradio', { name: /^Only on / }).click();
     await expect(chip).toHaveAccessibleName(/Storage: Only on /);
     await expect(terminals).toContainText(/Overrides All projects on .* \(On\)/);
     await history.uncheck();
@@ -573,8 +580,9 @@ test('HS2-BDW1BN Terminals and Permissions scope chips move, override, reset and
     await decision.getByRole('option', { name: 'Auto-Deny', exact: true }).click();
     await expect(automationChip).toHaveAccessibleName(/^Automatic Decision Storage: Only on /);
     await automationChip.click();
-    await expect(page.getByRole('menu').getByRole('menuitemcheckbox')).toHaveText([/^Only on /]);
-    await page.getByRole('menu').getByRole('menuitem', { name: 'Reset to Built-in default' }).click();
+    await expect(menu.getByRole('menuitemradio')).toHaveText([/^Only on /]);
+    await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveText(/^Only on /);
+    await menu.getByRole('menuitem', { name: 'Reset to Built-in default' }).click();
     await expect(automationChip).toHaveAccessibleName('Automatic Decision Storage: Built-in default');
     await expect(decision).toHaveJSProperty('value', 'off');
     const automation = await server.request<{ configured: boolean }>(
@@ -608,6 +616,14 @@ test('HS2-BDW1BN Terminals and Permissions scope chips move, override, reset and
           expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
           await settle(page);
           await page.screenshot({ path: join(shots, `${name}-${step}-${width}-${scheme}-${browserName}.png`) });
+          if (name === 'permissions') {
+            await target.click();
+            await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveText(/^Only on /);
+            await settle(page);
+            await page.screenshot({ path: join(shots, `scope-menu-${step}-${width}-${scheme}-${browserName}.png`) });
+            await page.keyboard.press('Escape');
+            await expect(menu).toHaveCount(0);
+          }
         }
       }
     }

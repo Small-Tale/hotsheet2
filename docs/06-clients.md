@@ -1874,9 +1874,10 @@ commands`, and the server's command saves). Switching between Archive and Delete
   - a chip naming the scope that supplies the value: Shared with project, Only on `<machine>`,
     All projects on `<machine>`, This browser, or Built-in default. A value from a wider scope
     than the setting's default reads `From …`.
-  - a Kerf `PopupMenu` opened by the chip, offering only the scopes the setting's registry entry
-    allows (docs/04 §4.7.1). Each item names where the scope is stored, and the current one is
-    checked.
+  - a Kerf `PopupMenu` opened by the chip, offering one group of radio choices for the scopes the
+    setting's registry entry allows (docs/04 §4.7.1, HS2-H6F4BV). Each choice names where its
+    scope is stored. The explicit current scope has a checkmark. An inherited or built-in
+    value leaves all choices unchecked until a scope is chosen.
   - for an overridden value, `Overrides <wider scope> (<value>)` and an inline Reset.
 
   `setting-scopes.ts` holds the pure model:
