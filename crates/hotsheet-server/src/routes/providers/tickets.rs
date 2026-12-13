@@ -538,6 +538,8 @@ pub(crate) fn do_provider_update(
             ) => ApiError::new(StatusCode::BAD_REQUEST, error.to_string()),
             _ => provider_transfer_error(error),
         })?;
+    // The fields are already written even if a later compound note or outcome step fails.
+    state.external_backlinks.invalidate(connection_id);
     let edit = ops::NoteEditInput {
         kind: req.note_kind,
         text: note,
@@ -705,6 +707,7 @@ fn announced_provider_write(
 }
 
 fn announce_external_provider_write(state: &AppState, connection_id: &str, ticket: &ApiTicket) {
+    state.external_backlinks.invalidate(connection_id);
     state.emit(ChangeEvent {
         live: None,
         cursor: None,
@@ -962,6 +965,7 @@ pub(crate) fn do_provider_close(
     let closed = provider
         .close(id, now(), reason, duplicate_of)
         .map_err(provider_transfer_error)?;
+    state.external_backlinks.invalidate(connection_id);
     let closed = with_remote_outcome(provider.as_ref(), id, actor.as_ref(), &remote, closed)?;
     reindex_hosted_provider_write(state, connection_id, &closed);
     Ok(closed)

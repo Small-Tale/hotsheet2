@@ -147,8 +147,13 @@ cache row does not expose a now-corrupt, removed, or retargeted backlink; the un
 omits corrupt files the same way.
 Writes update the reverse index immediately, while CLI/Git changes use the existing watcher
 and restart reconciliation. Missing checkout directories and absent store metadata are
-skipped, and inaccessible sources remain reported. External providers retain a live-query
-fallback until the provider-native reverse lookup tracked by HS2-A0PDBP exists (HS2-Y7W3Z4).
+skipped, and inaccessible sources remain reported. Until provider-native reverse lookup
+(HS2-A0PDBP), external sources reuse a per-connection in-memory list of duplicate-closed
+tickets for five minutes (HS2-4Y06PA). Successful hits require the current admitted
+provider binding. A failed read is also remembered for five minutes and logged once with
+the connection ID and a safe error class. The backlink response keeps its existing
+inaccessible-project summary. Server-side writes invalidate that connection, and a server
+restart discards the cache.
 Terminal-open preparation also runs on the blocking pool, including plugin setup and
 model/effort discovery; a slow catalog lock or discovery subprocess cannot occupy an
 async worker needed by another client's detail read.

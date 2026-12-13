@@ -224,6 +224,129 @@ async fn seed(state: &AppState, title: &str) -> String {
     value["id"].as_str().unwrap().into()
 }
 
+#[tokio::test]
+async fn hs2_4y06pa_provider_mutations_invalidate_checkout_backlinks() {
+    use hotsheet_ticketing::{NewTicket, checkouts::TicketSource, ops};
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path();
+    let primary = init_store(&root.join("primary"), "PR");
+    let external = init_store(&root.join("external"), "EX");
+    let source = Counted::new("synthetic-external", external.clone(), "gitlab");
+    let state = AppState::new(primary.clone(), "synthetic-secret".into())
+        .unwrap()
+        .with_machine_home(root.join("home"))
+        .with_checkout_registry(root.join("checkouts.json"))
+        .with_ticket_provider(source.clone());
+    let config = state.provider_config();
+    config
+        .save(&[ProviderConnection {
+            id: "synthetic-external".into(),
+            provider: "gitlab".into(),
+            locator: "synthetic/project".into(),
+            name: None,
+            default: false,
+            settings: json!({}),
+            disabled: false,
+        }])
+        .unwrap();
+    let checkout = state
+        .checkout_registry
+        .register(
+            root,
+            Some("synthetic"),
+            None,
+            vec![primary.root().to_path_buf()],
+        )
+        .unwrap();
+    state
+        .checkout_registry
+        .add_registered_source(
+            &config,
+            &checkout.id,
+            TicketSource {
+                connection_id: "synthetic-external".into(),
+                provider: "gitlab".into(),
+                locator: "synthetic/project".into(),
+            },
+            false,
+        )
+        .unwrap();
+    let native = seed(&state, "Synthetic duplicate target").await;
+    let target = format!("{}:{native}", multistore::store_url_id(&primary));
+    let duplicate = ops::create(
+        &external,
+        Ulid::new(),
+        "EX",
+        now(),
+        NewTicket {
+            title: "Synthetic duplicate candidate".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let paths = [
+        format!(
+            "/checkouts/{}/tickets/{target}/duplicate-backlinks",
+            checkout.id
+        ),
+        format!("/providers/synthetic-external/tickets/{}", duplicate.id),
+    ];
+    let send = |method: &'static str, path: String, data: Value| {
+        let state = state.clone();
+        async move {
+            let response = crate::app(state)
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method(method)
+                        .uri(path)
+                        .header("x-hotsheet-secret", "synthetic-secret")
+                        .header("content-type", "application/json")
+                        .body(axum::body::Body::from(data.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+                .await
+                .unwrap();
+            let decoded: Value = serde_json::from_slice(&body).unwrap();
+            assert!(status.is_success(), "{status}: {decoded}");
+            decoded
+        }
+    };
+    let read = || send("GET", paths[0].clone(), Value::Null);
+    assert_eq!(read().await["backlinks"], json!([]));
+    assert_eq!(read().await["backlinks"], json!([]));
+    assert_eq!(
+        source.counts()[0],
+        1,
+        "cache hit must skip the external list"
+    );
+
+    send(
+        "POST",
+        format!("{}/close", paths[1]),
+        json!({
+            "reason": "duplicate",
+            "duplicate_of": format!("@{}/{target}", checkout.id),
+        }),
+    )
+    .await;
+    assert_eq!(
+        read().await["backlinks"][0]["native_id"],
+        duplicate.id.to_string()
+    );
+    assert_eq!(source.counts()[0], 2);
+
+    send("PATCH", paths[1].clone(), json!({"status": "not_started"})).await;
+    assert_eq!(read().await["backlinks"], json!([]));
+    assert_eq!(source.counts()[0], 3);
+}
+
 pub(super) async fn run(state: &AppState, config: &ProviderConfigRegistry, home: &Path) {
     let destination = init_store(&home.join("destination"), "DS");
     let (status, registered) = request(

@@ -16,6 +16,7 @@ pub(crate) use tickets::{
 };
 
 use crate::api_error::ApiError;
+use crate::external_backlinks::BacklinkScope;
 use crate::routes::accounts::account_listing_inputs;
 use crate::routes::checkouts::checkout_entries;
 use crate::{AppState, multistore, now, provider_overlay};
@@ -1048,7 +1049,7 @@ fn hosted_transfer_provider(
     retire_source: bool,
 ) -> Result<Arc<dyn TicketProvider>, ApiError> {
     let connection = read.connection();
-    let token = if let Some((provider, token)) = open_approved_provider(state, read)? {
+    let token = if let Some((provider, token, _)) = open_approved_provider(state, read)? {
         let capabilities = provider.descriptor().capabilities;
         let native = hotsheet_extsync::descriptor(connection)
             .map_err(provider_transfer_error)?
@@ -1104,6 +1105,15 @@ pub(crate) fn provider_for_collection(
     connection_id: &str,
 ) -> Result<Arc<dyn TicketProvider>, ApiError> {
     resolve_provider(state, connection_id, ProviderRoute::Collection)
+}
+
+pub(crate) fn provider_for_duplicate_backlinks(
+    state: &AppState,
+    connection_id: &str,
+) -> Result<(Arc<dyn TicketProvider>, Option<BacklinkScope>), ApiError> {
+    let (selection, scope) =
+        resolve_provider_with_scope(state, connection_id, ProviderRoute::Collection)?;
+    Ok((selection.into_provider(), scope))
 }
 
 pub(crate) fn provider_for_summary(
@@ -1248,10 +1258,18 @@ fn resolve_provider_selection(
     connection_id: &str,
     route: ProviderRoute,
 ) -> Result<ProviderSelection, ApiError> {
+    resolve_provider_with_scope(state, connection_id, route).map(|(selection, _)| selection)
+}
+
+fn resolve_provider_with_scope(
+    state: &AppState,
+    connection_id: &str,
+    route: ProviderRoute,
+) -> Result<(ProviderSelection, Option<BacklinkScope>), ApiError> {
     if let Some(entry) = state.host.get(connection_id) {
-        return Ok(ProviderSelection::Native(Arc::new(
-            GitProvider::new(connection_id, entry.store.clone()).with_resolver(entry.resolver()),
-        )));
+        let provider =
+            GitProvider::new(connection_id, entry.store.clone()).with_resolver(entry.resolver());
+        return Ok((ProviderSelection::Native(Arc::new(provider)), None));
     }
     // Refuse before building a client, so a disabled source is never contacted (HS2-SF6W34).
     if connection_disabled(state, connection_id)? {
@@ -1277,13 +1295,18 @@ fn resolve_provider_selection(
         return state
             .injected_providers
             .get(connection_id)
-            .map(ProviderSelection::Native)
+            .map(|provider| {
+                (
+                    ProviderSelection::Native(provider),
+                    Some(BacklinkScope::Injected),
+                )
+            })
             .map_err(|_| ApiError::not_found(connection_id));
     };
     // Resolve the current credential in the host before launching an installed process.
     let kind = read.connection().provider.as_str();
     if route != ProviderRoute::Native
-        && let Some((provider, token)) = open_approved_provider(state, &read)?
+        && let Some((provider, token, package)) = open_approved_provider(state, &read)?
     {
         read.check().map_err(connection_credential_error)?;
         let supported = match route {
@@ -1330,18 +1353,27 @@ fn resolve_provider_selection(
         // declares write-behind. An older package can still use the native projection.
         let needs_overlay = kind == "jira" && state.jira_outbox.is_some();
         if supported && (!needs_overlay || provider.descriptor().capabilities.write_behind) {
-            return Ok(ProviderSelection::Installed(provider));
+            let scope = (route == ProviderRoute::Collection)
+                .then(|| provider_binding_fingerprint(read.connection(), &token))
+                .transpose()?
+                .map(|binding| BacklinkScope::Installed { binding, package });
+            return Ok((ProviderSelection::Installed(provider), scope));
         }
         drop(provider);
-        return native_provider_from_read(state, &read, token).map(ProviderSelection::Native);
+        let (provider, fingerprint) = native_provider_from_read(state, &read, token)?;
+        return Ok((
+            ProviderSelection::Native(provider),
+            Some(BacklinkScope::Native(fingerprint)),
+        ));
     }
-    provider_from_read(state, &read).map(ProviderSelection::Native)
+    let (provider, scope) = provider_and_scope_from_read(state, &read)?;
+    Ok((ProviderSelection::Native(provider), scope))
 }
 
 fn open_approved_provider(
     state: &AppState,
     read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
-) -> Result<Option<(Arc<RuntimeTicketProvider>, String)>, ApiError> {
+) -> Result<Option<(Arc<RuntimeTicketProvider>, String, String)>, ApiError> {
     let connection = read.connection();
     if state.injected_providers.get(&connection.id).is_ok() {
         return Ok(None);
@@ -1352,12 +1384,12 @@ fn open_approved_provider(
     // Order binding and credential resolution together. A delayed request
     // must not replace the new generation with credentials it resolved earlier.
     let _admission = package.admission();
-    if !state
+    let Some(digest) = state
         .code_plugins
-        .allow_packaged(&connection.provider, &package)
-    {
+        .admit_packaged(&connection.provider, &package)
+    else {
         return Ok(None);
-    }
+    };
     check_current_binding(state, connection)?;
     let token = connection_token(read)?;
     read.check().map_err(connection_credential_error)?;
@@ -1368,7 +1400,7 @@ fn open_approved_provider(
         token.clone(),
     )
     .map_err(provider_transfer_error)?;
-    Ok(Some((provider, token)))
+    Ok(Some((provider, token, digest)))
 }
 
 fn check_current_binding(
@@ -1395,17 +1427,24 @@ pub(crate) fn provider_from_read(
     state: &AppState,
     read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
 ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
+    provider_and_scope_from_read(state, read).map(|(provider, _)| provider)
+}
+
+fn provider_and_scope_from_read(
+    state: &AppState,
+    read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
+) -> Result<(Arc<dyn TicketProvider>, Option<BacklinkScope>), ApiError> {
     let connection = read.connection();
     let connection_id = connection.id.as_str();
     if let Some(entry) = state.host.get(connection_id) {
         read.check().map_err(connection_credential_error)?;
-        return Ok(Arc::new(
-            GitProvider::new(connection_id, entry.store.clone()).with_resolver(entry.resolver()),
-        ));
+        let provider =
+            GitProvider::new(connection_id, entry.store.clone()).with_resolver(entry.resolver());
+        return Ok((Arc::new(provider), None));
     }
     if let Ok(provider) = state.injected_providers.get(connection_id) {
         read.check().map_err(connection_credential_error)?;
-        return Ok(provider);
+        return Ok((provider, Some(BacklinkScope::Injected)));
     }
     if hotsheet_extsync::is_installed_source(&connection.provider) {
         return Err(ApiError::new(
@@ -1413,32 +1452,40 @@ pub(crate) fn provider_from_read(
             "installed ticket sources require a checkout",
         ));
     }
-    native_provider_from_read(state, read, connection_token(read)?)
+    let (provider, fingerprint) = native_provider_from_read(state, read, connection_token(read)?)?;
+    Ok((provider, Some(BacklinkScope::Native(fingerprint))))
+}
+
+fn provider_binding_fingerprint(
+    connection: &ProviderConnection,
+    token: &str,
+) -> Result<String, ApiError> {
+    use sha2::{Digest, Sha256};
+    let mut fingerprint = Sha256::new();
+    fingerprint.update(serde_json::to_vec(connection).map_err(provider_transfer_error)?);
+    fingerprint.update(token.as_bytes());
+    Ok(format!("{:x}", fingerprint.finalize()))
 }
 
 fn native_provider_from_read(
     state: &AppState,
     read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
     token: String,
-) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
+) -> Result<(Arc<dyn TicketProvider>, String), ApiError> {
     let connection = read.connection();
     let connection_id = connection.id.as_str();
-    use sha2::{Digest, Sha256};
-    let mut fingerprint = Sha256::new();
-    fingerprint.update(serde_json::to_vec(&connection).map_err(provider_transfer_error)?);
-    fingerprint.update(token.as_bytes());
-    let fingerprint = format!("{:x}", fingerprint.finalize());
+    let fingerprint = provider_binding_fingerprint(connection, &token)?;
     if let Some(provider) = cached_provider(state, connection_id, &fingerprint, read)? {
-        return Ok(provider);
+        return Ok((provider, fingerprint));
     }
     let provider =
         hotsheet_extsync::live_provider(connection, token).map_err(provider_transfer_error)?;
     read.check().map_err(connection_credential_error)?;
-    state
-        .live_providers
-        .lock_or_recover()
-        .insert(connection_id.into(), (fingerprint, provider.clone()));
-    Ok(provider)
+    state.live_providers.lock_or_recover().insert(
+        connection_id.into(),
+        (fingerprint.clone(), provider.clone()),
+    );
+    Ok((provider, fingerprint))
 }
 
 /// HS2-6H8ZY6: the actual cache-hit return boundary checks the SAME captured proof.
@@ -1557,6 +1604,7 @@ pub(crate) fn provider_read_query_after(
 }
 
 fn forget_live_provider(state: &AppState, connection_id: &str) {
+    state.external_backlinks.invalidate(connection_id);
     {
         let mut providers = state.live_providers.lock_or_recover();
         providers.remove(connection_id);

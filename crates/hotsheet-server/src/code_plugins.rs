@@ -100,14 +100,14 @@ impl ServerPluginHost {
         self.packaged.lock_or_recover().get(id).cloned()
     }
 
-    pub(crate) fn allow_packaged(&self, id: &str, package: &Packaged) -> bool {
-        let available = self
+    pub(crate) fn admit_packaged(&self, id: &str, package: &Packaged) -> Option<String> {
+        let approved = self
             .host
             .trust_store()
             .approval(id)
             .ok()
             .flatten()
-            .is_some_and(|approved| {
+            .filter(|approved| {
                 self.read_package(id, &package.dir, true)
                     .is_some_and(|package| {
                         self.host
@@ -116,10 +116,10 @@ impl ServerPluginHost {
                     })
                     && self.host.check_trust(id).is_ok()
             });
-        if !available {
+        if approved.is_none() {
             self.host.stop(id);
         }
-        available
+        approved.map(|approved| approved.digest)
     }
 
     pub(crate) fn package(&self, id: &str) -> Option<Package> {

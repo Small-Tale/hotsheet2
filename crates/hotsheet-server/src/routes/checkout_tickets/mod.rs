@@ -15,6 +15,7 @@ pub(crate) use batch::batch_update_checkout_tickets;
 
 use crate::api_error::ApiError;
 use crate::dto::{CloseReq, CreateReq, DuplicateOfReq, UpdateReq};
+use crate::external_backlinks::{BacklinkFailure, ExternalDuplicate};
 use crate::multistore::StoreEntry;
 use crate::routes::checkouts::{checkout_entries, checkout_lookup_error};
 use crate::routes::feedback_session::{self, Delivery};
@@ -22,8 +23,9 @@ use crate::routes::groups;
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
     connection_disabled, do_provider_close, do_provider_create, do_provider_update,
-    provider_for_collection, provider_for_detail, provider_for_native_id, provider_for_purge,
-    provider_for_restore, provider_timing_headers, provider_transfer_error, read_provider_detail,
+    provider_for_detail, provider_for_duplicate_backlinks, provider_for_native_id,
+    provider_for_purge, provider_for_restore, provider_timing_headers, provider_transfer_error,
+    read_provider_detail,
 };
 use crate::routes::store_scoped::ResolvedTicket;
 use crate::routes::ticket_writes::{
@@ -809,11 +811,20 @@ pub(crate) async fn get_checkout_ticket_duplicate_backlinks(
                     // Disabled sources are not read; they are not "inaccessible" (HS2-SF6W34).
                     continue;
                 } else {
-                    match provider_for_collection(&state, &source.connection_id).and_then(
+                    match state.external_backlinks.read(
+                        &source.connection_id,
+                        || {
+                            provider_for_duplicate_backlinks(&state, &source.connection_id)
+                                .map_err(BacklinkFailure::admission)
+                        },
                         |provider| {
-                            provider
+                            let rows = provider
                                 .query(&TicketQuery::default())
-                                .map_err(provider_transfer_error)
+                                .map_err(BacklinkFailure::query)?;
+                            Ok(rows
+                                .into_iter()
+                                .filter_map(ExternalDuplicate::from_ticket)
+                                .collect())
                         },
                     ) {
                         Ok(tickets) => tickets,
@@ -823,13 +834,8 @@ pub(crate) async fn get_checkout_ticket_duplicate_backlinks(
                         }
                     }
                 };
-                for ticket in tickets {
-                    let Some(duplicate_of) = ticket.duplicate_of.as_deref() else {
-                        continue;
-                    };
-                    if ticket.close_reason != Some(CloseReason::Duplicate)
-                        || !duplicate_reference_matches(duplicate_of, &target)
-                    {
+                for ticket in tickets.iter() {
+                    if !duplicate_reference_matches(&ticket.duplicate_of, &target) {
                         continue;
                     }
                     let source_reference = ProjectTicketRef {
@@ -841,11 +847,11 @@ pub(crate) async fn get_checkout_ticket_duplicate_backlinks(
                         reference: source_reference.qualified(),
                         project_id: checkout.id.clone(),
                         project_name: checkout.alias.clone(),
-                        connection_id: ticket.connection_id,
-                        native_id: ticket.native_id,
-                        qualified_id: ticket.qualified_id,
-                        slug: ticket.slug,
-                        title: ticket.title,
+                        connection_id: ticket.connection_id.clone(),
+                        native_id: ticket.native_id.clone(),
+                        qualified_id: ticket.qualified_id.clone(),
+                        slug: ticket.slug.clone(),
+                        title: ticket.title.clone(),
                     });
                 }
             }
@@ -1079,6 +1085,7 @@ pub(crate) async fn restore_checkout_ticket(
         let ticket = provider_for_restore(&state, &source.connection_id)?
             .restore(&native_id, now())
             .map_err(provider_transfer_error)?;
+        state.external_backlinks.invalidate(&source.connection_id);
         return Ok(Json(ResolvedTicket {
             store: source.connection_id,
             ticket: contextualize_api_ticket(ticket, &settings)?,

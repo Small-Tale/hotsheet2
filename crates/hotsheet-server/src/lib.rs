@@ -44,6 +44,7 @@ mod custom_views;
 pub mod dist_work_loop;
 mod dto;
 mod events;
+mod external_backlinks;
 pub mod github_app_config;
 mod github_auth_sessions;
 mod github_webhooks;
@@ -357,6 +358,7 @@ pub struct AppState {
     injected_providers: ProviderRegistry,
     /// Reuse live provider adapters so short-lived read caches span checkout requests.
     live_providers: LiveProviderCache,
+    external_backlinks: Arc<external_backlinks::ExternalBacklinks>,
     /// Recent GitHub delivery ids and per-issue revisions, bounded in github_webhooks.
     github_deliveries: github_webhooks::DeliveryState,
     /// Experimental durable Jira field-edit admission. None keeps every existing write synchronous.
@@ -783,6 +785,7 @@ impl AppState {
             host,
             injected_providers: ProviderRegistry::default(),
             live_providers: Arc::default(),
+            external_backlinks: Arc::default(),
             github_deliveries: github_webhooks::DeliveryState::default(),
             jira_outbox: None,
             jira_dispatch_wake: Arc::default(),

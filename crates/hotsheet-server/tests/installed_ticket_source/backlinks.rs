@@ -112,10 +112,13 @@ fn hs2_5p32mr_installed_duplicate_backlinks_preserve_qualified_source() {
         })
         .to_string();
         let notes = format!("{GITLAB_ISSUE}/notes");
-        for _ in 0..3 {
+        for read in 0..3 {
             serve_read(&gitlab, GITLAB_ISSUE, &target, GITLAB_AUTH);
             serve_read(&gitlab, &notes, "[]", GITLAB_AUTH);
-            serve_read(&gitlab, GITLAB_COLLECTION, "[]", GITLAB_AUTH);
+            // HS2-4Y06PA: GitLab's binding stays the same across GitHub adapter changes.
+            if read == 0 {
+                serve_read(&gitlab, GITLAB_COLLECTION, "[]", GITLAB_AUTH);
+            }
         }
     });
     let (_running, url) = start_server(&server, store.root(), &home, root);
