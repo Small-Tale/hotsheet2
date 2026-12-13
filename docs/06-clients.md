@@ -221,22 +221,24 @@ the Tauri app _owned_ a Node sidecar that died with it.
 There is **one** way a client gets data — over the API to a server. "Local" vs.
 "remote" is only _which_ server:
 
-|             | **Local project**                                                       | **Remote project**                 |
-| ----------- | ----------------------------------------------------------------------- | ---------------------------------- |
-| Server      | A **localhost** `hotsheet-server` (the client auto-starts it if absent) | A server on another device/machine |
-| Transport   | HTTP/WS on loopback (+ secret; mTLS optional)                           | HTTP/WS over **mTLS**              |
-| Who runs it | This machine's one shared server instance                               | That device's server               |
+|             | **Local project**                                                        | **Remote project**                 |
+| ----------- | ------------------------------------------------------------------------ | ---------------------------------- |
+| Server      | A **localhost** `hotsheet-server` (the local bridge starts it as needed) | A server on another device/machine |
+| Transport   | HTTP/WS on loopback (+ secret; mTLS optional)                            | HTTP/WS over **mTLS**              |
+| Who runs it | This machine's one shared server instance                                | That device's server               |
 
 A client can show local and remote projects side by side (tabs); each tab carries
 its server's `(origin, secret)` — carried from HS1's multi-server remote-client
 design (§112). A local tab's origin is simply `https?://127.0.0.1:<port>`. There is
 no `dataDir`/embedded-core tab kind any more.
 
-**Auto-start + independence (the key behavior).** On launch a desktop client
-resolves the local server via `${HOTSHEET_HOME:-~/.hotsheet2}/instances/`; if none is running it
-**spawns one detached** and connects. The server then **keeps running after the
-client quits** (in-flight AI work and terminals survive). Full lifecycle:
-[04-core-server-cli.md](04-core-server-cli.md) §4.3.1.
+**Auto-start and independence.** The packaged macOS app starts its local Node
+bridge at launch. When a request first needs the local machine server, such as a
+checkout listing, local project open, or browser-auth request, the bridge discovers
+it via `${HOTSHEET_HOME:-~/.hotsheet2}/instances/` or **starts it detached** and waits
+for it to be ready. The Rust server **keeps running after the client quits** so
+in-flight AI work and terminals survive. See
+[04-core-server-cli.md](04-core-server-cli.md) §4.3.1 for the service lifecycle.
 
 **Opening before ticket setup.** A valid project folder opens even when it has no sibling
 `.hs2` store and no configured external source. The local bridge uses a machine-local
@@ -953,8 +955,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   code from `vite build` loaded as one JavaScript bundle and one stylesheet: three
   requests including the document, with local first contentful paint at 20–72 ms.
   `npm run build` rejects a production entry point requiring more than four initial
-  assets. The future Tauri host must embed this production output and must never ship
-  or connect to Vite; Tauri startup itself remains to be measured once that host exists.
+  assets. The macOS Tauri release package serves this production output from its
+  bundled Node bridge on a private loopback port. A Tauri debug build opens Vite at
+  `http://127.0.0.1:4175/`.
 - **Local production host (HS2-587N4D).** `npm run prod` builds the client and a Node host
   (`src/local-host.ts`, bundled by `npm run build:host` into `dist-host/`) and serves `dist/` on
   `127.0.0.1:4175`, the same port as the dev server (`-- --host`/`--port` override), with the
@@ -2379,16 +2382,17 @@ checkout name>`, where the host is the machine name the peer last reported on th
   Multi-screen dialogs use the same in-content chevron `FlowBackButton`; the conversation
   save flow applies these conventions to push from message scope to bundle contents and
   pop back without placing a competing Back action in the dialog footer.
-  The Vite-only bridge discovers or detached-starts one bootstrap machine server and
-  attaches every discovered or explicit project store through the server's multi-store
-  open path; it never starts one server per project. Discovery is health checked and the
+  Vite development, standalone production hosting, and packaged Tauri use the
+  same local Node bridge. It discovers or starts one detached bootstrap machine
+  server and attaches discovered or explicit project stores through that server's
+  multi-store open path. Discovery is health checked and the
   bridge re-supervises after transport failures and terminal-WebSocket reconnects. The first
   `/health` check of each supervision waits up to 3 s, so a busy but healthy server is not
   mistaken for a dead one, while retries keep a 750 ms limit so a hung registered process is
   still reported promptly. An instance (same pid, URL, and start time) verified healthy in the
   last 10 s is reused without another request, so a burst of project opens or reconnects does
   not re-probe; a failed forward forgets that verification before re-supervising (HS2-TANE0V).
-  In the Vite development server, the Hono bridge handles `POST /__hotsheet/change-mux/poll`,
+  The shared Hono bridge handles `POST /__hotsheet/change-mux/poll`,
   `POST /__hotsheet/remote/projects/open`, and `GET /__hotsheet/remote/projects/migration-jobs`
   with its registered route validation and access rules (HS2-HPFVMH).
   When an HTTP browser auth forward rejects with the initiating browser request's own
@@ -2409,9 +2413,9 @@ checkout name>`, where the host is the machine name the peer last reported on th
   explains that active work cannot be verified and offers explicit recovery, which matches
   the registered PID, URL, and start identity before each signal, tries graceful
   termination, then force-stops only the still-matching process before reconnecting. This
-  route exists only in the local bridge. The bridge keeps
-  the bearer credential out of browser state; Tauri will replace it with its native
-  lifecycle layer.
+  route exists only in the local bridge. When forwarding a local project call,
+  the Node process applies the server credential upstream and keeps it out of
+  browser state. The packaged macOS app owns and supervises the Node child.
   Creating a ticket selects it and immediately opens and focuses its Details editor so
   the user can continue writing without another pointer action. Creation from Backlog
   sends and persists `status=backlog`; an authoritative refresh therefore keeps the new
@@ -5602,14 +5606,13 @@ temporary viewer over the same PTY.
 
 Each rendered pane owns a stable random viewer id and one WebSocket attachment to the
 existing PTY; opening another pane or magnifying the terminal attaches another viewer and
-never calls terminal creation. The browser URL is same-origin and secret-free. The local
-Vite bridge performs the upgrade and adds the loopback server credential only to its
-server-side upstream. Vite loads that bridge from its config graph and the project-open
-HTTP handler from its SSR graph, so both resolve authenticated project sessions through
-one process-scoped registry; a successful project open must make terminal upgrades
-immediately attachable rather than leaving the viewport indefinitely connecting. A future
-Tauri host must provide the same bridge boundary rather
-than exposing the server secret to web content.
+never calls terminal creation. The browser URL is same-origin and secret-free. The Node
+bridge performs the upgrade and applies the loopback server credential to the upstream
+connection for a local terminal. The packaged macOS host mounts the same WebSocket
+bridge as the Vite development server. Within Vite, the config graph's WebSocket
+handler and the SSR graph's project-open HTTP handler share one process-scoped
+session registry. A successful project open makes terminal upgrades immediately
+attachable.
 
 The dashboard's metadata refresh reads only the terminal list. It does not fetch and retain
 a second full REST scrollback snapshot for every tile: each xterm's attach WebSocket is the
