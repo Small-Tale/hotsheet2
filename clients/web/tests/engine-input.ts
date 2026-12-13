@@ -1,3 +1,4 @@
+import { isApplePlatform } from '@kerfjs/ui/selection';
 import type { Locator, Page } from '@playwright/test';
 
 /**
@@ -47,4 +48,17 @@ export async function pressLineStart(field: Locator, browserName: string): Promi
 export async function appCommandModifier(page: Page): Promise<'Meta' | 'Control'> {
   const apple = await page.evaluate(() => /macintosh|mac os|iphone|ipad|ipod/i.test(navigator.userAgent));
   return apple ? 'Meta' : 'Control';
+}
+
+/** Settings row selection follows Kerf's platform-first input handling (HS2-EP5X1D). */
+export async function settingsSelectionModifier(page: Page): Promise<'Meta' | 'Control'> {
+  const browser = await page.evaluate(() => {
+    const current = navigator as Navigator & { userAgentData?: { platform: string } };
+    return {
+      platform: current.platform,
+      userAgent: current.userAgent,
+      userAgentData: current.userAgentData && { platform: current.userAgentData.platform },
+    };
+  });
+  return isApplePlatform(browser) ? 'Meta' : 'Control';
 }

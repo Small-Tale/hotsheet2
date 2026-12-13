@@ -6,7 +6,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { FullTicket } from '../src/api';
-import { appCommandModifier, focusTabKey } from './engine-input';
+import { appCommandModifier, focusTabKey, settingsSelectionModifier } from './engine-input';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, type RealTicketFixtureContext, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -1865,8 +1865,7 @@ test('HS2-BR75V8 HS2-D66S3D HS2-4RBNTY selects groups and merges or deletes seve
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu', { name: 'Zeta one Group Actions' })).toBeHidden();
     // HS2-BR75V8: Cmd (macOS) or Ctrl toggles; Shift extends from the last toggled row.
-    // The app's command modifier follows the platform the page reports, not the test host (HS2-5YZBPA).
-    const toggle = await appCommandModifier(page);
+    const toggle = await settingsSelectionModifier(page);
     await row('Zeta three').click({ modifiers: [toggle] });
     expect(await pressed()).toEqual(['Zeta one', 'Zeta three']);
     await row('Zeta one').click({ modifiers: [toggle] });
@@ -2040,6 +2039,18 @@ test('HS2-0J112R keeps a long group title inside its header in Columns and List'
   }, page);
 });
 
+test('HS2-EP5X1D uses the page platform for Settings row gestures', async ({ page }) => {
+  await page.evaluate(() => {
+    Object.defineProperties(navigator, {
+      platform: { value: 'X11' },
+      userAgent: { value: 'Mozilla/5.0 (Macintosh fixture)' },
+      userAgentData: { value: undefined },
+    });
+  });
+  expect(await appCommandModifier(page)).toBe('Meta');
+  expect(await settingsSelectionModifier(page)).toBe('Control');
+});
+
 test('HS2-S6DZTY moves focus to the nearest remaining group row after a delete or merge @ci-webkit', async ({
   page,
 }) => {
@@ -2105,7 +2116,9 @@ test('HS2-S6DZTY moves focus to the nearest remaining group row after a delete o
 
     await test.step('delete a multi-selection: focus skips every removed row', async () => {
       await row('Zeta 1').click();
-      await row('Zeta 3').click({ modifiers: [await appCommandModifier(page)] });
+      await row('Zeta 3').click({ modifiers: [await settingsSelectionModifier(page)] });
+      await expect(row('Zeta 1')).toHaveAttribute('aria-pressed', 'true');
+      await expect(row('Zeta 3')).toHaveAttribute('aria-pressed', 'true');
       await keyboardMenu('Zeta 1', 'Delete Groups…');
       await expect(confirm).toContainText('Delete 2 groups?');
       await confirm.getByRole('button', { name: 'Delete groups' }).click();
@@ -2116,7 +2129,9 @@ test('HS2-S6DZTY moves focus to the nearest remaining group row after a delete o
 
     await test.step('merge a multi-selection: focus moves to the remaining destination', async () => {
       await row(SEARCH).click();
-      await row('Zeta 4').click({ modifiers: [await appCommandModifier(page)] });
+      await row('Zeta 4').click({ modifiers: [await settingsSelectionModifier(page)] });
+      await expect(row(SEARCH)).toHaveAttribute('aria-pressed', 'true');
+      await expect(row('Zeta 4')).toHaveAttribute('aria-pressed', 'true');
       await keyboardMenu('Zeta 4', 'Merge Groups…');
       const mergeDialog = page.locator('[data-dialog-component="ticket-group-merge-dialog"]');
       await expect(mergeDialog.getByRole('combobox', { name: 'Merge Into' })).toContainText(SEARCH);
