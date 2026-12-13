@@ -6256,6 +6256,37 @@ mod tests {
     }
 
     #[test]
+    fn hs2_jeznsm_mcp_tool_catalog_matches_the_registry() {
+        let guide = include_str!("../../../docs/05-ai-tool-plugins.md");
+        let (_, inventory) = guide
+            .split_once("### 5.8.1 MCP tool inventory\n")
+            .expect("MCP tool inventory heading");
+        let (table, _) = inventory
+            .split_once("\n## 5.9 ")
+            .expect("heading after the MCP tool inventory");
+        let mut documented: Vec<_> = table
+            .lines()
+            .filter_map(|line| {
+                let name = line.strip_prefix('|')?.split('|').next()?.trim();
+                name.strip_prefix('`')?.strip_suffix('`')
+            })
+            .collect();
+
+        let response = handle_message(&req("tools/list", json!({})), &FakeBackend::default())
+            .expect("tools/list response");
+        let mut registered: Vec<_> = response["result"]["tools"]
+            .as_array()
+            .expect("registered MCP tools")
+            .iter()
+            .map(|tool| tool["name"].as_str().expect("registered tool name"))
+            .collect();
+
+        documented.sort_unstable();
+        registered.sort_unstable();
+        assert_eq!(documented, registered);
+    }
+
+    #[test]
     fn hs2_81bstr_mcp_reads_the_host_snapshot_without_project_routing() {
         let backend = FakeBackend::default();
         dispatch(
