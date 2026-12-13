@@ -2031,6 +2031,7 @@ fn now_ts() -> Timestamp {
 
 #[cfg(test)]
 mod server_wrapper_tests {
+    use clap::CommandFactory;
     use hotsheet_ticketing::{NewTicket, StoreMetadata, ops};
 
     use super::*;
@@ -2039,17 +2040,20 @@ mod server_wrapper_tests {
     /// provider disable/remove pair keeps distinct, correctly attached text.
     #[test]
     fn every_subcommand_has_non_empty_help() {
+        on_cli_test_stack(check_every_subcommand_help);
+    }
+
+    fn on_cli_test_stack(check: fn()) {
         // The full clap tree is large; build it on a roomy stack so debug builds do not overflow.
         std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)
-            .spawn(check_every_subcommand_help)
+            .spawn(check)
             .unwrap()
             .join()
             .unwrap();
     }
 
     fn check_every_subcommand_help() {
-        use clap::CommandFactory;
         fn walk(cmd: &clap::Command, path: &str, missing: &mut Vec<String>) {
             for sub in cmd.get_subcommands() {
                 let name = format!("{path} {}", sub.get_name());
@@ -2076,6 +2080,39 @@ mod server_wrapper_tests {
         assert!(about("provider-disable").contains("Temporarily disable"));
         assert!(!about("provider-disable").contains("Permanently remove"));
         assert!(about("provider-remove").contains("Permanently remove"));
+    }
+
+    #[test]
+    fn hs2_2n7mpg_visible_subcommands_match_the_documented_index() {
+        on_cli_test_stack(|| {
+            let mut cli = Cli::command();
+            cli.build();
+            let mut visible: Vec<_> = cli
+                .get_subcommands()
+                .filter(|command| !command.is_hide_set())
+                .map(clap::Command::get_name)
+                .collect();
+            visible.sort_unstable();
+            let docs = include_str!("../../../docs/04-core-server-cli.md");
+            let documented = documented_top_level_commands(docs);
+            assert_eq!(
+                documented, visible,
+                "docs/04 §4.4.1 must list each visible primary subcommand exactly once"
+            );
+        });
+    }
+
+    fn documented_top_level_commands(docs: &str) -> Vec<&str> {
+        let mut commands: Vec<_> = docs
+            .lines()
+            .skip_while(|line| *line != "### 4.4.1 Subcommand index")
+            .skip(1)
+            .take_while(|line| !line.starts_with('#'))
+            .filter_map(|line| line.strip_prefix('|')?.split('|').nth(1))
+            .flat_map(|column| column.split('`').skip(1).step_by(2))
+            .collect();
+        commands.sort_unstable();
+        commands
     }
 
     #[test]
