@@ -24,6 +24,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use hotsheet_model::Ulid;
+use hotsheet_orchestration::HostedExternalRead;
 use hotsheet_plugin_host::RuntimeTicketProvider;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::MergeKey;
@@ -1466,10 +1467,11 @@ fn check_current_binding(
 
 /// HS2-5P32MR: the orchestration host has already selected and checked the checkout's source.
 /// Preserve that connection through package admission and a possible native fallback.
-pub(super) fn open_hosted_detail_provider(
+pub(super) fn open_hosted_read_provider(
     state: &AppState,
     config: &ProviderConfigRegistry,
     connection: &ProviderConnection,
+    operation: HostedExternalRead,
 ) -> Result<Arc<dyn TicketProvider>, ProviderError> {
     let keys = state.key_registry();
     let credential_error = |error: hotsheet_extsync::GitHubCredentialError| {
@@ -1480,8 +1482,17 @@ pub(super) fn open_hosted_detail_provider(
     let provider: Arc<dyn TicketProvider> = match open_approved_provider(state, &read)
         .map_err(|error| error.for_hosted_read(&connection.id))?
     {
-        Some((provider, _, _)) if provider.supports_resolved_get() => provider,
-        Some((_, token, _)) => hotsheet_extsync::live_provider(connection, token)?,
+        Some((provider, token, _)) => {
+            let supported = match operation {
+                HostedExternalRead::Detail => provider.supports_resolved_get(),
+                HostedExternalRead::Page => provider.pages_by_cursor(),
+            };
+            if supported {
+                provider
+            } else {
+                hotsheet_extsync::live_provider(connection, token)?
+            }
+        }
         None => {
             let token = hotsheet_extsync::connection_access_token(
                 &read,

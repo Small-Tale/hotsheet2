@@ -6,11 +6,11 @@ use axum::{
     http::{Method, StatusCode},
 };
 use hotsheet_orchestration::{
-    Backoff, BranchFollowState, ExternalProviders, GateFollowState, LiveExternalProviders,
-    MAX_BRANCH_WAIT_MS, MAX_SCHEDULER_WAIT_MS, MAX_TARGET_EVENT_WAIT_MS, OrchestrationRuntime,
-    SchedulerFollowState, TargetEventPage, TargetEvents, TargetSessionEvent, TargetTicketEvent,
-    WatchState, best_effort, error_status, is_fast_step, record_best_effort_failure,
-    request_cleanup_now,
+    Backoff, BranchFollowState, ExternalProviders, GateFollowState, HostedExternalRead,
+    LiveExternalProviders, MAX_BRANCH_WAIT_MS, MAX_SCHEDULER_WAIT_MS, MAX_TARGET_EVENT_WAIT_MS,
+    OrchestrationRuntime, SchedulerFollowState, TargetEventPage, TargetEvents, TargetSessionEvent,
+    TargetTicketEvent, WatchState, best_effort, error_status, is_fast_step,
+    record_best_effort_failure, request_cleanup_now,
 };
 use hotsheet_sync::{LockExt, atomic::saturating_increment_relaxed};
 use hotsheet_ticketing::orchestration::{OrchestrationError, valid_identifier};
@@ -50,12 +50,13 @@ impl ExternalProviders for ServerExternalProviders {
         self.native.open(config, connection)
     }
 
-    fn open_detail(
+    fn open_read(
         &self,
         config: &ProviderConfigRegistry,
         connection: &ProviderConnection,
+        operation: HostedExternalRead,
     ) -> Result<Arc<dyn TicketProvider>, ProviderError> {
-        super::providers::open_hosted_detail_provider(&self.state, config, connection)
+        super::providers::open_hosted_read_provider(&self.state, config, connection, operation)
     }
 }
 

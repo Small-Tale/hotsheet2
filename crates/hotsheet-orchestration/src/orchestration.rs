@@ -176,10 +176,10 @@ pub use ticket_list::{
     TargetTicketRow, TargetTicketSearch,
 };
 pub use tickets::{
-    CreateTargetTicket, ExternalProviders, HostedCreate, HostedTicket, HostedUpdate, LinkOutcome,
-    LinkTargetTicket, LinkView, ListLinks, LiveExternalProviders, OrchestrationTicket,
-    ReadTargetTicket, TargetTicket, TargetTicketFields, TargetTicketResult, UnlinkTargetTicket,
-    UpdateTargetTicket,
+    CreateTargetTicket, ExternalProviders, HostedCreate, HostedExternalRead, HostedTicket,
+    HostedUpdate, LinkOutcome, LinkTargetTicket, LinkView, ListLinks, LiveExternalProviders,
+    OrchestrationTicket, ReadTargetTicket, TargetTicket, TargetTicketFields, TargetTicketResult,
+    UnlinkTargetTicket, UpdateTargetTicket,
 };
 pub use timeline::{MAX_TIMELINE_WAIT_MS, PERMISSION_REQUIRED};
 pub use tool_capacity::{

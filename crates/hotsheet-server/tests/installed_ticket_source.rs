@@ -37,6 +37,8 @@ mod github_webhook;
 mod gitlab_create;
 #[path = "installed_ticket_source/hosted_detail.rs"]
 mod hosted_detail;
+#[path = "installed_ticket_source/hosted_page.rs"]
+mod hosted_page;
 #[path = "installed_ticket_source/jira_create.rs"]
 mod jira_create;
 #[path = "installed_ticket_source/jira_overlay.rs"]
@@ -470,6 +472,7 @@ fn serve_request(listener: &TcpListener, method: &str, path: &str, body: &str, a
 struct SyntheticRequest {
     method: String,
     path: String,
+    query: String,
     body: Vec<u8>,
 }
 
@@ -492,11 +495,10 @@ fn read_bounded_synthetic_request(
     }
     let mut parts = line.split_whitespace();
     let method = parts.next().expect("synthetic HTTP method").to_owned();
-    let path = parts
-        .next()
-        .and_then(|url| url.split('?').next())
-        .expect("synthetic HTTP path")
-        .to_owned();
+    let target = parts.next().expect("synthetic HTTP target");
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let path = path.to_owned();
+    let query = query.to_owned();
     let mut authenticated = false;
     let mut content_length = 0;
     loop {
@@ -522,7 +524,12 @@ fn read_bounded_synthetic_request(
     request
         .read_exact(&mut body)
         .expect("consume synthetic request body");
-    Some(SyntheticRequest { method, path, body })
+    Some(SyntheticRequest {
+        method,
+        path,
+        query,
+        body,
+    })
 }
 
 fn respond(stream: &mut TcpStream, body: &str) {

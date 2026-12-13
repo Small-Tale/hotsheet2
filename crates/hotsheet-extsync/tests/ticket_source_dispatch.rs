@@ -16,8 +16,8 @@ use hotsheet_plugin_host::{HostConfig, PluginHost, PluginStatus};
 use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_MARKUP_FEATURE,
     ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE, COMPOUND_NOTE_APPEND_FEATURE,
-    GET_RESOLVED_FEATURE, PURGE_TRASHED_FEATURE, RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE,
-    SUMMARY_FEATURE, UPDATE_TIMING_FEATURE, method,
+    GET_RESOLVED_FEATURE, PURGE_TRASHED_FEATURE, QUERY_PAGE_FEATURE, RESOLVE_NATIVE_ID_FEATURE,
+    RESTORE_FEATURE, SUMMARY_FEATURE, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Transport, code, v1};
 use hotsheet_ticketing::checkout_order::MergeKey;
@@ -242,6 +242,13 @@ fn read_provider_fixtures(transport: Transport) {
         assert!(collection.next().is_none());
         collection.finish().expect("stream terminal reply");
 
+        assert!(
+            description
+                .features
+                .iter()
+                .any(|feature| feature == QUERY_PAGE_FEATURE),
+            "{name} advertises its existing cursor-page method"
+        );
         let page = call!(
             QUERY_PAGE,
             v1::TicketSourceQueryPageRequest {

@@ -16,6 +16,8 @@ pub const VERIFICATION_LOCATOR: &str = "hotsheet://verification";
 
 /// The provider can send collection results one ticket at a time.
 pub const QUERY_STREAM_FEATURE: &str = "query_stream";
+/// The provider preserves a bounded source cursor through QueryPage.
+pub const QUERY_PAGE_FEATURE: &str = "query_page";
 /// The provider supports checkout keyset continuation through QueryAfter.
 pub const QUERY_AFTER_FEATURE: &str = "query_after";
 /// Return source-wide navigation counts and the requested completion buckets through Summary.

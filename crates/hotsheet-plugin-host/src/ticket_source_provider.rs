@@ -8,8 +8,8 @@ use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_ID_FIELD,
     ATTACHMENT_MARKUP_FEATURE, ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE,
     COMPOUND_NOTE_APPEND_FEATURE, GET_RESOLVED_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE,
-    QUERY_STREAM_FEATURE, RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE, SUMMARY_FEATURE,
-    TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, UnaryMethod, method,
+    QUERY_PAGE_FEATURE, QUERY_STREAM_FEATURE, RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE,
+    SUMMARY_FEATURE, TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -54,6 +54,7 @@ pub struct RuntimeTicketProvider {
     pinned: Option<TicketSourceSession>,
     descriptor: ProviderDescriptor,
     streams_query: bool,
+    pages_by_cursor: bool,
     pages_by_keyset: bool,
     supports_summary: bool,
     supports_native_id_resolution: bool,
@@ -104,6 +105,7 @@ impl RuntimeTicketProvider {
             pinned: None,
             descriptor,
             streams_query: false,
+            pages_by_cursor: false,
             pages_by_keyset: false,
             supports_summary: false,
             supports_native_id_resolution: false,
@@ -157,6 +159,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == QUERY_STREAM_FEATURE);
+        provider.pages_by_cursor = reply
+            .features
+            .iter()
+            .any(|feature| feature == QUERY_PAGE_FEATURE);
         provider.pages_by_keyset = reply
             .features
             .iter()
@@ -236,6 +242,10 @@ impl RuntimeTicketProvider {
 
     pub fn pages_by_keyset(&self) -> bool {
         self.pages_by_keyset
+    }
+
+    pub fn pages_by_cursor(&self) -> bool {
+        self.pages_by_cursor
     }
 
     pub fn supports_summary(&self) -> bool {
@@ -548,6 +558,11 @@ impl TicketProvider for RuntimeTicketProvider {
                 .map_err(|_| map_error(PluginError::invalid_argument("invalid page limit")))?,
         };
         let reply = self.call(&method::QUERY_PAGE, &request, "", "query")?;
+        if reply.tickets.len() > limit {
+            return Err(map_error(PluginError::invalid_argument(
+                "ticket source page exceeded its requested limit",
+            )));
+        }
         Ok(ProviderTicketPage {
             next_cursor: reply.next_cursor,
             items: reply

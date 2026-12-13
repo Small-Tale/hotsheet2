@@ -639,6 +639,10 @@ approval for its selected checkout source. It requires resolved-detail
 support and uses native detail before dispatch when that capability is
 unavailable. It checks the connection and canonical native ID before it
 returns the ticket.
+Hosted target lists use the `query_page` feature announced by Describe over the
+existing QueryPage method. The host passes the provider cursor and filters
+through and rejects a response above the requested row limit. Older packages
+use the same native cursor before the query is sent (HS2-5P32MR).
 The checkout-attached third-party read path still uses its own exact-revision
 admission and process ownership.
 

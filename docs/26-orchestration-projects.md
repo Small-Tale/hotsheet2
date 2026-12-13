@@ -436,6 +436,9 @@ For installed first-party ticket sources, the server-hosted detail route uses
 the exact approved package when it supports resolved detail. The checkout must
 link the requested enabled source. The host verifies the returned qualified ID
 and computes the due fields as usual (HS2-5P32MR).
+The hosted list also uses an approved package advertising cursor pages. Its
+continuation and filters remain the same when later requests use the native
+provider. Package results cannot exceed the requested page size (HS2-5P32MR).
 A Git-backed target answers `target_ticket_not_found` only after any local Git
 transaction in its store (an autocommit, or a sync cycle's replay, which rewrites
 changed ticket files) has ended: a read that misses or finds a half-written file

@@ -169,7 +169,8 @@ impl OrchestrationRuntime {
         search: &TargetTicketSearch,
     ) -> Result<TargetTicketPage, OrchestrationError> {
         search.validate()?;
-        let provider = self.hosted_provider(checkout_id, connection_id)?;
+        let provider =
+            self.hosted_provider_for(checkout_id, connection_id, Some(HostedExternalRead::Page))?;
         let query = TicketQuery {
             open_only: true,
             text: search.text.clone(),

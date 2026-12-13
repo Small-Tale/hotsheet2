@@ -28,6 +28,13 @@ use super::*;
 
 static TICKET_NOTE_WRITE_FAILURES: AtomicU64 = AtomicU64::new(0);
 
+/// Hosted reads a server can route through an approved runtime package.
+#[derive(Clone, Copy)]
+pub enum HostedExternalRead {
+    Detail,
+    Page,
+}
+
 /// Opens a live provider for one external connection. Injected so tests never reach an
 /// account; the production implementation reads the machine's stored credential.
 pub trait ExternalProviders: Send + Sync {
@@ -37,11 +44,12 @@ pub trait ExternalProviders: Send + Sync {
         connection: &ProviderConnection,
     ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ProviderError>;
 
-    /// Open a source for a hosted detail read when the embedder has a runtime selector.
-    fn open_detail(
+    /// Open a source for a hosted read when the embedder has a runtime selector.
+    fn open_read(
         &self,
         config: &ProviderConfigRegistry,
         connection: &ProviderConnection,
+        _operation: HostedExternalRead,
     ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ProviderError> {
         self.open(config, connection)
     }
@@ -382,11 +390,6 @@ fn summary(ticket: &Value) -> Value {
     })
 }
 
-enum HostedProviderUse {
-    Default,
-    Detail,
-}
-
 impl OrchestrationRuntime {
     // ---- Hosted half: runs on the machine that hosts the target checkout. ----
 
@@ -395,14 +398,14 @@ impl OrchestrationRuntime {
         checkout_id: &str,
         connection_id: &str,
     ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, OrchestrationError> {
-        self.hosted_provider_for(checkout_id, connection_id, HostedProviderUse::Default)
+        self.hosted_provider_for(checkout_id, connection_id, None)
     }
 
-    fn hosted_provider_for(
+    pub(super) fn hosted_provider_for(
         &self,
         checkout_id: &str,
         connection_id: &str,
-        purpose: HostedProviderUse,
+        read: Option<HostedExternalRead>,
     ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, OrchestrationError> {
         identifier(connection_id, "bounded connection id required")?;
         let checkout = self.owner(checkout_id)?;
@@ -426,9 +429,11 @@ impl OrchestrationRuntime {
             // Refuse before building a client, so a disabled source is never contacted.
             return Err(OrchestrationError::TargetOperation(TargetOpError::Disabled));
         }
-        match purpose {
-            HostedProviderUse::Default => self.external.open(&self.providers, &connection),
-            HostedProviderUse::Detail => self.external.open_detail(&self.providers, &connection),
+        match read {
+            None => self.external.open(&self.providers, &connection),
+            Some(operation) => self
+                .external
+                .open_read(&self.providers, &connection, operation),
         }
         .map_err(op_error)
     }
@@ -441,7 +446,7 @@ impl OrchestrationRuntime {
     ) -> Result<HostedTicket, OrchestrationError> {
         native(native_id)?;
         let provider =
-            self.hosted_provider_for(checkout_id, connection_id, HostedProviderUse::Detail)?;
+            self.hosted_provider_for(checkout_id, connection_id, Some(HostedExternalRead::Detail))?;
         let ticket = provider.get_detail(native_id).map_err(op_error)?;
         let due = self.hosted_due(checkout_id, &provider.descriptor().capabilities, &ticket);
         Ok(HostedTicket {
