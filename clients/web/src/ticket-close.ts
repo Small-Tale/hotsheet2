@@ -57,7 +57,11 @@ export function prioritizeExactDuplicateTargets<T extends Pick<DuplicateTarget, 
 }
 
 export function duplicateReference(target: DuplicateTarget): DuplicateReference {
-  return { project_id: target.projectId, connection_id: target.connectionId, native_id: target.nativeId };
+  return {
+    project_id: parseRemoteProjectId(target.projectId)?.checkoutId ?? target.projectId,
+    connection_id: target.connectionId,
+    native_id: target.nativeId,
+  };
 }
 
 export function parseDuplicateReference(value: string): DuplicateReference | undefined {
@@ -111,10 +115,11 @@ export async function resolveDuplicateReferenceTarget(
   value: string,
   projects: readonly DuplicateLookupProject[],
   load: (project: DuplicateLookupProject, id: string) => Promise<DuplicateLookupTicket>,
+  sourceProjectId?: string,
 ): Promise<DuplicateTarget | undefined> {
   const reference = parseDuplicateReference(value);
   if (reference) {
-    const project = projects.find((item) => item.id === reference.project_id);
+    const project = relationTargetProject(projects, reference.project_id, sourceProjectId);
     if (!project) return undefined;
     return lookupTarget(project, await load(project, `${reference.connection_id}:${reference.native_id}`));
   }
@@ -131,6 +136,7 @@ export function validateTicketClose(
 ): string {
   if (reason !== 'duplicate') return '';
   if (!target) return 'Select the existing ticket that this duplicates.';
+  if (target.projectId !== source.projectId) return 'Select a ticket from this project.';
   if (duplicateTargetKey(target) === duplicateTargetKey(source)) return 'A ticket cannot be a duplicate of itself.';
   return '';
 }

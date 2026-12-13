@@ -30,9 +30,9 @@ export interface TicketReferencePickerProps {
 }
 
 /**
- * Search every open project for one existing ticket and show the choice (HS2-MCGCPQ). The close
- * dialog's duplicate target and the Inspector's follow-up link share this picker so the same
- * lookup looks and behaves the same everywhere. A result shows its number, its project, and its
+ * Show the owning workflow's search for one existing ticket (HS2-MCGCPQ). Duplicate close and
+ * follow-up links share the picker, and each workflow selects its own project scope (HS2-G0X8KH).
+ * A result shows its number, its project, and its
  * title. A choice replaces the results with a success banner and a Change button.
  */
 export function TicketReferencePicker({

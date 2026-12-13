@@ -82,6 +82,7 @@ export interface ReaderLayersSurfaceDependencies {
   composingNote: Signal<boolean>;
   duplicateTargetFor: (
     ticket: FullTicket,
+    sourceProjectId: string,
   ) => { id: string; projectName: string; slug: string; title: string } | undefined;
   expandedCodeReviewCommits: Signal<string[]>;
   /** Code Review's Link Existing Ticket as Follow-Up action for a frame's own source (HS2-NXSMC7). */
@@ -341,7 +342,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
       feedbackNeeded: ticket.needs_review || fullTicketFeedbackNeeded(ticket),
       closeReason: ticket.close_reason,
       latestConfidence: ticket.latest_confidence,
-      duplicateTarget: duplicateTargetFor(ticket),
+      duplicateTarget: duplicateTargetFor(ticket, frame?.projectId ?? current.id),
       timelineEntries: timeline(ticket),
       milestoneFields:
         activeTab === 'timeline' ? milestoneFields?.(current.id, ticket, canUpdate, capabilities) : undefined,

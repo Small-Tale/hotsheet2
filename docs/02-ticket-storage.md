@@ -528,11 +528,11 @@ workflow `status`:
   so restart servers and CLIs before closing tickets with it.
 - **`duplicate_of`** — an exact ticket reference, **required when**
   `close_reason == duplicate`. Legacy and headless same-store writes use the target's
-  globally unique ULID. Cross-project/provider writes use
-  `@<project-id>/<connection-id>:<native-id>` so a repeated slug or provider-native id
-  cannot silently select the wrong project or source. This is a real reference, so the
-  UI links to the canonical ticket. Reverse backlinks from the canonical ticket are
-  tracked separately in **HS2-HEQR6E**.
+  globally unique ULID. Qualified writes use `@<project-id>/<connection-id>:<native-id>`
+  so a repeated slug or provider-native id cannot select the wrong source. New
+  checkout-scoped duplicate closes require the target to belong to that checkout
+  (HS2-G0X8KH). Existing qualified cross-project references retain their forward link.
+  Reverse backlinks (HS2-HEQR6E) read only the target checkout's linked sources.
   Checkout registry ids are durable across an explicit `checkout relocate`, which also
   records the former root in the registry's optional `relocatedRoots` map (former root to
   checkout id), so a client that remembered the old path follows the checkout to its new

@@ -104,7 +104,7 @@ export interface TicketSelectionInteractionsDependencies {
   readonly submitTicketClose: () => Promise<void>;
   readonly closeTicketCloseDialog: () => void;
   ticketLinkReturnFocus: HTMLElement | undefined;
-  readonly openDuplicateTarget: (id: string) => Promise<void>;
+  readonly openDuplicateTarget: (id: string, opener?: Element) => Promise<void>;
   readonly openFollowUpComposer: (ticket: WireTicketRow) => void;
   readonly notWorkingNote: Signal<string>;
   readonly scheduleProjectSessionPersistence: () => void;
@@ -582,7 +582,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
   lifetime.add(
     delegate(document.body, 'click', TICKET_SELECTION_ACTIONS.openDuplicateTarget.selector, (_event, target) => {
       dependencies.ticketLinkReturnFocus = target as HTMLElement;
-      void openDuplicateTarget(data(target).targetId ?? data(target).itemId!);
+      void openDuplicateTarget(data(target).targetId ?? data(target).itemId!, target);
     }),
   );
   lifetime.add(

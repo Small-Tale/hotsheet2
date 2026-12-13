@@ -47,7 +47,13 @@ describe('structured ticket close outcomes', () => {
     expect(validateTicketClose('completed', source)).toBe('');
     expect(validateTicketClose('duplicate', source)).toContain('Select');
     expect(validateTicketClose('duplicate', source, source)).toContain('itself');
-    expect(validateTicketClose('duplicate', source, target)).toBe('');
+    expect(
+      validateTicketClose('duplicate', source, {
+        ...target,
+        projectId: source.projectId,
+        projectName: source.projectName,
+      }),
+    ).toBe('');
   });
 
   it('keeps project, connection, and native identity exact across persistence', () => {
@@ -61,10 +67,12 @@ describe('structured ticket close outcomes', () => {
     expect(parseDuplicateReference('01ARZ3NDEKTSV4RRFFQ69G5FC0')).toBeUndefined();
   });
 
-  it('distinguishes same-slug tickets and allows the same connection/native in another project', () => {
+  it('distinguishes same-slug tickets and rejects a target from another project (HS2-G0X8KH)', () => {
     expect(sameSlug.slug).toBe(target.slug);
     expect(duplicateTargetKey(sameSlug)).not.toBe(duplicateTargetKey(target));
-    expect(validateTicketClose('duplicate', source, { ...source, projectId: 'other', projectName: 'Other' })).toBe('');
+    expect(validateTicketClose('duplicate', source, { ...source, projectId: 'other', projectName: 'Other' })).toBe(
+      'Select a ticket from this project.',
+    );
   });
 
   it('puts every exact ticket number first while preserving provider order within both groups', () => {
@@ -153,5 +161,32 @@ describe('relation targets across servers (HS2-4SPTA4)', () => {
     expect(relationTargetProject(projects, remoteProjectId(A, 'docs'), remoteProjectId(A, 'docs'))?.id).toBe(
       remoteProjectId(A, 'docs'),
     );
+  });
+
+  it('writes a native checkout id and resolves it on the ticket’s own server (HS2-G0X8KH)', async () => {
+    const remote = remoteProjectId(A, 'demo');
+    expect(duplicateReference({ ...target, projectId: remote })).toEqual({
+      project_id: 'demo',
+      connection_id: 'git-beta',
+      native_id: 'target',
+    });
+    const matched = await resolveDuplicateReferenceTarget(
+      '@demo/git-beta:target',
+      projects.map(({ id }) => ({ id, name: id })),
+      async (project, id) => {
+        expect(project.id).toBe(remote);
+        expect(id).toBe('git-beta:target');
+        return {
+          id: target.id,
+          slug: target.slug,
+          title: target.title,
+          connection_id: target.connectionId,
+          native_id: target.nativeId,
+          qualified_id: target.qualifiedId,
+        };
+      },
+      remote,
+    );
+    expect(matched?.projectId).toBe(remote);
   });
 });

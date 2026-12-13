@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
+import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
 
 const sourceProject = {
@@ -44,6 +45,19 @@ const canonical = {
   slug: 'HS2-1S6DS9',
   title: 'Canonical checkout registry repair',
   status: 'completed',
+};
+const linkedCanonical = {
+  ...canonical,
+  connection_id: 'git-linked',
+  qualified_id: 'git-linked:canonical',
+};
+const historicalDuplicate = {
+  ...source,
+  native_id: 'historical',
+  qualified_id: 'git-source:historical',
+  id: 'historical',
+  slug: 'KF-HISTORY',
+  title: 'Historical duplicate of a ticket in another project',
 };
 const targetVisible = {
   ...canonical,
@@ -101,8 +115,12 @@ const capabilities = {
   query_fields: [],
 };
 
-test('marks a ticket as a duplicate of an exact ticket in another project and reopens it', async ({ page }) => {
-  let sourceRows = [source, collision],
+test('closes a duplicate within its project and opens a historical cross-project target (HS2-G0X8KH)', async ({
+  page,
+}) => {
+  const searchedProjects: string[] = [];
+  let sourceRows = [source, collision, historicalDuplicate],
+    linkedOpened = false,
     closeBody: Record<string, unknown> | undefined,
     canonicalOpened = false;
   await page.route(appRequests, async (route) => {
@@ -115,7 +133,13 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
     }
     if (path === '/__hotsheet/folders/choose') return route.fulfill({ json: { path: '/work/target' } });
     const target = path.includes('/target-project/'),
-      rows = target ? (canonicalOpened ? [canonical] : [targetVisible]) : sourceRows,
+      rows = target
+        ? canonicalOpened
+          ? [canonical]
+          : [targetVisible]
+        : linkedOpened
+          ? [...sourceRows, linkedCanonical]
+          : sourceRows,
       provider = target ? 'git-target' : 'git-source';
     if (path.endsWith('/providers'))
       return route.fulfill({
@@ -128,6 +152,18 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
             default: true,
             capabilities,
           },
+          ...(target
+            ? []
+            : [
+                {
+                  connection_id: 'git-linked',
+                  provider: 'git',
+                  display_name: 'Kerf linked Git',
+                  locator: '/work/linked.hs2',
+                  default: false,
+                  capabilities,
+                },
+              ]),
         ],
       });
     if (path.endsWith('/provider-connections')) return route.fulfill({ json: [] });
@@ -149,11 +185,12 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
       await new Promise((resolve) => setTimeout(resolve, 500));
       return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
     }
-    if (path.endsWith('/duplicate-backlinks'))
+    if (path.endsWith('/duplicate-backlinks')) {
+      const sameProject = path.endsWith('/tickets/git-linked:canonical/duplicate-backlinks');
       return route.fulfill({
-        json: target
-          ? {
-              backlinks: [
+        json: {
+          backlinks: sameProject
+            ? [
                 {
                   reference: '@source-project/git-source:source',
                   project_id: 'source-project',
@@ -161,27 +198,31 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
                   connection_id: 'git-source',
                   native_id: 'source',
                   qualified_id: 'git-source:source',
-                  slug: 'KF-1AAYP9',
-                  title: 'Repeated stability report',
+                  slug: source.slug,
+                  title: source.title,
                 },
                 {
-                  reference: '@mirror-project/git-mirror:source',
-                  project_id: 'mirror-project',
-                  project_name: 'Kerf mirror',
-                  connection_id: 'git-mirror',
-                  native_id: 'source',
-                  qualified_id: 'git-mirror:source',
-                  slug: 'KF-1AAYP9',
-                  title: 'Repeated stability report mirror',
+                  // An older server still returns this other project's backlink.
+                  reference: '@target-project/git-target:historical',
+                  project_id: 'target-project',
+                  project_name: targetProject.name,
+                  connection_id: 'git-target',
+                  native_id: 'historical',
+                  qualified_id: 'git-target:historical',
+                  slug: 'HS2-HISTORY',
+                  title: 'Historical foreign backlink',
                 },
-              ],
-              inaccessible_projects: [],
-            }
-          : { backlinks: [], inaccessible_projects: [] },
+              ]
+            : [],
+          inaccessible_projects: sameProject
+            ? [{ project_id: 'target-project', project_name: targetProject.name }]
+            : [],
+        },
       });
+    }
     if (path.endsWith('/tickets/git-source:source/close') && request.method() === 'POST') {
       closeBody = request.postDataJSON();
-      sourceRows = sourceRows.map((item) => ({ ...item, status: 'completed' }));
+      sourceRows = sourceRows.map((item) => (item.id === source.id ? { ...item, status: 'completed' } : item));
       return route.fulfill({
         json: {
           store: 'git-source',
@@ -190,7 +231,7 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
             {
               closed_at: '2026-09-09T02:00:00Z',
               close_reason: 'duplicate',
-              duplicate_of: '@target-project/git-target:canonical',
+              duplicate_of: '@source-project/git-linked:canonical',
             },
           ),
         },
@@ -198,26 +239,70 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
     }
     if ((path.endsWith('/tickets/git-source:source') || path.endsWith('/tickets/source')) && request.method() === 'GET')
       return route.fulfill({ json: { store: 'git-source', ...full(sourceRows[0]) } });
+    if (path.endsWith('/tickets/git-source:historical') && request.method() === 'GET')
+      return route.fulfill({
+        json: {
+          store: 'git-source',
+          ...full(
+            { ...historicalDuplicate, status: 'completed' },
+            {
+              closed_at: '2026-09-09T02:00:00Z',
+              close_reason: 'duplicate',
+              duplicate_of: '@target-project/git-target:canonical',
+            },
+          ),
+        },
+      });
+    if (path.endsWith('/tickets/git-linked:canonical') && request.method() === 'GET') {
+      linkedOpened = true;
+      return route.fulfill({ json: { store: 'git-linked', ...full(linkedCanonical) } });
+    }
+    if (path.endsWith('/tickets/git-source:collision') && request.method() === 'GET')
+      return route.fulfill({ json: { store: 'git-source', ...full(collision) } });
     if (
       (path.endsWith('/tickets/git-target:canonical') || path.endsWith('/tickets/canonical')) &&
       request.method() === 'GET'
     ) {
       canonicalOpened = true;
-      return route.fulfill({ json: { store: 'git-target', ...full(canonical) } });
+      return route.fulfill({
+        json: {
+          store: 'git-target',
+          ...full(canonical, {
+            closed_at: '2026-09-09T02:00:00Z',
+            close_reason: 'duplicate',
+            duplicate_of: '@source-project/git-source:collision',
+          }),
+        },
+      });
     }
     if (path.endsWith('/tickets') && request.method() === 'GET') {
       const query = url.searchParams.get('text');
-      const results = query ? (target ? [canonical] : [...titleMatches, collision]) : rows;
+      if (query) searchedProjects.push(target ? 'target-project' : 'source-project');
+      const results = query ? (target ? [canonical] : [...titleMatches, linkedCanonical, collision]) : rows;
       return route.fulfill({
-        headers: target && query && !url.searchParams.has('page_size') ? { 'x-hotsheet-partial': 'true' } : undefined,
+        headers: !target && query && !url.searchParams.has('page_size') ? { 'x-hotsheet-partial': 'true' } : undefined,
         json: url.searchParams.has('page_size')
-          ? { items: results, counts: { all: results.length, queue: results.length, backlog: 0, archive: 0 } }
+          ? {
+              items: results,
+              counts: {
+                all: results.length,
+                queue: results.length,
+                backlog: 0,
+                archive: 0,
+                open: 0,
+                up_next: 0,
+                active: 0,
+                started: 0,
+                completed_today: 0,
+              },
+            }
           : results,
       });
     }
     if (!path.startsWith('/__hotsheet/')) return route.continue();
     return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
   });
+  await routeEmptyJobs(page);
 
   await page.setViewportSize({ width: 1080, height: 1190 });
   await page.goto('/');
@@ -235,10 +320,12 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
   await reason.locator('.kui-select__option[data-value="duplicate"]').click();
   const search = dialog.getByRole('textbox', { name: 'Existing Ticket' });
   await search.fill('HS2-1S6DS9');
-  const candidate = dialog.getByRole('button', { name: /HS2-1S6DS9.*Hot Sheet 2.*Canonical checkout registry repair/ });
+  const candidate = dialog.getByRole('button', { name: /HS2-1S6DS9.*Kerf.*Canonical checkout registry repair/ });
   await expect(dialog.getByRole('button', { name: /HS2-1S6DS9.*Kerf.*Different local ticket/ })).toBeVisible();
   await expect(candidate).toBeVisible();
-  await expect(dialog.getByRole('alert')).toContainText('Search results may be incomplete for Hot Sheet 2');
+  expect(searchedProjects).toEqual(['source-project']);
+  await expect(dialog.getByRole('button', { name: /HS2-1S6DS9.*Hot Sheet 2/ })).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toContainText('Search results may be incomplete for Kerf');
   await expect(dialog.locator('form > [data-component="list"]')).toHaveCSS('row-gap', '16px');
   // Kerf's framed result picker: a 4px inset, 1px frame, and the 68px/224px bounds (KF-SHW2J9, HS2-Z46VA7).
   const results = dialog.locator('[aria-label="Matching tickets"]');
@@ -250,66 +337,84 @@ test('marks a ticket as a duplicate of an exact ticket in another project and re
   await expect(results).toHaveCSS('border-top-width', '1px');
   await expect(results).toHaveCSS('min-height', '68px');
   await expect(results).toHaveCSS('max-height', '224px');
-  await page.screenshot({ path: 'target/visual-captures/hs2-sbw2xd-cross-project-duplicate-wide.png', fullPage: true });
-  await page.setViewportSize({ width: 640, height: 760 });
-  await expect(candidate).toBeVisible();
+  for (const viewport of [
+    { width: 1080, height: 900 },
+    { width: 640, height: 760 },
+    { width: 390, height: 844 },
+    { width: 1080, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect(candidate).toBeVisible();
+    await page.screenshot({
+      path: `target/visual-captures/hs2-g0x8kh-${page.context().browser()?.browserType().name()}-${viewport.width}.png`,
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await candidate.click();
+  await expect(dialog.getByText('Kerf', { exact: true })).toBeVisible();
+  const submit = dialog.getByRole('button', { name: 'Mark as duplicate' });
+  await expect(submit).toBeInViewport();
   await page.screenshot({
-    path: 'target/visual-captures/hs2-sbw2xd-cross-project-duplicate-narrow.png',
+    path: `target/visual-captures/hs2-g0x8kh-${page.context().browser()?.browserType().name()}-390-selected.png`,
     fullPage: true,
   });
-  await candidate.click();
-  await expect(dialog.getByText('Hot Sheet 2', { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Mark as duplicate' }).click();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(submit).toBeInViewport();
+  await page.screenshot({
+    path: `target/visual-captures/hs2-g0x8kh-${page.context().browser()?.browserType().name()}-390-dark.png`,
+    fullPage: true,
+  });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1080, height: 900 });
+  await submit.click();
   await expect
     .poll(() => closeBody)
     .toEqual({
       reason: 'duplicate',
-      duplicate_of: { project_id: 'target-project', connection_id: 'git-target', native_id: 'canonical' },
+      duplicate_of: { project_id: 'source-project', connection_id: 'git-linked', native_id: 'canonical' },
       // The web client identifies itself as the human actor on closes (HS2-XF81CJ, HS2-62G365).
       actor: { role: 'human' },
     });
-  await page.setViewportSize({ width: 1080, height: 900 });
   const inspector = page.locator('#app-right-rail'),
     outcome = inspector.locator('[data-component="ticket-duplicate-target"]');
   await expect(outcome).toContainText('Duplicate Of');
-  await expect(outcome).toContainText('Hot Sheet 2 · HS2-1S6DS9');
-  await expect(outcome).toContainText('Canonical checkout registry repair');
-  await expect(outcome).not.toContainText('git-target:canonical');
-  const staleDialog = page.locator('[data-dialog-component="not-working-dialog"]');
-  if (await staleDialog.isVisible()) await staleDialog.getByRole('button', { name: 'Cancel' }).click();
-  await page.screenshot({ path: 'target/visual-captures/hs2-95jesx-duplicate-of-details-wide.png', fullPage: true });
-  await page.setViewportSize({ width: 1024, height: 700 });
-  await expect(outcome).toBeVisible();
-  await page.screenshot({ path: 'target/visual-captures/hs2-95jesx-duplicate-of-details-narrow.png', fullPage: true });
-  await outcome.getByRole('button', { name: 'Open duplicate target HS2-1S6DS9 from Hot Sheet 2' }).click();
-  const reader = page.locator('[data-component="ticket-inspector"][data-presentation="reader"]');
-  await expect(reader).toHaveAttribute('data-ticket-slug', 'HS2-1S6DS9');
-  await reader.getByRole('button', { name: 'Close Ticket Reader' }).click();
-  await page.getByRole('tab', { name: 'Hot Sheet 2' }).click();
-  await expect(page.locator('[data-ticket-slug="HS2-1S6DS9"]')).toBeVisible();
-  await page.locator('[data-ticket-slug="HS2-1S6DS9"]').click();
-  const targetInspector = page.locator('#app-right-rail'),
-    backlinks = targetInspector.locator('[data-component="ticket-duplicate-backlinks"]'),
+  await expect(outcome).toContainText('Kerf · HS2-1S6DS9');
+  await expect(outcome).toContainText(linkedCanonical.title);
+  await expect(outcome).not.toContainText(linkedCanonical.qualified_id);
+  await outcome.getByRole('button', { name: 'Open duplicate target HS2-1S6DS9 from Kerf' }).click();
+  const reader = page.locator('[data-component="ticket-inspector"][data-presentation="reader"]'),
+    backlinks = inspector.locator('[data-component="ticket-duplicate-backlinks"]'),
     count = backlinks.locator('.kui-list-header .kui-badge');
-  await expect(backlinks.locator('h2')).toContainText('Duplicates');
-  await expect(backlinks.locator('h2')).toHaveAttribute('aria-label', 'Duplicates, 2 duplicates');
-  await expect(count).toHaveText('2');
+  await expect(reader).toHaveAttribute('data-ticket-slug', 'HS2-1S6DS9');
+  await expect(reader.getByRole('heading', { name: linkedCanonical.title })).toBeVisible();
+  await reader.getByRole('button', { name: 'Close Ticket Reader' }).click();
+
+  // The workspace fetches backlinks when its own selected ticket changes.
+  await page.getByRole('tab', { name: 'Hot Sheet 2' }).click();
+  await page.getByRole('tab', { name: 'Kerf' }).click();
+  await page.getByRole('option', { name: /HS2-1S6DS9: Canonical checkout registry repair/ }).click();
+  await expect(backlinks.locator('h2')).toHaveAttribute('aria-label', 'Duplicates, 1 duplicate');
+  await expect(count).toHaveText('1');
   await expect(count).toHaveAttribute('aria-hidden', 'true');
   expect(await count.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
-  await expect(
-    backlinks.getByRole('button', { name: 'Open duplicate KF-1AAYP9 from Kerf', exact: true }),
-  ).toBeVisible();
-  await expect(
-    backlinks.getByRole('button', { name: 'Open duplicate KF-1AAYP9 from Kerf mirror', exact: true }),
-  ).toBeVisible();
+  await expect(backlinks.getByRole('button', { name: 'Open duplicate KF-1AAYP9 from Kerf' })).toBeVisible();
+  await expect(backlinks).not.toContainText('Historical foreign backlink');
   await expect(backlinks).not.toContainText('Could not check');
-  await page.waitForTimeout(800);
-  await page.setViewportSize({ width: 1080, height: 900 });
-  await page.screenshot({ path: 'target/visual-captures/hs2-fg18en-stale-checkouts-ignored-wide.png', fullPage: true });
-  await page.setViewportSize({ width: 1024, height: 700 });
-  await expect(backlinks).toBeVisible();
-  await page.screenshot({
-    path: 'target/visual-captures/hs2-fg18en-stale-checkouts-ignored-narrow.png',
-    fullPage: true,
-  });
+
+  await page.locator('[data-ticket-slug="KF-HISTORY"]').click();
+  await expect(outcome).toContainText('Hot Sheet 2 · HS2-1S6DS9');
+  await outcome.getByRole('button', { name: 'Open duplicate target HS2-1S6DS9 from Hot Sheet 2' }).click();
+  const historicalTarget = reader.filter({ has: page.getByRole('heading', { name: canonical.title }) });
+  await expect(historicalTarget).toHaveAttribute('data-ticket-slug', 'HS2-1S6DS9');
+  expect(canonicalOpened).toBe(true);
+  await historicalTarget.getByRole('button', { name: 'Open duplicate target HS2-1S6DS9 from Kerf' }).click();
+  const nested = reader.filter({ has: page.getByRole('heading', { name: collision.title }) });
+  await expect(nested).toBeVisible();
+  await nested.getByRole('button', { name: 'Close Ticket Reader' }).click();
+  await historicalTarget.getByRole('button', { name: 'Close Ticket Reader' }).click();
+  await page.getByRole('tab', { name: 'Hot Sheet 2' }).click();
+  await page.getByRole('option', { name: /HS2-1S6DS9: Canonical checkout registry repair/ }).click();
+  await expect(inspector.getByRole('heading', { name: canonical.title })).toBeVisible();
+  await expect(backlinks).toHaveCount(0);
 });

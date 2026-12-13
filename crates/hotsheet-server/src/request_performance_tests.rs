@@ -169,6 +169,7 @@ args = []
 fn linked_duplicate_source(
     root: &tempfile::TempDir,
     state: &AppState,
+    project: &str,
     target: &Ticket,
 ) -> (FsStore, Ticket) {
     let source_root = root.path().join("other");
@@ -180,11 +181,14 @@ fn linked_duplicate_source(
     .unwrap();
     state
         .checkout_registry
-        .register(
-            &source_root,
-            Some("other"),
-            None,
-            vec![source.root().to_path_buf()],
+        .add_source(
+            project,
+            hotsheet_ticketing::checkouts::TicketSource {
+                connection_id: multistore::store_url_id(&source),
+                provider: "git".into(),
+                locator: source.root().display().to_string(),
+            },
+            false,
         )
         .unwrap();
     let duplicate = ops::create(
@@ -240,7 +244,7 @@ fn hosted_ids(state: &AppState) -> Vec<String> {
 #[tokio::test]
 async fn backlink_reads_never_host_unhosted_linked_stores() {
     let (root, state, project, target) = project_fixture();
-    let (source, duplicate) = linked_duplicate_source(&root, &state, &target);
+    let (source, duplicate) = linked_duplicate_source(&root, &state, &project, &target);
     let hosted_before = hosted_ids(&state);
     let watchers_before = state.watchers.lock_or_recover().len();
     let mut requests = Vec::new();
@@ -302,7 +306,7 @@ async fn backlink_reads_never_host_unhosted_linked_stores() {
 #[tokio::test]
 async fn backlink_reads_leave_hosted_stores_hosted_and_use_their_index() {
     let (root, state, project, target) = project_fixture();
-    let (source, duplicate) = linked_duplicate_source(&root, &state, &target);
+    let (source, duplicate) = linked_duplicate_source(&root, &state, &project, &target);
     assert!(state.host_store(source.clone()).unwrap());
     let source_id = multistore::store_url_id(&source);
     let hosted_before = hosted_ids(&state);

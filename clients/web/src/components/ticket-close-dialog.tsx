@@ -37,7 +37,9 @@ export function TicketCloseDialog({ state }: { state?: TicketCloseDialogState })
   const duplicate = state.reason === 'duplicate';
   const validation = validateTicketClose(state.reason, state.source, state.selected);
   const candidates = state.candidates.filter(
-    (candidate) => duplicateTargetKey(candidate) !== duplicateTargetKey(state.source),
+    (candidate) =>
+      candidate.projectId === state.source.projectId &&
+      duplicateTargetKey(candidate) !== duplicateTargetKey(state.source),
   );
   return (
     <div class="ticket-close-dialog" data-key="ticket-close-dialog">

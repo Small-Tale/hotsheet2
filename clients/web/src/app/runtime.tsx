@@ -5111,6 +5111,7 @@ export async function startHotSheetWebClient() {
         capabilities,
         edit: ticketReaderEditState(ticket),
       });
+      void resolveDuplicateTargetFor(ticket, target.id);
       presentTicketReaderDialog(id, trigger, () => {
         // The reader replaces its loading view in one step, so a phone stack keeps its depth (HS2-SJ3CAD).
         batch(() => {
@@ -6289,6 +6290,7 @@ export async function startHotSheetWebClient() {
     notes,
     attachmentContext: ticketAttachmentContext,
     duplicateTargetFor,
+    resolveDuplicateTargetFor,
     addAttachments,
     selectionOrder,
     rangeOrder,

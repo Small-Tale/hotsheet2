@@ -136,9 +136,13 @@ mutation response resolves standing auto-context from that checkout's project se
 one ticket store shared by several checkouts never supplies an implicit project identity.
 Detail reads retain the ticket fetched during source resolution, including external-provider
 payloads and historical connection aliases; they do not fetch it again after finding its
-owner. Synchronous resolution runs on the blocking pool. Duplicate backlinks use each hosted Git
-store's maintained reverse index for the exact qualified target plus historical bare-ULID
-references. The read never hosts a store (HS2-V7NK9T): a remembered but unhosted source is
+owner. Synchronous resolution runs on the blocking pool. A checkout-scoped duplicate close
+validates its target against that checkout's linked sources (HS2-G0X8KH). Duplicate backlinks
+also visit only that checkout's linked Git and enabled external sources. A shared store is
+searched wherever it is linked, since a stored duplicate names the target checkout and carries
+no source checkout provenance. Each hosted Git store supplies its maintained reverse index for
+the exact qualified target plus historical bare-ULID references. The read never hosts a store
+(HS2-V7NK9T): a remembered but unhosted source is
 scanned once from its files on the blocking pool and released, so the GET starts no index,
 watcher, or sync loop, and hosting stays the result of explicit open and host actions. An
 already-hosted store stays hosted. No global registry lock spans a disk scan.
@@ -151,8 +155,8 @@ skipped, and inaccessible sources remain reported. Until provider-native reverse
 (HS2-A0PDBP), external sources reuse a per-connection in-memory list of duplicate-closed
 tickets for five minutes (HS2-4Y06PA). Successful hits require the current admitted
 provider binding. A failed read is also remembered for five minutes and logged once with
-the connection ID and a safe error class. The backlink response keeps its existing
-inaccessible-project summary. Server-side writes invalidate that connection, and a server
+the connection ID and a safe error class. The inaccessible-project summary can only name the
+requested checkout. Server-side writes invalidate that connection, and a server
 restart discards the cache.
 Terminal-open preparation also runs on the blocking pool, including plugin setup and
 model/effort discovery; a slow catalog lock or discovery subprocess cannot occupy an

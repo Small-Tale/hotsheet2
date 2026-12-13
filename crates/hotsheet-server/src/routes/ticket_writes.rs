@@ -521,12 +521,8 @@ pub(crate) fn do_close(
             Some(target.id.to_string())
         }
         Some(DuplicateOfReq::Qualified(reference)) => {
-            let target = resolve_project_ticket_ref(state, reference)?;
-            // Checkout routes compare the full project/connection/native identity. The
-            // legacy default/store routes have no project identity, so they intentionally
-            // fall back to same-underlying-store semantics.
-            if source_project_id.is_none_or(|project_id| target.project_id == project_id)
-                && target.connection_id == multistore::store_url_id(&entry.store)
+            let target = resolve_project_ticket_ref(state, reference, source_project_id)?;
+            if target.connection_id == multistore::store_url_id(&entry.store)
                 && target.native_id == ticket.id.to_string()
             {
                 return Err(ApiError::new(

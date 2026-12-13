@@ -14525,7 +14525,7 @@ async fn checkout_scoped_ticket_routes_aggregate_and_resolve_linked_stores() {
 }
 
 #[tokio::test]
-async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
+async fn hs2_g0x8kh_duplicate_close_and_backlinks_use_only_the_owning_checkout() {
     let (source_dir, st) = state();
     let _watch = hotsheet_server::spawn_watcher(st.clone()).unwrap();
     let mut external_updates = st.subscribe();
@@ -14533,6 +14533,8 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
     let target_store = FsStore::init_git(target_dir.path(), &StoreMetadata::new("TG")).unwrap();
     let source_checkout = tempfile::tempdir().unwrap();
     let source_alias_checkout = tempfile::tempdir().unwrap();
+    let foreign_dir = tempfile::tempdir().unwrap();
+    let foreign_store = FsStore::init_git(foreign_dir.path(), &StoreMetadata::new("OUT")).unwrap();
     let target_checkout = tempfile::tempdir().unwrap();
     let external_checkout = tempfile::tempdir().unwrap();
     let registry = tempfile::tempdir().unwrap();
@@ -14594,6 +14596,22 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
         .as_str()
         .unwrap()
         .to_string();
+    let source_connection =
+        hotsheet_ticketing::checkouts::TicketSource::git(source_dir.path()).connection_id;
+    let foreign_connection = body_json(
+        app.clone()
+            .oneshot(authed(
+                "POST",
+                "/stores",
+                Some(&serde_json::json!({"path":foreign_dir.path()}).to_string()),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let source_registration = body_json(
         app.clone()
             .oneshot(authed(
@@ -14603,7 +14621,13 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
                     &serde_json::json!({
                         "root":source_checkout.path(),
                         "alias":"source-project",
-                        "stores":[source_dir.path()]
+                        "stores":[source_dir.path(),target_dir.path()],
+                        "sources":[{
+                            "connection_id":"github-target",
+                            "provider":"github",
+                            "locator":"acme/target"
+                        }],
+                        "default_source":source_connection
                     })
                     .to_string(),
                 ),
@@ -14639,7 +14663,8 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
                     &serde_json::json!({
                         "root":source_alias_checkout.path(),
                         "alias":"source-alias",
-                        "stores":[source_dir.path()]
+                        "stores":[source_dir.path(),foreign_dir.path()],
+                        "default_source":foreign_connection
                     })
                     .to_string(),
                 ),
@@ -14672,9 +14697,6 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
     )
     .await;
     let source_project = source_registration["id"].as_str().unwrap();
-    let source_connection = source_registration["sources"][0]["connection_id"]
-        .as_str()
-        .unwrap();
     let source_alias_project = source_alias_registration["id"].as_str().unwrap();
     let target_project = target_registration["id"].as_str().unwrap();
     let external_project = external_registration["id"].as_str().unwrap();
@@ -14725,42 +14747,46 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
         .unwrap();
     assert_eq!(self_reference.status(), StatusCode::BAD_REQUEST);
 
-    // Connection ids are project-scoped. The same connection/native pair in a different
-    // project is a distinct qualified identity and must not be mistaken for self-reference.
-    let aliased = body_json(
-        app.clone()
-            .oneshot(authed(
-                "POST",
-                &format!("/checkouts/{source_project}/tickets"),
-                Some(r#"{"title":"same source exposed by another project"}"#),
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let alias_close = app
-        .clone()
-        .oneshot(authed(
-            "POST",
-            &format!(
-                "/checkouts/{source_project}/tickets/{}/close",
-                aliased["qualified_id"].as_str().unwrap()
-            ),
-            Some(
-                &serde_json::json!({
-                    "reason":"duplicate",
-                    "duplicate_of":{
-                        "project_id":source_alias_project,
-                        "connection_id":source_connection,
-                        "native_id":aliased["native_id"]
-                    }
-                })
-                .to_string(),
-            ),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(alias_close.status(), StatusCode::OK);
+    // Sharing a linked store does not make two checkout ids interchangeable. A
+    // foreign-only provider ticket can neither close to a foreign project nor bypass
+    // admission by passing a string form of the same relationship.
+    let foreign_ref = serde_json::json!({
+        "project_id":target_project,
+        "connection_id":target_source,
+        "native_id":target["native_id"]
+    });
+    let foreign_scalar = format!(
+        "@{target_project}/{target_source}:{}",
+        target["native_id"].as_str().unwrap()
+    );
+    let git_close = format!(
+        "/checkouts/{source_project}/tickets/{}/close",
+        source["qualified_id"].as_str().unwrap()
+    );
+    let provider_close = format!("/checkouts/{external_project}/tickets/github-target:42/close");
+    for route in [git_close.as_str(), provider_close.as_str()] {
+        for duplicate_of in [foreign_ref.clone(), serde_json::json!(foreign_scalar)] {
+            let refused = app
+                .clone()
+                .oneshot(authed(
+                    "POST",
+                    route,
+                    Some(
+                        &serde_json::json!({"reason":"duplicate","duplicate_of":duplicate_of})
+                            .to_string(),
+                    ),
+                ))
+                .await
+                .unwrap();
+            assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+            assert!(
+                body_json(refused).await["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("source checkout")
+            );
+        }
+    }
 
     let response = app
         .clone()
@@ -14774,7 +14800,7 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
                 &serde_json::json!({
                     "reason":"duplicate",
                     "duplicate_of":{
-                        "project_id":target_project,
+                        "project_id":"source-project",
                         "connection_id":target_source,
                         "native_id":target["native_id"]
                     }
@@ -14787,7 +14813,7 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
     assert_eq!(response.status(), StatusCode::OK);
     let closed = body_json(response).await;
     let persisted_reference = format!(
-        "@{target_project}/{target_source}:{}",
+        "@{source_project}/{target_source}:{}",
         target["native_id"].as_str().unwrap()
     );
     assert_eq!(closed["duplicate_of"], persisted_reference);
@@ -14850,7 +14876,7 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
                     &serde_json::json!({
                         "reason":"duplicate",
                         "duplicate_of":{
-                            "project_id":external_project,
+                            "project_id":source_project,
                             "connection_id":"github-target",
                             "native_id":"42"
                         }
@@ -14864,7 +14890,7 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
     .await;
     assert_eq!(
         cross_provider["duplicate_of"],
-        format!("@{external_project}/github-target:42")
+        format!("@{source_project}/github-target:42")
     );
 
     // Historical GitHub aliases still resolve, although an ordinary checkout
@@ -14876,18 +14902,22 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
         .as_array_mut()
         .unwrap()
         .iter_mut()
-        .find(|entry| entry["id"] == external_project)
+        .find(|entry| entry["id"] == source_project)
         .unwrap();
-    entry["sources"][0]["connection_id"] = serde_json::json!("github-renamed");
-    entry["default_source"] = serde_json::json!("github-renamed");
-    saved["sourceAliases"][external_project] =
-        serde_json::json!({"github-target":"github-renamed"});
+    let external_source = entry["sources"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|source| source["connection_id"] == "github-target")
+        .unwrap();
+    external_source["connection_id"] = serde_json::json!("github-renamed");
+    saved["sourceAliases"][source_project] = serde_json::json!({"github-target":"github-renamed"});
     std::fs::write(&registry_path, serde_json::to_vec(&saved).unwrap()).unwrap();
     let historical_reference = app
         .clone()
         .oneshot(authed(
             "GET",
-            &format!("/checkouts/{external_project}/tickets/github-target:43"),
+            &format!("/checkouts/{source_project}/tickets/github-target:43"),
             None,
         ))
         .await
@@ -14916,7 +14946,7 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
                     &serde_json::json!({
                         "reason":"duplicate",
                         "duplicate_of":{
-                            "project_id":external_project,
+                            "project_id":source_project,
                             "connection_id":"github-target",
                             "native_id":"43"
                         }
@@ -14930,7 +14960,7 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
     .await;
     assert_eq!(
         renamed_close["duplicate_of"],
-        format!("@{external_project}/github-renamed:43")
+        format!("@{source_project}/github-renamed:43")
     );
 
     let reopened = body_json(
@@ -14949,9 +14979,45 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
     .await;
     assert_eq!(reopened["duplicate_of"], persisted_reference);
 
-    // Reverse lookup spans every registered project, keeps shared-store slug collisions
-    // project-qualified, tolerates an inaccessible project, and recognizes pre-qualified
-    // legacy bare-ULID references.
+    // Preserve a historical forward reference from a foreign-only source. This
+    // record predates checkout-scoped validation and cannot be created via it.
+    let foreign_id = hotsheet_model::Ulid::new();
+    let timestamp = hotsheet_model::Timestamp::new("2026-09-11T02:00:00Z");
+    hotsheet_ticketing::ops::create(
+        &foreign_store,
+        foreign_id,
+        "OUT",
+        timestamp.clone(),
+        hotsheet_ticketing::NewTicket {
+            title: "historical foreign duplicate".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    hotsheet_ticketing::ops::close(
+        &foreign_store,
+        &foreign_id,
+        timestamp,
+        hotsheet_model::CloseReason::Duplicate,
+        Some(persisted_reference.clone()),
+    )
+    .unwrap();
+    let historical = body_json(
+        app.clone()
+            .oneshot(authed(
+                "GET",
+                &format!(
+                    "/checkouts/{source_alias_project}/tickets/{foreign_connection}:{foreign_id}"
+                ),
+                None,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(historical["duplicate_of"], persisted_reference);
+
+    // Own linked sources still support exact and historical bare-ULID matches.
     let source_store = FsStore::open(source_dir.path()).unwrap();
     let legacy_id = hotsheet_model::Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FAV").unwrap();
     hotsheet_ticketing::ops::create(
@@ -14978,7 +15044,7 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
     // the close is indexed. R6 startup reconciliation may instead send one store-scoped
     // changed event with an empty id: re-check the authoritative backlink after either.
     let legacy_backlinks_uri = format!(
-        "/checkouts/{target_project}/tickets/{}/duplicate-backlinks",
+        "/checkouts/{source_project}/tickets/{}/duplicate-backlinks",
         target["qualified_id"].as_str().unwrap()
     );
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -15067,13 +15133,26 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
         !std::path::Path::new(&stale_checkout_path).exists(),
         "stale checkout fixture must be absent before lookup"
     );
+    // A recognizable broken source inside this checkout still yields a partial
+    // answer. The other registered broken/hollow/vanished projects never do.
+    let own_broken_store = source_checkout.path().join("linked-broken.hs2");
+    FsStore::init_git(&own_broken_store, &StoreMetadata::new("BAD")).unwrap();
+    hotsheet_ticketing::checkouts::CheckoutRegistry::new(&registry_path)
+        .add_source(
+            source_project,
+            hotsheet_ticketing::checkouts::TicketSource::git(&own_broken_store),
+            false,
+        )
+        .unwrap();
+    std::fs::write(own_broken_store.join("hotsheet-store.json"), "{").unwrap();
+
     let backlinks = body_json(
         tokio::time::timeout(
             std::time::Duration::from_secs(5),
             app.oneshot(authed(
                 "GET",
                 &format!(
-                    "/checkouts/{target_project}/tickets/{}/duplicate-backlinks",
+                    "/checkouts/{source_project}/tickets/{}/duplicate-backlinks",
                     target["qualified_id"].as_str().unwrap()
                 ),
                 None,
@@ -15085,46 +15164,23 @@ async fn duplicate_close_resolves_and_persists_an_exact_cross_project_target() {
     )
     .await;
     let backlink_rows = backlinks["backlinks"].as_array().unwrap();
+    assert_eq!(backlink_rows.len(), 2, "{backlinks}");
     assert!(
         backlink_rows
             .iter()
-            .any(|row| row["project_name"] == "source-project" && row["slug"] == source["slug"])
-    );
-    assert!(
-        backlink_rows
-            .iter()
-            .any(|row| row["project_name"] == "source-alias" && row["slug"] == source["slug"])
+            .any(|row| row["slug"] == source["slug"])
     );
     assert!(
         backlink_rows
             .iter()
             .any(|row| row["title"] == "legacy duplicate")
     );
-    assert!(
-        backlink_rows
-            .iter()
-            .all(|row| row["reference"].as_str().unwrap().starts_with('@'))
-    );
-    assert!(
-        backlinks["inaccessible_projects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|project| project["project_name"] == "offline-project")
-    );
-    assert!(
-        backlinks["inaccessible_projects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|project| project["project_name"] != "stale-project")
-    );
-    assert!(
-        backlinks["inaccessible_projects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|project| project["project_name"] != "hollow-project")
+    assert!(backlink_rows.iter().all(|row| {
+        row["project_id"] == source_project && row["reference"].as_str().unwrap().starts_with('@')
+    }));
+    assert_eq!(
+        backlinks["inaccessible_projects"],
+        serde_json::json!([{"project_id":source_project,"project_name":"source-project"}]),
     );
 }
 

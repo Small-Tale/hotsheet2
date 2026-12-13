@@ -56,7 +56,8 @@ fn hs2_5p32mr_installed_duplicate_backlinks_preserve_qualified_source() {
     config.save(&connections).unwrap();
     let checkout = root.join("checkout");
     fs::create_dir(&checkout).unwrap();
-    let project = CheckoutRegistry::new(home.join("checkouts.json"))
+    let registry = CheckoutRegistry::new(home.join("checkouts.json"));
+    let project = registry
         .register_registered_sources(
             &config,
             &checkout,
@@ -74,6 +75,24 @@ fn hs2_5p32mr_installed_duplicate_backlinks_preserve_qualified_source() {
         )
         .unwrap()
         .id;
+    // HS2-G0X8KH: the same source can be linked in another project, but the
+    // backlink must appear once, under the checkout through which it was read.
+    let other_checkout = root.join("other-checkout");
+    fs::create_dir(&other_checkout).unwrap();
+    registry
+        .register_registered_sources(
+            &config,
+            &other_checkout,
+            Some("another-project"),
+            None,
+            vec![TicketSource {
+                connection_id: GITHUB.into(),
+                provider: "github".into(),
+                locator: "synthetic/project".into(),
+            }],
+            Some(GITHUB.into()),
+        )
+        .unwrap();
     let (github_ready, github_scan) = mpsc::channel();
     let (stop_github, github_done) = mpsc::channel();
     let github_address = github.local_addr().unwrap();

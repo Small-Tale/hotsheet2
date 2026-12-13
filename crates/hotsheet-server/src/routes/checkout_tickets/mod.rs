@@ -102,7 +102,7 @@ pub(crate) async fn link_checkout_follow_up(
             "follow-up relationships are not supported by this source provider",
         ));
     }
-    let source_ref = resolve_project_ticket_ref(&state, source)?;
+    let source_ref = resolve_project_ticket_ref(&state, source, None)?;
     let entry = state.hosted_source(&source_connection).ok_or_else(|| {
         ApiError::new(
             StatusCode::CONFLICT,
@@ -272,11 +272,18 @@ pub(crate) fn checkout_ticket_owner(
 pub(crate) fn resolve_project_ticket_ref(
     state: &AppState,
     reference: ProjectTicketRef,
+    expected_checkout: Option<&str>,
 ) -> Result<ProjectTicketRef, ApiError> {
     let (checkout, source) = state
         .checkout_registry
         .resolve_source(&reference.project_id, &reference.connection_id)
         .map_err(checkout_lookup_error)?;
+    if expected_checkout.is_some_and(|expected| checkout.id != expected) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "the duplicate target must belong to the source checkout",
+        ));
+    }
     let native_id = if source.provider == "git" {
         let entry = state.hosted_source(&source).ok_or_else(|| {
             ApiError::new(
@@ -342,7 +349,7 @@ pub(crate) async fn create_checkout_ticket(
                     "follow-up relationships are not supported by this source provider",
                 ));
             }
-            let source_ref = resolve_project_ticket_ref(&state, parsed)?;
+            let source_ref = resolve_project_ticket_ref(&state, parsed, None)?;
             let entry = state.hosted_source(&source).ok_or_else(|| {
                 ApiError::new(
                     StatusCode::CONFLICT,
@@ -465,6 +472,12 @@ mod follow_up_recovery_tests {
         assert_eq!(store.read_ticket(&target.id).unwrap().id, target.id);
     }
 }
+type CheckoutTicket = (
+    hotsheet_ticketing::checkouts::Checkout,
+    hotsheet_ticketing::checkouts::TicketSource,
+    ResolvedTicket,
+);
+
 /// Resolve ownership and retain the fetched payload. A successful qualified reference
 /// reads its checkout/source once; an unqualified reference reads each candidate once
 /// while preserving ambiguity detection (including remote providers).
@@ -472,23 +485,32 @@ pub(crate) fn resolve_checkout_ticket(
     state: &AppState,
     reference: &str,
     id: &str,
-) -> Result<
-    (
-        hotsheet_ticketing::checkouts::Checkout,
-        hotsheet_ticketing::checkouts::TicketSource,
-        ResolvedTicket,
-    ),
-    ApiError,
-> {
+) -> Result<CheckoutTicket, ApiError> {
+    resolve_checkout_ticket_with_git_read(state, reference, id, CheckoutGitRead::Host)
+}
+
+#[derive(Clone, Copy)]
+enum CheckoutGitRead {
+    Host,
+    ReadOnly,
+}
+
+fn resolve_checkout_ticket_with_git_read(
+    state: &AppState,
+    reference: &str,
+    id: &str,
+    git_read: CheckoutGitRead,
+) -> Result<CheckoutTicket, ApiError> {
     if let Some((connection_id, native_id)) = id.split_once(':') {
         match state
             .checkout_registry
             .resolve_source(reference, connection_id)
         {
             Ok((checkout, source)) => {
-                let ticket =
-                    read_checkout_ticket_source(state, &checkout.id, &source, native_id, true)?
-                        .ok_or_else(|| ApiError::not_found(id))?;
+                let ticket = read_checkout_ticket_source(
+                    state, &checkout, &source, native_id, true, git_read,
+                )?
+                .ok_or_else(|| ApiError::not_found(id))?;
                 return Ok((checkout, source, ticket));
             }
             Err(hotsheet_ticketing::checkouts::CheckoutError::NotFound(_)) => {}
@@ -500,14 +522,15 @@ pub(crate) fn resolve_checkout_ticket(
     let mut unavailable = None;
     for (source, native_id) in unqualified_candidates(checkout.sources.clone(), id) {
         // A source that could not answer only matters when no other source owns the id.
-        let ticket =
-            match read_checkout_ticket_source(state, &checkout.id, &source, &native_id, false) {
-                Ok(ticket) => ticket,
-                Err(error) => {
-                    unavailable.get_or_insert(error);
-                    None
-                }
-            };
+        let ticket = match read_checkout_ticket_source(
+            state, &checkout, &source, &native_id, false, git_read,
+        ) {
+            Ok(ticket) => ticket,
+            Err(error) => {
+                unavailable.get_or_insert(error);
+                None
+            }
+        };
         if let Some(ticket) = ticket {
             if found.is_some() {
                 return Err(ApiError::new(
@@ -527,30 +550,46 @@ pub(crate) fn resolve_checkout_ticket(
 
 fn read_checkout_ticket_source(
     state: &AppState,
-    checkout_id: &str,
+    checkout: &hotsheet_ticketing::checkouts::Checkout,
     source: &hotsheet_ticketing::checkouts::TicketSource,
     id: &str,
     required: bool,
+    git_read: CheckoutGitRead,
 ) -> Result<Option<ResolvedTicket>, ApiError> {
     if source.provider == "git" {
-        let Some(entry) = state.hosted_source(source) else {
-            return if required {
-                Err(ApiError::new(
-                    StatusCode::CONFLICT,
-                    "checkout links an unhosted git source",
-                ))
-            } else {
-                Ok(None)
+        let entry = match git_read {
+            CheckoutGitRead::Host => state.hosted_source(source),
+            CheckoutGitRead::ReadOnly => state.host.get(&source.connection_id),
+        };
+        if let Some(entry) = entry {
+            let Some(ticket) = entry.resolve(id)? else {
+                return Ok(None);
             };
+            let store = multistore::store_url_id(&entry.store);
+            let mut api = ApiTicket::from_provider(&ticket, &store, None);
+            crate::routes::tickets::apply_detail_phase_estimate(&entry, &ticket, &mut api)?;
+            crate::routes::tickets::apply_detail_claim_standing(&entry, &mut api);
+            return Ok(Some(ResolvedTicket { ticket: api, store }));
+        }
+        if let CheckoutGitRead::ReadOnly = git_read {
+            // A backlink GET may have been addressed by an unqualified id. Resolve
+            // it across linked stores without turning a probe into an open project.
+            let store = checkout
+                .verified_git_source(&source.connection_id)
+                .map_err(checkout_lookup_error)?;
+            return Ok(ops::resolve(&store, id)?.map(|ticket| ResolvedTicket {
+                ticket: ApiTicket::from_provider(&ticket, &source.connection_id, None),
+                store: source.connection_id.clone(),
+            }));
+        }
+        return if required {
+            Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "checkout links an unhosted git source",
+            ))
+        } else {
+            Ok(None)
         };
-        let Some(ticket) = entry.resolve(id)? else {
-            return Ok(None);
-        };
-        let store = multistore::store_url_id(&entry.store);
-        let mut api = ApiTicket::from_provider(&ticket, &store, None);
-        crate::routes::tickets::apply_detail_phase_estimate(&entry, &ticket, &mut api)?;
-        crate::routes::tickets::apply_detail_claim_standing(&entry, &mut api);
-        return Ok(Some(ResolvedTicket { ticket: api, store }));
     }
     // A qualified reference names this source explicitly, so say why it cannot be read.
     if required && connection_disabled(state, &source.connection_id)? {
@@ -561,7 +600,7 @@ fn read_checkout_ticket_source(
         ));
     }
     let ticket = if hotsheet_extsync::is_installed_source(&source.provider) {
-        match state.read_installed_source(checkout_id, &source.connection_id, |provider| {
+        match state.read_installed_source(&checkout.id, &source.connection_id, |provider| {
             provider.get(id)
         }) {
             Ok(ticket) => Some(ticket),
@@ -745,122 +784,120 @@ pub(crate) async fn get_checkout_ticket_duplicate_backlinks(
     Path((reference, id)): Path<(String, String)>,
 ) -> Result<Json<DuplicateBacklinkResponse>, ApiError> {
     let (backlinks, inaccessible_projects) = tokio::task::spawn_blocking(move || {
-        let (checkout, source, resolved) = resolve_checkout_ticket(&state, &reference, &id)?;
+        let (checkout, source, resolved) = resolve_checkout_ticket_with_git_read(
+            &state,
+            &reference,
+            &id,
+            CheckoutGitRead::ReadOnly,
+        )?;
+        // A remembered checkout may outlive its working directory. It has no usable
+        // backlinks while absent, and should not warn on every ticket.
+        if !FsPath::new(&checkout.root).is_dir() {
+            return Ok((Vec::new(), Vec::new()));
+        }
         let target = ProjectTicketRef {
-            project_id: checkout.id,
+            project_id: checkout.id.clone(),
             connection_id: source.connection_id,
             native_id: resolved.ticket.native_id,
         };
-        let checkouts = state
-            .checkout_registry
-            .list()
-            .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
-        // Hosted sources query maintained reverse indexes; unhosted sources are scanned on
-        // this blocking worker without being hosted (HS2-V7NK9T). No host-registry lock
-        // spans indexing or file I/O.
+        // Only this checkout's sources participate (HS2-G0X8KH). Hosted sources query
+        // maintained indexes; unhosted Git sources are scanned without hosting them
+        // (HS2-V7NK9T). No host-registry lock spans indexing or file I/O.
         let mut backlinks = Vec::new();
         let mut inaccessible_projects = Vec::new();
-        for checkout in checkouts {
-            // A remembered checkout may outlive a temporary or deleted working directory.
-            // It cannot contain a usable backlink while absent, and presenting it as a
-            // transient source failure makes every ticket show a permanent warning.
-            if !FsPath::new(&checkout.root).is_dir() {
-                continue;
-            }
-            let mut inaccessible = false;
-            for source in &checkout.sources {
-                let tickets = if source.provider == "git" {
-                    // A directory can be recreated after a remembered temporary checkout is
-                    // deleted (for example by an old setup tool) without recreating its HS2
-                    // ticket store. A locator without HS2 metadata is no longer a searchable
-                    // source, not a transient lookup failure that should warn on every ticket.
-                    if !FsPath::new(&source.locator)
-                        .join(STORE_METADATA_FILE)
-                        .is_file()
-                    {
-                        continue;
-                    }
-                    let indexed = git_duplicate_backlink_rows(&state, &source.locator, &target);
-                    match indexed {
-                        Ok(rows) => {
-                            for row in rows {
-                                let source_reference = ProjectTicketRef {
-                                    project_id: checkout.id.clone(),
-                                    connection_id: source.connection_id.clone(),
-                                    native_id: row.id.clone(),
-                                };
-                                backlinks.push(DuplicateBacklink {
-                                    reference: source_reference.qualified(),
-                                    project_id: checkout.id.clone(),
-                                    project_name: checkout.alias.clone(),
-                                    connection_id: source.connection_id.clone(),
-                                    qualified_id: format!("{}:{}", source.connection_id, row.id),
-                                    native_id: row.id,
-                                    slug: row.slug,
-                                    title: row.title,
-                                });
-                            }
-                            continue;
-                        }
-                        Err(_) => {
-                            inaccessible = true;
-                            continue;
-                        }
-                    }
-                } else if connection_disabled(&state, &source.connection_id).unwrap_or(false) {
-                    // Disabled sources are not read; they are not "inaccessible" (HS2-SF6W34).
+        let mut inaccessible = false;
+        for source in &checkout.sources {
+            let tickets = if source.provider == "git" {
+                // A directory can be recreated after a remembered temporary checkout is
+                // deleted (for example by an old setup tool) without recreating its HS2
+                // ticket store. A locator without HS2 metadata is no longer a searchable
+                // source, not a transient lookup failure that should warn on every ticket.
+                if !FsPath::new(&source.locator)
+                    .join(STORE_METADATA_FILE)
+                    .is_file()
+                {
                     continue;
-                } else {
-                    match state.external_backlinks.read(
-                        &source.connection_id,
-                        || {
-                            provider_for_duplicate_backlinks(&state, &source.connection_id)
-                                .map_err(BacklinkFailure::admission)
-                        },
-                        |provider| {
-                            let rows = provider
-                                .query(&TicketQuery::default())
-                                .map_err(BacklinkFailure::query)?;
-                            Ok(rows
-                                .into_iter()
-                                .filter_map(ExternalDuplicate::from_ticket)
-                                .collect())
-                        },
-                    ) {
-                        Ok(tickets) => tickets,
-                        Err(_) => {
-                            inaccessible = true;
-                            continue;
+                }
+                let indexed = git_duplicate_backlink_rows(&state, &source.locator, &target);
+                match indexed {
+                    Ok(rows) => {
+                        for row in rows {
+                            let source_reference = ProjectTicketRef {
+                                project_id: checkout.id.clone(),
+                                connection_id: source.connection_id.clone(),
+                                native_id: row.id.clone(),
+                            };
+                            backlinks.push(DuplicateBacklink {
+                                reference: source_reference.qualified(),
+                                project_id: checkout.id.clone(),
+                                project_name: checkout.alias.clone(),
+                                connection_id: source.connection_id.clone(),
+                                qualified_id: format!("{}:{}", source.connection_id, row.id),
+                                native_id: row.id,
+                                slug: row.slug,
+                                title: row.title,
+                            });
                         }
-                    }
-                };
-                for ticket in tickets.iter() {
-                    if !duplicate_reference_matches(&ticket.duplicate_of, &target) {
                         continue;
                     }
-                    let source_reference = ProjectTicketRef {
-                        project_id: checkout.id.clone(),
-                        connection_id: ticket.connection_id.clone(),
-                        native_id: ticket.native_id.clone(),
-                    };
-                    backlinks.push(DuplicateBacklink {
-                        reference: source_reference.qualified(),
-                        project_id: checkout.id.clone(),
-                        project_name: checkout.alias.clone(),
-                        connection_id: ticket.connection_id.clone(),
-                        native_id: ticket.native_id.clone(),
-                        qualified_id: ticket.qualified_id.clone(),
-                        slug: ticket.slug.clone(),
-                        title: ticket.title.clone(),
-                    });
+                    Err(_) => {
+                        inaccessible = true;
+                        continue;
+                    }
                 }
-            }
-            if inaccessible {
-                inaccessible_projects.push(DuplicateBacklinkProject {
-                    project_id: checkout.id,
-                    project_name: checkout.alias,
+            } else if connection_disabled(&state, &source.connection_id).unwrap_or(false) {
+                // Disabled sources are not read; they are not "inaccessible" (HS2-SF6W34).
+                continue;
+            } else {
+                match state.external_backlinks.read(
+                    &source.connection_id,
+                    || {
+                        provider_for_duplicate_backlinks(&state, &source.connection_id)
+                            .map_err(BacklinkFailure::admission)
+                    },
+                    |provider| {
+                        let rows = provider
+                            .query(&TicketQuery::default())
+                            .map_err(BacklinkFailure::query)?;
+                        Ok(rows
+                            .into_iter()
+                            .filter_map(ExternalDuplicate::from_ticket)
+                            .collect())
+                    },
+                ) {
+                    Ok(tickets) => tickets,
+                    Err(_) => {
+                        inaccessible = true;
+                        continue;
+                    }
+                }
+            };
+            for ticket in tickets.iter() {
+                if !duplicate_reference_matches(&ticket.duplicate_of, &target) {
+                    continue;
+                }
+                let source_reference = ProjectTicketRef {
+                    project_id: checkout.id.clone(),
+                    connection_id: ticket.connection_id.clone(),
+                    native_id: ticket.native_id.clone(),
+                };
+                backlinks.push(DuplicateBacklink {
+                    reference: source_reference.qualified(),
+                    project_id: checkout.id.clone(),
+                    project_name: checkout.alias.clone(),
+                    connection_id: ticket.connection_id.clone(),
+                    native_id: ticket.native_id.clone(),
+                    qualified_id: ticket.qualified_id.clone(),
+                    slug: ticket.slug.clone(),
+                    title: ticket.title.clone(),
                 });
             }
+        }
+        if inaccessible {
+            inaccessible_projects.push(DuplicateBacklinkProject {
+                project_id: checkout.id,
+                project_name: checkout.alias,
+            });
         }
         backlinks.sort_by(|left, right| {
             left.project_name
@@ -869,11 +906,6 @@ pub(crate) async fn get_checkout_ticket_duplicate_backlinks(
                 .then(left.reference.cmp(&right.reference))
         });
         backlinks.dedup_by(|left, right| left.reference == right.reference);
-        inaccessible_projects.sort_by(|left, right| {
-            left.project_name
-                .cmp(&right.project_name)
-                .then(left.project_id.cmp(&right.project_id))
-        });
         Ok::<_, ApiError>((backlinks, inaccessible_projects))
     })
     .await
@@ -1025,25 +1057,38 @@ pub(crate) async fn close_checkout_ticket(
         .map_err(|error| ApiError::new(StatusCode::NOT_FOUND, error.to_string()))?;
     let source_project = checkout.id.clone();
     let settings = checkout.settings();
-    let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
+    let (source, native_id) = checkout_ticket_owner(&state, &source_project, &id)?;
+    if let Some(DuplicateOfReq::Legacy(raw)) = &req.duplicate_of
+        && let Some(target) = ProjectTicketRef::from_qualified(raw)
+    {
+        req.duplicate_of = Some(DuplicateOfReq::Qualified(target));
+    }
     if source.provider != "git" {
-        let duplicate_of = match req.duplicate_of.take() {
-            Some(DuplicateOfReq::Legacy(reference)) => Some(reference),
-            Some(DuplicateOfReq::Qualified(reference)) => {
-                let target = resolve_project_ticket_ref(&state, reference)?;
-                if target.project_id == source_project
-                    && target.connection_id == source.connection_id
-                    && target.native_id == native_id
-                {
-                    return Err(ApiError::new(
-                        StatusCode::BAD_REQUEST,
-                        "a ticket cannot be a duplicate of itself",
-                    ));
-                }
-                Some(target.qualified())
+        let target = match req.duplicate_of.take() {
+            Some(DuplicateOfReq::Legacy(reference)) => {
+                let (_, target_source, resolved) =
+                    resolve_checkout_ticket(&state, &source_project, &reference)?;
+                Some(ProjectTicketRef {
+                    project_id: source_project.clone(),
+                    connection_id: target_source.connection_id,
+                    native_id: resolved.ticket.native_id,
+                })
             }
+            Some(DuplicateOfReq::Qualified(reference)) => Some(resolve_project_ticket_ref(
+                &state,
+                reference,
+                Some(&source_project),
+            )?),
             None => None,
         };
+        if target.as_ref().is_some_and(|target| {
+            target.connection_id == source.connection_id && target.native_id == native_id
+        }) {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "a ticket cannot be a duplicate of itself",
+            ));
+        }
         // The same completion rules as the provider-scoped close route (HS2-Z0VYZ5).
         let ticket = do_provider_close(
             &state,
@@ -1051,7 +1096,7 @@ pub(crate) async fn close_checkout_ticket(
             Some(&source_project),
             &native_id,
             &req,
-            duplicate_of,
+            target.map(|target| target.qualified()),
         )?;
         return Ok(Json(ResolvedTicket {
             store: source.connection_id,

@@ -31,9 +31,9 @@ export function ticketReference(project: TicketReferenceSearchProject, ticket: T
 }
 
 /**
- * Search every open project for tickets matching `query` (number or title), as the close
- * dialog's duplicate target and the Inspector's follow-up link both do (HS2-MCGCPQ). A project
- * that fails or answers partially stays visible as an error rather than hiding the others.
+ * Search the caller's projects for tickets matching `query` (number or title). Follow-up
+ * links can search all open projects, while duplicate closure passes its own project only
+ * (HS2-G0X8KH). A project that fails or answers partially stays visible as an error.
  */
 export async function searchTicketReferences<P extends TicketReferenceSearchProject>(
   projects: readonly P[],

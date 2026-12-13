@@ -4110,31 +4110,30 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   even if their providers do not allow updates (HS2-F0XZAX).
   The close dialog records Completed,
   Not planned, Duplicate, or Obsolete rather than approximating those outcomes with a
-  status patch or note. Duplicate closure searches every open project, labels each result
-  with its owning project, excludes and rejects the exact source identity, requires an
-  explicit canonical target, and sends its `(project_id, connection_id, native_id)` tuple.
-  The server validates that tuple against the target checkout and persists it as
+  status patch or note. Duplicate closure searches only the ticket's project and its
+  linked ticket sources (HS2-G0X8KH). It labels each result with the project, excludes the
+  exact source identity, and sends the selected canonical target's
+  `(project_id, connection_id, native_id)` tuple.
+  The server validates that tuple against the source ticket's checkout and persists it as
   `@project/connection:native-id`, so same-slug tickets cannot become ambiguous. The
   inspector resolves the saved identity through an exact ticket lookup rather than
   exposing its internal ID. The forward “Duplicate of” relationship uses the same
   project-plus-slug, title, icon, and full-row action treatment as reverse “Duplicates”
   backlinks. The reverse relationship passes its result count through the shared
   `ListHeader` count contract, matching the neutral count badge used by Notes and
-  Attachments, then switches projects to open the exact canonical target even when it is
-  outside the current list filter or loaded page.
-  Checkout-scoped self-reference
-  rejection compares all three identity fields; compatibility provider/store routes lack
-  a source project and intentionally treat the same connection/native pair as the same
-  underlying ticket. A canonical ticket also lists every reverse duplicate relationship
-  discoverable across the machine server's registered checkouts and provider sources.
-  Each backlink always includes its project name and slug, so same-slug results remain
-  distinct, and opens the exact project/connection/native reference. Legacy bare-ULID
-  relationships remain discoverable. An inaccessible registered project does not suppress
-  healthy backlinks; the inspector names a still-present project whose additional results
-  could not be checked. Remembered registrations for deleted checkout roots, and git-source
-  directories recreated without an HS2 `hotsheet-store.json`, are ignored: neither can contain
-  a usable backlink, and neither may create a permanent warning on every ticket. A recognizable
-  HS2 store that fails during enumeration remains a transparent partial-result warning.
+  Attachments. Either row can open its exact target outside the current list filter or
+  loaded page. An existing cross-project forward link can still switch projects.
+  Checkout-scoped self-reference rejection compares all three identity fields.
+  Compatibility provider/store routes identify the underlying ticket by its
+  connection/native pair. A canonical ticket lists reverse duplicates from its own linked
+  sources. Existing links in sources belonging only to another project appear only as
+  forward links. Each backlink includes its project name and slug and opens the exact
+  project/connection/native reference. Legacy bare-ULID relationships remain discoverable
+  in the current checkout. When a linked source cannot be checked, the inspector shows
+  healthy backlinks and names the current project in its partial-result warning. Backlink
+  reads skip deleted checkout roots and Git-source directories recreated without an
+  HS2 `hotsheet-store.json`. With an older paired server, the client filters reverse
+  rows and warnings to the current checkout.
 
   Attachment references in ticket details use the same owning-ticket context as notes:
   same-ticket references prefer immutable attachment IDs, while

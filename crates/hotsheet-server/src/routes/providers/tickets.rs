@@ -896,7 +896,7 @@ pub(crate) async fn close_provider_ticket(
     let duplicate_of = match req.duplicate_of.take() {
         Some(DuplicateOfReq::Legacy(reference)) => Some(reference),
         Some(DuplicateOfReq::Qualified(reference)) => {
-            let target = resolve_project_ticket_ref(&state, reference)?;
+            let target = resolve_project_ticket_ref(&state, reference, None)?;
             // This compatibility route is provider-scoped rather than checkout-scoped,
             // so it has no source project identity to compare. Treat the same provider
             // connection/native pair as the same underlying ticket. Checkout routes use

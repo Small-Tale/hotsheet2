@@ -19,8 +19,8 @@ const target = {
   id: 'target',
   slug: 'HS2-TARGET',
   title: 'Canonical report',
-  projectId: 'beta',
-  projectName: 'Beta',
+  projectId: source.projectId,
+  projectName: source.projectName,
   connectionId: 'git-beta',
   nativeId: 'target',
   qualifiedId: 'git-beta:target',
@@ -44,11 +44,10 @@ describe('TicketCloseDialog', () => {
     );
     for (const reason of ['completed', 'not_planned', 'duplicate', 'obsolete', 'works_as_designed'])
       expect(markup).toContain(`value="${reason}"`);
-    expect(markup).toContain('data-action="select-ticket-close-target" data-item-id="beta::git-beta%3Atarget"');
+    expect(markup).toContain('data-action="select-ticket-close-target" data-item-id="alpha::git-beta%3Atarget"');
     expect(markup).not.toContain('data-item-id="alpha::git-alpha%3Asource"');
-    expect(markup).toContain('data-item-id="gamma::git-gamma%3Acollision"');
-    expect(markup).toMatch(/HS2-TARGET <span class="kui-text"[^>]*data-tone="quiet"[^>]*>Beta<\/span>/);
-    expect(markup).toMatch(/<span class="kui-text"[^>]*data-tone="quiet"[^>]*>Gamma<\/span>/);
+    expect(markup).not.toContain('data-item-id="gamma::git-gamma%3Acollision"');
+    expect(markup).toMatch(/HS2-TARGET <span class="kui-text"[^>]*data-tone="quiet"[^>]*>Alpha<\/span>/);
     expect(markup).toContain('Select the existing ticket');
     expect(markup).toMatch(/<button(?=[^>]*disabled)[^>]*>[^]*Mark as duplicate<\/span><\/button>/);
   });

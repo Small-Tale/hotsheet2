@@ -2264,10 +2264,13 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       qualifiedId: ticket.qualified_id,
     };
   }
-  function duplicateTargetFor(ticket: FullTicket) {
+  function duplicateTargetFor(ticket: FullTicket, sourceProjectId = project()?.id) {
     if (!ticket.duplicate_of) return undefined;
     const reference = parseDuplicateReference(ticket.duplicate_of),
-      projectRows = reference ? projects.value.filter((item) => item.id === reference.project_id) : projects.value,
+      targetProject = reference
+        ? relationTargetProject(projects.value, reference.project_id, sourceProjectId)
+        : undefined,
+      projectRows = reference ? (targetProject ? [targetProject] : []) : projects.value,
       match = projectRows
         .flatMap((item) =>
           (item.id === selectedProjectId.value ? tickets.value : (ticketRowsByProject.value[item.id] ?? [])).map(
@@ -2279,20 +2282,25 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             ? row.connection_id === reference.connection_id && row.native_id === reference.native_id
             : row.id === ticket.duplicate_of || row.native_id === ticket.duplicate_of,
         ),
-      target = match ? duplicateTarget(match.project, match.row) : resolvedDuplicateTargets.value[ticket.duplicate_of];
+      cacheKey = JSON.stringify([sourceProjectId, ticket.duplicate_of]),
+      target = match ? duplicateTarget(match.project, match.row) : resolvedDuplicateTargets.value[cacheKey];
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
     return target
       ? { id: ticket.duplicate_of, projectName: target.projectName, slug: target.slug, title: target.title }
       : undefined;
   }
-  async function resolveDuplicateTargetFor(ticket: FullTicket) {
-    const value = ticket.duplicate_of;
+  async function resolveDuplicateTargetFor(ticket: FullTicket, sourceProjectId = project()?.id) {
+    const value = ticket.duplicate_of,
+      cacheKey = JSON.stringify([sourceProjectId, value]);
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
-    if (!value || resolvedDuplicateTargets.value[value]) return;
-    const target = await resolveDuplicateReferenceTarget(value, projects.value, (item, id) =>
-      new Api((item as Project).apiPath).checkoutTicket(item.id, id).then((result) => result.ticket),
+    if (!value || resolvedDuplicateTargets.value[cacheKey]) return;
+    const target = await resolveDuplicateReferenceTarget(
+      value,
+      projects.value,
+      (item, id) => new Api((item as Project).apiPath).checkoutTicket(item.id, id).then((result) => result.ticket),
+      sourceProjectId,
     ).catch(() => undefined);
-    if (target) resolvedDuplicateTargets.value = { ...resolvedDuplicateTargets.value, [value]: target };
+    if (target) resolvedDuplicateTargets.value = { ...resolvedDuplicateTargets.value, [cacheKey]: target };
   }
   async function uploadAttachmentWithPoster(
     client: Api,
@@ -2457,12 +2465,21 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       void new Api(current.apiPath)
         .checkoutTicketDuplicateBacklinks(current.id, ticket.qualified_id)
         .then((result) => {
-          if (project()?.id === current.id && selectedTicket.value?.qualified_id === ticket.qualified_id)
+          if (project()?.id === current.id && selectedTicket.value?.qualified_id === ticket.qualified_id) {
+            // An older paired server can still return the former machine-wide result.
+            const checkoutId = parseRemoteProjectId(current.id)?.checkoutId ?? current.id;
             duplicateBacklinkState.value = {
               key: backlinkKey,
-              backlinks: result.backlinks,
-              inaccessibleProjects: [...new Set(result.inaccessible_projects.map((item) => item.project_name))],
+              backlinks: result.backlinks.filter((item) => item.project_id === checkoutId),
+              inaccessibleProjects: [
+                ...new Set(
+                  result.inaccessible_projects
+                    .filter((item) => item.project_id === checkoutId)
+                    .map((item) => item.project_name),
+                ),
+              ],
             };
+          }
         })
         .catch(() => undefined);
     if (inspectorTab.value === 'code-review') void refreshCodeReview();
@@ -2763,7 +2780,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     };
     if (!query.trim()) return;
     ticketCloseSearchTimer = window.setTimeout(() => {
-      void searchTicketReferences(projects.value, query, (project) =>
+      const sourceProject = projects.value.filter((item) => item.id === state.source.projectId);
+      void searchTicketReferences(sourceProject, query, (project) =>
         new Api(project.apiPath).checkoutTickets(project.id, { text: query, compact: true, limit: 500 }),
       ).then(({ candidates, errors }) => {
         const active = ticketCloseDialog.value;
@@ -2814,11 +2832,12 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         };
     }
   }
-  async function openDuplicateTarget(id: string) {
+  async function openDuplicateTarget(id: string, opener?: Element) {
     const reference = parseDuplicateReference(id);
     if (reference) {
       // The reference names a checkout on the source ticket's own server (HS2-4SPTA4).
-      const source = project(),
+      const frame = opener ? linkedReaderFrame(opener) : undefined,
+        source = frame ? projects.value.find((item) => item.id === frame.projectId) : project(),
         sourceRemote = source ? parseRemoteProjectId(source.id) : undefined;
       let target = relationTargetProject(projects.value, reference.project_id, source?.id);
       if (!target && sourceRemote && source?.remoteHost) {
