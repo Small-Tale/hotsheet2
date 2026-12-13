@@ -269,7 +269,10 @@ export function createTerminalRailSurface(dependencies: TerminalRailSurfaceDepen
         ),
         content,
         detail: railInspectorProps
-          ? { key: `ticket:${railInspectorProps.slug}`, parts: ticketInspectorPanel(railInspectorProps) }
+          ? {
+              key: `ticket:${railInspectorProps.slug}`,
+              parts: ticketInspectorPanel({ ...railInspectorProps, notesScope: 'terminal-rail' }),
+            }
           : undefined,
         title: mode === 'notifications' ? 'Notifications' : ticketViewTitle(scope),
         action: mode === 'notifications' ? undefined : ticketViewActionSpec(railView, canCreate, 'Ticket…', 'compact'),

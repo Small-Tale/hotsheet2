@@ -80,6 +80,7 @@ export interface TicketInfoPanelProps {
   providerName?: string;
   updatedLabel?: string;
   attachmentContext?: AttachmentReferenceContext;
+  notesListKey?: string;
   /** The row-backed partial variant (HS2-15833W): details and notes are placeholders until they load. */
   contentLoading?: boolean;
   /** A field's conflict card, shown beneath that field so it never shifts the clicked control (HS2-3TSEAX). */
@@ -199,6 +200,7 @@ function LoadedTicketInfoPanel({
   providerName = 'Hot Sheet Git',
   updatedLabel = 'Updated now',
   attachmentContext,
+  notesListKey,
   contentLoading = false,
   fieldConflict,
 }: TicketInfoPanelProps) {
@@ -382,6 +384,7 @@ function LoadedTicketInfoPanel({
       ) : (
         <TicketNotes
           notes={notes}
+          listKey={notesListKey}
           editingNoteId={editingNoteId}
           noteDraft={noteDraft}
           composing={composingNote}

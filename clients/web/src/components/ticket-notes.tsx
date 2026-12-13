@@ -10,12 +10,14 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { Skeleton } from '@kerfjs/ui/skeleton';
 import { Text } from '@kerfjs/ui/text';
-import type { SafeHtml } from 'kerfjs';
+import { each, type SafeHtml } from 'kerfjs';
 import { Activity, MessageSquareText, Plus } from 'lucide';
 
 import type { AttachmentReferenceContext } from '../attachment-references';
+import { featureOn } from '../feature-areas';
 import { isFeedbackPromptEdit } from '../feedback-prompt-edits';
 import type { InlineFeedbackReply } from '../feedback-replies';
+import { internTicketNoteRows } from '../ticket-note-rows';
 import { NoteCard, type NoteCardProps } from './note-card';
 import { NoteComposer } from './note-composer';
 
@@ -92,8 +94,17 @@ interface TicketNotesProps {
    * A note's conflict card, shown right after that note's card so it never shifts the note being
    * clicked (HS2-3TSEAX). A note no longer listed shows it after the list.
    */
-  noteConflict?: { noteId: string; card: SafeHtml };
+  noteConflict?: NoteConflictRow;
+  /** Stable inspector or reader collection identity within the app mount (HS2-0BGD46). */
+  listKey?: string;
 }
+
+interface NoteConflictRow {
+  noteId: string;
+  card: SafeHtml;
+}
+
+type NoteListRow = NoteCardProps | NoteConflictRow;
 
 /** Legacy and current thumbs notes keep their source id in the first line. Only a
  * known rating and an existing parent are nested; orphaned/other-target notes stay
@@ -151,11 +162,34 @@ function LoadedTicketNotes({
   feedbackChoiceSelections = {},
   attachmentContext,
   noteConflict,
+  listKey,
 }: TicketNotesProps) {
   const visibleNotes = nestAiFeedback(
     notes.filter((note) => !(note.kind === 'activity' && note.body.startsWith('Started phase changed from '))),
   );
-  const conflictListed = noteConflict !== undefined && visibleNotes.some((note) => note.id === noteConflict.noteId);
+  const cards = visibleNotes.map((note): NoteCardProps => ({
+    ...note,
+    attachmentContext: undefined,
+    density: 'compact',
+    editable: canEdit,
+    deletable: canDelete,
+    editing: note.id === editingNoteId,
+    editingPrompt: note.id === editingNoteId && isFeedbackPromptEdit(note.id),
+    draft: note.id === editingNoteId ? noteDraft : undefined,
+    readerMode,
+    respondToFeedback: !readerMode && note.kind === 'feedback_needed',
+    inlineReplies: inlineFeedbackReplies[note.id],
+    selectedChoices: feedbackChoiceSelections[note.id],
+  }));
+  const rows: NoteListRow[] = internTicketNoteRows(listKey, cards);
+  const conflictIndex = noteConflict ? cards.findIndex((note) => note.id === noteConflict.noteId) : -1;
+  if (noteConflict && conflictIndex !== -1) rows.splice(conflictIndex + 1, 0, noteConflict);
+  const renderRow = (row: NoteListRow) =>
+    'card' in row ? row.card : <NoteCard {...row} attachmentContext={attachmentContext} />;
+  const featureKey = `${featureOn('note-repair')}:${featureOn('confidence')}`;
+  // The attachment resolver captures the current ticket index. Re-render only rows whose
+  // Markdown can use it whenever that context is present, even if the row data is unchanged.
+  const attachmentKey = { featureKey, attachmentContext };
   return (
     // A Kerf List stacks the header, cards or empty line, composer, and add row (HS2-ZA1EAG).
     <section class="ticket-notes" data-component="ticket-notes">
@@ -178,26 +212,13 @@ function LoadedTicketNotes({
         )}
         {visibleNotes.length > 0 ? (
           <List className="ticket-notes__list" gap={rem(0.55)}>
-            {/* Mapped, not a keyed each(), until HS2-0BGD46 converts the notes (HS2-7PRNC5). */}
-            {visibleNotes.map((note) => (
-              <>
-                <NoteCard
-                  {...note}
-                  density="compact"
-                  editable={canEdit}
-                  deletable={canDelete}
-                  editing={note.id === editingNoteId}
-                  editingPrompt={note.id === editingNoteId && isFeedbackPromptEdit(note.id)}
-                  draft={note.id === editingNoteId ? noteDraft : undefined}
-                  readerMode={readerMode}
-                  respondToFeedback={!readerMode && note.kind === 'feedback_needed'}
-                  inlineReplies={inlineFeedbackReplies[note.id]}
-                  selectedChoices={feedbackChoiceSelections[note.id]}
-                  attachmentContext={attachmentContext}
-                />
-                {noteConflict?.noteId === note.id && noteConflict.card}
-              </>
-            ))}
+            {listKey === undefined
+              ? rows.map(renderRow)
+              : each(rows, renderRow, {
+                  key: listKey,
+                  cacheKey: (row) =>
+                    'body' in row && attachmentContext && row.body.includes('attachment:') ? attachmentKey : featureKey,
+                })}
           </List>
         ) : (
           !composing && (
@@ -210,7 +231,7 @@ function LoadedTicketNotes({
             </div>
           )
         )}
-        {noteConflict && !conflictListed && noteConflict.card}
+        {noteConflict && conflictIndex === -1 && noteConflict.card}
         {composing && <NoteComposer value={composerDraft} />}
         {canAdd && !composing && (
           <ListItem

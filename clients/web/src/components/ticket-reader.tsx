@@ -96,6 +96,7 @@ export function TicketReader({
             upNextEligible={readOnly ? false : props.upNextEligible}
             attachmentsEnabled={readOnly ? false : props.attachmentsEnabled}
             presentation="reader"
+            notesScope={frameId}
           />
           {overlay}
         </div>

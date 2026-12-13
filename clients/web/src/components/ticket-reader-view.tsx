@@ -49,6 +49,7 @@ export function ticketReaderNavigationView({
     attachmentsEnabled: readOnly ? false : props.attachmentsEnabled,
     presentation: 'reader',
     pushed: true,
+    notesScope: frameId,
   });
   const frame = (part: 'header' | 'content', children: SafeHtml) => (
     <div

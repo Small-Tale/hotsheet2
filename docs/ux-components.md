@@ -1952,6 +1952,10 @@ icons; structural separators do not require icons.
   text aligns with the Notes heading and bordered content, while the owning section
   supplies the outer inset. It remains visible for read-only tickets and yields to the
   note composer or actual notes without adding vertical padding (HS2-D4VEE8).
+- A ticket inspector, terminal rail or reader reuses its unchanged note rows while the rest of
+  the app renders. Refreshing a note or opening its editor preserves the row identity, other
+  notes, and the caret in an editor that stays open. A note conflict appears directly beneath
+  its note, and stacked readers keep independent rows and drafts (HS2-0BGD46).
 - `NoteList`
 - `NoteCard` — **demo built** with distinct regular, status, feedback-needed,
   feedback-draft, and activity presentations sharing stable author, timestamp, vertically resizable edit body,
