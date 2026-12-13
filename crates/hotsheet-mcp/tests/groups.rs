@@ -453,6 +453,7 @@ fn hs2_9kzsd4_serverless_checkout_names_groups_through_its_registry() {
 #[derive(Default)]
 struct Recording {
     calls: RefCell<Vec<String>>,
+    reject: Option<&'static str>,
 }
 
 impl Backend for Recording {
@@ -467,6 +468,15 @@ impl Backend for Recording {
         self.calls
             .borrow_mut()
             .push(format!("{method} {path} {body}"));
+        if self
+            .reject
+            .is_some_and(|group| body["from"] == group || body["group"] == group)
+        {
+            return Err(BackendError {
+                status: Some(404),
+                message: "synthetic missing group".into(),
+            });
+        }
         Ok(json!({}))
     }
 }
@@ -630,6 +640,193 @@ fn hs2_7y4j3e_registry_options_validate_scope_and_forward_existing_routes() {
 }
 
 #[test]
+fn hs2_3pyxj5_group_batches_forward_scalar_requests_in_order_and_stop() {
+    let backend = Recording {
+        reject: Some("Missing"),
+        ..Recording::default()
+    };
+    let merged = call(
+        &backend,
+        "hotsheet_groups",
+        json!({
+            "checkout": "project", "action": "merge", "into": "Target", "remove_source": true,
+            "groups": ["First", "First", "Missing", "Never"],
+        }),
+    );
+    let deleted = call(
+        &backend,
+        "hotsheet_groups",
+        json!({
+            "checkout": "project", "action": "delete", "groups": ["Missing", "Never"],
+        }),
+    );
+    let provider_merged = call(
+        &backend,
+        "hotsheet_groups",
+        json!({
+            "connection": "git-main", "action": "merge", "into": "Target", "groups": ["A", "B"],
+        }),
+    );
+    assert_eq!(
+        merged,
+        json!({"applied": 1, "error": {"group": "Missing", "message": "error 404: synthetic missing group"}})
+    );
+    assert_eq!(
+        deleted,
+        json!({"applied": 0, "error": {"group": "Missing", "message": "error 404: synthetic missing group"}})
+    );
+    assert_eq!(provider_merged, json!({"applied": 2}));
+    assert_eq!(
+        *backend.calls.borrow(),
+        [
+            r#"POST /checkouts/project/groups/merge {"actor":{"id":"mcp-test","role":"human"},"from":"First","into":"Target","remove_source":true}"#,
+            r#"POST /checkouts/project/groups/merge {"actor":{"id":"mcp-test","role":"human"},"from":"Missing","into":"Target","remove_source":true}"#,
+            r#"POST /checkouts/project/groups/delete {"actor":{"id":"mcp-test","role":"human"},"group":"Missing"}"#,
+            r#"POST /providers/git-main/groups/merge {"actor":{"id":"mcp-test","role":"human"},"from":"A","into":"Target"}"#,
+            r#"POST /providers/git-main/groups/merge {"actor":{"id":"mcp-test","role":"human"},"from":"B","into":"Target"}"#,
+        ]
+    );
+}
+
+#[test]
+fn hs2_3pyxj5_group_batches_validate_shape_scope_and_common_fields_before_writes() {
+    let backend = Recording::default();
+    for args in [
+        json!({"action": "list", "checkout": "project", "groups": ["First"]}),
+        json!({"action": "delete", "checkout": "project", "groups": []}),
+        json!({"action": "delete", "checkout": "project", "groups": null}),
+        json!({"action": "delete", "checkout": "project", "groups": "First"}),
+        json!({"action": "delete", "checkout": "project", "groups": ["First", 7]}),
+        json!({"action": "delete", "checkout": "project", "groups": ["First", ""]}),
+        json!({"action": "delete", "checkout": "project", "group": "Scalar", "groups": ["First"]}),
+        json!({"action": "delete", "checkout": "project", "connection": "git-main", "groups": ["First"]}),
+        json!({"action": "merge", "into": "Target", "remove_source": true, "groups": ["First"]}),
+        json!({"action": "merge", "from": "Scalar", "into": "Target", "groups": ["First"]}),
+        json!({"action": "merge", "checkout": "project", "groups": ["First"]}),
+    ] {
+        let response = call(&backend, "hotsheet_groups", args.clone());
+        assert!(response["error"].is_string(), "{args}: {response}");
+    }
+    assert!(backend.calls.borrow().is_empty());
+}
+
+#[test]
+fn hs2_3pyxj5_serverless_group_batches_preserve_completed_steps_and_tickets() {
+    let root = tempfile::tempdir().unwrap();
+    let checkout_root = root.path().join("project");
+    std::fs::create_dir(&checkout_root).unwrap();
+    let store_root = root.path().join("tickets.hs2");
+    let store = FsStore::init_git(&store_root, &StoreMetadata::new("HS")).unwrap();
+    let registry = hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+        root.path().join("home/checkouts.json"),
+    );
+    let checkout = registry
+        .register(&checkout_root, Some("project"), None, vec![store_root])
+        .unwrap();
+    let backend = CoreBackend::new(store).with_checkout_registry(registry);
+    let create = |group| {
+        call(
+            &backend,
+            "hotsheet_create",
+            json!({
+                "checkout": checkout.id, "title": group, "group": group,
+            }),
+        )
+    };
+    let first = create("First");
+    let last = create("Last");
+    let another = create("Another");
+    let target = create("Target");
+    let remove = create("Remove");
+    let other = create("Other");
+    let read = |ticket: &Value| {
+        let result = call(
+            &backend,
+            "hotsheet_get",
+            json!({
+                "checkout": checkout.id, "id": ticket["slug"],
+            }),
+        );
+        assert_eq!(result["slug"], ticket["slug"]);
+        result["group"].clone()
+    };
+    let list = || {
+        call(
+            &backend,
+            "hotsheet_groups",
+            json!({"checkout": checkout.id, "all": true}),
+        )
+    };
+    let listed = |id: &Value| {
+        list()["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["id"] == *id)
+    };
+
+    let merge = call(
+        &backend,
+        "hotsheet_groups",
+        json!({
+            "action": "merge", "checkout": checkout.id, "into": target["group"],
+            "remove_source": true, "groups": [first["group"], "Unknown group", last["group"]],
+        }),
+    );
+    assert_eq!(merge["applied"], 1, "{merge}");
+    assert_eq!(merge["error"]["group"], "Unknown group", "{merge}");
+    assert!(merge["error"]["message"].is_string(), "{merge}");
+    assert_eq!(read(&first), target["group"]);
+    assert!(!listed(&first["group"]));
+    assert_eq!(read(&last), last["group"]);
+    assert_eq!(
+        call(
+            &backend,
+            "hotsheet_groups",
+            json!({
+                "action": "merge", "checkout": checkout.id, "into": target["group"],
+                "groups": [last["group"], another["group"]],
+            })
+        ),
+        json!({"applied": 2})
+    );
+    assert_eq!(read(&last), target["group"]);
+    assert_eq!(read(&another), target["group"]);
+    assert!(listed(&last["group"]));
+    assert!(listed(&another["group"]));
+
+    let delete = call(
+        &backend,
+        "hotsheet_groups",
+        json!({
+            "action": "delete", "checkout": checkout.id,
+            "groups": [remove["group"], "Unknown group", target["group"]],
+        }),
+    );
+    assert_eq!(delete["applied"], 1, "{delete}");
+    assert_eq!(delete["error"]["group"], "Unknown group", "{delete}");
+    assert!(delete["error"]["message"].is_string(), "{delete}");
+    assert_eq!(read(&remove), Value::Null);
+    assert!(!listed(&remove["group"]));
+    assert_eq!(read(&target), target["group"]);
+    assert_eq!(
+        call(
+            &backend,
+            "hotsheet_groups",
+            json!({
+                "action": "delete", "checkout": checkout.id, "groups": [target["group"], other["group"]],
+            })
+        ),
+        json!({"applied": 2})
+    );
+    for ticket in [&first, &last, &another, &target, &other] {
+        assert_eq!(read(ticket), Value::Null);
+    }
+    assert!(!listed(&target["group"]));
+    assert!(!listed(&other["group"]));
+}
+
+#[test]
 fn hs2_pdshnn_tool_list_describes_groups() {
     let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
     let reply = handle_message(&request, &Recording::default()).unwrap();
@@ -647,6 +844,10 @@ fn hs2_pdshnn_tool_list_describes_groups() {
             "list", "create", "rename", "ungroup", "merge", "delete", "migrate"
         ])
     );
+    let array = &groups["inputSchema"]["properties"]["groups"];
+    assert_eq!(array["type"], "array");
+    assert_eq!(array["minItems"], 1);
+    assert_eq!(array["items"], json!({"type": "string", "minLength": 1}));
     for name in ["all", "remove_source"] {
         assert_eq!(groups["inputSchema"]["properties"][name]["type"], "boolean");
     }

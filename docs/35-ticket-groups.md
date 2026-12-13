@@ -65,18 +65,18 @@ Every group operation the graphical client offers has a headless path that calls
 the same workflow. Inside a code checkout linked to the store the CLI resolves names
 through that checkout's registry; elsewhere it takes ids.
 
-| Operation                     | CLI                                                                 | MCP                                                                |
-| ----------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Set or clear a ticket's group | `hotsheet-cli edit <slug> --group <id or name>` / `--clear-group`   | `hotsheet_update` with `group` (an id or name, or `null` to clear) |
-| Create a ticket in a group    | `hotsheet-cli new --group <id or name>`                             | `hotsheet_create` with `group`                                     |
-| List groups with counts       | `hotsheet-cli groups [--json] [--all]`                              | `hotsheet_groups` `action: "list"`, optional `all: true`           |
-| Filter tickets by group       | `hotsheet-cli ls --group <id or name>`, `--has-group`, `--no-group` | `hotsheet_query` with `group` or `has_group`                       |
-| Create a group                | `hotsheet-cli group create <name>`                                  | `hotsheet_groups` with `action: "create"`                          |
-| Rename a group                | `hotsheet-cli group rename <id or name> <to>`                       | `hotsheet_groups` with `action: "rename"`                          |
-| Ungroup every member          | `hotsheet-cli group ungroup <id or name>`                           | `hotsheet_groups` with `action: "ungroup"`                         |
-| Merge groups                  | `hotsheet-cli group merge <from>... <into> [--remove-source]`       | `hotsheet_groups` `action: "merge"`, `remove_source: true`         |
-| Delete groups                 | `hotsheet-cli group delete <id or name>...`                         | `hotsheet_groups` with `action: "delete"` and `group`              |
-| Migrate legacy names to ids   | `hotsheet-cli group migrate`                                        | `hotsheet_groups` with `action: "migrate"`                         |
+| Operation                     | CLI                                                                 | MCP                                                                 |
+| ----------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Set or clear a ticket's group | `hotsheet-cli edit <slug> --group <id or name>` / `--clear-group`   | `hotsheet_update` with `group` (an id or name, or `null` to clear)  |
+| Create a ticket in a group    | `hotsheet-cli new --group <id or name>`                             | `hotsheet_create` with `group`                                      |
+| List groups with counts       | `hotsheet-cli groups [--json] [--all]`                              | `hotsheet_groups` `action: "list"`, optional `all: true`            |
+| Filter tickets by group       | `hotsheet-cli ls --group <id or name>`, `--has-group`, `--no-group` | `hotsheet_query` with `group` or `has_group`                        |
+| Create a group                | `hotsheet-cli group create <name>`                                  | `hotsheet_groups` with `action: "create"`                           |
+| Rename a group                | `hotsheet-cli group rename <id or name> <to>`                       | `hotsheet_groups` with `action: "rename"`                           |
+| Ungroup every member          | `hotsheet-cli group ungroup <id or name>`                           | `hotsheet_groups` with `action: "ungroup"`                          |
+| Merge groups                  | `hotsheet-cli group merge <from>... <into> [--remove-source]`       | `hotsheet_groups` `action: "merge"`, `into`, and `from` or `groups` |
+| Delete groups                 | `hotsheet-cli group delete <id or name>...`                         | `hotsheet_groups` `action: "delete"` and `group` or `groups`        |
+| Migrate legacy names to ids   | `hotsheet-cli group migrate`                                        | `hotsheet_groups` with `action: "migrate"`                          |
 
 Rename is one registry edit and changes no ticket. Ungroup, merge, and delete update every
 member in one atomic write per store. Inside a registered checkout the CLI acts on every Git
@@ -91,6 +91,17 @@ registry write, §35.7); the tickets stay in their sources. **Merge with
 `--remove-source`** (`remove_source: true`) also deletes the source's entry once its members
 moved; a plain merge keeps both entries, as when folding duplicates. MCP full lists, source
 removal, and delete use the named checkout without a connection override (HS2-7Y4J3E).
+For MCP merge or delete, `groups` is a nonempty array of ids or names in
+place of the scalar `from` or `group` (HS2-3PYXJ5). Each exact input is used
+once, in request order. The first operation failure stops the remaining groups
+and keeps the earlier changes. The response is `{"applied": n}` on success
+or `{"applied": n, "error": {"group": "...", "message": "..."}}` when a
+group fails. The count is successful groups, including any successful operation
+that moved no tickets. Malformed arrays and mixed scalar/array selectors are
+rejected before writes. Scalar responses keep their original fields.
+`crates/hotsheet-mcp/tests/groups.rs` checks the batch contract, route forwarding,
+and resulting ticket and registry state in a synthetic checkout.
+
 Renaming to the name of a different listed group is
 refused; changing only the casing of a group's own name is allowed.
 

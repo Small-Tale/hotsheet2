@@ -198,12 +198,16 @@ fn base_tools_list() -> Value {
         },
         {
             "name": "hotsheet_groups",
-            "description": "Ticket groups: a ticket belongs to at most one group, stored as a group id; the project's group registry (under the code checkout) names each id. A group is listed while at least one ticket outside Trash names it; with a checkout, all=true also lists empty registry groups. Names need a checkout: without one, groups are listed as ids under placeholders and only ids are accepted. action=list returns {registry,groups:[{id,name,count,named,legacy,duplicate}]} (named=false: placeholder for an id this project does not name; legacy: an unmigrated name value; duplicate: another group has the same name); action=create makes (or finds) the group `name` and returns {id,name,created}; action=rename renames `group` to `to` as a registry edit and returns {id,name,updated} (fails when `to` is another listed group); action=ungroup clears `group` from every member and returns {updated}; action=merge moves every member of `from` into `into` and returns {id,name,updated}, keeping the source entry unless remove_source=true; action=delete unassigns every member and removes the registry entry, returning {name,updated}; action=migrate rewrites tickets that still store a group name to registry ids and returns {created,reused,updated}. all=true, remove_source=true, and delete require a checkout without a connection override. A group is named by its id or by its name (case and spacing do not matter; a duplicated name needs the id). Put one ticket in a group with hotsheet_update's group field.",
+            "description": "Ticket groups: a ticket belongs to at most one group, stored as a group id; the project's group registry (under the code checkout) names each id. A group is listed while at least one ticket outside Trash names it; with a checkout, all=true also lists empty registry groups. Names need a checkout: without one, groups are listed as ids under placeholders and only ids are accepted. action=list returns {registry,groups:[{id,name,count,named,legacy,duplicate}]} (named=false: placeholder for an id this project does not name; legacy: an unmigrated name value; duplicate: another group has the same name); action=create makes (or finds) the group `name` and returns {id,name,created}; action=rename renames `group` to `to` as a registry edit and returns {id,name,updated} (fails when `to` is another listed group); action=ungroup clears `group` from every member and returns {updated}; action=merge moves every member of `from` into `into` and returns {id,name,updated}, keeping the source entry unless remove_source=true; action=delete unassigns every member and removes the registry entry, returning {name,updated}; merge and delete also accept a nonempty groups array in place of from or group. Arrays apply distinct exact inputs in order and stop at the first failure, returning {applied} or {applied,error:{group,message}}, where applied counts successful groups; action=migrate rewrites tickets that still store a group name to registry ids and returns {created,reused,updated}. all=true, remove_source=true, and delete require a checkout without a connection override. A group is named by its id or by its name (case and spacing do not matter; a duplicated name needs the id). Put one ticket in a group with hotsheet_update's group field.",
             "inputSchema": { "type": "object", "properties": {
                 "action": { "type": "string", "enum": ["list", "create", "rename", "ungroup", "merge", "delete", "migrate"], "description": "defaults to list" },
                 "all": { "type": "boolean", "description": "list with a checkout: include groups with no members" },
                 "remove_source": { "type": "boolean", "description": "merge with a checkout: also remove the empty source registry entry" },
                 "group": str_prop("rename/ungroup/delete: the group's id or name"),
+                "groups": {
+                    "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 },
+                    "description": "merge/delete: ordered group ids or names, instead of from/group"
+                },
                 "to": str_prop("rename: the new name (at most 120 characters, no line breaks)"),
                 "name": str_prop("create: the group's name"),
                 "from": str_prop("merge: the group whose members move (id or name)"),
@@ -1670,6 +1674,19 @@ fn groups_tool(args: &Value, backend: &dyn Backend) -> Result<Value, String> {
             "group action '{action}' requires a checkout without a connection override"
         ));
     }
+    let batch = if let Some(groups) = args.get("groups") {
+        let field = match action {
+            "merge" => "from",
+            "delete" => "group",
+            _ => return Err("groups is only supported for merge and delete".into()),
+        };
+        if args.get(field).is_some() {
+            return Err(format!("use either groups or {field}, not both"));
+        }
+        Some((field, groups))
+    } else {
+        None
+    };
     if action == "list" {
         let query = if all {
             vec![("all".to_owned(), "true".to_owned())]
@@ -1683,6 +1700,9 @@ fn groups_tool(args: &Value, backend: &dyn Backend) -> Result<Value, String> {
         body.insert("remove_source".into(), Value::Bool(true));
     }
     for field in fields {
+        if batch.is_some_and(|(batch_field, _)| *field == batch_field) {
+            continue;
+        }
         // The pre-registry argument names stay accepted: rename `from`, ungroup `name`.
         let alias = match (action, *field) {
             ("rename", "group") => Some("from"),
@@ -1693,9 +1713,47 @@ fn groups_tool(args: &Value, backend: &dyn Backend) -> Result<Value, String> {
             .or_else(|error| alias.map_or(Err(error), |alias| arg_str(args, alias)))?;
         body.insert((*field).into(), value.into());
     }
-    backend
-        .send("POST", &path, &Value::Object(body))
-        .map_err(be_msg)
+    let body = Value::Object(body);
+    if let Some((field, groups)) = batch {
+        return group_batch(backend, &path, body, field, groups);
+    }
+    backend.send("POST", &path, &body).map_err(be_msg)
+}
+
+/// HS2-3PYXJ5: the same ordered, first-failure operation as the CLI. Keep
+/// earlier successes visible, and do not send a request for any later group.
+fn group_batch(
+    backend: &dyn Backend,
+    path: &str,
+    mut body: Value,
+    field: &str,
+    groups: &Value,
+) -> Result<Value, String> {
+    let invalid = || "groups must be a non-empty array of non-empty strings".to_owned();
+    let groups = groups
+        .as_array()
+        .filter(|groups| !groups.is_empty())
+        .ok_or_else(invalid)?;
+    let mut groups = groups
+        .iter()
+        .map(|group| {
+            group
+                .as_str()
+                .filter(|group| !group.is_empty())
+                .ok_or_else(invalid)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut seen = std::collections::HashSet::new();
+    groups.retain(|group| seen.insert(*group));
+    for (applied, group) in groups.iter().copied().enumerate() {
+        body[field] = group.into();
+        if let Err(error) = backend.send("POST", path, &body) {
+            return Ok(
+                json!({"applied": applied, "error": {"group": group, "message": be_msg(error)}}),
+            );
+        }
+    }
+    Ok(json!({"applied": groups.len()}))
 }
 
 /// `hotsheet_milestones` (HS2-9PYNCN, docs/38 §38.6): list, show, create, edit, close, or
