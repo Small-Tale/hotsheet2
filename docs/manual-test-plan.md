@@ -1937,8 +1937,15 @@ worker tool): Claude passed steps 1 to 5. The swap kept 1 step, changed 1 and re
 The two runs were cancelled `step_replanned` and `step_removed` at the swap. Their busy
 synthetic sessions were refused wind-down as `not_at_safe_point`, so wind-down was not
 seen completing. The answer was delivered and the update finished with the new step
-added. Claude shows each push as "another Claude session"'s message (HS2-KNRRCF). The
-Codex half is still open: it needs a person to answer Codex's permission prompts.
+added. Claude shows each push as "another Claude session"'s message (HS2-KNRRCF).
+
+On 2026-12-13, four macOS controls passed on main revision
+`576ffb01229823eeb561889f60d66c4241923125` in Nextest
+`2b622eaa-6f3d-4e8e-82a7-0209af5032d4` with zero retries. A rebuilt loopback
+server verified draft isolation and swap, retention of the unchanged run,
+delivery of the planner's answer, and a synthetic worker reaching a safe point
+and shutting down. These controls used a synthetic tool. The signed-in Codex
+trial and its permission-card checks remain open pending an isolated login.
 
 ## A plan template applied with a real AI planner (HS2-A4RVYA)
 
