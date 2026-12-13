@@ -636,6 +636,17 @@ describe('projectScopedServerPath', () => {
       '/rt/host/poll?topic=permission*',
     );
   });
+  it('binds the exact host health snapshot to the native checkout (HS2-5K3XFW)', () => {
+    expect(
+      projectScopedServerPath(
+        'native-checkout',
+        '/rt/host/poll?checkout=other&topic=host_health_snapshot&checkout=third',
+      ),
+    ).toBe('/rt/host/poll?checkout=native-checkout&topic=host_health_snapshot');
+    expect(projectScopedServerPath('native-checkout', '/rt/host/poll?checkout=other&topic=host_health*')).toBe(
+      '/rt/host/poll?topic=host_health*',
+    );
+  });
   it('uses its own checkout for the Systems capacity topic (HS2-5K3XFW)', () => {
     const path = projectScopedServerPath(
       'native-checkout',

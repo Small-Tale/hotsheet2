@@ -3,6 +3,7 @@ import {
   hostHealthReplySchema,
   type HostHealthSignalId,
   type HostHealthSnapshot,
+  hostHealthSnapshotSchema,
   type HostHealthStatus,
   type HostHealthThresholds,
   hostHealthThresholdsSchema,
@@ -36,6 +37,13 @@ export const parseHostHealth: ResponseParser<HostHealthSnapshot> = (value) => {
   if (!hostHealthReplySchema.safeParse(value).success) throw new ServerResponseShapeError('host health');
   return value as HostHealthSnapshot;
 };
+
+/** Host-channel snapshots use the complete current health contract. */
+export function parseHostHealthSnapshot(value: unknown) {
+  const parsed = hostHealthSnapshotSchema.safeParse(value);
+  if (!parsed.success) throw new ServerResponseShapeError('host health snapshot');
+  return parsed.data;
+}
 
 /** `GET`/`PUT /host-health/thresholds`. */
 export const parseHostHealthThresholds: ResponseParser<HostHealthThresholds> = (value) => {

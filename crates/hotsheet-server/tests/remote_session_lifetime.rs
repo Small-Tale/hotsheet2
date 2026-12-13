@@ -527,7 +527,12 @@ async fn hs2_5k3xfw_systems_capacity_checks_remote_authorization_before_initial_
         serde_json::from_str(next(&mut observer).await.to_text().unwrap()).unwrap();
     assert_eq!(
         welcome["available_topics"],
-        json!(["systems_capacity", "notifications", "permissions"])
+        json!([
+            "systems_capacity",
+            "notifications",
+            "permissions",
+            "host_health_snapshot"
+        ])
     );
     let retained: Value =
         serde_json::from_str(next(&mut observer).await.to_text().unwrap()).unwrap();
@@ -682,4 +687,89 @@ async fn hs2_5k3xfw_revoked_remote_session_cannot_complete_a_permission_socket_o
     );
     assert_eq!(waiting.await.unwrap().0, StatusCode::UNAUTHORIZED);
     ask.abort();
+}
+
+#[tokio::test]
+async fn hs2_5k3xfw_a_revoked_remote_session_cannot_read_a_retained_health_snapshot() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("synthetic-checkout");
+    std::fs::create_dir(&root).unwrap();
+    let clock = ManualClock::new(START);
+    let state = server(dir.path(), &clock);
+    let checkout = CheckoutRegistry::new(dir.path().join("home/checkouts.json"))
+        .register(&root, None, None, vec![])
+        .unwrap();
+    std::fs::write(
+        dir.path().join("home/settings.json"),
+        br#"{"host_health.disks":{"synthetic":{"monitor":false,"label":"Scratch","mount":"/synthetic"}}}"#,
+    )
+    .unwrap();
+    let router = app(state.clone());
+    let addr = serve(state).await;
+    let device = pair(&router, "Synthetic tablet").await;
+    let socket_path = format!("/rt/host/ws?checkout={}", checkout.id);
+    let poll_path = format!(
+        "/rt/host/poll?protocol=1&wait_ms=0&checkout={}&topic=host_health_snapshot",
+        checkout.id
+    );
+    let mut socket = remote_socket(addr, &socket_path, &device).await;
+
+    let (status, updated) = call(
+        &router,
+        request(
+            "PUT",
+            "/host-health/disks",
+            Some(json!({"id":"synthetic","monitor":true})),
+            None,
+            None,
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, permitted) = call(
+        &router,
+        request("GET", &poll_path, None, Some(&device.cookie), None, false),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(permitted["latest"][0]["topic"], "host_health_snapshot");
+    assert_eq!(permitted["latest"][0]["data"], updated);
+
+    let (status, _) = call(
+        &router,
+        request(
+            "DELETE",
+            &format!("/remote-auth/owner/devices/{}", device.id),
+            None,
+            None,
+            None,
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    socket
+        .send(Message::Text(
+            json!({"type":"hello","protocol":1,"topics":["host_health_snapshot"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let denied = tokio::time::timeout(Duration::from_secs(10), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(denied.is_close());
+    let (status, _) = call(
+        &router,
+        request("GET", &poll_path, None, Some(&device.cookie), None, false),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

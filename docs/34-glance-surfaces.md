@@ -539,6 +539,8 @@ A **Right now** section above the existing "Ticket flow and usage" on the Stats 
   HS2-2TEAFA); power and sleep (kept
   awake or at risk); network and thermal only when degraded. Cards past a threshold take the warning tone.
   The group is labelled with the server's host name, because the viewer may be remote.
+  Visible Stats receives the current snapshot from the local host channel (HS2-5K3XFW). Hiding Stats
+  releases the subscription. Older peers and interrupted connections retain the event-driven refresh.
 - **Shipped (HS2-NS0AYR).** `StatsThisMac` sits below the Projects table and above Ticket flow and
   usage, headed by the host name with "Server host · platform · sampled time". Disk, memory, CPU,
   and power always show; network and thermal only while warning or critical. Crossed cards take

@@ -9,7 +9,7 @@ import type { StatsThisMacProps } from '../components/stats-this-mac';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { featureOn } from '../feature-areas';
 import type { HostCpuFeed } from '../host-cpu-feed';
-import type { HostHealthResourceState } from '../host-health-resource';
+import type { HostHealthChannel, HostHealthResourceState } from '../host-health-resource';
 import type { Project } from '../interactions/types';
 import { isRecord } from '../json-value';
 import type { LiveStateStore } from '../live-state';
@@ -36,6 +36,7 @@ export interface StatsGlanceDependencies {
   terminalGroups: Signal<TerminalDashboardGroup[]>;
   /** The server host's health for the This Mac cards (HS2-NS0AYR). */
   hostHealth?: { state: Signal<HostHealthResourceState> };
+  hostHealthFeed?: { channel(): HostHealthChannel | undefined; followLatest(channel: HostHealthChannel): () => void };
   /** A live feed for the local host reached through the current project API path (HS2-A6AYZ7). */
   hostCpu?: { apiPath(): string; createFeed(apiPath: string): HostCpuFeed };
   /** The existing local project's host channel for visible Stats live-state snapshots (HS2-5K3XFW). */
@@ -143,6 +144,17 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     const feed = source.createFeed(apiPath);
     feed.start();
     cpu.value = { apiPath, feed };
+  });
+  let healthChannel: HostHealthChannel | undefined;
+  let stopHostHealth: (() => void) | undefined;
+  const disposeHostHealth = effect(() => {
+    const watching = shellMode.value === 'stats' && (dependencies.pageVisible?.value ?? true);
+    const feed = dependencies.hostHealthFeed;
+    const channel = watching ? feed?.channel() : undefined;
+    if (channel === healthChannel) return;
+    stopHostHealth?.();
+    healthChannel = channel;
+    stopHostHealth = channel ? feed?.followLatest(channel) : undefined;
   });
   let liveStateChannel: StatsLiveStateChannel | undefined;
   const liveStateSubscriptions = new Map<string, () => void>();
@@ -322,6 +334,8 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
   function dispose() {
     disposeCpu();
     cpu.peek()?.feed.stop();
+    disposeHostHealth();
+    stopHostHealth?.();
     disposeLiveState();
     stopLiveState();
     disposeApplied();

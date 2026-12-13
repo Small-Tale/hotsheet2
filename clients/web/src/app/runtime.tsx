@@ -7381,6 +7381,13 @@ export async function startHotSheetWebClient() {
       apiPath: () => localHostTarget(projects.value, statsProjectId.value)?.apiPath ?? '',
       createFeed: createProjectCpuFeed,
     },
+    hostHealthFeed: {
+      channel: () => {
+        const target = localHostTarget(projects.value, statsProjectId.value);
+        return target ? realtimeChannels.get(target.apiPath, 'host') : undefined;
+      },
+      followLatest: hostHealth.followLatest,
+    },
     hostLiveState: (apiPath) => realtimeChannels.get(apiPath, 'host'),
     pageVisible,
     hostDiskMessage: hostDisks.message,

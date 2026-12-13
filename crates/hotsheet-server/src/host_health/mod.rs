@@ -1381,6 +1381,22 @@ pub(crate) fn emit_event(state: &AppState, emission: &Emission) {
     });
 }
 
+pub(crate) const SNAPSHOT_TOPIC: &str = "host_health_snapshot";
+pub(crate) const PRIVATE_SNAPSHOT_TOPIC: &str = "\0host_health_snapshot";
+
+/// Publish the same snapshot as the REST read, in monitor order.
+fn publish_snapshot(state: &AppState, snapshot: &HostHealthSnapshot) {
+    match serde_json::to_value(snapshot) {
+        Ok(data) => {
+            state
+                .realtime
+                .hub(crate::realtime::ChannelName::Host)
+                .publish_latest(PRIVATE_SNAPSHOT_TOPIC, data);
+        }
+        Err(error) => tracing::warn!(%error, "could not serialize host health snapshot"),
+    }
+}
+
 /// Evaluate one reading and publish its events on the change bus.
 pub(crate) fn record(
     state: &AppState,
@@ -1388,10 +1404,13 @@ pub(crate) fn record(
     now: u64,
     thresholds: &HostHealthThresholds,
 ) {
-    let emissions = state
-        .host_health
-        .monitor
-        .with_lock(|monitor| monitor.observe(reading, now, thresholds));
+    let emissions = state.host_health.monitor.with_lock(|monitor| {
+        let emissions = monitor.observe(reading, now, thresholds);
+        if !emissions.is_empty() {
+            publish_snapshot(state, monitor.snapshot());
+        }
+        emissions
+    });
     for emission in &emissions {
         emit_event(state, emission);
     }

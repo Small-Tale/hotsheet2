@@ -224,9 +224,11 @@ long polling for the fast CPU feed.
   delivery grace period. An open sidebar marks expired values stale with its local display clock.
 
 - **`GET /host-health`** returns the full snapshot (`HostHealthSnapshot` in the OpenAPI contract).
-  A client reads it in three cases: on start, on each `host_health` event, and on change-stream
-  resync (initial, reconnect, or overflow). The event payload stays minimal so that `ChangeEvent`
-  needs no new field.
+  The legacy client reads it on start, each `host_health` event and change-stream resync. The
+  event payload stays minimal. Visible local Stats (HS2-5K3XFW) can receive the same complete snapshot
+  directly through the authenticated checkout's `host_health_snapshot` latest topic. Older peers
+  and interruptions retain the event-driven read. Hiding or leaving Stats releases its subscription.
+  See [Real-time channels](40-realtime-channels.md#visible-local-stats-host-health-hs2-5k3xfw).
 - **Client resource.** The web client resource is `clients/web/src/host-health-resource.ts`. The
   runtime creates one per client (every project reaches the same machine server through the
   bridge) and feeds it every project stream's events and resyncs (HS2-NS0AYR). It

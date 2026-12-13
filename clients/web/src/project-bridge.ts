@@ -31,7 +31,12 @@ import {
 } from './project-bridge-response-schema';
 import { resolveProjectRoot } from './project-relocation';
 import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
-import { HOST_NOTIFICATIONS_TOPIC, HOST_PERMISSIONS_TOPIC, SYSTEMS_CAPACITY_TOPIC } from './realtime-protocol';
+import {
+  HOST_HEALTH_SNAPSHOT_TOPIC,
+  HOST_NOTIFICATIONS_TOPIC,
+  HOST_PERMISSIONS_TOPIC,
+  SYSTEMS_CAPACITY_TOPIC,
+} from './realtime-protocol';
 import type { RegisteredProject } from './registered-projects-model';
 import {
   remoteConnectionCreate,
@@ -2556,7 +2561,11 @@ export function projectScopedServerPath(projectId: string, path: string): string
     const params = new URLSearchParams(search);
     const topics = params.getAll('topic');
     if (
-      topics.some((topic) => [SYSTEMS_CAPACITY_TOPIC, HOST_NOTIFICATIONS_TOPIC, HOST_PERMISSIONS_TOPIC].includes(topic))
+      topics.some((topic) =>
+        [SYSTEMS_CAPACITY_TOPIC, HOST_NOTIFICATIONS_TOPIC, HOST_PERMISSIONS_TOPIC, HOST_HEALTH_SNAPSHOT_TOPIC].includes(
+          topic,
+        ),
+      )
     )
       params.set('checkout', projectId);
     else params.delete('checkout');

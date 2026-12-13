@@ -107,7 +107,12 @@ async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_d
     let welcome = hello(&mut wildcard, None, &["*"]).await;
     assert_eq!(
         welcome["available_topics"],
-        json!(["systems_capacity", "notifications", "permissions"])
+        json!([
+            "systems_capacity",
+            "notifications",
+            "permissions",
+            "host_health_snapshot"
+        ])
     );
     assert_eq!(samples.load(Ordering::SeqCst), 0);
 
@@ -148,7 +153,12 @@ async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_d
     .await;
     assert_eq!(
         reply["available_topics"],
-        json!(["systems_capacity", "notifications", "permissions"])
+        json!([
+            "systems_capacity",
+            "notifications",
+            "permissions",
+            "host_health_snapshot"
+        ])
     );
     let epoch = reply["epoch"].as_str().unwrap();
     let reading = if reply["latest"].as_array().unwrap().is_empty() {
@@ -225,7 +235,12 @@ async fn hs2_5k3xfw_notification_replay_matches_the_checkout_inbox_and_keeps_con
     let welcome = hello(&mut initial, None, &["notifications"]).await;
     assert_eq!(
         welcome["available_topics"],
-        json!(["systems_capacity", "notifications", "permissions"])
+        json!([
+            "systems_capacity",
+            "notifications",
+            "permissions",
+            "host_health_snapshot"
+        ])
     );
     let epoch = welcome["epoch"].as_str().unwrap();
     let cursor = welcome["seq"].as_u64().unwrap();

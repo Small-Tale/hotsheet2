@@ -9,7 +9,7 @@ use super::{
     ChannelHub, ChannelName, ClientMessage, Cursor, Delta, REALTIME_PROTOCOL, ServerMessage,
     Topics, host_notifications, host_permissions, systems_capacity,
 };
-use crate::AppState;
+use crate::{AppState, host_health};
 use axum::Extension;
 use axum::Json;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
@@ -227,8 +227,8 @@ impl<'a> Connection<'a> {
         // Subscribe before reading, so a publish in between wakes the loop below.
         let mut wake = self.hub.subscribe_wake();
         wake.mark_unchanged();
-        let mut capacity_wake = self.hub.subscribe_capacity_wake();
-        capacity_wake.mark_unchanged();
+        let mut scoped_latest_wake = self.hub.subscribe_scoped_latest_wake();
+        scoped_latest_wake.mark_unchanged();
         let delta = self.visible_delta(resume).await;
         self.send(&ServerMessage::Welcome {
             protocol: REALTIME_PROTOCOL,
@@ -255,7 +255,7 @@ impl<'a> Connection<'a> {
                     }
                     self.deliver(delta).await?;
                 }
-                changed = capacity_wake.changed(), if wants_capacity(&self.topics, self.capacity_scope.as_deref()) => {
+                changed = scoped_latest_wake.changed(), if wants_scoped_latest(&self.topics, self.capacity_scope.as_deref()) => {
                     if changed.is_err() {
                         return Ok(());
                     }
@@ -293,11 +293,14 @@ impl<'a> Connection<'a> {
                 // A (re)subscribed topic gets its current latest value again. HS2-JS45WK: `seen`
                 // holds concrete topics, so a `prefix*` pattern clears every topic it covers.
                 self.seen.retain(|seen, _| {
-                    !topics
-                        .iter()
-                        .any(|pattern| super::demand::pattern_matches(pattern, seen))
-                        && !(self.capacity_scope.as_deref() == Some(seen.as_str())
-                            && topics.iter().any(|topic| topic == systems_capacity::TOPIC))
+                    let wire = public_latest_topic(seen).unwrap_or(seen);
+                    !topics.iter().any(|pattern| {
+                        if wire == seen {
+                            super::demand::pattern_matches(pattern, seen)
+                        } else {
+                            pattern == wire
+                        }
+                    })
                 });
                 let mut wanted = self.topics.clone();
                 wanted.add(topics).map_err(refuse)?;
@@ -328,7 +331,7 @@ impl<'a> Connection<'a> {
 
     async fn visible_delta(&mut self, cursor: Option<Cursor>) -> Delta {
         let delta = self.hub.delta(cursor, &self.hub_topics, &self.seen);
-        scope_events(self.state, self.capacity_scope.as_deref(), delta).await
+        scope_ordered_events(self.state, self.capacity_scope.as_deref(), delta).await
     }
 
     async fn deliver(&mut self, delta: Delta) -> Result<(), End> {
@@ -357,8 +360,20 @@ impl<'a> Connection<'a> {
         }
         for mut latest in delta.latest {
             let topic = latest.topic.clone();
-            if topic.starts_with(systems_capacity::PRIVATE_PREFIX) {
+            if topic == host_health::PRIVATE_SNAPSHOT_TOPIC
+                && !current_checkout(self.state, checkout_id(self.capacity_scope.as_deref())).await
+            {
+                continue;
+            }
+            if public_latest_topic(&topic).is_some() {
                 self.recheck_remote()?;
+            }
+            if topic == host_health::PRIVATE_SNAPSHOT_TOPIC
+                && self
+                    .certificate
+                    .is_some_and(|certificate| !certificate.allows(false))
+            {
+                return Err(End::Close("client certificate is not authorized".into()));
             }
             name_for_client(&mut latest);
             self.send(&ServerMessage::Latest(&latest)).await?;
@@ -388,24 +403,65 @@ fn wants_capacity(topics: &Topics, scope: Option<&str>) -> bool {
     scope.is_some() && topics.iter().any(|topic| topic == systems_capacity::TOPIC)
 }
 
+fn wants_host_health(topics: &Topics, scope: Option<&str>) -> bool {
+    scope.is_some()
+        && topics
+            .iter()
+            .any(|topic| topic == host_health::SNAPSHOT_TOPIC)
+}
+
+fn wants_scoped_latest(topics: &Topics, scope: Option<&str>) -> bool {
+    wants_capacity(topics, scope) || wants_host_health(topics, scope)
+}
+
 fn checkout_id(scope: Option<&str>) -> Option<&str> {
     scope.and_then(|topic| topic.strip_prefix(systems_capacity::PRIVATE_PREFIX))
 }
 
-fn available_topics(scope: Option<&str>) -> Option<[&'static str; 3]> {
-    scope.map(|_| {
-        [
-            systems_capacity::TOPIC,
-            host_notifications::TOPIC,
-            host_permissions::TOPIC,
-        ]
-    })
+const CHECKOUT_HOST_TOPICS: &[&str] = &[
+    systems_capacity::TOPIC,
+    host_notifications::TOPIC,
+    host_permissions::TOPIC,
+    host_health::SNAPSHOT_TOPIC,
+];
+
+fn available_topics(scope: Option<&str>) -> Option<&'static [&'static str]> {
+    scope.map(|_| CHECKOUT_HOST_TOPICS)
 }
 
-async fn scope_events(state: &AppState, scope: Option<&str>, delta: Delta) -> Delta {
+async fn scope_ordered_events(state: &AppState, scope: Option<&str>, delta: Delta) -> Delta {
     let checkout = checkout_id(scope);
     let delta = host_notifications::scope_delta(state, checkout, delta).await;
     host_permissions::scope_delta(state, checkout, delta).await
+}
+
+async fn scope_poll_delta(state: &AppState, scope: Option<&str>, delta: Delta) -> Delta {
+    let mut delta = scope_ordered_events(state, scope, delta).await;
+    if delta
+        .latest
+        .iter()
+        .any(|latest| latest.topic == host_health::PRIVATE_SNAPSHOT_TOPIC)
+        && !current_checkout(state, checkout_id(scope)).await
+    {
+        delta
+            .latest
+            .retain(|latest| latest.topic != host_health::PRIVATE_SNAPSHOT_TOPIC);
+    }
+    delta
+}
+
+async fn current_checkout(state: &AppState, checkout: Option<&str>) -> bool {
+    let Some(checkout) = checkout.map(str::to_owned) else {
+        return false;
+    };
+    let registry = state.checkout_registry.clone();
+    tokio::task::spawn_blocking(move || {
+        registry
+            .describe(&checkout)
+            .is_ok_and(|registered| registered.id == checkout)
+    })
+    .await
+    .unwrap_or(false)
 }
 
 fn scoped_topics(topics: &Topics, scope: Option<&str>) -> Topics {
@@ -413,6 +469,12 @@ fn scoped_topics(topics: &Topics, scope: Option<&str>) -> Topics {
     if let Some(scope) = scope {
         if wants_capacity(topics, Some(scope)) {
             authorized = authorized.with_private_topic(systems_capacity::TOPIC, scope);
+        }
+        if wants_host_health(topics, Some(scope)) {
+            authorized = authorized.with_private_topic(
+                host_health::SNAPSHOT_TOPIC,
+                host_health::PRIVATE_SNAPSHOT_TOPIC,
+            );
         }
         if topics
             .iter()
@@ -432,18 +494,36 @@ fn scoped_topics(topics: &Topics, scope: Option<&str>) -> Topics {
 }
 
 fn scoped_seen(mut seen: HashMap<String, u64>, scope: Option<&str>) -> HashMap<String, u64> {
-    seen.retain(|topic, _| !topic.starts_with(systems_capacity::PRIVATE_PREFIX));
+    seen.retain(|topic, _| {
+        !topic.starts_with(systems_capacity::PRIVATE_PREFIX)
+            && topic != host_health::PRIVATE_SNAPSHOT_TOPIC
+    });
     if let Some(scope) = scope
         && let Some(version) = seen.remove(systems_capacity::TOPIC)
     {
         seen.insert(scope.to_owned(), version);
     }
+    if scope.is_some()
+        && let Some(version) = seen.remove(host_health::SNAPSHOT_TOPIC)
+    {
+        seen.insert(host_health::PRIVATE_SNAPSHOT_TOPIC.to_owned(), version);
+    }
     seen
 }
 
+fn public_latest_topic(private_topic: &str) -> Option<&'static str> {
+    if private_topic.starts_with(systems_capacity::PRIVATE_PREFIX) {
+        Some(systems_capacity::TOPIC)
+    } else if private_topic == host_health::PRIVATE_SNAPSHOT_TOPIC {
+        Some(host_health::SNAPSHOT_TOPIC)
+    } else {
+        None
+    }
+}
+
 fn name_for_client(latest: &mut super::LatestEvent) {
-    if latest.topic.starts_with(systems_capacity::PRIVATE_PREFIX) {
-        latest.topic = systems_capacity::TOPIC.to_owned();
+    if let Some(topic) = public_latest_topic(&latest.topic) {
+        latest.topic = topic.to_owned();
     }
 }
 
@@ -457,7 +537,7 @@ struct PollReply {
     events: Vec<super::MustEvent>,
     latest: Vec<super::LatestEvent>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    available_topics: Option<[&'static str; 3]>,
+    available_topics: Option<&'static [&'static str]>,
 }
 
 impl PollReply {
@@ -624,6 +704,7 @@ pub(crate) async fn channel_poll(
     }
     let scope = capacity_scope.as_deref();
     let wants_capacity = wants_capacity(&request.topics, scope);
+    let wants_scoped_latest = wants_scoped_latest(&request.topics, scope);
     let topics = scoped_topics(&request.topics, scope);
     let seen = scoped_seen(request.seen, scope);
     // A long poll has no connection between requests: its topics stay wanted for its wait.
@@ -634,14 +715,14 @@ pub(crate) async fn channel_poll(
         .map(|topic| systems_capacity::PollDemand::hold(hub.demand(), topic));
     let mut wake = hub.subscribe_wake();
     wake.mark_unchanged();
-    let mut capacity_wake = hub.subscribe_capacity_wake();
-    capacity_wake.mark_unchanged();
+    let mut scoped_latest_wake = hub.subscribe_scoped_latest_wake();
+    scoped_latest_wake.mark_unchanged();
     let wants_private_events = topics.iter().any(|topic| {
         topic == host_notifications::PRIVATE_TOPIC
             || topic.starts_with(host_permissions::PRIVATE_PREFIX)
     });
     let mut cursor = request.cursor;
-    let mut delta = scope_events(&state, scope, hub.delta(cursor, &topics, &seen)).await;
+    let mut delta = scope_poll_delta(&state, scope, hub.delta(cursor, &topics, &seen)).await;
     let waited = cursor.is_some() && delta.is_empty() && !request.wait.is_zero();
     if waited {
         let until = tokio::time::sleep(request.wait);
@@ -654,11 +735,11 @@ pub(crate) async fn channel_poll(
             let done = tokio::select! {
                 () = &mut until => true,
                 _ = wake.changed() => false,
-                _ = capacity_wake.changed(), if wants_capacity => false,
+                _ = scoped_latest_wake.changed(), if wants_scoped_latest => false,
                 () = state.stopping() => true,
             };
-            delta = scope_events(&state, scope, hub.delta(cursor, &topics, &seen)).await;
-            if done || !(wants_capacity || wants_private_events) || !delta.is_empty() {
+            delta = scope_poll_delta(&state, scope, hub.delta(cursor, &topics, &seen)).await;
+            if done || !(wants_scoped_latest || wants_private_events) || !delta.is_empty() {
                 break;
             }
         }

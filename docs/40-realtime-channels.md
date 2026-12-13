@@ -331,3 +331,20 @@ The existing live-state cache validates server epoch and revision across both tr
 older peers keep the project change stream and its existing resync read. Stats adds no timed reads.
 The sidebar and standby still use their existing projection. Remote Stats scope and the ordered
 `turn_event` and `activity` consumers remain separate migration stages.
+
+### Visible local Stats host health (HS2-5K3XFW)
+
+While the document shows Stats, This Mac follows the exact `host_health_snapshot` latest-value
+topic on the local host channel. The host publishes the same complete `HostHealthSnapshot` as
+`GET /host-health` when the sampler emits a change or an explicit disk choice changes the snapshot.
+The sampler keeps its existing cadence. One retained value covers any updates missed before a
+subscription. Ordered turn and activity events stay on their existing paths.
+
+Both host transports advertise the topic only for an authenticated, registered checkout. Exact
+subscriptions recheck that checkout before delivery, and wildcard or unscoped subscribers receive
+no snapshot. The local project bridge supplies the actual checkout for socket and poll requests.
+
+A valid snapshot replaces an older HTTP read in flight. Until the channel confirms support and
+delivers a valid snapshot, the existing `host_health` invalidations and resync still read the
+snapshot. Hidden Stats, leaving the surface, or changing local scope releases its previous interest.
+Other host-health consumers retain their existing refresh behavior through the shared resource.

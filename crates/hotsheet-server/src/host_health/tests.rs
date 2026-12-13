@@ -1508,6 +1508,91 @@ mod server {
     }
 
     #[tokio::test]
+    async fn hs2_5k3xfw_health_snapshot_is_scoped_versioned_and_matches_the_existing_read() {
+        use hotsheet_sync::LockExt;
+
+        let (dir, state) = state();
+        let project = dir.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let checkout = state
+            .checkout_registry
+            .register(&project, None, None, Vec::new())
+            .unwrap();
+        let router = app(state.clone());
+        let exact = format!(
+            "/rt/host/poll?protocol=1&wait_ms=0&checkout={}&topic=host_health_snapshot",
+            checkout.id
+        );
+        let (_, before) = json(&router, "GET", &exact, None).await;
+        assert_eq!(before["latest"], serde_json::json!([]));
+        assert!(
+            before["available_topics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|topic| topic == "host_health_snapshot")
+        );
+
+        state
+            .host_health
+            .monitor
+            .with_lock(|monitor| monitor.set_volumes(vec![volume("synthetic", "Scratch", 400)]));
+        super::super::record(&state, healthy(), T0, &default_thresholds());
+        let (_, rest) = json(&router, "GET", "/host-health", None).await;
+        let (status, first) = json(&router, "GET", &exact, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let latest = &first["latest"].as_array().unwrap();
+        assert_eq!(latest.len(), 1);
+        assert_eq!(latest[0]["topic"], "host_health_snapshot");
+        assert_eq!(latest[0]["data"], rest);
+        let version = latest[0]["version"].as_u64().unwrap();
+        let resume = format!("{exact}&seen={version}:host_health_snapshot");
+        let (_, seen) = json(&router, "GET", &resume, None).await;
+        assert_eq!(seen["latest"], serde_json::json!([]));
+
+        let (status, updated) = json(
+            &router,
+            "PUT",
+            "/host-health/disks",
+            Some(r#"{"id":"synthetic","monitor":true}"#),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, next) = json(&router, "GET", &resume, None).await;
+        let latest = next["latest"].as_array().unwrap();
+        assert_eq!(latest.len(), 1);
+        assert_eq!(latest[0]["data"], updated);
+        assert!(latest[0]["version"].as_u64().unwrap() > version);
+
+        for uri in [
+            "/rt/host/poll?protocol=1&wait_ms=0&topic=host_health_snapshot",
+            "/rt/host/poll?protocol=1&wait_ms=0&topic=host_health_snapshot&checkout=absent",
+        ] {
+            let (status, denied) = json(&router, "GET", uri, None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(denied["latest"], serde_json::json!([]));
+        }
+        let wildcard = format!(
+            "/rt/host/poll?protocol=1&wait_ms=0&topic=*&checkout={}",
+            checkout.id
+        );
+        let (status, public) = json(&router, "GET", &wildcard, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let topics: Vec<_> = public["latest"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|latest| latest["topic"].as_str().unwrap())
+            .collect();
+        assert_eq!(topics, ["host_health:"]);
+        let anonymous = router
+            .oneshot(Request::builder().uri(&exact).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn hs2_tzbfqn_hardware_route_returns_an_unsupported_frame_when_off() {
         use std::time::Duration;
 

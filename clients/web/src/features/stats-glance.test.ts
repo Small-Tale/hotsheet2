@@ -5,7 +5,7 @@ import type { ProjectTabBarMode } from '../components/project-tab-bar';
 import type { StatsDashboardState } from '../components/stats-dashboard';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { HostCpuFeedState } from '../host-cpu-feed';
-import type { HostHealthResourceState } from '../host-health-resource';
+import type { HostHealthChannel, HostHealthResourceState } from '../host-health-resource';
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
 import type { RealtimeSubscriber } from '../realtime-channel';
@@ -17,7 +17,7 @@ const project = (id: string, name: string) => ({ id, name, apiPath: '/api' }) as
 
 function setup(
   mode: ProjectTabBarMode = 'stats',
-  host: Pick<StatsGlanceDependencies, 'hostLiveState' | 'pageVisible'> = {},
+  host: Pick<StatsGlanceDependencies, 'hostHealthFeed' | 'hostLiveState' | 'pageVisible'> = {},
 ) {
   let now = NOW;
   const timers = new Map<number, () => void>();
@@ -153,6 +153,34 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
     expect(scoped.rows.map((row) => row.name)).toEqual(['Hot Sheet 2']);
     expect(scoped.tiles.needsYou).toBe(0);
     test.controller.dispose();
+  });
+
+  it('HS2-5K3XFW only changes health interest when visible Stats changes local host channel', () => {
+    const first: HostHealthChannel = { ...hostChannel(), status: 'open', topicAvailable: () => true };
+    const second: HostHealthChannel = { ...hostChannel(), status: 'open', topicAvailable: () => true };
+    const selected = signal(first);
+    const pageVisible = signal(true);
+    const stops: Array<ReturnType<typeof vi.fn>> = [];
+    const followLatest = vi.fn<(channel: HostHealthChannel) => () => void>(() => {
+      const stop = vi.fn();
+      stops.push(stop);
+      return stop;
+    });
+    const test = setup('project', { pageVisible, hostHealthFeed: { channel: () => selected.value, followLatest } });
+    expect(followLatest).not.toHaveBeenCalled();
+    test.shellMode.value = 'stats';
+    expect(followLatest).toHaveBeenLastCalledWith(first);
+    selected.value = second;
+    expect(stops[0]).toHaveBeenCalledOnce();
+    expect(followLatest).toHaveBeenLastCalledWith(second);
+    pageVisible.value = false;
+    expect(stops[1]).toHaveBeenCalledOnce();
+    selected.value = first;
+    expect(followLatest).toHaveBeenCalledTimes(2);
+    pageVisible.value = true;
+    expect(followLatest).toHaveBeenLastCalledWith(first);
+    test.controller.dispose();
+    expect(stops[2]).toHaveBeenCalledOnce();
   });
 
   it('HS2-5K3XFW follows exact local live-state topics only while Stats is visible and in scope', () => {

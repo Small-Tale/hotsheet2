@@ -238,7 +238,7 @@ pub(crate) struct ChannelHub {
     state: Mutex<HubState>,
     /// Bumped on public publishes, so waiting connections and long polls wake.
     wake: tokio::sync::watch::Sender<u64>,
-    capacity_wake: tokio::sync::watch::Sender<u64>,
+    scoped_latest_wake: tokio::sync::watch::Sender<u64>,
     /// The topics clients want now (HS2-5K3XFW).
     demand: demand::Demand,
 }
@@ -261,7 +261,7 @@ impl Default for ChannelHub {
             epoch: Ulid::new(),
             state: Mutex::default(),
             wake: tokio::sync::watch::channel(0).0,
-            capacity_wake: tokio::sync::watch::channel(0).0,
+            scoped_latest_wake: tokio::sync::watch::channel(0).0,
             demand: demand::Demand::default(),
         }
     }
@@ -289,8 +289,8 @@ impl ChannelHub {
         self.wake.subscribe()
     }
 
-    fn subscribe_capacity_wake(&self) -> tokio::sync::watch::Receiver<u64> {
-        self.capacity_wake.subscribe()
+    fn subscribe_scoped_latest_wake(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.scoped_latest_wake.subscribe()
     }
 
     /// Publish a must-deliver message; returns its sequence number.
@@ -320,8 +320,10 @@ impl ChannelHub {
             state.generation += 1;
             (state.version, state.generation)
         });
-        if topic.starts_with(systems_capacity::PRIVATE_PREFIX) {
-            self.capacity_wake.send_replace(generation);
+        if topic.starts_with(systems_capacity::PRIVATE_PREFIX)
+            || topic == crate::host_health::PRIVATE_SNAPSHOT_TOPIC
+        {
+            self.scoped_latest_wake.send_replace(generation);
         } else {
             self.wake.send_replace(generation);
         }
@@ -419,7 +421,7 @@ pub(crate) enum ServerMessage<'a> {
         seq: u64,
         heartbeat_ms: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
-        available_topics: Option<[&'static str; 3]>,
+        available_topics: Option<&'static [&'static str]>,
     },
     /// The client's cursor cannot be resumed; it re-reads its state and continues from `seq`.
     Reset {

@@ -120,10 +120,11 @@ fn choice_error(error: DiskChoiceError) -> ApiError {
     ApiError::new(status, error.to_string())
 }
 
-/// Apply saved choices to the snapshot at once and tell clients to re-read it.
+/// Apply saved choices and publish the resulting snapshot and legacy invalidation.
 fn publish_choices(state: &AppState, choices: DiskChoices) -> HostHealthSnapshot {
     let snapshot = state.host_health.monitor.with_lock(|monitor| {
         monitor.set_disk_choices(choices);
+        super::publish_snapshot(state, monitor.snapshot());
         monitor.snapshot().clone()
     });
     super::emit_event(
