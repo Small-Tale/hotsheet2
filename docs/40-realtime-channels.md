@@ -190,6 +190,22 @@ The host also publishes remote-change connection health on the latest-value topi
 `GET /remote-change/health` snapshot. A removed connection disappears from the next
 snapshot. This topic carries no adapter error text or credentials.
 
+### Local terminal control (HS2-3Z0TNH)
+
+The local web bridge returns an opaque grouping key for projects opened on the same supervised
+server. Open checkouts share one Terminal control subscription to host-wide changes, including
+when no drawer viewport is showing. The subscription uses a currently open project's existing
+authenticated route. If that representative closes, the client moves to a remaining project's
+route and refreshes its dashboard state. Closing the last project ends the subscription.
+
+Terminal exit, halt, question, hook, AI connection, orchestration and feedback-primary changes
+use the existing scoped dashboard read. The native ring's shared event cursor coalesces duplicate
+invalidations across Terminal and legacy delivery. Resets and authenticated legacy reconnects
+reconcile the state and discard the earlier replay stamps where applicable. The key follows the
+bridge's supervised server across process replacement. It carries no address or credential and
+confers no access. Paired and remote browsers, terminal rename, and older bridge responses use
+the existing legacy path. PTY output and input still use their own visible viewport sockets.
+
 ## 40.9 Mirroring the change ring (HS2-MA5VQA, stage 1)
 
 While the clients still read `/ws/sync` and `/ws/poll`, the server publishes every change event

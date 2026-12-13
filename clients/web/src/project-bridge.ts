@@ -80,6 +80,8 @@ export interface ProjectSession {
   apiPath: string;
   /** Advertises the multiplexed change long-poll (HS2-6W1NNF); older bridges omit it. */
   changeMuxPath?: string;
+  /** An opaque scope shared only by admitted local opens on the same supervised server. */
+  terminalControlServerId?: string;
   /** HS2-CW8EY3: a remote project's machine, as its tab names it; absent for a local project. */
   remoteHost?: string;
   compatibility: CompatibilityAssessment;
@@ -122,6 +124,7 @@ interface SessionTarget {
   secret: string;
   root?: string;
   serverStore?: string;
+  terminalControlServerId?: string;
   ticketStore?: string;
   storeIds?: string[];
   storeRefresh?: number;
@@ -1908,6 +1911,16 @@ export async function openReviewedRemoteProject(bindingId: string, checkoutId: s
   }
 }
 
+function localTerminalControlId(serverStore: string): string | undefined {
+  if (remoteBrowserAuthRequired()) return undefined;
+  // Supervision retargets every session for this store together. Keep them in one browser
+  // group across process replacement, and let protocol resets retire its old event cursor.
+  for (const session of sessions.values()) {
+    if (session.serverStore === serverStore && session.terminalControlServerId) return session.terminalControlServerId;
+  }
+  return randomUUID();
+}
+
 async function openPreparedLocalProject(
   root: string,
   ticketStore: string | undefined,
@@ -1972,7 +1985,8 @@ async function openPreparedLocalProject(
       !hs1DataPresent && backedUp ? await hasHs1Registrations(root).catch(() => true) : false,
     hs1PostgresVersion = hs1DataPresent ? (await readFile(hs1MarkerPath, 'utf8').catch(() => '')).trim() : '';
   const storeIds = await changeStoreIds(opened.checkout.stores);
-  sessions.set(opened.checkout.id, { ...target, ticketStore: activeStore, storeIds });
+  const terminalControlServerId = localTerminalControlId(plan.serverStore);
+  sessions.set(opened.checkout.id, { ...target, ticketStore: activeStore, storeIds, terminalControlServerId });
   return {
     id: opened.checkout.id,
     root: opened.checkout.root,
@@ -1980,6 +1994,7 @@ async function openPreparedLocalProject(
     stores: opened.checkout.stores,
     apiPath: `/__hotsheet/project-api/${encodeURIComponent(opened.checkout.id)}`,
     changeMuxPath: CHANGE_MUX_PATH,
+    ...(terminalControlServerId ? { terminalControlServerId } : {}),
     compatibility,
     ...(setupResult.warning ? { setupWarning: setupResult.warning } : {}),
     ...(setupResult.bundledGuidanceBlocked?.length

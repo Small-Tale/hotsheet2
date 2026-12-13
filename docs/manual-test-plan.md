@@ -628,6 +628,12 @@ terminal is hidden, then return and type. Verify the PTY reports the restored vi
 grid size, and check that a passive return does not move keyboard focus into the terminal.
 Switch repeatedly between the same two tabs and verify only the shown terminal attaches.
 
+**Shared local terminal control (HS2-3Z0TNH).** Open two checkouts on one local server and
+leave a terminal in the background tab. A terminal question still updates its project
+attention and shows the existing question. Closing the other checkout preserves control
+on the remaining project. Verify the hidden viewport still has no I/O socket and the
+last project closure ends the control connection.
+
 1. Attach macOS and iOS-sized viewers to the same remote terminal.
 2. Interact with each terminal in turn and verify the configured sizing policy and lease
    expiry without oscillation. Move keyboard focus to surrounding app controls and confirm

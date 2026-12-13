@@ -40,7 +40,7 @@ import {
 } from '../project-change-poll';
 import { createProjectChangeRefresh } from '../project-change-refresh';
 import { isProjectSessionLost } from '../project-session-recovery';
-import type { RealtimeChannel } from '../realtime-channel';
+import { RealtimeChannel } from '../realtime-channel';
 import type { RealtimeChannels } from '../realtime-channels';
 import { HOST_NOTIFICATIONS_TOPIC } from '../realtime-protocol';
 import type { createRefreshBarrier } from '../refresh-barrier';
@@ -50,6 +50,7 @@ import { isRemoteProjectId, parseRemoteProjectId } from '../remote-projects/iden
 import { remoteSessionMayHaveChanged } from '../remote-session-access';
 import { type ServerClocks, serverClocks } from '../server-clock';
 import { parsePollResponse } from '../server-response-parsers';
+import { createTerminalControl } from '../terminal-control';
 import type { createDriveConversationsController } from './drive-conversations';
 import type { createPermissionsController } from './permissions';
 import type { createTerminalNamesController } from './terminal-names';
@@ -426,6 +427,22 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     projectSessionLost,
   } = dependencies;
   const projectChangeStreams = new Map<string, () => void>();
+  const refreshTerminalControl = contained(async (target: Project) => {
+    await refreshTerminalDashboard(true, target);
+  });
+  const terminalControl = createTerminalControl(
+    (apiPath) => {
+      const api = new Api(apiPath, '', { trackBusy: false });
+      return new RealtimeChannel({
+        channel: 'terminal',
+        openSocket: () => new WebSocket(api.realtimeWebSocketUrl('terminal')),
+        poll: (channel, query, signal) => api.realtimePoll(channel, query, signal),
+      });
+    },
+    (target: Project) => {
+      void refreshTerminalControl(target);
+    },
+  );
   const hostPermissionsByProject = new Map<string, ReturnType<typeof followHostPermissions>>();
   /** Each open project's wake: a tab click or the network coming back retries a stream that is down (HS2-ZTAJ1R). */
   const streamWakes = new Map<string, ReturnType<typeof createProjectChangeWake>>();
@@ -532,7 +549,9 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
   function syncProjectChangeStreams() {
     // A disposed runtime never reopens streams, even when a late startup restore calls in.
     if (disposed) return;
-    const live = new Set(projects.value.map((item) => item.id));
+    const open = projects.value;
+    const live = new Set(open.map((item) => item.id));
+    terminalControl.sync(open);
     for (const [id, stop] of projectChangeStreams)
       if (!live.has(id)) {
         stop();
@@ -652,6 +671,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             sessionRecheckDue = true;
             onStreamHealth?.(current.id, true);
             if (reason === 'reconnect') realtimeChannels?.retryIncompatible(current.apiPath);
+            if (reason !== 'initial') terminalControl.legacyResync(current, reason === 'reconnect');
             // Opening the tab already read the session; a later resync may have missed a grants event.
             if (reason !== 'initial') remoteSession?.(current.id);
             if (reason !== 'initial') orchestrationChanged?.(current);
@@ -773,25 +793,10 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               );
             for (const event of response.events)
               if (event.kind === 'terminal_renamed') applyTerminalRenamed(current, event.id, event.message);
-            // A terminal's AI session halted or resumed (HS2-HJ4D1H), or connected to or left Hot Sheet
-            // (HS2-EV1XK3), or a terminal's hotsheet-mcp
-            // presence changed (HS2-670ADP): refetch so its tab marks it. A visible permission ask independently
-            // proves a live hook and must refresh the terminal even if its connection event was
-            // missed or arrived on another change-stream page (HS2-XYSXVT).
+            // MCP presence and a visible permission ask independently prove a live hook, even
+            // when its terminal event arrived separately (HS2-SX3DDS, HS2-XYSXVT).
             if (
-              response.events.some(
-                (event) =>
-                  event.kind === 'terminal_halted' ||
-                  event.kind === 'terminal_exited' ||
-                  event.kind === 'terminal_question' ||
-                  event.kind === 'terminal_ai_connection' ||
-                  // HS2-H3S7YQ: a person chose or cleared the project's feedback-primary session.
-                  event.kind === 'terminal_feedback_primary' ||
-                  event.kind === 'terminal_hook_report' ||
-                  // HS2-6MNMVB: an orchestrator session here was taken over, paused or stopped.
-                  event.kind === 'terminal_orchestrator' ||
-                  event.kind === 'mcp_presence',
-              ) ||
+              terminalControl.legacyNeedsRefresh(current, response.events) ||
               permissions.some((event) => event.kind === 'permission_asked')
             )
               void refreshTerminalDashboard(true, current);
@@ -838,6 +843,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
    */
   function dispose() {
     disposed = true;
+    terminalControl.sync([]);
     for (const stop of projectChangeStreams.values()) stop();
     projectChangeStreams.clear();
     ticketRefresh.dispose();
