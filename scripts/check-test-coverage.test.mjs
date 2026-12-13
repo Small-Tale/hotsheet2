@@ -47,6 +47,31 @@ test("accepts evidence descriptions after a file reference", ROOT_TEST_OPTIONS, 
   assert.deepEqual(validateMatrix(root, matrix), { count: 1, failures: [] });
 });
 
+test("HS2-ZJNRS6 accepts exact, wildcard, ticket-family, and descriptive evidence anchors", ROOT_TEST_OPTIONS, (t) => {
+  const root = tempRoot(t);
+  fs.writeFileSync(path.join(root, "req.md"), "");
+  fs.writeFileSync(path.join(root, "unit.rs"), "fn round_trips_settings() {}\nfn hs2_abc123_keeps_legacy_settings() {}\n");
+  fs.writeFileSync(path.join(root, "e2e.rs"), "fn restores_page_after_reload() {}\n");
+  const matrix = fixture("double-covered", "`e2e.rs # restores_page_*`; `e2e.rs # stays closed after the dialog is dismissed`")
+    .replace("req.md", "req.md#heading_outside_the_evidence_scope")
+    .replace("`unit.rs`", "`unit.rs # round_trips_settings`; `unit.rs#hs2_abc123`");
+  assert.deepEqual(validateMatrix(root, matrix), { count: 1, failures: [] });
+});
+
+test("HS2-ZJNRS6 rejects stale anchors and substrings within another identifier", ROOT_TEST_OPTIONS, (t) => {
+  const root = tempRoot(t);
+  fs.writeFileSync(path.join(root, "req.md"), "");
+  fs.writeFileSync(path.join(root, "unit.rs"), "fn round_trips_settings_variant() {}\n");
+  fs.writeFileSync(path.join(root, "e2e.rs"), "fn never_restores_page_after_reload() {}\nfn restores_page_() {}\n");
+  const matrix = fixture("double-covered", "`e2e.rs # restores_page_*`; `e2e.rs # removed_browser_case`")
+    .replace("`unit.rs`", "`unit.rs # round_trips_settings`");
+  assert.deepEqual(validateMatrix(root, matrix).failures, [
+    "feature-a: missing unit evidence anchor unit.rs#round_trips_settings",
+    "feature-a: missing E2E evidence anchor e2e.rs#restores_page_*",
+    "feature-a: missing E2E evidence anchor e2e.rs#removed_browser_case",
+  ]);
+});
+
 test("accepts a Hot Sheet ticket slug for externally attached manual evidence", ROOT_TEST_OPTIONS, (t) => {
   const root = tempRoot(t);
   for (const file of ["req.md", "unit.rs", "e2e.rs"]) fs.writeFileSync(path.join(root, file), "");
