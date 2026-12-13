@@ -3321,6 +3321,10 @@ pub fn app(state: AppState) -> Router {
         // push as `host_health` change events; clients re-read this on each one.
         .route("/host-health", get(host_health::routes::get_host_health))
         .route("/host-health/provider-usage", get(provider_usage::snapshot))
+        .route(
+            "/host-health/provider-usage/api-throughput",
+            post(provider_usage::report_throughput).layer(DefaultBodyLimit::max(8192)),
+        )
         // The live CPU long poll (HS2-CPFBWP): answers when the fast sampler has a newer frame.
         .route("/host-health/cpu", get(host_health::live_cpu::get_live_cpu))
         .route(

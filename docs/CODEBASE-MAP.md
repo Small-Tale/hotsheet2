@@ -30,6 +30,11 @@ reads and ingestion share `crates/hotsheet-server/src/routes/terminals/provider_
 A driven Codex connection's conversation context is parsed in
 `crates/hotsheet-aitools/src/codex.rs` (`conversation_context`) and kept per connection by
 `crates/hotsheet-server/src/routes/drive_provider_usage.rs` (HS2-6ZBZ9V).
+Reported API throughput uses the exact header parser in `crates/hotsheet-aitools/src/api_throughput.rs`,
+the local command in `crates/hotsheet-cli/src/dispatch/provider_usage.rs`, and the additive
+`provider_usage/api.rs` snapshot type in ticketing (HS2-CAJY7Q). The provider usage cache
+serves both API and subscription observations through the existing read.
+
 Explicit OpenAI API billing uses `crates/hotsheet-cli/src/dispatch/provider_billing.rs`
 for the machine credential namespace and `crates/hotsheet-aitools/src/openai_billing/`
 for fixed-host Admin request construction and sanitized results (HS2-GBRC9J).

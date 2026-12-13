@@ -6,21 +6,26 @@ use std::sync::Mutex;
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
-use axum::{Json, extract::State};
+use axum::{Extension, Json, extract::State, http::StatusCode};
+use hotsheet_aitools::api_throughput::{self, ApiProvider};
 use hotsheet_aitools::codex::{CodexAccountReadings, CodexAllowanceEventKind, CodexAppServer};
 use hotsheet_aitools::provider_usage::{antigravity_allowance, merge_codex_allowance_update};
 use hotsheet_plugins::{Plugin, SubscriptionAllowanceSource};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::provider_usage::account_activity::AccountTokenActivity;
+use hotsheet_ticketing::provider_usage::api::{
+    ApiAccountUsage, ApiThroughput, ApiThroughputReport, valid_api_binding,
+};
 use hotsheet_ticketing::provider_usage::{
     ProviderAccountUsage, ProviderUsageSnapshot, SubscriptionAllowance, UsageAvailability,
 };
 
-use crate::{AppState, ChangeEvent};
+use crate::{AppState, ChangeEvent, api_error::ApiError, routes::auth::Caller};
 
 // This process only opens the established default provider credential context. An
 // orchestration account label alone does not select a separate native auth profile.
 const DEFAULT_ACCOUNT: &str = "default";
+const MAX_API_ACCOUNTS: usize = 64;
 // A native allowance event can refresh account totals, at most once in this window.
 // An idle daemon sends no event and triggers no activity request.
 const ACTIVITY_REFRESH_INTERVAL: Duration = Duration::from_secs(5 * 60);
@@ -28,6 +33,7 @@ const ACTIVITY_REFRESH_INTERVAL: Duration = Duration::from_secs(5 * 60);
 #[derive(Default)]
 pub(crate) struct ProviderUsage {
     accounts: Mutex<BTreeMap<String, ProviderAccountUsage>>,
+    api_accounts: Mutex<BTreeMap<(ApiProvider, String), ApiThroughput>>,
 }
 
 pub(crate) async fn snapshot(State(state): State<AppState>) -> Json<ProviderUsageSnapshot> {
@@ -43,6 +49,21 @@ pub(crate) async fn snapshot(State(state): State<AppState>) -> Json<ProviderUsag
             reading
         })
         .collect();
+    let api_accounts = state
+        .provider_usage
+        .api_accounts
+        .lock_or_recover()
+        .iter()
+        .map(|((provider, account), original)| {
+            let mut throughput = original.clone();
+            throughput.availability = throughput.availability_at(now);
+            ApiAccountUsage {
+                provider: provider.account_provider().to_owned(),
+                account: account.clone(),
+                throughput,
+            }
+        })
+        .collect();
     Json(ProviderUsageSnapshot {
         host_id: state
             .remote_auth
@@ -50,7 +71,73 @@ pub(crate) async fn snapshot(State(state): State<AppState>) -> Json<ProviderUsag
             .map(crate::remote_auth::RemoteAuth::server_id),
         as_of_ms: now,
         accounts,
+        api_accounts,
     })
+}
+
+pub(crate) async fn report_throughput(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Json(report): Json<ApiThroughputReport>,
+) -> Result<Json<ApiThroughput>, ApiError> {
+    if caller != Caller::LocalBearer {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "API throughput reports need the local host bearer",
+        ));
+    }
+    let provider = ApiProvider::parse(&report.provider).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "provider must be anthropic or openai",
+        )
+    })?;
+    if !valid_api_binding(&report.binding) || report.headers.len() > api_throughput::MAX_HEADERS {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "use a 1 to 64 character opaque binding and at most 64 headers",
+        ));
+    }
+    let observed = api_throughput::observe(
+        provider,
+        report
+            .headers
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str())),
+        now_ms(),
+    )
+    .ok_or_else(|| {
+        ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "no valid rate-limit header",
+        )
+    })?;
+    if record_throughput(&state.provider_usage, provider, report.binding, &observed)? {
+        emit(&state, provider.account_provider());
+    }
+    Ok(Json(observed))
+}
+
+fn record_throughput(
+    usage: &ProviderUsage,
+    provider: ApiProvider,
+    binding: String,
+    observed: &ApiThroughput,
+) -> Result<bool, ApiError> {
+    let mut accounts = usage.api_accounts.lock_or_recover();
+    let key = (provider, binding);
+    if let Some(prior) = accounts.get(&key) {
+        if prior.observed_at_ms > observed.observed_at_ms || prior == observed {
+            return Ok(false);
+        }
+    } else if accounts.len() >= MAX_API_ACCOUNTS {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "at most 64 API bindings can be observed",
+        ));
+    }
+    accounts.insert(key, observed.clone());
+    Ok(true)
 }
 
 impl AppState {
@@ -282,6 +369,10 @@ fn record_with_activity(
         }
         accounts.insert(provider.to_owned(), reading);
     }
+    emit(state, provider);
+}
+
+fn emit(state: &AppState, provider: &str) {
     state.emit(ChangeEvent {
         cursor: None,
         store: String::new(),
@@ -426,6 +517,115 @@ mod tests {
             },
             daily_usage_buckets: None,
         }
+    }
+
+    #[tokio::test]
+    async fn hs2_cajy7q_records_only_local_authorized_api_bindings_and_nudges_cache() {
+        let (_directory, state) = fixture();
+        record(
+            &state,
+            "codex",
+            UsageAvailability::Available,
+            allowance(now_ms(), 90.0),
+        );
+        let mut events = state.events.subscribe();
+        let router = crate::app(state.clone());
+        let post = |body: serde_json::Value, secret: Option<&str>| {
+            let mut request = Request::post("/host-health/provider-usage/api-throughput")
+                .header("content-type", "application/json");
+            if let Some(secret) = secret {
+                request = request.header("x-hotsheet-secret", secret);
+            }
+            request.body(Body::from(body.to_string())).unwrap()
+        };
+        let report = |binding: &str, remaining: &str| {
+            serde_json::json!({
+                "provider": "openai",
+                "binding": binding,
+                "headers": [
+                    ["x-ratelimit-remaining-project-tokens", remaining],
+                    ["x-ratelimit-limit-synthetic-account-id", "41"],
+                    ["openai-project", "synthetic-private-project"]
+                ]
+            })
+        };
+        for (body, secret, status) in [
+            (report("alpha", "6"), None, StatusCode::UNAUTHORIZED),
+            (
+                report("alpha", "invalid"),
+                Some("synthetic-secret"),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            ),
+            (
+                report("invalid binding", "6"),
+                Some("synthetic-secret"),
+                StatusCode::BAD_REQUEST,
+            ),
+        ] {
+            let response = router.clone().oneshot(post(body, secret)).await.unwrap();
+            assert_eq!(response.status(), status);
+        }
+        assert!(events.try_recv().is_err());
+        assert!(
+            state
+                .provider_usage
+                .api_accounts
+                .lock_or_recover()
+                .is_empty()
+        );
+        for (binding, remaining) in [("alpha", "6"), ("beta", "10"), ("alpha", "4")] {
+            let response = router
+                .clone()
+                .oneshot(post(report(binding, remaining), Some("synthetic-secret")))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let event = events.try_recv().unwrap();
+            assert_eq!(
+                (event.kind.as_str(), event.id.as_str()),
+                ("provider_usage", "openai_api")
+            );
+            assert!(event.message.is_none());
+        }
+        let Json(snapshot) = snapshot(State(state.clone())).await;
+        assert_eq!(snapshot.accounts.len(), 1);
+        assert_eq!(snapshot.accounts[0].provider, "codex");
+        assert_eq!(snapshot.api_accounts.len(), 2);
+        for (account, name, remaining) in [
+            (&snapshot.api_accounts[0], "alpha", 4),
+            (&snapshot.api_accounts[1], "beta", 10),
+        ] {
+            assert_eq!(
+                (account.provider.as_str(), account.account.as_str()),
+                ("openai_api", name)
+            );
+            assert_eq!(account.throughput.buckets.len(), 1);
+            assert_eq!(
+                account.throughput.buckets["project_tokens"].remaining,
+                Some(remaining)
+            );
+        }
+        assert!(
+            events.try_recv().is_err(),
+            "reading a snapshot emits no event"
+        );
+        let encoded = serde_json::to_string(&snapshot).unwrap();
+        assert!(!encoded.contains("synthetic-private-project"));
+        assert!(!encoded.contains("synthetic-account-id"));
+        for caller in [
+            Caller::BrowserSession { local: true },
+            Caller::BrowserSession { local: false },
+            Caller::Certificate,
+        ] {
+            let refused = report_throughput(
+                State(state.clone()),
+                Extension(caller),
+                Json(serde_json::from_value(report("beta", "1")).unwrap()),
+            )
+            .await;
+            assert!(refused.is_err());
+        }
+        assert!(events.try_recv().is_err());
     }
 
     #[tokio::test]

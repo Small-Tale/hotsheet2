@@ -536,6 +536,10 @@ has the same explicit read for API-product usage, exact costs and spend caps (HS
 [CLI reference](04-core-server-cli.md#read-anthropic-api-billing-hs2-1jgqbw)). Codex conversation
 context, shared billing observations and observations for bound profiles remain in scope for HS2-YF1NRT.
 
+Local callers can publish documented API response rate limits to the shared headless host
+snapshot (HS2-CAJY7Q, [API throughput observations](host-health.md#api-throughput-observations)).
+Automatic shared billing remains pending.
+
 Scheduled AI command delivery uses a durable retry budget for the exact occurrence.
 Invalid configurations stop delivery, and unconfirmed accepted turns await
 reconciliation without automatic replay (HS2-NAB1DA, [client behavior](06-clients.md)).

@@ -16697,6 +16697,48 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /host-health/provider-usage/api-throughput:
+    post:
+      operationId: reportHostApiThroughput
+      description:
+        Record rate-limit headers from an already received response (HS2-CAJY7Q). Requires the local host bearer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider, binding, headers]
+              additionalProperties: false
+              properties:
+                provider:
+                  type: string
+                  enum: [anthropic, openai]
+                binding:
+                  type: string
+                  pattern: '^[A-Za-z0-9_-]{1,64}$'
+                headers:
+                  type: array
+                  maxItems: 64
+                  items:
+                    type: array
+                    minItems: 2
+                    maxItems: 2
+                    items:
+                      type: string
+      responses:
+        '200':
+          description: Sanitized throughput observation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderApiThroughput'
+        default:
+          description: The host refused the report.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /host-health/cpu:
     get:
       operationId: get_live_cpu
@@ -40015,6 +40057,54 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProviderAccountUsage'
+        api_accounts:
+          description: Optional API bindings, separate from subscription accounts.
+          type: array
+          items:
+            type: object
+            required: [provider, account, throughput]
+            additionalProperties: false
+            properties:
+              provider:
+                type: string
+                enum: [anthropic_api, openai_api]
+              account:
+                type: string
+              throughput:
+                $ref: '#/components/schemas/ProviderApiThroughput'
+    ProviderApiThroughput:
+      type: object
+      required: [availability, observed_at_ms, buckets, retry_at_ms]
+      additionalProperties: false
+      properties:
+        availability:
+          type: string
+          enum: [available, stale]
+        observed_at_ms:
+          type: integer
+          minimum: 0
+        buckets:
+          type: object
+          additionalProperties:
+            type: object
+            required: [limit, remaining, resets_at_ms, reset_basis]
+            additionalProperties: false
+            properties:
+              limit:
+                type: [integer, 'null']
+                minimum: 0
+              remaining:
+                type: [integer, 'null']
+                minimum: 0
+              resets_at_ms:
+                type: [integer, 'null']
+                minimum: 0
+              reset_basis:
+                type: [string, 'null']
+                enum: [provider_timestamp, observed_duration, null]
+        retry_at_ms:
+          type: [integer, 'null']
+          minimum: 0
     ProviderAccountUsage:
       type: object
       required: [provider, account, availability, subscription]

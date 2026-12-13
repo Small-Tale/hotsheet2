@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub mod account_activity;
+pub mod api;
 pub mod session;
 
 /// The freshness window for a passive observation when no earlier provider reset applies.
@@ -148,4 +149,6 @@ pub struct ProviderUsageSnapshot {
     pub host_id: Option<String>,
     pub as_of_ms: u64,
     pub accounts: Vec<ProviderAccountUsage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub api_accounts: Vec<api::ApiAccountUsage>,
 }

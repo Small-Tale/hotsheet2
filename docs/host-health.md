@@ -471,6 +471,28 @@ version. The pure parsers (`parse_version`, `parse_os_release`, `parse_cpuinfo_m
 `pci_gpu_vendor`, `display_adapter_vendor`, `windows_version`, `find_program`) are tested on every
 host; each platform's readers are tested on that platform.
 
+## API throughput observations
+
+A local host caller can report rate limits from an Anthropic or OpenAI API response it
+already received (HS2-CAJY7Q). Pass its captured response headers to
+`hotsheet-cli provider-usage observe --provider <anthropic|openai> --binding <label>` on stdin.
+Use an opaque local binding to distinguish credential contexts. The CLI selects validated
+measurements from the final header block before forwarding. The local-bearer-only
+`POST /host-health/provider-usage/api-throughput` validates them again and bounds reports
+and account count.
+
+The cached `GET /host-health/provider-usage`, `hotsheet-cli provider-usage` and
+`hotsheet_provider_usage` expose API bindings in optional `api_accounts`, separate from
+subscription accounts. Each binding has its latest observation, with documented request and
+token buckets, provider reset times or durations, and a retry time when supplied. Missing
+fields remain absent values. A reset or the observation freshness limit marks the reading
+stale. New observations reuse `provider_usage` invalidation; reads and idle time make no
+inference or billing requests. The snapshot keeps only validated measurements and local
+binding labels. Automatic shared billing stays pending under HS2-CAJY7Q.
+
+[OpenAI rate-limit headers](https://developers.openai.com/api/docs/guides/rate-limits#rate-limits-in-headers) ·
+[Anthropic response headers](https://platform.claude.com/docs/en/api/rate-limits#response-headers)
+
 ## Provider allowances
 
 `GET /host-health/provider-usage` reads the connected host's cached allowance snapshot

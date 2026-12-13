@@ -573,7 +573,10 @@ enum Cmd {
     /// Read the selected store's current ticket-flow summary from the local server.
     TicketFlow,
     /// Read the running host's provider allowance snapshots without making a provider request.
-    ProviderUsage,
+    ProviderUsage {
+        #[command(subcommand)]
+        cmd: Option<dispatch::provider_usage::ProviderUsageCmd>,
+    },
     /// Read OpenAI API billing with an explicitly selected, existing machine Admin credential.
     ProviderBilling(dispatch::provider_billing::Args),
     /// Read the selected store's live state (state word, claims, waiting on you, rates,

@@ -38,6 +38,7 @@ mod orchestration_templates;
 mod orchestration_triggers;
 mod orchestration_validation;
 pub(crate) mod provider_billing;
+pub(crate) mod provider_usage;
 pub(crate) mod providers;
 pub(crate) mod remote_change;
 pub(crate) mod remotes;
@@ -178,7 +179,7 @@ impl Cmd {
             | Terminal { .. }
             | Lifecycle { .. }
             | TicketFlow
-            | ProviderUsage
+            | ProviderUsage { .. }
             | ProviderBilling(_)
             | LiveState { .. }
             | Ci { .. }
@@ -279,7 +280,7 @@ impl Cmd {
                 | Cmd::Terminal { .. }
                 | Cmd::Lifecycle { .. }
                 | Cmd::TicketFlow
-                | Cmd::ProviderUsage
+                | Cmd::ProviderUsage { .. }
                 | Cmd::ProviderBilling(_)
                 | Cmd::LiveState { .. }
                 | Cmd::Ci { .. }

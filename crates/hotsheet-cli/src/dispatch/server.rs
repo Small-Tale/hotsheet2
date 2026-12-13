@@ -36,7 +36,10 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             LifecycleCmd::Restart => print_host_json(path, "POST", "lifecycle/restart"),
         },
         Cmd::TicketFlow => print_store_server_json(path, "analytics/tickets"),
-        Cmd::ProviderUsage => print_host_json(path, "GET", "host-health/provider-usage"),
+        Cmd::ProviderUsage { cmd: None } => {
+            print_host_json(path, "GET", "host-health/provider-usage")
+        }
+        Cmd::ProviderUsage { cmd: Some(cmd) } => super::provider_usage::run(cmd, path),
         Cmd::ProviderBilling(args) => super::provider_billing::run(args),
         Cmd::LiveState { all } => cmd_live_state(path, all),
         Cmd::Ci { cmd } => cmd_ci(path, cmd),
