@@ -257,16 +257,18 @@ export function createTicketBlockersController(dependencies: TicketBlockersDepen
       current = state ? subject(state.readerScope)?.project : undefined;
     if (!state || !current) return;
     cancelSearch();
-    const active = generation;
+    const active = generation,
+      searching = Boolean(query.trim());
     dialog.value = {
       ...state,
       query,
       selected: undefined,
-      candidates: [],
-      searching: Boolean(query.trim()),
+      // A blur may publish the query between a candidate's pointerdown and click (HS2-VCSX94).
+      candidates: searching ? state.candidates : [],
+      searching,
       error: '',
     };
-    if (!query.trim()) return;
+    if (!searching) return;
     timer = setTimeout(() => {
       timer = undefined;
       // Blockers are source-local, so only the inspected project is searched.

@@ -1489,10 +1489,10 @@ HS2-CHH28E covers the Inspector's dependency-blocker editor and the shared cycle
 - `cli::hs2_chh28e_edit_adds_and_removes_single_blockers_and_refuses_cycles` (`--add-blocked-by`, `--remove-blocked-by`, cycle refusal, flag conflicts);
 - `http::hs2_chh28e_checkout_blockers_set_remove_and_refuse_cycles` (the checkout route the client writes, with `expected_token`);
 - pure availability, rows, validation, and set logic (`ticket-blockers.test.ts`);
-- controller transitions: add, refusal then retry, concurrent-edit retry, local refusals, row resolution, and removal (`features/ticket-blockers.test.ts`);
+- controller transitions: add, refusal then retry, concurrent-edit retry, local refusals, row resolution, removal, and pending-query selection, latest-result replacement and reset (HS2-VCSX94, `features/ticket-blockers.test.ts`);
 - the section and dialog renders (`components/ticket-blockers.test.ts`, `components/ticket-blocker-dialog.test.ts`).
 
-`ticket-blockers.spec.ts` drives the real Inspector against a real server. It adds a blocker, shows the cycle refusal in the dialog, removes the blocker, opens a blocker from its row across widths, and checks the disabled reason for a source without dependencies.
+`ticket-blockers.spec.ts` drives the real Inspector against a real server. It adds a blocker by keyboard, selects a visible match by pointer while the refined search is still pending (HS2-VCSX94), shows the real cycle refusal in the dialog, removes the blocker, opens a blocker from its row across widths, and checks the disabled reason for a source without dependencies.
 
 HS2-15PE59 extends the blocker editor to the modal reader. `features/ticket-blockers.test.ts` covers:
 
