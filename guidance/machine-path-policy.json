@@ -1,0 +1,34 @@
+{
+  "pattern": "(?:(?:/Users/|/home/|[A-Za-z]:(?:\\\\\\\\|\\\\|/)Users(?:\\\\\\\\|\\\\|/))([A-Za-z0-9._~-]+)|-Users-([A-Za-z0-9._~]+)-|/Volumes/([A-Za-z0-9._~-]+))",
+  "homePreviousCharacter": "[A-Za-z0-9_.-]",
+  "allowedHomeNames": {
+    "synthetic": "the preferred synthetic home for new fixtures",
+    "someone": "redaction and journal fixtures",
+    "me": "short synthetic home in terminal, export and respelling fixtures",
+    "x": "Windows path-shape fixtures",
+    "u": "synthetic Claude install path",
+    "user": "Git path conversion fixtures",
+    "dev": "stable-dev home fixtures",
+    "example": "Vite /@fs URL fixture",
+    "alice": "feedback redaction fixture",
+    "private": "redaction fixtures that must never reach output",
+    "runner": "the GitHub-hosted Linux runner home in CI log fixtures",
+    "runneradmin": "the GitHub-hosted Windows runner home in path fixtures",
+    "RUNNER~1": "the GitHub-hosted Windows runner home as an 8.3 short name",
+    "LONGNA~12.TXT": "8.3 short-name respelling fixture",
+    "...": "elided example path in prose and messages",
+    "server-bootstrap.hs2": "synthetic store path under /home",
+    ".claude.json": "synthetic Claude user config path under /home"
+  },
+  "allowedVolumeNames": {
+    "Synthetic": "registered-project fixtures",
+    "Backup": "host-disk and registered-project fixtures",
+    "Scratch": "host-disk fixtures",
+    "Share": "host-disk fixtures",
+    "Archive": "host-disk fixtures",
+    "Camera": "host-disk fixtures",
+    "Installer": "disk sampler filter fixture for mounted installer images",
+    "com.apple.TimeMachine.localsnapshots": "disk sampler filter for the macOS system mount",
+    "Data": "the macOS startup disk's Data volume (/System/Volumes/Data) the store's volume name maps (HS2-E335AQ)"
+  }
+}

@@ -377,46 +377,15 @@ const trackedText = (file) => {
   return bytes.includes(0) ? null : bytes.toString('utf8');
 };
 
-// Home-directory segments that name no real person or machine. Every entry needs a reason; a name
-// that is no longer used fails below, so the list shrinks with the fixtures.
-const SYNTHETIC_HOME_NAMES = new Map([
-  ['synthetic', 'the preferred synthetic home for new fixtures'],
-  ['someone', 'redaction and journal fixtures'],
-  ['me', 'short synthetic home in terminal, export and respelling fixtures'],
-  ['x', 'Windows path-shape fixtures'],
-  ['u', 'synthetic Claude install path'],
-  ['user', 'Git path conversion fixtures'],
-  ['dev', 'stable-dev home fixtures'],
-  ['example', 'Vite /@fs URL fixture'],
-  ['alice', 'feedback redaction fixture'],
-  ['private', 'redaction fixtures that must never reach output'],
-  ['runner', 'the GitHub-hosted Linux runner home in CI log fixtures'],
-  ['runneradmin', 'the GitHub-hosted Windows runner home in path fixtures'],
-  ['RUNNER~1', 'the GitHub-hosted Windows runner home as an 8.3 short name'],
-  ['LONGNA~12.TXT', '8.3 short-name respelling fixture'],
-  ['...', 'elided example path in prose and messages'],
-  ['server-bootstrap.hs2', 'synthetic store path under /home'],
-  ['.claude.json', 'synthetic Claude user config path under /home'],
-]);
-// Disk names under /Volumes that name no real machine's volumes: host-disk fixtures and the macOS
-// system mounts the disk sampler filters.
-const SYNTHETIC_VOLUME_NAMES = new Map([
-  ['Synthetic', 'registered-project fixtures'],
-  ['Backup', 'host-disk and registered-project fixtures'],
-  ['Scratch', 'host-disk fixtures'],
-  ['Share', 'host-disk fixtures'],
-  ['Archive', 'host-disk fixtures'],
-  ['Camera', 'host-disk fixtures'],
-  ['Installer', 'disk sampler filter fixture for mounted installer images'],
-  ['com.apple.TimeMachine.localsnapshots', 'disk sampler filter for the macOS system mount'],
-  ['Data', "the macOS startup disk's Data volume (/System/Volumes/Data) the store's volume name maps (HS2-E335AQ)"],
-]);
-// `/Users/<name>`, `/home/<name>`, `C:\Users\<name>` (any separator spelling), `/Volumes/<disk>`,
-// and the `-Users-<name>-` spelling AI tools use for per-project scratch directories.
-const MACHINE_PATH =
-  /(?:(?:\/Users\/|(?<![A-Za-z0-9_.-])\/home\/|[A-Za-z]:(?:\\\\|\\|\/)Users(?:\\\\|\\|\/))([A-Za-z0-9._~-]+)|-Users-([A-Za-z0-9._~]+)-|\/Volumes\/([A-Za-z0-9._~-]+))/g;
+// The headless guidance commit command uses these same patterns and synthetic allowances.
+const machinePathPolicy = JSON.parse(read('guidance/machine-path-policy.json'));
+const SYNTHETIC_HOME_NAMES = new Map(Object.entries(machinePathPolicy.allowedHomeNames));
+const SYNTHETIC_VOLUME_NAMES = new Map(Object.entries(machinePathPolicy.allowedVolumeNames));
+const MACHINE_PATH = new RegExp(
+  machinePathPolicy.pattern.replace('/home/', `(?<!${machinePathPolicy.homePreviousCharacter})/home/`),
+  'g',
+);
 const machinePathName = (raw) => (raw === '...' ? raw : raw.replace(/[.]+$/, ''));
-// The home (or encoded home) or volume name a match names.
 const machinePath = ([, home, encoded, volume]) => ({
   kind: volume === undefined ? 'home' : 'volume',
   name: machinePathName(home ?? encoded ?? volume),

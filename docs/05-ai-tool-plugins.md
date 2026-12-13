@@ -233,6 +233,34 @@ provisional-dependent rules from ai-playbook v1.11.0 (HS2-1GAXK6, HS2-5BNWVN).
 Clean, portable agent guidance changes go into a dedicated commit. Refresh upgrades
 the exact previous workflow and preserves edited managed workflow bodies.
 
+**Headless guidance commit (HS2-Z752E8).** After setup, refresh, or an explicit
+guidance apply, the CLI prints the review command. Run these commands from the
+Git project root.
+
+```sh
+hotsheet-cli guidance --project . commit --check
+hotsheet-cli guidance --project . commit --apply
+```
+
+The default review reads changed instruction files, managed skills and plugin
+guidance, MCP configuration, and Rulesync sources and pins. Each refusal gives
+a path and reason without printing matched values. The checks use the same
+machine-path policy as the instruction tests and flag common credential shapes
+and literal credential assignments. Local-only configuration, redirected or
+non-text files, and partly staged guidance also block application. A tracked
+deletion can be committed without reading the deleted content.
+
+`--apply` requires a named branch with an initial commit. It snapshots reviewed
+guidance into a private Git index and runs the hooks configured for the selected
+worktree. The command verifies the resulting tree, parent, and guidance subject
+before advancing the branch. The live Git index lock covers the operation. Its
+prepared replacement updates only the approved guidance entries, retaining
+unrelated staging and worktree edits.
+If the branch advanced but Git index replacement failed, the command reports
+that the prepared replacement is still in `index.lock`. It refuses a
+pre-existing lock so an interrupted application can be inspected before the
+usual Git lock recovery.
+
 **Canonical instruction imports (HS2-HP1S4H).** A plugin may keep its native
 `instructions.target` and declare `instructions.canonical.target` plus the native
 `instructions.canonical.import` text. Claude declares `CLAUDE.md`, canonical

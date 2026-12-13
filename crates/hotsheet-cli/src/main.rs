@@ -1275,6 +1275,15 @@ enum GuidanceCmd {
     },
     /// Apply selected guidance through the project's chosen writer.
     Apply,
+    /// Review managed guidance changes and optionally commit the approved files.
+    Commit {
+        /// Review without writing. This is the default.
+        #[arg(long, conflicts_with = "apply")]
+        check: bool,
+        /// Write a dedicated guidance commit after the review passes.
+        #[arg(long)]
+        apply: bool,
+    },
     /// Select the built-in or Rulesync instruction writer for this project.
     Owner {
         #[arg(value_parser = ["builtin", "rulesync"])]

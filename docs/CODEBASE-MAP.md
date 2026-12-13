@@ -978,6 +978,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       # (launch_safety + SafeTrigger/prepare_trigger moved to hotsheet-aitools so the server reuses them — HS2-1TY7GC)
       src/setup.rs           #   `hotsheet-cli setup <tool>` and read-only diagnosis planner: thin wrappers over hotsheet_plugins setup (adds the enabled-plugin filter from Settings)
       src/dispatch/setup_diagnose.rs # read-only CLI diagnosis: plugin plan, settings/worklist/registry path preview, MCP availability, and live terminal reports
+      src/dispatch/guidance_commit.rs # checks managed guidance and adopts a private-index Git commit without disturbing unrelated stage entries
+      src/dispatch/guidance_commit_safety.rs # credential and machine-path checks shared with the policy data in guidance/machine-path-policy.json
       src/sync_ai.rs         #   HS2-QR1K8R headless ask: `hotsheet-cli sync` leaves the ask to a running server, else runs the shared workflow and starts a detached hidden `hotsheet-cli sync --run-repair <stall>`; run_repair runs that turn in-process and records its end with record_session_end (HS2-SPVT6W)
       src/notify_watch.rs # CLI compatibility adapter for the shared hotsheet-notify serverless transition observer (HS2-N9JZEB)
       src/sync_kick.rs       #   HS2-D9ZGAE: after each command, POST /sync/kick to the discovered host for every store the command committed to with a headless push; no host or a refusal prints a local-only note naming `hotsheet-cli sync`

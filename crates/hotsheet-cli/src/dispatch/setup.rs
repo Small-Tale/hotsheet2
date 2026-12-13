@@ -18,6 +18,11 @@ use crate::{
 
 use super::{Ctx, misrouted};
 
+#[path = "guidance_commit.rs"]
+mod guidance_commit;
+#[path = "guidance_commit_safety.rs"]
+mod guidance_commit_safety;
+
 #[path = "ai_tool_compatibility.rs"]
 mod compatibility;
 #[path = "setup_diagnose.rs"]
@@ -310,6 +315,10 @@ fn cmd_guidance(store: &Path, project: &Path, cmd: GuidanceCmd) -> Result<()> {
                 hotsheet_plugins::setup::apply_selected_guidance_in(project)?;
             }
             println!("Applied selected guidance to {}", project.display());
+            print_guidance_review(project);
+        }
+        GuidanceCmd::Commit { check: _, apply } => {
+            guidance_commit::run(project, apply)?;
         }
         GuidanceCmd::Owner {
             owner,
@@ -1461,6 +1470,7 @@ pub(crate) fn cmd_setup(
             Vec::new(),
         )
     };
+    print_guidance_review(&project_dir);
     if json {
         println!(
             "{}",
@@ -1495,6 +1505,23 @@ pub(crate) fn cmd_setup(
         }
     }
     Ok(())
+}
+
+fn print_guidance_review(project: &Path) {
+    if !guidance_commit::project_supported(project) {
+        return;
+    }
+    let (shell, quoted) = if cfg!(windows) {
+        (
+            " in PowerShell",
+            format!("'{}'", project.to_string_lossy().replace('\'', "''")),
+        )
+    } else {
+        ("", super::store::shell_quote_path(project))
+    };
+    eprintln!(
+        "Review portable guidance{shell}: hotsheet-cli guidance --project {quoted} commit --check"
+    );
 }
 
 pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {

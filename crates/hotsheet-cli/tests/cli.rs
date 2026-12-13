@@ -1890,6 +1890,7 @@ fn hs2_1gaxk6_default_setup_and_refresh_deliver_guidance_commit_policy() {
     ] {
         let project = root.path().join(name);
         std::fs::create_dir(&project).unwrap();
+        hotsheet_ticketing::git::run_at(&project, &["init", "--quiet"]).unwrap();
         std::fs::write(
             project.join("hotsheet-settings.json"),
             r#"{"enabled_plugins":["codex"]}"#,
@@ -1911,7 +1912,8 @@ fn hs2_1gaxk6_default_setup_and_refresh_deliver_guidance_commit_policy() {
                 .arg("--project")
                 .arg(&project)
                 .assert()
-                .success();
+                .success()
+                .stderr(predicate::str::contains("commit --check"));
         };
         if old.is_none() {
             run(&["setup", "codex"]);
