@@ -19,6 +19,8 @@ describe('SettingScopeControl (HS2-8D5S9E)', () => {
     expect(markup).toContain('Only on studio-mac');
     expect(markup).toContain('Overrides Shared with project (Off)');
     expect(markup.match(/data-action="move-setting-scope"/g)).toHaveLength(3);
+    expect(markup.match(/role="menuitemradio"/g) ?? []).toHaveLength(3);
+    expect(markup.match(/aria-checked="true"/g) ?? []).toHaveLength(1);
     expect(markup).toContain('.hotsheet2/settings.local.json, not committed');
     expect(markup).toContain('Store this setting in');
     // The inline Reset and the menu's Reset both remove the local value.
@@ -41,6 +43,8 @@ describe('SettingScopeControl (HS2-8D5S9E)', () => {
     );
     expect(markup).toContain('From All projects on studio-mac');
     expect(markup).toContain('Set a value for');
+    expect(markup.match(/role="menuitemradio"/g) ?? []).toHaveLength(3);
+    expect(markup).not.toContain('aria-checked="true"');
     expect(markup).not.toContain('reset-setting-scope');
     expect(markup).not.toContain('Overrides');
   });
@@ -59,6 +63,8 @@ describe('SettingScopeControl (HS2-8D5S9E)', () => {
       }),
     );
     expect(builtin).toContain('Built-in default');
+    expect(builtin.match(/role="menuitemradio"/g) ?? []).toHaveLength(3);
+    expect(builtin).not.toContain('aria-checked="true"');
     expect(builtin).not.toContain('reset-setting-scope');
     const zone = String(
       SettingScopeControl({
@@ -73,6 +79,8 @@ describe('SettingScopeControl (HS2-8D5S9E)', () => {
       }),
     );
     expect(zone.match(/data-action="move-setting-scope"/g)).toHaveLength(1);
+    expect(zone.match(/role="menuitemradio"/g) ?? []).toHaveLength(1);
+    expect(zone.match(/aria-checked="true"/g) ?? []).toHaveLength(1);
     expect(zone).toContain('Reset to Built-in default');
     const browser = String(SettingScopeControl({ label: 'Theme', browser: true }));
     expect(browser).toContain('data-setting-scope="browser"');

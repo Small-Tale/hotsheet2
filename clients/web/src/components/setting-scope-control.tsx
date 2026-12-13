@@ -93,6 +93,7 @@ export function SettingScopeControl(props: SettingScopeControlProps) {
     items: PopupMenuEntry[] = [
       { kind: 'heading', label: settable ? 'Store this setting in' : 'Set a value for' },
       ...provenance.scopes.map((scope) => ({
+        kind: 'radio' as const,
         label: settingScopeLabel(scope, machine),
         description: settingScopeWhere(scope, machine),
         icon: scopeIcon(scope),

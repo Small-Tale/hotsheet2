@@ -16,8 +16,9 @@ test('the settings scope chip moves a setting between scopes and resets it', asy
   // The menu offers each allowed scope with where it is stored; the current one is checked.
   await chip.click();
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('menuitemcheckbox', { name: 'Only on studio-mac' })).toBeChecked();
-  await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(3);
+  await expect(menu.getByRole('menuitemradio', { name: 'Only on studio-mac' })).toBeChecked();
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
+  await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(1);
   await expect(menu).toContainText('.hotsheet2/settings.json, committed');
   // The menu fades in; capture it settled.
   await menu.evaluate((node) =>
@@ -32,7 +33,8 @@ test('the settings scope chip moves a setting between scopes and resets it', asy
 
   // Moving it narrower keeps the shared value, which it now overrides; Reset removes the override.
   await chip.click();
-  await page.getByRole('menu').getByText('Only on studio-mac', { exact: true }).click();
+  await expect(menu.getByRole('menuitemradio', { name: 'Shared with project' })).toBeChecked();
+  await menu.getByRole('menuitemradio', { name: 'Only on studio-mac' }).click();
   await expect(chip).toHaveAccessibleName('Group new tickets Storage: Only on studio-mac');
   await expect(interactive).toContainText('Overrides Shared with project');
   await interactive.getByRole('button', { name: 'Reset Group new tickets to Shared with project' }).click();
