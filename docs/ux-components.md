@@ -2545,6 +2545,15 @@ conversation save share this visual contract; save scope pushes forward and pops
 ticket-source provider form and remote-backup screen compose it through `ProviderSetupBackButton`,
 so every setup dialog has one back affordance (HS2-WJ4JDW).
 
+`AttachmentRepairDialog` (HS2-VYPTN0) opens from the ticket-store sync banner
+for an oversized push rejection or an interrupted attachment repair. Kerf's
+`DialogSurface` and `List` compose the source selector, mirror backup field,
+reviewed attachment rows, LFS readiness checkbox, and action footer. The dialog
+shows the exact reviewed source and backup path before apply. Interrupted
+adoption uses the same surface with its recovery action. The `/ux-demo` entry
+shows the review, explicit confirmation, blocked, and recovery states with
+synthetic data.
+
 ## 8. Setup, settings, and connection management
 
 ### 8.1 Opening projects

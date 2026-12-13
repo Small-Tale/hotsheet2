@@ -82,6 +82,7 @@ import { createServerProtocolNotices } from '../client-update-notice';
 import { createLocalRunStarts, mergeRefreshedCommandRuns } from '../command-run-refresh';
 import { type AiFeedbackDialogState } from '../components/ai-feedback-dialog';
 import { APP_WORKBENCH_ID } from '../components/app-shell';
+import { AttachmentRepairDialog } from '../components/attachment-repair-dialog';
 import { wireAutomationSettings } from '../components/automation-settings-interactions';
 import { type BulkTicketDialogState } from '../components/bulk-ticket-dialog';
 import { DEFAULT_TICKET_CATEGORIES } from '../components/category-presentation';
@@ -194,6 +195,7 @@ import { createDriveContextReadings } from '../drive-context-reading';
 import { featureOn, featureSettings, shellModeEnabled, viewModeShown } from '../feature-areas';
 import { createAiConfigurationController } from '../features/ai-configuration';
 import { createAnnouncerController } from '../features/announcer-controller';
+import { createAttachmentRepairController } from '../features/attachment-repair';
 import { createAutomaticTicketGrouping } from '../features/automatic-ticket-grouping';
 import { createAutomationRulesSettings } from '../features/automation-rules-settings';
 import { createBoardColumnPaging } from '../features/board-column-paging';
@@ -2503,6 +2505,12 @@ export async function startHotSheetWebClient() {
     );
   });
   const ticketStoreSyncReport = ticketStoreSync.report;
+  const attachmentRepair = createAttachmentRepairController({
+    active: project,
+    request: (target, request) => new Api(target.apiPath, '').checkoutAttachmentRepair(target.id, request),
+    refresh: (target) => void ticketStoreSync.load(target),
+  });
+  const disposeAttachmentRepair = effect(attachmentRepair.closeForProjectChange);
   // Still-opening remembered roots stay remembered, in place, if the set is saved mid-restore (HS2-2BEJXD).
   /**
    * Every tab of the project strip in its shown order, local tabs by root and remote tabs by project
@@ -8481,6 +8489,7 @@ export async function startHotSheetWebClient() {
     canStageNewTicketAttachments,
     changeEvidenceSurface,
     commandDialogSurface,
+    attachmentRepairDialog: () => <AttachmentRepairDialog state={attachmentRepair.presentation()} />,
     milestoneDialog: () => (
       <MilestoneDialog
         state={milestoneWorkspace.dialog.value}
@@ -9300,6 +9309,8 @@ export async function startHotSheetWebClient() {
     selectedTicket,
     codeReviewMessage,
     followUpLink: followUpLinkController,
+    attachmentRepair,
+    ticketStoreSyncReport,
     ticketBlockers: ticketBlockersController,
     openProject,
     currentRememberedProjectRoots,
@@ -10232,6 +10243,8 @@ export async function startHotSheetWebClient() {
       toastLifetime.dispose();
       toastClearance.stop();
       disposeInteractions();
+      disposeAttachmentRepair();
+      attachmentRepair.reset();
       haltedSessionsController.dispose();
       permissionsController.dispose();
       disposeClaimClock();

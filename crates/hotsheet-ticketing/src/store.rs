@@ -337,6 +337,10 @@ pub enum StoreError {
         "ticket store is awaiting history-rewrite recovery; preserve local work, re-clone or reset to origin, then run `hotsheet-cli checkout compact <source> <project> --recover` before writing again"
     )]
     CompactionRecoveryRequired,
+    #[error(
+        "an unpublished attachment repair was interrupted; run `hotsheet-cli sync --recover-attachment-repair` before writing tickets"
+    )]
+    AttachmentRepairRecoveryRequired,
     #[error("parsing ticket {path}: {source}")]
     Parse { path: PathBuf, source: ParseError },
     #[error(
@@ -652,26 +656,7 @@ impl FsStore {
         }
         self.ensure_compaction_recovered().map_err(E::from)?;
         self.ensure_managed_gitignore().map_err(E::from)?;
-        let path = self.root.join(NOTE_MUTATION_LOCK_FILE);
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(|source| StoreError::IoAt {
-                operation: "opening note mutation lock",
-                path: path.clone(),
-                source,
-            })
-            .map_err(E::from)?;
-        let lock = FileLock::acquire(file)
-            .map_err(|source| StoreError::IoAt {
-                operation: "locking note mutation transaction",
-                path,
-                source,
-            })
-            .map_err(E::from)?;
+        let lock = lock_note_mutation(&self.root).map_err(E::from)?;
         let held = crate::store_transactions::Held::enter(key);
         self.ensure_compaction_recovered().map_err(E::from)?;
         // Commits produced inside the transaction run after the store-wide lock is
@@ -896,6 +881,9 @@ impl FsStore {
     }
 
     fn ensure_compaction_recovered(&self) -> Result<(), StoreError> {
+        if crate::sync_attachment_repair::repair_pending(&self.root) {
+            return Err(StoreError::AttachmentRepairRecoveryRequired);
+        }
         if crate::repository_compaction::recovery_required(&self.root) {
             return Err(StoreError::CompactionRecoveryRequired);
         }
@@ -2758,6 +2746,27 @@ pub fn take_headless_published_stores() -> Vec<PathBuf> {
 /// no store in this process uses [`FsStore::with_background_autocommit`].
 pub fn flush_background_commits() {
     background_committer().flush();
+}
+
+/// Acquire the regular ticket-mutation lock without preparing or changing managed metadata.
+pub(crate) fn lock_note_mutation(root: &Path) -> Result<FileLock, StoreError> {
+    let path = root.join(NOTE_MUTATION_LOCK_FILE);
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|source| StoreError::IoAt {
+            operation: "opening note mutation lock",
+            path: path.clone(),
+            source,
+        })?;
+    FileLock::acquire(file).map_err(|source| StoreError::IoAt {
+        operation: "locking note mutation transaction",
+        path,
+        source,
+    })
 }
 
 /// Take the store-wide Git transaction lock (`<git-dir>/hotsheet-autocommit.lock`). Every

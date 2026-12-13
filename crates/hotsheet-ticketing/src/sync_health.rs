@@ -217,6 +217,9 @@ pub struct SyncHealth {
     /// One plain-language next step, naming the headless command when one applies.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_action: Option<String>,
+    /// The local adoption journal is present; this store needs attachment repair recovery.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attachment_repair_pending: bool,
     /// Whether ticket merges in this checkout go through the semantic merge driver
     /// (HS2-9TV6A2): `registered` or `missing`, read live.
     pub merge_driver: crate::merge_driver::MergeDriverStatus,
@@ -294,6 +297,7 @@ fn health_at(store_path: &Path, now: OffsetDateTime) -> SyncHealth {
         reason: None,
         oversized: Vec::new(),
         next_action: None,
+        attachment_repair_pending: false,
         merge_driver: crate::merge_driver::status(store_path),
         merge_driver_repaired_at: record.merge_driver_repaired_at.clone(),
         ai_help: None,
@@ -304,18 +308,17 @@ fn health_at(store_path: &Path, now: OffsetDateTime) -> SyncHealth {
         health.syncing = false;
         return health;
     }
-    if !crate::sync::publishes_to_remote(store_path) {
+    // A local adoption can still need recovery after its remote is removed.
+    health.attachment_repair_pending = crate::sync_attachment_repair::repair_pending(store_path);
+    if !health.attachment_repair_pending && !crate::sync::publishes_to_remote(store_path) {
         // A designated root's Git state belongs to its code repository (HS2-V6JEBR).
         health.state = SyncState::NoRemote;
         health.syncing = false;
         return health;
     }
-    if crate::repository_compaction::recovery_required(store_path) {
+    if let Some(reason) = crate::sync::history_recovery_reason(store_path) {
         health.state = SyncState::HistoryRecoveryRequired;
-        health.reason = Some(
-            "a history rewrite replaced the remote; recover this checkout before syncing"
-                .to_string(),
-        );
+        health.reason = Some(reason.to_owned());
     } else if record.outcome == Some(SyncState::Blocked) {
         // HS2-6ACT5Y: the lock stopped the last cycle before it could continue an
         // unfinished rebase, so the lock is what needs fixing first.
@@ -353,7 +356,11 @@ fn health_at(store_path: &Path, now: OffsetDateTime) -> SyncHealth {
     health.upstream = upstream;
     health.unpublished_commits = ahead;
     health.incoming_commits = behind;
-    health.next_action = next_action(&health);
+    health.next_action = if health.attachment_repair_pending {
+        Some(crate::sync_attachment_repair::RECOVERY_ACTION.to_owned())
+    } else {
+        next_action(&health)
+    };
     // HS2-RDPT34: a recovery that stopped between setting writes aside and restoring them
     // left them only in its backup ref; say so whatever the state, with the restore command.
     health.stranded_saved_writes = crate::sync_saved_writes::stranded(store_path);
@@ -442,9 +449,8 @@ fn stranded_writes_line(count: usize) -> String {
 fn next_action(health: &SyncHealth) -> Option<String> {
     Some(match health.state {
         SyncState::Rejected if !health.oversized.is_empty() => {
-            "Local tickets are saved but cannot be published until the oversized file leaves \
-             unpublished history (move it to Git LFS or rewrite those commits), then run \
-             `hotsheet-cli sync`."
+            "Review the unpublished attachment repair with `hotsheet-cli sync --repair-attachments <backup>` \
+             before moving the payload to Git LFS. Local tickets remain saved while publication is blocked."
                 .to_string()
         }
         SyncState::Rejected => {
@@ -518,6 +524,16 @@ fn apply_outcome(record: &mut SyncRecord, report: SyncReport, detail: CycleDetai
     record.reason = detail.reason.map(|reason| sanitize_reason(&reason));
     record.oversized = detail.oversized;
     record.conflict_heads = detail.conflict_heads;
+}
+
+/// The reviewed history is local. The next sync still owns publication and its success time.
+pub(crate) fn attachment_repair_adopted(root: &Path) {
+    let mut record = read_record(root).unwrap_or_default();
+    record.outcome = Some(SyncState::Pending);
+    record.reason = None;
+    record.oversized.clear();
+    record.consecutive_failures = 0;
+    write_record(root, &record);
 }
 
 /// Remember the stale locks a cycle or `hotsheet-cli sync --recover-stale-locks` moved

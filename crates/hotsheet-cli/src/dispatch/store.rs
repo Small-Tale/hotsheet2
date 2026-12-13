@@ -92,13 +92,37 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             adopt,
             recover_stale_locks,
             restore_saved_writes,
+            repair_attachments,
+            confirm_attachment_repair,
+            confirm_lfs_ready,
+            recover_attachment_repair,
             run_repair,
             repair_prompt,
             repair_project,
-        } => match (run_repair, repair_prompt, repair_project) {
-            (Some(stall), Some(prompt), Some(project)) => {
+        } => match (
+            run_repair,
+            repair_prompt,
+            repair_project,
+            repair_attachments,
+        ) {
+            (Some(stall), Some(prompt), Some(project), None) => {
                 cmd_sync_run_repair(path, &stall, &prompt, &project)
             }
+            _ if recover_attachment_repair => {
+                FsStore::open_without_maintenance(path)?;
+                hotsheet_ticketing::sync_attachment_repair::recover_attachment_repair(path)?;
+                println!(
+                    "Recovered local attachment repair. Keep its mirror backup until publication is confirmed."
+                );
+                Ok(())
+            }
+            (_, _, _, Some(backup)) => cmd_sync_attachment_repair(
+                path,
+                &backup,
+                confirm_attachment_repair.as_deref(),
+                confirm_lfs_ready,
+                json,
+            ),
             _ if recover_stale_locks => cmd_sync_recover_stale_locks(path),
             _ if restore_saved_writes.is_some() => {
                 cmd_sync_restore_saved_writes(path, restore_saved_writes.as_deref().unwrap_or(""))
@@ -613,6 +637,61 @@ fn cmd_sync_run_repair(path: &Path, stall: &str, prompt: &str, project: &Path) -
         &mut crate::dispatch::setup::stream_to_stdout,
     )
     .map_err(|error| anyhow::anyhow!("the sync repair session did not complete: {error}"))
+}
+
+fn cmd_sync_attachment_repair(
+    path: &Path,
+    backup: &Path,
+    confirm: Option<&str>,
+    lfs_ready: bool,
+    json: bool,
+) -> Result<()> {
+    use hotsheet_ticketing::sync_attachment_repair::{
+        apply_attachment_repair, preview_attachment_repair,
+    };
+    FsStore::open_without_maintenance(path)?;
+    let backup = std::env::current_dir()?.join(backup);
+    if let Some(confirm) = confirm {
+        let result = apply_attachment_repair(path, &backup, confirm, lfs_ready)?;
+        if json {
+            println!("{}", serde_json::to_string_pretty(&result)?);
+        } else {
+            println!(
+                "Adopted reviewed local history at {}. Keep the mirror backup. Run `hotsheet-cli sync` to publish.",
+                result.new_head
+            );
+        }
+        return Ok(());
+    }
+    let review = preview_attachment_repair(path, &backup)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&review)?);
+    } else {
+        println!(
+            "Local branch {} → {}. Published base {}.",
+            review.inventory.range.local_head,
+            review.candidate_head,
+            review.inventory.range.upstream_head
+        );
+        println!(
+            "Publication: {} {} via {}.",
+            review.inventory.range.publication_remote,
+            review.inventory.range.publication_ref,
+            review.inventory.range.publication_destination
+        );
+        for blob in &review.converted {
+            println!(
+                "{} · {} bytes · SHA-256 {}",
+                blob.path, blob.size, blob.sha256
+            );
+        }
+        println!("Mirror backup: {}", backup.display());
+        println!(
+            "Confirm that your remote and collaborators can use Git LFS. Repeat with --confirm-lfs-ready and pass this exact value to --confirm-attachment-repair:"
+        );
+        println!("{}", review.confirmation);
+    }
+    Ok(())
 }
 
 /// `hotsheet-cli sync --recover-stale-locks` (HS2-T0V269): the sync pass's own stale-lock

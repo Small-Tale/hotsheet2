@@ -210,6 +210,24 @@ fn host_routes(missing: &str) -> Vec<(&'static str, String, Value)> {
                 "confirm": "rewrite main synthetic",
             }),
         ),
+        // HS2-VYPTN0: preview also accepts a caller-selected host path. None of the
+        // three actions may reach admission or the unknown checkout without host access.
+        (
+            "POST",
+            "/checkouts/missing-checkout/repository/attachment-repair".into(),
+            json!({ "action": "preview", "source": "synthetic", "backup": missing }),
+        ),
+        (
+            "POST",
+            "/checkouts/missing-checkout/repository/attachment-repair".into(),
+            json!({ "action": "apply", "source": "synthetic", "backup": missing,
+                "confirmation": "synthetic", "collaborators_can_use_lfs": true }),
+        ),
+        (
+            "POST",
+            "/checkouts/missing-checkout/repository/attachment-repair".into(),
+            json!({ "action": "recover", "source": "synthetic" }),
+        ),
     ]
 }
 

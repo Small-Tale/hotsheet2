@@ -85,7 +85,7 @@ pub(crate) async fn post_sync_kick(
 /// Tell open clients the kicked store's current sync health (HS2-PQ7K4T): one
 /// `ticket_store_sync` event per checkout linking it, from a few local reads. A client
 /// re-reads the store's health on that event, so a sync the CLI ran itself is shown at once.
-fn announce_current_health(state: &AppState, store: &std::path::Path) {
+pub(crate) fn announce_current_health(state: &AppState, store: &std::path::Path) {
     let root = hotsheet_sync::paths::canonicalize(store).unwrap_or_else(|_| store.to_path_buf());
     let id = state
         .hosted_store_roots()

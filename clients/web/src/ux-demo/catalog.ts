@@ -418,6 +418,7 @@ export const demoCatalog: DemoCategory[] = [
       cataloged('client-update-notice-banner', ['shell-banner']),
       cataloged('repository-size-banner', ['shell-banner']),
       cataloged('ticket-store-sync-banner', ['shell-banner']),
+      cataloged('attachment-repair-dialog', ['surface-scaffold', 'list', 'state-banner', 'checkbox']),
       cataloged('group-registry-sync-banner', ['shell-banner']),
       cataloged('ticket-group-operation-banner', ['shell-banner']),
       cataloged('notifications-paused-banner', ['shell-banner']),

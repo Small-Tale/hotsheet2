@@ -1529,8 +1529,47 @@ Headless parity:
 - `hotsheet-cli sync` runs the same ask-the-AI workflow as the server (§2.12.4), and
   `hotsheet-cli sync --adopt <commit>` adopts a history resolved in a temporary worktree.
 
-Bounded automatic repair through the merge path (HS2-XJC62Z) and the guided
-oversized-attachment repair through Git LFS or compaction (HS2-VYPTN0) are follow-ups.
+Bounded automatic repair through the merge path remains a follow-up (HS2-XJC62Z).
+
+**Guided oversized attachment repair (HS2-VYPTN0).** The publication banner opens a
+review for a linked dedicated Git store with a rejected oversized attachment. Review
+names the affected attachment revisions, their sizes and SHA-256 digests, the exact
+local and published commits, the publication remote and branch, and a new mirror
+backup destination outside the store. The endpoint label omits authentication details.
+The preview builds and checks a disposable candidate while keeping the original store
+and remote unchanged. It verifies the commit graph, unchanged ticket data and file
+modes, the exact attachment payloads, and that the candidate can publish as an ordinary
+fast-forward from the reviewed upstream. Fetch and push endpoints must agree on
+that published tip. Normal push must target the one reviewed branch. Forced,
+mirror, or multi-ref publication is refused. Protected managed-format stores
+must pass the existing outgoing-history check and protected origin policy.
+
+The host must have Git LFS configured for the store and the maintainer must confirm
+that the remote and collaborators can use it. Explicit approval binds the reviewed
+store, backup, branches, attachment revisions and candidate. Stale or divergent refs,
+local edits, incompatible storage, and a failed LFS transfer stop adoption. The original
+objects remain in the independent mirror. The mirror also copies and verifies existing
+LFS payloads unique to the unpublished range, including ones removed in later local
+commits. A missing cached payload blocks repair until a trusted copy is restored.
+When LFS is unsuitable, keep and export the originals, then arrange a reviewed smaller
+replacement or move to an LFS-capable remote.
+
+After approval, the host verifies the backup, stages and transfers only the reviewed
+payloads through the store's configured Git LFS cache, and adopts the checked local
+candidate under Git's prepared ref transaction and the store's sync and mutation
+locks. A refused transfer can leave the verified local cache objects and the mirror,
+while the branch and working files retain their original bytes. It neither force-pushes nor rewrites published refs.
+Normal sync publishes the new local history, and only a successful sync records remote
+availability. If local adoption stops partway through, an on-disk recovery journal
+blocks writes and sync. The same repair workflow can verify the adopted checkout or
+safely restore its original tree while still on the original branch. Newer local edits
+and uncertain recovery remain available for review with the mirror.
+
+The GUI and `hotsheet-cli sync --repair-attachments <backup>` use the same engine.
+Apply with `--confirm-attachment-repair <confirmation> --confirm-lfs-ready` and use
+`--recover-attachment-repair` if the local journal requires recovery. The graphical
+review and recovery are host-only. A remote device without host access can still read
+sync health and see the original rejection and its next step.
 
 ### 2.12.3 Replays, concurrent writes, and unfinished rebases (HS2-QR1K8R)
 

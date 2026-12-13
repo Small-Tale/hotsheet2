@@ -25,7 +25,7 @@ const REJECTED: TicketStoreSyncHealth = {
   consecutive_failures: 4,
   oversized: [{ path: 'attachments/01/scan.bin', bytes: 118_971_148, limit_bytes: 104_857_600 }],
   next_action:
-    'Local tickets are saved but cannot be published until the oversized file leaves unpublished history (move it to Git LFS or rewrite those commits), then run `hotsheet-cli sync`.',
+    'Review the unpublished attachment repair with `hotsheet-cli sync --repair-attachments <backup>` before moving the payload to Git LFS. Local tickets remain saved while publication is blocked.',
 };
 
 const STALLED: TicketStoreSyncHealth = {

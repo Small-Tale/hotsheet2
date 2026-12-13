@@ -392,6 +392,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "attachment-repair-dialog",
+      "name": "AttachmentRepairDialog",
+      "kind": "component",
+      "purpose": "Review and explicitly approve recovery of an oversized Git attachment in a dedicated ticket store.",
+      "useWhen": [
+        "A linked Git ticket source needs a reviewed unpublished attachment repair."
+      ],
+      "avoidWhen": [
+        "The store is not blocked by an oversized attachment or interrupted attachment repair."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/attachment-repair-dialog.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "automation-rule-dialog",
       "name": "AutomationRuleDialog",
       "kind": "component",

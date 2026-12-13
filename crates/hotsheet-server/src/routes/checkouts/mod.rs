@@ -1,7 +1,9 @@
 //! Project / checkout registration, sources, repository, code review, and checkout ticket listing.
 
+mod attachment_repair;
 mod listing;
 mod removal;
+pub(crate) use attachment_repair::checkout_attachment_repair;
 pub(crate) use listing::{
     TRUNCATED_HEADER, create_corrupt_ticket_repair, list_checkout_corrupt_tickets,
     list_checkout_tickets, prewarm_corrupt_tickets,
@@ -876,6 +878,39 @@ pub(crate) async fn checkout_repository_sync(
         })
 }
 
+/// Reopen admission after the blocking history operation, even if its client disconnects.
+struct RepositoryAdmission(std::sync::Arc<crate::LifecycleControl>);
+
+impl RepositoryAdmission {
+    fn close(state: &AppState, operation: &str) -> Result<Self, ApiError> {
+        if state
+            .lifecycle
+            .quiescing
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "server is already quiescing",
+            ));
+        }
+        let admission = Self(state.lifecycle.clone());
+        if !state.quiescence_report().quiescent {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                format!("server has active work; finish it before {operation}"),
+            ));
+        }
+        Ok(admission)
+    }
+}
+
+impl Drop for RepositoryAdmission {
+    fn drop(&mut self) {
+        self.0.reopen_admission();
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub(crate) struct CompactionQuery {
     source: String,
@@ -988,36 +1023,9 @@ pub(crate) async fn execute_checkout_repository_compaction(
             "ticket store shares the code repository",
         ));
     }
-    if state
-        .lifecycle
-        .quiescing
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "server is already quiescing",
-        ));
-    }
-    let report = state.quiescence_report();
-    if !report.quiescent {
-        state.lifecycle.reopen_admission();
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "server has active work; finish it before attachment compaction",
-        ));
-    }
-    // Keep admission closed even if the HTTP client disconnects while Git is
-    // still rewriting in the blocking task (HS2-RFJ1GN).
-    struct ResetAdmission(std::sync::Arc<crate::LifecycleControl>);
-    impl Drop for ResetAdmission {
-        fn drop(&mut self) {
-            self.0.reopen_admission();
-        }
-    }
-    let lifecycle = state.lifecycle.clone();
+    let admission = RepositoryAdmission::close(&state, "attachment compaction")?;
     let result = tokio::task::spawn_blocking(move || {
-        let _admission = ResetAdmission(lifecycle);
+        let _admission = admission;
         let store = FsStore::open_without_maintenance(&root).map_err(|error| error.to_string())?;
         let plan = hotsheet_ticketing::repository_compaction::plan_store(
             &store,

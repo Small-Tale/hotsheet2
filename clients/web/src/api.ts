@@ -48,6 +48,7 @@ import {
   parseAiToolDefaults,
   parseAiToolDescriptor,
   parseAnnouncerAiSettings,
+  parseAttachmentRepairResponse,
   parseAutomationRules,
   parseCalibrationReport,
   parseCheckout,
@@ -614,6 +615,7 @@ export interface TicketStoreSyncHealth {
   reason?: string;
   oversized?: TicketStoreOversizedObject[];
   next_action?: string;
+  attachment_repair_pending?: boolean;
   /** Whether ticket merges go through the semantic merge driver in this checkout (HS2-9TV6A2). */
   merge_driver?: 'registered' | 'repaired' | 'missing';
   merge_driver_repaired_at?: string;
@@ -627,6 +629,41 @@ export interface TicketStoreSyncReport {
   checkout_id: string;
   stores: Array<{ connection_id: string; label: string; locator: string; health: TicketStoreSyncHealth }>;
 }
+/** Guided oversized attachment repair for one qualified Git ticket source (HS2-VYPTN0). */
+export type AttachmentRepairRequest =
+  | { action: 'preview'; source: string; backup: string }
+  | { action: 'apply'; source: string; backup: string; confirmation: string; collaborators_can_use_lfs: boolean }
+  | { action: 'recover'; source: string };
+
+export interface AttachmentRepairBlob {
+  path: string;
+  object_id: string;
+  size: number;
+  sha256: string;
+}
+
+export interface AttachmentRepairPlan {
+  inventory: {
+    branch: string;
+    publication_remote: string;
+    publication_ref: string;
+    publication_destination: string;
+    local_head: string;
+    upstream_head: string;
+    limit_bytes: number;
+    blobs: AttachmentRepairBlob[];
+  };
+  candidate_head: string;
+  candidate_tree: string;
+  converted: AttachmentRepairBlob[];
+  confirmation: string;
+}
+
+export type AttachmentRepairResponse =
+  | { status: 'preview'; plan: AttachmentRepairPlan }
+  | { status: 'applied'; result: { old_head: string; new_head: string } }
+  | { status: 'recovered' };
+
 /** Read-only preview of old attached payloads and orphaned Git history. */
 export interface CompactionPlan {
   head: string;
@@ -3258,6 +3295,16 @@ export class Api {
   /** Each linked Git ticket store's durable sync health (HS2-ADHFKZ). */
   checkoutRepositorySync = (checkout: string) =>
     this.parsed(parseTicketStoreSyncReport, `/checkouts/${encodeURIComponent(checkout)}/repository/sync`);
+
+  checkoutAttachmentRepair = (checkout: string, request: AttachmentRepairRequest) =>
+    this.hostAction('repository-attachment-repair').parsed(
+      parseAttachmentRepairResponse,
+      `/checkouts/${encodeURIComponent(checkout)}/repository/attachment-repair`,
+      {
+        method: 'POST',
+        body: JSON.stringify(request),
+      },
+    );
 
   checkoutRepositoryCompaction = (checkout: string, source: string, minAgeDays = 90, oversizedBytes = 10_000_000) =>
     this.parsed(

@@ -9523,6 +9523,73 @@
       }
     },
     {
+      "id": "attachment-repair-dialog",
+      "name": "AttachmentRepairDialog",
+      "kind": "component",
+      "purpose": "Review and explicitly approve recovery of an oversized Git attachment in a dedicated ticket store.",
+      "source": "src/components/attachment-repair-dialog.tsx",
+      "publicExports": [
+        {
+          "name": "AttachmentRepairDialog"
+        }
+      ],
+      "sourceLinks": ["src/components/attachment-repair-dialog.tsx", "src/interactions/attachment-repair.ts"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": true,
+          "helpers": ["wireAttachmentRepairDialog"],
+          "sources": [{ "export": "wireAttachmentRepairDialog", "source": "src/interactions/attachment-repair.ts" }],
+          "scope": "application",
+          "obligations": ["Wire the shared review action delegates and keep the modal open state synchronized."]
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": [
+          "Name the dialog, preserve keyboard access to the exact review and require explicit LFS confirmation."
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/attachment-repair-dialog.tsx",
+        "composition": "src/components/attachment-repair-dialog.tsx"
+      },
+      "selection": {
+        "useWhen": ["A linked Git ticket source needs a reviewed unpublished attachment repair."],
+        "avoidWhen": ["The store is not blocked by an oversized attachment or interrupted attachment repair."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "ticket-store-sync-banner",
       "name": "TicketStoreSyncBanner",
       "kind": "component",
