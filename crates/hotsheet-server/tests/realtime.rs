@@ -105,7 +105,10 @@ async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_d
         .unwrap()
         .0;
     let welcome = hello(&mut wildcard, None, &["*"]).await;
-    assert_eq!(welcome["available_topics"], json!(["systems_capacity"]));
+    assert_eq!(
+        welcome["available_topics"],
+        json!(["systems_capacity", "notifications"])
+    );
     assert_eq!(samples.load(Ordering::SeqCst), 0);
 
     let mut authorized = tokio_tungstenite::connect_async(private(&first))
@@ -143,7 +146,10 @@ async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_d
         &format!("protocol=1&checkout={second}&topic=systems_capacity"),
     )
     .await;
-    assert_eq!(reply["available_topics"], json!(["systems_capacity"]));
+    assert_eq!(
+        reply["available_topics"],
+        json!(["systems_capacity", "notifications"])
+    );
     let epoch = reply["epoch"].as_str().unwrap();
     let reading = if reply["latest"].as_array().unwrap().is_empty() {
         poll(addr, &format!("protocol=1&checkout={second}&epoch={epoch}&after=0&topic=systems_capacity&wait_ms=1000")).await.1
@@ -174,6 +180,192 @@ async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_d
     let stopped = samples.load(Ordering::SeqCst);
     tokio::time::sleep(Duration::from_millis(3500)).await;
     assert_eq!(samples.load(Ordering::SeqCst), stopped);
+}
+
+#[tokio::test]
+async fn hs2_5k3xfw_notification_replay_matches_the_checkout_inbox_and_keeps_contents_private() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+
+    let (dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let store_root = dir.path().join("store");
+    let store = hotsheet_server::multistore::store_url_id(&FsStore::open(&store_root).unwrap());
+    let registry = CheckoutRegistry::new(dir.path().join("home/checkouts.json"));
+    let checkout = |name: &str, linked: bool| {
+        let root = dir.path().join(name);
+        std::fs::create_dir(&root).unwrap();
+        let git = |arguments: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .current_dir(&root)
+                    .args(arguments)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            );
+        };
+        git(&["init"]);
+        git(&["config", "user.email", &format!("{name}@example.invalid")]);
+        registry
+            .register(
+                &root,
+                None,
+                None,
+                linked.then(|| store_root.clone()).into_iter().collect(),
+            )
+            .unwrap()
+    };
+    let first = checkout("first", true);
+    let second = checkout("second", false);
+    let url =
+        |checkout: &str| format!("ws://{addr}/rt/host/ws?secret={SECRET}&checkout={checkout}");
+    let mut initial = tokio_tungstenite::connect_async(url(&first.id))
+        .await
+        .unwrap()
+        .0;
+    let welcome = hello(&mut initial, None, &["notifications"]).await;
+    assert_eq!(
+        welcome["available_topics"],
+        json!(["systems_capacity", "notifications"])
+    );
+    let epoch = welcome["epoch"].as_str().unwrap();
+    let cursor = welcome["seq"].as_u64().unwrap();
+    initial.close(None).await.unwrap();
+
+    async fn notice(addr: std::net::SocketAddr, audience: Value) -> String {
+        let mut body = json!({"message": "Synthetic inbox only"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(audience.as_object().unwrap().clone());
+        let (status, response) =
+            http_json("POST", &format!("http://{addr}/notifications"), Some(body)).await;
+        assert_eq!(status, 201);
+        response["id"].as_str().unwrap().to_owned()
+    }
+    let own = notice(addr, json!({"checkout":first.id})).await;
+    let other = notice(addr, json!({"checkout":second.id})).await;
+    let linked = notice(
+        addr,
+        json!({"store":store,"recipient":"first@example.invalid"}),
+    )
+    .await;
+    let global = notice(addr, json!({})).await;
+    notice(
+        addr,
+        json!({"store":store,"recipient":"second@example.invalid"}),
+    )
+    .await;
+    let (status, _) = http_json(
+        "POST",
+        &format!("http://{addr}/notifications/{own}/ack"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    state
+        .realtime()
+        .publish_must(ChannelName::Host, "end", json!(null));
+
+    let expected = [
+        json!({"kind":"notification","id":own}),
+        json!({"kind":"notification","id":linked}),
+        json!({"kind":"notification","id":global}),
+        json!({"kind":"notification_acknowledged","id":own}),
+    ];
+    let mut resumed = tokio_tungstenite::connect_async(url(&first.id))
+        .await
+        .unwrap()
+        .0;
+    hello(
+        &mut resumed,
+        Some((epoch, cursor)),
+        &["notifications", "end"],
+    )
+    .await;
+    let mut frames = until(&mut resumed, |frame| frame["topic"] == "end").await;
+    frames.pop();
+    assert!(
+        frames
+            .iter()
+            .all(|frame| frame["type"] == "event" && frame["topic"] == "notifications")
+    );
+    assert_eq!(
+        frames
+            .iter()
+            .map(|frame| frame["data"].clone())
+            .collect::<Vec<_>>(),
+        expected
+    );
+
+    let query = |id: &str, topics: &str| {
+        format!("protocol=1&epoch={epoch}&after={cursor}&checkout={id}&{topics}&wait_ms=0")
+    };
+    let (_, polled) = poll(addr, &query(&first.id, "topic=notifications")).await;
+    let payloads = |reply: &Value| {
+        reply["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["data"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(payloads(&polled), expected);
+    let (_, polled) = poll(addr, &query(&second.id, "topic=notifications")).await;
+    assert_eq!(
+        payloads(&polled),
+        [
+            json!({"kind":"notification","id":other}),
+            json!({"kind":"notification","id":global})
+        ]
+    );
+    let (_, wildcard) = poll(addr, &query(&first.id, "topic=*")).await;
+    assert!(
+        wildcard["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|event| event["topic"] == "end")
+    );
+    let (_, unscoped) = poll(
+        addr,
+        &format!("protocol=1&epoch={epoch}&after={cursor}&topic=notifications&wait_ms=0"),
+    )
+    .await;
+    assert!(payloads(&unscoped).is_empty());
+
+    // Recipient policy is current at replay, rather than a grant cached in the event ring.
+    assert!(
+        std::process::Command::new("git")
+            .current_dir(&first.root)
+            .args(["config", "user.email", "changed@example.invalid"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let (_, changed_recipient) = poll(addr, &query(&first.id, "topic=notifications")).await;
+    assert_eq!(
+        payloads(&changed_recipient),
+        [
+            expected[0].clone(),
+            expected[2].clone(),
+            expected[3].clone()
+        ]
+    );
+
+    // A pending poll waits through a notice belonging only to another checkout.
+    let after = changed_recipient["seq"].as_u64().unwrap();
+    let query = format!(
+        "protocol=1&epoch={epoch}&after={after}&checkout={}&topic=notifications&wait_ms=250",
+        first.id
+    );
+    let started = std::time::Instant::now();
+    let ((_, quiet), _) = tokio::join!(
+        poll(addr, &query),
+        notice(addr, json!({"checkout":second.id})),
+    );
+    assert!(payloads(&quiet).is_empty());
+    assert!(started.elapsed() >= Duration::from_millis(230));
 }
 
 async fn connect(addr: std::net::SocketAddr, channel: &str) -> Socket {
@@ -432,14 +624,20 @@ async fn poll(addr: std::net::SocketAddr, query: &str) -> (u16, Value) {
     http_get(&format!("http://{addr}/rt/host/poll?{query}")).await
 }
 
-/// A minimal HTTP GET over the test's TCP connection, so the test needs no HTTP client crate.
 async fn http_get(url: &str) -> (u16, Value) {
+    http_json("GET", url, None).await
+}
+
+/// A minimal HTTP request over the test's TCP connection.
+async fn http_json(method: &str, url: &str, body: Option<Value>) -> (u16, Value) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let rest = url.strip_prefix("http://").unwrap();
     let (host, path) = rest.split_once('/').unwrap();
     let mut stream = tokio::net::TcpStream::connect(host).await.unwrap();
+    let body = body.map_or_else(String::new, |body| body.to_string());
     let request = format!(
-        "GET /{path} HTTP/1.1\r\nHost: {host}\r\nX-Hotsheet-Secret: {SECRET}\r\nConnection: close\r\n\r\n"
+        "{method} /{path} HTTP/1.1\r\nHost: {host}\r\nX-Hotsheet-Secret: {SECRET}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len(),
     );
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut raw = Vec::new();

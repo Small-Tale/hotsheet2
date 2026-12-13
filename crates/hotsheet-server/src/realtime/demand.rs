@@ -42,7 +42,7 @@ impl Default for Demand {
 
 /// Whether a subscription `pattern` (a name, or `prefix*`) covers `topic`.
 pub(crate) fn pattern_matches(pattern: &str, topic: &str) -> bool {
-    if topic.starts_with(super::systems_capacity::PRIVATE_PREFIX) {
+    if topic.starts_with('\0') {
         return pattern == topic;
     }
     match pattern.strip_suffix('*') {

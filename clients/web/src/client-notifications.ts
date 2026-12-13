@@ -13,24 +13,32 @@ export function createClientNotifications(options: {
   const byProject = signal<Record<string, ClientNotification[]>>({});
   const presented = new Set<string>();
   const requests = new Map<string, Promise<void>>();
+  const announcements = new Map<string, Set<string>>();
   const generations = new Map<string, number>();
 
   const items = (projectId: string) => byProject.value[projectId] ?? [];
   const pending = (projectId: string) => items(projectId).filter((item) => !item.acknowledged);
 
   function refresh(project: Project, announcedIds: readonly string[] = []): Promise<void> {
+    if (announcedIds.length) {
+      const pending = announcements.get(project.id) ?? new Set<string>();
+      for (const id of announcedIds) pending.add(id);
+      announcements.set(project.id, pending);
+    }
     const previous = requests.get(project.id);
     const generation = (generations.get(project.id) ?? 0) + 1;
     generations.set(project.id, generation);
     const request = (async () => {
       // An event that follows the initial snapshot must observe that snapshot first.
       if (previous) await previous.catch(() => undefined);
+      if (generations.get(project.id) !== generation) return;
       const next = await options.api(project).notifications(project.id);
       if (generations.get(project.id) !== generation) return;
       byProject.value = { ...byProject.value, [project.id]: next };
-      const announced = new Set(announcedIds);
+      const announced = announcements.get(project.id);
+      announcements.delete(project.id);
       for (const item of next) {
-        if (!announced.has(item.id) || item.acknowledged || presented.has(item.id)) continue;
+        if (!announced?.has(item.id) || item.acknowledged || presented.has(item.id)) continue;
         presented.add(item.id);
         options.present(project, item);
       }
@@ -52,6 +60,7 @@ export function createClientNotifications(options: {
   }
 
   function removeProject(projectId: string): void {
+    announcements.delete(projectId);
     generations.set(projectId, (generations.get(projectId) ?? 0) + 1);
     byProject.value = Object.fromEntries(Object.entries(byProject.value).filter(([id]) => id !== projectId));
   }

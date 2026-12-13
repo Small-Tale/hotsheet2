@@ -21917,7 +21917,9 @@ paths:
       parameters:
         - name: checkout
           in: query
-          description: Optional authorized checkout for the host channel's exact systems_capacity topic (HS2-5K3XFW).
+          description:
+            Optional authorized checkout for the host channel's exact systems_capacity and notifications topics
+            (HS2-5K3XFW).
           schema:
             type: string
         - name: secret
@@ -21950,7 +21952,9 @@ paths:
       parameters:
         - name: checkout
           in: query
-          description: Optional authorized checkout for the host channel's exact systems_capacity topic (HS2-5K3XFW).
+          description:
+            Optional authorized checkout for the host channel's exact systems_capacity and notifications topics
+            (HS2-5K3XFW).
           schema:
             type: string
         - name: protocol

@@ -526,8 +526,9 @@ store the host does not serve fails with the host's `404` (HS2-82A7A7). Notifica
 the server's bounded server-process feed. Acknowledgement uses the same id and
 authorization as the web client. A checkout read includes notices for its linked stores and
 filters recipient-scoped records by that checkout's Git user identity (HS2-ZP869N). Each
-record includes creation time; new records and acknowledgements emit live change events.
-Assignment, review, and attached terminal OSC 9 messages enter this feed. Repeating an
+record includes creation time. New records and acknowledgements emit live change events,
+including ordered content-free nudges on the checkout-bound host channel (HS2-5K3XFW,
+docs/40 §40.10). Assignment, review, and attached terminal OSC 9 messages enter this feed. Repeating an
 unacknowledged dedupe key reuses the record without emitting a second arrival.
 
 Checkout-scoped ticket usage is exposed at

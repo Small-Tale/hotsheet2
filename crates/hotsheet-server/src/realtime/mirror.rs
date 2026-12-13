@@ -70,6 +70,13 @@ pub(crate) fn store_topic(store: &str) -> String {
 
 /// Publish `event` on its channel.
 pub(crate) fn publish(realtime: &Realtime, event: &ChangeEvent) {
+    if matches!(
+        event.kind.as_str(),
+        "notification" | "notification_acknowledged"
+    ) {
+        super::host_notifications::publish(realtime, event);
+        return;
+    }
     let data = match serde_json::to_value(event) {
         Ok(data) => data,
         Err(error) => {

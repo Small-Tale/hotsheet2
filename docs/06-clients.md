@@ -4750,9 +4750,10 @@ view rather than changing the workspace width.
 
 Server attention notices join the selected project's Notifications views and bell count
 (HS2-ZP869N). Assignment and review notices are filtered by linked ticket store and the
-checkout user's identity; terminal OSC 9 messages use the terminal's store. A live change event
-refreshes the inbox, while stream replay and reconnect restore missed notices without a request
-timer. New notices show a toast while this window is active and use the desktop OS notification
+checkout user's identity; terminal OSC 9 messages use the terminal's store. Open projects
+follow the checkout-bound host notification topic when the server advertises it, including when
+the document is hidden. Older peers retain the change stream fallback (HS2-5K3XFW). Event replay,
+reconnect and reset refresh the HTTP inbox without a request timer. New notices show a toast while this window is active and use the desktop OS notification
 plugin while it is in the background. Mark as read removes a notice from Pending but retains it
 in the 24-hour and seven-day history. The view and badges update after acknowledgement from
 another client. Phone layouts retain the same notice and action controls, and the local pause

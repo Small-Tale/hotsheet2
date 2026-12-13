@@ -202,8 +202,9 @@ two event sources.
   is published on the `host` channel directly. Its resend ring now reaches a client that
   reconnects soon after.
 - **Routing** follows the table in §40.8.
-  - A must-deliver event uses the topic `store:<store id>`. A client follows a project with that
-    topic, or follows every store with `store:*`.
+  - A must-deliver event generally uses the topic `store:<store id>`. A client follows a project
+    with that topic, or follows every store with `store:*`. Inbox arrivals and acknowledgements
+    use the checkout-bound `notifications` topic described below.
   - A latest-value event uses `<kind>:<store id>`, so each kind keeps one current value per store.
   - A kind the table does not name goes to the `tickets` channel as must-deliver, so a new kind is
     never coalesced by accident.
@@ -282,5 +283,21 @@ displayed in Systems, and the version used to refresh admission. It leaves orche
 process details and coordination data in the existing checkout HTTP API. Sampling starts on demand,
 deduplicates on capacity version and stops after the last scoped follower leaves and any existing
 poll linger expires. A hidden page releases its subscriptions. See [Systems live data](06-clients.md#live-data-no-fixed-interval-polling)
-for the opening sign-in recheck and older or tabless peer fallback. Permissions, notifications
-and older endpoint retirement are separate stages of HS2-5K3XFW.
+for the opening sign-in recheck and older or tabless peer fallback.
+
+### Published notification inbox (HS2-5K3XFW)
+
+The authorized project host channel explicitly advertises `notifications`. A literal
+subscription receives ordered must-deliver nudges for inbox arrivals and acknowledgements.
+Each nudge carries just its kind and notification id. The server applies the same checkout,
+linked-store and Git-recipient selection as the inbox read before delivering it. A wildcard
+or a connection without a verified checkout receives no inbox nudges. Both the socket and
+the long poll use the existing host resend sequence. A reset refreshes the inbox from the
+authoritative HTTP resource.
+
+Open projects follow notifications while the document is hidden. Closing or replacing a
+project ends its subscription. An older peer without this capability, or an interrupted
+host connection, uses the existing change stream. The client keeps announcement ids across
+bursts and presents each current unacknowledged id only once. The inbox, Mark as read, and
+history continue to use the existing HTTP API. Permission transport and older endpoint
+retirement remain separate stages of HS2-5K3XFW.

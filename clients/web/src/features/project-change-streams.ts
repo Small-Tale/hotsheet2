@@ -18,6 +18,7 @@ import { noteHostClientBuild } from '../client-update-notice';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
 import type { HostHealthResource, ProviderUsageResource } from '../host-health-resource';
 import type { Project } from '../interactions/types';
+import { isRecord } from '../json-value';
 import type { LiveStateStore } from '../live-state';
 import type { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
 import { machinePermissionKey, parsePermissionResolution, permissionMachineScope } from '../permission-notifications';
@@ -38,7 +39,9 @@ import {
 } from '../project-change-poll';
 import { createProjectChangeRefresh } from '../project-change-refresh';
 import { isProjectSessionLost } from '../project-session-recovery';
+import type { RealtimeChannel } from '../realtime-channel';
 import type { RealtimeChannels } from '../realtime-channels';
+import { HOST_NOTIFICATIONS_TOPIC } from '../realtime-protocol';
 import type { createRefreshBarrier } from '../refresh-barrier';
 import type { RemoteHostHealth, RemoteProviderUsage } from '../remote-host-health';
 import type { RemoteLiveStates } from '../remote-live-states';
@@ -51,6 +54,37 @@ import type { createPermissionsController } from './permissions';
 import type { createTerminalNamesController } from './terminal-names';
 
 type DriveConversations = ReturnType<typeof createDriveConversationsController>;
+
+/** Project-owned inbox signals stay active while the document or tab is hidden. */
+function followHostNotifications(channel: RealtimeChannel, refresh: (ids?: readonly string[]) => void) {
+  const healthy = () =>
+    channel.topicAvailable(HOST_NOTIFICATIONS_TOPIC) === true &&
+    (channel.status === 'open' || channel.status === 'polling');
+  let subscribed = false;
+  const unwatch = channel.onStatus(() => {
+    subscribed = healthy();
+    if (subscribed) refresh();
+  });
+  const unfollow = channel.subscribe(HOST_NOTIFICATIONS_TOPIC, {
+    onEvent({ data }) {
+      if (!healthy() || !isRecord(data) || typeof data.id !== 'string') return;
+      if (data.kind !== 'notification' && data.kind !== 'notification_acknowledged') return;
+      // On an already open socket, the first scoped event proves that the subscription arrived.
+      subscribed = true;
+      refresh(data.kind === 'notification' ? [data.id] : []);
+    },
+    onReset() {
+      if (healthy()) refresh();
+    },
+  });
+  return {
+    usingHost: () => subscribed && healthy(),
+    stop() {
+      unwatch();
+      unfollow();
+    },
+  };
+}
 
 /** Live application bindings the per-project change streams drive (HS2-3JGWTV). */
 export interface ProjectChangeStreamsDependencies {
@@ -196,7 +230,7 @@ export interface ProjectChangeStreamsDependencies {
    * (`false`), or was stopped (`undefined`). Standby's freshness line reads it (HS2-EQVZTZ).
    */
   onStreamHealth?: (projectId: string, live: boolean | undefined) => void;
-  realtimeChannels?: Pick<RealtimeChannels, 'retryIncompatible' | 'close'>;
+  realtimeChannels?: Pick<RealtimeChannels, 'retryIncompatible' | 'close'> & Partial<Pick<RealtimeChannels, 'get'>>;
   /**
    * A project's stream found no session for it on the host, which a host restart empties
    * (HS2-6DPA11). The runtime reopens the project (a local root, or a remote-binding checkout through
@@ -536,6 +570,17 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         // revoked or expired between opening the tab and the stream's first request otherwise leaves on
         // a page whose retries all answer 401 (HS2-F7FARH). Retries in one streak read nothing more.
         let sessionRecheckDue = true;
+        const refreshHostInbox =
+          refreshClientNotifications &&
+          contained(async (ids?: readonly string[]) => {
+            await refreshClientNotifications(current, ids);
+          });
+        const notificationChannel = refreshHostInbox && realtimeChannels?.get?.(current.apiPath, 'host');
+        const hostNotifications = notificationChannel
+          ? followHostNotifications(notificationChannel, (ids) => {
+              void refreshHostInbox(ids);
+            })
+          : undefined;
         const stopStream = startStream(current, {
           wake,
           client: new Api(current.apiPath),
@@ -559,7 +604,9 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               jobs?.resync(current),
               refreshPermissions(current.id),
               ...(refreshAdvisoryClaim ? [refreshAdvisoryClaim(current)] : []),
-              ...(refreshClientNotifications ? [refreshClientNotifications(current)] : []),
+              ...(refreshClientNotifications && !hostNotifications?.usingHost()
+                ? [refreshClientNotifications(current)]
+                : []),
               ...(projectLiveStore ? [projectLiveStore.resync(new Api(current.apiPath))] : []),
               ...(projectHostHealth ? [projectHostHealth.resync()] : []),
               ...(projectProviderUsage ? [projectProviderUsage.resync()] : []),
@@ -665,6 +712,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               await refreshCommands(current);
             if (response.events.some((event) => event.kind === 'views_updated')) await refreshCustomViews(current);
             if (
+              !hostNotifications?.usingHost() &&
               response.events.some(
                 (event) => event.kind === 'notification' || event.kind === 'notification_acknowledged',
               )
@@ -725,6 +773,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         projectChangeStreams.set(current.id, () => {
           streamWakes.delete(current.id);
           stopStream();
+          hostNotifications?.stop();
           realtimeChannels?.close(current.apiPath);
           handshakeGap.stop();
           unfollowTicketReads();

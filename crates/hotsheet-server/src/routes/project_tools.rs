@@ -839,32 +839,8 @@ pub(crate) async fn list_notifications(
     );
     if let Some(reference) = q.checkout.as_deref() {
         if let Ok(checkout) = state.checkout_registry.resolve(reference) {
-            let linked_stores = state
-                .host
-                .locations()
-                .into_iter()
-                .filter(|(_, root)| {
-                    checkout
-                        .stores
-                        .iter()
-                        .any(|store| crate::watcher::same_path(std::path::Path::new(store), root))
-                })
-                .map(|(id, _)| id)
-                .collect::<std::collections::HashSet<_>>();
-            let recipient =
-                hotsheet_ticketing::current_user_email(std::path::Path::new(&checkout.root));
-            items.retain(|item| {
-                ((item.checkout.is_none() && item.store.is_none())
-                    || item.checkout.as_deref() == Some(checkout.id.as_str())
-                    || item
-                        .store
-                        .as_ref()
-                        .is_some_and(|store| linked_stores.contains(store)))
-                    && item
-                        .recipient
-                        .as_deref()
-                        .is_none_or(|who| recipient.as_deref() == Some(who))
-            });
+            let audience = notifications::InboxAudience::for_checkout(&state, checkout);
+            items.retain(|item| audience.contains(item));
         } else {
             // Legacy clients used arbitrary checkout labels before the registry linked stores.
             items.retain(|item| item.checkout.as_deref() == Some(reference));

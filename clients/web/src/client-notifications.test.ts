@@ -43,6 +43,32 @@ describe('client notification inbox (HS2-ZP869N)', () => {
     expect(inbox.items(project.id)).toEqual([]);
   });
 
+  it('HS2-5K3XFW presents all replayed ids once while a baseline blocks the queued reads', async () => {
+    let finish: ((items: ClientNotification[]) => void) | undefined;
+    const first = new Promise<ClientNotification[]>((resolve) => {
+      finish = resolve;
+    });
+    const notifications = vi
+      .fn()
+      .mockReturnValueOnce(first)
+      .mockResolvedValue([notification('one'), notification('two'), notification('seen', true)]);
+    const present = vi.fn<(project: Project, item: ClientNotification) => void>();
+    const inbox = createClientNotifications({
+      api: () => ({ notifications, acknowledgeNotification: vi.fn() }),
+      present,
+    });
+    const pending = [
+      inbox.refresh(project),
+      inbox.refresh(project, ['one']),
+      inbox.refresh(project, ['two', 'one', 'seen']),
+      inbox.refresh(project),
+    ];
+    finish?.([]);
+    await Promise.all(pending);
+    expect(notifications).toHaveBeenCalledTimes(2);
+    expect(present.mock.calls.map(([, item]) => item.id)).toEqual(['one', 'two']);
+  });
+
   it('keeps a later live refresh after an older load resolves', async () => {
     let finishFirst: ((items: ClientNotification[]) => void) | undefined;
     const first = new Promise<ClientNotification[]>((resolve) => {

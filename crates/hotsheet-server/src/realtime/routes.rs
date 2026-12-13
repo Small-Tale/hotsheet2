@@ -7,7 +7,7 @@
 
 use super::{
     ChannelHub, ChannelName, ClientMessage, Cursor, Delta, REALTIME_PROTOCOL, ServerMessage,
-    Topics, systems_capacity,
+    Topics, host_notifications, systems_capacity,
 };
 use crate::AppState;
 use axum::Extension;
@@ -208,7 +208,7 @@ impl<'a> Connection<'a> {
             .await?;
             return Err(End::Close("incompatible protocol".into()));
         }
-        // Checkout capacity's permission must still be current after waiting for hello.
+        // The checkout-bound grants must still be current after waiting for hello.
         if self.capacity_scope.is_some() {
             self.recheck_remote()?;
         }
@@ -219,17 +219,14 @@ impl<'a> Connection<'a> {
         wake.mark_unchanged();
         let mut capacity_wake = self.hub.subscribe_capacity_wake();
         capacity_wake.mark_unchanged();
-        let delta = self.hub.delta(resume, &self.hub_topics, &self.seen);
+        let delta = self.visible_delta(resume).await;
         self.send(&ServerMessage::Welcome {
             protocol: REALTIME_PROTOCOL,
             epoch: self.hub.epoch(),
             seq: delta.seq,
             heartbeat_ms: u64::try_from(self.state.realtime.heartbeat().as_millis())
                 .unwrap_or(u64::MAX),
-            available_topics: self
-                .capacity_scope
-                .as_ref()
-                .map(|_| [systems_capacity::TOPIC]),
+            available_topics: available_topics(self.capacity_scope.as_deref()),
         })
         .await?;
         self.deliver(delta).await?;
@@ -242,7 +239,7 @@ impl<'a> Connection<'a> {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    let delta = self.hub.delta(Some(self.cursor), &self.hub_topics, &self.seen);
+                    let delta = self.visible_delta(Some(self.cursor)).await;
                     if !delta.is_empty() {
                         heartbeat.reset();
                     }
@@ -252,7 +249,7 @@ impl<'a> Connection<'a> {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    let delta = self.hub.delta(Some(self.cursor), &self.hub_topics, &self.seen);
+                    let delta = self.visible_delta(Some(self.cursor)).await;
                     if !delta.is_empty() {
                         heartbeat.reset();
                         self.deliver(delta).await?;
@@ -295,9 +292,7 @@ impl<'a> Connection<'a> {
                 let mut wanted = self.topics.clone();
                 wanted.add(topics).map_err(refuse)?;
                 self.set_topics(wanted);
-                let delta = self
-                    .hub
-                    .delta(Some(self.cursor), &self.hub_topics, &self.seen);
+                let delta = self.visible_delta(Some(self.cursor)).await;
                 self.deliver(delta).await
             }
             ClientMessage::Unsubscribe { topics } => {
@@ -321,6 +316,16 @@ impl<'a> Connection<'a> {
         Ok(())
     }
 
+    async fn visible_delta(&mut self, cursor: Option<Cursor>) -> Delta {
+        let delta = self.hub.delta(cursor, &self.hub_topics, &self.seen);
+        host_notifications::scope_delta(
+            self.state,
+            checkout_id(self.capacity_scope.as_deref()),
+            delta,
+        )
+        .await
+    }
+
     async fn deliver(&mut self, delta: Delta) -> Result<(), End> {
         if delta.reset {
             self.send(&ServerMessage::Reset {
@@ -330,6 +335,9 @@ impl<'a> Connection<'a> {
             .await?;
         }
         for event in &delta.events {
+            if event.topic == host_notifications::TOPIC {
+                self.recheck_remote()?;
+            }
             self.send(&ServerMessage::Event(event)).await?;
         }
         for mut latest in delta.latest {
@@ -365,13 +373,29 @@ fn wants_capacity(topics: &Topics, scope: Option<&str>) -> bool {
     scope.is_some() && topics.iter().any(|topic| topic == systems_capacity::TOPIC)
 }
 
+fn checkout_id(scope: Option<&str>) -> Option<&str> {
+    scope.and_then(|topic| topic.strip_prefix(systems_capacity::PRIVATE_PREFIX))
+}
+
+fn available_topics(scope: Option<&str>) -> Option<[&'static str; 2]> {
+    scope.map(|_| [systems_capacity::TOPIC, host_notifications::TOPIC])
+}
+
 fn scoped_topics(topics: &Topics, scope: Option<&str>) -> Topics {
-    match scope {
-        Some(scope) if wants_capacity(topics, Some(scope)) => {
-            topics.clone().with_systems_capacity(scope)
+    let mut authorized = topics.clone();
+    if let Some(scope) = scope {
+        if wants_capacity(topics, Some(scope)) {
+            authorized = authorized.with_private_topic(systems_capacity::TOPIC, scope);
         }
-        _ => topics.clone(),
+        if topics
+            .iter()
+            .any(|topic| topic == host_notifications::TOPIC)
+        {
+            authorized = authorized
+                .with_private_topic(host_notifications::TOPIC, host_notifications::PRIVATE_TOPIC);
+        }
     }
+    authorized
 }
 
 fn scoped_seen(mut seen: HashMap<String, u64>, scope: Option<&str>) -> HashMap<String, u64> {
@@ -400,7 +424,7 @@ struct PollReply {
     events: Vec<super::MustEvent>,
     latest: Vec<super::LatestEvent>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    available_topics: Option<[&'static str; 1]>,
+    available_topics: Option<[&'static str; 2]>,
 }
 
 impl PollReply {
@@ -413,7 +437,7 @@ impl PollReply {
             reset: delta.reset,
             events: delta.events,
             latest: delta.latest,
-            available_topics: scope.map(|_| [systems_capacity::TOPIC]),
+            available_topics: available_topics(scope),
         }
     }
 }
@@ -489,6 +513,27 @@ struct ProtocolMismatch {
     protocol: u32,
 }
 
+fn poll_denial(
+    state: &AppState,
+    headers: &HeaderMap,
+    local: bool,
+    access: Option<&Extension<crate::tls::CertificateAccess>>,
+) -> Option<Response> {
+    if !local && crate::routes::remote_auth::session(state, headers, false, false).is_err() {
+        return Some((StatusCode::UNAUTHORIZED, "remote session revoked").into_response());
+    }
+    if access.is_some_and(|Extension(access)| !access.allows(false)) {
+        return Some(
+            (
+                StatusCode::FORBIDDEN,
+                "client certificate is not authorized",
+            )
+                .into_response(),
+        );
+    }
+    None
+}
+
 /// `GET /rt/{channel}/poll`: returns at once with anything the client has not seen, or with the
 /// handshake (no cursor yet); otherwise waits up to `wait_ms` for the next publish. A stopping
 /// server ends the wait with an empty reply.
@@ -540,21 +585,9 @@ pub(crate) async fn channel_poll(
     let hub = state.realtime.hub(channel);
     let capacity_scope = systems_capacity::scope(&state, channel, &params).await;
     if capacity_scope.is_some()
-        && !local
-        && crate::routes::remote_auth::session(&state, &headers, false, false).is_err()
+        && let Some(denial) = poll_denial(&state, &headers, local, access.as_ref())
     {
-        return (StatusCode::UNAUTHORIZED, "remote session revoked").into_response();
-    }
-    if capacity_scope.is_some()
-        && access
-            .as_ref()
-            .is_some_and(|Extension(access)| !access.allows(false))
-    {
-        return (
-            StatusCode::FORBIDDEN,
-            "client certificate is not authorized",
-        )
-            .into_response();
+        return denial;
     }
     let scope = capacity_scope.as_deref();
     let wants_capacity = wants_capacity(&request.topics, scope);
@@ -570,35 +603,45 @@ pub(crate) async fn channel_poll(
     wake.mark_unchanged();
     let mut capacity_wake = hub.subscribe_capacity_wake();
     capacity_wake.mark_unchanged();
-    let delta = hub.delta(request.cursor, &topics, &seen);
-    if request.cursor.is_none() || !delta.is_empty() || request.wait.is_zero() {
-        return Json(PollReply::new(hub, delta, scope)).into_response();
-    }
-    let until = tokio::time::sleep(request.wait);
-    tokio::pin!(until);
-    loop {
-        tokio::select! {
-            () = &mut until => break,
-            _ = wake.changed() => {}
-            _ = capacity_wake.changed(), if wants_capacity => {}
-            () = state.stopping() => break,
+    let checkout = checkout_id(scope);
+    let wants_notifications = topics
+        .iter()
+        .any(|topic| topic == host_notifications::PRIVATE_TOPIC);
+    let mut cursor = request.cursor;
+    let mut delta =
+        host_notifications::scope_delta(&state, checkout, hub.delta(cursor, &topics, &seen)).await;
+    let waited = cursor.is_some() && delta.is_empty() && !request.wait.is_zero();
+    if waited {
+        let until = tokio::time::sleep(request.wait);
+        tokio::pin!(until);
+        loop {
+            cursor = Some(Cursor {
+                epoch: hub.epoch(),
+                after: delta.seq,
+            });
+            let done = tokio::select! {
+                () = &mut until => true,
+                _ = wake.changed() => false,
+                _ = capacity_wake.changed(), if wants_capacity => false,
+                () = state.stopping() => true,
+            };
+            delta = host_notifications::scope_delta(
+                &state,
+                checkout,
+                hub.delta(cursor, &topics, &seen),
+            )
+            .await;
+            if done || !(wants_capacity || wants_notifications) || !delta.is_empty() {
+                break;
+            }
         }
-        if !wants_capacity || !hub.delta(request.cursor, &topics, &seen).is_empty() {
-            break;
-        }
     }
-    if !local && crate::routes::remote_auth::session(&state, &headers, false, false).is_err() {
-        return (StatusCode::UNAUTHORIZED, "remote session revoked").into_response();
+    // Recheck after a wait or an audience lookup before sending any checkout-bound data.
+    if (waited || scope.is_some())
+        && let Some(denial) = poll_denial(&state, &headers, local, access.as_ref())
+    {
+        return denial;
     }
-    // HS2-KY2BV7: a certificate revoked or denied during the wait gets nothing.
-    if access.is_some_and(|Extension(access)| !access.allows(false)) {
-        return (
-            StatusCode::FORBIDDEN,
-            "client certificate is not authorized",
-        )
-            .into_response();
-    }
-    let delta = hub.delta(request.cursor, &topics, &seen);
     Json(PollReply::new(hub, delta, scope)).into_response()
 }
 

@@ -1,8 +1,13 @@
 use hotsheet_sync::LockExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    cell::OnceCell,
+    collections::HashSet,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 
 use crate::AppState;
 use crate::events::ChangeEvent;
@@ -102,11 +107,80 @@ impl NotificationHub {
             .cloned()
             .collect()
     }
+    pub(crate) fn visible_ids(
+        &self,
+        ids: &HashSet<String>,
+        audience: &InboxAudience,
+    ) -> HashSet<String> {
+        let candidates = self
+            .items
+            .lock_or_recover()
+            .iter()
+            .filter(|item| ids.contains(&item.id))
+            .cloned()
+            .collect::<Vec<_>>();
+        // Resolve Git identity outside the inbox lock, at most once for the entire batch.
+        candidates
+            .into_iter()
+            .filter(|item| audience.contains(item))
+            .map(|item| item.id)
+            .collect()
+    }
+
     pub fn acknowledge(&self, id: &str) -> Option<Notification> {
         let mut items = self.items.lock_or_recover();
         let n = items.iter_mut().find(|v| v.id == id)?;
         n.acknowledged = true;
         Some(n.clone())
+    }
+}
+
+/// The same checkout, linked-store and recipient audience used by the inbox and its host feed.
+pub(crate) struct InboxAudience {
+    checkout: String,
+    root: PathBuf,
+    stores: HashSet<String>,
+    recipient: OnceCell<Option<String>>,
+}
+
+impl InboxAudience {
+    pub(crate) fn for_checkout(
+        state: &AppState,
+        checkout: hotsheet_ticketing::checkouts::Checkout,
+    ) -> Self {
+        let stores = state
+            .host
+            .locations()
+            .into_iter()
+            .filter(|(_, root)| {
+                checkout
+                    .stores
+                    .iter()
+                    .any(|store| crate::watcher::same_path(std::path::Path::new(store), root))
+            })
+            .map(|(id, _)| id)
+            .collect();
+        Self {
+            checkout: checkout.id,
+            root: PathBuf::from(checkout.root),
+            stores,
+            recipient: OnceCell::new(),
+        }
+    }
+
+    pub(crate) fn contains(&self, notification: &Notification) -> bool {
+        ((notification.checkout.is_none() && notification.store.is_none())
+            || notification.checkout.as_deref() == Some(self.checkout.as_str())
+            || notification
+                .store
+                .as_ref()
+                .is_some_and(|store| self.stores.contains(store)))
+            && notification.recipient.as_deref().is_none_or(|who| {
+                self.recipient
+                    .get_or_init(|| hotsheet_ticketing::current_user_email(&self.root))
+                    .as_deref()
+                    == Some(who)
+            })
     }
 }
 

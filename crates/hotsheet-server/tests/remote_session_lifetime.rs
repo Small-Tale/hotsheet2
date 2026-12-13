@@ -525,7 +525,10 @@ async fn hs2_5k3xfw_systems_capacity_checks_remote_authorization_before_initial_
     }
     let welcome: Value =
         serde_json::from_str(next(&mut observer).await.to_text().unwrap()).unwrap();
-    assert_eq!(welcome["available_topics"], json!(["systems_capacity"]));
+    assert_eq!(
+        welcome["available_topics"],
+        json!(["systems_capacity", "notifications"])
+    );
     let retained: Value =
         serde_json::from_str(next(&mut observer).await.to_text().unwrap()).unwrap();
     assert_eq!(retained["topic"], "systems_capacity");

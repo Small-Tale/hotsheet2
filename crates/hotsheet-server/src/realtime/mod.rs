@@ -17,6 +17,7 @@
 //! publish through [`Realtime`]; each channel's ticket wires its own producers and consumers.
 
 pub(crate) mod demand;
+mod host_notifications;
 pub(crate) mod mirror;
 pub(crate) mod routes;
 mod systems_capacity;
@@ -222,8 +223,8 @@ impl Topics {
 
     /// Add a private topic after the route has verified the owning checkout. Wire
     /// topics cannot contain its control-character prefix or match it by wildcard.
-    fn with_systems_capacity(mut self, topic: &str) -> Self {
-        self.0.remove(systems_capacity::TOPIC);
+    fn with_private_topic(mut self, wire: &str, topic: &str) -> Self {
+        self.0.remove(wire);
         self.0.insert(topic.to_owned());
         self
     }
@@ -417,7 +418,7 @@ pub(crate) enum ServerMessage<'a> {
         seq: u64,
         heartbeat_ms: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
-        available_topics: Option<[&'static str; 1]>,
+        available_topics: Option<[&'static str; 2]>,
     },
     /// The client's cursor cannot be resumed; it re-reads its state and continues from `seq`.
     Reset {

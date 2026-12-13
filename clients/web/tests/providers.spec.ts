@@ -129,6 +129,134 @@ test('routes live server notices into the project inbox and bell (HS2-ZP869N)', 
   }
 });
 
+test('HS2-5K3XFW replays host notifications while hidden and reconciles inbox acknowledgements', async ({
+  page,
+}, testInfo) => {
+  const server = await realTicketServer();
+  try {
+    await mockProject(page);
+    // The stock HS2-ZP869N case covers legacy delivery. Here only the real host channel gets events.
+    const apiPath = '/__hotsheet/project-api/demo-checkout';
+    await page.route(`**${apiPath}/notifications**`, async (route) => {
+      const incoming = new URL(route.request().url());
+      const path = incoming.pathname.slice(apiPath.length);
+      if (path === '/notifications') incoming.searchParams.set('checkout', server.checkoutId);
+      const response = await proxyFetch(route, {
+        url: `${server.url}${path}${incoming.search}`,
+        headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+        timeout: 60_000,
+      });
+      await route.fulfill({ response });
+    });
+    await page.route(`**${apiPath}/ws/poll*`, (route) =>
+      route.fulfill({ json: { cursor: 0, events: [], overflow: false } }),
+    );
+    await page.routeWebSocket(
+      (url) => url.pathname === `${apiPath}/ws/sync`,
+      () => {},
+    );
+
+    const delivered: string[] = [];
+    let peer: WebSocket | undefined;
+    let welcomes = 0;
+    const upstreamUrl = new URL('/rt/host/ws', server.url);
+    upstreamUrl.protocol = 'ws:';
+    upstreamUrl.searchParams.set('secret', server.secret);
+    upstreamUrl.searchParams.set('checkout', server.checkoutId);
+    await page.routeWebSocket(
+      (url) => url.pathname === `${apiPath}/rt/host/ws`,
+      (socket) => {
+        const upstream = openUpstreamSocket(socket, upstreamUrl);
+        if (!upstream) return;
+        peer = upstream;
+        const pending: Array<string | Buffer> = [];
+        socket.onMessage((message) => {
+          if (upstream.readyState === WebSocket.OPEN) upstream.send(message);
+          else pending.push(message);
+        });
+        upstream.on('open', () => {
+          for (const message of pending.splice(0)) upstream.send(message);
+        });
+        upstream.on('message', (message: Buffer, binary) => {
+          if (upstream.readyState !== WebSocket.OPEN || binary) return;
+          const wire = message.toString('utf8');
+          const frame = JSON.parse(wire) as { type: string; topic?: string; data?: { kind: string } };
+          if (frame.type === 'welcome') welcomes++;
+          if (frame.type === 'event' && frame.topic === 'notifications') {
+            delivered.push(wire);
+          }
+          socket.send(wire);
+        });
+      },
+    );
+    const browserNotices: string[] = [];
+    await page.exposeFunction('recordSyntheticBrowserNotice', (body: string) => {
+      browserNotices.push(body);
+    });
+    await page.addInitScript(() => {
+      function SyntheticNotification(_title: string, options: { body: string }) {
+        Reflect.apply(Reflect.get(window, 'recordSyntheticBrowserNotice'), window, [options.body]);
+      }
+      Object.defineProperty(SyntheticNotification, 'permission', { value: 'granted' });
+      Object.defineProperty(window, 'Notification', { configurable: true, value: SyntheticNotification });
+    });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByRole('button', { name: 'Notifications View' }).click();
+    const center = page.locator('[data-component="notification-center"]');
+    await expect(center).toBeVisible();
+    await expect.poll(() => welcomes).toBe(1);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+
+    const currentPeer = peer;
+    expect(currentPeer).toBeDefined();
+    currentPeer?.close();
+    const publish = (message: string) =>
+      server.request<{ id: string }>('/notifications', 'POST', {
+        checkout: server.checkoutId,
+        message,
+      });
+    const alpha = 'Synthetic host notice Alpha';
+    const beta = 'Synthetic host notice Beta';
+    await publish(alpha);
+    const second = await publish(beta);
+    await expect.poll(() => welcomes).toBeGreaterThan(1);
+    await expect.poll(() => [...browserNotices].sort()).toEqual([alpha, beta]);
+    await expect.poll(() => delivered.length).toBe(2);
+    expect(delivered.every((wire) => !wire.includes('Synthetic host notice'))).toBe(true);
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    for (const [width, height, label] of [
+      [1440, 900, 'wide'],
+      [1024, 800, 'medium'],
+      [390, 844, 'phone'],
+      [1440, 900, 'wide-return'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(center.getByText(alpha)).toBeInViewport();
+      await expect(center.getByText(beta)).toBeInViewport();
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: testInfo.outputPath(`host-notifications-${label}.png`) });
+    }
+    await page.getByRole('button', { name: `Mark ${alpha} as read` }).click();
+    await server.request(`/notifications/${second.id}/ack`, 'POST');
+    await expect(center.getByText(alpha)).toHaveCount(0);
+    await expect(center.getByText(beta)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Last 24 Hours' }).click();
+    await expect(center.getByText(alpha)).toBeVisible();
+    await expect(center.getByText(beta)).toBeVisible();
+    expect(browserNotices).toHaveLength(2);
+  } finally {
+    await server.stop(page);
+  }
+});
+
 test('opens the Workers workspace and its shared ticket summary (HS2-E9SR7R)', async ({ page }) => {
   await mockProject(page);
   await page.setViewportSize({ width: 1440, height: 844 });
