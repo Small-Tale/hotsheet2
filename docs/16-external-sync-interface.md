@@ -1,10 +1,12 @@
 # 16. Pluggable Ticket-Provider Interface
 
-> **Status: Partial implementation (HS2-QJ5TCT/HS2-ZVZP80, 2026-08-26).** This supersedes the
-> sync-first design from HS2-CARMDM. Hot Sheet's git-backed files remain the
-> default and fullest-featured ticket provider, but they are no longer required.
-> GitHub Issues, GitLab Issues, Jira, and future trackers may be authoritative
-> providers directly, without a parallel Hot Sheet ticket repository.
+> **Status: Shipped core provider interface.** Hot Sheet's Git-backed files
+> remain the default and fullest-featured provider. GitHub Issues, GitLab Issues,
+> and Jira can hold the authoritative ticket records directly (HS2-ZVZP80,
+> HS2-A90JRH, HS2-JAXS4Z). Capabilities vary by provider (§16.4). §16.1 describes
+> shipped runtime-loaded operations, including GitHub webhook issue rereads,
+> and the remaining migration verification (HS2-5P32MR).
+> This supersedes the sync-first design (HS2-CARMDM).
 
 ## 16.1 Product rule
 
@@ -85,12 +87,14 @@ use an approved first-party package advertising attachment streaming. The
 same qualified source supplies metadata and bytes, with the host retaining
 visibility checks and HTTP Range handling. Earlier packages use the native
 read path.
+
 The server authenticates GitHub webhook deliveries against the bound source.
 Its authoritative issue reread uses the exact approved package when it
 supports the detail route, with native detail as the pre-dispatch fallback.
 Signature validation, source rechecks, deduplication and event publication
 remain in the server. Orchestration routing and full upgrade acceptance
 remain part of HS2-5P32MR.
+
 The shared first-party adapter projects saved connection metadata into the runtime
 configuration and accepts the token resolved by the host. It keeps key references
 and webhook configuration in the host and preserves the connection's qualified ID.
