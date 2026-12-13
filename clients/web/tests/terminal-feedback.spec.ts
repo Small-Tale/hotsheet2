@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture, project } from './terminal-feedback-fixture';
 
 test.use({ deviceScaleFactor: 2 });
@@ -453,7 +454,7 @@ test('fills fixed 80 by 24 Nano grids without stretching and keeps every dedicat
   await expect(page.locator('kui-select[name="terminal-grouping"]')).toHaveCount(0);
   const wideAspect = (await assertGridGeometry()).aspect,
     wideFont = await preview.getAttribute('data-font-size');
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await expect(preview).toHaveAttribute('data-font-size', wideFont!);
   await page.screenshot({
     path: 'target/visual-captures/hs2-hpjb1k-canonical-grid-post-paint-after.png',
@@ -1727,7 +1728,7 @@ async function assertMagnifiedKeyBar(
         .map((animation) => animation.finished.catch(() => undefined)),
     );
   });
-  await page.waitForTimeout(400);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: test.info().outputPath('hs2-cks78m-magnified-key-bar.png') });
 }
 

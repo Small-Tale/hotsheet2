@@ -3,6 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { routeEmptyJobs } from './empty-jobs-route';
 import { openMockedProject } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 
 const project = {
   id: 'saved-views',
@@ -199,7 +200,7 @@ test('creates, renames, deletes, and shares a custom ticket view', async ({ page
   await page.setViewportSize({ width: 1440, height: 900 });
   await query.fill('tag:docs ');
   await expect(dialog.locator('[data-component="search-field-token"]')).toContainText('tag:docs');
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({
     path: 'target/visual-captures/hs2-r7gpjm-create-view-wide.png',
     clip: { x: 430, y: 175, width: 580, height: 550 },
@@ -216,7 +217,7 @@ test('creates, renames, deletes, and shares a custom ticket view', async ({ page
   await page.getByRole('button', { name: 'More Actions for Needs docs' }).click();
   const menu = page.locator('[data-context-menu="saved-view"]');
   await expect(menu.getByRole('menu', { name: /View Actions$/ })).toBeVisible();
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({
     path: 'target/visual-captures/hs2-r7gpjm-view-menu-wide.png',
     clip: { x: 0, y: 260, width: 520, height: 400 },
@@ -228,7 +229,7 @@ test('creates, renames, deletes, and shares a custom ticket view', async ({ page
   await dialog.getByRole('textbox', { name: 'View Name' }).fill('Documentation');
   await query.fill('tag:client ');
   await expect(dialog.locator('[data-component="search-field-token"]')).toContainText('tag:client');
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({
     path: 'target/visual-captures/hs2-r7gpjm-edit-view-wide.png',
     clip: { x: 430, y: 175, width: 580, height: 550 },
@@ -254,7 +255,7 @@ test('creates, renames, deletes, and shares a custom ticket view', async ({ page
   await savedRow.click({ button: 'right' });
   const narrowMenu = page.locator('[data-context-menu="saved-view"]');
   await expect(narrowMenu.getByRole('menu', { name: /View Actions$/ })).toBeVisible();
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({
     path: 'target/visual-captures/hs2-r7gpjm-view-menu-narrow.png',
     clip: { x: 0, y: 230, width: 420, height: 430 },

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
+import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { activityEvent, type ServerActivity } from './server-event-fixtures';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -144,21 +145,22 @@ test('HS2-BS0XFK docks the announcer under a resizable separator in the sidebar 
     .toBe(true);
   if (captureDir) {
     // Captures wait for the Workbench's rail motion across the desktop/phone boundary to settle.
-    await page.waitForTimeout(500);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `${captureDir}/hs2-bs0xfk-corner-narrow.png` });
   }
   await page.getByRole('button', { name: 'Show Project Sidebar' }).click();
   await expect(overlay).toHaveAttribute('data-presentation', 'docked');
   await expect(overlay).toHaveCount(1);
   if (captureDir) {
-    await page.waitForTimeout(400);
+    await expectProjectSidebarLayout(page, true);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `${captureDir}/hs2-bs0xfk-docked-narrow.png` });
   }
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'false');
   await expect(overlay).toHaveCount(1);
   if (captureDir) {
-    await page.waitForTimeout(500);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `${captureDir}/hs2-bs0xfk-return-wide.png` });
   }
 });

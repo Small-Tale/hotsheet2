@@ -131,17 +131,20 @@ test('HS2-NBDXPW saves presets and Custom through the real project API, shows th
     await page.screenshot({ path: test.info().outputPath('development-strategy-light-medium.png') });
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.setViewportSize({ width: 390, height: 760 });
-    await page.waitForTimeout(500);
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+    await waitForSettledMotion(page);
     await expect(settings).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath('development-strategy-dark-phone.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(500);
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'false');
+    await waitForSettledMotion(page);
     await expect(settings).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.mouse.move(720, 500);
     await page.mouse.wheel(0, -4000);
-    await page.waitForTimeout(250);
+    await expect(settings.getByRole('combobox', { name: 'Project Strategy' })).toBeInViewport({ ratio: 1 });
+    await waitForSettledMotion(page);
     await page.screenshot({ path: test.info().outputPath('development-strategy-dark-returned-wide.png') });
   } finally {
     await server.stop(page);

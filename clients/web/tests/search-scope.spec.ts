@@ -3,6 +3,7 @@ import { expect, type Locator, type Page, test } from '@playwright/test';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { phoneReaderViews, phoneTicketView } from './phone-stack';
+import { waitForSettledMotion } from './settled-motion';
 
 // Search scope across the built-in views: searching from Trash searches only Trash (HS2-S6TXSW), and
 // any other search can switch into All Tickets from its floating toolbar (HS2-4J6764).
@@ -332,7 +333,7 @@ for (const width of [1280, 390]) {
     expect([...new Set(searches)]).toEqual(['trash']);
     // Let the overlay sidebar finish sliding in before the after-capture.
     await expect(page.locator('#app-left-rail .kui-workbench__panel-content')).toHaveCSS('transform', 'none');
-    await page.waitForTimeout(300);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-s6txsw-trash-search-${width}.png` });
 
     // Searching from Queue never counts Trash, which keeps its plain total.
@@ -460,7 +461,7 @@ for (const width of [1280, 390]) {
     await expect(viewCount(navigation, 'Trash')).not.toHaveAttribute('data-search-count', 'true');
     await expect(navigation.locator('[aria-current]')).toHaveCount(0);
     await expect(page.locator('#app-left-rail .kui-workbench__panel-content')).toHaveCSS('transform', 'none');
-    await page.waitForTimeout(300);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-4j6764-all-tickets-sidebar-${width}.png` });
     await closeOverlaySidebar(page);
 
@@ -483,7 +484,7 @@ for (const width of [1280, 390]) {
         'Archive Column',
       ]);
     await expect(board.locator('[data-ticket-slug="HS2-BACK01"]')).toHaveCount(1);
-    await page.waitForTimeout(300);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-4j6764-all-tickets-columns-${width}.png` });
     // The toolbar paints above the board columns, not under them.
     expect(

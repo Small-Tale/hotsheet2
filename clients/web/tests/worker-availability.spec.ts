@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 const execute = promisify(execFile);
 
@@ -114,19 +115,21 @@ test('HS2-KX87JC replays a short worker lease into the rebuilt Workers view with
     await expect.poll(async () => (await view()).past_workers, { timeout: 30_000 }).toBeGreaterThan(0);
     await expect(column).toHaveCount(0, { timeout: 35_000 });
     await page.setViewportSize({ width: 900, height: 750 });
-    await page.waitForTimeout(500);
+    await waitForSettledMotion(page);
     await page.evaluate(() => {
       window.scrollTo(0, 0);
     });
     await page.screenshot({ path: test.info().outputPath('workers-medium-expired.png') });
     await page.setViewportSize({ width: 390, height: 760 });
-    await page.waitForTimeout(500);
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+    await waitForSettledMotion(page);
     await page.evaluate(() => {
       window.scrollTo(0, 0);
     });
     await page.screenshot({ path: test.info().outputPath('workers-phone-expired.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(500);
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'false');
+    await waitForSettledMotion(page);
     await page.evaluate(() => {
       window.scrollTo(0, 0);
     });

@@ -2609,7 +2609,7 @@ test('round-trips RepositorySize states through reset and a post-reset edit at w
   await expect(panel).toHaveAttribute('data-level', 'critical');
   // Narrow (tall so the capture holds every entry): tables stack and long locations truncate in place.
   await page.setViewportSize({ width: 390, height: 1900 });
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await capture('critical-narrow');
   const overflow = await panel.evaluate((node) => node.scrollWidth - node.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -4142,7 +4142,7 @@ test('switches the SettingsWorkspace demo across every category, then resets (HS
         // The phone-width settings inspector takes the whole viewport, so check and capture the workspace
         // with the inspector closed, then reopen it.
         await setDemoSettingsOpen(page, false);
-        await page.waitForTimeout(400);
+        await waitForSettledMotion(page);
         for (const locator of visible) {
           await expect(locator).toBeVisible();
           await locator.scrollIntoViewIfNeeded();
@@ -5642,7 +5642,7 @@ test('shows repository comparison as a shared pressed toolbar control', async ({
   });
   await page.setViewportSize({ width: 760, height: 640 });
   await page.mouse.move(740, 620);
-  await page.waitForTimeout(150);
+  await waitForSettledMotion(page);
   await dialog.screenshot({ path: 'target/visual-captures/hs2-7cnf5b-compare-pressed-narrow.png' });
   await compare.click();
   await expect(compare).toHaveAttribute('aria-pressed', 'false');
@@ -5885,7 +5885,7 @@ test('keeps QuickTicketComposer modal focus and dismissal in Kerf DialogSurface 
   await expect(category).toHaveAttribute('open', '');
   await page.keyboard.press('Escape');
   await expect(category).not.toHaveAttribute('open');
-  await page.waitForTimeout(200);
+  await waitForSettledMotion(page);
   await expect(dialog).toHaveJSProperty('open', true);
   await page.screenshot({ path: 'target/visual-captures/hs2-sq71gk-composer-modal-wide.png', fullPage: true });
   await page.keyboard.press('Escape');
@@ -10787,7 +10787,7 @@ test('catalogs the long-press terminal edit menu and its actions (HS2-KKP8YJ)', 
     );
     await expect(menu.getByRole('menuitem')).toHaveText(['Copy Text…', 'Paste']);
     await expect(copy).toHaveCSS('cursor', 'pointer');
-    await page.waitForTimeout(300);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: test.info().outputPath(`hs2-kkp8yj-demo-${width}.png`) });
     await copy.click();
     await expect(output).toHaveText('Copy Text… → opens the terminal Copy sheet');
@@ -10808,7 +10808,7 @@ test('catalogs the long-press terminal edit menu and its actions (HS2-KKP8YJ)', 
     const copySelection = menu.getByRole('menuitem', { name: 'Copy', exact: true });
     await expect(menu.getByRole('menuitem')).toHaveText(['Copy', 'Copy Text…', 'Paste']);
     await expect(copySelection.locator('[data-lucide="copy"]')).toHaveCount(1);
-    await page.waitForTimeout(300);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: test.info().outputPath(`hs2-eyr96n-demo-${width}.png`) });
     await copySelection.click();
     await expect(output).toHaveText('Copy → copies the selected terminal text');
@@ -10832,7 +10832,7 @@ test('catalogs the terminal Copy and Paste sheets with every variant (HS2-FRB545
     await expect(copySheet).toHaveJSProperty('open', true);
     await expect(field).toHaveJSProperty('readOnly', true);
     await expect(field).toHaveValue(/All 1504 tests passed\./);
-    await page.waitForTimeout(400);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: test.info().outputPath(`hs2-frb545-copy-demo-${width}.png`) });
     await field.evaluate((node: HTMLTextAreaElement) => {
       node.setSelectionRange(0, 'line 1'.length);
@@ -10852,7 +10852,7 @@ test('catalogs the terminal Copy and Paste sheets with every variant (HS2-FRB545
     await pasteDemo.getByRole('button', { name: 'Clipboard Denied' }).click();
     await expect(pasteSheet).toContainText('Clipboard access was not allowed.');
     await pasteField.fill('ls\npwd');
-    await page.waitForTimeout(400);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: test.info().outputPath(`hs2-frb545-paste-demo-${width}.png`) });
     await pasteSheet.getByRole('button', { name: 'Paste', exact: true }).click();
     await expect(pasteSheet).toHaveJSProperty('open', false);

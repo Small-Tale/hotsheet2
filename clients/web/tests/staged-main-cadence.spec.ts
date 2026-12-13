@@ -6,6 +6,7 @@ import { expect, test } from '@playwright/test';
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 const execute = promisify(execFile);
 
@@ -81,7 +82,8 @@ test('HS2-0BJ1A3 rebuilt Workers view shows the real source cadence across sizes
     await page.setViewportSize({ width: 390, height: 760 });
     await page.locator('[data-segment-value="workers"]').first().click();
     await cadence.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+    await waitForSettledMotion(page);
     expect(
       await page.evaluate(() => {
         const rect = document.querySelector('[data-cadence-source]')?.getBoundingClientRect();
@@ -98,7 +100,8 @@ test('HS2-0BJ1A3 rebuilt Workers view shows the real source cadence across sizes
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('[data-segment-value="workers"]').first().click();
     await cadence.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'false');
+    await waitForSettledMotion(page);
     expect(
       await page.evaluate(() => {
         const rect = document.querySelector('[data-cadence-source]')?.getBoundingClientRect();

@@ -398,7 +398,7 @@ test('opens the Workers workspace and its shared ticket summary (HS2-E9SR7R)', a
     for (const width of [1440, 900, 390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       await expect(columns).toBeVisible();
-      await page.waitForTimeout(300);
+      await waitForSettledMotion(page);
       const cardWidth = await columns
         .locator('[data-ticket-qualified-id="git-local:01"]')
         .evaluate((node) => node.getBoundingClientRect().width);
@@ -1592,7 +1592,7 @@ test('keeps Git source repair controls visible after an identity mismatch (HS2-A
   const sources = page.locator('[data-component="ticket-sources-settings"]');
   await expect(sources.getByText('Identity mismatch')).toBeVisible();
   await expect(sources).toContainText('Restore the original, or remove and add this source again.');
-  await page.waitForTimeout(600);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-agc4zt-list-wide.png', fullPage: true });
   const narrowContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const narrow = await narrowContext.newPage();
@@ -1603,18 +1603,18 @@ test('keeps Git source repair controls visible after an identity mismatch (HS2-A
   await narrow.getByLabel('Settings View').click();
   const narrowSources = narrow.locator('[data-component="ticket-sources-settings"]');
   await expect(narrowSources.getByText('Identity mismatch')).toBeVisible();
-  await narrow.waitForTimeout(600);
+  await waitForSettledMotion(narrow);
   await narrow.screenshot({ path: 'target/visual-captures/hs2-agc4zt-list-narrow.png', fullPage: true });
   await sources.getByRole('button', { name: 'Edit HS git tickets' }).click();
   await expect(page.getByRole('button', { name: 'Remove from This Project…' })).toBeVisible();
   const editor = page.locator('[data-component="git-source-editor"]');
   await expect(editor.getByRole('alert')).toContainText('This path contains a different Git store.');
   await expect(editor.locator('input[type="checkbox"][name="review-unverified-recovery"]')).toHaveCount(0);
-  await page.waitForTimeout(500);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-agc4zt-mismatch-wide.png', fullPage: true });
   await narrowSources.getByRole('button', { name: 'Edit HS git tickets' }).click();
   await expect(narrow.getByRole('button', { name: 'Remove from This Project…' })).toBeVisible();
-  await narrow.waitForTimeout(500);
+  await waitForSettledMotion(narrow);
   await narrow.screenshot({ path: 'target/visual-captures/hs2-agc4zt-mismatch-narrow.png', fullPage: true });
   await narrowContext.close();
   await page.getByRole('button', { name: 'Remove from This Project…' }).click();
@@ -1651,7 +1651,7 @@ test('shows repair controls when the linked Git store is unavailable (HS2-N4X1WG
     await surface.getByLabel('Settings View').click();
     const sources = surface.locator('[data-component="ticket-sources-settings"]');
     await expect(sources.getByText('Store unavailable')).toBeVisible();
-    await surface.waitForTimeout(600);
+    await waitForSettledMotion(surface);
     return sources;
   };
 
@@ -4890,13 +4890,14 @@ test('opens the native folder chooser directly from Add project and only onboard
   const setup = page.locator('[data-ticket-source-setup-dialog]');
   await expect(setup).toHaveAttribute('open', '');
   await expect(setup).toContainText('other is open, but it does not have a ticket source yet.');
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-gcbc3e-direct-add-project-wide.png', fullPage: true });
   await page.setViewportSize({ width: 760, height: 760 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'target/visual-captures/hs2-tsxsh6-source-free-medium.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(250);
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-gcbc3e-direct-add-project-narrow.png', fullPage: true });
   await page.setViewportSize({ width: 1100, height: 760 });
   await setup.getByRole('button', { name: 'Create a Hot Sheet 2 git ticket repository', exact: true }).click();
@@ -5778,7 +5779,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   // The assets field offers the same repositories (HS2-EN1E76).
   await expect(providerForm.locator('#provider-setup-attachment-repo-listbox [data-value]')).toHaveCount(3);
   // Let the dialog's entrance animation settle before recording visual evidence.
-  await page.waitForTimeout(500);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-y5588d-edit-repositories-wide.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 900 });
   await providerForm.locator('input[name="connection-locator"]').scrollIntoViewIfNeeded();
@@ -8323,7 +8324,7 @@ test('opens, navigates, resizes, zooms, creates, hides, and restores the project
             .filter(Boolean) ?? []) as Array<{ rows: number }>;
         return claims.at(-1)?.rows ?? 0;
       });
-  await page.waitForTimeout(200);
+  await expect.poll(latestRows).toBeGreaterThan(0);
   const rowsBefore = await latestRows(),
     resizeGrip = (await handle.boundingBox())!;
   await page.mouse.move(resizeGrip.x + resizeGrip.width / 2, resizeGrip.y + resizeGrip.height / 2);
@@ -8942,7 +8943,8 @@ test('keeps the AI permission controls legible on a phone-width layout (HS2-NHRD
   await page.getByRole('button', { name: /AI tools/ }).click();
   await page.getByRole('button', { name: 'Hide Settings Sidebar' }).click();
   await expect(page.getByRole('button', { name: /AI tools/ })).toBeHidden();
-  await page.waitForTimeout(300); // Let the phone sidebar's exit transition finish before visual capture.
+  await expectProjectSidebarLayout(page, false);
+  await waitForSettledMotion(page);
   const claudeMode = page.locator('kui-select[name="ai-provider-permission-mode-claude"]');
   await expect(claudeMode).toHaveJSProperty('value', 'auto');
   await claudeMode.scrollIntoViewIfNeeded();
@@ -9055,7 +9057,7 @@ test("opens an AI shell per provider from the drawer submenu with each provider'
   await expect(drawer).toHaveAttribute('data-focus-mode', 'false');
   await expect(create).toBeVisible();
   await openSubmenu();
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   // On a phone Kerf places the submenu above or below its parent menu, never over it, so the
   // AI shell label and its sibling items stay readable (KF-5PZ768, HS2-282GTZ).
   const geometry = await parent.evaluate((item: HTMLElement) => {
@@ -9744,7 +9746,8 @@ test('keeps production workspace search and More on one row through a phone resi
       }),
     )
     .toBe(true);
-  await page.waitForTimeout(1200);
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-nzk4ka-production-phone.png' });
   await header.getByRole('button', { name: 'More Workspace Controls' }).click();
   await expect(menuOpener(header.locator('[data-workspace-overflow]'))).toHaveAttribute('aria-expanded', 'true');
@@ -9853,7 +9856,7 @@ for (const width of [2048, 760]) {
         `${coordinate}: ${Math.min(...values)}–${Math.max(...values)} across ${frames.length} frames`,
       ).toBeLessThan(2);
     }
-    await page.waitForTimeout(600);
+    await waitForSettledMotion(page);
     await page.screenshot({
       path: `target/visual-captures/hs2-3wq9a1-search-typing-stable-${width}.png`,
       clip: { x: 0, y: 0, width, height: 240 },
@@ -11832,7 +11835,7 @@ test('reuses the read-only conversation and restores borrowed terminal geometry 
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(async () => (await originalClaims()).count).toBeGreaterThan(beforeCancel.count);
   await expect.poll(async () => (await originalClaims()).last).toBe(initialGrid);
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await expect(createViewDialog).toBeHidden();
   await page.screenshot({
     path: 'target/visual-captures/hs2-6c0wzn-terminal-restored-after-cancel.png',
@@ -12378,7 +12381,7 @@ test('creates, renames, persists, and context-deletes terminal visibility groups
       return bounds ? bounds.x + bounds.width : Number.POSITIVE_INFINITY;
     })
     .toBeLessThanOrEqual(0);
-  await page.waitForTimeout(600);
+  await waitForSettledMotion(page);
   await expect(manage).toBeInViewport({ ratio: 1 });
   await expect(selector).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'target/visual-captures/hs2-kb5yy6-visibility-phone.png' });
@@ -12806,7 +12809,7 @@ for (const width of [1280, 390])
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await openRename(/Quality shell/);
     await expect(field).toHaveJSProperty('value', 'Quality shell');
-    await page.waitForTimeout(400); // let the dialog's open animation settle for the evidence capture
+    await settledAnimations(dialog);
     await page.screenshot({ path: `target/visual-captures/claude/hs2-mew525-rename-prefill-${width}.png` });
   });
 
@@ -15104,9 +15107,10 @@ test('shows the compact confidence pill on completed list rows and board cards a
   await page.setViewportSize({ width: 390, height: 844 });
   const narrowPill = pillOf('HS2-DONE01').first();
   await expect(narrowPill).toHaveText('88%');
+  await expectPhoneLayoutSettled(page);
+  await waitForSettledMotion(page);
   const [pillBox, rowBox] = await Promise.all([narrowPill.boundingBox(), doneRow.boundingBox()]);
   expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width);
-  await page.waitForTimeout(800); // let the responsive panel transition settle before capturing evidence
   await page.screenshot({ path: 'target/visual-captures/claude/hs2-a0q6g6-list-narrow.png' });
   await doneRow.screenshot({ path: 'target/visual-captures/claude/hs2-a0q6g6-row-narrow.png' });
 });
@@ -15185,7 +15189,7 @@ test('shows the live claim and its ETA in the inspector and reader headers and c
   await expect(readerNotice).toContainText('Codex is working on this.');
   await expect(readerNotice.locator('[data-claim-eta]')).toHaveText(/~4[45]m left/);
   // Evidence capture only: let the reader's open transition finish (spinners animate forever).
-  await page.waitForTimeout(600);
+  await waitForSettledMotion(page);
   await reader.screenshot({ path: test.info().outputPath('live-claim-reader-wide.png') });
 
   // Releasing the claim clears the notice from both open surfaces through the change stream.
@@ -15446,10 +15450,26 @@ test('renders an uncached ticket from its list row while the full detail loads (
   await expect(region.getByRole('heading', { name: 'Second started ticket' })).toHaveCount(0);
   await expect(third).not.toHaveAttribute('data-content-loading', 'true');
   await page.setViewportSize({ width: 390, height: 844 });
+  await expectPhoneLayoutSettled(page);
+  let phoneDetail: Route | undefined;
+  await page.route(
+    '**/tickets/*01',
+    (route) => {
+      phoneDetail = route;
+    },
+    { times: 1 },
+  );
   await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
-  await page.waitForTimeout(150);
+  await expect.poll(() => Boolean(phoneDetail)).toBe(true);
+  const phoneBody = phoneTicketView(page).locator(
+    '[data-component="ticket-inspector-body"][data-ticket-slug="HS2-DEMO01"]',
+  );
+  await expect(phoneBody).toHaveAttribute('data-content-loading', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-15833w-partial-390.png' });
-  await page.waitForTimeout(900);
+  await phoneDetail!.fallback();
+  await expect(phoneBody).not.toHaveAttribute('data-content-loading', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-15833w-loaded-390.png' });
 });
 
@@ -15551,7 +15571,7 @@ test('reopens a recently viewed ticket without the loading skeleton (HS2-4Q04Z9)
     pushed.locator('[data-component="ticket-inspector-header"][data-ticket-slug="HS2-START02"]'),
   ).toBeVisible({ timeout: 100 });
   await expect(pushed.locator('[data-component="ticket-inspector-skeleton-body"]')).toHaveCount(0);
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-4q04z9-cached-reopen-390.png' });
 });
 
@@ -17852,7 +17872,7 @@ async function uploadsToAppendOnlySource(page: Page, testInfo: TestInfo, source:
     for (const id of ['download', 'copy-reference', 'remove'])
       await expect(attachmentMenu.locator(`[data-item-id="${id}"]`)).toHaveCount(1);
     await expect(attachmentMenu.locator('[data-item-id="rename"]')).toHaveCount(0);
-    await page.waitForTimeout(400); // let the menu's open transition finish before capturing evidence
+    await waitForSettledMotion(page);
     await page.screenshot({ path: 'target/visual-captures/claude/hs2-51adsg-delete-only-menu-wide.png' });
     await page.keyboard.press('Escape');
   }
@@ -17891,7 +17911,7 @@ async function uploadsToAppendOnlySource(page: Page, testInfo: TestInfo, source:
     await openAttachmentsOnPhone();
     await panel.getByRole('button', { name: 'More Actions for trace.log' }).click();
     await expect(attachmentMenu).toHaveAttribute('data-kind', 'remote');
-    await page.waitForTimeout(400); // let the menu's open transition finish before capturing evidence
+    await waitForSettledMotion(page);
     await page.screenshot({ path: 'target/visual-captures/claude/hs2-51adsg-delete-only-menu-narrow.png' });
     await attachmentMenu.locator('[data-item-id="remove"]').click();
     await expect(panel.locator('[data-component="ticket-attachment-item"]')).toHaveCount(1);
@@ -17977,7 +17997,7 @@ test('clears prior ticket text after cancel and successful creation', async ({ p
   await launcher.click();
   await expect(title).toHaveValue('');
   await expect(details).toHaveValue('');
-  await page.waitForTimeout(350);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-90ntv5-empty-after-cancel-wide.png', fullPage: true });
   await title.fill('Created title');
   await details.fill('Created details');
@@ -17987,7 +18007,7 @@ test('clears prior ticket text after cancel and successful creation', async ({ p
   await expect(title).toHaveValue('');
   await expect(details).toHaveValue('');
   await page.setViewportSize({ width: 560, height: 760 });
-  await page.waitForTimeout(350);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-90ntv5-empty-after-create-narrow.png', fullPage: true });
 });
 
@@ -18064,7 +18084,7 @@ test('creates a ticket with a chosen priority and in Backlog from the composer (
   await expect(destination).toHaveAccessibleName('Add new ticket to Backlog');
   await destination.click();
   await expect(destination).toHaveAttribute('aria-pressed', 'true');
-  await page.waitForTimeout(350); // let the dialog's open transition settle before the evidence capture
+  await settledAnimations(dialog);
   await page.screenshot({ path: 'target/visual-captures/hs2-v72hcc-composer-wide.png' });
   await dialog.getByRole('textbox', { name: 'Ticket Title' }).fill('Prioritized backlog idea');
   await dialog.getByRole('button', { name: 'Create ticket' }).click();
@@ -18102,7 +18122,7 @@ test('creates a ticket with a chosen priority and in Backlog from the composer (
   await expect(destination).toHaveAttribute('aria-pressed', 'true');
   await expect(destination).toHaveAccessibleName('Remove new ticket from Backlog');
   await page.setViewportSize({ width: 560, height: 760 });
-  await page.waitForTimeout(350);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-v72hcc-composer-narrow.png' });
 });
 
@@ -21363,7 +21383,7 @@ test('collapses individual project command groups independently and remembers ea
     ['git push', 'git-compare-arrows'],
   ] as const)
     await expect(commands.getByRole('button', { name: title }).locator(`[data-lucide="${icon}"]`)).toBeVisible();
-  await page.waitForTimeout(220);
+  await waitForSettledMotion(page);
   await commands.screenshot({ path: 'target/visual-captures/hs2-cpz79w-command-icons-after.png' });
   await quality.click();
   await expect(quality).toHaveAttribute('aria-expanded', 'false');
@@ -21380,7 +21400,7 @@ test('collapses individual project command groups independently and remembers ea
   await expect(commands.getByRole('button', { name: 'Reqs ↔ Code' })).toBeVisible();
   await expect(commands.getByRole('button', { name: 'git status' })).toHaveCount(0);
   await page.setViewportSize({ width: 1024, height: 600 });
-  await page.waitForTimeout(220);
+  await waitForSettledMotion(page);
   await commands.screenshot({ path: 'target/visual-captures/hs2-j963jf-command-groups-narrow.png' });
   await page.reload();
   commands = page.locator('[data-component="command-navigation"]');
@@ -21442,10 +21462,10 @@ for (const viewport of [
     const [filledBox, hoveredBox] = await Promise.all([filled.boundingBox(), transparent.boundingBox()]);
     expect(Math.round(hoveredBox!.x)).toBe(Math.round(filledBox!.x));
     expect(Math.round(hoveredBox!.width)).toBe(Math.round(filledBox!.width));
-    await page.waitForTimeout(220);
+    await waitForSettledMotion(page);
     // A page clip, unlike an element screenshot, never scrolls the hovered row out from under the pointer.
     await page.screenshot({
-      path: `/tmp/claude/hs2-f9jkmj-command-rows-${viewport.width}.png`,
+      path: test.info().outputPath(`hs2-f9jkmj-command-rows-${viewport.width}.png`),
       clip: (await commands.boundingBox())!,
     });
   });
@@ -22317,7 +22337,7 @@ test('reapproves a legacy Bash answer after reviewing the exact command again (H
   await page.getByRole('button', { name: 'Hide Settings Sidebar' }).click();
   await expect(page.getByRole('button', { name: 'Show Settings Sidebar' })).toBeVisible();
   // The phone rail's exit transition can still cover the content after its toggle flips.
-  await page.waitForTimeout(350);
+  await waitForSettledMotion(page);
   await expect(remembered).toContainText(action);
   await page.screenshot({ path: 'target/visual-captures/hs2-ksy290-remembered-phone.png', fullPage: true });
 });
@@ -23016,7 +23036,7 @@ test('reviews a placeholder grant and edits its saved match in Settings (HS2-JCS
   await page.getByRole('button', { name: 'Show Settings Sidebar' }).click();
   await page.getByRole('button', { name: 'Permissions' }).click();
   await page.getByRole('button', { name: 'Hide Settings Sidebar' }).click();
-  await page.waitForTimeout(350);
+  await waitForSettledMotion(page);
   await remembered.locator('[data-action="select-permission-rule-row"]').first().dblclick();
   await editor.screenshot({ path: 'target/visual-captures/hs2-400wzz-existing-flow-phone.png' });
   await editor.getByRole('button', { name: 'Regex', exact: true }).click();
@@ -23604,10 +23624,11 @@ test('uses selected-answer toolbar menus for decisions, duration, and deletion (
   await expect(dialog).toContainText('2 selected');
   await bulk.click();
   await expect(page.getByRole('menuitem', { name: 'Remember Until Hot Sheet Restarts' })).toBeVisible();
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-x4es6z-menu-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(300);
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-x4es6z-menu-phone.png' });
   await page.getByRole('menuitem', { name: 'Remember Until Hot Sheet Restarts' }).click();
   await expect(dialog).toContainText('Updated 2 of 2 answers');
@@ -24132,7 +24153,7 @@ for (const width of [1280, 390]) {
         overflow: false,
       },
     });
-    await page.waitForTimeout(1_200);
+    await waitForSettledMotion(page);
     await expect.poll(() => columns.evaluateAll((nodes) => nodes.map((node) => node.scrollTop))).toEqual(before);
     await page.screenshot({
       path: `target/visual-captures/hs2-0m3ds2-board-after-${browserName}-${width}.png`,
@@ -24868,7 +24889,7 @@ test('lays the corrupt row icon beside its text for a real server diagnostic (HS
       expect(layout.message.bottom).toBeLessThanOrEqual(layout.row.bottom - 8);
       expect(layout.row.right).toBeLessThanOrEqual(width);
       // Let the narrow layout's sidebar slide finish before capturing the visual QA evidence.
-      await page.waitForTimeout(1000);
+      await waitForSettledMotion(page);
       await page.screenshot({ path: test.info().outputPath(`hs2-sjvm8c-real-corrupt-row-${width}.png`) });
       if (width >= 1024) continue;
       // The narrow view picker names the visible view and offers it, like the sidebar (HS2-0VPMFS).
@@ -24889,7 +24910,7 @@ test('lays the corrupt row icon beside its text for a real server diagnostic (HS
       await expect(picker).toHaveJSProperty('value', 'errors');
       await expect.poll(pickerLabel).toBe('Ticket errors');
       await expect(corrupt).toContainText(created.slug);
-      await page.waitForTimeout(400);
+      await waitForSettledMotion(page);
       await page.screenshot({ path: test.info().outputPath('hs2-0vpmfs-picker-ticket-errors-390.png') });
     }
     await corrupt.getByRole('button', { name: `Open recovery for ${created.slug}` }).click();
@@ -27221,7 +27242,8 @@ test('edits and clears the Started phase without changing lifecycle status', asy
   await expect(phase).toHaveText('Started');
   await status.locator('[data-inspector-status-menu] > button').click();
   await status.locator('[data-ticket-status="started"]').hover();
-  await page.waitForTimeout(300);
+  await expect(status.locator('[data-started-phase=""]')).toBeVisible();
+  await waitForSettledMotion(page);
   for (const startedPhase of [
     '',
     'analyzing',
@@ -27272,7 +27294,7 @@ test('edits and clears the Started phase without changing lifecycle status', asy
     .screenshot({ path: 'target/visual-captures/hs2-hhkjsc-phase-narrow.png' });
   await phoneStatus.locator('[data-inspector-status-menu] > button').click();
   await phoneStatus.locator('[data-ticket-status="started"]').hover();
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-hhkjsc-menu-narrow.png' });
   await phoneStatus.locator('[data-started-phase=""]').click();
   await expect.poll(() => patches.at(-1)?.started_phase).toBeNull();
@@ -27421,7 +27443,7 @@ test('adapts the production AppShell below the former 1024 by 600 desktop floor'
   await expect(phoneTopView(page)).toBeVisible();
   await expect(page.locator('kui-select[name="mobile-project"]')).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 600 });
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   expect((await shell.boundingBox())?.height).toBe(600);
   await page.screenshot({ path: 'target/visual-captures/hs2-501eph-production-shell-floor.png', fullPage: true });
 });
@@ -27431,7 +27453,7 @@ test('shows reactive open and Up Next counts immediately above Drive', async ({ 
   await page.goto('/');
   await openMockedProject(page);
   await expect(page.locator('[data-project-dialog]')).toBeHidden();
-  await page.waitForTimeout(400);
+  await waitForSettledMotion(page);
   const sidebar = page.locator('#app-left-rail'),
     summary = sidebar.locator('[data-work-summary]'),
     drive = sidebar.locator('[data-component="drive-control"]');
@@ -28204,14 +28226,15 @@ test('restores an optimistically dismissed permission only when communication fa
   await expect(popup.getByRole('alert')).toContainText(
     'Could not send the permission decision. Permission bridge unavailable',
   );
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({
     path: 'target/visual-captures/hs2-66tbwx-permission-failure-restored-wide.png',
     fullPage: true,
   });
   await page.setViewportSize({ width: 760, height: 640 });
   await expect(popup).toBeInViewport();
-  await page.waitForTimeout(250);
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({
     path: 'target/visual-captures/hs2-66tbwx-permission-failure-restored-narrow.png',
     fullPage: true,
@@ -28739,7 +28762,7 @@ for (const width of [390, 1280] as const)
     const menu = sidebar.getByRole('menu', { name: 'Drive Provider, Model, and Effort Options' });
     await expect(menu).toContainText('Destination');
     await expect(menu).toContainText('codex-main');
-    await page.waitForTimeout(250);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-fwce1y-drive-destination-${width}.png` });
     await page.mouse.click(1, 1);
     await drive.click();
@@ -28903,7 +28926,7 @@ for (const width of [1280] as const)
         return Math.min(box.lastBottom, box.formTop) - Math.max(box.lastTop, box.transcriptTop);
       })
       .toBeGreaterThanOrEqual(24);
-    await page.waitForTimeout(300);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-szzgc6-default-drawer-stuck-draft-${width}.png` });
     const compactForm = (await geometry()).form;
     // Maximized, the chat is tall again: the full banner and a six-row draft return.
@@ -29561,7 +29584,7 @@ test('moves the chat model selector and export into the drawer and dialog toolba
       .first(),
   ).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-59f7wk-dialog-menu-open-1280.png' });
-  await page.waitForTimeout(350);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-xwsxwd-dialog-menu-open-1280.png' });
   await page.keyboard.press('Escape');
   await expect(dialog).toBeVisible();
@@ -29631,7 +29654,8 @@ test('keeps the drawer chat toolbar controls inside a phone-width full-screen ch
       .first(),
   ).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-59f7wk-drawer-menu-open-390.png' });
-  await page.waitForTimeout(350);
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-xwsxwd-drawer-menu-open-390.png' });
 });
 
@@ -29785,7 +29809,7 @@ test('omits effort after selecting a model that does not support it', async ({ p
   await expect(settings).not.toContainText('Saving');
   await page.screenshot({ path: 'target/visual-captures/hs2-gha1d3-ai-tools-after-save-1280.png' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-gha1d3-ai-tools-after-save-390.png' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByLabel('List View').click();
@@ -30148,7 +30172,8 @@ test('configures per-provider AI defaults and exposes Claude Fable effort (HS2-E
   await expect(model('claude')).toHaveAttribute('value', 'fable');
   await expect(effort('claude')).toHaveAttribute('value', 'high');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(300);
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   const narrow = await settings.evaluate((node) => {
     const box = (selector: string) => node.querySelector<HTMLElement>(selector)!.getBoundingClientRect();
     return {
@@ -30197,7 +30222,7 @@ test('chooses Other for a literal manual model and forgets it after a catalog se
     dialog = dialogHost;
   await expect(dialog).toBeVisible();
   await expect(dialogHost).toContainText('accepted by Codex');
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-p28pv9-other-model-dialog-wide.png', fullPage: true });
   await page.getByRole('textbox', { name: /Model Identifier/ }).fill(custom);
   await dialogHost.getByRole('button', { name: 'Use Model' }).click();
@@ -30211,7 +30236,8 @@ test('chooses Other for a literal manual model and forgets it after a catalog se
   ).toHaveJSProperty('disabled', true);
   await page.setViewportSize({ width: 760, height: 640 });
   await model.locator('.kui-select__trigger').click();
-  await page.waitForTimeout(250);
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-p28pv9-selected-manual-model-narrow.png', fullPage: true });
   await model.locator('.kui-select__option[data-value="gpt-6-astra"]').click();
   await expect
@@ -30240,7 +30266,7 @@ test('chooses Other for a literal manual model and forgets it after a catalog se
   await expect(dialog).toBeVisible();
   await page.getByRole('textbox', { name: /Model Identifier/ }).fill(driveCustom);
   await page.setViewportSize({ width: 760, height: 640 });
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({
     path: 'target/visual-captures/hs2-p28pv9-drive-other-model-dialog-narrow.png',
     fullPage: true,
@@ -30253,7 +30279,7 @@ test('chooses Other for a literal manual model and forgets it after a catalog se
     .locator(`[data-action="select-drive-model"][data-value="${driveCustom}"]`);
   await modelMenu.hover();
   await expect(selectedCustom).toHaveAttribute('aria-checked', 'true');
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({
     path: 'target/visual-captures/hs2-p28pv9-drive-selected-manual-model-wide.png',
     fullPage: true,
@@ -33423,7 +33449,7 @@ test('keeps a toast dismissible over the modal media gallery and lifts one alrea
     await close.focus();
     await expect(close).toBeFocused();
     await expect(page.locator('dialog[data-component="attachment-gallery"] wa-toast')).toHaveCount(1);
-    await page.waitForTimeout(400); // let the show animation settle for the capture
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-m2g31b-toast-over-gallery-${width}.png` });
     await close.click();
     await expect(toast).toHaveCount(0);
@@ -33440,7 +33466,7 @@ test('keeps a toast dismissible over the modal media gallery and lifts one alrea
     await expect(page.locator('dialog[data-component="attachment-gallery"] wa-toast')).toHaveCount(1);
     await expect(toast).toBeVisible();
     await expect.poll(clearsFooter).toBe(true);
-    await page.waitForTimeout(400);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-m2g31b-toast-lifted-on-open-${width}.png` });
     await close.click();
     await expect(toast).toHaveCount(0);
@@ -35151,7 +35177,7 @@ test('loads each board column independently, 100 rows at a time in the active so
   await page.screenshot({ path: 'target/visual-captures/claude/hs2-9vxr7h-board-column-end-wide.png' });
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(columnMore('Not Started')).toBeAttached();
-  await page.waitForTimeout(500);
+  await waitForSettledMotion(page);
   await scroller.evaluate((element) => (element.scrollTop = element.scrollHeight));
   await page.screenshot({ path: 'target/visual-captures/claude/hs2-9vxr7h-board-column-end-narrow.png' });
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -36028,11 +36054,11 @@ test('searches only the current view before updating scoped sidebar counts', asy
   await expect(board.getByRole('region', { name: 'Archive Column' })).toHaveCount(0);
   await expect(board.locator('[data-component="ticket-board-column"]')).toHaveCount(4);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForTimeout(500);
+  await waitForSettledMotion(page);
   await expect(board.locator('[data-component="empty-state"]')).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-xr7dfr-scoped-search-columns-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 600 });
-  await page.waitForTimeout(500);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-xr7dfr-scoped-search-columns-narrow.png', fullPage: true });
   const settledRequestCount = requests.length;
   await navigation.getByRole('button', { name: /Backlog/ }).click();
@@ -36043,7 +36069,7 @@ test('searches only the current view before updating scoped sidebar counts', asy
   await expect(navigation.getByLabel('3 search results')).toBeVisible();
   await expect.poll(() => requests.slice(settledRequestCount)).toEqual(['backlog']);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.waitForTimeout(500);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-1qqxdh-cached-search-counts-wide.png', fullPage: true });
 });
 
@@ -36196,10 +36222,10 @@ test('tokenizes inline tag search with autocomplete and no separate advanced-sea
   await expect(page.locator('[data-component="summary-row"]')).toHaveCount(8);
   await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
   await expect(page.locator('[data-ticket-slug="HS2-BACK01"]')).toHaveCount(0);
-  await page.waitForTimeout(400);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-383d6k-inline-search-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 600 });
-  await page.waitForTimeout(400);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-383d6k-inline-search-narrow.png', fullPage: true });
   await page.getByRole('button', { name: 'Remove tag:client' }).click();
   await expect(chip).toHaveCount(0);
@@ -36942,10 +36968,10 @@ test('shows honest loading feedback while a selected view collection is unresolv
   await expect(page.locator('[data-component="ticket-board-column"] [data-ticket-progressive-loading]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Load more tickets' })).toHaveCount(0);
   await page.getByRole('button', { name: /List View/ }).click();
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-wr2p01-view-loading-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 600 });
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-wr2p01-view-loading-narrow.png', fullPage: true });
   releaseArchive();
   await expect(page.locator('[data-ticket-slug="HS2-ARCH01"]')).toBeVisible();
@@ -36999,7 +37025,7 @@ test('leaves individual empty board columns blank when another column has ticket
   await expect(verified.getByLabel('0 tickets')).toBeVisible();
   await expect(verified.locator('[data-component="empty-state"]')).toHaveCount(0);
   await expect(verified.getByText('No tickets in Verified')).toHaveCount(0);
-  await page.waitForTimeout(500);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-m0frwd-empty-column-wide.png', fullPage: true });
 });
 
@@ -37039,7 +37065,7 @@ test('requires confirmation before permanently emptying Trash', async ({ page })
   await settledAnimations(dialog);
   await page.screenshot({ path: 'target/visual-captures/hs2-xb41pf-empty-trash-wide.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-xb41pf-empty-trash-phone.png', fullPage: true });
   await page.setViewportSize({ width: 1440, height: 900 });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -37144,7 +37170,7 @@ test('restores Trash and surfaces a persistent error when emptying fails', async
   await expect(page.getByRole('alert')).toContainText('Empty Trash failed: Could not update the ticket store');
   await expect(page.locator('#workspace-page-title')).toContainText('Trash');
   await expect(page.locator('[data-ticket-slug="HS2-DEL001"]')).toBeVisible();
-  await page.waitForTimeout(350);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-rdvwzx-empty-trash-error.png', fullPage: true });
 });
 
@@ -37617,7 +37643,7 @@ test('reopens Verified and Archive tickets into Not Started plus Up Next', async
   await dialog
     .getByLabel('Browse evidence attachments')
     .setInputFiles({ name: 'verified-proof.png', mimeType: 'image/png', buffer: Buffer.from('png') });
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-bmhnsx-reopen-verified-wide.png', fullPage: true });
   let reopened = reopenAnswered(page);
   await dialog.getByRole('button', { name: 'Reopen Ticket' }).click();
@@ -37641,7 +37667,7 @@ test('reopens Verified and Archive tickets into Not Started plus Up Next', async
   const archiveNote = dialog.getByRole('textbox', { name: 'What needs another attempt?' });
   await archiveNote.fill('The archived result needs another pass.');
   await expect(archiveNote).toBeVisible();
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-bmhnsx-reopen-archive-narrow.png', fullPage: true });
   reopened = reopenAnswered(page);
   await dialog.getByRole('button', { name: 'Reopen Ticket' }).click();
@@ -37823,7 +37849,7 @@ test('hides a pending Not Working report immediately and restores its draft on f
   await expect(dialog.getByText('failure.txt')).toBeVisible();
   expect(deletes).toEqual([]);
   await expect(dialog.getByRole('button', { name: 'Report Not Working' })).toBeEnabled();
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-8eeyxd-failure-restored.png', fullPage: true });
 });
 
@@ -38084,7 +38110,7 @@ test('auto-links a single-digit legacy HS-N reference to the imported ticket (HS
   const linked = page.getByRole('dialog', { name: /Read and edit HS2-IMPORTED1/ });
   await expect(linked).toBeVisible();
   await expect(linked).toContainText('The imported ticket body.');
-  await page.waitForTimeout(200);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-xb5r3y-legacy-link.png', fullPage: true });
 });
 
@@ -38114,7 +38140,7 @@ test('ships TicketRow context-menu behavior through real list and board composit
     const option = menu.locator(`[data-context-field="${field}"][data-context-value="${value}"]`);
     await expect(option).toBeVisible();
     if (field === 'category') {
-      await page.waitForTimeout(200);
+      await waitForSettledMotion(page);
       await page.screenshot({ path: 'target/visual-captures/hotsheet-real-context-submenu.png' });
     }
     await option.click();
@@ -38669,7 +38695,7 @@ test('keeps every responsive-hidden workspace command keyboard and pointer acces
   await expect(toolbar.locator('kui-select[name="workspace-sort"]')).toHaveJSProperty('value', 'priority');
   await trigger.click();
   await expect(menuOpener(overflow)).toHaveAttribute('aria-expanded', 'true');
-  await page.waitForTimeout(250);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/kf-zfg6z5-toolbar-overflow.png', fullPage: true });
   // At this 600px height Kerf's menu (beta.106) shifts up over its own trigger, so close it with
   // Escape rather than a second trigger press.
@@ -40115,11 +40141,12 @@ test('shows equally timed permission decisions in newest recorded order', async 
   await expect(cards).toHaveCount(2);
   await expect(cards.nth(0)).toContainText('second history action');
   await expect(cards.nth(1)).toContainText('first history action');
-  await page.waitForTimeout(600); // Let the workspace view transition finish before visual capture.
+  await waitForSettledMotion(page);
   await expect(cards.nth(0)).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'target/visual-captures/hs2-erc966-history-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(600); // Wait for the responsive rail and workspace transition.
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await expect(cards.nth(0)).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'target/visual-captures/hs2-erc966-history-phone.png' });
 });
@@ -42945,7 +42972,7 @@ test('closes a ticket as works as designed through the real server (HS2-N11T22)'
     await option.click();
     await expect(reason).toHaveJSProperty('value', 'works_as_designed');
     await expect(reason).not.toHaveAttribute('open');
-    await page.waitForTimeout(300);
+    await settledAnimations(dialog);
     await page.screenshot({ path: 'target/visual-captures/claude/hs2-n11t22-close-dialog.png' });
     // Cancel leads the footer and the close action trails it, as in the project close dialog (HS2-0DHVGK).
     const cancelBox = (await dialog.getByRole('button', { name: 'Cancel' }).boundingBox())!,
@@ -43094,7 +43121,7 @@ test('creates and reviews a durable follow-up through the real app (HS2-2Z11A5)'
       ['wide-again', 1440, 900],
     ] as const) {
       await page.setViewportSize({ width, height });
-      await page.waitForTimeout(300);
+      await waitForSettledMotion(page);
       await page.screenshot({ path: testInfo.outputPath(`hs2-2z11a5-raw-resize-${label}.png`) });
     }
     const phoneHistoryDepth = () =>
@@ -43236,7 +43263,7 @@ test('shows recorded completion confidence through the real server (HS2-DWTJ43)'
     const reader = ticketReader(page, `Read and edit ${created.slug}`);
     await expect(reader.locator('.ticket-inspector__confidence')).toHaveAttribute('data-confidence', '93');
     await expect(reader.locator(`article[data-note-id="${first.id}"] [data-confidence-badge]`)).toHaveText('48%');
-    await page.waitForTimeout(500); // let the reader's open transition settle before capturing evidence
+    await settledAnimations(reader);
     await reader.screenshot({ path: 'target/visual-captures/claude/hs2-dwtj43-reader-wide.png' });
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(reader.locator('.ticket-inspector__confidence')).toBeVisible();
@@ -43425,7 +43452,7 @@ test('shows recorded note authorship from the real server (HS2-32QDZ3)', async (
     await ai.scrollIntoViewIfNeeded();
     await inspector.screenshot({ path: 'target/visual-captures/claude/hs2-32qdz3-authorship-wide.png' });
     await page.setViewportSize({ width: 1024, height: 700 });
-    await page.waitForTimeout(500); // let the responsive panel transition settle before capturing evidence
+    await waitForSettledMotion(page);
     await ai.scrollIntoViewIfNeeded();
     await expect(ai.locator('footer [data-component="ai-content-label"]')).toBeVisible();
     await inspector.screenshot({ path: 'target/visual-captures/claude/hs2-32qdz3-authorship-narrow.png' });
@@ -43639,7 +43666,8 @@ test('shows the project confidence calibration from the real server (HS2-Q1WCCY)
     await page.screenshot({ path: 'target/visual-captures/hs2-38rjmk-project-medium.png', fullPage: true });
     // Narrow: the table scrolls inside its own container rather than widening the page.
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(500); // let the responsive shell settle before capturing evidence
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+    await waitForSettledMotion(page);
     await expect(panel).toBeVisible();
     const pageOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -43736,7 +43764,8 @@ test('shows the project repository size from the real server (HS2-QF44T7)', asyn
     expect({ sizeRequests, calibrationRequests }).toEqual({ sizeRequests: 2, calibrationRequests: 1 });
     await expect(page.locator('[data-component="repository-size-banner"]')).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(500); // let the responsive shell settle before capturing evidence
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+    await waitForSettledMotion(page);
     await panel.scrollIntoViewIfNeeded();
     const pageOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -43804,7 +43833,8 @@ test('warns in the project shell while a repository is over a GitHub size limit 
   await expect(banner.getByRole('button', { name: 'Dismiss' })).toHaveCSS('cursor', 'pointer');
   await page.screenshot({ path: 'target/visual-captures/claude/hs2-p1gywh-banner-warning-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(500); // let the responsive shell settle before capturing evidence
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await expect(banner).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
@@ -44027,7 +44057,7 @@ test('project statistics previews and executes ticket-store compaction (HS2-T2Q7
   await page.screenshot({ path: 'target/visual-captures/hs2-jrt1zp-preview-narrow.png', fullPage: true });
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(panel.getByText('Removed attachment: removed-history.png (2.2 MB, orphaned)')).toBeVisible();
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
   ).toBeLessThanOrEqual(0);
@@ -44179,7 +44209,8 @@ test('a server size-limit crossing event brings up the repository size banner wi
   expect(sizeRequests).toBe(2);
   await page.screenshot({ path: 'target/visual-captures/claude/hs2-kkfey5-banner-after-event-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(500); // let the responsive shell settle before capturing evidence
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await expect(banner).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/claude/hs2-kkfey5-banner-after-event-narrow.png' });
 
@@ -46417,7 +46448,7 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
       await page.setViewportSize({ width, height: 900 });
       await expect(summary).toBeVisible();
       await expect(summary).toHaveCSS('opacity', '1');
-      await page.waitForTimeout(180);
+      await waitForSettledMotion(page);
       await page.screenshot({ path: test.info().outputPath(`hs2-q0gwxt-${label}.png`) });
     }
     await summary.getByRole('textbox', { name: 'Timeline Summary' }).fill('Corrected headline');
@@ -46705,7 +46736,7 @@ test('HS2-J4G9GB links, relinks, and unlinks an existing note as a feedback resp
         await page.setViewportSize({ width, height: 900 });
         await expect(dialog).toBeVisible();
         await expect(dialog).toHaveCSS('opacity', '1');
-        await page.waitForTimeout(180);
+        await waitForSettledMotion(page);
         await page.screenshot({ path: test.info().outputPath(`hs2-j4g9gb-${label}.png`) });
       }
       return { dialog, select };

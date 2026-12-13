@@ -18,6 +18,7 @@ import {
   projectInitializationRoutes,
   serverPathOf,
 } from './project-initialization-fixture';
+import { waitForSettledMotion } from './settled-motion';
 
 test('selects current local server, CLI, and migrator binaries from the real checkout', () => {
   const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -276,7 +277,7 @@ test('presents newer local source as a globally dismissible info notice, not an 
     await expect(notice).toHaveAttribute('data-tone', 'info');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     // Let the shell settle into this width's layout before the visual capture.
-    await page.waitForTimeout(1_000);
+    await waitForSettledMotion(page);
     await page.screenshot({
       path: `target/visual-captures/hs2-b84p1s-source-stale-notice-${width}.png`,
       animations: 'disabled',
@@ -411,9 +412,10 @@ test('wraps stacked alert and shell banners inside a phone-width viewport (HS2-T
   ).toBe(false);
   await expect(page.locator('[data-project-dialog]')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.waitForTimeout(1_000);
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-tm2d7j-stacked-banners-390.png', animations: 'disabled' });
   await page.setViewportSize({ width: 1280, height: 844 });
-  await page.waitForTimeout(1_000);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-tm2d7j-stacked-banners-1280.png', animations: 'disabled' });
 });

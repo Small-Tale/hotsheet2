@@ -452,7 +452,7 @@ test('opens the terminal edit menu on a long-press and copies and pastes through
       return Boolean(hit && (hit === node || node.contains(hit) || hit.closest('[data-context-menu="terminal-edit"]')));
     }),
   ).toBe(true);
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: test.info().outputPath('hs2-kkp8yj-edit-menu-390.png') });
 
   // Copy Text… opens the HS2-FRB545 copy sheet for this terminal.
@@ -562,7 +562,7 @@ test.describe('touch tablet at a desktop width', () => {
     expect(Math.abs(copyBox!.y - hideBox!.y)).toBeLessThan(2);
     await viewport.tap();
     await expect(drawer).not.toHaveAttribute('data-focus-mode', 'true');
-    await page.waitForTimeout(300);
+    await waitForSettledMotion(page);
     await page.screenshot({ path: test.info().outputPath('hs2-5dhhpv-drawer-rail-1180.png') });
 
     await railCopy.tap();
@@ -715,7 +715,7 @@ test('selects a range of terminal text with a long-press and drag, and copies it
   const menuBox = (await menu.boundingBox())!;
   // The menu opens where the finger lifted, not where it went down.
   expect(Math.abs(menuBox.x - (version.x + version.width))).toBeLessThan(220);
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: test.info().outputPath('hs2-eyr96n-selection-menu-390.png') });
   await page.screenshot({
     path: test.info().outputPath('hs2-eyr96n-selection-zoom-390.png'),
