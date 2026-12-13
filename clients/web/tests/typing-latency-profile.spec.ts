@@ -271,6 +271,37 @@ async function openProfileProject(
   return { created, rows, type };
 }
 
+async function seedProfileAttachments(
+  server: Awaited<ReturnType<typeof realTicketServer>>,
+  ticketId: string,
+  count: number,
+) {
+  const pixel = Uint8Array.from(
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  );
+  for (let index = 0; index < count; index += 1) {
+    const batch = Math.floor(index / 10) + 1;
+    const image = index % 5 === 0;
+    const response = await fetch(`${server.url}/tickets/${ticketId}/attachments`, {
+      method: 'POST',
+      headers: {
+        'X-Hotsheet-Secret': server.secret,
+        'X-Hotsheet-Filename': `profile-attachment-${index + 1}.${image ? 'png' : 'txt'}`,
+        'X-Hotsheet-Attachment-Batch': `profile-batch-${batch}`,
+        'X-Hotsheet-Attachment-Batch-Label': `Profile batch ${batch}`,
+        'Content-Type': image ? 'image/png' : 'text/plain',
+      },
+      body: image ? pixel : 'Synthetic attachment for the Chromium typing profile.',
+      signal: AbortSignal.timeout(30_000),
+    });
+    expect(response.status, `upload attachment ${index + 1}`).toBe(201);
+    await response.arrayBuffer();
+  }
+}
+
 test('profiles per-keystroke latency in every editor of a 400-ticket project', async ({ page }) => {
   test.setTimeout(300_000);
   const server = await realTicketServer();
@@ -1014,7 +1045,15 @@ function attributeProfile(
   });
   const top = (map: Map<string, number>, count: number) =>
     [...map.entries()].sort((left, right) => right[1] - left[1]).slice(0, count);
-  return { buckets: top(buckets, 20), appFunctions: top(appFunctions, 15), inclusive: top(inclusive, 30) };
+  const attachments = [...inclusive].find(([key]) =>
+    key.startsWith('TicketAttachments components/ticket-attachments.tsx'),
+  );
+  return {
+    buckets: top(buckets, 20),
+    appFunctions: top(appFunctions, 15),
+    inclusive: top(inclusive, 30),
+    attachmentsMs: attachments?.[1] ?? 0,
+  };
 }
 
 interface LongFrame {
@@ -1029,14 +1068,24 @@ interface LongFrame {
 // Frames and an attributed CPU profile. HOTSHEET_TYPING_TRACE_DIR names a directory for Chromium
 // Performance traces of the synthetic project; HOTSHEET_TYPING_ONLY picks runs by label;
 // HOTSHEET_TYPING_EXCHANGES (default 10) sets how many exchanges the transcript holds first.
+// HOTSHEET_TYPING_ATTACHMENTS selects the attachment panel and sets its synthetic attachment count.
 test('profiles typing in ticket editors while an AI turn streams', async ({ page, browser }) => {
   test.setTimeout(600_000);
+  const attachmentInput = process.env.HOTSHEET_TYPING_ATTACHMENTS;
+  const attachmentCount = attachmentInput === undefined ? undefined : Number(attachmentInput);
+  if (
+    attachmentCount !== undefined &&
+    (!Number.isInteger(attachmentCount) || attachmentCount < 0 || attachmentCount > 100)
+  )
+    throw new Error('HOTSHEET_TYPING_ATTACHMENTS must be an integer from 0 to 100.');
   const server = await realTicketServer(),
     drive = conversationDriveFixture(server.store);
   let streamTimer: ReturnType<typeof setInterval> | undefined;
   const chunkMs = Number(process.env.HOTSHEET_TYPING_CHUNK_MS ?? 50);
   try {
-    const { rows } = await openProfileProject(page, server, (route, path, url) => drive.handle(route, path, url));
+    const { created, rows } = await openProfileProject(page, server, (route, path, url) =>
+      drive.handle(route, path, url),
+    );
     await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
     await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
     const drawer = page.locator('[data-component="terminal-drawer"]');
@@ -1054,9 +1103,23 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
       await composer.press('Enter');
       await expect(messages).toHaveCount(index * 2, { timeout: 15_000 });
     }
-    await rows.first().click();
-    await page.waitForTimeout(800);
     const inspector = page.locator('#app-right-rail');
+    const attachmentsTab = inspector.getByRole('tab', { name: /Attachments/u });
+    const attachmentsPanel = inspector.locator('[data-component="ticket-attachments"]');
+    const selectedRow = rows.first();
+    if (attachmentCount !== undefined) {
+      const slug = await selectedRow.getAttribute('data-ticket-slug');
+      const ticket = created.find((candidate) => candidate.slug === slug);
+      if (!ticket) throw new Error('The profile row must belong to the synthetic project.');
+      await seedProfileAttachments(server, ticket.id, attachmentCount);
+      await page.locator(`[data-action="select-ticket-row"][data-ticket-slug="${ticket.slug}"]`).click();
+      await attachmentsTab.click();
+      await expect(attachmentsPanel).toBeVisible();
+      await expect(attachmentsPanel.locator('[data-attachment-id]')).toHaveCount(attachmentCount);
+    } else {
+      await selectedRow.click();
+    }
+    await page.waitForTimeout(800);
     const text = 'the quick brown fox jumps over the lazy dog and keeps typing';
     // HOTSHEET_TYPING_THROTTLE=4 slows the renderer's CPU 4x to approximate a slower machine.
     const throttle = Number(process.env.HOTSHEET_TYPING_THROTTLE ?? 1);
@@ -1175,6 +1238,8 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
       console.log(
         `${label} inclusive (ms):\n${attributed.inclusive.map(([key, ms]) => `  ${ms.toFixed(0)} ${key}`).join('\n')}`,
       );
+      if (attachmentCount !== undefined)
+        console.log(`${label} TicketAttachments inclusive: ${attributed.attachmentsMs.toFixed(2)} ms`);
     };
 
     const details = async () => {
@@ -1183,11 +1248,29 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
       await expect(source).toBeVisible();
       return source;
     };
+    const searchField = async () => {
+      const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]');
+      const field = toolbar.getByRole('searchbox', { name: 'Search tickets' });
+      if (!(await field.isVisible())) await toolbar.getByRole('button', { name: 'Search tickets' }).click();
+      await field.fill('');
+      return field;
+    };
     const which = process.env.HOTSHEET_TYPING_ONLY;
     // Start the long-running streamed answer; chunks arrive only while a run streams.
     await composer.fill('Stream a long answer');
     await composer.press('Enter');
     await expect(embedded.getByText('Streaming the answer')).toBeVisible();
+    if (attachmentCount !== undefined) {
+      drive.setStreamKind('activity');
+      const field = await searchField();
+      await measure(`attachments ${attachmentCount} streaming tool activity`, field, true);
+      await expect(field).toHaveText(text);
+      await expect(attachmentsTab).toHaveAttribute('aria-selected', 'true');
+      await expect(attachmentsPanel).toBeVisible();
+      await expect(attachmentsPanel.locator('[data-attachment-id]')).toHaveCount(attachmentCount);
+      drive.finishStream();
+      return;
+    }
     for (const [label, streaming] of [
       ['details turn running, no chunks', undefined],
       ['details streaming text', 'text'],
@@ -1206,7 +1289,6 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
         (field as HTMLTextAreaElement).blur();
       })
       .catch(() => undefined);
-    const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]');
     // `activity` includes a usage event every third step; `tools` is a stamped tool-using turn whose
     // usage arrives once at its end (HS2-BWXC69).
     for (const [label, kind] of [
@@ -1214,11 +1296,8 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
       ['search streaming tool steps', 'tools'],
     ] as const) {
       if (which && !label.includes(which)) continue;
-      const field = toolbar.getByRole('searchbox', { name: 'Search tickets' });
-      if (!(await field.isVisible())) await toolbar.getByRole('button', { name: 'Search tickets' }).click();
-      await field.fill('');
       drive.setStreamKind(kind);
-      await measure(label, field, true);
+      await measure(label, await searchField(), true);
       await page.waitForTimeout(800);
     }
     drive.finishStream();

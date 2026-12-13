@@ -146,7 +146,10 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/terminal-key-bar.tsx#TerminalKeyBar': [3, 'static'],
   'components/terminal-visibility-dialog.tsx#TerminalVisibilityDialog': [2, 'dialog'],
   'components/terminal-visibility-dialog.tsx#projectSection': [1, 'dialog'],
-  'components/ticket-attachments.tsx#TicketAttachments': [3, 'follow-up HS2-0BGD46'],
+  // HS2-TXYXYY: this tab adds about 6 ms of sampled work per equivalent flush at 40
+  // attachments and 4x CPU. The profile found no repeatable typing delay to justify
+  // changing active batch-label and filename editor identity.
+  'components/ticket-attachments.tsx#TicketAttachments': [3, 'dialog'],
   'components/ticket-blockers.tsx#TicketBlockers': [1, 'bounded'],
   'components/ticket-board-column.tsx#TicketBoardColumn': [1, 'frame'],
   'components/ticket-board.tsx#TicketBoard': [1, 'frame'],

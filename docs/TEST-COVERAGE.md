@@ -43,6 +43,11 @@ code or a `follow-up HS2-…` slug, and requires that slug at the follow-up site
 sample covers expression and block callbacks, conditional JSX, non-JSX maps, `each()` and
 module-level owners. Mutation checks (an unlisted probe site, a removed slug comment) fail it.
 
+HS2-TXYXYY uses the opt-in `typing-latency-profile.spec.ts` Chromium case to compare zero and
+40 synthetic attachments under the same scripted stream and 4x CPU throttle. It checks that
+the real tab retains its attachment count and the search field receives all typed text. The
+measured result and command setting are in [the responsiveness profile](22-ui-responsiveness-profile.md).
+
 HS2-FXF07C: `scripts/instruction-policy.test.mjs` rejects tracked machine-local home and
 volume paths outside reasoned synthetic name lists, rejects stale list entries, and
 requires every Rust lint suppression to carry a reason with an HS2 slug, capped per file.

@@ -782,8 +782,36 @@ top-30 cutoff (54-57 ms). It did not ship:
 - Replacing rows still lost focus on a selected message and broke the composer's clearance after a
   turn in the conversation Playwright suites.
 
-HS2-P5FKWX implements the transcript conversion below. HS2-0BGD46 (inspector notes, timeline and
-attachments) and HS2-SXAJFJ (Workers columns and Jobs list) own the other unbounded collections.
+HS2-P5FKWX implements the transcript conversion below. HS2-0BGD46 covers the inspector notes and
+timeline, and HS2-SXAJFJ covers the Workers columns and Jobs list.
+
+### Attachment inspector during a streamed turn (HS2-TXYXYY)
+
+Measured on 2026-12-13 at `fb1f4454f` on arm64 macOS with Chromium 153, the Vite dev build and
+the HS2-ZJERE6 synthetic 400-ticket project. The attachment tab stayed open while a scripted
+drawer turn streamed tool activity and the same 60 keys went into workspace search. The renderer
+ran at 4x CPU throttle. `HOTSHEET_TYPING_ATTACHMENTS` selects the synthetic count, including
+zero for the control. The 40-attachment fixture has four batches with text files and small images.
+
+After building the isolated browser fixtures, run from `clients/web` with the selected count:
+
+```sh
+HOTSHEET_TYPING_PROFILE=1 HOTSHEET_TYPING_THROTTLE=4 HOTSHEET_TYPING_ATTACHMENTS=40 \
+  zsh -ic 'npx playwright test tests/typing-latency-profile.spec.ts --browser chromium --workers=1 --retries=0 -g "profiles typing in ticket editors while an AI turn streams"'
+```
+
+| Order and capture | Attachments | `TicketAttachments` sampled CPU | Key-to-frame p50 / p95 | Frames ≥50 ms | Traced render flushes |
+| ----------------- | ----------- | ------------------------------- | ---------------------- | ------------- | --------------------- |
+| First pair        | 0           | 8.50 ms                         | 23.8 / 152.6 ms        | 31            | —                     |
+| First pair        | 40          | 183.42 ms                       | 23.3 / 41.2 ms         | 33            | —                     |
+| Reverse, traced   | 40          | 176.31 ms                       | 26.0 / 46.0 ms         | 39            | 29                    |
+| Reverse, traced   | 0           | 6.63 ms                         | 25.1 / 41.4 ms         | 35            | 29                    |
+
+At 40 attachments the tab adds 170–175 ms sampled CPU over the run, about 6 ms per equivalent
+flush in the trace pair. The 29 traced flush callbacks took 1,433 ms with the attachments and
+1,132 ms with zero. Median key-to-frame time changed by at most 0.9 ms in either pair and the
+p95 effect did not reproduce. Keep the mapped tab to preserve the current batch-label and filename
+editor behavior. This measurement covers the open tab at 40 attachments under the scripted load.
 
 ### Keyed transcript history (HS2-P5FKWX)
 
