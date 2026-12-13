@@ -195,8 +195,7 @@ async fn hs2_5k3xfw_notification_replay_matches_the_checkout_inbox_and_keeps_con
         std::fs::create_dir(&root).unwrap();
         let git = |arguments: &[&str]| {
             assert!(
-                std::process::Command::new("git")
-                    .current_dir(&root)
+                hotsheet_ticketing::git::command_in(&root)
                     .args(arguments)
                     .output()
                     .unwrap()
@@ -335,8 +334,7 @@ async fn hs2_5k3xfw_notification_replay_matches_the_checkout_inbox_and_keeps_con
 
     // Recipient policy is current at replay, rather than a grant cached in the event ring.
     assert!(
-        std::process::Command::new("git")
-            .current_dir(&first.root)
+        hotsheet_ticketing::git::command_in(&first.root)
             .args(["config", "user.email", "changed@example.invalid"])
             .output()
             .unwrap()
