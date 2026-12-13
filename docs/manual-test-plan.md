@@ -1,5 +1,10 @@
 # Manual Test Plan
 
+Only behavior that cannot yet be exercised reliably in automated CI belongs here.
+When automation lands, remove the manual-only step and record it below.
+
+## Current manual checks
+
 ### Workers workspace (HS2-E9SR7R)
 
 With a rebuilt client and synthetic tickets, open Workers at wide, medium, and
@@ -38,6 +43,8 @@ inspection remain in this manual plan until observed and recorded on the ticket.
    beyond its held WebSocket or long-poll request and uses bounded reconnect delay.
    Do not use customer issue content or live credentials in recorded evidence.
 
+### Ticket follow-up links (HS2-2Z11A5, HS2-MCGCPQ, HS2-NXSMC7)
+
 For HS2-2Z11A5, create a synthetic source ticket and use its context action to
 create a follow-up in the shared composer. Inspect Code Review at wide, medium,
 and narrow widths, then return to wide: the count and qualified target link must
@@ -52,6 +59,9 @@ or GitLab ticket, confirm the action is disabled and its tooltip names the provi
 For HS2-NXSMC7, repeat the link from the modal reader's Code Review tab and from a
 linked reader opened from a follow-up row. Confirm the dialog opens above the reader,
 Escape closes only the dialog, and the new row appears in that reader.
+
+### Ticket blockers (HS2-CHH28E, HS2-15PE59)
+
 For HS2-CHH28E, open a synthetic Git ticket's Info tab and use Blocked By's
 "Add Blocker…" to add a same-project ticket, then try the reverse dependency from
 the blocker (expect the dependency-cycle refusal in the dialog). Remove the blocker
@@ -61,25 +71,41 @@ the provider. For HS2-15PE59, repeat the add and remove from the modal reader's 
 and from a linked reader opened from the blocker row. Confirm the dialog opens above
 the reader and the change shows in that reader.
 
+### Minimized reader drafts (HS2-Q8WF64)
+
 For HS2-Q8WF64 in the packaged desktop app, open a synthetic ticket's reader, start a
 note and a feedback reply, and press Minimize; confirm ⌘M still minimizes the window while
 ⌥⇧⌘M minimizes the reader. Quit and relaunch the app, then restore the ticket from the
 floating control and confirm the note and reply text return. Repeat with VoiceOver to hear
 the control's name, its draft indicator, and the list's Restore All and Close All.
+
+### Reader draft focus through resizing (HS2-D10DF6)
+
 For HS2-D10DF6, start a new note in the reader and select part of the draft. Without
 leaving the field, resize from 1280 to 390 and back to 1280 pixels before the idle save.
 Confirm the draft stays focused, the selection survives, and no note appears. Move focus
 outside the composer to finish it once. Repeat in a linked reader and finish with Add Note.
+
+### Phone reader drafts and cross-project links (HS2-SWSSGB)
+
 For HS2-SWSSGB, type a new note in a synthetic phone reader and scroll to the bottom.
 Press a cross-project ticket link and release away from it. Confirm the draft stays open.
 Activate the link once, then return and confirm the note appears once on the original ticket.
 Repeat with keyboard focus and Enter on the link.
+
+### Minimized new-ticket composer (HS2-3JR0ZH)
+
 For HS2-3JR0ZH, start a synthetic new ticket with a title, details, and a staged file, press
 the composer's Minimize, then quit and relaunch; restore _New ticket: <title>_ from the same
 control and confirm every field and the staged file return before creating it.
+
+### Minimized AI prompt accessibility (HS2-Y1MACR)
+
 For HS2-Y1MACR, minimize a synthetic AI question and a permission request from their popup
 headers. With VoiceOver, confirm Minimize is announced and focus lands on the Minimized control,
 which reads each prompt with _Needs answer_. Restore each and answer it.
+
+### Packaged macOS Tauri host (HS2-5R706Q)
 
 For the macOS Tauri host (HS2-5R706Q), build the `.app` with
 `npm run desktop:build` from `clients/web` using a Developer ID identity.
@@ -98,6 +124,8 @@ one, create the ticket, and confirm the app-data `draft-files-v1` directory empt
 Validate codesign, notarization, and
 Gatekeeper with [the desktop guide](tauri-desktop.md).
 
+### Desktop close and quit with a pending composer draft (HS2-E0H7S0, HS2-Y4KA47)
+
 For HS2-E0H7S0 / HS2-Y4KA47, use an isolated native profile and synthetic Unicode
 composer text exceeding 64 KiB. With a storage write held, close the actual titlebar
 window and separately use the OS Quit menu: the app and bridge must remain alive
@@ -107,11 +135,6 @@ Repeat with a failed write: the notice must leave the app open and editable, ord
 preferences must still save, and a later close must retry the retained draft. Native
 public-API event harnesses supplement this manual OS/titlebar check; they do not prove
 signed packaging, accessibility interaction, or OS menu/Apple-event delivery.
-
-Only behavior that cannot yet be exercised reliably in automated CI belongs here.
-When automation lands, remove the manual-only step and record it below.
-
-## Current manual checks
 
 ### Independent integrator handoff routes (HS2-J81Y9W, HS2-AJ7FJY)
 
@@ -1181,7 +1204,7 @@ available, open an AI chat in the terminal drawer and in the conversation dialog
 - Activity groups and skipped-message dividers read as ordinary rows without a selection state.
 - Their Activity toggle remains operable.
 
-## Prepare terminal text (HS2-HT9ESB)
+### Prepare terminal text (HS2-HT9ESB)
 
 1. Select a live drawer terminal on desktop, then open **Prepare Terminal Text…**.
    On a physical phone, open it from the focus toolbar with the keyboard hidden
@@ -1198,23 +1221,23 @@ available, open an AI chat in the terminal drawer and in the conversation dialog
    Repeat with a foreground program that uses bracketed paste. Check that the
    editor stays readable and its actions stay reachable as the keyboard appears.
 
-## Mobile gallery pinch (HS2-BM78ME)
+### Mobile gallery pinch (HS2-BM78ME)
 
 - On a physical iPhone in Safari, open an image in the media gallery and pinch outward over the media. Confirm that only the media enlarges while the top and bottom controls remain visible and usable.
 - Pan enlarged media with one finger, pinch inward, then repeat after closing and reopening the gallery. Confirm that normal Safari pinch behavior remains available outside the media stage.
 
-## Phone Workspace Grid fit (HS2-7VV2KN)
+### Phone Workspace Grid fit (HS2-7VV2KN)
 
 - With two live terminals on a physical phone, including one first opened in the drawer, open the Workspace Grid. Confirm that one full-width 80×24 preview appears per row, that both terminals remain reachable by vertical scrolling, and that tapping a card still opens the magnified terminal. The drawer terminal must keep an 80×24 PTY claim while shown in the phone grid.
 - Zoom out to two cards across, reload, and confirm the phone preference persists. Zoom back in; switch to a desktop viewport and confirm its grid fit is independent.
 
-## Grid tiles claim scaled 80×24 (HS2-JQCGQF)
+### Grid tiles claim scaled 80×24 (HS2-JQCGQF)
 
 - Run Claude Code (or another full-screen TUI) in a drawer terminal, then show the drawer project grid and the Workspace Grid on a desktop window. Confirm the tile shows a full 80-column, 24-row screen scaled to the card and that the TUI does not truncate its own lines.
 - Step every zoom level with − and + in both grids and confirm the tile stays 80 columns by 24 rows at each one; only the card size changes (HS2-JWKD3W). Close the terminal in other windows or devices first: a viewer that drives the PTY more recently makes the tile mirror its size by design (HS2-1YX5VS).
 - Return to the drawer tab and confirm the TUI reflows to the drawer's full width and height.
 
-## Rulesync local policy migration review
+### Rulesync local policy migration review
 
 Follow `guidance/rulesync/README.md` with a disposable copy of a real project that has
 handwritten guidance and nested `hotsheet:specifics`. Select Rulesync ownership before
@@ -1247,7 +1270,7 @@ Automated coverage checks representative fresh/existing fixtures and all writer
 transitions. This manual review covers the human judgment needed to classify arbitrary
 project customizations during an actual migration.
 
-## Remembered permission owner (HS2-7T5GPN)
+### Remembered permission owner (HS2-7T5GPN)
 
 With two code projects sharing one Git ticket store, remember an approval from one
 project and open Settings → Permissions in each. The answer must identify only its
@@ -1259,17 +1282,6 @@ identity. In each project's live remembered-answer confirmation, verify that the
 owner path, AI-session reach, and lifetime name separate facts. Repeat at desktop
 and phone widths.
 
-## Automated Coverage Summary
-
-- Terminal sizing policy transitions and disconnect healing are automated in Rust and
-  server WebSocket tests; only the real multi-device presentation remains manual.
-- mTLS certificate/ACL behavior is automated; only physical-device enrollment UX remains.
-- ACP wire parsing has scripted unit and contract-fixture coverage; the provider-backed
-  OpenCode smoke above guards executable/provider integration drift.
-- Codex hook generation, allow/deny/fallback/retry mapping, timeout behavior, setup merge
-  safety, and subdirectory launch are automated without credentials; the gated provider
-  smoke above guards the installed Codex lifecycle contract.
-
 ### Removed terminal message action (HS2-JVSFES)
 
 Select a capable AI terminal in the bottom drawer. At 2048×1128, medium, phone,
@@ -1278,7 +1290,7 @@ browser-native prompt opens. Drawer tab selection, creation, clipboard controls,
 and terminal output continue to work. CLI `terminal message` and the authenticated
 connection-message operation remain supported.
 
-## Native credential smoke (HS2-SFVWN5)
+### Native credential smoke (HS2-SFVWN5)
 
 Unattended isolation, artifact mismatch refusal, and cross-process synthetic
 credential flows are automated; see the fixture contract in
@@ -1335,7 +1347,7 @@ path to match a newly loaded repository and confirm the matching option is offer
 restore the typed path and submit it. Inspect the open list at wide, medium, phone,
 then wide again without clipped options or lost focus.
 
-## Remote registry foundation (HS2-1Y45MZ)
+### Remote registry foundation (HS2-1Y45MZ)
 
 Use only disposable homes and synthetic issued device credentials. Read `remote identity` on the peer, then `remote register` with its explicit server id and a private credential bundle file. Confirm `remote list` works while the peer is stopped, reports stale cached observations and never exposes secrets or paths. `remote checkouts` must withhold usable checkouts on outage, identity change, invalid certificates and local revocation. Restart with the same home and renew a server leaf under the same CA: discovery must recover without review. Replace the machine home or CA: discovery must fail until `remote review` explicitly supplies the old revision/identity and new pairing material. Repeat registration and revocation, try a stale review revision, and confirm the authenticated service and `hotsheet_remotes` tool observe the same machine registry. Test remote device revocation separately from local registry revocation.
 
@@ -1561,7 +1573,7 @@ recover. At 1,000 total issue keys with no eligible v2 key, verify the write
 is refused before PUT. At more than 1,000 keys, reads stop for operator
 recovery. Retain every v1 marker even when expired or released.
 
-## Orchestration target capacity and admission (HS2-J8PRTV)
+### Orchestration target capacity and admission (HS2-J8PRTV)
 
 Use disposable machine homes and synthetic projects only. No rendered interface is
 added by this ticket. The automated CLI/HTTP/MCP flows pass with scripted readings and
@@ -1575,7 +1587,7 @@ one real-host reading; this checklist needs real machines and has not been run.
    answers `reduced` or `refused` with `session_cap_reached`.
 3. Run the same checks against a Linux server (HS2-24PQ1R).
 
-## Orchestration validation steps (HS2-WN0MXZ)
+### Orchestration validation steps (HS2-WN0MXZ)
 
 Use disposable machine homes and synthetic projects only. No rendered interface is
 added by this ticket. The automated CLI/HTTP/MCP flows run real processes on macOS
@@ -1591,7 +1603,7 @@ and in Linux CI; this checklist needs real machines and has not been run.
    none survive on the remote machine.
 4. Repeat steps 1 and 3 against a Windows server (HS2-2R32SD).
 
-## Orchestration target tickets (HS2-AZ15GA)
+### Orchestration target tickets (HS2-AZ15GA)
 
 Use disposable homes, synthetic projects and the always-safe internal testing
 repositories only. The automated flows cover git sources on a local and a real
@@ -1605,7 +1617,7 @@ remote server; external providers are covered only by refusal paths. Not yet run
 3. Disable the connection on the target machine and confirm the next operation is
    refused without contacting the provider.
 
-## Orchestration permission requests and audit (HS2-XHQ1EH)
+### Orchestration permission requests and audit (HS2-XHQ1EH)
 
 Use disposable machine homes and synthetic projects only. The automated CLI, HTTP,
 MCP and browser flows pass; this checklist covers what needs two real paired
@@ -1626,7 +1638,7 @@ machines or a desktop notification and has not been run.
 5. In a session launched by Hot Sheet, run `orchestration permission answer` and
    confirm `forbidden`; run `permission list` and `audit` and confirm they work.
 
-## Orchestration target declarations and bindings (HS2-4J6V46)
+### Orchestration target declarations and bindings (HS2-4J6V46)
 
 Use disposable machine homes, synthetic projects and credentials only. No rendered
 interface is added by this ticket. The synthetic automated CLI/HTTP/MCP flows pass;
@@ -1660,7 +1672,7 @@ this operator checklist has not been run with real paired devices.
    interleaved delayed success/failure/review/unbind/revoke. Equal/backward clocks
    never revive an obsolete proof. No target ticket/AI/grant operation is dispatched.
 
-## Project-local permission automation after browser reset (HS2-QAGSJK)
+### Project-local permission automation after browser reset (HS2-QAGSJK)
 
 Use an isolated test project and browser profile. Set Project Settings → Permissions to
 Auto-Allow after 5 seconds, confirm the gitignored `.hotsheet2/settings.local.json`
@@ -1671,7 +1683,7 @@ stays Off. Change the first project from another window and confirm the original
 window updates. Repeat with a denied local-file write: the UI must restore the last
 saved choice and show an error, without approving a request from an unsaved choice.
 
-## Windows in-process terminals (HS2-2TD7M7)
+### Windows in-process terminals (HS2-2TD7M7)
 
 On a native Windows x86_64 build, start a server with a disposable store and no
 `--no-terminal-broker` flag. Confirm startup reports in-process terminal hosting,
@@ -1680,7 +1692,7 @@ Restart that server and confirm the old terminal is gone, matching the documente
 Windows persistence limit. Run the managed credential-cache/account tests on the
 same build; a Unix broker compile error must not prevent them from starting.
 
-## Terminal launch relay with real launchd (HS2-HYF56Y)
+### Terminal launch relay with real launchd (HS2-HYF56Y)
 
 Automated tests use a fake `launchctl` and a relay started by the test, never the real
 launchd. On a Mac logged in to its desktop, verify the launchd-specific parts by hand.
@@ -1708,7 +1720,7 @@ For the packaged app, launch the desktop app from Finder. Confirm `hotsheet-cli
 terminal-relay status` reports the default label as healthy and naming the bundled
 `hotsheet-server`. Then quit the app and confirm that its terminals keep running.
 
-## Resource-claim token route from a guest VM (HS2-FMHH9Y)
+### Resource-claim token route from a guest VM (HS2-FMHH9Y)
 
 Automated tests reach the token route over loopback and through a router with a
 synthetic non-loopback peer address, never from a real guest over TLS. With a VM whose
@@ -1731,7 +1743,7 @@ host-only network can reach the host, verify the exposure choice in
 6. Restart the server with the default loopback bind and confirm the guest can no longer
    connect.
 
-## Orchestrator-started session in its target checkout (HS2-WEFJV8)
+### Orchestrator-started session in its target checkout (HS2-WEFJV8)
 
 Automated tests launch the workspace fake agent, which reports the files and
 environment it sees but never reads them. With a real tool, use a throwaway
@@ -1748,7 +1760,7 @@ that has never been opened in a client.
    show the Up Next queue. Confirm it answers from the project's own store.
 5. Stop the session with `--force` as a person. Remove the temporary directories.
 
-## A planner waiting on its tool's first-run question (HS2-5RYXNN)
+### A planner waiting on its tool's first-run question (HS2-5RYXNN)
 
 Automated tests stand in for the tool's `SessionStart` hook report. Real first-run
 questions appear only for a real tool in a project it has not opened before. Use a
@@ -1765,11 +1777,11 @@ open goal ticket, never opened by Claude or Codex.
 4. Stop the planner and remove the temporary directories. The tools record trust for
    the directory in their own user configuration.
 
-## mTLS certificate renewal (HS2-MSXYJN)
+### mTLS certificate renewal (HS2-MSXYJN)
 
 On two real machines with a certificate binding (see Remote registry foundation): on the serving machine run `cert renew <device>`, then open the binding's remote tab on the other machine. Confirm the tab loads without any prompt, `remote list` shows the binding's revision advanced, and `cert list` on the host no longer shows Waiting for Device. Let a test device certificate expire (or issue one with a shortened clock in a scratch home), approve it, and confirm the row reads Export Needed; run `cert export <device> --bundle <file>`, import the bundle on the device, and confirm it connects. In App Settings → Devices, choose Renew Certificate on the Host Certificate row while a remote tab is open and confirm the tab keeps working. Automated coverage runs both sides on one machine (`crates/hotsheet-server/tests/mtls_site.rs`, `mtls_renewal.rs`); the real network, the real keychain and the browser's OS certificate store remain manual.
 
-## Show in Drawer for a remote orchestrated project (HS2-6E32N4)
+### Show in Drawer for a remote orchestrated project (HS2-6E32N4)
 
 Automated tests cover the peer's answers over real TLS and the client's routing with
 those shapes; they do not drive the desktop bridge against a second machine. Use two
@@ -1789,7 +1801,7 @@ project on the first machine.
    tab and confirm it is enabled again.
 5. Stop the session as a person.
 
-## Role prompt and joining with a real tool (HS2-2DPGDY)
+### Role prompt and joining with a real tool (HS2-2DPGDY)
 
 Automated tests deliver the role prompt to the fake agent's OpenCode-style API and
 register the worker in the pool themselves. With real tools, use a throwaway
@@ -1807,7 +1819,7 @@ sync <session-id> --project <owner>` and confirm `role_prompt` is `delivered`, a
    again and confirm `joined_at_ms` is set.
 4. Stop each session as a person with `--force`. Remove the temporary directories.
 
-## Antigravity launch prompt (HS2-KK3CCE)
+### Antigravity launch prompt (HS2-KK3CCE)
 
 Antigravity (`agy`) declares `[launch] prompt_args = ["-i", "{prompt}"]`, so an
 orchestrated session gets its role prompt on the command line and reports
@@ -1830,7 +1842,7 @@ upgrade:
    confirm its answer's `role_prompt` is `at_launch` and agy shows the role prompt. In
    a folder agy has not trusted yet, accept the trust dialog first.
 
-## Codex bootstrap role prompt (HS2-N1GZFE, HS2-4R5MNJ)
+### Codex bootstrap role prompt (HS2-N1GZFE, HS2-4R5MNJ)
 
 A newly spawned Codex TUI gets the orchestrator's role prompt by a one-shot bracketed
 paste into its terminal (`codex-pty-bootstrap`). A paste typed while Codex still shows a
@@ -1856,7 +1868,7 @@ after a Codex upgrade that changes its start-up screens or its composer placehol
    `crates/hotsheet-server/src/routes/session_messages.rs` (`COMPOSER_MARKERS`,
    `NOT_READY_MARKERS`) must change with it. Record the outcome on HS2-4R5MNJ.
 
-## Propose Plan with real AI tools (HS2-4RVDJC)
+### Propose Plan with real AI tools (HS2-4RVDJC)
 
 Automated tests run the planner as a fake agent that only reports its launch and
 prompt (HS2-HCW7MD). This check runs the `hotsheet-planner` skill with real, signed-in
@@ -1902,7 +1914,7 @@ out (HS2-JFE7JJ). Codex 0.167.1 started and read through the MCP tools, but each
 Sheet MCP call waited on its own permission request (HS2-MYDER8), so it planned
 nothing; its run is open until that is fixed.
 
-## Update Plan and planner questions with a real AI tool (HS2-BFNP45)
+### Update Plan and planner questions with a real AI tool (HS2-BFNP45)
 
 Automated tests drive Update Plan and the pushed answer with a fake planner (HS2-190RDX,
 HS2-N5BDE4). This check runs the real `hotsheet-planner` skill. Use the setup of
@@ -1965,7 +1977,7 @@ once, finished the update, kept the two existing steps and added one Alpha
 ticket. HS2-REMFB3 tracks notifying the requesting planner when that separate
 permission decision settles. The fixture launched only one live AI session.
 
-## A plan template applied with a real AI planner (HS2-A4RVYA)
+### A plan template applied with a real AI planner (HS2-A4RVYA)
 
 Automated tests run the planner as a fake agent and check that applying a template
 opens one goal with the brief and starts the planner once; they cannot judge how a real
@@ -2016,7 +2028,7 @@ preview. Apply with a real planner and verify it defines both plan prerequisites
 the same projects, rules and gates. Save that goal as a template with Project inputs,
 then verify the preview and reopened editor preserve both milestones.
 
-## Triggers with a real CI provider and a second machine (HS2-KXKA7X)
+### Triggers with a real CI provider and a second machine (HS2-KXKA7X)
 
 Automated tests fire schedules at chosen instants, judge watch Jobs by hand and run the
 target on the same machine; they cannot show a real provider's runs, a real second
@@ -2042,7 +2054,7 @@ fail; never a customer project.
    asleep across two slots and confirm one run with "missed" on wake. Stop every server
    and remove the temporary directories.
 
-## Orchestration end to end with real tools and hosts (HS2-2EY9DP)
+### Orchestration end to end with real tools and hosts (HS2-2EY9DP)
 
 The end-to-end scenarios (§26.23) run fake AI tools, a loopback GitHub Actions
 provider and two servers in one process on macOS. These checks need what they cannot
@@ -2073,7 +2085,7 @@ GitHub repository; never a customer project.
 6. Stop every session as a person with `--force`, unbind both targets, delete the
    scratch repository's workflow runs and remove the temporary directories.
 
-## Project Time Zone setting (HS2-SZF152)
+### Project Time Zone setting (HS2-SZF152)
 
 Automated: `clients/web/tests/project-time-zone.spec.ts` (persist, reload, refusal, live hosted and headless changes,
 hand-edited value, captures at 1440, 1100, 390 and 1440 px in both schemes). This checks the parts a
@@ -2088,7 +2100,7 @@ spec does not: the real desktop app and type-ahead in a long list.
    (`time_zone_shared_only`) and nothing changes.
 4. Change the computer's time zone and reopen the app: Time Zone still reads Europe/Berlin.
 
-## Settings › Ticket guidance reaches a live AI tool (HS2-6HNKGA)
+### Settings › Ticket guidance reaches a live AI tool (HS2-6HNKGA)
 
 Automated coverage proves the REST ticket payload. This check proves that an AI tool actually reads the guidance.
 
@@ -2097,7 +2109,7 @@ Automated coverage proves the REST ticket payload. This check proves that an AI 
 3. Ask the tool what standing guidance the ticket carries. It should quote the sentence, which also appears under the ticket in `.hotsheet2/worklist.md`.
 4. Use **Turn Off for This Project** on Bug, then regenerate the worklist. Confirm that the guidance is gone and that the shared `.hotsheet2/settings.json` is unchanged.
 
-## Settings › Automation with a live AI tool (HS2-Q60S9A)
+### Settings › Automation with a live AI tool (HS2-Q60S9A)
 
 Automated tests cover the rule list, dialog and writes; this checks a rule against a real AI session.
 
@@ -2108,7 +2120,7 @@ Automated tests cover the rule list, dialog and writes; this checks a rule again
 3. At wide, medium and narrow widths, then wide again, in light and dark: open Edit…, switch Then
    between both actions, and confirm the typed name stays and nothing is saved until Save Changes.
 
-## Automatic grouping of new tickets with a live AI tool (HS2-FN018Q)
+### Automatic grouping of new tickets with a live AI tool (HS2-FN018Q)
 
 Automated tests drive the grouping turn with a scripted reply; this checks a real default AI tool.
 
@@ -2131,7 +2143,7 @@ Automated tests drive the grouping turn with a scripted reply; this checks a rea
    once and the server log names the backup without ticket content. Restore the
    first tool afterward.
 
-## Automation instructions rules start a live AI session (HS2-V34WMB)
+### Automation instructions rules start a live AI session (HS2-V34WMB)
 
 Automated tests replace the launcher or use a synthetic tool; this checks a real default AI tool.
 
@@ -2147,7 +2159,7 @@ Automated tests replace the launcher or use a synthetic tool; this checks a real
    refused and the stored rules are unchanged.
 6. Remove the rules with `hotsheet-cli settings unset automation_rules`.
 
-## Automation session rules start a live AI session (HS2-DFC0T3)
+### Automation session rules start a live AI session (HS2-DFC0T3)
 
 Automated tests replace the launcher, or use a tool that is not installed; this checks a real one.
 
@@ -2164,7 +2176,7 @@ Automated tests replace the launcher, or use a tool that is not installed; this 
    unclaimed.
 5. Delete the rule.
 
-## Machine-wide WebKit slots across sessions (HS2-M6TZB5)
+### Machine-wide WebKit slots across sessions (HS2-M6TZB5)
 
 The automated suite proves the pool with stand-in processes. The IOSurface limit itself cannot be
 tested safely, so check the real pattern by hand on macOS:
@@ -2178,7 +2190,7 @@ tested safely, so check the real pattern by hand on macOS:
 4. Over the following days, no WindowServer `IOSurface creation failed` abort coincides with
    concurrent WebKit runs.
 
-## WindowServer incident recording (HS2-WQSFQ0)
+### WindowServer incident recording (HS2-WQSFQ0)
 
 From the web package on macOS, choose a new file in a private directory on the
 local disk. Run the recorder from a configured login shell before beginning a
@@ -2322,7 +2334,7 @@ is interrupted before it can write its closing record. Sampling the
 WindowServer task stack requires additional privileges on the measured host.
 HS2-NP6896 tracks that verification alongside logout and restart behavior.
 
-## macOS screen saver with the real engine (HS2-MZM988, HS2-P01KTG)
+### macOS screen saver with the real engine (HS2-MZM988, HS2-P01KTG)
 
 The hosting check (`clients/macos-screensaver/check.sh`) renders the saver view in a normal window, so it
 cannot show what the sandboxed `legacyScreenSaver` engine allows. On a Mac you are sitting at, verify the
@@ -2348,7 +2360,7 @@ engine-specific parts by hand. The saver takes over the display and a key press 
 
 Record the macOS version and the result.
 
-## Upstash claim backend against a real database (HS2-K9J1RK)
+### Upstash claim backend against a real database (HS2-K9J1RK)
 
 The Lua scripts of the Upstash claim backend (`docs/36` §36.17) run only against real Redis here;
 CI uses a fake that applies their contract. Run this after any change to
@@ -2370,7 +2382,7 @@ vms/one --duration 30s --wait 60s` in the second; release the first and confirm 
 6. Record the date and the Upstash plan in the ticket. Flush the database when done: each run leaves
    its fencing counters and name sets (claim keys expire on their own).
 
-## Interrupted scheduled AI turn (HS2-NR0VRF)
+### Interrupted scheduled AI turn (HS2-NR0VRF)
 
 In an isolated project with a synthetic scheduled AI command, stop the host after it
 accepts the provider turn, then restart it. Confirm the same qualified occurrence
@@ -2380,7 +2392,7 @@ the prompt again. Inspect the session transcript and ticket activity before a pe
 or agent deliberately resumes any unfinished work. A normally completed scheduled
 turn should retain `delivered` with `turn_completed: true` after restart.
 
-## Ably remote-change connection against the real service (HS2-BWJWWX)
+### Ably remote-change connection against the real service (HS2-BWJWWX)
 
 CI uses a scripted fake of Ably Realtime on loopback. This checks the real TLS handshake, the
 protocol constants and the GitHub to Ably webhook path (`docs/37` §37.9). Use a throwaway Ably app
@@ -2512,7 +2524,7 @@ to check the Boolean path. Check the search field and result row at 1440, 800, a
 390 px and after returning to 1440 px in both color schemes. The automated
 `literal-text-search.spec.ts` exercises the real server and captures these states.
 
-## Jobs in List and Started (HS2-JR20NM)
+### Jobs in List and Started (HS2-JR20NM)
 
 Use a synthetic isolated checkout and its rebuilt hosting server. Start a reported
 Job with nested steps and bounded output through `job report`; do not use customer
@@ -2549,7 +2561,7 @@ clears the other. Cmd/Shift-click a Job while tickets are selected: only the Job
 selected. Dismiss the selected Job: the inspector returns to its placeholder. Check that
 the step bars line up with the heading and the field text at both edges.
 
-## Linked ticket Jobs (HS2-4VK4BN)
+### Linked ticket Jobs (HS2-4VK4BN)
 
 Start a synthetic Job linked to a ticket's connection/native identity. Confirm its
 list/card indicator, then open the inspector and use its header link with keyboard
@@ -2560,7 +2572,7 @@ both color schemes. A long feed must not enlarge the fixed header. Dismiss the l
 Job and confirm the header link and summary indicator disappear. Check an unrelated
 ticket and an equal native id on another connection: neither inherits the Job.
 
-## Workers System Jobs (HS2-3Y8HQF)
+### Workers System Jobs (HS2-3Y8HQF)
 
 Mount local and remote synthetic projects and open Workers. Confirm one named
 System column per host alongside the confirmed zero-worker message when no workers
@@ -2574,7 +2586,7 @@ columns, horizontal phone paging, return to wide, and both color schemes. Keyboa
 focus and action buttons must remain reachable in the column scroller. Worker
 ticket selection and coverage information must still work beside System columns.
 
-## Test-runner Job protocols (HS2-YD292M)
+### Test-runner Job protocols (HS2-YD292M)
 
 Use an isolated machine home and the rebuilt CLI with the runner commands in
 docs/33 section 33.16. Exercise installed nextest JSON-plus version 0.1, the Vitest
@@ -2588,7 +2600,7 @@ up front, reused checks complete, deferred checks skip and changed plans refuse.
 ETA requires complete receipt timing estimates or sufficient comparable Job
 history. Unknown/truncated protocol data must never create a successful step.
 
-## Loading ticket reader (HS2-5P2WK0)
+### Loading ticket reader (HS2-5P2WK0)
 
 On the rebuilt desktop app, open a large project, or a slow or remote one. Open a ticket reader
 three ways: a list row, a ticket link in Details or a note, and a notification. The reader modal
@@ -2600,7 +2612,7 @@ pushes the ticket's view at once. On a phone, a slow ticket link pushes a loadin
 skeleton. Back from it opens nothing later, and the loaded reader replaces it without a jump or
 an extra browser Back step (HS2-SJ3CAD).
 
-## Outgoing TLS provider (HS2-C51KNF)
+### Outgoing TLS provider (HS2-C51KNF)
 
 On the rebuilt app, from a network with a corporate proxy or TLS-inspecting middlebox if one is
 available: sync a GitHub, Jira, or GitLab connection; send a test email notification over SMTP;
@@ -2609,7 +2621,7 @@ the hybrid post-quantum X25519MLKEM768 key exchange, about 1 KB larger. A middle
 it shows as a TLS handshake failure, and rustls does not retry with a smaller ClientHello, so
 record the network and endpoint in a bug.
 
-## Continue with the next available provider (HS2-NAR3Y0)
+### Continue with the next available provider (HS2-NAR3Y0)
 
 On the rebuilt app, set a default AI provider with at least one backup in Project Settings → AI tools.
 Use a real account that is at its usage limit, or a synthetic tool as in
@@ -2630,7 +2642,7 @@ Use a real account that is at its usage limit, or a synthetic tool as in
 
 Check 1440, 900 and 390 widths in both color schemes, in Chromium and Safari/WebKit.
 
-## Drive and refused first turns (HS2-E0QB55)
+### Drive and refused first turns (HS2-E0QB55)
 
 On the rebuilt app, set a default AI provider (Claude Code, whose stream shows a refusal) with a
 backup, and no Drive provider override. Use a real Claude account at its usage limit, or the
@@ -2647,3 +2659,14 @@ synthetic tools of `clients/web/tests/first-turn-fallback.spec.ts`. Check each c
 - **Recovery.** Once the default's limit resets, Drive and new default chats use it again.
 
 Check 1440, 900 and 390 widths in both color schemes, in Chromium and Safari/WebKit.
+
+## Automated Coverage Summary
+
+- Terminal sizing policy transitions and disconnect healing are automated in Rust and
+  server WebSocket tests; only the real multi-device presentation remains manual.
+- mTLS certificate/ACL behavior is automated; only physical-device enrollment UX remains.
+- ACP wire parsing has scripted unit and contract-fixture coverage; the provider-backed
+  OpenCode smoke above guards executable/provider integration drift.
+- Codex hook generation, allow/deny/fallback/retry mapping, timeout behavior, setup merge
+  safety, and subdirectory launch are automated without credentials; the gated provider
+  smoke above guards the installed Codex lifecycle contract.
