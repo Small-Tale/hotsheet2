@@ -13,9 +13,9 @@ Keep two separable concerns apart:
 1. **Distributed _execution_** — many AI-tool workers draining one project's Up
    Next pool in parallel. Solved at the data layer by the **claim/lease
    primitive** + git-worktree isolation + "workers never merge, the integrator
-   merges." This is largely inherited from HS1 and works on the git+index
-   foundation (claim state persists to ticket frontmatter, selection runs over the
-   index — [05](05-ai-tool-plugins.md) §5.7). Single-machine first.
+   merges." This largely follows the HS1 workflow. For Markdown/Git stores,
+   `claim-next` reads ticket files and records the lease in frontmatter
+   ([05](05-ai-tool-plugins.md) §5.7). Single-machine first.
 2. **Distributed _hosting_** — several servers, each owning some projects,
    surfaced together in one client. This is the "orchestrated through a single UI"
    question and is mostly a **client + transport** concern, not a data one.
