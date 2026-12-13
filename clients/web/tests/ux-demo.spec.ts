@@ -3785,9 +3785,15 @@ test('presents note kinds and round-trips reader and Markdown editor composition
   const popup = await popupPromise;
   await expect(popup).toHaveURL(/component=tag-chip/);
   await popup.close();
-  // READER_NOTES includes the HS2-EWF0FT multi-line and lettered CHOICE note.
-  await expect(reader.locator('[data-component="note-card"]')).toHaveCount(7);
-  await reader.locator('[data-component="note-card"]').first().scrollIntoViewIfNeeded();
+  // The standalone reader demonstrates the newest-note window and keeps the original CHOICE notes.
+  const readerCards = reader.locator('[data-component="note-card"]'),
+    historyNoteIds = () =>
+      reader
+        .locator('[data-component="note-card"][data-note-id^="reader-history-"]')
+        .evaluateAll((cards) => cards.map((card) => card.getAttribute('data-note-id')).sort());
+  await expect(readerCards).toHaveCount(10);
+  await expect.poll(historyNoteIds).toEqual(['reader-history-4', 'reader-history-5', 'reader-history-6']);
+  await readerCards.first().scrollIntoViewIfNeeded();
   await reader.screenshot({ path: 'target/visual-captures/hs2-cdpb73-reader-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   await reader.locator('[data-component="note-card"]').first().scrollIntoViewIfNeeded();
@@ -3801,7 +3807,21 @@ test('presents note kinds and round-trips reader and Markdown editor composition
   await noteHistory.scrollIntoViewIfNeeded();
   await reader.screenshot({ path: 'target/visual-captures/hs2-hnh0m6-markdown-links-narrow.png' });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(reader.getByRole('heading', { name: 'Notes, 7 notes' })).toBeVisible();
+  await expect(reader.getByRole('heading', { name: 'Notes, 13 notes' })).toBeVisible();
+  const earlierNotes = reader.getByRole('button', { name: 'Show 3 earlier notes' });
+  await earlierNotes.click();
+  await expect(readerCards).toHaveCount(13);
+  await expect
+    .poll(historyNoteIds)
+    .toEqual([
+      'reader-history-1',
+      'reader-history-2',
+      'reader-history-3',
+      'reader-history-4',
+      'reader-history-5',
+      'reader-history-6',
+    ]);
+  await expect(earlierNotes).toHaveCount(0);
   await expect(reader.locator('.ticket-inspector-panel')).toHaveCSS('overflow-y', 'auto');
   const readerWidth = await reader.boundingBox();
   const readerContentWidth = await reader.locator('.ticket-inspector-panel').boundingBox();

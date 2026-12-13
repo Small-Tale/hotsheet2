@@ -42,12 +42,12 @@ import { DemoEvent } from './components/demo-event';
 import { tabContextMenu } from './components/demo-state';
 import {
   editingNoteId,
+  inspectorDemoNotes,
   latestDemoConfidence,
   markdownMode,
   markdownSavedValue,
   markdownValue,
   noteDraft,
-  readerNotes,
 } from './content-components-demo';
 import { DEMO_ACTIONS, DEMO_MARKERS } from './demo-actions';
 import { type DemoModule, type FormControl, listen } from './demo-module';
@@ -591,7 +591,7 @@ export function AppShellDemo() {
                   details: markdownValue.value,
                   detailsMode: markdownMode.value,
                   detailsDirty: markdownValue.value !== markdownSavedValue.value,
-                  notes: readerNotes.value,
+                  notes: inspectorDemoNotes.value,
                   editingNoteId: editingNoteId.value,
                   noteDraft: noteDraft.value,
                   providerName: 'Hot Sheet Git',
@@ -599,7 +599,7 @@ export function AppShellDemo() {
                   activeTab: inspectorTab.value,
                   upNext: ticket.upNext,
                   codeReview: inspectorCodeReview,
-                  latestConfidence: latestDemoConfidence(readerNotes.value),
+                  latestConfidence: latestDemoConfidence(inspectorDemoNotes.value),
                 })
         }
         inspectorVisible={inspectorOpen.value}
@@ -619,7 +619,7 @@ export function AppShellDemo() {
                     category: ticket.category,
                     tags: ticket.tags,
                     details: markdownValue.value,
-                    notes: readerNotes.value,
+                    notes: inspectorDemoNotes.value,
                     providerName: 'Hot Sheet Git',
                     updatedLabel: ticket.updatedLabel,
                     activeTab: inspectorTab.value,
