@@ -11,6 +11,7 @@ import {
   areaOf,
   attribute,
   changedFiles,
+  failureKey,
   FAILING_COVERAGE_ARTIFACT,
   fetchRun,
   fetchRunCoverage,
@@ -28,6 +29,8 @@ import {
   TAG,
   validateManifest,
 } from './ci-failure-attribution.mjs';
+import { bisectBatch, outcomeFromRun, parseCheck } from './ci-bisect.mjs';
+import { bisectVitestReport } from './ci-bisect-vitest-reporter.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { parseLog } from './ci-failure-parse.mjs';
 import { relabel } from './failing-test-coverage.mjs';
@@ -700,6 +703,184 @@ test('HS2-HAHX20 a suspect on another connection is reported as an unsupported l
 // End to end: the real CLI process, the real hotsheet-cli, an isolated home and synthetic store, a
 // synthetic Git checkout, and the recorded synthetic log fixture.
 const cliBinary = process.env.HS2_HOTSHEET_CLI ?? join(root, 'target/debug/hotsheet-cli');
+
+function bisectFixture(t) {
+  const base = mkdtempSync(join(tmpdir(), 'hs2-9phhhs-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const project = join(base, 'project');
+  const store = join(base, 'store');
+  const home = join(base, 'home');
+  for (const path of [project, store, home]) mkdirSync(path);
+  const env = withoutGitRepositoryEnv({
+    PATH: process.env.PATH,
+    HOME: home,
+    TMPDIR: join(base, 'scratch'),
+    HOTSHEET_HOME: home,
+    HOTSHEET_ACTOR_ROLE: 'ai',
+    HOTSHEET_ACTOR_ID: 'synthetic-ci-bisect',
+    HOTSHEET_NATIVE_SECRETS: 'deny',
+    GIT_AUTHOR_NAME: 'Synthetic Fixture',
+    GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+    GIT_COMMITTER_NAME: 'Synthetic Fixture',
+    GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+    GIT_CONFIG_GLOBAL: join(home, 'gitconfig'),
+    GIT_CONFIG_NOSYSTEM: '1',
+  });
+  mkdirSync(env.TMPDIR);
+  const git = (...args) => execFileSync('git', args, { cwd: project, env, encoding: 'utf8' }).trimEnd();
+  const commit = (message) => {
+    git('commit', '-qm', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const file = 'case.test.mjs';
+  const name = 'a named local scenario';
+  const writeCase = (winner) => writeFileSync(join(project, file), [
+    'import test from "node:test";',
+    'import assert from "node:assert/strict";',
+    `test(${JSON.stringify(name)}, () => { assert.equal(process.env.HOTSHEET_SERVER, undefined); assert.equal(${winner}, true); });`,
+    'test("unrelated case must stay filtered", () => { throw new Error("synthetic unwanted case"); });',
+  ].join('\n'));
+  git('init', '-qb', 'main');
+  writeCase(true);
+  git('add', '--', file);
+  const good = commit('Synthetic baseline');
+  writeFileSync(join(project, 'README.md'), 'Synthetic independent change\n');
+  git('add', '--', 'README.md');
+  const prior = commit('Synthetic unrelated shipping change');
+  writeCase(false);
+  git('add', '--', file);
+  const bad = commit('Synthetic case starts failing');
+  writeFileSync(join(project, 'README.md'), 'Synthetic last change\n');
+  git('add', '--', 'README.md');
+  const head = commit('Synthetic shipping head');
+  writeFileSync(join(project, 'README.md'), 'Synthetic unrelated staged work\n');
+  git('add', '--', 'README.md');
+  const index = readFileSync(join(project, '.git/index'));
+  const manifest = {
+    version: 1, batch_id: 'synthetic-batch', project_id: 'synthetic-project', shipping_sha: head,
+    tickets: [prior, bad, head].map((sha, index) => ({
+      slug: `TS-AAA00${index}`, ticket: { connection_id: 'synthetic-connection', native_id: `synthetic-ticket-${index}` },
+      source_commits: [sha], shipping_commits: [sha],
+    })),
+  };
+  const path = join(base, 'manifest.json');
+  const writeManifest = (value) => writeFileSync(path, JSON.stringify(value));
+  writeManifest(manifest);
+  const check = `node-test:${file} > ${name}`;
+  const run = (extra = [], identity = check) => spawnSync(process.execPath, [
+    join(here, 'ci-bisect.mjs'), '--manifest', path, '--project', project, '--check', identity, ...extra,
+  ], { cwd: base, env: { ...env, HOTSHEET_SERVER: 'synthetic-live-locator-must-be-cleared' }, encoding: 'utf8', timeout: 45_000 });
+  return { base, project, store, env, git, index, check, good, prior, bad, head, manifest, writeManifest, run };
+}
+
+test('HS2-9PHHHS replays one real Node case in a disposable linear batch checkout', ROOT_TEST_OPTIONS, (t) => {
+  const fixture = bisectFixture(t);
+  const ran = fixture.run();
+  assert.equal(ran.status, 0, ran.stderr || ran.stdout);
+  const result = JSON.parse(ran.stdout);
+  assert.equal(result.status, 'first-bad');
+  assert.equal(result.sha, fixture.bad);
+  assert.equal(result.previous, fixture.prior);
+  assert.equal(result.ticket, 'TS-AAA001');
+  assert.equal(result.recorded, null);
+  assert.deepEqual(result.checked.map(({ sha, outcome }) => [sha, outcome]), [
+    [fixture.good, 'pass'], [fixture.head, 'fail'], [fixture.prior, 'pass'], [fixture.bad, 'fail'],
+  ]);
+  assert.equal(fixture.git('rev-parse', 'HEAD'), fixture.head);
+  assert.deepEqual(readFileSync(join(fixture.project, '.git/index')), fixture.index);
+  assert.equal(fixture.git('for-each-ref', '--format=%(refname)'), 'refs/heads/main');
+  assert.equal(fixture.git('remote'), '');
+});
+
+test('HS2-9PHHHS rejects a manifest gap and reports an absent named test as inconclusive', ROOT_TEST_OPTIONS, (t) => {
+  const fixture = bisectFixture(t);
+  const absent = fixture.run([], 'node-test:case.test.mjs > missing synthetic case');
+  assert.equal(absent.status, 2, absent.stderr);
+  assert.equal(JSON.parse(absent.stdout).checked[0].outcome, 'unknown');
+  fixture.writeManifest({ ...fixture.manifest, tickets: fixture.manifest.tickets.filter((_, index) => index !== 1) });
+  const gap = fixture.run();
+  assert.equal(gap.status, 1, gap.stderr);
+  assert.match(gap.stderr, /contiguous, merge-free range/);
+  assert.throws(() => parseCheck('node-test:../outside.test.mjs > claim'), /portable path/);
+  assert.throws(() => parseCheck('nextest:demo::target ) | all()'), /portable path/);
+  const reported = 'node-test:/synthetic/ci/checkout/case.test.mjs > a named local scenario';
+  assert.equal(parseCheck(reported, 'case.test.mjs').test, reported.slice('node-test:'.length));
+  assert.throws(() => parseCheck(reported, 'different.test.mjs'), /portable path/);
+});
+
+test('HS2-9PHHHS an interrupted runner does not establish a failing boundary', ROOT_TEST_OPTIONS, (t) => {
+  const fixture = bisectFixture(t);
+  const result = fixture.run(['--timeout-ms', '5']);
+  assert.equal(result.status, 2, result.stderr);
+  assert.match(JSON.parse(result.stdout).checked[0].reason, /runner was interrupted/);
+  assert.equal(fixture.git('rev-parse', 'HEAD'), fixture.head);
+});
+
+test('HS2-9PHHHS a retry-assisted pass stays inconclusive', ROOT_TEST_OPTIONS, (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'hs2-9phhhs-attempts-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const report = join(directory, 'case.json');
+  const run = { status: 0 };
+  const module = { type: 'module', moduleId: join(directory, 'case.test.js') };
+  const suite = { type: 'suite', name: 'suite', parent: module };
+  const vitest = parseCheck('vitest:case.test.js > suite mapped test');
+  const fixture = {
+    ...module,
+    children: { allTests: () => [{
+      name: 'mapped test', parent: suite, result: () => ({ state: 'passed' }),
+      diagnostic: () => ({ retryCount: 1, repeatCount: 0 }),
+    }] },
+  };
+  writeFileSync(report, JSON.stringify(bisectVitestReport([fixture], [], 'passed')));
+  assert.match(outcomeFromRun(vitest, run, directory, report).reason, /one finished attempt/);
+
+  const playwright = parseCheck('playwright:case.spec.js › mapped test');
+  writeFileSync(report, JSON.stringify({ suites: [{ specs: [{
+    file: 'case.spec.js', line: 10, title: 'mapped test', tests: [{
+      status: 'flaky', expectedStatus: 'passed', results: [{ status: 'failed' }, { status: 'passed' }],
+    }],
+  }] }] }));
+  assert.match(outcomeFromRun(playwright, run, directory, report).reason, /one finished attempt/);
+});
+
+test('HS2-9PHHHS stops on an unknown intermediate result', ROOT_TEST_OPTIONS, async () => {
+  const result = await bisectBatch({ base: 'base', head: 'head', commits: [
+    { sha: 'middle', ticket: 'TS-A' }, { sha: 'head', ticket: 'TS-B' },
+  ] }, async (sha) => ({ outcome: { base: 'pass', head: 'fail', middle: 'unknown' }[sha] }));
+  assert.equal(result.status, 'inconclusive');
+  assert.equal(result.checked.at(-1).sha, 'middle');
+});
+
+test('HS2-9PHHHS records one idempotent finding on the matching real attribution follow-up',
+  { ...ROOT_TEST_OPTIONS, skip: existsSync(cliBinary) ? false : `no hotsheet-cli at ${cliBinary}` },
+  (t) => {
+    const fixture = bisectFixture(t);
+    const hs = (...args) => execFileSync(cliBinary, ['-C', fixture.store, ...args], {
+      cwd: fixture.base, env: fixture.env, encoding: 'utf8', stdio: 'pipe',
+    });
+    hs('init', '--prefix', 'TS');
+    const key = failureKey('9001', { framework: 'node-test', kind: 'test', test: fixture.check.slice('node-test:'.length) });
+    const created = hs('new', '--title', 'Synthetic attributed case', '--category', 'bug', '--details', [
+      'Synthetic failure for the on-demand replay test.', '',
+      `- **Batch:** \`${fixture.manifest.batch_id}\``, '', `${MARKER} ${key}`,
+    ].join('\n'));
+    const slug = /Created (\S+)/.exec(created)[1];
+    const args = ['--follow-up', slug, '--store', fixture.store, '--cli', cliBinary, '--run-id', '9001'];
+    const first = fixture.run(args);
+    assert.equal(first.status, 0, first.stderr || first.stdout);
+    assert.equal(JSON.parse(first.stdout).recorded, 'recorded');
+    const again = fixture.run(args);
+    assert.equal(again.status, 0, again.stderr || again.stdout);
+    assert.equal(JSON.parse(again.stdout).recorded, 'existing');
+    const wrong = fixture.run([...args.slice(0, -1), '9002']);
+    assert.equal(wrong.status, 1, wrong.stderr);
+    assert.match(wrong.stderr, /follow-up does not match/);
+    const ticket = hs('show', slug);
+    assert.equal(ticket.match(/^ci-bisect: /gm)?.length, 1);
+    assert.match(ticket, new RegExp(fixture.bad));
+  },
+);
+
 test(
   'HS2-HAHX20 end to end: files follow-ups once, links suspects, and a re-run changes nothing',
   { ...ROOT_TEST_OPTIONS, skip: existsSync(cliBinary) ? false : `no hotsheet-cli at ${cliBinary}; build it or set HS2_HOTSHEET_CLI` },

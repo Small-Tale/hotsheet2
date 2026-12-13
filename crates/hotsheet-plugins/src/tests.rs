@@ -931,6 +931,12 @@ fn hs2_7e5r4a_three_role_sources_and_provider_mirrors_are_identical() {
             include_str!("../../../.agents/skills/hotsheet-planner/SKILL.md"),
             include_str!("../../../.claude/skills/hotsheet-planner/SKILL.md"),
         ),
+        (
+            "hotsheet-ci-bisect",
+            include_str!("../../../plugins/shared/role-skills/hotsheet-ci-bisect.md"),
+            include_str!("../../../.agents/skills/hotsheet-ci-bisect/SKILL.md"),
+            include_str!("../../../.claude/skills/hotsheet-ci-bisect/SKILL.md"),
+        ),
     ];
     // HS2-5E8Y9R note repair and HS2-C679CZ design review.
     assert_eq!(codex.additional_skills().len(), roles.len() + 2);

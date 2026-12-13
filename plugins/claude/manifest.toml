@@ -33,6 +33,7 @@ additional = [
   { target = ".claude/skills/hotsheet-integrator/SKILL.md", source = "hotsheet-integrator.md" },
   { target = ".claude/skills/hotsheet-worker/SKILL.md", source = "hotsheet-worker.md" },
   { target = ".claude/skills/hotsheet-planner/SKILL.md", source = "hotsheet-planner.md" },
+  { target = ".claude/skills/hotsheet-ci-bisect/SKILL.md", source = "hotsheet-ci-bisect.md" },
   { target = ".claude/skills/note-repair/SKILL.md", source = "note-repair.md" },
   { target = ".claude/skills/hotsheet-design-review/SKILL.md", source = "hotsheet-design-review.md" },
 ]

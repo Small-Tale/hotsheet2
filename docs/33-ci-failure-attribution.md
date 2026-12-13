@@ -48,6 +48,43 @@ Batch mode writes the manifest. Version 1:
 
 Tickets are routed by their qualified `(connection_id, native_id)`; the slug is only for display. Without `changed_files`, the files come from `git diff-tree` of each shipping commit in `--project`. The manifest order is the batch order, and it breaks ranking ties.
 
+## On-demand bisect (HS2-9PHHHS)
+
+Invoke `hotsheet-ci-bisect` for an individual attributed test that still needs a
+cause. Give the same version-1 manifest to the headless command. Bisect needs
+`shipping_sha`, each ticket's shipping commits, and the locally available
+predecessor. The shipping commits must be consecutive and merge-free.
+
+```sh
+node scripts/ci-bisect.mjs --manifest <batch.json> --project <checkout> \
+  --check 'node-test:scripts/example.test.mjs > the failing case'
+```
+
+Use the failure identity as published in the attribution follow-up. The
+supported identities are `nextest:<binary> <test path>`,
+`node-test:<file> > <test name>`, `vitest:<file> > <test name>`, and
+`playwright:<file> › <suite and test title>`. For a package runner, supply
+`--cwd <package path>`. If the CI report names an absolute or project-relative
+path, give its package-relative suffix with `--file <path>` while preserving
+the original identity. For Playwright, select the observed `--engine`.
+
+The command tests the predecessor and the shipping tip before bisecting. Each
+probe requests one attempt of the selected case in a disposable detached clone
+with its own build outputs. Package runners install dependencies from the
+selected revision's lockfile using `npm ci`. The final result identifies the
+failing commit, its passing predecessor, and the owning ticket. Bisection
+assumes a stable transition from passing to failing over the batch. A missing
+case, build failure, incomplete report, or retry-assisted result is
+inconclusive. Use `--timeout-ms` to change the runner and setup command limit.
+Exit statuses are 0 for a located boundary, 2 for an inconclusive result, 1
+for invalid inputs or operation errors, and 130 for cancellation by signal.
+
+Add `--follow-up <slug> --store <ticket-store> --run-id <CI run>` to record the
+finding. The script verifies the follow-up's batch and attribution marker, then
+appends one note for that finding. The note names the observed lead suspect and
+preserves the original ranking as historical evidence. Existing integration
+and CI scheduling continue to use their configured strategy.
+
 ## Failures
 
 `scripts/ci-failure-parse.mjs` reads the output of `gh run view <run> --attempt <n> --log-failed` (lines of job, step, timestamp and text) and test reports:
