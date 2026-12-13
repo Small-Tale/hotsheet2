@@ -7,12 +7,38 @@ import {
   JOB_ESTIMATE_CAP,
   jobDetailFields,
   jobPresentation,
+  jobStartAge,
   jobStepProgress,
   jobStepRows,
   jobUrl,
 } from './job-presentation';
 import { parseJobFeed, parseJobsPage, parseJobView } from './server-response-parsers';
 import { demoJob } from './ux-demo/jobs-fixtures';
+
+describe('HS2-WXRQCX Job start age', () => {
+  const start = 1_800_000_000_000;
+  const job = demoJob({
+    started_ms: start,
+    created_ms: start - 86_400_000,
+    status: 'failed',
+    liveness: 'finished',
+  });
+
+  it.each([
+    [-1, 'Now'],
+    [59_999, 'Now'],
+    [60_000, '1m ago'],
+    [3_599_999, '59m ago'],
+    [3_600_000, '1h ago'],
+    [86_400_000, '1d ago'],
+  ])('formats elapsed time %i from the recorded start of a finished Job', (elapsed, label) => {
+    expect(jobStartAge({ ...job, updated_ms: start + elapsed }, start + elapsed)).toBe(label);
+  });
+
+  it.each([null, undefined, Number.NaN])('omits the age when the start is %s', (started_ms) => {
+    expect(jobStartAge({ ...job, started_ms }, start + 60_000)).toBeUndefined();
+  });
+});
 
 describe('HS2-JR20NM Job boundary and presentation', () => {
   it('accepts server optional nulls and nested steps', () => {

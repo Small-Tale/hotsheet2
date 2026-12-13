@@ -206,7 +206,8 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
     resource.dispose();
   });
   it('HS2-0NYXW7 shows two CI watches on one run as one Started Job and dismisses both', async () => {
-    const ci = (id: string, sha: string, run: string) =>
+    const now = 1_800_000_000_000;
+    const ci = (id: string, sha: string, run: string, hoursAgo: number) =>
       demoJob({
         id,
         title: `CI on main for ${sha}`,
@@ -214,12 +215,13 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
         job_key: 'github:synthetic/repo:main:ci.yml',
         status: 'succeeded',
         liveness: 'finished',
-        created_ms: 1_800_000_000_000 + Number(id.slice(-1)),
+        created_ms: now + Number(id.slice(-1)),
+        started_ms: now - hoursAgo * 3_600_000,
         latest: { run_id: run, run_attempt: '1' },
       });
     let jobs = [
-      ci('01M6FXNGCHPJB35XDTCDS5VSN1', '857dc0c', '4776'),
-      ci('01M6FXNGCHPJB35XDTCDS5VSN2', '8c88cd7', '4776'),
+      ci('01M6FXNGCHPJB35XDTCDS5VSN1', '857dc0c', '4776', 3),
+      ci('01M6FXNGCHPJB35XDTCDS5VSN2', '8c88cd7', '4776', 2),
     ];
     const transport = {
       jobs: vi.fn(() =>
@@ -251,7 +253,7 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
               id: 'started',
               title: 'Started',
               tickets: [ticket],
-              jobs: { projectId: 'project', state: resource.state.peek(), now: 0 },
+              jobs: { projectId: 'project', state: resource.state.peek(), now },
             },
           ],
         }),
@@ -262,6 +264,8 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
     expect(rest).toHaveLength(0);
     expect(merged.querySelector('[data-job-title]')?.textContent).toBe('CI on main for 8c88cd7');
     expect(merged.querySelector('[data-job-more]')?.textContent.trim()).toBe('+1');
+    // HS2-WXRQCX: the displayed lead's recorded start drives the age.
+    expect(merged.querySelector('[data-job-start-age]')?.textContent.trim()).toBe('2h ago');
     // HS2-G7YHVY: the badge follows the title inline, outside its truncating text (HS2-0NYXW7).
     const titleText = merged.querySelector('[data-job-title]')!;
     expect(titleText.nextElementSibling?.matches('[data-job-more]')).toBe(true);
@@ -503,10 +507,16 @@ describe('HS2-JR20NM Jobs through shipped ticket parents', () => {
 describe('HS2-3Y8HQF System Jobs through the Workers parent', () => {
   it('routes identical Job ids to their host and keeps Job selection outside ticket selection', async () => {
     const job = demoJob();
-    const create = () => {
+    const create = (startedMs: number | null) => {
       const cancelJob = vi.fn().mockResolvedValue(job);
       const resource = createJobsResource('project', job.checkout_id, {
-        jobs: async () => ({ checkout_id: job.checkout_id, epoch: 'epoch', cursor: 1, jobs: [job], unreadable: [] }),
+        jobs: async () => ({
+          checkout_id: job.checkout_id,
+          epoch: 'epoch',
+          cursor: 1,
+          jobs: [{ ...job, started_ms: startedMs }],
+          unreadable: [],
+        }),
         jobFeed: async () => ({ cursor: 0, entries: [] }),
         cancelJob,
         stopWatchingJob: vi.fn(),
@@ -514,8 +524,8 @@ describe('HS2-3Y8HQF System Jobs through the Workers parent', () => {
       });
       return { resource, cancelJob };
     };
-    const local = create(),
-      remote = create();
+    const local = create(null),
+      remote = create(0);
     await Promise.all([local.resource.refresh(), remote.resource.refresh()]);
     local.resource.select(job.id);
     const resources = { 'local-project': local.resource, 'remote-project': remote.resource };
@@ -552,6 +562,8 @@ describe('HS2-3Y8HQF System Jobs through the Workers parent', () => {
     );
     const summary = host.querySelector('[data-system-column="remote"] [data-job-id]')!;
     expect(summary.closest('[role="listbox"]')?.getAttribute('aria-label')).toBe('Jobs');
+    expect(summary.querySelector('[data-job-start-age]')?.textContent.trim()).toBe('Now');
+    expect(host.querySelector('[data-system-column="local"] [data-job-start-age]')).toBeNull();
     // Selecting the remote host's Job clears the local one; the inspector then acts on the remote.
     summary.querySelector<HTMLElement>('[data-action="select-job"]')!.click();
     expect(local.resource.state.peek().selected).toBeUndefined();

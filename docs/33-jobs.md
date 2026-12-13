@@ -136,6 +136,11 @@ ETA; the status, progress and ETA text reads on its own line below the title so 
 narrow card keeps the title readable (HS2-HN4TZJ). Expansion shows the step tree and the bounded feed behind a counted
 Output disclosure. The feed is collapsed by default. These surfaces do not make a Job draggable or editable as a ticket.
 
+The metadata line on Started and Workers Job cards shows the relative time since
+the displayed Job started (HS2-WXRQCX). A merged card shows its lead Job's start.
+Cards with no recorded start omit the label. An on-page clock advances the label
+without rereading Jobs.
+
 The headless CLI can list, inspect, tail, cancel, retry, and dismiss Jobs and
 start owned, watch, and reported work. MCP provides equivalent observation and
 reporting for agents. The server reads the same local store, serves authorized

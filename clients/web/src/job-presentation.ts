@@ -1,4 +1,14 @@
 import type { JobStep, JobView } from './api';
+import { formatRelativeTime } from './relative-time';
+
+export function jobHasStarted(job: JobView): job is JobView & { started_ms: number } {
+  return typeof job.started_ms === 'number' && Number.isFinite(job.started_ms);
+}
+
+/** HS2-WXRQCX: summary age follows the reported start, including after a Job finishes. */
+export function jobStartAge(job: JobView, now: number): string | undefined {
+  return jobHasStarted(job) ? formatRelativeTime(job.started_ms, now) : undefined;
+}
 
 /** Hosting state is authoritative: a render clock never changes liveness or retention. */
 export function jobPresentation(job: JobView, now: number) {

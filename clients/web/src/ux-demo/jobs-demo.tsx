@@ -61,6 +61,7 @@ export function resetJobsDemo() {
       title: 'A long synthetic Job title that must remain readable at narrow widths',
       status: 'failed',
       liveness: 'finished',
+      started_ms: now - 2 * 60 * 60 * 1_000,
       eta: null,
     }),
     demoJob({
@@ -69,6 +70,7 @@ export function resetJobsDemo() {
       liveness: 'stalled',
       progress: null,
       eta: null,
+      started_ms: null,
       // HS2-JYXWZ1: a Job that never wrote output shows no Output section.
       feed: { first_seq: 1, next_seq: 1 },
     }),
@@ -80,6 +82,7 @@ export function resetJobsDemo() {
         kind: { family: 'watch', name: 'github-actions' },
         job_key: 'github:synthetic/repo:main:ci.yml',
         created_ms: 1_800_000_000_000 + index,
+        started_ms: now - (3 - index) * 60 * 60 * 1_000,
         // HS2-SG75V9: the newer watch's polls are failing; its details show since when and why.
         latest:
           index === 1

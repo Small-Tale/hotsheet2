@@ -305,6 +305,7 @@ import { wireMilestoneFocus } from '../interactions/milestone-focus';
 import { wireMilestoneSettings } from '../interactions/milestone-settings';
 import { wireMilestones } from '../interactions/milestones';
 import type { DetailsFinishTask, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
+import { jobHasStarted } from '../job-presentation';
 import { findSelectedJob } from '../job-selection';
 import { collectionShowsJobs } from '../jobs-resource';
 import { stringArray, tryParseJson } from '../json-value';
@@ -373,6 +374,7 @@ import { allowanceSummary } from '../provider-allowances';
 import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
 import { createRealtimeChannels } from '../realtime-channels';
 import { createRefreshBarrier } from '../refresh-barrier';
+import { formatRelativeTime } from '../relative-time';
 import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from '../remote-host-health';
 import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from '../remote-live-states';
 import {
@@ -4755,14 +4757,7 @@ export async function startHotSheetWebClient() {
     tickets.value.find((item) => item.qualified_id === key) as TicketSnapshot | undefined;
   const ticketSearchKey = (ticket: Pick<WireTicketRow, 'connection_id' | 'native_id'>) =>
     `${ticket.connection_id}:${ticket.native_id}`;
-  const ago = (value?: string) => {
-    if (!value) return 'Recently';
-    const seconds = Math.max(0, (Date.now() - Date.parse(value)) / 1000);
-    if (seconds < 60) return 'Now';
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-    return `${Math.floor(seconds / 86400)}d ago`;
-  };
+  const ago = (value?: string) => (value ? formatRelativeTime(Date.parse(value), Date.now()) : 'Recently');
   const pendingOperations = (ids?: string[]) =>
     ids?.map((id) => providerOutboxOperations.value[id]).filter((item) => item !== undefined) ?? [];
   const pendingOperationsFor = (ticket: Pick<WireTicketRow, 'connection_id' | 'native_id'>) =>
@@ -5927,7 +5922,11 @@ export async function startHotSheetWebClient() {
         ? projects.value.map((item) => item.id)
         : [selectedProjectId.value, ...linkedReaderStack.value.map((frame) => frame.projectId)]
       ).some((id) =>
-        jobs.resources.value[id]?.state.value.page?.jobs.some((job) => job.eta && job.liveness !== 'finished'),
+        jobs.resources.value[id]?.state.value.page?.jobs.some(
+          (job) =>
+            (job.eta && job.liveness !== 'finished') ||
+            ((viewMode.value === 'board' || viewMode.value === 'workers') && jobHasStarted(job)),
+        ),
       ),
     () => {
       jobsClock.value++;

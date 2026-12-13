@@ -257,6 +257,7 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
     await routeProjectChangeSocket(page, server, server.checkoutId, (route) => {
       socket = route;
     });
+    await page.clock.install();
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await expect(
@@ -275,6 +276,7 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
     const summary = page.locator(`[data-component="job-summary"][data-job-id="${job.id}"]`);
     await expect(summary).toBeVisible();
     await expect(summary).toContainText('40%');
+    await expect(summary.locator('[data-job-start-age]')).toHaveCount(0);
     expect(feedReads).toBe(0);
     // HS2-XNTFMT: a Job is a single-select option in its own Jobs listbox, above the tickets' one.
     const option = summary.getByRole('option');
@@ -370,6 +372,15 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
     await page.getByRole('button', { name: 'Columns View', exact: true }).click();
     const column = page.locator('[data-component="ticket-board-column"][data-column-id="started"]');
     await expect(column.locator(`[data-job-id="${job.id}"]`)).toBeVisible();
+    const age = summary.locator('[data-job-start-age]');
+    // HS2-WXRQCX: even the finished Job continues to age using the local clock.
+    const failedCard = column.locator(`[data-job-id="${failed.id}"]`);
+    const failedAge = failedCard.locator('[data-job-start-age]');
+    await expect(failedAge).toHaveText('Now');
+    const readsBeforeClockTick = reads;
+    await page.clock.fastForward(61_000);
+    await expect(failedAge).toHaveText(/^[1-9]\d*m ago$/u);
+    expect(reads).toBe(readsBeforeClockTick);
     expect(await column.locator('[data-ticket-scroll-owner]').count()).toBe(1);
     // Selecting a ticket clears the Job selection, and selecting the Job clears the ticket's.
     const ticketOption = column.getByRole('listbox', { name: 'Started tickets' }).getByRole('option').first();
@@ -389,10 +400,19 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
     const fit = await summary.evaluate((node) => {
       const title = node.querySelector('[data-job-title]')!.getBoundingClientRect();
       const state = node.querySelector('[data-job-state]')!.getBoundingClientRect();
+      const startAge = node.querySelector('[data-job-start-age]')!.getBoundingClientRect();
       const row = node.querySelector('[data-component="summary-row"]')!.getBoundingClientRect();
-      return { title: title.width, row: row.width, below: state.top >= title.bottom - 0.5 };
+      return {
+        title: title.width,
+        row: row.width,
+        below: state.top >= title.bottom - 0.5,
+        ageAtRight: startAge.left > state.right && row.right - startAge.right < 24,
+        sameLine: Math.abs(state.top - startAge.top) < 1,
+      };
     });
     expect(fit.below).toBe(true);
+    expect(fit.ageAtRight).toBe(true);
+    expect(fit.sameLine).toBe(true);
     expect(fit.title).toBeGreaterThan(fit.row * 0.4);
     await page.screenshot({ path: testInfo.outputPath('board-inspector-1440.png') });
     await testInfo.attach('board-inspector-1440.png', {
@@ -414,6 +434,8 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
       await expect
         .poll(() => summary.evaluate((node) => node.getBoundingClientRect().right))
         .toBeLessThanOrEqual(width);
+      await expect(age).toBeInViewport();
+      await failedCard.screenshot({ path: testInfo.outputPath(`started-job-${width}.png`) });
       await page.screenshot({ path: testInfo.outputPath(`board-${width}.png`) });
     }
     await page.emulateMedia({ colorScheme: 'dark' });

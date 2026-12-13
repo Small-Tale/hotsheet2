@@ -26,6 +26,8 @@ test('HS2-0NYXW7 shows CI watches on one run as one Started Job and splits them 
       server.request<Reported>(`/checkouts/${server.checkoutId}/jobs/report`, 'POST', body);
     const older = await report({ action: 'start', title: 'CI on main for 857dc0c', job_key: 'synthetic-ci' });
     const newer = await report({ action: 'start', title: 'CI on main for 8c88cd7', job_key: 'synthetic-ci' });
+    const oldStart = Date.now() - 3 * 60 * 60 * 1_000 - 15 * 60 * 1_000;
+    const leadStart = oldStart + 60 * 60 * 1_000;
     for (const job of [older, newer])
       await report({
         action: 'step',
@@ -53,6 +55,7 @@ test('HS2-0NYXW7 shows CI watches on one run as one Started Job and splits them 
         item.kind = { family: 'watch', name: 'github-actions' };
         item.latest = { run_id: runs.get(item.id) ?? '', run_attempt: '1' };
         item.title = titleOverrides.get(item.id) ?? item.title;
+        item.started_ms = item.id === newer.id ? leadStart : oldStart;
       }
       return route.fulfill({ response, json: jobs });
     });
@@ -72,9 +75,11 @@ test('HS2-0NYXW7 shows CI watches on one run as one Started Job and splits them 
     await expect(rows).toHaveCount(1);
     await expect(rows.first().locator('[data-job-title]')).toHaveText('CI on main for 8c88cd7');
     await expect(rows.first().locator('[data-job-more]')).toHaveText('+1');
+    // HS2-WXRQCX: the merge presents its lead's start, independently of the latest report.
+    await expect(rows.first().locator('[data-job-start-age]')).toHaveText('2h ago');
     await expect(rows.first().getByRole('option')).toHaveAttribute(
       'aria-label',
-      /^CI on main for 8c88cd7, CI on main for 857dc0c: Running · 68%/u,
+      /^CI on main for 8c88cd7, CI on main for 857dc0c: Running · 68% · Started 2h ago$/u,
     );
 
     // HS2-G7YHVY: the +N badge sits inline after the title text, keeping the card's right edge free,

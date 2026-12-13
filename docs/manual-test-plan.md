@@ -2519,7 +2519,10 @@ states, loading and errors, keyboard focus, light/dark backgrounds, widths 1440,
 not issue requests. The production JobSummary, JobsList and Job Inspector demos are in
 `/ux-demo`. On a merged CI-run Job, the "+N" badge follows the title text inline,
 leaving the card's right edge free, and stays whole beside a truncated long title
-(HS2-G7YHVY).
+(HS2-G7YHVY). Check that a Started or Workers card shows how long ago the
+displayed Job began on the right of the status line (HS2-WXRQCX). For a merged
+card, use the displayed lead Job's start. Confirm a Job without a recorded
+start has no label, and a finished Job's label advances without a Jobs request.
 
 Select a Job by click, Enter and Space in the List and the Started column (HS2-XNTFMT).
 The row shows as selected and the Job Inspector shows it in the right rail; at 390 it is

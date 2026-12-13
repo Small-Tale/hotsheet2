@@ -11,7 +11,7 @@ import { ChevronDown, ChevronRight, ExternalLink, EyeOff, Square, X } from 'luci
 import type { JobView } from '../api';
 import { JOB_ACTIONS } from '../interaction-attrs/jobs';
 import { jobGroupTitle } from '../job-groups';
-import { jobPresentation, jobUrl } from '../job-presentation';
+import { jobPresentation, jobStartAge, jobUrl } from '../job-presentation';
 import { canStopWatching, type JobDetailsState } from '../jobs-resource';
 import { JobDetailsBody } from './job-details-body';
 
@@ -58,12 +58,18 @@ export function JobSummary({
   };
   const stateLabel = [view.status, view.percent, view.eta].filter(Boolean).join(' · ');
   const spokenState = [view.status, view.percentLabel, view.eta].filter(Boolean).join(' · ');
+  const startAge = presentation === 'card' ? jobStartAge(job, now) : undefined;
+  const state = (
+    <Text variant="span" size="compact" tone="quiet" data-job-state="true">
+      {stateLabel}
+    </Text>
+  );
   const expanded = !selectable && Boolean(details?.expanded);
   return (
     <div data-component="job-summary" data-key={`job:${projectId}:${job.id}`} {...attributes}>
       <SummaryRow
         {...(selectable ? { action: JOB_ACTIONS.select.value, selected } : { semanticRole: 'group' as const })}
-        ariaLabel={`${covered}: ${spokenState}`}
+        ariaLabel={`${covered}: ${spokenState}${startAge ? ` · Started ${startAge.toLowerCase()}` : ''}`}
         presentation={presentation}
         listEdge="only"
         title={
@@ -110,9 +116,16 @@ export function JobSummary({
         // HS2-HN4TZJ: the state text sits on the metadata line below the title, as ticket summaries
         // carry their status, so a narrow card never squeezes the title to its first letter.
         metadata={
-          <Text variant="span" size="compact" tone="quiet" data-job-state="true">
-            {stateLabel}
-          </Text>
+          startAge ? (
+            <Row flex hAlign="full" vAlign="baseline" wrap gap="xs">
+              {state}
+              <Text variant="span" size="compact" tone="quiet" wrap="nowrap" data-job-start-age="true">
+                {startAge}
+              </Text>
+            </Row>
+          ) : (
+            state
+          )
         }
       />
       {expanded && (
