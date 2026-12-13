@@ -12,6 +12,7 @@
 //    - After the walk below, and only adding to it: the `data-component` names it renders
 //      (HS2-MZJQYD), other blocks' BEM elements it renders, and the `data-*` names no other shipped
 //      module renders (HS2-HPT7HX).
+//    - Uniquely owned literal accessible names in explicit role and text locators (HS2-2E5PZX).
 // 2. Delegated helpers: a module also carries the hooks of the plain `.ts` client modules it
 //    imports directly; terminal-viewport-runtime opens the attach socket that terminal-viewport.ts
 //    names. Child `.tsx` components keep their own surfaces, so a parent does not inherit them.
@@ -155,23 +156,36 @@ export function exportedComponents(source) {
 export function jsxPropLiterals(source, tag, prop) {
   const values = new Set();
   for (const open of source.matchAll(new RegExp(`<${escape(tag)}(?![\\w$.])`, 'g'))) {
-    let depth = 0;
-    let quote = null;
-    let attributes = '';
-    for (let at = open.index + open[0].length; at < source.length; at++) {
-      const char = source[at];
-      if (quote) {
-        if (char === quote && source[at - 1] !== '\\') quote = null;
-      } else if (char === '{') depth++;
-      else if (char === '}') depth--;
-      else if (depth === 0 && (char === '"' || char === "'")) quote = char;
-      else if (depth === 0 && char === '>') break;
-      attributes += depth > 0 && char !== '{' ? ' ' : char;
-    }
+    const attributes = jsxOpeningAttributes(source, open.index + open[0].length);
     for (const match of attributes.matchAll(new RegExp(`(?:^|\\s)${escape(prop)}=(['"])([^'"]+)\\1`, 'g')))
       values.add(match[2]);
   }
   return [...values].sort();
+}
+
+function jsxOpeningAttributes(source, start, keepLiteralExpressions = false) {
+  let depth = 0;
+  let quote = null;
+  let attributes = '';
+  for (let at = start; at < source.length; at++) {
+    const char = source[at];
+    if (quote) {
+      if (char === quote && source[at - 1] !== '\\') quote = null;
+    } else if (char === '{') {
+      const literal =
+        keepLiteralExpressions && depth === 0 && /^\{\s*(['"])[^'"\\\r\n]{12,100}\1\s*\}/.exec(source.slice(at));
+      if (literal) {
+        attributes += literal[0];
+        at += literal[0].length - 1;
+        continue;
+      }
+      depth++;
+    } else if (char === '}') depth--;
+    else if (depth === 0 && (char === '"' || char === "'")) quote = char;
+    else if (depth === 0 && char === '>') break;
+    attributes += depth > 0 && char !== '{' ? ' ' : char;
+  }
+  return attributes;
 }
 
 const hookCount = (hooks) => hooks.classes.length + hooks.routes.length;
@@ -305,6 +319,40 @@ export function exercisedTests(source, matchers) {
 
 const UX_DEMO = /^clients\/web\/src\/ux-demo\//;
 const DEMO_SPEC = 'tests/ux-demo.spec.ts';
+
+// HS2-2E5PZX: use only multi-word labels of bounded length. An ambiguous label is not a hook,
+// even when one of the modules that renders it has stronger class or route hooks.
+const ACCESSIBLE_NAME =
+  /(?:^|\s)(?:aria-label|ariaLabel|label|title)\s*=\s*(?:(['"])([^'"\\\r\n]{12,100})\1|\{\s*(['"])([^'"\\\r\n]{12,100})\3\s*\})/g;
+const ACCESSIBLE_NAME_LOCATOR =
+  /\.(?:getByText\(\s*|getByRole\(\s*['"][^'"\r\n]+['"]\s*,\s*\{(?:\s*\w+\s*:\s*(?:true|false|\d+)\s*,)*\s*name\s*:\s*)/;
+
+function accessibleNameOwners(sources) {
+  const owners = new Map();
+  for (const [path, text] of sources) {
+    if (!path.endsWith('.tsx') || isTest(path) || UX_DEMO.test(path)) continue;
+    for (const open of text.matchAll(/<[A-Za-z][\w$.:-]*(?=[\s/>])/g)) {
+      const attributes = jsxOpeningAttributes(text, open.index + open[0].length, true);
+      for (const [, , bare, , expression] of attributes.matchAll(ACCESSIBLE_NAME)) {
+        const name = bare ?? expression;
+        if (!/\p{L}\s+\p{L}/u.test(name)) continue;
+        if (!owners.has(name)) owners.set(name, path);
+        else if (owners.get(name) !== path) owners.set(name, null);
+      }
+    }
+  }
+  return owners;
+}
+
+function accessibleNameMatchers(module, owners) {
+  return [...owners]
+    .filter(([, path]) => path === module)
+    .map(([name]) => ({
+      hook: name,
+      pattern: new RegExp(ACCESSIBLE_NAME_LOCATOR.source + '([\'"])' + escape(name) + '\\1(?=\\s*[,})])'),
+    }));
+}
+
 /** A test that walks the whole catalog reaches every demo entry without naming one (HS2-1DF5PQ). */
 const CATALOG_WALK = /flattenCatalog|\/src\/ux-demo\/catalog\b/;
 const TEST_TITLE = /^\s*test(?:\.(?:only|skip|fixme))?\(\s*'((?:\\.|[^'\\])*)'/;
@@ -437,6 +485,7 @@ export function exerciseIndex(changes, { sources, specs }) {
   // `[data-component="hs1-cleanup-banner"]` reaches both ShellBanner and hs1-migration.tsx. Demo
   // and test importers are not shipped parents.
   const componentNames = new Map();
+  const nameOwners = accessibleNameOwners(sources);
   const addNames = (path, names) => {
     if (names.length) componentNames.set(path, new Set([...(componentNames.get(path) ?? []), ...names]));
   };
@@ -568,6 +617,7 @@ export function exerciseIndex(changes, { sources, specs }) {
       continue;
     }
     const matchers = demoModule ? [] : hookMatchers(hooks);
+    const nameMatchers = demoModule ? [] : accessibleNameMatchers(module, nameOwners);
     const demos = demoModule ? demoEntriesReaching(module, sources, importers) : [];
     const entryMatchers = demoMatchers(demos);
     if (demoModule) {
@@ -575,6 +625,7 @@ export function exerciseIndex(changes, { sources, specs }) {
       via = [`ux-demo entries ${demos.slice(0, 4).join(', ')}${demos.length > 4 ? `, +${demos.length - 4}` : ''}`];
     }
     const reachedSpecs = [];
+    const namedSpecs = [];
     for (const [spec, text] of [...specs].sort(([a], [b]) => a.localeCompare(b))) {
       if (!/\.spec\.ts$/.test(spec)) continue;
       const file = spec.replace(`${WEB}/`, '');
@@ -584,18 +635,39 @@ export function exerciseIndex(changes, { sources, specs }) {
         matchers.some(({ pattern }) => pattern.test((specs.get(fixture) ?? '').replaceAll('\\/', '/'))),
       );
       const tests = exercisedTests(text, text.includes('/ux-demo') ? [...matchers, ...entryMatchers] : matchers);
-      const whole = importsChanged || fixtureHit || tests.whole;
-      if (!whole && !tests.titles.length) continue;
-      reachedSpecs.push(file);
+      const structuralWhole = importsChanged || fixtureHit || tests.whole;
+      // Keep name-only matches scoped to actual locators in the spec or its named local helpers.
+      // An imported fixture with a shared label does not pull in its callers wholesale.
+      const names =
+        file !== DEMO_SPEC &&
+        !structuralWhole &&
+        (file === 'tests/providers.spec.ts' || !tests.titles.length) &&
+        nameMatchers.some(({ pattern }) => pattern.test(text))
+          ? exercisedTests(text, nameMatchers)
+          : null;
+      const namedTitles = names?.titles ?? [];
+      const whole = structuralWhole || names?.whole;
+      if (!whole && !tests.titles.length && !namedTitles.length) continue;
+      if (structuralWhole || tests.titles.length) reachedSpecs.push(file);
+      if (names?.whole || namedTitles.length) namedSpecs.push(file);
       if (file === 'tests/providers.spec.ts') {
         if (whole) result.providerWhole = true;
-        else for (const title of tests.titles) result.providerTitles.add(title);
+        else for (const title of [...tests.titles, ...namedTitles]) result.providerTitles.add(title);
       } else if (file === DEMO_SPEC && !whole) for (const title of tests.titles) result.demoTitles.add(title);
-      else result.files.add(file);
+      else if (whole || tests.titles.length) result.files.add(file);
+      else result.scopedTitles.set(file, new Set([...(result.scopedTitles.get(file) ?? []), ...namedTitles]));
     }
     if (reachedSpecs.length)
       result.reasons.push(
         `HS2-N7EY18/HS2-R1D0S5: ${changed} is exercised through ${via.join(', ')} (${[...hooks.classes, ...hooks.routes].slice(0, 4).join(', ')}${hookCount(hooks) > 4 ? `, +${hookCount(hooks) - 4}` : ''})`,
+      );
+    if (namedSpecs.length)
+      result.reasons.push(
+        'HS2-2E5PZX: ' +
+          changed +
+          ' is exercised by literal role or text locators in ' +
+          namedSpecs.slice(0, 4).join(', ') +
+          (namedSpecs.length > 4 ? ', plus ' + (namedSpecs.length - 4) + ' more' : ''),
       );
   }
   return {

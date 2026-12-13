@@ -1607,6 +1607,82 @@ test('HS2-N7EY18 HS2-R1D0S5 an unrelated module pulls neither the attach specs n
   assert.ok(real.files.includes('tests/ticket-timeline-usage.spec.ts'));
 });
 
+test(
+  'HS2-2E5PZX unique literal role and text names add only the browser cases that use them',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const changed = web('src/components/release-dialog.tsx');
+    const sources = new Map([
+      [
+        changed,
+        `const title = 'A variable with useful words';
+export const ReleaseDialog = () => <Dialog aria-label="Review release destinations" label="Shared release option">
+  <Button title={'Inspect signing details'} />
+  <Button ariaLabel="Save" />
+  <Button label={'Review deployment state' + suffix} />
+</Dialog>;
+`,
+      ],
+      [web('src/components/release-options.tsx'), '<Panel label="Shared release option" />'],
+    ]);
+    const specs = new Map([
+      [
+        web('tests/providers.spec.ts'),
+        `async function reviewSigning(page) {
+  await page.getByText('Inspect signing details').click();
+}
+test('reviews the release dialog by role', async ({ page }) => {
+  await page.getByRole('dialog', { exact: true, name: 'Review release destinations' }).waitFor();
+});
+test('opens signing details through a helper', async ({ page }) => {
+  await reviewSigning(page);
+});
+test('ignores ambiguous and short labels', async ({ page }) => {
+  await page.getByRole('option', { name: 'Shared release option' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+});
+test('ignores ordinary strings and composed names', async ({ page }) => {
+  expect(copy).toBe('Review release destinations');
+  await page.getByText('A variable with useful words').waitFor();
+  await page.getByText('Review deployment state').waitFor();
+  await page.getByText('Inspect signing details' + suffix).waitFor();
+});
+`,
+      ],
+      [
+        web('tests/release.spec.ts'),
+        `test('shows the chosen signing details', async ({ page }) => {
+  await page.getByText('Inspect signing details').waitFor();
+});
+test('covers an unrelated action', async ({ page }) => {
+  await page.getByRole('button', { name: 'Cancel' }).click();
+});
+`,
+      ],
+      [
+        web('tests/release-startup.spec.ts'),
+        `test.beforeEach(async ({ page }) => {
+  await page.getByRole('dialog', { name: 'Review release destinations' }).waitFor();
+});
+test('starts with the wizard open', async () => {});
+`,
+      ],
+    ]);
+    const index = exerciseIndex([changed], { sources, specs });
+    assert.deepEqual(index.providerTitles, [
+      'opens signing details through a helper',
+      'reviews the release dialog by role',
+    ]);
+    assert.equal(index.providerWhole, false);
+    assert.deepEqual(index.files, ['tests/release-startup.spec.ts']);
+    assert.deepEqual(index.scopedTitles, { 'tests/release.spec.ts': ['shows the chosen signing details'] });
+    assert.ok(index.reasons.some((reason) => reason.startsWith('HS2-2E5PZX')));
+
+    const stages = browserStages([changed], false, [], {}, index);
+    assert.ok(stages.some((stage) => stage.command.includes('shows the chosen signing details')));
+  },
+);
+
 test('HS2-N7EY18 shared spec setup, a fixture module and a direct import select the whole file', ROOT_TEST_OPTIONS, () => {
   const { sources, specs } = exerciseFixture();
   specs.set(web('tests/shared-setup.spec.ts'), "page.locator('.badge-count');\ntest.use({});\n");

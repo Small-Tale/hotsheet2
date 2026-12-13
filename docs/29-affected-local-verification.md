@@ -193,7 +193,7 @@ Browser selection used to pick specs from path keywords (`terminal`, `timeline`,
 that reach each changed client module.
 
 The index uses source rather than a hand-kept map, so a new spec or module needs no
-gate edit. It works from three kinds of hooks:
+gate edit. It uses these hooks:
 
 - **The module's own hooks.** These are the class tokens prefixed by its file stem
   (the root-class convention) and the classes its sibling stylesheet defines. For the
@@ -242,6 +242,14 @@ gate edit. It works from three kinds of hooks:
   `command-schedule-dialog.tsx` would have gone from 0 to 119 through
   `data-ticket-slug`.
 
+- **Unique literal accessible names (HS2-2E5PZX).** Multi-word JSX `aria-label`,
+  `ariaLabel`, `label`, and `title` values between 12 and 100 characters count
+  when exactly one shipped module declares the value. A name matches a literal
+  `getByRole` name or `getByText` in a shipped spec, including local helpers.
+  Ambiguous labels, dynamic expressions, ordinary prose, and names found only in
+  imported fixtures do not extend selection. These hooks are added after the
+  structural and parent checks.
+
 Each spec is split into top-level test, `test.describe`, and helper blocks. A hook
 selects specs as follows:
 
@@ -251,9 +259,10 @@ selects specs as follows:
 | A helper                                                                         | Every test that calls the helper, transitively |
 | Shared setup, an imported `tests/*.ts` fixture, or a direct import of the module | The whole file                                 |
 
-`providers.spec.ts` and `ux-demo.spec.ts` are large, so each stays a bounded title
-`--grep`. Other spec files run whole. A changed stylesheet stands in for its sibling
-component.
+`providers.spec.ts` and `ux-demo.spec.ts` are large, so each keeps its bounded title
+`--grep`. Other specs selected through structural hooks run whole. A name-only
+match in an identifiable test or local helper uses a title grep. A name in shared
+setup uses the whole spec. A changed stylesheet stands in for its sibling component.
 
 Demo modules under `src/ux-demo/` follow a separate rule. A third escape showed why:
 HS2-EWF0FT added a note to the shared `READER_NOTES` fixture in
