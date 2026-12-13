@@ -3,7 +3,7 @@ name: hotsheet
 description: Plan and work through the complete Hot Sheet Up Next queue using priority, overlap, dependencies, and safe parallelism. Works headless, with or without a server.
 ---
 
-<!-- hotsheet-skill-version: 78 -->
+<!-- hotsheet-skill-version: 79 -->
 
 Work the project's complete Hot Sheet Up Next queue. An invocation normally drains every
 actionable Up Next ticket; completing one ticket is not a stopping condition.
@@ -116,14 +116,18 @@ policy changes at a safe ticket/integration boundary, never during active work.
    own change before completion; for an independent failure, create a prioritized follow-up
    bug and cite it in the completing note. Do not defer local gates or integration to CI.
    After green covering main CI, complete the ticket and release its claim. For a
-   direct ticket worktree, invoke `node scripts/verified-worktree-cleanup.mjs
-   --project <main-checkout> --store <store> --ticket <slug> --worktree <path>
-   --shipping <full-main-sha>`. The command rechecks ownership, clean and idle
-   state, exact-tree gate, remote ancestry, and green CI before removing the
-   worktree and its merged branch. Under CI First, which ships without a receipt,
-   the shipped patch on `origin/main` with green covering CI replaces the
-   exact-tree gate (HS2-9KY275). A refusal leaves the checkout intact; record
-   its reason and retry after resolving it (HS2-HR3ZX4).
+   direct ticket worktree, follow the project's documented cleanup procedure when
+   it defines one. Check `AGENTS.md` and the cleanup adapter's usage for required
+   arguments and proof. Follow any required reviewer evidence, gate and read-only
+   inspection steps before executing cleanup (HS2-ZMWV4W). The standard fallback
+   is `node scripts/verified-worktree-cleanup.mjs --project <main-checkout>
+   --store <store> --ticket <slug> --worktree <path> --shipping <full-main-sha>`.
+   The standard adapter rechecks ownership, clean and idle state, exact-tree gate,
+   remote ancestry, and green CI before removing the worktree and its merged
+   branch. Under CI First, which ships without a receipt, the shipped patch on
+   `origin/main` with green covering CI replaces the exact-tree gate (HS2-9KY275).
+   A refusal leaves the checkout intact. Record its reason and retry only after
+   resolving it (HS2-HR3ZX4).
 6. **Re-read the queue after every completion.** Concurrent work and new findings can
    change the plan. Continue until no actionable Up Next ticket remains.
 

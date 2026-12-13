@@ -267,6 +267,32 @@ test('HS2-HR3ZX4 finalization invokes guarded worktree cleanup', ROOT_TEST_OPTIO
   assert.match(integrator, /--operation <assignment-id>/);
 });
 
+test('HS2-ZMWV4W uses documented project cleanup before the guarded default', ROOT_TEST_OPTIONS, () => {
+  for (const file of [
+    'plugins/codex/SKILL.md',
+    'plugins/claude/SKILL.md',
+    '.agents/skills/hotsheet/SKILL.md',
+    '.claude/skills/hotsheet/SKILL.md',
+  ]) {
+    const skill = read(file).replace(/\s+/gu, ' ');
+    assert.match(
+      skill,
+      /follow the project's documented cleanup procedure when it defines one\. Check `AGENTS\.md` and the cleanup adapter's usage for required arguments and proof\./u,
+      file,
+    );
+    assert.match(
+      skill,
+      /required reviewer evidence, gate and read-only inspection steps before executing cleanup \(HS2-ZMWV4W\)\. The standard fallback is `node scripts\/verified-worktree-cleanup\.mjs --project <main-checkout> --store <store> --ticket <slug> --worktree <path> --shipping <full-main-sha>`/u,
+      file,
+    );
+    assert.match(
+      skill,
+      /A refusal leaves the checkout intact\. Record its reason and retry only after resolving it/u,
+      file,
+    );
+  }
+});
+
 test('HS2-MFD44D runs notification process transitions on native Windows', ROOT_TEST_OPTIONS, () => {
   // HS2-WSE3FJ: the daily platform workflow's Windows targets run the whole nextest workspace,
   // which includes the hotsheet-notify hs2_mfd44d process regressions.
