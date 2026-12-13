@@ -8,13 +8,17 @@ import type { HostCpuFeedState } from '../host-cpu-feed';
 import type { HostHealthResourceState } from '../host-health-resource';
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
+import type { RealtimeSubscriber } from '../realtime-channel';
 import { hostHealthFixture } from '../ux-demo/host-health-fixtures';
 import { GLANCE_FIXTURE_NOW as NOW, glanceScenario } from '../ux-demo/live-state-fixtures';
-import { createStatsGlanceController, STATS_GLANCE_TICK_MS } from './stats-glance';
+import { createStatsGlanceController, STATS_GLANCE_TICK_MS, type StatsGlanceDependencies } from './stats-glance';
 
 const project = (id: string, name: string) => ({ id, name, apiPath: '/api' }) as unknown as Project;
 
-function setup(mode: ProjectTabBarMode = 'stats') {
+function setup(
+  mode: ProjectTabBarMode = 'stats',
+  host: Pick<StatsGlanceDependencies, 'hostLiveState' | 'pageVisible'> = {},
+) {
   let now = NOW;
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
@@ -48,6 +52,7 @@ function setup(mode: ProjectTabBarMode = 'stats') {
     now: () => now,
     setInterval: setIntervalMock,
     clearInterval: clearIntervalMock,
+    ...host,
   });
   return {
     controller,
@@ -63,6 +68,22 @@ function setup(mode: ProjectTabBarMode = 'stats') {
       now += ms;
       for (const callback of timers.values()) callback();
     },
+  };
+}
+
+function hostChannel() {
+  const subscribers = new Map<string, RealtimeSubscriber>();
+  return {
+    subscribers,
+    get topics() {
+      return [...subscribers.keys()];
+    },
+    subscribe: vi.fn((topic: string, subscriber: RealtimeSubscriber) => {
+      subscribers.set(topic, subscriber);
+      return () => {
+        subscribers.delete(topic);
+      };
+    }),
   };
 }
 
@@ -132,6 +153,72 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
     expect(scoped.rows.map((row) => row.name)).toEqual(['Hot Sheet 2']);
     expect(scoped.tiles.needsYou).toBe(0);
     test.controller.dispose();
+  });
+
+  it('HS2-5K3XFW follows exact local live-state topics only while Stats is visible and in scope', () => {
+    const firstChannel = hostChannel();
+    const secondChannel = hostChannel();
+    const pageVisible = signal(true);
+    const selectChannel = vi.fn((path: string) => (path === '/second' ? secondChannel : firstChannel));
+    const test = setup('project', { pageVisible, hostLiveState: selectChannel });
+    const [firstProject, secondProject] = test.projects.value;
+    const remoteProject = { ...project('remote:paired:host-checkout', 'Synthetic remote'), apiPath: '/remote' };
+    test.projects.value = [
+      { ...firstProject, apiPath: '/first' },
+      { ...secondProject, apiPath: '/second' },
+      remoteProject,
+    ];
+    const [first, second, shared, remote] = glanceScenario().map((state, index) => ({
+      ...state,
+      store: String(index + 1).repeat(16),
+    }));
+    const bothProjects = { ...shared, checkouts: [firstProject.id, secondProject.id] };
+    for (const state of [
+      { ...first, checkouts: [firstProject.id] },
+      { ...second, checkouts: [secondProject.id] },
+      bothProjects,
+      { ...remote, checkouts: [remoteProject.id] },
+    ])
+      test.liveStates.apply(state);
+    const topics = [first, second, shared].map(({ store }) => `live_state:${store}`);
+    expect(selectChannel).not.toHaveBeenCalled();
+    test.shellMode.value = 'stats';
+    expect(firstChannel.topics).toEqual(topics);
+    expect(firstChannel.subscribe).toHaveBeenCalledTimes(3);
+    expect(secondChannel.topics).toEqual([]);
+
+    const oldScope = firstChannel.subscribers.get(topics[2])!;
+    test.statsProjectId.value = secondProject.id;
+    expect(firstChannel.topics).toEqual([]);
+    expect(secondChannel.topics).toEqual(topics.slice(1));
+    const receive = (revision: number, subscriber = secondChannel.subscribers.get(topics[2])!) =>
+      subscriber.onLatest?.({
+        topic: topics[2],
+        version: revision,
+        data: { kind: 'live_state', store: shared.store, live: { ...bothProjects, revision } },
+      });
+    receive(3);
+    receive(2);
+    receive(4, oldScope);
+    expect(test.liveStates.states.value.get(shared.store)?.revision).toBe(3);
+    expect(secondChannel.subscribe).toHaveBeenCalledTimes(2);
+
+    pageVisible.value = false;
+    expect(secondChannel.topics).toEqual([]);
+    test.liveStates.apply({ ...second, revision: 5, checkouts: [secondProject.id] });
+    expect(test.controller.rightNow().rows.map((row) => row.name)).toContain(second.name);
+    pageVisible.value = true;
+    expect(secondChannel.topics).toEqual(topics.slice(1));
+    test.statsProjectId.value = remoteProject.id;
+    expect(secondChannel.topics).toEqual([]);
+    expect(selectChannel).not.toHaveBeenCalledWith('/remote');
+    test.statsProjectId.value = undefined;
+    expect(firstChannel.topics).toContain(topics[0]);
+    test.shellMode.value = 'terminals';
+    expect(firstChannel.topics).toEqual([]);
+    test.shellMode.value = 'stats';
+    test.controller.dispose();
+    expect(firstChannel.topics).toEqual([]);
   });
 
   it('passes the pushed server-host snapshot to the This Mac cards (HS2-NS0AYR)', () => {

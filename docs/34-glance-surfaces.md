@@ -491,6 +491,9 @@ A **Right now** section above the existing "Ticket flow and usage" on the Stats 
   freshness line.
 - **Shipped (HS2-ERTNJ7).** `StatsRightNow` and `StatsProjectsTable` render from the pushed live
   state; a 30-second local display clock ages values only while Stats is shown and never requests.
+  Visible local Stats follows the host channel's latest live state for the open stores in scope
+  (HS2-5K3XFW). Hiding Stats or the browser stops that interest. Returning receives the current
+  snapshots, and legacy hosts still update through the project change stream.
   "Data as of" is when the client last applied a snapshot. Completed counts today's UTC calendar day
   from the analytics the page already loads, labelled with that midnight's local time. The `main` CI tile
   (HS2-E16ZEK) renders the newest shown run any store in scope lists (HS2-M8HHEA, HS2-D3JJ49,

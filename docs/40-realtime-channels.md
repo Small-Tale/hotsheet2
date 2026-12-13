@@ -321,3 +321,13 @@ same scoped event, the owning project applies it once using the shared change cu
 reset it refreshes the permission, rules and terminal projections. Machine-scope and ambiguous
 legacy identities still use their existing routing through the change stream. Live-agent telemetry
 and older endpoint retirement remain separate stages.
+
+### Visible local Stats live state (HS2-5K3XFW)
+
+Local Stats follows the host latest-value topic `live_state:<store-id>` for each known open store
+in the selected scope, with one interest for a shared store. Hiding the page, leaving Stats or
+changing its scope releases the affected topics. Reopening receives current retained snapshots.
+The existing live-state cache validates server epoch and revision across both transports, and
+older peers keep the project change stream and its existing resync read. Stats adds no timed reads.
+The sidebar and standby still use their existing projection. Remote Stats scope and the ordered
+`turn_event` and `activity` consumers remain separate migration stages.

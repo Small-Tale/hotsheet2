@@ -7381,6 +7381,7 @@ export async function startHotSheetWebClient() {
       apiPath: () => localHostTarget(projects.value, statsProjectId.value)?.apiPath ?? '',
       createFeed: createProjectCpuFeed,
     },
+    hostLiveState: (apiPath) => realtimeChannels.get(apiPath, 'host'),
     pageVisible,
     hostDiskMessage: hostDisks.message,
     // The Overnight timeline (HS2-9AN4DN) reads the recorded history through the Stats project's server.

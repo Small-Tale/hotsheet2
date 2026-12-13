@@ -11,12 +11,21 @@ import { featureOn } from '../feature-areas';
 import type { HostCpuFeed } from '../host-cpu-feed';
 import type { HostHealthResourceState } from '../host-health-resource';
 import type { Project } from '../interactions/types';
+import { isRecord } from '../json-value';
 import type { LiveStateStore } from '../live-state';
 import { extendSegments, hourTicks, overnightFrom, type OvernightWindow, timelineLane } from '../overnight-timeline';
+import type { RealtimeChannel } from '../realtime-channel';
+import { isRemoteProjectId } from '../remote-projects/identity';
+import { parseLiveStoreState } from '../server-response-parsers';
 import { completedSinceUtcMidnight, rightNowRows, rightNowTiles } from '../stats-right-now';
 
 /** How often the Stats glance re-renders ages and decaying rates. A local display timer only. */
 export const STATS_GLANCE_TICK_MS = 30_000;
+
+// Keep the shared socket within the server's realtime Topics limit. Additional stores still have
+// the existing change stream, so an unusually broad scope cannot disrupt other host subscribers.
+const MAX_HOST_TOPICS = 256;
+type StatsLiveStateChannel = Pick<RealtimeChannel, 'subscribe' | 'topics'>;
 
 export interface StatsGlanceDependencies {
   projects: Signal<Project[]>;
@@ -29,6 +38,8 @@ export interface StatsGlanceDependencies {
   hostHealth?: { state: Signal<HostHealthResourceState> };
   /** A live feed for the local host reached through the current project API path (HS2-A6AYZ7). */
   hostCpu?: { apiPath(): string; createFeed(apiPath: string): HostCpuFeed };
+  /** The existing local project's host channel for visible Stats live-state snapshots (HS2-5K3XFW). */
+  hostLiveState?: (apiPath: string) => StatsLiveStateChannel;
   /** Whether the document is visible; defaults to visible. */
   pageVisible?: Signal<boolean>;
   /** Why the last disk choice failed (HS2-NHK8V8). */
@@ -49,8 +60,8 @@ export interface StatsGlanceDependencies {
 /**
  * The Stats page's live glance surfaces (HS2-ERTNJ7, docs/34-glance-surfaces.md §34.8). It derives
  * the Right now props from the pushed live state and owns the display clock that ages them. The
- * clock runs only while Stats is shown and never issues a request: snapshots arrive over the change
- * stream (HS2-JTTQMY).
+ * clock runs only while Stats is shown and never issues a request. Visible local Stats adds
+ * latest-value delivery to the shared live-state projection used by the change stream.
  */
 export function createStatsGlanceController(dependencies: StatsGlanceDependencies) {
   const { projects, shellMode, statsProjectId, liveStates, analyticsByProject, terminalGroups } = dependencies;
@@ -132,6 +143,63 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     const feed = source.createFeed(apiPath);
     feed.start();
     cpu.value = { apiPath, feed };
+  });
+  let liveStateChannel: StatsLiveStateChannel | undefined;
+  const liveStateSubscriptions = new Map<string, () => void>();
+  function stopLiveState() {
+    for (const stop of liveStateSubscriptions.values()) stop();
+    liveStateSubscriptions.clear();
+  }
+  const disposeLiveState = effect(() => {
+    const watching = shellMode.value === 'stats' && (dependencies.pageVisible?.value ?? true);
+    const selected = statsProjectId.value;
+    const scope = watching
+      ? projects.value.filter((item) => !isRemoteProjectId(item.id) && (selected === undefined || item.id === selected))
+      : [];
+    const path = scope[0]?.apiPath;
+    const channel = path ? dependencies.hostLiveState?.(path) : undefined;
+    if (channel !== liveStateChannel) {
+      stopLiveState();
+      liveStateChannel = channel;
+    }
+    if (!channel) return;
+    // Only follow stores already associated with the open, in-scope local projects. The server's
+    // canonical Git connection ID is a 16-digit hex string, so every subscription is exact.
+    const wanted = new Map(
+      liveStates
+        .forProjects(scope.map((item) => item.id))
+        .filter(({ store }) => /^[a-f0-9]{16}$/u.test(store))
+        .map(({ store }) => [`live_state:${store}`, store]),
+    );
+    for (const [topic, stop] of liveStateSubscriptions) {
+      if (wanted.has(topic)) continue;
+      liveStateSubscriptions.delete(topic);
+      stop();
+    }
+    const occupied = new Set(channel.topics);
+    for (const [topic, store] of wanted) {
+      if (liveStateSubscriptions.has(topic) || (!occupied.has(topic) && occupied.size >= MAX_HOST_TOPICS)) continue;
+      let active = true;
+      const unsubscribe = channel.subscribe(topic, {
+        onLatest({ data }) {
+          if (
+            !active ||
+            !isRecord(data) ||
+            data.kind !== 'live_state' ||
+            data.store !== store ||
+            !parseLiveStoreState.check(data.live)
+          )
+            return;
+          const snapshot = data.live as LiveStoreState;
+          if (snapshot.store === store) liveStates.apply(snapshot);
+        },
+      });
+      liveStateSubscriptions.set(topic, () => {
+        active = false;
+        unsubscribe();
+      });
+      occupied.add(topic);
+    }
   });
   // The store's signal changes only when a newer snapshot applies, so this marks each live update.
   const disposeApplied = effect(() => {
@@ -254,6 +322,8 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
   function dispose() {
     disposeCpu();
     cpu.peek()?.feed.stop();
+    disposeLiveState();
+    stopLiveState();
     disposeApplied();
     disposeClock();
     if (timer !== undefined) stopTimer(timer);
