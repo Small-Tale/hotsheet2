@@ -17,6 +17,7 @@ const server = vi.hoisted(() => ({
   concurrent: undefined as ((ticket: Record<string, unknown>) => void) | undefined,
   rows: [] as unknown[],
   searches: [] as string[],
+  pendingSearches: new Map<string, Promise<void>>(),
   /** The checkout of each update, in order (HS2-15PE59). */
   updateCheckouts: [] as string[],
 }));
@@ -57,8 +58,11 @@ vi.mock('../api', async (original) => {
         };
       };
       override checkoutTickets = async (_checkout: string, query?: unknown) => {
-        server.searches.push((query as { text: string }).text);
-        return { items: server.rows, partial: false, truncated: false } as CheckoutTicketRows;
+        const { text } = query as { text: string };
+        const items = server.rows;
+        server.searches.push(text);
+        await server.pendingSearches.get(text);
+        return { items, partial: false, truncated: false } as CheckoutTicketRows;
       };
     },
   };
@@ -104,6 +108,13 @@ function setup(
   });
   return { controller, selectedTicket, tickets, showToast };
 }
+function pendingSearch() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
 const settle = async () => {
   await vi.runAllTimersAsync();
 };
@@ -117,6 +128,7 @@ describe('createTicketBlockersController (HS2-CHH28E)', () => {
     server.failures.length = 0;
     server.concurrent = undefined;
     server.searches.length = 0;
+    server.pendingSearches.clear();
     server.updateCheckouts.length = 0;
     server.rows = [row('src', 'HS2-SRC'), row('one', 'HS2-ONE'), row('gh', 'GH-1', 'not_started', 'gh-a')];
     server.tickets.set('git-a:one', row('one', 'HS2-ONE') as unknown as Record<string, unknown>);
@@ -142,6 +154,70 @@ describe('createTicketBlockersController (HS2-CHH28E)', () => {
     expect(selectedTicket.value?.blocked_by).toEqual(['one']);
     expect(tickets.value[0]?.blocked_by).toEqual(['one']);
     expect(showToast).toHaveBeenCalledWith('HS2-ONE now blocks HS2-SRC.');
+  });
+
+  it('keeps the visible blocker selectable while a refined query is pending (HS2-VCSX94)', async () => {
+    const { controller } = setup();
+    controller.open();
+    controller.search('one');
+    await settle();
+    const [visible] = controller.dialog.value!.candidates;
+    expect(visible).toMatchObject({ slug: 'HS2-ONE' });
+
+    const pending = pendingSearch();
+    server.pendingSearches.set('one more', pending.promise);
+    server.rows = [row('two', 'HS2-TWO')];
+    controller.search('one more');
+    await settle();
+    expect(server.searches).toEqual(['one', 'one more']);
+    expect(controller.dialog.value?.searching).toBe(true);
+    expect(controller.dialog.value?.candidates).toEqual([visible]);
+
+    controller.select(duplicateTargetKey(visible));
+    pending.resolve();
+    await settle();
+    expect(controller.dialog.value?.selected?.slug).toBe('HS2-ONE');
+    expect(controller.dialog.value?.searching).toBe(false);
+    expect(controller.dialog.value?.candidates).toEqual([]);
+  });
+
+  it('replaces pending matches with the newest result and clears them on empty or close (HS2-VCSX94)', async () => {
+    const { controller } = setup();
+    controller.open();
+    controller.search('one');
+    await settle();
+    expect(controller.dialog.value?.candidates.map((candidate) => candidate.slug)).toEqual(['HS2-ONE']);
+
+    const old = pendingSearch();
+    server.pendingSearches.set('two', old.promise);
+    server.rows = [row('two', 'HS2-TWO')];
+    controller.search('two');
+    await settle();
+    expect(controller.dialog.value?.candidates.map((candidate) => candidate.slug)).toEqual(['HS2-ONE']);
+
+    server.rows = [row('three', 'HS2-THREE')];
+    controller.search('three');
+    await settle();
+    expect(controller.dialog.value?.candidates.map((candidate) => candidate.slug)).toEqual(['HS2-THREE']);
+    old.resolve();
+    await settle();
+    expect(controller.dialog.value?.candidates.map((candidate) => candidate.slug)).toEqual(['HS2-THREE']);
+
+    controller.search(' ');
+    expect(controller.dialog.value?.candidates).toEqual([]);
+    expect(controller.dialog.value?.searching).toBe(false);
+    await settle();
+    expect(server.searches).toEqual(['one', 'two', 'three']);
+
+    const afterClose = pendingSearch();
+    server.pendingSearches.set('five', afterClose.promise);
+    controller.search('five');
+    await settle();
+    controller.close();
+    controller.open();
+    afterClose.resolve();
+    await settle();
+    expect(controller.dialog.value).toMatchObject({ query: '', candidates: [] });
   });
 
   it('keeps a server refusal such as a dependency cycle in the dialog, then succeeds on retry', async () => {

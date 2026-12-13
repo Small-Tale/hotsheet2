@@ -1383,10 +1383,13 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   failure in a toast. "Add Blocker…" opens "Add Blocker to <slug>". The dialog searches
   the inspected project with the shared `TicketReferencePicker` and offers only other
   tickets from the same ticket source, because `blocked_by` holds native ids from the
-  ticket's own source. It refuses an existing blocker locally. A server refusal, such as
-  a self-block or a dependency cycle, stays in the dialog. Every write rereads the ticket
-  and replaces `blocked_by` through the checkout ticket route with its `expected_token`,
-  retrying once after a concurrent edit, so another client's blocker is kept. A source
+  ticket's own source. Visible matches remain actionable while a refined nonempty query
+  loads. Selecting one keeps that choice when the search response arrives, and clearing
+  the query clears the matches (HS2-VCSX94). The dialog refuses an existing blocker
+  locally. A server refusal, such as a self-block or a dependency cycle, stays in the
+  dialog. Every write rereads the ticket and replaces `blocked_by` through the checkout
+  ticket route with its `expected_token`, retrying once after a concurrent edit so another
+  client's blocker is kept. A source
   without the `dependencies` capability, or a ticket the person cannot update, keeps the
   action mounted but disabled, and its reason names the provider. In the reader the section
   edits that reader frame's ticket: the workspace reader's selected ticket, or a linked

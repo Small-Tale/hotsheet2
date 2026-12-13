@@ -82,6 +82,10 @@ async function chooseBlocker(page: Page, add: ReturnType<Page['locator']>, query
 test('adds, refuses a cycle for, and removes ticket blockers in the real Inspector (HS2-CHH28E)', async ({ page }) => {
   test.setTimeout(180_000);
   const server = await realTicketServer();
+  let releaseSearch!: () => void;
+  const pendingSearch = new Promise<void>((resolve) => {
+    releaseSearch = resolve;
+  });
   try {
     const blocker = await server.request<CreatedTicket>('/tickets', 'POST', {
         title: 'Synthetic upstream dependency',
@@ -102,7 +106,7 @@ test('adds, refuses a cycle for, and removes ticket blockers in the real Inspect
     await expect(dialog.locator('[data-action="select-blocker"]').filter({ hasText: blocked.slug })).toHaveCount(0);
     await expect(dialog).toContainText(`Add Blocker to ${blocked.slug}`);
     await page.screenshot({ path: 'target/visual-captures/hs2-chh28e-blocker-dialog-results-1440.png' });
-    await row.click();
+    await row.press('Enter');
     await expect(dialog.locator('[data-action="clear-blocker"]')).toBeVisible();
     await dialog.getByRole('button', { name: 'Add Blocker' }).click();
     await expect(dialog).toHaveCount(0);
@@ -117,8 +121,31 @@ test('adds, refuses a cycle for, and removes ticket blockers in the real Inspect
 
     // The reverse dependency would close a cycle: the server's refusal stays in the dialog.
     const upstream = await blockedBy(page, blocker.slug);
-    const reverse = await chooseBlocker(page, upstream.add, blocked.slug, blocked.slug);
+    const reverse = await chooseBlocker(page, upstream.add, blocked.slug.slice(0, -1), blocked.slug);
+    // HS2-VCSX94: the rendered match stays actionable while the refined lookup is outstanding.
+    const refinedSearch = (url: URL) =>
+      url.pathname.startsWith(`/__hotsheet/project-api/${server.checkoutId}/checkouts/`) &&
+      url.pathname.endsWith('/tickets') &&
+      url.searchParams.get('text') === blocked.slug;
+    await page.route(refinedSearch, async (route) => {
+      await pendingSearch;
+      await route.fallback();
+    });
+    const requested = page.waitForRequest(
+      (request) => request.method() === 'GET' && refinedSearch(new URL(request.url())),
+    );
+    await reverse.dialog.locator('[name="blocker-target-search"]').pressSequentially(blocked.slug.slice(-1));
+    await requested;
+    await expect(reverse.dialog.locator('[aria-label="Matching tickets"]')).toHaveAttribute('aria-busy', 'true');
     await reverse.row.click();
+    const selection = reverse.dialog.locator('[data-action="clear-blocker"]');
+    await expect(selection).toBeVisible();
+    const responded = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && refinedSearch(new URL(response.url())),
+    );
+    releaseSearch();
+    expect((await responded).ok()).toBe(true);
+    await expect(selection).toBeVisible();
     await reverse.dialog.getByRole('button', { name: 'Add Blocker' }).click();
     await expect(reverse.dialog.getByRole('alert')).toContainText(
       `${blocked.slug} already depends on ${blocker.slug}, so it cannot also block ${blocker.slug} (dependency cycle)`,
@@ -140,6 +167,7 @@ test('adds, refuses a cycle for, and removes ticket blockers in the real Inspect
     await expect(downstream.section.locator('[data-blocker-state]')).toHaveCount(0);
     expect((await server.request<StoredTicket>(`/tickets/${blocked.id}`)).blocked_by).toEqual([]);
   } finally {
+    releaseSearch();
     await server.stop(page);
   }
 });
