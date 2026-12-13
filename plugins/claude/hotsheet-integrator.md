@@ -4,7 +4,7 @@ description: Keep a local main-branch integrator reviewing, shipping and complet
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-<!-- hotsheet-skill-version: 32 -->
+<!-- hotsheet-skill-version: 33 -->
 
 Stay in the shipping `main` checkout. In three-role mode, `$hotsheet-dispatcher`
 owns queue review, safe-base selection and exact worker reservations; this session
@@ -515,8 +515,12 @@ For a code handoff, follow these integration steps:
 4. While remote CI runs, release the claim and take another independent ready
    ticket. Reclaim this exact ticket when CI resolves. On green CI, re-read the
    ticket, verify scope and follow-ups, and complete it with the required confidence
-   note and integrated SHA. Mark the mailbox `done`, then release the claim. Invoke
-   `node scripts/verified-worktree-cleanup.mjs --project <main-checkout>
+   note and integrated SHA. Mark the mailbox `done`, then release the claim.
+   For a reviewed worker handoff, follow the project's documented cleanup procedure
+   when it defines one. Check `AGENTS.md` and the cleanup adapter's usage for
+   required arguments and proof. Follow any required reviewer evidence, gate and
+   read-only inspection steps before executing cleanup (HS2-FRTJ8K). The standard
+   fallback is `node scripts/verified-worktree-cleanup.mjs --project <main-checkout>
    --store <store> --ticket <slug> --operation <assignment-id>
    --worktree <worker-path> --shipping <full-main-sha>`. It rechecks the durable
    integration and reviewed worktree mapping; the integration record is durable
@@ -526,8 +530,8 @@ For a code handoff, follow these integration steps:
    handoff's shipped patch on `origin/main` with green covering CI replaces the
    integrator's exact-tree gate (HS2-77QE0T); a serial dispatcher handoff with
    no proposal or batch member is mapped by its handoff commit and integration
-   record (HS2-KVDCP3). On refusal, record the precise
-   reason and retry the same command after resolving it (HS2-HR3ZX4). Then delete the
+   record (HS2-KVDCP3). On refusal, stop, record the precise
+   reason and retry only after resolving it (HS2-HR3ZX4). Then delete the
    ticket's integrated `merge-pending/` branch with `hotsheet-cli coordination
    --project <main-checkout> merge-pending-prune --apply` (HS2-ZTG8FD). It deletes only
    branches whose ticket is closed and whose every commit is on `main` by a named rule:

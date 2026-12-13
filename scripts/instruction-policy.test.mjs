@@ -262,9 +262,24 @@ test('HS2-HR3ZX4 finalization invokes guarded worktree cleanup', ROOT_TEST_OPTIO
     assert.match(skill, /scripts\/verified-worktree-cleanup\.mjs/);
   }
   const integrator = read('plugins/shared/role-skills/hotsheet-integrator.md');
-  assert.match(integrator, /Mark the mailbox `done`, then release the claim\. Invoke/);
+  assert.match(integrator, /Mark the mailbox `done`, then release the claim\./);
   assert.match(integrator, /scripts\/verified-worktree-cleanup\.mjs/);
   assert.match(integrator, /--operation <assignment-id>/);
+});
+
+test('HS2-FRTJ8K follows project integrator cleanup before the guarded fallback', ROOT_TEST_OPTIONS, () => {
+  const skill = read('plugins/shared/role-skills/hotsheet-integrator.md').replace(/\s+/gu, ' ');
+  assert.match(
+    skill,
+    /follow the project's documented cleanup procedure when it defines one\. Check `AGENTS\.md` and the cleanup adapter's usage for required arguments and proof\./u,
+  );
+  assert.match(
+    skill,
+    /required reviewer evidence, gate and read-only inspection steps before executing cleanup \(HS2-FRTJ8K\)\. The standard fallback is `node scripts\/verified-worktree-cleanup\.mjs --project <main-checkout> --store <store> --ticket <slug> --operation <assignment-id> --worktree <worker-path> --shipping <full-main-sha>`\./u,
+  );
+  assert.match(skill, /integration record is durable before cleanup/u);
+  assert.match(skill, /idle status, clean tree, source preservation, exact-tree gate and green covering CI/u);
+  assert.match(skill, /On refusal, stop, record the precise reason and retry only after resolving it/u);
 });
 
 test('HS2-ZMWV4W uses documented project cleanup before the guarded default', ROOT_TEST_OPTIONS, () => {
