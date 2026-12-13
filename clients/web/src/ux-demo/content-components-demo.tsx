@@ -1,7 +1,7 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 import { wireDialogStack } from '@kerfjs/ui/surface-scaffold';
 import { wireContentItems } from '@kerfjs/ui/wire-content-items';
-import { delegate, effect, signal } from 'kerfjs';
+import { computed, delegate, effect, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { type MarkdownEditorMode } from '../components/markdown-editor';
@@ -133,14 +133,17 @@ export function latestDemoConfidence(notes: readonly NoteCardProps[]): number | 
 
 export const noteComposerValue = signal('Summarize the design decision and link the verification evidence.');
 
+const readerHistoryNotes = Array.from({ length: 6 }, (_value, index): NoteCardProps => ({
+  id: `reader-history-${index + 1}`,
+  kind: 'regular',
+  author: 'Reader review',
+  time: `${8 - index} hours ago`,
+  body: `Recorded the result of reader layout check ${index + 1}.`,
+}));
+const readerHistoryIds = new Set(readerHistoryNotes.map((note) => note.id));
+
 export const READER_NOTES: NoteCardProps[] = [
-  ...Array.from({ length: 6 }, (_value, index): NoteCardProps => ({
-    id: `reader-history-${index + 1}`,
-    kind: 'regular',
-    author: 'Reader review',
-    time: `${8 - index} hours ago`,
-    body: `Recorded the result of reader layout check ${index + 1}.`,
-  })),
+  ...readerHistoryNotes,
   {
     id: 'reader-status',
     kind: 'status' as const,
@@ -199,6 +202,8 @@ export const READER_NOTES: NoteCardProps[] = [
   },
 ];
 export const readerNotes = signal(READER_NOTES);
+// The inspector and app shell share edits to their original demo notes.
+export const inspectorDemoNotes = computed(() => readerNotes.value.filter((note) => !readerHistoryIds.has(note.id)));
 const readerDemoWindows = new TicketNoteWindows();
 /** A pending prompt as the sidebar inspector shows it (HS2-08EAH1); it shares the reader's selection state. */
 export const SIDEBAR_FEEDBACK_NOTE = {
