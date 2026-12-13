@@ -856,6 +856,9 @@ enum Cmd {
         /// refused without any write (HS2-Z8X4XP).
         #[arg(long)]
         repair_attachment_names: bool,
+        /// File or return the Up Next repair ticket for an exact path shown by doctor.
+        #[arg(long, value_name = "PATH", conflicts_with = "repair_attachment_names")]
+        create_repair_ticket: Option<String>,
     },
     /// List bounded machine-local child-process provenance for orphan investigation.
     Processes,
@@ -1380,6 +1383,15 @@ fn main() -> Result<()> {
 /// Only commands that write to the local ticket store need a notification watch.
 fn writes_tickets(cmd: &Cmd) -> bool {
     use dispatch::Group;
+    if matches!(
+        cmd,
+        Cmd::Doctor {
+            create_repair_ticket: Some(_),
+            ..
+        }
+    ) {
+        return true;
+    }
     matches!(cmd.group(), Group::Tickets | Group::Claims)
         && !matches!(
             cmd,

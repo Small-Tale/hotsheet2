@@ -109,9 +109,13 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             target,
             project,
             repair_attachment_names,
+            create_repair_ticket,
         } => {
             if let Some(super::host_doctor::DoctorTarget::Host) = target {
                 return super::host_doctor::run(path);
+            }
+            if let Some(corrupt_path) = create_repair_ticket {
+                return cmd_create_repair_ticket(ctx, &corrupt_path);
             }
             if repair_attachment_names {
                 cmd_repair_attachment_names(path)?;
@@ -850,6 +854,31 @@ pub(crate) fn cmd_sync(
                 render_sync_health(&health).trim_end()
             )
         }
+    }
+    Ok(())
+}
+
+/// `doctor --create-repair-ticket` (HS2-K4HPAN): file the same work item as the checkout API.
+fn cmd_create_repair_ticket(ctx: &Ctx, corrupt_path: &str) -> Result<()> {
+    use hotsheet_ticketing::corrupt_repair::{
+        NEWER_FORMAT_MESSAGE, RepairTicketOutcome, file_repair_ticket,
+    };
+
+    let store = FsStore::open_without_maintenance(std::path::absolute(&ctx.path)?)?;
+    let requested = std::path::absolute(corrupt_path)?;
+    let path = requested
+        .to_str()
+        .context("The reported corrupt-ticket path must be valid UTF-8.")?;
+    let creator = super::providers::creator(ctx.actor.as_ref(), None)?;
+    match file_repair_ticket(&store, path, now_ts(), creator, |_| {})? {
+        RepairTicketOutcome::NotCorrupt => {
+            bail!("The corrupt ticket is no longer present in this store.")
+        }
+        RepairTicketOutcome::UpgradeRequired => bail!("{NEWER_FORMAT_MESSAGE}"),
+        RepairTicketOutcome::Existing(ticket) => {
+            println!("Repair ticket already open: {}", ticket.slug)
+        }
+        RepairTicketOutcome::Created(ticket) => println!("Filed repair ticket {}", ticket.slug),
     }
     Ok(())
 }

@@ -8866,6 +8866,84 @@ fn doctor_lists_corrupt_tickets_without_aborting_on_the_first() {
         .stdout(predicate::str::contains("HS-BROKEN"));
 }
 
+#[test]
+fn hs2_k4hpan_doctor_files_one_repair_ticket_in_the_selected_store() {
+    let owned = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let owned_path = std::fs::canonicalize(owned.path()).unwrap();
+    let root = owned_path.as_path();
+    hs(root).arg("init").assert().success();
+    hs(other.path()).arg("init").assert().success();
+
+    let store = hotsheet_ticketing::FsStore::open(root).unwrap();
+    let foreign = hotsheet_ticketing::FsStore::open(other.path()).unwrap();
+    let id = "01ARZ3NDEKTSV4RRFFQ69G5FAV".parse().unwrap();
+    let corrupt = store.ticket_path(&id);
+    let future_id = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
+    let newer = store.ticket_path(&future_id.parse().unwrap());
+    std::fs::create_dir_all(corrupt.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(newer.parent().unwrap()).unwrap();
+    let corrupt_bytes = b"synthetic unreadable ticket";
+    let newer_bytes = format!(
+        "---\nid: {future_id}\nslug: HS-NEWER\ntitle: Synthetic newer ticket\ncategory: bug\n\
+         created_at: 2026-09-02T00:00:00Z\nupdated_at: 2026-09-02T00:00:00Z\nschema: hotsheet/v99-future\n---\n"
+    );
+    std::fs::write(&corrupt, corrupt_bytes).unwrap();
+    std::fs::write(&newer, &newer_bytes).unwrap();
+
+    hs(other.path())
+        .args(["doctor", "--create-repair-ticket"])
+        .arg(&corrupt)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("no longer present in this store"));
+    hs(root)
+        .args(["doctor", "--create-repair-ticket"])
+        .arg(&newer)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "requires a newer Hot Sheet 2 version",
+        ));
+    assert!(store.list_tickets_resilient().unwrap().tickets.is_empty());
+    assert!(foreign.list_tickets().unwrap().is_empty());
+
+    hs(root)
+        .current_dir(root)
+        .args(["--actor-role", "ai", "--actor-id", "synthetic-worker"])
+        .args(["doctor", "--create-repair-ticket"])
+        .arg(corrupt.strip_prefix(root).unwrap())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Filed repair ticket"));
+    let first = store.list_tickets_resilient().unwrap().tickets;
+    let [repair] = first.as_slice() else {
+        panic!("one repair ticket was expected");
+    };
+    assert_eq!(repair.title, format!("Repair corrupt ticket {id}"));
+    assert_eq!(repair.category, "bug");
+    assert_eq!(repair.priority, hotsheet_model::Priority::High);
+    assert!(repair.up_next);
+    assert_eq!(
+        repair.created_by.as_ref().unwrap().id.as_deref(),
+        Some("synthetic-worker")
+    );
+
+    hs(root)
+        .args(["doctor", "--create-repair-ticket"])
+        .arg(&corrupt)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(format!(
+            "Repair ticket already open: {}",
+            repair.slug
+        )));
+    assert_eq!(store.list_tickets_resilient().unwrap().tickets, first);
+    assert_eq!(std::fs::read(&corrupt).unwrap(), corrupt_bytes);
+    assert_eq!(std::fs::read_to_string(&newer).unwrap(), newer_bytes);
+    assert!(foreign.list_tickets().unwrap().is_empty());
+}
+
 /// HS2-Z8X4XP: a ticket whose stored attachment name HS2-SY15VS now refuses (an older
 /// Unix upload kept a backslash) is listed as corrupt with the fix named, and
 /// `doctor --repair-attachment-names` renames the entry and its payload, idempotently.

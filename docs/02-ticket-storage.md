@@ -276,10 +276,12 @@ row but still emits a replayable `changed` invalidation; the client's resilient 
 then lets the diagnostic supersede that stale row immediately. An authenticated
 `POST /checkouts/{reference}/corrupt-tickets/repair` validates that the exact path is
 still corrupt and creates one idempotent, high-priority Up Next repair ticket in that
-same store; it never modifies the bad file itself. The check for an existing repair
-ticket and the create run under the store's ticket lock, off the async request threads, so
-overlapping requests for one path return the same ticket (HS2-CTX7A5). Newer-format diagnostics are excluded
-from auto-repair because downgrading unknown fields could lose data. The strict
+same store. The repair request leaves the unreadable file intact. The equivalent
+headless command is `hotsheet-cli -C <store> doctor --create-repair-ticket <reported-path>`
+(HS2-K4HPAN). Both entry points revalidate the path in the selected store and find or
+create the repair ticket under the same store lock. Overlapping requests return the
+same open ticket (HS2-CTX7A5). The HTTP call does this on the blocking pool.
+Newer-format diagnostics require a newer release to preserve unknown fields. The strict
 `list_tickets` (fail on first bad file) remains for callers that want it. Prevention: the
 serializer never emits output the parser rejects — in particular a ticket with no notes
 emits **no** notes block at all, so it can never leave a dangling
