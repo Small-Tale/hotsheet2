@@ -4418,9 +4418,12 @@ metadata, copy replay and move recovery after a failed Jira retirement.
 - Rust line coverage: `cargo llvm-cov`; CI uploads `rust-coverage-lcov` and enforces
   the current line floor.
 - Migrator line/branch/function coverage: `npm run test:coverage` in `migrator/`; CI
-  uploads `migrator-coverage-lcov` and enforces Vitest thresholds. Since Vitest 4
-  (HS2-XKYSVK) its AST-aware v8 remapping reports the same suite lower: `export.mjs`
-  75.9% lines, 68.2% branches and 70.0% functions, so the function floor has no headroom.
+  uploads `migrator-coverage-lcov` and enforces Vitest thresholds. When the suite adopted
+  Vitest 4 (HS2-XKYSVK), its AST-aware V8 remapping reported 75.9% line, 68.2% branch
+  and 70.0% function coverage for `export.mjs`. The shipped suite now reports 88.88%
+  function coverage for `export.mjs` (48 of 54
+  functions) and 86.20% overall (50 of 58) against the unchanged 70% function floor
+  (HS2-B1JBRA, macOS baseline with Vitest 4.1.12).
   The one-command migration case in `migrator/test/export.test.mjs` warms both native
   executables in suite setup on macOS before starting its 60-second deadline (HS2-QEWE82).
 - Feature double coverage: this matrix, gated by `npm run`-free
