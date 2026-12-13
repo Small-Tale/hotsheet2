@@ -36,10 +36,26 @@ pub trait ExternalProviders: Send + Sync {
         config: &ProviderConfigRegistry,
         connection: &ProviderConnection,
     ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ProviderError>;
+
+    /// Open a source for a hosted detail read when the embedder has a runtime selector.
+    fn open_detail(
+        &self,
+        config: &ProviderConfigRegistry,
+        connection: &ProviderConnection,
+    ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ProviderError> {
+        self.open(config, connection)
+    }
 }
 
-pub(super) struct LiveExternalProviders {
-    pub(super) home: PathBuf,
+/// Native source access for hosts without an approved executable for an operation.
+pub struct LiveExternalProviders {
+    home: PathBuf,
+}
+
+impl LiveExternalProviders {
+    pub fn new(home: impl Into<PathBuf>) -> Self {
+        Self { home: home.into() }
+    }
 }
 
 impl ExternalProviders for LiveExternalProviders {
@@ -366,6 +382,11 @@ fn summary(ticket: &Value) -> Value {
     })
 }
 
+enum HostedProviderUse {
+    Default,
+    Detail,
+}
+
 impl OrchestrationRuntime {
     // ---- Hosted half: runs on the machine that hosts the target checkout. ----
 
@@ -373,6 +394,15 @@ impl OrchestrationRuntime {
         &self,
         checkout_id: &str,
         connection_id: &str,
+    ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, OrchestrationError> {
+        self.hosted_provider_for(checkout_id, connection_id, HostedProviderUse::Default)
+    }
+
+    fn hosted_provider_for(
+        &self,
+        checkout_id: &str,
+        connection_id: &str,
+        purpose: HostedProviderUse,
     ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, OrchestrationError> {
         identifier(connection_id, "bounded connection id required")?;
         let checkout = self.owner(checkout_id)?;
@@ -396,9 +426,11 @@ impl OrchestrationRuntime {
             // Refuse before building a client, so a disabled source is never contacted.
             return Err(OrchestrationError::TargetOperation(TargetOpError::Disabled));
         }
-        self.external
-            .open(&self.providers, &connection)
-            .map_err(op_error)
+        match purpose {
+            HostedProviderUse::Default => self.external.open(&self.providers, &connection),
+            HostedProviderUse::Detail => self.external.open_detail(&self.providers, &connection),
+        }
+        .map_err(op_error)
     }
 
     pub fn hosted_ticket(
@@ -408,8 +440,9 @@ impl OrchestrationRuntime {
         native_id: &str,
     ) -> Result<HostedTicket, OrchestrationError> {
         native(native_id)?;
-        let provider = self.hosted_provider(checkout_id, connection_id)?;
-        let ticket = provider.get(native_id).map_err(op_error)?;
+        let provider =
+            self.hosted_provider_for(checkout_id, connection_id, HostedProviderUse::Detail)?;
+        let ticket = provider.get_detail(native_id).map_err(op_error)?;
         let due = self.hosted_due(checkout_id, &provider.descriptor().capabilities, &ticket);
         Ok(HostedTicket {
             ticket: serde_json::to_value(ticket).map_err(|_| OrchestrationError::Corrupt)?,

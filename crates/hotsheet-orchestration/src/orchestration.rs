@@ -177,8 +177,9 @@ pub use ticket_list::{
 };
 pub use tickets::{
     CreateTargetTicket, ExternalProviders, HostedCreate, HostedTicket, HostedUpdate, LinkOutcome,
-    LinkTargetTicket, LinkView, ListLinks, OrchestrationTicket, ReadTargetTicket, TargetTicket,
-    TargetTicketFields, TargetTicketResult, UnlinkTargetTicket, UpdateTargetTicket,
+    LinkTargetTicket, LinkView, ListLinks, LiveExternalProviders, OrchestrationTicket,
+    ReadTargetTicket, TargetTicket, TargetTicketFields, TargetTicketResult, UnlinkTargetTicket,
+    UpdateTargetTicket,
 };
 pub use timeline::{MAX_TIMELINE_WAIT_MS, PERMISSION_REQUIRED};
 pub use tool_capacity::{
@@ -303,7 +304,7 @@ impl OrchestrationRuntime {
         }
         Ok(Self {
             remotes: RemoteRegistry::new(home.join("remotes.json")),
-            external: Arc::new(tickets::LiveExternalProviders { home: home.clone() }),
+            external: Arc::new(LiveExternalProviders::new(&home)),
             target_events: None,
             capacity: Arc::new(UnknownCapacity),
             gate_providers: vec![

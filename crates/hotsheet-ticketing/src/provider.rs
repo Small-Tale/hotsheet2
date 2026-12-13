@@ -64,6 +64,25 @@ pub fn canonical_native_id_matches(provider: &str, requested: &str, returned: &s
             .is_ok_and(|id| returned.parse::<u64>().ok() == Some(id))
 }
 
+/// Verify resolved detail belongs to the requested source and native ticket.
+pub fn validate_resolved_ticket_detail(
+    connection_id: &str,
+    provider: &str,
+    requested: &str,
+    ticket: &ApiTicket,
+) -> Result<(), ProviderError> {
+    if ticket.connection_id != connection_id
+        || ticket.native_id.trim().is_empty()
+        || !canonical_native_id_matches(provider, requested, &ticket.native_id)
+    {
+        return Err(ProviderError::Conflict {
+            ticket: requested.into(),
+            message: "provider returned an unrelated native id".into(),
+        });
+    }
+    Ok(())
+}
+
 /// Stable connection id for a git store, shared by CLI/MCP/server surfaces.
 pub fn git_connection_id(store: &FsStore) -> String {
     git_connection_id_for_root(store.root())

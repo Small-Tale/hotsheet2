@@ -35,6 +35,8 @@ mod github_app;
 mod github_webhook;
 #[path = "installed_ticket_source/gitlab_create.rs"]
 mod gitlab_create;
+#[path = "installed_ticket_source/hosted_detail.rs"]
+mod hosted_detail;
 #[path = "installed_ticket_source/jira_create.rs"]
 mod jira_create;
 #[path = "installed_ticket_source/jira_overlay.rs"]
@@ -378,21 +380,20 @@ fn start_server_in_layout(
     (server, url)
 }
 
-fn serve_gitlab_reads(listener: TcpListener) {
+fn serve_gitlab_detail(listener: &TcpListener, base: &str, requested: &str) {
     let issue = json!({"iid":42,"title":TITLE,"state":"opened",
                        "web_url":"https://gitlab.example.invalid/synthetic/project/-/issues/42",
                        "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:01:00Z",
                        "labels":[],"assignees":[]})
     .to_string();
+    let issue_path = format!("{base}{GITLAB_COLLECTION}/{requested}");
+    serve_read(listener, &issue_path, &issue, GITLAB_AUTH);
+    serve_read(listener, &format!("{issue_path}/notes"), "[]", GITLAB_AUTH);
+}
+
+fn serve_gitlab_reads(listener: TcpListener) {
     for base in ["", "", "/next"] {
-        let issue_path = format!("{base}/projects/synthetic%2Fproject/issues/42");
-        serve_read(&listener, &issue_path, &issue, ("private-token", TOKEN));
-        serve_read(
-            &listener,
-            &format!("{issue_path}/notes"),
-            "[]",
-            ("private-token", TOKEN),
-        );
+        serve_gitlab_detail(&listener, base, "42");
     }
 }
 

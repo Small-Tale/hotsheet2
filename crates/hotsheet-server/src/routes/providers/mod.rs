@@ -27,11 +27,11 @@ use hotsheet_model::Ulid;
 use hotsheet_plugin_host::RuntimeTicketProvider;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::MergeKey;
-use hotsheet_ticketing::provider::canonical_native_id_matches;
+use hotsheet_ticketing::provider::{canonical_native_id_matches, validate_resolved_ticket_detail};
 use hotsheet_ticketing::wire::ApiAttachment;
 use hotsheet_ticketing::{
-    ApiTicket, FsStore, GitProvider, ProviderConnection, ProviderError, ProviderRegistry,
-    TicketProvider, TicketQuery, TicketRef, TransferError,
+    ApiTicket, FsStore, GitProvider, ProviderConfigRegistry, ProviderConnection, ProviderError,
+    ProviderRegistry, TicketProvider, TicketQuery, TicketRef, TransferError,
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -1378,10 +1378,46 @@ fn resolve_provider_from_read(
     Ok((ProviderSelection::Native(provider), scope))
 }
 
+enum ApprovedProviderError {
+    BindingChanged,
+    Credential(hotsheet_extsync::GitHubCredentialError),
+    Provider(ProviderError),
+}
+
+const PROVIDER_BINDING_CHANGED: &str = "provider connection changed; reload it and retry";
+
+impl From<ApprovedProviderError> for ApiError {
+    fn from(error: ApprovedProviderError) -> Self {
+        match error {
+            ApprovedProviderError::BindingChanged => {
+                ApiError::new(StatusCode::CONFLICT, PROVIDER_BINDING_CHANGED)
+            }
+            ApprovedProviderError::Credential(error) => connection_credential_error(error),
+            ApprovedProviderError::Provider(error) => provider_transfer_error(error),
+        }
+    }
+}
+
+impl ApprovedProviderError {
+    fn for_hosted_read(self, connection_id: &str) -> ProviderError {
+        match self {
+            Self::BindingChanged => ProviderError::Conflict {
+                ticket: connection_id.into(),
+                message: PROVIDER_BINDING_CHANGED.into(),
+            },
+            Self::Credential(error) => ProviderError::Authentication {
+                connection_id: connection_id.into(),
+                message: error.to_string(),
+            },
+            Self::Provider(error) => error,
+        }
+    }
+}
+
 fn open_approved_provider(
     state: &AppState,
     read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
-) -> Result<Option<(Arc<RuntimeTicketProvider>, String, String)>, ApiError> {
+) -> Result<Option<(Arc<RuntimeTicketProvider>, String, String)>, ApprovedProviderError> {
     let connection = read.connection();
     if state.injected_providers.get(&connection.id).is_ok() {
         return Ok(None);
@@ -1399,34 +1435,66 @@ fn open_approved_provider(
         return Ok(None);
     };
     check_current_binding(state, connection)?;
-    let token = connection_token(read)?;
-    read.check().map_err(connection_credential_error)?;
+    let token =
+        hotsheet_extsync::connection_access_token(read, OffsetDateTime::now_utc().unix_timestamp())
+            .map_err(ApprovedProviderError::Credential)?;
+    read.check().map_err(ApprovedProviderError::Credential)?;
     check_current_binding(state, connection)?;
     let provider = hotsheet_extsync::open_shared_runtime_provider(
         state.code_plugins.host().clone(),
         connection,
         token.clone(),
     )
-    .map_err(provider_transfer_error)?;
+    .map_err(ApprovedProviderError::Provider)?;
     Ok(Some((provider, token, digest)))
 }
 
 fn check_current_binding(
     state: &AppState,
     connection: &ProviderConnection,
-) -> Result<(), ApiError> {
+) -> Result<(), ApprovedProviderError> {
     let bindings = state
         .provider_config()
         .load()
-        .map_err(provider_transfer_error)?;
+        .map_err(ApprovedProviderError::Provider)?;
     if bindings.iter().any(|current| current == connection) {
         Ok(())
     } else {
-        Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "provider connection changed; reload it and retry",
-        ))
+        Err(ApprovedProviderError::BindingChanged)
     }
+}
+
+/// HS2-5P32MR: the orchestration host has already selected and checked the checkout's source.
+/// Preserve that connection through package admission and a possible native fallback.
+pub(super) fn open_hosted_detail_provider(
+    state: &AppState,
+    config: &ProviderConfigRegistry,
+    connection: &ProviderConnection,
+) -> Result<Arc<dyn TicketProvider>, ProviderError> {
+    let keys = state.key_registry();
+    let credential_error = |error: hotsheet_extsync::GitHubCredentialError| {
+        ApprovedProviderError::Credential(error).for_hosted_read(&connection.id)
+    };
+    let read = hotsheet_extsync::ConnectionRead::capture(config, connection, &keys)
+        .map_err(credential_error)?;
+    let provider: Arc<dyn TicketProvider> = match open_approved_provider(state, &read)
+        .map_err(|error| error.for_hosted_read(&connection.id))?
+    {
+        Some((provider, _, _)) if provider.supports_resolved_get() => provider,
+        Some((_, token, _)) => hotsheet_extsync::live_provider(connection, token)?,
+        None => {
+            let token = hotsheet_extsync::connection_access_token(
+                &read,
+                OffsetDateTime::now_utc().unix_timestamp(),
+            )
+            .map_err(credential_error)?;
+            hotsheet_extsync::live_provider(connection, token)?
+        }
+    };
+    read.check().map_err(credential_error)?;
+    check_current_binding(state, connection)
+        .map_err(|error| error.for_hosted_read(&connection.id))?;
+    Ok(provider)
 }
 
 /// HS2-6H8ZY6: resolve using the caller's original source proof, including on
@@ -1550,23 +1618,8 @@ pub(crate) fn read_provider_detail(
     } else {
         provider.get_detail(id)?
     };
-    validate_resolved_detail(connection_id, &descriptor.provider, id, &ticket)?;
+    validate_resolved_ticket_detail(connection_id, &descriptor.provider, id, &ticket)?;
     Ok(ticket)
-}
-
-fn validate_resolved_detail(
-    connection_id: &str,
-    provider: &str,
-    id: &str,
-    ticket: &ApiTicket,
-) -> Result<(), ProviderError> {
-    if ticket.connection_id != connection_id
-        || ticket.native_id.trim().is_empty()
-        || !canonical_native_id_matches(provider, id, &ticket.native_id)
-    {
-        return Err(unrelated_native_id(id));
-    }
-    Ok(())
 }
 
 fn unrelated_native_id(id: &str) -> ProviderError {

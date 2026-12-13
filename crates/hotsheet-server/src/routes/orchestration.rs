@@ -6,13 +6,17 @@ use axum::{
     http::{Method, StatusCode},
 };
 use hotsheet_orchestration::{
-    Backoff, BranchFollowState, GateFollowState, MAX_BRANCH_WAIT_MS, MAX_SCHEDULER_WAIT_MS,
-    MAX_TARGET_EVENT_WAIT_MS, OrchestrationRuntime, SchedulerFollowState, TargetEventPage,
-    TargetEvents, TargetSessionEvent, TargetTicketEvent, WatchState, best_effort, error_status,
-    is_fast_step, record_best_effort_failure, request_cleanup_now,
+    Backoff, BranchFollowState, ExternalProviders, GateFollowState, LiveExternalProviders,
+    MAX_BRANCH_WAIT_MS, MAX_SCHEDULER_WAIT_MS, MAX_TARGET_EVENT_WAIT_MS, OrchestrationRuntime,
+    SchedulerFollowState, TargetEventPage, TargetEvents, TargetSessionEvent, TargetTicketEvent,
+    WatchState, best_effort, error_status, is_fast_step, record_best_effort_failure,
+    request_cleanup_now,
 };
 use hotsheet_sync::{LockExt, atomic::saturating_increment_relaxed};
 use hotsheet_ticketing::orchestration::{OrchestrationError, valid_identifier};
+use hotsheet_ticketing::{
+    ProviderConfigRegistry, ProviderConnection, ProviderError, TicketProvider,
+};
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -30,6 +34,29 @@ pub(crate) fn server_runtime(
     handle: tokio::runtime::Handle,
 ) -> Result<Arc<OrchestrationRuntime>, OrchestrationError> {
     runtime(state, handle)
+}
+
+struct ServerExternalProviders {
+    state: AppState,
+    native: LiveExternalProviders,
+}
+
+impl ExternalProviders for ServerExternalProviders {
+    fn open(
+        &self,
+        config: &ProviderConfigRegistry,
+        connection: &ProviderConnection,
+    ) -> Result<Arc<dyn TicketProvider>, ProviderError> {
+        self.native.open(config, connection)
+    }
+
+    fn open_detail(
+        &self,
+        config: &ProviderConfigRegistry,
+        connection: &ProviderConnection,
+    ) -> Result<Arc<dyn TicketProvider>, ProviderError> {
+        super::providers::open_hosted_detail_provider(&self.state, config, connection)
+    }
 }
 
 pub(super) fn runtime(
@@ -72,6 +99,10 @@ pub(super) fn runtime(
         let runtime = runtime
             // HS2-H1CSSN: its threads are this server's, stopped when it stops.
             .with_tasks(state.orchestration_tasks().threads().clone())
+            .with_external_providers(Arc::new(ServerExternalProviders {
+                state: state.clone(),
+                native: LiveExternalProviders::new(state.machine_home()),
+            }))
             .with_target_events(target_events(state))
             .with_capacity_probe(probe)
             .with_session_host(sessions)

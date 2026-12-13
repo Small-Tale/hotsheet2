@@ -89,8 +89,12 @@ The server authenticates GitHub webhook deliveries against the bound source.
 Its authoritative issue reread uses the exact approved package when it
 supports the detail route, with native detail as the pre-dispatch fallback.
 Signature validation, source rechecks, deduplication and event publication
-remain in the server. Orchestration routing and full upgrade acceptance
-remain part of HS2-5P32MR.
+remain in the server.
+Server-hosted orchestration reads ticket detail through the exact approved
+first-party package when it supports resolved detail. The host checks the
+checkout's selected source before admission and verifies the returned ticket
+identity. The native provider handles unapproved and older packages. Hosted
+list, operation lookup and writes still use the native provider (HS2-5P32MR).
 The shared first-party adapter projects saved connection metadata into the runtime
 configuration and accepts the token resolved by the host. It keeps key references
 and webhook configuration in the host and preserves the connection's qualified ID.
