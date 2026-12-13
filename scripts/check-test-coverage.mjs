@@ -4,6 +4,16 @@ import { fileURLToPath } from "node:url";
 
 const allowed = new Set(["double-covered", "unit-only", "e2e-only", "manual", "planned"]);
 
+function evidenceAnchorPattern(anchor) {
+  if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*_\*$/.test(anchor)) {
+    return new RegExp(`\\b${anchor.slice(0, -1)}\\w+\\b`);
+  }
+  if (!/^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(anchor)) return undefined;
+  // Bare ticket anchors predate the wildcard syntax and cite their case family.
+  const suffix = /^hs2_[a-z0-9]{6}$/.test(anchor) ? "(?:_\\w+)?" : "";
+  return new RegExp(`\\b${anchor}${suffix}\\b`);
+}
+
 export function validateMatrix(root, text) {
   const match = text.match(/<!-- coverage-matrix:begin -->([\s\S]*?)<!-- coverage-matrix:end -->/);
   const body = match?.[1];
@@ -23,9 +33,18 @@ export function validateMatrix(root, text) {
   function references(cell, id, layer) {
     if (cell === "—") return false;
     for (const raw of cell.split(";")) {
-      const ref = raw.trim().replaceAll("`", "").split("#", 1)[0].trim();
+      const [ref, anchor = ""] = raw.replaceAll("`", "").split("#", 2).map((part) => part.trim());
       if (layer === "manual" && /^HS2-[A-Z0-9]+$/.test(ref)) continue;
-      if (!ref || !fs.existsSync(path.join(root, ref))) failures.push(`${id}: missing ${layer}${layer === "requirement" ? "" : " evidence"} ${ref}`);
+      const file = path.join(root, ref);
+      if (!ref || !fs.existsSync(file)) {
+        failures.push(`${id}: missing ${layer}${layer === "requirement" ? "" : " evidence"} ${ref}`);
+        continue;
+      }
+      if (layer !== "unit" && layer !== "E2E") continue;
+      const pattern = evidenceAnchorPattern(anchor);
+      if (pattern && (!fs.statSync(file).isFile() || !pattern.test(fs.readFileSync(file, "utf8")))) {
+        failures.push(`${id}: missing ${layer} evidence anchor ${ref}#${anchor}`);
+      }
     }
     return true;
   }
