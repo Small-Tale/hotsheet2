@@ -1477,9 +1477,31 @@ test('HS2-0267SC keeps the phone list still when a render lands as the group men
       // The person's own scroll still wins: the guard never pulls the list back after input.
       const placed = await workspace.evaluate((node) => node.scrollTop);
       await workspace.hover();
+      // HS2-K78T73: A wheel can move the native scroll owner over several frames.
+      // Capture the offset when the browser ends that wheel scroll, before checking that it stays put.
+      const completedScroll = await workspace.evaluateHandle((node) => {
+        const state = { top: null as number | null };
+        node.addEventListener(
+          'wheel',
+          () => {
+            node.addEventListener(
+              'scrollend',
+              () => {
+                state.top = node.scrollTop;
+              },
+              { once: true },
+            );
+          },
+          { once: true, passive: true },
+        );
+        return state;
+      });
       await page.mouse.wheel(0, -40);
-      await expect.poll(() => workspace.evaluate((node) => node.scrollTop)).toBeLessThan(placed);
-      const scrolled = await workspace.evaluate((node) => node.scrollTop);
+      const completedOffset = () => completedScroll.evaluate(({ top }) => top);
+      await expect.poll(completedOffset).not.toBeNull();
+      const scrolled = await completedOffset();
+      await completedScroll.dispose();
+      expect(scrolled, `attempt ${attempt}: the wheel scroll moved`).toBeLessThan(placed);
       await settle(page);
       expect(await workspace.evaluate((node) => node.scrollTop), `attempt ${attempt}: the wheel scroll stays`).toBe(
         scrolled,
