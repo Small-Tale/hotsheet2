@@ -512,9 +512,14 @@ A **Right now** section above the existing "Ticket flow and usage" on the Stats 
   - **Record format.** Each time a store's published live state changes its timeline state, the server
     appends one line `{"v":1,"at_ms":…,"state":…}` to the store's machine-local, gitignored
     `metrics/local/live-history.jsonl` (`hotsheet_ticketing::live_history`).
-    - The state is the live word, or `waiting_on_ci` while every live claim of an active store is in
-      `final_testing`. That is the stand-in for Waiting on CI. Whether it should use the reported CI status
-      (HS2-M8HHEA) is HS2-M8V47M.
+    - **Waiting on CI follows the claim phase (HS2-M8V47M).** The server and the client's open segment use
+      `waiting_on_ci` for an active store with at least one live claim when every live claim is in
+      `final_testing`. Other snapshots use their live word. This describes the work's reported phase.
+    - Keep the CI tile independent of the timeline state. The shown runs (HS2-M8HHEA, HS2-D3JJ49) come
+      from the store's linked checkouts. A queued or running report can belong to another checkout's
+      workflow, and the run relevant to a claim can be missing or superseded in the summary.
+      A change to run-based history requires [ticket-specific gate evidence](29-affected-local-verification.md)
+      that identifies the claim's required commit and the run covering it under the project's development strategy.
     - An unchanged state writes nothing. A time before the last record is clamped to it.
     - Past 4096 records, the next append rewrites the file. It drops records older than 7 days but
       keeps the newest older one, so a window's opening state stays known.
