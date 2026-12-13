@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 
 #[path = "../../test-support/first_launch.rs"]
 mod first_launch;
+#[path = "../../test-support/stage_bin.rs"]
+mod stage_bin;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -231,10 +233,10 @@ fn long_home_starts_real_server_and_detached_broker_and_preserves_terminals_on_r
     let socket = hotsheet_terminals::broker_socket::socket_path(&home, &project).unwrap();
     let _socket_files = SocketFiles(socket.clone());
 
-    // Copy only the server: exercise the shipped self-hosted broker fallback instead
+    // Stage only the server: exercise the shipped self-hosted broker fallback instead
     // of accidentally launching an older sibling binary from a shared target cache.
     let binary = fixture.path().join("hotsheet-server");
-    fs::copy(workspace_bin::path("hotsheet-server"), &binary).unwrap();
+    stage_bin::stage(&workspace_bin::path("hotsheet-server"), &binary).unwrap();
     // A fresh copy is a new executable to macOS: launch it once before `ready()` times it.
     first_launch::launched(&binary, &["--version"]);
     let mut first = TestServer::start(&binary, &home, &store, fixture.path().join("first.log"));
@@ -384,7 +386,7 @@ fn the_detached_broker_inherits_no_descriptor_from_the_server() {
     let socket = hotsheet_terminals::broker_socket::socket_path(&home, &project).unwrap();
     let socket_files = SocketFiles(socket);
     let binary = fixture.path().join("hotsheet-server");
-    fs::copy(workspace_bin::path("hotsheet-server"), &binary).unwrap();
+    stage_bin::stage(&workspace_bin::path("hotsheet-server"), &binary).unwrap();
     // A fresh copy is a new executable to macOS: launch it once before `ready()` times it.
     first_launch::launched(&binary, &["--version"]);
     let (read, write) = leaked_pipe();
@@ -451,18 +453,18 @@ fn hs2_h0wfjg_a_pinned_server_keeps_a_dev_broker_with_terminals_and_replaces_it_
     let project = hotsheet_tls::project_id(&store);
     let socket = hotsheet_terminals::broker_socket::socket_path(&home, &project).unwrap();
     let _socket_files = SocketFiles(socket.clone());
-    // Copy only the server, so each build self-hosts its broker from its own executable.
-    let copy = |dir: &str| {
+    // Stage only the server so each build self-hosts its broker from its own executable.
+    let stage = |dir: &str| {
         let binary = fixture.path().join(dir).join("hotsheet-server");
         fs::create_dir(binary.parent().unwrap()).unwrap();
-        fs::copy(workspace_bin::path("hotsheet-server"), &binary).unwrap();
+        stage_bin::stage(&workspace_bin::path("hotsheet-server"), &binary).unwrap();
         // A fresh copy is a new executable to macOS: launch it once before `ready()` times it.
         first_launch::launched(
             hotsheet_sync::paths::canonicalize(&binary).unwrap(),
             &["--version"],
         )
     };
-    let (dev, pinned) = (copy("dev"), copy("pinned"));
+    let (dev, pinned) = (stage("dev"), stage("pinned"));
     let executable = |identity: &Value| {
         hotsheet_sync::paths::canonicalize(Path::new(identity["executable"].as_str().unwrap()))
             .unwrap()
