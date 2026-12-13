@@ -2133,7 +2133,12 @@ before it creates any fixture state: the server must report `isolated_permission
 `isolated_native_credentials`, and the CLI must report `isolated_native_credentials`. A
 default or older artifact is refused with the build command above. The harness then creates
 an isolated store, checkout registry, ephemeral loopback server, and process cleanup for
-browser flows that must prove real storage/classification/index behavior. Optional
+browser flows that must prove real storage/classification/index behavior. The fixture
+creates a private `CODEX_HOME` alongside its `HOTSHEET_HOME` before CLI initialization
+and server startup (HS2-QEY2QC). A trusted UUID-bearing Codex report that uses the
+default home starts its rollout watch within this fixture. Tests can use the `seed`
+option to populate the supplied `env.CODEX_HOME` with fake rollout data. Fixture
+teardown removes the home with the rest of the test directory. Optional
 `HOTSHEET_TEST_CLI_BIN` and `HOTSHEET_TEST_SERVER_BIN` paths select frozen verified
 artifacts: copies of binaries built with the same feature, kept outside a shared `target/`
 so another worktree's rebuild cannot replace them during a run. They pass the same

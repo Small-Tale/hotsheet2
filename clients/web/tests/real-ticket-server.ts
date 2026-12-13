@@ -100,6 +100,7 @@ async function enableAllFeatures(home: string): Promise<void> {
 /** Real ticket storage, index, and HTTP mutations, isolated from the developer's registry. */
 export async function realTicketServer(
   options: {
+    /** Seed the fixture store or populate the supplied `env.CODEX_HOME` with an owned fake. */
     seed?: (fixture: RealTicketFixtureContext) => Promise<void>;
     autoCommit?: boolean;
     /**
@@ -110,7 +111,7 @@ export async function realTicketServer(
     canonicalRoot?: boolean;
     /**
      * Extra environment for the server, the seed and the returned `cli` calls, such as a fake CI
-     * provider's API root (HS2-8KV14Y). It cannot replace the isolated home.
+     * provider's API root (HS2-8KV14Y). The fixture owns both home paths.
      */
     env?: NodeJS.ProcessEnv;
     /**
@@ -141,6 +142,8 @@ export async function realTicketServer(
     directory = options.canonicalRoot ? await realpath(created) : created,
     store = resolve(directory, 'tickets'),
     root = resolve(directory, 'project'),
+    // HS2-QEY2QC: UUID-bearing Codex reports can start a rollout watch in this home.
+    codexHome = resolve(directory, 'codex'),
     secret = 'isolated-browser-test',
     // An inherited GIT_DIR (git hook, `git bisect run`) must not redirect the isolated store
     // into the developer checkout (HS2-RRD417).
@@ -164,9 +167,11 @@ export async function realTicketServer(
       HOTSHEET_TEST_REFUSE_HOST_LAUNCHERS: '1',
       ...options.env,
       HOTSHEET_HOME: resolve(directory, 'home'),
+      CODEX_HOME: codexHome,
     };
   await mkdir(root);
   try {
+    await mkdir(codexHome);
     await execute(cli, ['--test-fixture-credentials', 'init', '--standalone', '--at', store, '--prefix', 'HS2'], {
       cwd: root,
       env,
