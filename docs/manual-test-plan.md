@@ -1944,8 +1944,26 @@ On 2026-12-13, four macOS controls passed on main revision
 `2b622eaa-6f3d-4e8e-82a7-0209af5032d4` with zero retries. A rebuilt loopback
 server verified draft isolation and swap, retention of the unchanged run,
 delivery of the planner's answer, and a synthetic worker reaching a safe point
-and shutting down. These controls used a synthetic tool. The signed-in Codex
-trial and its permission-card checks remain open pending an isolated login.
+and shutting down. These controls used a synthetic tool.
+
+Later on 2026-12-13, signed-in Codex 0.177.3 used Hot Sheet's built-in isolated
+launcher on the same Mac. The trial used a rebuilt loopback server at
+`576ffb01229823eeb561889f60d66c4241923125` and the web client at
+`f534bdd3c94e9d5709f407ebc9d0549ff1c51cdd`. The planner proposed three existing
+synthetic tickets. After the synthetic workers registered and acknowledged their
+tickets, all three runs reached Dispatched. Pressing Update Plan in Chromium
+reused the same planner and left all three live run IDs dispatched while the
+draft opened. Codex applied the swap. One run stayed dispatched and the two
+others recorded `step_replanned` and `step_removed`.
+
+The next update asked which target should own a new synthetic ticket. The
+goal-ticket form reported `feedback_delivery: sent` to the same planner, which
+read the answer and requested the Alpha write. The permission card's Allow Once
+approved that operation. The planner was idle after asking, so the operator
+sent one continuation message after approval. Codex used the approved operation
+once, finished the update, kept the two existing steps and added one Alpha
+ticket. HS2-REMFB3 tracks notifying the requesting planner when that separate
+permission decision settles. The fixture launched only one live AI session.
 
 ## A plan template applied with a real AI planner (HS2-A4RVYA)
 
