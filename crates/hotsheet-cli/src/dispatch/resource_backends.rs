@@ -39,11 +39,12 @@ pub(crate) enum BackendCmd {
     /// Add or update a configuration (idempotent).
     Add {
         id: String,
-        /// `local` or `git-ref`.
+        /// `local`, `git-ref`, `upstash-redis`, or `external`.
         #[arg(long)]
         kind: String,
-        /// A non-secret setting `key=value` (repeatable). git-ref takes `remote` and
-        /// `repository`; local takes none.
+        /// Non-secret `key=value` setting (repeatable). `local` takes none.
+        /// `git-ref` accepts `remote` and `repository`. `upstash-redis` requires `url`
+        /// and accepts `prefix`. `external` uses `plugin` and non-secret settings from its manifest.
         #[arg(long = "setting", value_name = "KEY=VALUE")]
         settings: Vec<String>,
         /// Keep a key for metadata codecs in the OS credential store under
@@ -54,7 +55,8 @@ pub(crate) enum BackendCmd {
         /// this machine will import the key another machine exported (HS2-EWGPTZ).
         #[arg(long, requires = "credential")]
         no_key: bool,
-        /// While the backend is unreachable: `fail-closed` (default) or `provisional`.
+        /// Unreachable backend policy. `fail-closed` is the default.
+        /// Git-ref also supports `provisional`.
         #[arg(long, default_value = "fail-closed")]
         offline: String,
         #[command(flatten)]
@@ -83,11 +85,11 @@ pub(crate) enum BackendCmd {
         #[command(flatten)]
         scope: ScopeArg,
     },
-    /// Store a secret setting of an external plugin in the OS credential store; the value is
-    /// read from standard input and never printed (HS2-322ZSZ).
+    /// Store an Upstash REST token or an external plugin secret in the OS credential store.
+    /// The value is read from standard input and kept out of command output (HS2-322ZSZ).
     Secret {
         id: String,
-        /// The plugin setting, declared `type = "secret"` in its manifest.
+        /// `token` for Upstash, or the plugin setting declared `type = "secret"` in its manifest.
         key: String,
         /// Remove the stored secret instead.
         #[arg(long)]
