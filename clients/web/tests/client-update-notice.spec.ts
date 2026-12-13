@@ -1,6 +1,8 @@
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 
+import { HOST_NOTIFICATIONS_TOPIC, SYSTEMS_CAPACITY_TOPIC } from '../src/realtime-protocol';
 import { appRequests } from './app-requests';
+import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch } from './real-ticket-server';
 import { ticketsJson } from './ticket-page-fixture';
@@ -129,6 +131,12 @@ async function installHost(page: Page, withTicket = false) {
       );
     });
   });
+  // HS2-KK9A2V: the current checkout keeps its independent host channel open while the change
+  // mux delivers client builds. A refused host socket would legitimately start its own long poll.
+  const hostChannel = await mockHostChannel(page, `${project.apiPath}/rt/host/ws`, {}, [
+    SYSTEMS_CAPACITY_TOPIC,
+    HOST_NOTIFICATIONS_TOPIC,
+  ]);
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
     if (path.startsWith('/__hotsheet/')) host.requests.push(`${request.method()} ${path}`);
@@ -211,7 +219,7 @@ async function installHost(page: Page, withTicket = false) {
       return route.fulfill({ status: 404, json: { error: `Unhandled ${request.method()} ${path}` } });
     return route.continue();
   });
-  return host;
+  return Object.assign(host, { hostChannel });
 }
 
 async function openProject(page: Page) {
@@ -307,10 +315,12 @@ test('dismissal holds through same-build reconnects and idle or visibility chang
   // HS2-EQFKM2: close the CPU gauge surface before measuring requests from the notice.
   await page.getByRole('button', { name: 'Hide Project Sidebar' }).click();
   await expect(page.getByRole('button', { name: 'Show Project Sidebar' })).toBeVisible();
+  await expect.poll(() => host.hostChannel.followers(HOST_NOTIFICATIONS_TOPIC)).toBe(1);
   // Idle, and across hide/show, the notice issues no bridge requests and opens no new socket.
   await page.waitForTimeout(500);
   const before = host.requests.length,
-    sockets = host.sockets;
+    sockets = host.sockets,
+    hostSockets = host.hostChannel.opened();
   await page.evaluate(() => {
     for (const state of ['hidden', 'visible'] as const) {
       Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
@@ -321,6 +331,7 @@ test('dismissal holds through same-build reconnects and idle or visibility chang
   await page.waitForTimeout(3_000);
   expect(host.requests.slice(before)).toEqual([]);
   expect(host.sockets).toBe(sockets);
+  expect(host.hostChannel.opened()).toBe(hostSockets);
 
   // A later host build announces again despite the earlier dismissal.
   host.served = 'bundle-1111111111111111';

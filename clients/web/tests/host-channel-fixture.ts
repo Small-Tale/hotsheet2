@@ -11,12 +11,19 @@ type Frames = {
   [HOST_HARDWARE_TOPIC]: HostHardwareFrame;
 };
 
-/** Serve sampler frames on the exact socket pathname supplied by each test. */
-export async function mockHostChannel(page: Page, socketPath: string, initial: Partial<Frames> = {}) {
-  const topics = [HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC] as const;
+/** Serve sampler frames and optional checkout capabilities on the supplied socket pathname. */
+export async function mockHostChannel(
+  page: Page,
+  socketPath: string,
+  initial: Partial<Frames> = {},
+  availableTopics: readonly string[] = [],
+) {
+  const samplerTopics = [HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC] as const;
+  const topics = new Set([...samplerTopics, ...availableTopics]);
   const latest = new Map<string, { version: number; data: Frames[keyof Frames] }>();
   const subscriptions = new Map<WebSocketRoute, Set<string>>();
-  for (const topic of topics) {
+  let opened = 0;
+  for (const topic of samplerTopics) {
     const data = initial[topic];
     if (data) latest.set(topic, { version: 1, data });
   }
@@ -29,6 +36,7 @@ export async function mockHostChannel(page: Page, socketPath: string, initial: P
   await page.routeWebSocket(
     (url) => url.pathname === socketPath,
     (socket) => {
+      opened++;
       const following = new Set<string>();
       subscriptions.set(socket, following);
       socket.onClose(() => {
@@ -45,6 +53,7 @@ export async function mockHostChannel(page: Page, socketPath: string, initial: P
               epoch: 'test-host',
               seq: 0,
               heartbeat_ms: 20_000,
+              ...(availableTopics.length ? { available_topics: availableTopics } : {}),
             }),
           );
         }
@@ -63,8 +72,9 @@ export async function mockHostChannel(page: Page, socketPath: string, initial: P
   );
 
   return {
+    opened: () => opened,
     connections: () => subscriptions.size,
-    followers(topic: keyof Frames) {
+    followers(topic: string) {
       return [...subscriptions.values()].filter((following) => following.has(topic)).length;
     },
     publish<Topic extends keyof Frames>(topic: Topic, data: Frames[Topic]) {
