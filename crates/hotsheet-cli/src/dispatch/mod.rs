@@ -13,6 +13,7 @@ mod claude_status_line;
 mod command_schedules;
 pub(crate) mod coordination;
 pub(crate) mod groups;
+pub(crate) mod host_doctor;
 mod job_ci_rest;
 mod job_github;
 mod job_gitlab;
@@ -303,6 +304,10 @@ impl Cmd {
                 | Cmd::Processes
                 | Cmd::Job { .. }
                 | Cmd::Guidance { .. }
+                | Cmd::Doctor {
+                    target: Some(_),
+                    ..
+                }
                 | Cmd::TerminalRelay { .. }
                 | Cmd::TerminalBrokers { .. }
                 | Cmd::Screensaver { .. }

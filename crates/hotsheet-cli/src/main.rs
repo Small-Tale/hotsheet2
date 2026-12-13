@@ -843,7 +843,10 @@ enum Cmd {
         repair_project: Option<PathBuf>,
     },
     /// Check store health and print read-only first-run/setup/migration guidance.
+    #[command(args_conflicts_with_subcommands = true)]
     Doctor {
+        #[command(subcommand)]
+        target: Option<dispatch::host_doctor::DoctorTarget>,
         /// Code-project directory to inspect for installed-tool setup and HS1 data.
         #[arg(long, default_value = ".")]
         project: PathBuf,

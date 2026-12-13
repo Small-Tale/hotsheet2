@@ -566,22 +566,7 @@ fn warn_on_dead_namespace(socket: &Path, how: &str) {
 
 /// The broker's bootstrap namespace state, `None` for a broker that predates the `health` op.
 fn broker_health(socket: &Path) -> std::io::Result<Option<hotsheet_terminals::BootstrapHealth>> {
-    use std::io::{BufRead, Write};
-    let mut stream = hotsheet_terminals::broker_socket::connect_probe(socket)?;
-    let timeout = Some(std::time::Duration::from_millis(500));
-    stream.set_read_timeout(timeout)?;
-    stream.set_write_timeout(timeout)?;
-    let mut line = serde_json::to_string(&BrokerRequest::Health)?;
-    line.push('\n');
-    stream.write_all(line.as_bytes())?;
-    let mut reply = String::new();
-    std::io::BufReader::new(stream).read_line(&mut reply)?;
-    match serde_json::from_str::<BrokerResponse>(&reply) {
-        Ok(BrokerResponse::Health { bootstrap }) => Ok(Some(bootstrap)),
-        Ok(response) if response.is_unsupported_request() => Ok(None),
-        Ok(other) => Err(unexpected(other)),
-        Err(error) => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
-    }
+    hotsheet_terminals::broker_socket::probe_bootstrap_health(socket)
 }
 
 /// One request/response round trip on a fresh blocking probe connection, bounded so an

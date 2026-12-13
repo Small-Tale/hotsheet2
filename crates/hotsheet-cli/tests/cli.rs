@@ -15,6 +15,38 @@ mod process_home;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn hs2_v0wmcd_host_doctor_reports_a_dead_bootstrap_without_a_store() {
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("synthetic-missing-store");
+    let mut command = std::process::Command::new(workspace_bin::path("hotsheet-cli"));
+    command
+        .current_dir(root.path())
+        .env("HOTSHEET_HOME", root.path().join("machine"))
+        .env_remove("HOTSHEET_STORE")
+        .env_remove("HOTSHEET_ACTOR_ROLE")
+        .env_remove("HOTSHEET_ACTOR_ID")
+        .arg("--test-fixture-credentials")
+        .arg("-C")
+        .arg(&store)
+        .args(["doctor", "host"]);
+    hotsheet_terminals::bootstrap::null_bootstrap_for_child(&mut command);
+    let output = command.output().unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(stdout.lines().count(), 1);
+    assert!(!stdout.contains("synthetic-missing-store"));
+    let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(report.as_object().unwrap().len(), 4);
+    assert_eq!(report["bootstrap"]["state"], "dead");
+    assert_eq!(report["bootstrap"]["code"], 0x1000_0003);
+    assert_eq!(report["broker"]["state"], "no_socket");
+    assert!(report["fsevents"].is_string());
+    assert!(report["dns"].is_string());
+    assert!(!store.exists());
+}
+
 #[test]
 fn hs2_f1qj03_note_doctor_reads_real_store_and_filters_notes() {
     let root = tempfile::tempdir().unwrap();

@@ -1268,6 +1268,15 @@ The **terminal/PTY manager** (in the core, hosted by the server) provides:
   the Dock or Finder), while reattaching to a live terminal still works. The server logs the
   same warning when it adopts or spawns a dead broker, and when its own namespace is dead
   before spawning one. A broker that predates `health` is treated as unknown.
+- **Host health from a launched terminal (HS2-V0WMCD).** Run `hotsheet-cli doctor host`
+  in the affected terminal. It prints one JSON line with the process's `bootstrap` state,
+  the existing `broker` health reply, a real `fsevents` wake on a synthetic temporary file,
+  and `dns` resolution of `example.com`. The event, broker and resolver probes have a shared
+  four-second deadline. A timeout means the observation did not arrive by the deadline.
+  A broker that predates `health` reports `unsupported_health`, and a missing broker reports
+  `no_socket`. Off macOS the Mach and FSEvents observations report `unsupported`. The command
+  can run without a readable ticket store, and it leaves the broker and worklist intact.
+  The report contains service states and Mach lookup codes, without paths, addresses or credentials.
 - **Desktop-session launch relay (HS2-HYF56Y, macOS).** A dead namespace cannot be repaired
   from inside it: `launchctl asuser` and `launchctl print gui/<uid>` both fail with `141:
 Reentrancy avoided`. So launchd itself runs a small relay in the per-user GUI (Aqua)

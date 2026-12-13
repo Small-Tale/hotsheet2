@@ -1,7 +1,7 @@
 //! Short, private detached-broker socket paths and exclusive filesystem ownership.
 
 use std::fs::{self, File, OpenOptions};
-use std::io;
+use std::io::{self, BufRead, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -159,6 +159,10 @@ pub fn broker_directory() -> PathBuf {
 pub fn socket_path(home: &Path, project: &str) -> io::Result<PathBuf> {
     let directory = broker_directory();
     ensure_private_directory(&directory)?;
+    Ok(namespace_socket(&directory, home, project))
+}
+
+fn namespace_socket(directory: &Path, home: &Path, project: &str) -> PathBuf {
     let home = hotsheet_sync::paths::canonicalize(home)
         .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(home));
     let mut digest = Sha256::new();
@@ -166,7 +170,7 @@ pub fn socket_path(home: &Path, project: &str) -> io::Result<PathBuf> {
     digest.update([0]);
     digest.update(project.as_bytes());
     let key = format!("{:x}", digest.finalize());
-    Ok(directory.join(format!("{}.sock", &key[..32])))
+    directory.join(format!("{}.sock", &key[..32]))
 }
 
 /// The terminal launch relay's socket for `home` (HS2-HYF56Y). It shares the brokers'
@@ -220,12 +224,67 @@ pub fn select_socket(home: &Path, project: &str) -> io::Result<PathBuf> {
     }
 }
 
+/// Locate a broker socket for a diagnostic without creating or adopting a namespace
+/// (HS2-V0WMCD). The caller supplies the hashed project id used by the server.
+pub fn existing_socket(home: &Path, project: &str) -> io::Result<Option<PathBuf>> {
+    existing_socket_in(&broker_directory(), home, project)
+}
+
+fn existing_socket_in(directory: &Path, home: &Path, project: &str) -> io::Result<Option<PathBuf>> {
+    match check_private_directory(directory) {
+        Ok(()) => {
+            let canonical = namespace_socket(directory, home, project);
+            match fs::symlink_metadata(canonical.with_extension("lock")) {
+                // A retained canonical marker prevents falling back to an obsolete legacy socket.
+                Ok(marker) if valid_lock(&marker) => {
+                    return Ok(socket_identity(&canonical).is_some().then_some(canonical));
+                }
+                Ok(_) => return Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let legacy = home.join("broker").join(format!("{project}.sock"));
+    Ok((owned_legacy_directory(&legacy) && socket_identity(&legacy).is_some()).then_some(legacy))
+}
+
+/// Read the broker's bootstrap state. A legacy broker without Health returns `None`.
+pub fn probe_bootstrap_health(socket: &Path) -> io::Result<Option<crate::BootstrapHealth>> {
+    use crate::{BrokerRequest, BrokerResponse};
+
+    let mut stream = connect_probe(socket)?;
+    let timeout = Some(Duration::from_millis(500));
+    stream.set_read_timeout(timeout)?;
+    stream.set_write_timeout(timeout)?;
+    let mut request = serde_json::to_string(&BrokerRequest::Health)?;
+    request.push('\n');
+    stream.write_all(request.as_bytes())?;
+    let mut reply = String::new();
+    let mut reader = io::BufReader::new(stream.take(8192));
+    reader.read_line(&mut reply)?;
+    match serde_json::from_str::<BrokerResponse>(&reply)? {
+        BrokerResponse::Health { bootstrap } => Ok(Some(bootstrap)),
+        response if response.is_unsupported_request() => Ok(None),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "unexpected broker health response",
+        )),
+    }
+}
+
 fn ensure_private_directory(path: &Path) -> io::Result<()> {
     match fs::DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),
     }
+    check_private_directory(path)
+}
+
+fn check_private_directory(path: &Path) -> io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.is_dir() || metadata.uid() != user_id() || metadata.mode() & 0o777 != 0o700 {
         return Err(io::Error::new(
@@ -872,6 +931,42 @@ mod tests {
             .unwrap();
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
         directory
+    }
+
+    #[test]
+    fn hs2_v0wmcd_existing_socket_does_not_pin_or_change_the_broker_namespace() {
+        let home = fixture();
+        let directory = home.path().join("namespaces");
+        let legacy_directory = home.path().join("broker");
+        let legacy = legacy_directory.join("project.sock");
+        assert_eq!(
+            existing_socket_in(&directory, home.path(), "project").unwrap(),
+            None
+        );
+        assert!(!directory.exists());
+
+        ensure_private_directory(&legacy_directory).unwrap();
+        let _legacy_listener = std::os::unix::net::UnixListener::bind(&legacy).unwrap();
+        assert_eq!(
+            existing_socket_in(&directory, home.path(), "project").unwrap(),
+            Some(legacy.clone())
+        );
+        assert!(!directory.exists());
+        assert!(!legacy.with_extension("lock").exists());
+
+        ensure_private_directory(&directory).unwrap();
+        let canonical = namespace_socket(&directory, home.path(), "project");
+        let _marker = open_lock(&canonical).unwrap();
+        assert_eq!(
+            existing_socket_in(&directory, home.path(), "project").unwrap(),
+            None
+        );
+        let _canonical_listener = std::os::unix::net::UnixListener::bind(&canonical).unwrap();
+        assert_eq!(
+            existing_socket_in(&directory, home.path(), "project").unwrap(),
+            Some(canonical)
+        );
+        assert!(legacy.exists());
     }
 
     #[test]

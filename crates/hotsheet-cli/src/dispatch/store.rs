@@ -106,9 +106,13 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             _ => cmd_sync(path, status, json, abort_stalled_rebase, adopt.as_deref()),
         },
         Cmd::Doctor {
+            target,
             project,
             repair_attachment_names,
         } => {
+            if let Some(super::host_doctor::DoctorTarget::Host) = target {
+                return super::host_doctor::run(path);
+            }
             if repair_attachment_names {
                 cmd_repair_attachment_names(path)?;
             }
