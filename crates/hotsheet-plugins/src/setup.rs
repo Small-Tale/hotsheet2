@@ -2704,7 +2704,9 @@ const GUIDANCE_SECTIONS: &[GuidanceSection] = &[
     GuidanceSection {
         name: "sandbox-recovery",
         current: include_str!("../../../plugins/shared/sandbox-recovery.md"),
-        legacy: &[],
+        legacy: &[include_str!(
+            "../../../plugins/shared/legacy-sandbox-recovery-v1.md"
+        )],
     },
 ];
 

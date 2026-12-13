@@ -83,6 +83,13 @@ test('HS2-6FSJCV bundled sections reach the generated file unless a selected rul
   assert.ok(readFileSync(join(root, 'AGENTS.md'), 'utf8').includes(recovery), 'and committed');
 });
 
+test('HS2-V0WMCD generated sandbox recovery names the launched-terminal doctor', ROOT_TEST_OPTIONS, () => {
+  const generated = regenerate(['alpha-rule']);
+  const recovery = /<!-- hotsheet:begin section=sandbox-recovery v=\d+ -->[\s\S]*?<!-- hotsheet:end section=sandbox-recovery -->/;
+  assert.match(generated.match(recovery)?.[0] ?? '', /`hotsheet-cli doctor host`/);
+  assert.equal(readFileSync(join(root, 'AGENTS.md'), 'utf8').match(recovery)?.[0], generated.match(recovery)?.[0]);
+});
+
 test('HS2-VA97HW isolates fixture and generator children from a hook repository', ROOT_TEST_OPTIONS, () => {
   const poison = mkdtempSync(join(tmpdir(), 'hotsheet-va97hw-hook-'));
   const clean = withoutGitRepositoryEnv(process.env);
