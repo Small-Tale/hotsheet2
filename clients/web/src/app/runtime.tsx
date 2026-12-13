@@ -1323,6 +1323,7 @@ export async function startHotSheetWebClient() {
     // The destination the Create ticket toggle shows while neither placement is on (HS2-SMH0K5); in
     // memory for the page session, like the source pick.
     composerLastDestination = signal<NewTicketDestination>('up-next'),
+    composerDestinationOptionsOpen = signal(false),
     // The new ticket's target source while the composer is open, and the last source a ticket was
     // created in per project — in memory only, never persisted (HS2-NZMJBJ).
     composerSource = signal<string | undefined>(undefined),
@@ -1342,6 +1343,7 @@ export async function startHotSheetWebClient() {
   // Reopening during that motion reverses it, so the superseded close never fires: forget it.
   effect(() => {
     if (composerExpanded.value) composerClosing.value = false;
+    else composerDestinationOptionsOpen.value = false;
   });
   let projectSessionTimer: number | undefined,
     restoringProjectSession = false,
@@ -8512,6 +8514,7 @@ export async function startHotSheetWebClient() {
     composerMilestone,
     composerBacklog,
     composerLastDestination,
+    composerDestinationOptionsOpen,
     conversationExportDialog,
     conversationOpen,
     conversationRenderRevision,
@@ -9733,6 +9736,7 @@ export async function startHotSheetWebClient() {
     composerMilestone,
     composerBacklog,
     composerLastDestination,
+    composerDestinationOptionsOpen,
     composerSource,
     addNewTicketFiles,
     composerAttachments,

@@ -4224,9 +4224,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   on again. With neither on, the toggle shows the last destination chosen in this page session
   (Up Next at first). A fresh draft opened from the Backlog view starts in Backlog. A source
   without Up Next disables the Up Next choice, and the toggle while it shows Up Next, with its
-  reason (HS2-Y32T8A). Kerf's `SplitButton` is a loud labeled action without a pressed state, so
-  the control composes an icon-only pressed Kerf `Button` and a `PopupMenu` icon trigger until
-  KF-MC9HXC adds a quiet icon toggle split. A second row holds a **Priority** select (Default
+  reason (HS2-Y32T8A). Kerf's quiet icon-only `SplitButton` joins the pressed toggle and the
+  separate named options button. `PopupMenu` returns focus to the options button after a choice
+  or Escape (HS2-9A4ABT, KF-MC9HXC). A second row holds a **Priority** select (Default
   unless changed). Both choices persist with the draft and reset after creation (HS2-V72HCC). A full-width
   Details textarea follows on its own row, starts one text line tall, and resizes vertically.
   On touch screens (a coarse primary pointer), which draw no resize grip, it and every other

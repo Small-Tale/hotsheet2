@@ -16,6 +16,7 @@ import {
   composerCategory,
   composerClosing,
   composerDemoMilestones,
+  composerDestinationOptionsOpen,
   composerDetails,
   composerExpanded,
   composerLastDestination,
@@ -75,6 +76,7 @@ export function QuickTicketComposerDemo() {
           milestoneChoices={composerDemoMilestones}
           backlog={composerBacklog.value}
           lastDestination={composerLastDestination.value}
+          destinationOptionsOpen={composerDestinationOptionsOpen.value}
           providerName={demoComposerSource().label}
           defaultSourceName={composerSources[0].label}
           sourceIsDefault={demoComposerSource().value === composerSources[0].value}

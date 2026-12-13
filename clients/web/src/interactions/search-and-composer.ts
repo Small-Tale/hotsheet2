@@ -96,6 +96,7 @@ export interface SearchAndComposerInteractionsDependencies {
   readonly composerMilestone: Signal<string>;
   readonly composerBacklog: Signal<boolean>;
   readonly composerLastDestination: Signal<NewTicketDestination>;
+  readonly composerDestinationOptionsOpen: Signal<boolean>;
   readonly composerSource: Signal<string | undefined>;
   readonly addNewTicketFiles: (files: FileList | File[]) => Promise<void>;
   readonly draftScope: (kind: 'composer' | 'not-working', projectId?: string) => string;
@@ -157,6 +158,7 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
     composerMilestone,
     composerBacklog,
     composerLastDestination,
+    composerDestinationOptionsOpen,
     composerSource,
     addNewTicketFiles,
     draftScope,
@@ -440,6 +442,9 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
       },
       // Up Next tickets start as Not Started, so the two placements are exclusive (HS2-V72HCC); one
       // destination control toggles and chooses between them (HS2-SMH0K5).
+      setDestinationOptionsOpen: (open) => {
+        composerDestinationOptionsOpen.value = open;
+      },
       toggleDestination: () => {
         applyComposerDestination(
           toggleNewTicketDestination({

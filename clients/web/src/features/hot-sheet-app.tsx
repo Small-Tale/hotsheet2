@@ -152,6 +152,7 @@ export interface HotSheetAppDependencies {
   composerMilestone: Signal<string>;
   composerBacklog: Signal<boolean>;
   composerLastDestination: Signal<NewTicketDestination>;
+  composerDestinationOptionsOpen: Signal<boolean>;
   conversationExportDialog: Signal<ConversationExportDialogState | undefined>;
   conversationOpen: Signal<boolean>;
   conversationRenderRevision: Signal<number>;
@@ -326,6 +327,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     composerMilestone,
     composerBacklog,
     composerLastDestination,
+    composerDestinationOptionsOpen,
     conversationExportDialog,
     conversationOpen,
     conversationRenderRevision,
@@ -688,6 +690,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
           }
           backlog={composerBacklog.value}
           lastDestination={composerLastDestination.value}
+          destinationOptionsOpen={composerDestinationOptionsOpen.value}
           providerName={composerTarget?.name ?? provider?.name ?? 'Hot Sheet Git'}
           defaultSourceName={provider?.name ?? 'Hot Sheet Git'}
           sourceIsDefault={composerTarget?.default ?? true}

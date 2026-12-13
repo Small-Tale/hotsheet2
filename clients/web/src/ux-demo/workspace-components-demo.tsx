@@ -131,6 +131,7 @@ export const composerDemoMilestones = [
 ];
 export const composerBacklog = signal(false);
 export const composerLastDestination = signal<NewTicketDestination>('up-next');
+export const composerDestinationOptionsOpen = signal(false);
 /** The demo composer's destination control (HS2-SMH0K5), mirroring the app's handler. */
 function applyDemoDestination({ upNext, backlog, last }: NewTicketDestinationState) {
   composerUpNext.value = upNext;
@@ -345,6 +346,7 @@ export function createDemoTicket(): boolean {
 
 /** Restore the canonical composer settings and sync the live controls (HS2-X1SM48). */
 export function resetQuickTicketComposerDemo(root?: ParentNode): void {
+  composerDestinationOptionsOpen.value = false;
   composerMultipleSources.value = true;
   composerRecoveryBlocked.value = false;
   if (root)
@@ -808,6 +810,9 @@ function wireWorkspaceComponentsDemo(root: HTMLElement): () => void {
       },
       setSource: (source) => {
         composerSourcePick.value = source;
+      },
+      setDestinationOptionsOpen: (open) => {
+        composerDestinationOptionsOpen.value = open;
       },
       toggleDestination: () => {
         applyDemoDestination(

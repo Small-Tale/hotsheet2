@@ -1,3 +1,4 @@
+import { closedPopupMenuRoot, closePopupMenu, openPopupMenuAt } from '@kerfjs/ui/popup-menu';
 import { delegate, delegateCapture } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
@@ -8,6 +9,9 @@ import { type NewTicketDestination, newTicketDestinationValue } from './new-tick
 import { NEW_TICKET_ATTACHMENT_PICKER } from './quick-ticket-composer';
 
 const COMPOSER = SEARCH_AND_COMPOSER_TARGETS.quickTicketComposer.selector;
+const DESTINATION_MENU = SEARCH_AND_COMPOSER_TARGETS.newTicketDestinationMenu.selector;
+const DESTINATION_OPTIONS = SEARCH_AND_COMPOSER_ACTIONS.toggleNewTicketDestinationOptions.selector;
+const OPEN_POPUP = ':scope > [popover]:popover-open';
 /** Kerf's FileDropZone stages its own drops through `wireFilePickers` (see `routeFilePicker`). */
 const FILE_DROP_ZONE = '[data-component="file-drop-zone"]';
 const DROP_TARGET = SEARCH_AND_COMPOSER_TARGETS.newTicketDropTarget.selector;
@@ -50,6 +54,7 @@ export interface QuickTicketComposerBindings {
   readonly setSource: (source: string | undefined) => void;
   /** The destination toggle was pressed (HS2-SMH0K5). */
   readonly toggleDestination: () => void;
+  readonly setDestinationOptionsOpen: (open: boolean) => void;
   readonly setPriority: (priority: string) => void;
   readonly setMilestone: (milestone: string) => void;
   /** The destination menu chose Up Next or Backlog (HS2-SMH0K5). */
@@ -78,7 +83,29 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
       titleInput.flush();
       detailsInput.flush();
     };
+  let activeDestinationMenu: HTMLElement | undefined;
+  let dismissedByOptionsPress: Element | undefined;
+  const closeDestinationOptions = () => {
+    if (activeDestinationMenu?.querySelector(OPEN_POPUP)) closePopupMenu(activeDestinationMenu);
+    activeDestinationMenu = undefined;
+    bindings.setDestinationOptionsOpen(false);
+  };
+  const openDestinationOptions = (opener: HTMLButtonElement, last = false) => {
+    const menu = opener.closest(COMPOSER)?.querySelector<HTMLElement>(DESTINATION_MENU);
+    if (!menu || opener.disabled) return;
+    const anchor = opener.getBoundingClientRect();
+    openPopupMenuAt(menu, anchor.right, anchor.bottom, { opener, anchorTo: 'opener' });
+    const panel = menu.querySelector(OPEN_POPUP);
+    if (!panel) return;
+    activeDestinationMenu = menu;
+    bindings.setDestinationOptionsOpen(true);
+    if (last)
+      Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitemradio"]:not([aria-disabled="true"])'))
+        .at(-1)
+        ?.focus({ preventScroll: true });
+  };
   lifetime.add(flushText);
+  lifetime.add(closeDestinationOptions);
   lifetime.add(
     delegate(root, 'click', SEARCH_AND_COMPOSER_ACTIONS.expandTicketComposer.selector, (_event, target) => {
       bindings.expand(target as HTMLElement);
@@ -92,6 +119,7 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
   );
   lifetime.add(
     delegate(root, 'click', SEARCH_AND_COMPOSER_ACTIONS.minimizeTicketComposer.selector, () => {
+      closeDestinationOptions();
       flushText();
       bindings.minimize?.();
     }),
@@ -110,13 +138,16 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
         event.preventDefault();
         return;
       }
+      closeDestinationOptions();
       flushText();
       if (bindings.expanded()) bindings.closeRequested();
     }),
   );
   lifetime.add(
     delegateCapture(root, 'close', COMPOSER, (event, target) => {
-      if (event.target !== target || !bindings.closing()) return;
+      if (event.target !== target) return;
+      closeDestinationOptions();
+      if (!bindings.closing()) return;
       bindings.closed();
       if (bindings.expanded()) return;
       titleInput.cancel();
@@ -165,10 +196,41 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
       bindings.toggleDestination();
     }),
   );
+  // PopupMenu dismisses an outside pointerdown before the split's sibling trigger receives click.
+  // Its native toggle is queued, so the trigger still reports open during the same pointerdown.
+  lifetime.add(
+    delegate(root, 'pointerdown', DESTINATION_OPTIONS, (_event, target) => {
+      dismissedByOptionsPress = target.getAttribute('aria-expanded') === 'true' ? target : undefined;
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', DESTINATION_OPTIONS, (event, target) => {
+      const dismissed = (event as MouseEvent).detail > 0 && dismissedByOptionsPress === target;
+      dismissedByOptionsPress = undefined;
+      if (dismissed || activeDestinationMenu?.querySelector(OPEN_POPUP)) closeDestinationOptions();
+      else openDestinationOptions(target as HTMLButtonElement);
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'keydown', DESTINATION_OPTIONS, (event, target) => {
+      const { key } = event as KeyboardEvent;
+      if (key !== 'ArrowDown' && key !== 'ArrowUp') return;
+      event.preventDefault();
+      openDestinationOptions(target as HTMLButtonElement, key === 'ArrowUp');
+    }),
+  );
+  lifetime.add(
+    delegateCapture(root, 'toggle', DESTINATION_MENU, (event) => {
+      const menu = closedPopupMenuRoot(event);
+      if (menu && menu === activeDestinationMenu && !menu.querySelector(OPEN_POPUP)) closeDestinationOptions();
+    }),
+  );
   lifetime.add(
     delegate(root, 'click', SEARCH_AND_COMPOSER_ACTIONS.chooseNewTicketDestination.selector, (_event, target) => {
       const destination = newTicketDestinationValue((target as HTMLElement).getAttribute('value') ?? undefined);
-      if (destination) bindings.chooseDestination(destination);
+      if (!destination) return;
+      closeDestinationOptions();
+      bindings.chooseDestination(destination);
     }),
   );
   // The header's Kerf FilePickerTrigger and the FileDropZone report through Kerf's wiring contract
@@ -216,6 +278,7 @@ export function wireQuickTicketComposer(root: HTMLElement, bindings: QuickTicket
   lifetime.add(
     delegate(root, 'submit', SEARCH_AND_COMPOSER_ACTIONS.createTicketForm.selector, (event) => {
       event.preventDefault();
+      closeDestinationOptions();
       flushText();
       bindings.submit();
     }),

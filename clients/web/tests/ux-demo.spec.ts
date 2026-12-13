@@ -5662,6 +5662,17 @@ test('expands, validates, creates, and cancels through QuickTicketComposer', asy
   await title.fill('Created from the UX demo');
   const details = form.getByRole('textbox', { name: 'Details' });
   await details.fill('One-line details that can grow.');
+  // HS2-9A4ABT: the catalog uses the same named joined control and input preservation.
+  const destination = composer.locator('[data-component="split-button"][data-new-ticket-destination]');
+  const options = destination.getByRole('button', { name: 'Choose Destination' });
+  await options.click();
+  await expect(options).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('menuitemradio', { name: 'Up Next' }).click();
+  await expect(options).toHaveAttribute('aria-expanded', 'false');
+  const activeDestination = destination.getByRole('button', { name: 'Remove new ticket from Up Next' });
+  await expect(activeDestination).toHaveAttribute('aria-pressed', 'true');
+  await activeDestination.click();
+  await expect(details).toHaveValue('One-line details that can grow.');
   expect(await details.getAttribute('rows')).toBe('1');
   expect(await details.evaluate((node) => getComputedStyle(node).resize)).toBe('vertical');
   const category = form.locator('kui-select[name="new-ticket-category"]');
