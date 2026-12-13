@@ -128,9 +128,9 @@ impl Repository {
         if !paths.iter().all(|path| path.is_absolute()) {
             bail!("Git did not return absolute worktree paths");
         }
-        let root = root.canonicalize().context("could not open the worktree")?;
-        if project
-            .canonicalize()
+        let root =
+            hotsheet_sync::paths::canonicalize(root).context("could not open the worktree")?;
+        if hotsheet_sync::paths::canonicalize(project)
             .context("could not open the requested project")?
             != root
         {
@@ -177,11 +177,21 @@ impl Repository {
     }
 
     fn working(&self, path: &str, file_mode: bool) -> std::result::Result<Content, &'static str> {
-        let target = self.root.join(path);
-        let resolved = target
-            .canonicalize()
+        let relative = Path::new(path);
+        let target = self.root.join(relative);
+        let resolved = hotsheet_sync::paths::canonicalize(&target)
             .map_err(|_| "cannot resolve the working file")?;
-        if resolved != target {
+        let same_path = resolved == target;
+        #[cfg(windows)]
+        let same_path = same_path
+            // A long child can retain a verbatim prefix while its checkout root is simplified.
+            // Compare the exact relative suffix and canonical ancestor in that case.
+            || (resolved.ends_with(relative)
+                && resolved.ancestors().nth(relative.components().count()).is_some_and(|ancestor| {
+                    hotsheet_sync::paths::canonicalize(ancestor)
+                        .is_ok_and(|ancestor| ancestor == self.root)
+                }));
+        if !same_path {
             return Err("managed path is redirected or contains a symbolic link");
         }
         if !resolved
@@ -599,7 +609,7 @@ impl IndexLock {
         // If replacement fails after the branch has advanced, retain the prepared
         // lock instead of discarding the only completed reconciliation.
         self.retain = true;
-        fs::rename(&self.path, index)
+        hotsheet_sync::files::replace(&self.path, index)
             .context("guidance commit exists; the prepared Git index remains in index.lock")?;
         Ok(())
     }

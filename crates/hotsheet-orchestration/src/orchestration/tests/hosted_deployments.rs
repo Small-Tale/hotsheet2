@@ -165,9 +165,7 @@ fn tracked_script_runs_once(root: tempfile::TempDir) {
     assert_eq!(ran.len(), 1, "{ran:?}");
     assert!(ran[0].starts_with("v1 beta "), "{ran:?}");
     // Resolve the physical fixture home because the deployment worktree has already been removed.
-    let worktree = m
-        .home
-        .canonicalize()
+    let worktree = hotsheet_sync::paths::canonicalize(&m.home)
         .unwrap()
         .join(DEPLOYMENT_WORKTREES_DIRECTORY)
         .join(&m.target.id)
