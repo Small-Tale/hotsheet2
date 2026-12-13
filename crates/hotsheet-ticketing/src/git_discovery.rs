@@ -31,7 +31,8 @@
 //! Concurrent lookups may each run the probe; the last answer wins, and every answer is
 //! correct for the state its stamp describes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -115,6 +116,10 @@ fn gitfile_target(dot_git: &Path) -> Option<PathBuf> {
 }
 
 impl LocationStamp {
+    pub(crate) fn names_git_dir(&self, git_dir: &Path) -> bool {
+        self.nearest_git_dir.as_deref() == Some(git_dir)
+    }
+
     /// Stamp the canonical directory `canonical` and every `.git` entry on its ancestry.
     pub(crate) fn of(canonical: &Path) -> Self {
         let mut dot_gits = Vec::new();
@@ -245,6 +250,24 @@ impl<V: Clone> DiscoveryCache<V> {
             self.record(key, stamp, value.clone());
         }
         value
+    }
+
+    /// Only a work-selection hint. A cached group must not authorize a read without
+    /// a current probe and validation. Missing or differently spelled paths are ignored.
+    pub(crate) fn has_repeated_cached_group<'p, K: Eq + Hash>(
+        &self,
+        paths: impl IntoIterator<Item = &'p Path>,
+        group: impl Fn(&V) -> Option<K>,
+    ) -> bool {
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let mut seen = HashSet::new();
+        paths
+            .into_iter()
+            .filter_map(|path| entries.get(path).and_then(|(_, value)| group(value)))
+            .any(|group| !seen.insert(group))
     }
 
     fn stamp(key: &Path, watch: Watch) -> DiscoveryStamp {

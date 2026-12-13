@@ -14,12 +14,13 @@
 //! falls back to its always-correct full reconcile. The owner key travels with the
 //! baseline so a cached index notices when the owning repository changes.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use ulid::Ulid;
 
-use crate::git_discovery::{DiscoveryCache, Reuse, Watch};
+use crate::git_discovery::{DiscoveryCache, LocationStamp, Reuse, Watch};
 use crate::store::{FsStore, STORE_METADATA_FILE, StoreError};
 
 /// The repository that owns a ticket store, as classified by [`FsStore::git_owner`].
@@ -199,6 +200,15 @@ fn admit_store_with_anchor(
     role: StoreRole,
     anchor_path: &Path,
 ) -> Result<(), AdmissionError> {
+    admit_store_with_owner(root, role, anchor_path, || FsStore::git_owner_at(root))
+}
+
+fn admit_store_with_owner(
+    root: &Path,
+    role: StoreRole,
+    anchor_path: &Path,
+    owner_at: impl FnOnce() -> StoreGitOwner,
+) -> Result<(), AdmissionError> {
     let anchor = is_anchor_of(root, anchor_path);
     match role {
         StoreRole::MachineAnchor if anchor => Ok(()),
@@ -209,7 +219,7 @@ fn admit_store_with_anchor(
             root: root.to_path_buf(),
         }),
         StoreRole::TicketSource => {
-            let owner = FsStore::git_owner_at(root);
+            let owner = owner_at();
             match owner.diagnostic(root) {
                 None => Ok(()),
                 Some(diagnostic) => Err(AdmissionError::UnsupportedOwner {
@@ -352,6 +362,141 @@ pub(crate) fn probe_owner(root: &Path) -> (OwnerProbe, Reuse) {
         head,
     };
     (probe, reuse)
+}
+
+struct CheckoutIndexProbe {
+    directory: PathBuf,
+    worktree: PathBuf,
+    git_dir: PathBuf,
+    metadata_path: String,
+    location: LocationStamp,
+    owner: StoreGitOwner,
+}
+
+impl CheckoutIndexProbe {
+    fn discover(root: &Path) -> Option<Self> {
+        let directory = hotsheet_sync::paths::canonicalize(root).ok()?;
+        let location = LocationStamp::of(&directory);
+        let OwnerProbe::Located {
+            toplevel,
+            git_dir,
+            prefix,
+            head,
+        } = OWNER_PROBES.get_or_probe(root, Watch::LocationAndHead, probe_owner)
+        else {
+            return None;
+        };
+        let prefix_path = prefix.strip_suffix('/')?;
+        let toplevel_path = hotsheet_sync::paths::from_git(&toplevel);
+        let worktree = hotsheet_sync::paths::canonicalize(&toplevel_path).ok()?;
+        let private_git_dir =
+            hotsheet_sync::paths::canonicalize(hotsheet_sync::paths::from_git(&git_dir)).ok()?;
+        if prefix_path.is_empty()
+            || prefix_path.contains('\u{fffd}')
+            || !location.names_git_dir(&private_git_dir)
+            || directory.strip_prefix(&worktree).ok()? != Path::new(prefix_path)
+        {
+            return None;
+        }
+        Some(Self {
+            directory,
+            worktree,
+            git_dir: private_git_dir,
+            metadata_path: format!("{prefix}{STORE_METADATA_FILE}"),
+            location,
+            owner: StoreGitOwner::Designated {
+                key: format!("{toplevel}\n{git_dir}\n{prefix}"),
+                head,
+                toplevel: toplevel_path,
+                prefix,
+            },
+        })
+    }
+
+    fn still_at(&self, root: &Path) -> bool {
+        hotsheet_sync::paths::canonicalize(root)
+            .is_ok_and(|path| path == self.directory && LocationStamp::of(&path) == self.location)
+    }
+}
+
+/// Open Git sources for a checkout-wide listing in source order. When warm discovery
+/// suggests designated stores share a worktree, read its actual index once for this call.
+/// A failed lookup, missing metadata entry, or changed source falls back to ordinary
+/// per-source admission. The discovery hint never supplies the tracking result (HS2-3PKM43).
+pub fn open_admitted_checkout_sources(roots: &[String]) -> Result<Vec<FsStore>, StoreError> {
+    if !(2..=64).contains(&roots.len())
+        || !OWNER_PROBES.has_repeated_cached_group(roots.iter().map(Path::new), |probe| match probe
+        {
+            OwnerProbe::Located {
+                toplevel,
+                git_dir,
+                prefix,
+                ..
+            } if !prefix.is_empty() => Some((toplevel.clone(), git_dir.clone())),
+            _ => None,
+        })
+    {
+        return roots
+            .iter()
+            .map(|root| FsStore::open_admitted(Path::new(root), StoreRole::TicketSource))
+            .collect();
+    }
+    let probes: Vec<_> = roots
+        .iter()
+        .map(|root| CheckoutIndexProbe::discover(Path::new(root)))
+        .collect();
+    let mut groups = HashMap::<_, Vec<_>>::new();
+    for (index, probe) in probes.iter().enumerate() {
+        if let Some(probe) = probe {
+            groups
+                .entry((probe.worktree.as_path(), probe.git_dir.as_path()))
+                .or_default()
+                .push((index, probe));
+        }
+    }
+    let mut confirmed = vec![false; roots.len()];
+    for ((worktree, git_dir), group) in groups {
+        if group.len() < 2
+            || group
+                .iter()
+                .map(|(_, item)| item.metadata_path.len())
+                .sum::<usize>()
+                > 16_000
+        {
+            continue;
+        }
+        let mut command = crate::git::command_in(worktree);
+        command
+            .arg("--literal-pathspecs")
+            .arg("--git-dir")
+            .arg(git_dir)
+            .arg("--work-tree")
+            .arg(worktree)
+            .args(["ls-files", "--cached", "-z", "--"])
+            .args(group.iter().map(|(_, probe)| &probe.metadata_path));
+        let Ok(output) = crate::git::run(&mut command) else {
+            continue;
+        };
+        let tracked: HashSet<_> = output.stdout.split(|byte| *byte == 0).collect();
+        for (index, probe) in group {
+            confirmed[index] = tracked.contains(probe.metadata_path.as_bytes());
+        }
+    }
+    let anchor = machine_anchor();
+    roots
+        .iter()
+        .zip(probes.into_iter().zip(confirmed))
+        .map(|(root, (probe, confirmed))| {
+            let store = FsStore::open(Path::new(root))?;
+            let root = store.root();
+            admit_store_with_owner(root, StoreRole::TicketSource, &anchor, || {
+                probe
+                    .filter(|probe| confirmed && probe.still_at(root))
+                    .map_or_else(|| FsStore::git_owner_at(root), |probe| probe.owner)
+            })?;
+            Ok(store)
+        })
+        .collect()
 }
 
 impl FsStore {

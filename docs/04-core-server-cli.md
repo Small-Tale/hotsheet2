@@ -2162,8 +2162,9 @@ rebasing or pushing the code repository. Bootstrap of an existing store that no
 repository owns repairs it with `git init` and the initial commit.
 
 **Ticket-store admission (HS2-726EXJ):** every entry point that selects a Git ticket
-store as a source calls one shared check, `admit_store(root, StoreRole)` in
-`crates/hotsheet-ticketing/src/store_git.rs`.
+store as a source uses the shared role and ownership checks in
+`crates/hotsheet-ticketing/src/store_git.rs`. The ordinary entry point is
+`admit_store(root, StoreRole)`.
 
 | Role            | Admits                                                          | Refuses                                                              |
 | --------------- | --------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -2181,13 +2182,22 @@ The entry points:
   checkout routes.
 - **Server:** `host_store`, behind `POST /stores`, project hosting and startup, and the
   primary store, whose role comes from its path.
-- **Serverless MCP:** every store the backend opens.
+- **Serverless MCP:** every store the backend opens, including every source in a checkout listing.
 - **Providers and worklists:** `configured_provider` when it builds a `GitProvider`, and
   checkout worklist generation.
 
 A refusal carries the ownership diagnostic and its exact recovery step: `git init`
 followed by `hotsheet-cli init`, or tracking the store as a designated root. The server
 answers 409, the CLI exits non-zero, and MCP returns a 409 error.
+
+In a warm serverless MCP checkout listing, designated stores that share a Git
+worktree can read its index once for the call (HS2-3PKM43). The cached Git
+discovery only decides whether to try grouping. The backend checks the current
+worktree and each source, and reuses neither the tracking result nor a refusal
+on the next call. A missing entry, failed Git read, or changed source uses the
+ordinary admission path and preserves the source order and refusal details.
+Cold listings, standalone owners, single-source calls and writes retain the
+ordinary path.
 
 `setup` identifies the anchor by its role rather than by path equality. It does not link
 an unadmitted store; it warns and leaves the project source-free. The check runs when a

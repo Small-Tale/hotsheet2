@@ -127,8 +127,25 @@ fn hs2_726exj_source_selection_entry_points_admit_their_store() {
     }
 }
 
-/// The serverless MCP backend opens every source through `open_source`; a direct
-/// `FsStore::open(` in its production code would bypass admission.
+#[test]
+fn hs2_3pkm43_checkout_listing_uses_shared_store_admission() {
+    let mcp_file = "crates/hotsheet-mcp/src/lib.rs";
+    let mcp = read(mcp_file);
+    let context = body(&mcp, "fn checkout_context(", mcp_file);
+    assert!(context.contains("open_admitted_checkout_sources("));
+    let admission_file = "crates/hotsheet-ticketing/src/store_git.rs";
+    let admission = read(admission_file);
+    let checkout = body(
+        &admission,
+        "pub fn open_admitted_checkout_sources(",
+        admission_file,
+    );
+    assert!(checkout.contains("admit_store_with_owner("));
+    assert!(checkout.contains("FsStore::git_owner_at("));
+}
+
+/// The serverless MCP backend opens every source through a shared admission helper.
+/// A direct `FsStore::open(` in its production code would bypass admission.
 #[test]
 fn hs2_726exj_the_serverless_mcp_backend_never_opens_a_store_directly() {
     let source = read("crates/hotsheet-mcp/src/lib.rs");
@@ -138,7 +155,7 @@ fn hs2_726exj_the_serverless_mcp_backend_never_opens_a_store_directly() {
     assert_eq!(
         production.matches("FsStore::open(").count(),
         0,
-        "use `open_source` in the serverless MCP backend (HS2-726EXJ)"
+        "use the shared admission helpers in the serverless MCP backend (HS2-726EXJ)"
     );
 }
 

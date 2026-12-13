@@ -2739,11 +2739,16 @@ mod core_backend {
             if checkout.stores.is_empty() && !external_only {
                 return Err(bad_request("checkout has no linked ticket stores"));
             }
-            let stores = checkout
-                .stores
-                .iter()
-                .map(|p| open_source(Path::new(p)))
-                .collect::<Result<Vec<_>, _>>()?;
+            let stores = if listing {
+                hotsheet_ticketing::store_git::open_admitted_checkout_sources(&checkout.stores)
+                    .map_err(store_err)?
+            } else {
+                checkout
+                    .stores
+                    .iter()
+                    .map(|p| open_source(Path::new(p)))
+                    .collect::<Result<Vec<_>, _>>()?
+            };
             Ok((checkout, stores))
         }
 
@@ -7579,6 +7584,59 @@ mod tests {
         );
         assert_eq!(second_ticket["auto_context"][0]["text"], "second project");
         assert_eq!(store_ticket["auto_context"][0]["text"], "legacy store");
+    }
+
+    #[test]
+    fn hs2_3pkm43_checkout_query_rechecks_each_designated_store() {
+        use hotsheet_ticketing::checkouts::CheckoutRegistry;
+        use hotsheet_ticketing::git::run_at;
+        use hotsheet_ticketing::store_git::StoreRole;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let project = fixture.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        run_at(&project, &["init", "--quiet", "--template="]).unwrap();
+        let first = project.join("first");
+        let second = project.join("second[1]");
+        let primary = FsStore::init(&first, &StoreMetadata::new("AA")).unwrap();
+        FsStore::init(&second, &StoreMetadata::new("BB")).unwrap();
+        let second_metadata = "second[1]/hotsheet-store.json";
+        let track = || {
+            run_at(
+                &project,
+                &[
+                    "--literal-pathspecs",
+                    "add",
+                    "--",
+                    "first/hotsheet-store.json",
+                    second_metadata,
+                ],
+            )
+            .unwrap();
+        };
+        track();
+        let registry = CheckoutRegistry::new(fixture.path().join("checkouts.json"));
+        let checkout = registry
+            .register(&project, Some("project"), None, vec![first, second.clone()])
+            .unwrap();
+        let backend = CoreBackend::new(primary).with_checkout_registry(registry);
+        let query = || call(&backend, "hotsheet_query", json!({"checkout": checkout.id}));
+        assert!(query().get("error").is_none());
+
+        // The second source's metadata and location remain intact. A warm hint must
+        // still use the new index and preserve the ordinary source-specific refusal.
+        run_at(
+            &project,
+            &["update-index", "--force-remove", "--", second_metadata],
+        )
+        .unwrap();
+        let direct =
+            FsStore::open_admitted(&checkout.stores[1], StoreRole::TicketSource).unwrap_err();
+        let refused = query();
+        assert_eq!(refused["error"], format!("error 409: {direct}"));
+        assert!(second.join("hotsheet-store.json").is_file());
+        track();
+        assert!(query().get("error").is_none());
     }
 
     #[test]
