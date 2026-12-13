@@ -79,6 +79,7 @@ import {
   bulkTicketPatch,
   canAtomicallyBulkUpdate,
   canBulkUpdate,
+  isBulkReopenSelection,
   projectBulkTicketCounts,
   ticketUpNextDisabledReason,
 } from '../ticket-bulk-operations';
@@ -1709,9 +1710,10 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           id: ticket.id,
           kind: 'updated',
         });
-      const succeeded = new Set(updated.map((item) => item.qualified_id));
+      const updatedByKey = new Map(updated.map((ticket) => [ticket.qualified_id, ticket]));
+      const succeeded = new Set(updatedByKey.keys());
       let next = projectTabTicketRows(current.id).map((ticket) => {
-        const match = updated.find((item) => item.id === ticket.id);
+        const match = updatedByKey.get(ticket.qualified_id);
         return match ? ticketRowFromFull(ticket, match) : ticket;
       });
       if (failures.length)
@@ -1733,7 +1735,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       batch(() => {
         setProjectTicketRows(current.id, next, actualCounts);
         if (project()?.id === current.id) {
-          const selectedUpdate = selectedTicket.value && updated.find((item) => item.id === selectedTicket.value?.id);
+          const selectedUpdate = selectedTicket.value && updatedByKey.get(selectedTicket.value.qualified_id);
           if (selectedUpdate) selectedTicket.value = selectedUpdate;
           else if (selectedBefore && failures.some((item) => item.key === selectedBefore.qualified_id))
             selectedTicket.value = selectedBefore;
@@ -1825,9 +1827,15 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         reportBulkFailure(requestedProject, 'One or more selected ticket providers do not support ticket updates.');
         return false;
       }
+      if (action.kind === 'reopen' && !isBulkReopenSelection(selected, requestedSet.size)) {
+        reportBulkFailure(requestedProject, 'Select two or more Verified or Archive tickets to reopen.');
+        return false;
+      }
       // The Up Next controls are disabled for such providers; this covers any other route (HS2-Y32T8A).
       const upNextRefusal =
-        action.kind === 'up-next' ? ticketUpNextDisabledReason(selected, capabilitiesFor) : undefined;
+        action.kind === 'up-next' || action.kind === 'reopen'
+          ? ticketUpNextDisabledReason(selected, capabilitiesFor)
+          : undefined;
       if (upNextRefusal) {
         reportBulkFailure(requestedProject, upNextRefusal);
         return false;
@@ -1841,7 +1849,9 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       }
       const operations: BulkOperation[] = selected.flatMap((ticket) => {
         const patch = bulkTicketPatch(ticket, action);
-        return patch ? [{ key: ticket.qualified_id, slug: ticket.slug, id: ticket.id, patch }] : [];
+        // The atomic reopen route must also distinguish archived tickets copied across Git sources.
+        const id = action.kind === 'reopen' ? ticket.qualified_id : ticket.id;
+        return patch ? [{ key: ticket.qualified_id, slug: ticket.slug, id, patch }] : [];
       });
       if (operations.length === 0) return true;
       const result = await applyBulkOperations(requestedProject, operations);

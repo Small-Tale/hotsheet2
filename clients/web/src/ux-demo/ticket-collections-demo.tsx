@@ -5,6 +5,7 @@ import { createScope } from 'kerfjs/scope';
 import { wireTicketCollection, wireTicketRowUpNextToggle } from '../components/ticket-collection-interactions';
 import { TicketList } from '../components/ticket-list';
 import type { TicketRowProps } from '../components/ticket-row';
+import { REOPEN_SELECTED_TICKETS_CONTEXT_ACTION } from '../components/ticket-row-context-menu';
 import {
   selectAllTickets,
   type TicketSelectionIntent,
@@ -429,6 +430,14 @@ function wireTicketCollectionsDemo(root: HTMLElement): () => void {
         }
         if (usesCollectionState()) {
           if (action === 'Toggle Up Next') toggleCollectionTicketUpNext(menuSlug);
+          if (action === REOPEN_SELECTED_TICKETS_CONTEXT_ACTION.action) {
+            const chosen = new Set(slugs);
+            collectionTickets.value = collectionTickets.value.map((ticket) =>
+              chosen.has(ticket.slug) ? { ...ticket, status: 'not_started', upNext: true } : ticket,
+            );
+            recordCollectionEvent(`${chosen.size} tickets reopened`);
+            return;
+          }
           if (action === 'Report not working') {
             selectDemo('not-working-dialog');
             notWorkingDemoOpen.value = true;

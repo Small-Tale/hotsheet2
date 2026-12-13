@@ -18,6 +18,7 @@ import {
   AUTOMATIC_TICKET_GROUP_CHOICE,
   NEW_TICKET_GROUP_CHOICE,
   REMOVE_FROM_GROUP_CONTEXT_ACTION,
+  REOPEN_SELECTED_TICKETS_CONTEXT_ACTION,
   SET_MILESTONE_CONTEXT_ACTION,
 } from '../components/ticket-row-context-menu';
 import {
@@ -320,6 +321,10 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
         }
         if (action === REMOVE_FROM_GROUP_CONTEXT_ACTION.action) {
           void ticketGroups.setGroup(keys, null);
+          return;
+        }
+        if (action === REOPEN_SELECTED_TICKETS_CONTEXT_ACTION.action) {
+          void executeBulkTicketAction({ kind: 'reopen' }, keys);
           return;
         }
         if (action === 'Report not working' || action === 'Reopen ticket' || action === 'Close ticket') {

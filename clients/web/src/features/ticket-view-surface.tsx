@@ -13,6 +13,7 @@ import { type TicketViewActionSpec } from '../components/workspace-header';
 import { featureOn } from '../feature-areas';
 import {
   canBulkUpdate,
+  isBulkReopenSelection,
   ticketGroupDisabledReason,
   ticketGroupMenuModel,
   ticketUpNextDisabledReason,
@@ -185,6 +186,7 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
         verifyAction: allCompleted && (capabilities?.update ?? true),
         notWorkingAction: onlyCompleted && (capabilities?.not_working_report ?? false) && featureOn('not-working'),
         reopenAction: reopenable && (capabilities?.not_working_report ?? false),
+        bulkReopenAction: !standalone && isBulkReopenSelection(selected, keys.length),
         closeAction: keys.length === 1 && Boolean(capabilities?.close && capabilities.close_reasons),
         selectionCount: keys.length,
         canBulkUpdate: canBulkUpdate(selected, capabilitiesFor),

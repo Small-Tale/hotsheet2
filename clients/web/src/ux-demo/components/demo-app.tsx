@@ -3,6 +3,7 @@ import { Text } from '@kerfjs/ui/text';
 
 import { ProjectTabContextMenu } from '../../components/project-tab-context-menu';
 import { TicketRowContextMenu } from '../../components/ticket-row-context-menu';
+import { isBulkReopenSelection } from '../../ticket-bulk-operations';
 import { demoCatalog, demoKind, findDemo, kerfCatalogSections } from '../catalog';
 import { demoEntry } from '../registry';
 import { collectionTickets } from '../ticket-collections-demo';
@@ -38,6 +39,11 @@ export function DemoApp() {
       : contextMenu.value?.ticketKey
         ? collectionTickets.value.find((ticket) => ticket.slug === contextMenu.value?.ticketKey)
         : undefined;
+  const menuSelection =
+      contextMenu.value?.ticketKey === TICKET_ROW_DEMO_SLUG
+        ? []
+        : collectionTickets.value.filter((ticket) => ticket.selected),
+    selectionCount = menuSelection.length || 1;
   return (
     <>
       <Catalog
@@ -88,8 +94,9 @@ export function DemoApp() {
           upNextEligible={menuTicket?.status === 'not_started' || menuTicket?.status === 'started'}
           verifyAction={menuTicket?.status === 'completed'}
           notWorkingAction={menuTicket?.status === 'completed'}
-          reopenAction={menuTicket?.status === 'verified' || menuTicket?.status === 'archive'}
-          selectionCount={collectionTickets.value.filter((ticket) => ticket.selected).length || 1}
+          reopenAction={selectionCount === 1 && (menuTicket?.status === 'verified' || menuTicket?.status === 'archive')}
+          bulkReopenAction={isBulkReopenSelection(menuSelection)}
+          selectionCount={selectionCount}
         />
       )}
       {tabContextMenu.value && <ProjectTabContextMenu {...tabContextMenu.value} />}

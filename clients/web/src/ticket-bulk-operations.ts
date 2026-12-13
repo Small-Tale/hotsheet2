@@ -85,6 +85,17 @@ export function canBulkUpdate(
   );
 }
 
+export function isBulkReopenSelection(
+  tickets: readonly Pick<TicketRow, 'status'>[],
+  selectionCount = tickets.length,
+): boolean {
+  return (
+    tickets.length === selectionCount &&
+    selectionCount > 1 &&
+    tickets.every(({ status }) => status === 'verified' || status === 'archive')
+  );
+}
+
 /** One atomic request is safe only when every selected provider advertises it. */
 export function canAtomicallyBulkUpdate(
   tickets: readonly TicketRow[],

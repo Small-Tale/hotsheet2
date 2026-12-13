@@ -7,6 +7,7 @@ import {
   bulkTicketPatch,
   canAtomicallyBulkUpdate,
   canBulkUpdate,
+  isBulkReopenSelection,
   projectBulkTicketCounts,
   ticketGroupDisabledReason,
   ticketGroupMenuModel,
@@ -74,6 +75,18 @@ describe('bulk ticket operations', () => {
     });
     expect(bulkTicketPatch(ticket('ONE'), { kind: 'reopen' })).toEqual({ status: 'not_started', up_next: true });
     expect(bulkTicketPatch(ticket('ONE'), { kind: 'delete' })).toEqual({ status: 'deleted' });
+  });
+
+  it('only admits complete selections of multiple Verified or Archive rows for batch reopen (HS2-BWVD81)', () => {
+    const verified = { ...ticket('VERIFIED'), status: 'verified' },
+      archived = { ...ticket('ARCHIVED'), status: 'archive' };
+    expect(isBulkReopenSelection([verified, archived])).toBe(true);
+    expect(isBulkReopenSelection([verified, archived], 3)).toBe(false);
+    expect(isBulkReopenSelection([archived])).toBe(false);
+    expect(isBulkReopenSelection([verified, ticket('OTHER')])).toBe(false);
+    for (const status of ['completed', 'started', 'deleted', 'moved']) {
+      expect(isBulkReopenSelection([verified, { ...ticket('OTHER'), status }])).toBe(false);
+    }
   });
 
   it('adds and removes a tag per ticket without duplicates or empty writes', () => {

@@ -75,6 +75,12 @@ export const REOPEN_TICKET_CONTEXT_ACTION = {
   iconName: 'rotate-ccw',
 } as const;
 
+export const REOPEN_SELECTED_TICKETS_CONTEXT_ACTION = {
+  ...REOPEN_TICKET_CONTEXT_ACTION,
+  action: 'Reopen selected tickets',
+  label: 'Reopen Tickets',
+} as const;
+
 export const CLOSE_TICKET_CONTEXT_ACTION = {
   action: 'Close ticket',
   label: 'Close ticket…',
@@ -277,6 +283,7 @@ export interface TicketRowContextMenuProps {
   verifyAction?: boolean;
   notWorkingAction?: boolean;
   reopenAction?: boolean;
+  bulkReopenAction?: boolean;
   closeAction?: boolean;
   selectionCount?: number;
   canBulkUpdate?: boolean;
@@ -313,6 +320,7 @@ export function TicketRowContextMenu({
   verifyAction = false,
   notWorkingAction = false,
   reopenAction = false,
+  bulkReopenAction = false,
   closeAction = false,
   selectionCount = 1,
   canBulkUpdate = true,
@@ -329,7 +337,18 @@ export function TicketRowContextMenu({
   });
   const entries: PopupMenuEntry[] = [];
   if (allInTrash) entries.push(contextEntry(RESTORE_TICKET_CONTEXT_ACTION, !canBulkUpdate), { kind: 'divider' });
-  if (reopenAction) entries.push(contextEntry(REOPEN_TICKET_CONTEXT_ACTION, !canBulkUpdate), { kind: 'divider' });
+  if (bulkReopenAction) {
+    entries.push(
+      contextEntry(
+        REOPEN_SELECTED_TICKETS_CONTEXT_ACTION,
+        !canBulkUpdate || Boolean(upNextDisabledReason),
+        upNextDisabledReason,
+      ),
+      { kind: 'divider' },
+    );
+  } else if (reopenAction) {
+    entries.push(contextEntry(REOPEN_TICKET_CONTEXT_ACTION, !canBulkUpdate), { kind: 'divider' });
+  }
   if (verifyAction || notWorkingAction) {
     if (verifyAction) entries.push(contextEntry(COMPLETED_TICKET_CONTEXT_ACTIONS[0]));
     if (notWorkingAction) entries.push(contextEntry(COMPLETED_TICKET_CONTEXT_ACTIONS[1]));

@@ -172,8 +172,16 @@ providers that cannot guarantee all-or-nothing behavior; the client never emulat
 with uploads, patches, or compensating deletes. A single Verified or Archive ticket
 instead exposes **Reopen Ticket** when its provider supports updates. Reopening is one
 undoable update that returns the ticket to Not Started and places it in Up Next; its
-terminal lifecycle timestamps are cleared by the service. Completed/verified selections never
-offer Up Next. Changing between Queue, Backlog, Archive, Trash, or ticket-error views clears
+terminal lifecycle timestamps are cleared by the service. A selection of two or more Verified or
+Archive tickets offers **Reopen Tickets** in the shared right-click and selected More Actions menu
+(HS2-BWVD81). The existing bulk operation applies Not Started and Up Next together and records
+the previous status and Up Next value of each updated row in one Undo action. If any selected row
+is missing or has changed to an ineligible status, the queued action refuses the selection.
+The source-qualified identity keeps similarly numbered tickets in different stores distinct when
+applying the results.
+Providers without update or Up Next support disable the action. The standalone Up Next command
+requires all selected tickets to be Not Started or Started. Changing between Queue, Backlog,
+Archive, Trash, or ticket-error views clears
 the complete ticket selection and its editing state; changing only the list/column or
 other presentation mode preserves that selection.
 A Trash view appears directly below Archive while the project has soft-deleted

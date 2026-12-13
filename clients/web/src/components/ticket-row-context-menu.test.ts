@@ -8,6 +8,7 @@ import {
   eventTargetsContextMenu,
   NEW_TICKET_GROUP_CHOICE,
   REMOVE_FROM_GROUP_CONTEXT_ACTION,
+  REOPEN_SELECTED_TICKETS_CONTEXT_ACTION,
   REOPEN_TICKET_CONTEXT_ACTION,
   RESTORE_TICKET_CONTEXT_ACTION,
   TICKET_CONTEXT_ACTIONS,
@@ -251,6 +252,21 @@ describe('TicketRowContextMenu', () => {
       ),
     ).toBe(true);
     expect(String(TicketRowContextMenu({ x: 0, y: 0, status: 'completed' }))).not.toContain(action);
+  });
+
+  it('renders the separate batch reopen action with the selected provider refusal (HS2-BWVD81)', () => {
+    const action = `data-context-action="${REOPEN_SELECTED_TICKETS_CONTEXT_ACTION.action}"`,
+      props = { x: 0, y: 0, selectionCount: 2, bulkReopenAction: true, upNextEligible: false },
+      enabled = String(TicketRowContextMenu(props));
+    expect(enabled).toContain(action);
+    expect(enabled).toContain('Reopen Tickets');
+    expect(enabled).not.toContain(`data-context-action="${REOPEN_TICKET_CONTEXT_ACTION.action}"`);
+    expect(disabledItem(enabled, action)).toBe(false);
+    const reason = 'One or more selected ticket providers do not support Up Next.';
+    const disabled = String(TicketRowContextMenu({ ...props, upNextDisabledReason: reason }));
+    expect(disabledItem(disabled, action)).toBe(true);
+    expect(disabled).toContain(reason);
+    expect(String(TicketRowContextMenu({ ...props, bulkReopenAction: false }))).not.toContain(action);
   });
 
   it('exposes structured close only when the owning provider supports it', () => {
