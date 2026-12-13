@@ -3,8 +3,9 @@
 # a day. A push to main now runs only the cheap jobs (fmt, clippy and tests; Windows cfg;
 # live-server suites) by calling ci.yml with `quick: true`. The cadence job dispatches a full
 # `CI` run on main when none started in the last 120 minutes, and then skips the cheap jobs
-# because the full run covers them. The 2-hourly schedule dispatches one only when main's head
-# has none. A `CI quick` run is never a gate (scripts/ci-gate.mjs).
+# because the full run covers them. The 2-hourly schedule uses the same cooldown and
+# dispatches only if main's head has no full run (HS2-8MQ8WH). A `CI quick` run is never a
+# gate (scripts/ci-gate.mjs).
 name: CI quick
 
 on:

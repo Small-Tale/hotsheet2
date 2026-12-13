@@ -59,13 +59,24 @@ test('HS2-WKEN4X a queued, running or failed full run counts as started; a cance
 });
 
 test('HS2-WKEN4X the schedule dispatches only for an uncovered head and never runs cheap jobs', ROOT_TEST_OPTIONS, () => {
-  const uncovered = decide({ event: 'schedule', headSha: head, now, runs: [run(1)] });
+  const uncovered = decide({ event: 'schedule', headSha: head, now, runs: [run(1, { createdAt: minutesAgo(WINDOW_MINUTES + 1) })] });
   assert.deepEqual([uncovered.dispatch, uncovered.quick], [true, false]);
   const covered = decide({ event: 'schedule', headSha: head, now, runs: [run(2, { headSha: head, createdAt: minutesAgo(600) })] });
   assert.deepEqual([covered.dispatch, covered.quick], [false, false]);
   const failed = decide({ event: 'schedule', headSha: head.toUpperCase(), now, runs: [run(3, { headSha: head, conclusion: 'failure' })] });
   assert.equal(failed.dispatch, false);
   assert.equal(decide({ event: 'schedule', headSha: head, now, runs: [run(4, { headSha: head, conclusion: 'cancelled' })] }).dispatch, true);
+});
+
+test('HS2-8MQ8WH scheduled CI shares the push cooldown even for a new main head', ROOT_TEST_OPTIONS, () => {
+  for (const minutes of [106, WINDOW_MINUTES, WINDOW_MINUTES + 1]) {
+    const runs = [run(1, { createdAt: minutesAgo(minutes) })];
+    const scheduled = decide({ event: 'schedule', headSha: head, now, runs });
+    const pushed = decide({ event: 'push', headSha: head, now, runs });
+    assert.equal(scheduled.dispatch, minutes > WINDOW_MINUTES, `${minutes} minutes`);
+    assert.equal(scheduled.dispatch, pushed.dispatch);
+    assert.equal(scheduled.quick, false);
+  }
 });
 
 test('HS2-WKEN4X refuses other events and malformed input', ROOT_TEST_OPTIONS, () => {

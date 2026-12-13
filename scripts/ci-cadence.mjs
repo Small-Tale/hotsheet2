@@ -4,7 +4,8 @@
 // - push: dispatch a full run when no full `CI` run on main started in the last window
 //   (120 minutes), and then skip the cheap jobs because the full run covers them; otherwise
 //   run only the cheap jobs.
-// - schedule: dispatch a full run only when main's head has had none; never run cheap jobs.
+// - schedule: follow the same window and dispatch only when main's head has had no full run.
+//   A scheduled check never runs cheap jobs (HS2-8MQ8WH).
 //
 // A full run "started" when it is queued, running or completed other than cancelled or skipped:
 // a failed full run still counts, so a red run is repaired by a push, not rerun on a timer.
@@ -43,28 +44,28 @@ export function decide({ event, headSha, now, runs, windowMinutes = WINDOW_MINUT
   if (typeof headSha !== 'string' || !SHA.test(headSha)) throw new Error('Use a full head commit SHA');
   if (!Number.isFinite(now)) throw new Error('Use a finite current time');
   const started = startedFullRuns(runs);
-  if (event === 'push') {
-    const since = now - windowMinutes * 60_000;
-    const recent = started.find((run) => Date.parse(run.createdAt) >= since);
-    if (recent)
-      return {
-        dispatch: false,
-        quick: true,
-        reason: `full CI run ${recent.databaseId} started within ${windowMinutes} minutes; running the cheap jobs only`,
-      };
-    return {
-      dispatch: true,
-      quick: false,
-      reason: `no full CI run on main in ${windowMinutes} minutes; dispatching one, which covers the cheap jobs`,
-    };
-  }
+  const push = event === 'push';
+  if (!push && event !== 'schedule') throw new Error(`CI quick does not decide for the ${JSON.stringify(event)} event`);
   if (event === 'schedule') {
     const covering = started.find((run) => run.headSha.toLowerCase() === headSha.toLowerCase());
     if (covering)
       return { dispatch: false, quick: false, reason: `main head already has full CI run ${covering.databaseId}` };
-    return { dispatch: true, quick: false, reason: 'main head has no full CI run; dispatching one' };
   }
-  throw new Error(`CI quick does not decide for the ${JSON.stringify(event)} event`);
+  const since = now - windowMinutes * 60_000;
+  const recent = started.find((run) => Date.parse(run.createdAt) >= since);
+  if (recent)
+    return {
+      dispatch: false,
+      quick: push,
+      reason: `full CI run ${recent.databaseId} started within ${windowMinutes} minutes; ${push ? 'running the cheap jobs only' : 'skipping the scheduled dispatch'}`,
+    };
+  return {
+    dispatch: true,
+    quick: false,
+    reason: push
+      ? `no full CI run on main in ${windowMinutes} minutes; dispatching one, which covers the cheap jobs`
+      : `main head has no full CI run and none started in ${windowMinutes} minutes; dispatching one`,
+  };
 }
 
 function gh(args) {
