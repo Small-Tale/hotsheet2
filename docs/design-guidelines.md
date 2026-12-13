@@ -31,8 +31,8 @@ dated implementation snapshot in §7.
 - **Color and motion.** Kerf public tokens own generic chrome. Hot Sheet aliases
   name only domain states such as ticket status. The selected row may differ for
   focused and inactive windows; no state relies on color alone. Claim animation
-  becomes static under Reduce Motion. The dark and contrast work is tracked by
-  HS2-DKZG9S; do not encode a light-only assumption as a design rule.
+  becomes static under Reduce Motion. Auto follows the system appearance, and Light
+  or Dark pins a scheme (HS2-EFTHS6). HS2-DKZG9S tracks contrast and reduced-transparency work.
 - **Writing.** Ticket verbs are Start, Complete, Claim, Release, Move to Up Next,
   Mark Verified, and Report Not Working…. Empty, loading, offline, and failed
   states describe different conditions. Autosave status stays beside the editor
@@ -65,13 +65,13 @@ dated implementation snapshot in §7.
 
 ### 4.4 The menu bar (macOS and Tauri)
 
-Hot Sheet's planned order is **App · File · Edit · View · Project · Ticket · Window ·
-Help**. The command registry drives native and Tauri menus, the in-browser More
-menu, and shortcuts (HS2-80VPPW, HS2-KTHGVE). A temporarily unavailable command
-remains visible but disabled with its reason; a context-menu command also has a
+The planned native and Tauri menu bar uses the order **App · File · Edit · View ·
+Project · Ticket · Window · Help** (HS2-80VPPW, HS2-KTHGVE). The current app
+shortcuts are in [§5.1](#51-keyboards). An unavailable command in the planned menu
+stays visible and disabled with its reason. A context-menu action also has a
 menu or keyboard route.
 
-Standard contents that apply to Hot Sheet:
+The planned menus use these entries.
 
 | Menu      | Items (in order)                                                                                                                                                                                                                                                                                            |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -89,47 +89,55 @@ precedes Ticket. Format is omitted (Markdown, not rich text). Menu bar extra: on
 users enable it in Settings, showing active AI work as a **menu**, never a popover;
 the same items must exist elsewhere.
 
-**Hot Sheet application.** Native: `CommandMenu`/`CommandGroup`. Tauri: the same
-structure through the Tauri menu API driven by one command registry, which also
-feeds the in-browser More menu and the Keyboard Shortcuts reference so no command is
-context-menu-only (HS2-80VPPW, with HS2-KTHGVE for the shortcut table).
+The planned SwiftUI menus use `CommandMenu` and `CommandGroup`. The shared command
+registry will supply both the Tauri menu API and the command entries in the
+in-browser More menu and Keyboard Shortcuts reference (HS2-80VPPW, HS2-KTHGVE).
 
 ## 5. Product input rules
 
 ### 5.1 Keyboards
 
-Hot Sheet preserves standard system shortcuts. On macOS, Control combinations
-belong to the terminal and system; the web client maps Command shortcuts to
-Control on Linux and Windows. The command registry is authoritative for these
-bindings (HS2-80VPPW, HS2-KTHGVE).
+The shipped app reads its defaults from
+[`keyboard-shortcuts.ts`](../clients/web/src/keyboard-shortcuts.ts). App Settings → Keyboard
+lists the available shortcuts and supports rebinding eligible commands. See the
+[keyboard shortcuts in the client requirements](06-clients.md) (§6.3). The primary
+modifier maps to Command on Apple platforms and Ctrl on Windows and Linux.
+The defaults preserve the system and terminal's macOS Control chords.
 
-**Hot Sheet shortcut register** (macOS keys; the web client maps ⌘→Ctrl on Linux and
-Windows and must not intercept Control combinations on macOS, which belong to the
-terminal and the system):
+**Shipped shortcut register** (Mac display)
 
-| Shortcut                     | Command                                                                    | Notes                                |
-| ---------------------------- | -------------------------------------------------------------------------- | ------------------------------------ |
-| ⌘N                           | New Ticket…                                                                |                                      |
-| ⇧⌘N                          | New Window                                                                 |                                      |
-| ⌘O / ⌘W / ⇧⌘W / ⌘Q / ⌘M / ⌘H | Open Store… / Close (Tab) / Close Window / Quit / Minimize / Hide          | system meanings, never rebound       |
-| ⌘,                           | Settings…                                                                  |                                      |
-| ⌘Z / ⇧⌘Z                     | Undo / Redo (result-named)                                                 | text-level undo inside editors       |
-| ⌘X / ⌘C / ⌘V                 | Cut / Copy / Paste ticket(s) when the work area owns focus; text otherwise | existing focus-ownership rule        |
-| ⌘A / ⇧⌘A                     | Select All / Deselect All tickets in the focused list                      |                                      |
-| ⌘F / ⌥⌘F                     | Focus workspace search                                                     |                                      |
-| ⌘J                           | Scroll to selected ticket                                                  |                                      |
-| ⌃⌘S / ⌥⌘I                    | Show/Hide Sidebar / Inspector                                              |                                      |
-| ⌃⌘F                          | Enter/Exit Full Screen                                                     | system                               |
-| ⌘P                           | Print…                                                                     |                                      |
-| ⌘?                           | Help                                                                       |                                      |
-| ⇧⌘[ / ⇧⌘]                    | Previous / Next project tab                                                | window-tab convention                |
-| ⌘1 / ⌘2                      | View as List / as Board                                                    | app-specific, Command-only           |
-| Return / ⌘↓                  | Open selected ticket in the reader                                         | `Return` opens; `⌘↓` mirrors Finder  |
-| Space                        | Quick Look-style preview of an attachment                                  | when the attachment list has focus   |
-| Delete / ⌘Delete             | Archive selected / Delete… selected                                        | Delete-key parity with Edit › Delete |
-| Esc / ⌘.                     | Cancel, close popover or dialog, clear search                              |                                      |
+| Shortcut | Command              |
+| -------- | -------------------- |
+| ⌘K       | Open Search          |
+| ⌘Z       | Undo                 |
+| ⌘⇧Z      | Redo                 |
+| ⌘B       | Toggle Left Sidebar  |
+| ⌘⌥⇧B     | Toggle Right Sidebar |
+| ⌘J       | Toggle Bottom Drawer |
+| ⌘⇧L      | List View            |
+| ⌘⇧B      | Column View          |
+| ⌘⌥S      | Settings View        |
+| ⌘A       | Select All Tickets   |
+| ⌘X       | Cut Tickets          |
+| ⌘C       | Copy Tickets         |
+| ⌘V       | Paste Tickets        |
+| C        | New Ticket           |
+| ⌘⌥⇧←     | Previous Project Tab |
+| ⌘⌥⇧→     | Next Project Tab     |
+| ⏎        | Activate Control     |
+| Esc      | Dismiss              |
+| Delete   | Close Tab            |
+| Space    | Play or Pause Video  |
 
-The single source for this table is the command registry (HS2-80VPPW, HS2-KTHGVE).
+Press bare `c` outside text editing to create a ticket. The focused ticket list
+owns selection and ticket clipboard commands. Text editors keep their usual
+editing keys. Delete closes a focused terminal or chat tab. Space controls video
+playback in the attachment gallery.
+
+HS2-Q1BH0V sets application chords that avoid Safari's reserved bookmarks,
+application settings, and tab-navigation commands. The native menu targets for
+New Ticket (⌘N), Settings (⌘,), Print (⌘P), and Close (⌘W) remain in
+[§4.4](#44-the-menu-bar-macos-and-tauri) under HS2-80VPPW and HS2-KTHGVE (HS2-3X6HKX).
 
 ### 5.2 Pointing devices
 
@@ -288,14 +296,14 @@ states inspected on the ticket.
 
 ## 11. Follow-up tickets created with the original HIG review
 
-| Ticket     | Scope                                                                                                                                                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| HS2-DKZG9S | Web client follows system appearance: dark palette for every token and `--hs-*` alias, `prefers-color-scheme`, `prefers-contrast`, `prefers-reduced-motion`, `prefers-reduced-transparency`, contrast verification |
-| HS2-PS29TA | Web typography: system font stack decision and a 13 px HIG-aligned type scale                                                                                                                                      |
-| HS2-0P83KD | Historical native icon decision; the current project rule is Lucide across clients                                                                                                                                 |
-| HS2-80VPPW | Command registry driving the Tauri native menu, the in-browser command surface, and the SwiftUI menu bar; coordinates with HS2-KTHGVE (platform-aware shortcuts)                                                   |
-| HS2-A2A9GT | HIG conformance audit of every shipped web surface against §10                                                                                                                                                     |
-| HS2-WBW3Z9 | AI labeling, feedback, undo/retry, and confirmation affordances per §6.1                                                                                                                                           |
-| HS2-46RA38 | iOS/iPadOS platform considerations before the iOS client starts                                                                                                                                                    |
+| Ticket     | Scope                                                                                                                                                            |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| HS2-DKZG9S | Auto/Light/Dark ships (HS2-EFTHS6). Contrast verification and reduced transparency remain open.                                                                  |
+| HS2-PS29TA | Web typography: system font stack decision and a 13 px HIG-aligned type scale                                                                                    |
+| HS2-0P83KD | Historical native icon decision; the current project rule is Lucide across clients                                                                               |
+| HS2-80VPPW | Command registry driving the Tauri native menu, the in-browser command surface, and the SwiftUI menu bar; coordinates with HS2-KTHGVE (platform-aware shortcuts) |
+| HS2-A2A9GT | HIG conformance audit of every shipped web surface against §10                                                                                                   |
+| HS2-WBW3Z9 | AI labeling, feedback, undo/retry, and confirmation affordances per §6.1                                                                                         |
+| HS2-46RA38 | iOS/iPadOS platform considerations before the iOS client starts                                                                                                  |
 
 ---
