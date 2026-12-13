@@ -2729,18 +2729,20 @@ underpins the git-storage concurrency story ([02-ticket-storage.md](02-ticket-st
 §2.7). Two regimes:
 
 - **Single shared server (this section's default):** a self-directed worker atomically
-  claims the top Up Next ticket (`claim-next`), while an orchestrated worker claims its
-  exact assigned slug/ULID (`POST /tickets/{id}/claim`); either holds a renewable lease,
-  and the server's write chokepoint rejects a write to a ticket another actor holds.
-  Lazy reclaim + poison quarantine carried over. `claim-next` selection runs over
-  the **index** (fast), and the claim is persisted to the **ticket file**
-  frontmatter (source of truth) — so a claim survives an index rebuild.
+  claims the next eligible ticket (`claim-next`), while an orchestrated worker claims
+  its exact assigned slug or ULID (`POST /tickets/{id}/claim`). Both acquire renewable
+  leases. For Markdown/Git stores, `claim-next` reads ticket files, ranks eligible
+  records with Up Next first, and writes the claim to ticket frontmatter. A
+  ticket parse error stops that scan. An expired lease can be reclaimed when the
+  ticket is eligible for a new claim.
 - **Multiple independent machines over a shared git remote (no single server):**
-  coordination goes through **git itself** — a per-ticket claim marker
-  (`refs/hotsheet/claims/<ulid>`) claimed by an **atomic-push compare-and-swap**,
-  with lease expiry + a sweep for cleanup. Fully decentralized, no coordinator.
-  **Validated** (custom refs work on GitHub; tags are the fallback) —
-  [08-distributed-and-remote.md](08-distributed-and-remote.md) §8.5.
+  a configured `git_ref` claim backend uses an **atomic Git-ref compare-and-swap**
+  on the shared remote before updating ticket frontmatter. It uses per-ticket
+  markers (`refs/hotsheet/claims/<ulid>`) with lease expiry and sweep cleanup, as
+  described in [08-distributed-and-remote.md](08-distributed-and-remote.md) §8.5.
+  In an unbound store, separate clones can each record a claim between syncs.
+  The conflict guard and reclaim rules are in [02-ticket-storage.md](02-ticket-storage.md)
+  §2.7 and [10-assignment-and-collaboration.md](10-assignment-and-collaboration.md) §10.4.
 
 ## 5.8 MCP & CLI access for tools
 

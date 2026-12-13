@@ -844,8 +844,9 @@ the same core code, tested once — [04-core-server-cli.md](04-core-server-cli.m
   - Sets (tags, `blocked_by`): **set union** of both sides (with base-relative
     delete honored — a tag removed on one side and untouched on the other stays
     removed). No conflict.
-  - Claim fields: **newest lease wins**, and a stale lease is reclaimable anyway
-    (§2.7-note below), so these never wedge a merge.
+  - Claim fields use the same three-way rule as other scalars. A field changed on
+    one side keeps that edit. If both sides changed the field to different values,
+    the side with the newer ticket `updated_at` wins, with ties going to `ours`.
   - Claim history: **union by event ULID**, ordered by event time then ULID. Concurrent
     claim/renew/release records are all retained even when the current lease fields use
     last-writer-wins.
@@ -877,11 +878,6 @@ frontmatter and notes still merge cleanly around it.
 **4 — The index never participates.** Whatever the merge produces, the index is
 rebuilt from the merged files ([03-indexing-and-query.md](03-indexing-and-query.md)),
 so it can never be a source of conflict or drift.
-
-> **Claim-field note:** claim fields live in frontmatter but are lease-based and
-> expiring, so a stale claim arriving from a merged branch is simply past its lease
-> and reclaimable — it can't wedge anything even before the "newest lease wins"
-> rule applies.
 
 **Rebase/merge policy.** Stores that sync to a remote pull with rebase (or a merge)
 through this driver; a worker rebases at ticket boundaries (never mid-work), the
