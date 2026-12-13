@@ -480,6 +480,14 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   Keep the platform-neutral component responsibilities close to the planned macOS
   SwiftUI architecture; share concepts and API contracts, not rendering primitives.
 
+- **Approved remote projects over mTLS (HS2-W6JHT1).** The packaged macOS app
+  opens and restores an approved remote project through its local bridge. The
+  bridge uses the reviewed peer identity, client certificate, and approved
+  session for upstream ticket reads and the WebSocket change stream. A peer
+  ticket change refreshes the open project. Follow the
+  [packaged Mac proxy checklist](manual-test-plan.md#packaged-mac-proxy-to-an-mtls-peer-hs2-w6jht1)
+  for the isolated acceptance exercised with the native webview.
+
 - **Worker view (HS2-T7EVFD, HS2-E9SR7R).** The Workers
   segment sits beside List and Columns in the project workspace. Show one column per
   observed worker, with a card naming the worker, tool or kind, observed availability,

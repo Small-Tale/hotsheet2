@@ -830,6 +830,27 @@ Inspect the rebuilt app at wide, medium and phone widths and after returning
 to wide; verify the source choice, address form, project list and tab states
 without clipping.
 
+### Packaged Mac proxy to an mTLS peer (HS2-W6JHT1)
+
+1. Use a packaged macOS app and a disposable Hot Sheet peer with separate homes
+   and synthetic tickets on loopback. Start the peer in mTLS mode. Verify that
+   a client that trusts its CA still fails without a client certificate.
+2. Pair through the packaged local bridge with an issued client certificate.
+   Confirm the peer refuses redemption before the trusted host owner approves a
+   read-only session. Redeem after approval, open the remote checkout, and
+   confirm that the packaged bridge returns its synthetic ticket.
+3. Independently edit the ticket on the peer. Verify the bridge receives the
+   matching update over a certificate-verified upstream WebSocket and can
+   read the changed ticket.
+4. Quit and relaunch the native app. Confirm it restores the approved project,
+   opens a fresh upstream connection, and reads the exact new title after a
+   second peer-side edit.
+
+The one-Mac acceptance passed in the packaged native webview with a private
+bundle using same-source synthetic credential fixture sidecars. Physical
+two-machine verification (HS2-GV12FJ), signed clean-account verification
+(HS2-R3AC9G), and the cross-transport matrix (HS2-WSGZZY) have separate checks.
+
 ### Systems screen with a real paired remote (HS2-DR0ZSQ)
 
 With a disposable synthetic remote host paired in the desktop app and one of its
