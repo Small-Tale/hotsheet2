@@ -9,8 +9,8 @@
 //! - **Sets** (`tags`, `blocked_by`, `assignees`): 3-way **set union**, honoring a
 //!   base-relative delete (an item removed on one side and untouched on the other stays
 //!   removed).
-//! - **Notes**: **union by note-ULID**, sorted by ULID (= chronological); a note edited on
-//!   both sides resolves by its own newest timestamp.
+//! - **Notes**: **union by note ULID**, ordered by creation time and then ULID.
+//!   A note edited on both sides resolves by its newest edit timestamp.
 //! - **Body** (`details` prose): if only one side changed it, take that side; if **both**
 //!   changed it, the caller runs a plain text 3-way merge on just the body — the only place
 //!   a human-visible conflict can still surface.
@@ -254,7 +254,7 @@ pub fn merge_tickets(base: &Ticket, ours: &Ticket, theirs: &Ticket) -> MergeOutc
     );
     m.extra = pick3(&base.extra, &ours.extra, &theirs.extra, ours_wins);
 
-    // Notes — union by id, newest-timestamp wins per id, sorted by id (chronological).
+    // Merge by note id, keeping the latest edit. Order by creation time and id.
     m.notes = without_deleted(
         merge_notes(&ours.notes, &theirs.notes),
         |note| note.id,
@@ -451,8 +451,8 @@ fn merge_orchestration_links(
     merged
 }
 
-/// Union notes by ULID; a note on both sides resolves by its newest edit timestamp. The
-/// The final order is explicit creation time then ULID, including imported notes whose
+/// Union notes by ULID, keeping the newest edit for each id.
+/// The final order is creation time followed by ULID, including imported notes whose
 /// provider-native ids may not encode creation time.
 fn merge_notes(ours: &[Note], theirs: &[Note]) -> Vec<Note> {
     let mut by_id: BTreeMap<hotsheet_model::Ulid, Note> = BTreeMap::new();

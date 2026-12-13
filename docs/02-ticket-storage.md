@@ -156,12 +156,13 @@ one **live** ticket (see the move tombstones in §2.13).
   hotsheet-store.json         # store metadata (schema version, prefix, id strategy, instance id)
   tickets/
     6X/                       # final 2 random ULID characters (see §2.5)
-      01J9ZK3M7Q8F2N4V6X.md
+      01J9ZK3M7Q8F2N4V6Y3B5D7H6X.md
     AV/
       01ARZ3NDEKTSV4RRFFQ69G5FAV.md
   attachments/
-    01J9ZK3M7Q8F2N4V6X/
-      screenshot.png
+    01J9ZK3M7Q8F2N4V6Y3B5D7H6X/
+      01J9ZK3M7Q8F2N4V6Y3B5D7H7Y/
+        screenshot.png
 ```
 
 `hotsheet-store.json`:
@@ -533,6 +534,8 @@ workflow `status`:
   checkout-scoped duplicate closes require the target to belong to that checkout
   (HS2-G0X8KH). Existing qualified cross-project references retain their forward link.
   Reverse backlinks (HS2-HEQR6E) read only the target checkout's linked sources.
+  For Git sources, see the [reverse duplicate lookup](03-indexing-and-query.md#33-index-schema-sketch)
+  in §3.3 (HS2-Y7W3Z4).
   Checkout registry ids are durable across an explicit `checkout relocate`, which also
   records the former root in the registry's optional `relocatedRoots` map (former root to
   checkout id), so a client that remembered the old path follows the checkout to its new
@@ -856,9 +859,10 @@ the same core code, tested once — [04-core-server-cli.md](04-core-server-cli.m
     expire, including when a merge cleared the current owner. A configured Git-ref backend
     continues to apply its own marker and provisional policy (HS2-7JPG0A).
 - **Notes:** **union by note-ULID.** Each note is uniquely identified, so appends
-  from both sides are simply combined and **sorted by ULID (= chronological)**.
-  A note edited on both sides resolves by the note's own newest timestamp; a note
-  added on only one side is kept. Deletes are base-relative (HS2-3154K8): a note,
+  from both sides are combined and sorted by creation time (`created_at`), with
+  the note ULID as the stable tie-breaker. A note edited on both sides uses its
+  newest edit timestamp. A note added on only one side is kept. Deletes are
+  base-relative (HS2-3154K8): a note,
   attachment or review request that base held and either side removed stays
   removed, even when the other side edited it ("delete wins"). An attachment's
   metadata and payload therefore stay deleted together. Because notes are mostly append-only with
@@ -1085,10 +1089,9 @@ differ per person or per device:
 - **Machine-local preferences** (per-device settings — HS1's `settings.local.json`).
 
 **Where Tier B lives — the rule: on disk, gitignored, index is only a cache.**
-Local ticket overlays are stored in **gitignored files inside the store**, e.g.
-`.hotsheet2/local/reads.json`, `.hotsheet2/local/drafts/…`, keyed by ticket ULID.
-The `.gitignore` block ignores `.hotsheet2/local/**` while the ticket files stay
-committed. This follows the cardinal principle
+Local ticket overlays live under `<store>/local/`. Read state lives in
+`local/reads.json`, keyed by ticket ULID. The store's `.gitignore` includes
+`local/`, while the ticket files stay committed. This follows the cardinal principle
 ([00-vision-and-principles.md](00-vision-and-principles.md) §0.4): **everything
 reconstructs from disk.** If local data lived _only_ in the SQLite index and the
 index is disposable, a rebuild would lose it — so local data is on disk, and the
@@ -1113,7 +1116,7 @@ maps to exactly one tier:
 | `title` · `details` · `category` · `priority` · `status` · `up_next` · `tags` · `blocked_by` · `blocked_reason` · `group`                                        | A (shared)               | committed ticket frontmatter/body                                                                                                                      |
 | `notes` (kind `regular` / `feedback_needed` / `status`)                                                                                                          | A (shared)               | committed `## Notes`                                                                                                                                   |
 | `assignees` · `review_requests` · `external`                                                                                                                     | A (shared)               | committed frontmatter                                                                                                                                  |
-| `attachments`                                                                                                                                                    | A (shared)               | committed `attachments/<ulid>/`                                                                                                                        |
+| `attachments`                                                                                                                                                    | A (shared)               | committed `attachments/<ticket-id>/<attachment-id>/<filename>`                                                                                         |
 | `created_at` · `updated_at` · `completed_at` · `verified_at` · close/move fields (`closed_at` · `close_reason` · `duplicate_of` · `moved_to_store` · `moved_at`) | A (shared)               | committed frontmatter                                                                                                                                  |
 | `claimed_by` · `claim_lease_expires_at` · `claim_eta_at` · `worker_label` · `claim_host`                                                                         | A (shared, but expiring) | committed frontmatter — a stale lease is reclaimable, never wedges                                                                                     |
 | `claim_count` · `claim_history`                                                                                                                                  | A (shared, durable)      | committed frontmatter — append-only lifecycle telemetry survives release, expiry, handoff, and repeated claims                                         |
