@@ -386,6 +386,23 @@ non-zero unchanged.
   `CRITICAL_BYTES`) echoed in the response. Each entry carries its own level, and the
   report carries the highest one. Clients display levels; they never recompute them.
 
+**Rejected oversized attachments (HS2-VYPTN0).** The host-only
+`POST /checkouts/{reference}/repository/attachment-repair` accepts a qualified linked
+Git `source` with a `preview`, `apply`, or `recover` action. Preview takes a `backup`
+path and returns exact review JSON. Apply takes the same path, its `confirmation`, and
+`collaborators_can_use_lfs: true`. Recovery takes only the affected source. The preview
+and approval are also available through `hotsheet-cli sync --repair-attachments`:
+
+```sh
+hotsheet-cli -C <store> sync --repair-attachments <new-backup.git> --json
+hotsheet-cli -C <store> sync --repair-attachments <new-backup.git> --confirm-attachment-repair '<confirmation>' --confirm-lfs-ready
+hotsheet-cli -C <store> sync --recover-attachment-repair
+```
+
+The reviewed apply transfers verified LFS payloads and adopts the local unpublished
+candidate. The next ordinary sync publishes through Git's fast-forward check. Retain the
+mirror until publication is confirmed. See [ticket-store sync recovery](02-ticket-storage.md#2122-sync-health-publication-failures-and-recovery).
+
 **Attachment compaction (HS2-T2Q7KM, HS2-JRT1ZP).** Project statistics offers a read-only preview for
 each dedicated Git ticket store. `GET /checkouts/{id}/repository/compaction?source=<connection-id>`
 returns the same bounded plan as the headless CLI:

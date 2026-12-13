@@ -199,10 +199,12 @@ pub(crate) async fn require_secret(
     let is_restart = req.uri().path() == "/lifecycle/restart";
     // HS2-RFJ1GN: compaction closes admission itself, then checks quiescence. Counting
     // its own request as an active mutation would make that check always fail.
-    let is_compaction = req.method() == Method::POST
+    let manages_repository_admission = req.method() == Method::POST
         && req.uri().path().starts_with("/checkouts/")
-        && req.uri().path().ends_with("/repository/compaction");
-    let _mutation = if is_mutation && !is_restart && !is_compaction {
+        && ["/repository/compaction", "/repository/attachment-repair"]
+            .iter()
+            .any(|suffix| req.uri().path().ends_with(suffix));
+    let _mutation = if is_mutation && !is_restart && !manages_repository_admission {
         Some(state.begin_mutation().ok_or_else(|| {
             ApiError::new(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -330,7 +332,10 @@ mod host_access_tests {
     /// routes, or one without the extractor, fails.
     #[test]
     fn hs2_jtba4f_every_caller_named_host_path_writer_takes_host_access() {
-        const HOST_PATH_WRITERS: &[&str] = &["execute_checkout_repository_compaction"];
+        const HOST_PATH_WRITERS: &[&str] = &[
+            "checkout_attachment_repair",
+            "execute_checkout_repository_compaction",
+        ];
         let routes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
         let mut pending = vec![routes];
         let mut found = Vec::new();

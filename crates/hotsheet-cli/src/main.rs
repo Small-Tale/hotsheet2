@@ -785,13 +785,14 @@ enum Cmd {
     /// the semantic merge driver (rebase), and push local commits. Normally automatic — this
     /// is the explicit "sync now" (docs/02 §2.12). Every cycle records the store's durable
     /// sync health (HS2-ADHFKZ), which `--status` prints without contacting the remote.
+    #[command(group(clap::ArgGroup::new("sync_json_mode").args(["status", "repair_attachments"])))]
     Sync {
         /// Print the store's sync health (last attempt/success, unpublished commits,
         /// failure state, reason, next step) instead of syncing. Read-only and local.
         #[arg(long, conflicts_with = "abort_stalled_rebase")]
         status: bool,
-        /// With `--status`: print the health as JSON (the server endpoint's per-store shape).
-        #[arg(long, requires = "status")]
+        /// Print JSON for `--status` or `--repair-attachments`.
+        #[arg(long, requires = "sync_json_mode")]
         json: bool,
         /// Abort a rebase or merge left in progress in the store, after recording a backup
         /// ref at the current HEAD. Local commits on the branch are kept; nothing is pushed.
@@ -819,6 +820,19 @@ enum Cmd {
             conflicts_with_all = ["status", "abort_stalled_rebase", "adopt", "recover_stale_locks"]
         )]
         restore_saved_writes: Option<String>,
+        /// Review an oversized-attachment repair using a new mirror backup path.
+        /// Without confirmation, the original store and remote are unchanged.
+        #[arg(long, value_name = "BACKUP", conflicts_with_all = ["status", "abort_stalled_rebase", "adopt", "recover_stale_locks", "restore_saved_writes", "recover_attachment_repair", "run_repair"])]
+        repair_attachments: Option<PathBuf>,
+        /// Apply the exact reviewed attachment repair. Git refs are published by normal sync.
+        #[arg(long, value_name = "TOKEN", requires = "repair_attachments")]
+        confirm_attachment_repair: Option<String>,
+        /// Confirm that the remote and collaborators can use Git LFS.
+        #[arg(long, requires = "confirm_attachment_repair")]
+        confirm_lfs_ready: bool,
+        /// Finish or safely unwind an interrupted local attachment repair without publishing.
+        #[arg(long, conflicts_with_all = ["status", "abort_stalled_rebase", "adopt", "recover_stale_locks", "restore_saved_writes", "run_repair"])]
+        recover_attachment_repair: bool,
         /// Internal (HS2-SPVT6W): run the repair session a headless `sync` started for
         /// STALL in this process and record how it ended. Started by `sync` itself.
         #[arg(
@@ -2050,6 +2064,31 @@ mod server_wrapper_tests {
         assert!(about("provider-disable").contains("Temporarily disable"));
         assert!(!about("provider-disable").contains("Permanently remove"));
         assert!(about("provider-remove").contains("Permanently remove"));
+    }
+
+    #[test]
+    fn hs2_vyptn0_sync_requires_an_explicit_attachment_repair_mode() {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(|| {
+                let parse = |arguments: &[&str]| {
+                    Cli::try_parse_from(std::iter::once("hotsheet-cli").chain(arguments.iter().copied()))
+                };
+                assert!(parse(&["sync", "--status", "--json"]).is_ok());
+                let preview = parse(&["sync", "--repair-attachments", "backup.git", "--json"]).unwrap();
+                assert!(matches!(preview.command, Cmd::Sync { repair_attachments: Some(_), confirm_attachment_repair: None, json: true, .. }));
+                let apply = parse(&["sync", "--repair-attachments", "backup.git", "--confirm-attachment-repair", "reviewed", "--confirm-lfs-ready"]).unwrap();
+                assert!(matches!(apply.command, Cmd::Sync { confirm_attachment_repair: Some(confirmation), confirm_lfs_ready: true, .. } if confirmation == "reviewed"));
+                assert!(parse(&["sync", "--recover-attachment-repair"]).is_ok());
+                assert!(parse(&["sync", "--json"]).is_err());
+                assert!(parse(&["sync", "--confirm-attachment-repair", "reviewed"]).is_err());
+                assert!(parse(&["sync", "--confirm-lfs-ready"]).is_err());
+                assert!(parse(&["sync", "--status", "--repair-attachments", "backup.git"]).is_err());
+                assert!(parse(&["sync", "--recover-attachment-repair", "--repair-attachments", "backup.git"]).is_err());
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]

@@ -202,6 +202,25 @@ stale branch. Have each collaborator preserve local work, restore to the exact r
 head, run `hotsheet checkout compact <source> <project> --recover`, and resume writes.
 Keep the mirror backup until both confirm recovery. No real shared store is rewritten.
 
+### Guided unpublished attachment repair (HS2-VYPTN0)
+
+Use a disposable dedicated Git ticket store, synthetic attachment revisions, and
+an LFS-capable bare test remote with a recorded published tip. Reject a normal
+push on the Git file-size limit. In the local application, open **Review
+Attachment Repair** from the ticket-store sync banner. Choose a new absolute
+mirror backup path and review the exact attachment names, sizes, and digests.
+Cancel once and verify the store and backup path are unchanged. Reopen, review,
+confirm that the remote and collaborators can use Git LFS, and apply. Verify
+that a normal sync advances the published tip by fast-forward, the mirror still
+has both original revisions, and a fresh clone materializes the same payloads.
+
+Repeat with a non-LFS transport and then with a remote ref change after review.
+Each refusal must leave the local and published refs and attachment bytes
+unchanged. Inspect the dialog and banner at wide, intermediate, and narrow
+widths and after returning to wide. Check that long backup and attachment paths
+wrap inside the dialog and that the active action and error state remain
+reachable by keyboard. Use the same synthetic stores for the headless workflow.
+
 ### Stale main CI re-check against real GitHub (HS2-7PSBHQ)
 
 With `gh auth status` signed in and a project whose `ci-status.json` holds a

@@ -4,6 +4,9 @@ import type {
   AiToolDefaults,
   AiToolDescriptor,
   AnnouncerAiSettings,
+  AttachmentRepairBlob,
+  AttachmentRepairPlan,
+  AttachmentRepairResponse,
   AutomationRule,
   AutomationRules,
   CalibrationReport,
@@ -1110,6 +1113,7 @@ const ticketStoreSyncHealth = shape<TicketStoreSyncHealth>(
     reason: isString,
     oversized: listOf(shape('oversized object', { path: isString, bytes: isNumber, limit_bytes: isNumber }).check),
     next_action: isString,
+    attachment_repair_pending: isBoolean,
     merge_driver: (field) => field === 'registered' || field === 'repaired' || field === 'missing',
     merge_driver_repaired_at: isString,
     ai_help: ticketStoreAiHelp.check,
@@ -1130,6 +1134,50 @@ export const parseTicketStoreSyncReport = shape<TicketStoreSyncReport>('ticket s
     }).check,
   ),
 });
+
+const attachmentRepairBlob = shape<AttachmentRepairBlob>('attachment repair blob', {
+  path: isString,
+  object_id: isString,
+  size: isNumber,
+  sha256: isString,
+});
+const attachmentRepairPlan = shape<AttachmentRepairPlan>('attachment repair plan', {
+  inventory: shape<AttachmentRepairPlan['inventory']>('attachment repair inventory', {
+    branch: isString,
+    publication_remote: isString,
+    publication_ref: isString,
+    publication_destination: isString,
+    local_head: isString,
+    upstream_head: isString,
+    limit_bytes: isNumber,
+    blobs: listOf(attachmentRepairBlob.check),
+  }).check,
+  candidate_head: isString,
+  candidate_tree: isString,
+  converted: listOf(attachmentRepairBlob.check),
+  confirmation: isString,
+});
+const attachmentRepairPreview = shape<Extract<AttachmentRepairResponse, { status: 'preview' }>>(
+  'attachment repair preview',
+  {
+    status: (value) => value === 'preview',
+    plan: attachmentRepairPlan.check,
+  },
+);
+const attachmentRepairApplied = shape<Extract<AttachmentRepairResponse, { status: 'applied' }>>(
+  'attachment repair result',
+  {
+    status: (value) => value === 'applied',
+    result: shape('attachment repair heads', { old_head: isString, new_head: isString }).check,
+  },
+);
+export function parseAttachmentRepairResponse(value: unknown): AttachmentRepairResponse {
+  if (!isRecord(value)) return invalid('attachment repair response');
+  if (value.status === 'preview') return attachmentRepairPreview(value);
+  if (value.status === 'applied') return attachmentRepairApplied(value);
+  if (value.status === 'recovered') return { status: 'recovered' };
+  return invalid('attachment repair response');
+}
 
 const compactionCandidate = shape<CompactionPlan['candidates'][number]>('compaction candidate', {
   ticket_id: isString,

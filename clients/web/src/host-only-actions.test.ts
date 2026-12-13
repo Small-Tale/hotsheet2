@@ -57,6 +57,7 @@ describe('host-only actions (HS2-F78B1S)', () => {
       api.repositoryFileAction('c', 'a', 'reveal'),
       api.checkoutAttachmentAction('c', 't', 'x', 'open'),
       api.checkoutAttachmentByNameAction('c', 't', 'f.png', 'reveal'),
+      api.checkoutAttachmentRepair('c', { action: 'recover', source: 'git-source' }),
       revealCorruptTicketFile('p', '/x.md'),
       localBridge.chooseFolder(),
       localBridge.chooseConversationExportDestination('chat'),

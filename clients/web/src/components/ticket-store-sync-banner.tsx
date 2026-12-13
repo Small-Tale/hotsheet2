@@ -3,6 +3,9 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { CloudAlert } from 'lucide';
 
 import type { TicketStoreAiHelp, TicketStoreSyncHealth, TicketStoreSyncReport } from '../api';
+import { attachmentRepairSources } from '../features/attachment-repair';
+import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-actions';
+import { ATTACHMENT_REPAIR_ACTIONS } from '../interaction-attrs/attachment-repair';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { formatBytes } from './repository-size';
 import { ShellBanner } from './shell-banner';
@@ -46,6 +49,7 @@ export function repairInProgress(health: TicketStoreSyncHealth, nowMs: number): 
 }
 
 function isPublicationFailure(health: TicketStoreSyncHealth): boolean {
+  if (health.attachment_repair_pending) return true;
   switch (health.state) {
     case 'rejected':
     case 'conflict':
@@ -68,6 +72,7 @@ function isPublicationFailure(health: TicketStoreSyncHealth): boolean {
 
 /** One sentence saying why the store is not publishing, from the server's state contract. */
 export function syncFailureSummary(health: TicketStoreSyncHealth): string {
+  if (health.attachment_repair_pending) return 'An interrupted attachment repair needs local recovery.';
   const oversized = health.oversized?.[0];
   switch (health.state) {
     case 'rejected':
@@ -186,9 +191,11 @@ export function strandedBannerCopy(stranded: FailingStore[]): { title: string; d
 export function TicketStoreSyncBanner({
   report,
   nowMs = Date.now(),
+  hostActionsAvailable = hostActionsAvailableHere(),
 }: {
   report: TicketStoreSyncReport | undefined;
   nowMs?: number;
+  hostActionsAvailable?: boolean;
 }) {
   const failing = failingTicketStores(report, nowMs);
   const first = failing.at(0);
@@ -214,11 +221,14 @@ export function TicketStoreSyncBanner({
       ? `Ticket store ${first.label} is not publishing changes`
       : `${failing.length} ticket stores are not publishing changes`;
   const help = first.health.ai_help;
+  const repair = attachmentRepairSources(report).at(0);
+  const repairDisabled = hostOnlyDisabledReason('repository-attachment-repair', hostActionsAvailable);
   const detail = [
     others === 0 ? syncFailureSummary(first.health) : `${first.label}: ${syncFailureSummary(first.health)}`,
     help && !restatesAiHelp(help, first.health.next_action) ? aiHelpSentence(help) : undefined,
     unpublishedSentence(first.health.unpublished_commits),
     first.health.next_action && plainServerText(first.health.next_action),
+    repair && repairDisabled,
     others > 0
       ? `${others} more ${others === 1 ? 'store needs' : 'stores need'} attention; run hotsheet-cli sync --status in each.`
       : undefined,
@@ -233,17 +243,31 @@ export function TicketStoreSyncBanner({
       detail={detail}
       icon={<LucideIcon icon={CloudAlert} name="cloud-alert" />}
       action={
-        help?.ticket ? (
-          // StateBanner's action is a compact pill Button (HS2-GEF1AS), not a page-styled link.
-          <Button
-            size="compact"
-            shape="pill"
-            action={NOTIFICATIONS_AND_LINKS_ACTIONS.openLinkedTicket.value}
-            title={`Open ${help.ticket}`}
-            rootAttributes={{ 'data-ticket-slug': help.ticket }}
-          >
-            {`Open ${help.ticket}`}
-          </Button>
+        repair || help?.ticket ? (
+          <>
+            {repair && (
+              <Button
+                size="compact"
+                shape="pill"
+                action={ATTACHMENT_REPAIR_ACTIONS.open.value}
+                disabled={Boolean(repairDisabled)}
+                title={repairDisabled}
+              >
+                {repair.recover ? 'Recover Attachment Repair…' : 'Review Attachment Repair…'}
+              </Button>
+            )}
+            {help?.ticket && (
+              <Button
+                size="compact"
+                shape="pill"
+                action={NOTIFICATIONS_AND_LINKS_ACTIONS.openLinkedTicket.value}
+                title={`Open ${help.ticket}`}
+                rootAttributes={{ 'data-ticket-slug': help.ticket }}
+              >
+                {`Open ${help.ticket}`}
+              </Button>
+            )}
+          </>
         ) : undefined
       }
     />

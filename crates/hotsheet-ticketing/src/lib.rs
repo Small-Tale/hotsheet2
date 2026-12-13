@@ -87,6 +87,7 @@ pub mod store_git;
 pub mod store_transactions;
 pub mod sync;
 pub mod sync_ai;
+pub mod sync_attachment_repair;
 pub mod sync_health;
 pub mod sync_locks;
 mod sync_managed;

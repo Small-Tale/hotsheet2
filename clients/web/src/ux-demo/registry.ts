@@ -17,6 +17,7 @@ import { demoModule as appLoadingIndicator } from './app-loading-indicator-demo'
 import { demoModule as appShell } from './app-shell-demo';
 import { demoModule as attachmentFilenameEditor } from './attachment-filename-editor-demo';
 import { demoModule as attachmentGallery } from './attachment-gallery-demo';
+import { demoModule as attachmentRepairDialog } from './attachment-repair-dialog-demo';
 import { demoModule as automationRuleDialog } from './automation-rule-dialog-demo';
 import { demoModule as automationSettings } from './automation-settings-demo';
 import { demoModule as awayDigest } from './away-digest-demo';
@@ -343,6 +344,7 @@ export const demoModules: readonly DemoModule[] = [
   repositorySize,
   repositorySizeBanner,
   ticketStoreSyncBanner,
+  attachmentRepairDialog,
   groupRegistrySyncBanner,
   milestones,
   milestoneInspector,

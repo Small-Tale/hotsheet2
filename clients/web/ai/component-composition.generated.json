@@ -1179,6 +1179,84 @@
       }
     },
     {
+      "key": "hotsheet-web:attachment-repair-dialog",
+      "package": "hotsheet-web",
+      "id": "attachment-repair-dialog",
+      "name": "AttachmentRepairDialog",
+      "kind": "component",
+      "purpose": "Review and explicitly approve recovery of an oversized Git attachment in a dedicated ticket store.",
+      "publicExports": [
+        {
+          "name": "AttachmentRepairDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/attachment-repair-dialog.tsx",
+        "src/interactions/attachment-repair.ts"
+      ],
+      "source": "src/components/attachment-repair-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": true,
+        "helpers": [
+          "wireAttachmentRepairDialog"
+        ],
+        "sources": [
+          {
+            "export": "wireAttachmentRepairDialog",
+            "source": "src/interactions/attachment-repair.ts"
+          }
+        ],
+        "scope": "application",
+        "obligations": [
+          "Wire the shared review action delegates and keep the modal open state synchronized."
+        ]
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": [
+          "Name the dialog, preserve keyboard access to the exact review and require explicit LFS confirmation."
+        ]
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/attachment-repair-dialog.tsx",
+        "composition": "src/components/attachment-repair-dialog.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:automation-rule-dialog",
       "package": "hotsheet-web",
       "id": "automation-rule-dialog",

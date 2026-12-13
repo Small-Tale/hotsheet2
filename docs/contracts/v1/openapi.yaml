@@ -9626,6 +9626,43 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ExecuteCompaction'
+  /checkouts/{reference}/repository/attachment-repair:
+    post:
+      operationId: checkout_attachment_repair
+      description:
+        Review, adopt, or recover an unpublished oversized-attachment repair on a linked Git ticket source. Requires
+        host access.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttachmentRepairRequest'
+      responses:
+        '200':
+          description: The verified review, local adoption result, or completed local recovery.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentRepairResponse'
+        '403':
+          description: Host access is required for the selected backup path and local history operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed, or the reviewed repair is stale, unsupported, or blocked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
   /checkouts/{reference}/repository/init:
     post:
       operationId: initialize_checkout_repository
@@ -42095,6 +42132,9 @@ components:
             $ref: '#/components/schemas/TicketStoreOversizedObject'
         next_action:
           type: string
+        attachment_repair_pending:
+          type: boolean
+          description: Local attachment adoption was interrupted and needs recovery.
       additionalProperties: false
     TicketStoreSyncReport:
       type: object
@@ -42200,6 +42240,124 @@ components:
         removed_in_commit:
           type: string
       additionalProperties: false
+    AttachmentRepairRequest:
+      oneOf:
+        - type: object
+          required: [action, source, backup]
+          properties:
+            action:
+              const: preview
+            source:
+              type: string
+            backup:
+              type: string
+              description: New absolute mirror path outside the ticket repository.
+        - type: object
+          required: [action, source, backup, confirmation, collaborators_can_use_lfs]
+          properties:
+            action:
+              const: apply
+            source:
+              type: string
+            backup:
+              type: string
+            confirmation:
+              type: string
+            collaborators_can_use_lfs:
+              type: boolean
+        - type: object
+          required: [action, source]
+          properties:
+            action:
+              const: recover
+            source:
+              type: string
+    AttachmentRepairBlob:
+      type: object
+      required: [path, object_id, size, sha256]
+      properties:
+        path:
+          type: string
+        object_id:
+          type: string
+        size:
+          type: integer
+        sha256:
+          type: string
+    AttachmentRepairInventory:
+      type: object
+      required:
+        - branch
+        - publication_remote
+        - publication_ref
+        - publication_destination
+        - local_head
+        - upstream_head
+        - limit_bytes
+        - blobs
+      properties:
+        branch:
+          type: string
+        publication_remote:
+          type: string
+        publication_ref:
+          type: string
+        publication_destination:
+          type: string
+          description: The publication endpoint label with authentication details removed.
+        local_head:
+          type: string
+        upstream_head:
+          type: string
+        limit_bytes:
+          type: integer
+        blobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentRepairBlob'
+    AttachmentRepairPlan:
+      type: object
+      required: [inventory, candidate_head, candidate_tree, converted, confirmation]
+      properties:
+        inventory:
+          $ref: '#/components/schemas/AttachmentRepairInventory'
+        candidate_head:
+          type: string
+        candidate_tree:
+          type: string
+        converted:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttachmentRepairBlob'
+        confirmation:
+          type: string
+    AttachmentRepairResponse:
+      oneOf:
+        - type: object
+          required: [status, plan]
+          properties:
+            status:
+              const: preview
+            plan:
+              $ref: '#/components/schemas/AttachmentRepairPlan'
+        - type: object
+          required: [status, result]
+          properties:
+            status:
+              const: applied
+            result:
+              type: object
+              required: [old_head, new_head]
+              properties:
+                old_head:
+                  type: string
+                new_head:
+                  type: string
+        - type: object
+          required: [status]
+          properties:
+            status:
+              const: recovered
     CompactionPlan:
       type: object
       required:
