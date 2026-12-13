@@ -13970,7 +13970,8 @@
         }
       ],
       "sourceLinks": [
-        "src/components/workspace-controls.tsx"
+        "src/components/workspace-controls.tsx",
+        "src/components/workspace-controls.css"
       ],
       "source": "src/components/workspace-controls.tsx",
       "parents": {
