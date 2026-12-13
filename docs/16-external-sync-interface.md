@@ -85,9 +85,12 @@ use an approved first-party package advertising attachment streaming. The
 same qualified source supplies metadata and bytes, with the host retaining
 visibility checks and HTTP Range handling. Earlier packages use the native
 read path.
-Authenticated GitHub webhooks still use their native provider path.
-General server and orchestration routing awaits the shared lifecycle and full
-upgrade verification in HS2-5P32MR.
+The server authenticates GitHub webhook deliveries against the bound source.
+Its authoritative issue reread uses the exact approved package when it
+supports the detail route, with native detail as the pre-dispatch fallback.
+Signature validation, source rechecks, deduplication and event publication
+remain in the server. Orchestration routing and full upgrade acceptance
+remain part of HS2-5P32MR.
 The shared first-party adapter projects saved connection metadata into the runtime
 configuration and accepts the token resolved by the host. It keeps key references
 and webhook configuration in the host and preserves the connection's qualified ID.

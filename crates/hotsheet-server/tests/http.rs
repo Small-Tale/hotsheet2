@@ -2,6 +2,8 @@
 
 #[path = "../../test-support/fixture_program.rs"]
 mod fixture_program;
+#[path = "../../test-support/signed_github_webhook.rs"]
+mod signed_github_webhook;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -16,6 +18,7 @@ use hotsheet_server::{AppState, MAX_ATTACHMENT_BODY_BYTES, app};
 use hotsheet_ticketing::{FsStore, STORE_SCHEMA_VERSION, Scope, Settings, StoreMetadata};
 use http_body_util::BodyExt;
 use sha2::Digest as _;
+use signed_github_webhook::signature as hs2_sgq183_signature;
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
@@ -5640,23 +5643,6 @@ fn github_response(status: u16, body: serde_json::Value) -> HttpResponse {
         headers: HashMap::new(),
         body: body.to_string(),
     }
-}
-
-fn hs2_sgq183_signature(secret: &[u8], payload: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut key = [0_u8; 64];
-    key[..secret.len()].copy_from_slice(secret);
-    let mut inner = Sha256::new();
-    for byte in key {
-        inner.update([byte ^ 0x36]);
-    }
-    inner.update(payload);
-    let mut outer = Sha256::new();
-    for byte in key {
-        outer.update([byte ^ 0x5c]);
-    }
-    outer.update(inner.finalize());
-    format!("sha256={:x}", outer.finalize())
 }
 
 #[tokio::test(flavor = "current_thread")]

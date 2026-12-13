@@ -1935,7 +1935,8 @@ Source adapters beyond the selected local queue are explicit unsupported operati
 External descriptors share configuration-owned canonical capabilities with live adapters;
 `crates/hotsheet-server/src/github_webhooks.rs` receives source-bound GitHub HMAC
 deliveries and emits through the bounded event cursor ring. Issue deliveries
-re-read GitHub (HS2-SGQ183). Matching code pushes emit qualified handoff wakes on
+re-read GitHub through the shared detail selector under the original source proof
+(HS2-SGQ183, HS2-5P32MR). Matching code pushes emit qualified handoff wakes on
 the home target feed, with branch lookup in CLI orchestration `site_pool.rs`
 and follower routing in `watch.rs` (HS2-9G7BPD). CLI and HTTP setup share
 `hotsheet-extsync/src/github_webhook_setup.rs` to record the machine key

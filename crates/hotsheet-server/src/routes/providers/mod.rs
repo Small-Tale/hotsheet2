@@ -1303,10 +1303,18 @@ fn resolve_provider_with_scope(
             })
             .map_err(|_| ApiError::not_found(connection_id));
     };
+    resolve_provider_from_read(state, &read, route)
+}
+
+fn resolve_provider_from_read(
+    state: &AppState,
+    read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
+    route: ProviderRoute,
+) -> Result<(ProviderSelection, Option<BacklinkScope>), ApiError> {
     // Resolve the current credential in the host before launching an installed process.
     let kind = read.connection().provider.as_str();
     if route != ProviderRoute::Native
-        && let Some((provider, token, package)) = open_approved_provider(state, &read)?
+        && let Some((provider, token, package)) = open_approved_provider(state, read)?
     {
         read.check().map_err(connection_credential_error)?;
         let supported = match route {
@@ -1360,13 +1368,13 @@ fn resolve_provider_with_scope(
             return Ok((ProviderSelection::Installed(provider), scope));
         }
         drop(provider);
-        let (provider, fingerprint) = native_provider_from_read(state, &read, token)?;
+        let (provider, fingerprint) = native_provider_from_read(state, read, token)?;
         return Ok((
             ProviderSelection::Native(provider),
             Some(BacklinkScope::Native(fingerprint)),
         ));
     }
-    let (provider, scope) = provider_and_scope_from_read(state, &read)?;
+    let (provider, scope) = provider_and_scope_from_read(state, read)?;
     Ok((ProviderSelection::Native(provider), scope))
 }
 
@@ -1428,6 +1436,16 @@ pub(crate) fn provider_from_read(
     read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
 ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ApiError> {
     provider_and_scope_from_read(state, read).map(|(provider, _)| provider)
+}
+
+/// HS2-5P32MR: after authenticating a webhook, use the shared detail route
+/// under its original source proof.
+pub(crate) fn provider_detail_from_read(
+    state: &AppState,
+    read: &hotsheet_extsync::ConnectionRead<'_, impl hotsheet_ticketing::SecretStore>,
+) -> Result<Arc<dyn TicketProvider>, ApiError> {
+    resolve_provider_from_read(state, read, ProviderRoute::Detail)
+        .map(|(selection, _)| selection.into_provider())
 }
 
 fn provider_and_scope_from_read(

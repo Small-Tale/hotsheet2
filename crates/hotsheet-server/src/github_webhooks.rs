@@ -3,7 +3,7 @@
 //! The signed body supplies only an identity. GitHub is authoritative for issue
 //! data, and the existing Git handoff checks remain authoritative for code.
 
-use crate::routes::providers::{connection_credential_error, provider_from_read};
+use crate::routes::providers::{connection_credential_error, provider_detail_from_read};
 use crate::{ApiError, AppState, ChangeEvent};
 use axum::Json;
 use axum::body::Bytes;
@@ -634,7 +634,7 @@ fn receive_sync(
             "future issue update time",
         ));
     }
-    let provider = provider_from_read(state, &read)?;
+    let provider = provider_detail_from_read(state, &read)?;
     read.check().map_err(connection_credential_error)?;
     let authoritative = provider.get(&invalidation.native_id);
     // Check before selecting any success/deletion/revision branch. A failed

@@ -31,6 +31,8 @@ mod collection;
 mod detail_alias;
 #[path = "installed_ticket_source/github_app.rs"]
 mod github_app;
+#[path = "installed_ticket_source/github_webhook.rs"]
+mod github_webhook;
 #[path = "installed_ticket_source/gitlab_create.rs"]
 mod gitlab_create;
 #[path = "installed_ticket_source/jira_create.rs"]
@@ -45,6 +47,8 @@ mod plugin_lifecycle;
 mod purge;
 #[path = "installed_ticket_source/restore.rs"]
 mod restore;
+#[path = "../../test-support/signed_github_webhook.rs"]
+mod signed_github_webhook;
 #[path = "../../test-support/stage_bin.rs"]
 mod stage_bin;
 #[path = "installed_ticket_source/timed_update.rs"]

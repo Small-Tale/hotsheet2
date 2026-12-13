@@ -629,8 +629,11 @@ the caller disables them (HS2-5P32MR). Duplicate backlinks scan approved
 provider ticket collections when streamed reads are available. The host
 resolves the target and qualifies the returned links.
 GitHub App renewal and its selected-source rechecks happen in the host before that
-process receives the access token. Jira's configured pending-write outbox and
-authenticated GitHub webhook delivery use their native provider paths.
+process receives the access token. Jira's configured pending-write outbox uses
+its native provider path. For an authenticated GitHub issue webhook, the host
+passes the original selected-source proof to its approved detail resolver.
+It verifies the delivered revision and owns deduplication and publication
+after the reread (HS2-5P32MR).
 The checkout-attached third-party read path still uses its own exact-revision
 admission and process ownership.
 
