@@ -1,7 +1,7 @@
 // HS2-WC74CR: the root-test read recorder. Synthetic repositories only.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -164,7 +164,7 @@ function repository(t) {
       env: { ...env, ...extra },
       encoding: 'utf8',
     });
-  return { repo, run };
+  return { repo, env, run };
 }
 
 test('HS2-WC74CR fails a root test that reads an undeclared repository file, directly or in a child', ROOT_TEST_OPTIONS, (t) => {
@@ -206,6 +206,80 @@ test('HS2-WC74CR record mode writes each test file reads for the generator inste
     'docs/guide.md',
     'lib/imported.mjs',
   ]);
+});
+
+function fixtureCommand(t) {
+  const { repo, env } = repository(t);
+  mkdirSync(join(repo, 'clients/web/scripts'), { recursive: true });
+  for (const path of [
+    'scripts/root-test-fixtures.mjs',
+    'scripts/root-test-reads.mjs',
+    'scripts/root-test-reads-preload.mjs',
+    'clients/web/scripts/repository-env.mjs',
+  ]) {
+    copyFileSync(new URL(`../${path}`, import.meta.url), join(repo, path));
+  }
+  writeFileSync(
+    join(repo, 'scripts/gate-plan.mjs'),
+    "export const ROOT_TOOLING_TESTS = ['reader', 'quiet'];\n" +
+      "export const ROOT_TEST_READS_PRELOAD = './scripts/root-test-reads-preload.mjs';\n",
+  );
+  const quiet = join(repo, 'scripts/quiet.test.mjs');
+  writeFileSync(quiet, "import test from 'node:test'; test('no tracked reads', () => {});\n");
+  return {
+    manifest: join(repo, 'scripts/root-test-fixtures.json'),
+    quiet,
+    run: (mode) =>
+      spawnSync(process.execPath, ['scripts/root-test-fixtures.mjs', mode], { cwd: repo, env, encoding: 'utf8' }),
+  };
+}
+
+test('HS2-E61ZDD reports only unobserved file readers and keeps the manifest intact', ROOT_TEST_OPTIONS, (t) => {
+  const { manifest, run } = fixtureCommand(t);
+  const reads = { reader: ['crates/a/src/lib.rs', 'docs/guide.md', 'lib/imported.mjs'] };
+  const directories = { 'docs/': ['reader'] };
+  const declared = buildManifest({ ...reads, quiet: ['docs/guide.md', 'docs/removed.md'] }, directories);
+  declared.fixtures['docs/guide.md'].push('reader');
+  const stale = formatManifest(declared);
+  writeFileSync(manifest, stale);
+  const reported = run('--check');
+  assert.equal(reported.status, 1, `${reported.stdout}${reported.stderr}`);
+  assert.match(reported.stdout, /fixture readers unobserved on [\w/]+:/);
+  assert.match(reported.stdout, /^  docs\/guide\.md \(quiet\)$/m);
+  assert.match(reported.stdout, /^  docs\/removed\.md \(quiet\)$/m);
+  assert.doesNotMatch(reported.stdout, /crates\/a\/src\/lib\.rs|\(reader\)/);
+  assert.equal(readFileSync(manifest, 'utf8'), stale);
+
+  const current = formatManifest(buildManifest(reads, directories));
+  const written = run('--write');
+  assert.equal(written.status, 0, `${written.stdout}${written.stderr}`);
+  assert.equal(readFileSync(manifest, 'utf8'), current);
+  const checked = run('--check');
+  assert.equal(checked.status, 0, `${checked.stdout}${checked.stderr}`);
+  assert.match(checked.stdout, /All declared root tooling fixture readers were observed/);
+  assert.equal(readFileSync(manifest, 'utf8'), current);
+});
+
+test('HS2-E61ZDD declines a stale report after a failed or incomplete recording', ROOT_TEST_OPTIONS, (t) => {
+  const { manifest, quiet, run } = fixtureCommand(t);
+  const original = formatManifest(buildManifest({ quiet: ['docs/guide.md'] }));
+  writeFileSync(manifest, original);
+  writeFileSync(quiet, "import test from 'node:test'; test('runner fails', () => { throw new Error('red'); });\n");
+  const failed = run('--check');
+  assert.equal(failed.status, 1, `${failed.stdout}${failed.stderr}`);
+  assert.match(failed.stdout, /Root tooling tests failed/);
+  assert.doesNotMatch(failed.stdout, /fixture readers unobserved/);
+  assert.equal(readFileSync(manifest, 'utf8'), original);
+
+  writeFileSync(
+    quiet,
+    `import test from 'node:test'; test('missing record', () => { delete process.env.${RECORD_ENV}; });\n`,
+  );
+  const incomplete = run('--check');
+  assert.equal(incomplete.status, 1, `${incomplete.stdout}${incomplete.stderr}`);
+  assert.match(incomplete.stdout, /Incomplete root tooling recording\. Missing reads for: quiet\./);
+  assert.doesNotMatch(incomplete.stdout, /fixture readers unobserved/);
+  assert.equal(readFileSync(manifest, 'utf8'), original);
 });
 
 test('HS2-KR98YW the tooling preload keeps a session development strategy out of root tests', ROOT_TEST_OPTIONS, () => {
