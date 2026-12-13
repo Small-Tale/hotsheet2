@@ -114,7 +114,7 @@ describe('createChannelHostCpuFeed (HS2-5K3XFW)', () => {
       );
     feed.start();
     later.setStatus('incompatible');
-    expect(later.followers()).toBe(0);
+    expect(later.followers()).toBe(1);
     expect(poll.start).toHaveBeenCalledOnce();
     expect(feed.running()).toBe(true);
     poll.state.value = { frame: frame(3, 55) };
@@ -133,8 +133,12 @@ describe('createChannelHostCpuFeed (HS2-5K3XFW)', () => {
         () => poll2,
       );
     feed2.start();
-    expect(already.channel.subscribe).not.toHaveBeenCalled();
+    expect(already.channel.subscribe).toHaveBeenCalledOnce();
     expect(poll2.start).toHaveBeenCalledOnce();
+    already.setStatus('open');
+    expect(poll2.stop).toHaveBeenCalledOnce();
+    already.latest(frame(5, 22));
+    expect(feed2.state.value.frame?.busy_percent).toBe(22);
   });
 });
 
@@ -192,7 +196,7 @@ describe('createChannelHostHardwareFeed (HS2-5K3XFW)', () => {
     feed.start();
     expect(fetchFrame).not.toHaveBeenCalled();
     host.setStatus('incompatible');
-    expect(host.followers(HOST_HARDWARE_TOPIC)).toBe(0);
+    expect(host.followers(HOST_HARDWARE_TOPIC)).toBe(1);
     expect(fetchFrame).toHaveBeenCalledOnce();
     const [, abort] = fetchFrame.mock.calls[0];
     expect(abort.aborted).toBe(false);

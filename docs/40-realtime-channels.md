@@ -8,8 +8,8 @@ Status: protocol and framework shipped (HS2-78H260). The server mirrors every ch
 | `host`     | Host stats, permissions, and notifications | HS2-5K3XFW |
 | `terminal` | Visible terminals                          | HS2-3Z0TNH |
 
-§40.8 records the cross-channel ordering rules (HS2-SX3DDS). HS2-WY8QZX asks the
-person to rebuild a server that speaks another protocol version.
+§40.8 records the cross-channel ordering rules (HS2-SX3DDS). The workspace names the
+connected server when it needs a rebuild for another protocol version (HS2-WY8QZX).
 
 ## 40.1 Why
 
@@ -107,6 +107,12 @@ answered with 409 and the code `realtime_protocol_mismatch`.
 - Reconnects use the shared bounded backoff (1 second, doubling to 30 seconds;
   `clients/web/src/bounded-backoff.ts`). The failure count resets once a socket gets its
   `welcome`.
+- A version mismatch ends retries on that channel and shows its server's name in the
+  workspace update notice with an instruction to rebuild and restart Hot Sheet. The current
+  project/API route owns the notice. A reconnect on that project's existing authenticated
+  change stream gives its mismatched channel one attempt to negotiate again. If no topics are
+  demanded then, the attempt waits until a topic is subscribed again.
+  A matching welcome or poll reply clears the notice. A peer on another route cannot change it.
 - While nothing is subscribed the channel holds no socket, timer, or request. A connected but
   quiet channel exchanges only the server's heartbeats.
 
@@ -212,6 +218,10 @@ Before replacing the checkout change socket, carry HS2-5FSJYB's store verificati
 authenticated ticket-channel checkout open and reconnect. Request it only for the checkout's
 linked Git stores, using the existing coalescing and verified window. Keep idle socket traffic
 and subsequent long polls free of verification requests.
+
+Preserve the source-qualified reconnect signal for HS2-WY8QZX when retiring the legacy change
+socket. A server restart can then recheck an incompatible demanded channel through the
+existing authenticated connection lifecycle.
 
 ## 40.10 Demand-driven producers (HS2-5K3XFW, stage 1)
 

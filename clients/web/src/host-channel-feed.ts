@@ -32,14 +32,20 @@ function createChannelHostFeed<Frame extends HostFrame>(
   let polling: { feed: HostPollFeed<Frame>; dispose: () => void } | undefined;
 
   function pollInstead() {
-    stopFollowing?.();
-    stopFollowing = undefined;
+    if (polling) return;
     const feed = fallback();
     const dispose = effect(() => {
       state.value = feed.state.value;
     });
     polling = { feed, dispose };
     feed.start();
+  }
+
+  function stopPolling() {
+    if (!polling) return;
+    polling.feed.stop();
+    polling.dispose();
+    polling = undefined;
   }
 
   function receive(data: unknown) {
@@ -55,12 +61,10 @@ function createChannelHostFeed<Frame extends HostFrame>(
   }
 
   function start() {
-    if (stopFollowing || polling) return;
+    if (stopFollowing) return;
     const host = channel();
-    if (host.status === 'incompatible') {
-      pollInstead();
-      return;
-    }
+    // Retain topic demand during legacy fallback. A mismatched channel issues no
+    // request until its project's authenticated change stream reconnects (HS2-WY8QZX).
     const unsubscribe = host.subscribe(topic, {
         onLatest: (latest) => {
           receive(latest.data);
@@ -68,25 +72,23 @@ function createChannelHostFeed<Frame extends HostFrame>(
       }),
       unwatch = host.onStatus((status) => {
         if (status === 'incompatible') pollInstead();
+        else if (status === 'open' || status === 'polling') stopPolling();
       });
     stopFollowing = () => {
       unwatch();
       unsubscribe();
     };
+    if (host.status === 'incompatible') pollInstead();
   }
 
   /** Stop following. The last frame stays for the next start. */
   function stop() {
     stopFollowing?.();
     stopFollowing = undefined;
-    if (polling) {
-      polling.feed.stop();
-      polling.dispose();
-      polling = undefined;
-    }
+    stopPolling();
   }
 
-  return { state, start, stop, running: () => stopFollowing !== undefined || polling !== undefined };
+  return { state, start, stop, running: () => stopFollowing !== undefined };
 }
 
 export function createChannelHostCpuFeed(channel: () => HostChannel, fallback: () => HostCpuFeed) {

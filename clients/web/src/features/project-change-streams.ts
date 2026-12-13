@@ -38,6 +38,7 @@ import {
 } from '../project-change-poll';
 import { createProjectChangeRefresh } from '../project-change-refresh';
 import { isProjectSessionLost } from '../project-session-recovery';
+import type { RealtimeChannels } from '../realtime-channels';
 import type { createRefreshBarrier } from '../refresh-barrier';
 import type { RemoteHostHealth, RemoteProviderUsage } from '../remote-host-health';
 import type { RemoteLiveStates } from '../remote-live-states';
@@ -195,6 +196,7 @@ export interface ProjectChangeStreamsDependencies {
    * (`false`), or was stopped (`undefined`). Standby's freshness line reads it (HS2-EQVZTZ).
    */
   onStreamHealth?: (projectId: string, live: boolean | undefined) => void;
+  realtimeChannels?: Pick<RealtimeChannels, 'retryIncompatible' | 'close'>;
   /**
    * A project's stream found no session for it on the host, which a host restart empties
    * (HS2-6DPA11). The runtime reopens the project (a local root, or a remote-binding checkout through
@@ -385,6 +387,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     remoteSessionChanged,
     liveHistory,
     onStreamHealth,
+    realtimeChannels,
     projectSessionLost,
   } = dependencies;
   const projectChangeStreams = new Map<string, () => void>();
@@ -545,6 +548,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             if (reason === 'initial') handshakeGap.handshake(cursor);
             sessionRecheckDue = true;
             onStreamHealth?.(current.id, true);
+            if (reason === 'reconnect') realtimeChannels?.retryIncompatible(current.apiPath);
             // Opening the tab already read the session; a later resync may have missed a grants event.
             if (reason !== 'initial') remoteSession?.(current.id);
             if (reason !== 'initial') orchestrationChanged?.(current);
@@ -721,6 +725,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         projectChangeStreams.set(current.id, () => {
           streamWakes.delete(current.id);
           stopStream();
+          realtimeChannels?.close(current.apiPath);
           handshakeGap.stop();
           unfollowTicketReads();
         });

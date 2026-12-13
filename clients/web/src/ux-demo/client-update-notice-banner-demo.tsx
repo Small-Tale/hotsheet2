@@ -5,9 +5,14 @@ import type { DemoModule } from './demo-module';
 
 export function ClientUpdateNoticeBannerDemo() {
   return (
-    <CatalogExample label="Newer Client Available">
-      <ClientUpdateNoticeBanner />
-    </CatalogExample>
+    <>
+      <CatalogExample label="Newer Client Available">
+        <ClientUpdateNoticeBanner />
+      </CatalogExample>
+      <CatalogExample label="Incompatible Server Protocol">
+        <ClientUpdateNoticeBanner rebuildServerName="Studio Mac" />
+      </CatalogExample>
+    </>
   );
 }
 

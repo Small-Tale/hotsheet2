@@ -45,4 +45,26 @@ describe('createRealtimeChannels (HS2-5K3XFW)', () => {
     channels.closeAll();
     expect(channels.get('/p/a', 'host')).not.toBe(a);
   });
+
+  it('retries and closes channels only for the reconnecting project route (HS2-WY8QZX)', () => {
+    const report = vi.fn();
+    const channels = createRealtimeChannels(
+      (path) => ({
+        realtimeWebSocketUrl: (name) => `ws://host${path}/rt/${name}/ws`,
+        realtimePoll: vi.fn(),
+      }),
+      { openSocket: socket, reportProtocol: report },
+    );
+    const local = channels.get('/local', 'host');
+    const remote = channels.get('/peer', 'host');
+    const localRetry = vi.spyOn(local, 'retryIncompatible');
+    const remoteRetry = vi.spyOn(remote, 'retryIncompatible');
+    channels.retryIncompatible('/peer');
+    expect(localRetry).not.toHaveBeenCalled();
+    expect(remoteRetry).toHaveBeenCalledOnce();
+    channels.close('/peer');
+    expect(report.mock.calls).toEqual([['/peer', 'host', false]]);
+    expect(channels.get('/local', 'host')).toBe(local);
+    expect(channels.get('/peer', 'host')).not.toBe(remote);
+  });
 });

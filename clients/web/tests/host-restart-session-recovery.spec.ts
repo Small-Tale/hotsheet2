@@ -1,8 +1,11 @@
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 
+import { REALTIME_PROTOCOL } from '../src/realtime-protocol';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { appRequests } from './app-requests';
+import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject, projectTab } from './open-mocked-project';
+import { showProjectSidebarAt } from './project-sidebar-layout';
 import { ticketsJson } from './ticket-page-fixture';
 
 /**
@@ -89,9 +92,28 @@ async function installHost(page: Page, target: typeof project = project) {
     documents: 0,
     /** Subscriptions the bridge answered as held. */
     subscribed: 0,
+    realtimeProtocol: undefined as number | undefined,
+    realtimeHellos: 0,
   };
   await page.routeWebSocket(/.*/, (socket) => {
-    if (new URL(socket.url()).pathname !== WS_MUX) {
+    const path = new URL(socket.url()).pathname;
+    const protocol = host.realtimeProtocol;
+    if (protocol !== undefined && path === `${target.apiPath}/rt/host/ws`) {
+      socket.onMessage((raw) => {
+        const hello = JSON.parse(String(raw)) as { type: string; protocol?: number };
+        if (hello.type !== 'hello') return;
+        host.realtimeHellos += 1;
+        socket.send(
+          JSON.stringify(
+            protocol === hello.protocol
+              ? { type: 'welcome', protocol, epoch: 'matching-host', seq: 0, heartbeat_ms: 20_000 }
+              : { type: 'incompatible', protocol },
+          ),
+        );
+      });
+      return;
+    }
+    if (path !== WS_MUX) {
       void socket.close();
       return;
     }
@@ -143,7 +165,7 @@ async function installHost(page: Page, target: typeof project = project) {
       host.remoteOpens.push({ path, body: request.postData() });
       if (host.openFailure) return route.fulfill({ status: 409, json: { error: host.openFailure } });
       host.session = true;
-      return route.fulfill({ status: 201, json: remoteProject });
+      return route.fulfill({ status: 201, json: target });
     }
     if (path === MUX) {
       host.changeReads.push(Date.now());
@@ -176,7 +198,14 @@ async function installHost(page: Page, target: typeof project = project) {
       path.endsWith(`/checkouts/${target.id}/jobs`)
     )
       return route.fulfill({
-        json: { checkout_id: target.id, cursor: 0, epoch: 'mock-empty', jobs: [], unreadable: [] },
+        // The bridge translates the qualified request, while the paired host returns its native checkout ID.
+        json: {
+          checkout_id: remote ? 'peer-checkout' : target.id,
+          cursor: 0,
+          epoch: 'mock-empty',
+          jobs: [],
+          unreadable: [],
+        },
       });
     if (path.endsWith('/tickets')) return route.fulfill({ json: ticketsJson(request, []) });
     if (path.endsWith('/repository/status'))
@@ -197,6 +226,59 @@ async function restartHost(host: Awaited<ReturnType<typeof installHost>>) {
   host.session = false;
   host.restarted = true;
   await host.socket!.close();
+}
+
+for (const target of [project, { ...remoteProject, remoteHost: 'peer-build-mac.synthetic.example.test' }]) {
+  const remote = target.id === REMOTE_ID;
+  test(`names the ${remote ? 'paired' : 'local'} incompatible server until it restarts matching (HS2-WY8QZX)`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const host = await installHost(page, target);
+    host.realtimeProtocol = REALTIME_PROTOCOL + 1;
+    await routeAllFeaturesOn(page);
+    await page.goto('/');
+    if (!remote) await openMockedProject(page);
+    await expect(projectTab(page, target.name)).toBeVisible();
+    await showProjectSidebarAt(page, 1440, 900);
+    const serverName = 'remoteHost' in target ? target.remoteHost : 'This Computer';
+    const message = page.getByText(`${serverName} uses an incompatible protocol.`, { exact: true });
+    const notice = page.locator('[data-component="client-update-notice-banner"]').filter({ has: message });
+    await expect(notice.getByText('Rebuild and restart Hot Sheet on that machine.')).toBeVisible();
+    await expect(page.getByText('Jobs could not be loaded.')).toHaveCount(0);
+    await expect(notice.getByRole('button', { name: 'Reload' })).toHaveCount(0);
+    const documents = host.documents;
+    for (const [label, width] of [
+      ['wide', 1440],
+      ['medium', 1024],
+      ['phone', 390],
+      ['wide-return', 1440],
+    ] as const) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await expect(notice).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({
+        path: testInfo.outputPath(`server-protocol-notice-${label}.png`),
+        animations: 'disabled',
+      });
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(notice).toBeInViewport();
+    await page.screenshot({
+      path: testInfo.outputPath('server-protocol-notice-phone-dark.png'),
+      animations: 'disabled',
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    expect(host.realtimeHellos).toBe(1);
+
+    host.realtimeProtocol = REALTIME_PROTOCOL;
+    await restartHost(host);
+    await expect.poll(() => host.realtimeHellos).toBe(2);
+    await expect(notice).toHaveCount(0);
+    expect(host.documents).toBe(documents);
+    await expect(projectTab(page, target.name)).toBeVisible();
+  });
 }
 
 test('a host restart under an open page reopens the project without a reload (HS2-6DPA11)', async ({ page }) => {

@@ -1,6 +1,7 @@
 import { signal } from 'kerfjs';
 
 import { loadedClientBuildId, validClientBuildId } from './client-build';
+import type { RealtimeChannelName } from './realtime-protocol';
 
 /**
  * The "newer client available" notice (HS2-KPJWBK). The host announces the client build it serves
@@ -69,4 +70,26 @@ export function showsClientUpdateNotice(
   dismissed: string | undefined = clientUpdateNoticeDismissed.value,
 ): boolean {
   return clientUpdateAvailable(loaded, served) && clientUpdateNoticeKey(loaded!, served!) !== dismissed;
+}
+
+/** Actual protocol negotiation belongs to the server behind the project route (HS2-WY8QZX). */
+export function createServerProtocolNotices() {
+  const mismatches = signal<ReadonlyMap<string, ReadonlySet<RealtimeChannelName>>>(new Map());
+  return {
+    report(apiPath: string, channel: RealtimeChannelName, incompatible: boolean): void {
+      const current = mismatches.peek();
+      const reported = current.get(apiPath);
+      if (Boolean(reported?.has(channel)) === incompatible) return;
+      const channels = new Set(reported);
+      if (incompatible) channels.add(channel);
+      else channels.delete(channel);
+      const next = new Map(current);
+      if (channels.size > 0) next.set(apiPath, channels);
+      else next.delete(apiPath);
+      mismatches.value = next;
+    },
+    requiresRebuild(apiPath: string): boolean {
+      return mismatches.value.has(apiPath);
+    },
+  };
 }

@@ -200,6 +200,7 @@ export interface HotSheetShellDependencies {
   remoteApprovalReminder?: (projectId: string | undefined) => ApprovalReminder | undefined;
   /** Open remote projects whose server stopped answering (HS2-WNK73S). */
   remoteStreamsDown?: Signal<ReadonlySet<string>>;
+  incompatibleServerName?: (project: Project) => string | undefined;
   projectTabClaimClock: Signal<number>;
   projectTerminalDrawerProps: () => TerminalDrawerProps | undefined;
   projectTicketCounts: (projectId: string) => CheckoutTicketCounts;
@@ -332,6 +333,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     remotePlaceholders = signal<readonly RemoteTabPlaceholder[]>([]),
     remoteApprovalReminder = () => undefined,
     remoteStreamsDown = signal<ReadonlySet<string>>(new Set()),
+    incompatibleServerName = () => undefined,
     projectTabClaimClock,
     projectTerminalDrawerProps,
     projectTicketCounts,
@@ -421,6 +423,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
   function HotSheetShell() {
     if (initialProjectRestorePending.value) return <ProjectRestoreState />;
     const current = project(),
+      serverToRebuild = current ? incompatibleServerName(current) : undefined,
       restoreFailure = projectRestoreFailures.value.find((item) => item.root === selectedProjectRestoreRoot.value),
       // A selected remote tab that is not open yet shows its loading or reconnecting panel (HS2-WNK73S).
       remotePlaceholder = restoreFailure
@@ -992,7 +995,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
               !hs1CleanupPromptDismissed(localStorage, current.id, hs1SourceIdentity(current)) && (
                 <Hs1RegistrationRepairBanner />
               )}
-            {remoteStreamsDown.value.has(current.id) && (
+            {serverToRebuild === undefined && remoteStreamsDown.value.has(current.id) && (
               <RemoteReconnectingBanner host={current.remoteHost ?? current.name} />
             )}
             {current.setupWarning && <ProjectSetupWarningBanner detail={current.setupWarning} />}
@@ -1001,7 +1004,9 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
               <CodexInstructionBudgetBanner notice={current.codexInstructionBudgetLow} />
             )}
             {showsStaleSourceNotice(current.compatibility) && <SourceStaleNoticeBanner />}
-            {showsClientUpdateNotice() && <ClientUpdateNoticeBanner />}
+            {(serverToRebuild !== undefined || showsClientUpdateNotice()) && (
+              <ClientUpdateNoticeBanner rebuildServerName={serverToRebuild} />
+            )}
             {(() => {
               const reminder = remoteApprovalReminder(current.id);
               return reminder && <RemoteApprovalReminderBanner reminder={reminder} />;

@@ -304,6 +304,133 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     expect(sockets).toHaveLength(1);
   });
 
+  it('rejects a welcome for a different protocol before taking its cursor (HS2-WY8QZX)', async () => {
+    const { channel, sockets, delays } = harness();
+    channel.subscribe('t', {});
+    sockets[0].open();
+    sockets[0].receive({ ...welcome(88, 'other'), protocol: 2 });
+    await tick();
+    expect(channel.status).toBe('incompatible');
+    expect(sockets[0].closed).toBe(true);
+    expect(delays).toEqual([]);
+  });
+
+  it('stops after a shaped long-poll reply with a different protocol (HS2-WY8QZX)', async () => {
+    const { channel, polls, delays } = harness({ socketFailuresBeforePoll: 0 });
+    channel.subscribe('cpu', {});
+    polls[0].resolve({ protocol: 2, epoch: 'other', seq: 88, reset: false, events: [], latest: [] });
+    await tick();
+    expect(channel.status).toBe('incompatible');
+    expect(polls).toHaveLength(1);
+    expect(delays).toEqual([]);
+  });
+
+  it('only probes on a reconnect while demanded and clears only on a matching welcome (HS2-WY8QZX)', async () => {
+    const { channel, sockets, delays, timers } = harness();
+    const unsubscribe = channel.subscribe('cpu', {});
+    sockets[0].open();
+    sockets[0].receive({ type: 'incompatible', protocol: 2 });
+    await tick();
+    channel.retryIncompatible();
+    channel.retryIncompatible();
+    expect(sockets).toHaveLength(2);
+    expect([...timers.values()]).toHaveLength(1);
+    for (const timer of timers.values()) timer.callback();
+    await tick();
+    expect(channel.status).toBe('incompatible');
+    expect(delays).toEqual([]);
+    channel.retryIncompatible();
+    sockets[2].open();
+    sockets[2].receive({ ...welcome(), protocol: 2 });
+    await tick();
+    expect(channel.status).toBe('incompatible');
+    unsubscribe();
+    const noReconnect = channel.subscribe('cpu', {});
+    expect(sockets).toHaveLength(3);
+    noReconnect();
+    channel.retryIncompatible();
+    expect(sockets).toHaveLength(3);
+    const stop = channel.subscribe('cpu', {});
+    expect(sockets).toHaveLength(4);
+    sockets[3].open();
+    sockets[3].receive(welcome(9, 'matching'));
+    await tick();
+    expect(channel.status).toBe('open');
+    expect(delays).toEqual([]);
+    stop();
+    expect(timers.size).toBe(0);
+  });
+
+  it('preserves a pending reconnect when topic demand leaves during recovery (HS2-WY8QZX)', async () => {
+    const { channel, sockets, delays } = harness();
+    const unsubscribe = channel.subscribe('cpu', {});
+    sockets[0].open();
+    sockets[0].receive({ type: 'incompatible', protocol: 2 });
+    await tick();
+    channel.retryIncompatible();
+    expect(sockets).toHaveLength(2);
+
+    unsubscribe();
+    await tick();
+    expect(sockets[1].closed).toBe(true);
+    expect(channel.status).toBe('incompatible');
+    expect(sockets).toHaveLength(2);
+
+    const stop = channel.subscribe('cpu', {});
+    expect(sockets).toHaveLength(3);
+    sockets[2].open();
+    sockets[2].receive(welcome());
+    await tick();
+    expect(channel.status).toBe('open');
+    expect(delays).toEqual([]);
+    stop();
+    expect(channel.status).toBe('idle');
+  });
+
+  it('checks a previously incompatible poll once before resuming ordinary long polling (HS2-WY8QZX)', async () => {
+    const { channel, sockets, polls, delays } = harness({ socketFailuresBeforePoll: 0 });
+    const stop = channel.subscribe('cpu', {});
+    polls[0].reject(new RealtimeIncompatibleError('409'));
+    await tick();
+    channel.retryIncompatible();
+    expect(polls[1].query.get('wait_ms')).toBe('0');
+    polls[1].reject(new Error('temporarily unavailable'));
+    await tick();
+    expect(channel.status).toBe('incompatible');
+    expect(delays).toEqual([]);
+    channel.retryIncompatible();
+    expect(polls[2].query.get('wait_ms')).toBe('0');
+    polls[2].resolve({ protocol: 1, epoch: 'matching', seq: 9, reset: false, events: [], latest: [] });
+    await tick();
+    expect(channel.status).toBe('polling');
+    expect(polls[3].query.get('wait_ms')).toBe('25000');
+    expect(sockets).toHaveLength(0);
+    stop();
+    expect(polls[3].signal.aborted).toBe(true);
+  });
+
+  it('ignores a matching poll reply from canceled demand (HS2-WY8QZX)', async () => {
+    const { channel, polls } = harness({ socketFailuresBeforePoll: 0 });
+    const unsubscribe = channel.subscribe('cpu', {});
+    polls[0].reject(new RealtimeIncompatibleError('409'));
+    await tick();
+    channel.retryIncompatible();
+
+    const matching = { protocol: 1, epoch: 'matching', seq: 9, reset: false, events: [], latest: [] };
+    polls[1].resolve(matching);
+    unsubscribe();
+    const stop = channel.subscribe('cpu', {});
+    await tick();
+    expect(polls[1].signal.aborted).toBe(true);
+    expect(channel.status).toBe('connecting');
+    expect(polls[2].query.get('after')).toBeNull();
+
+    polls[2].resolve(matching);
+    await tick();
+    expect(channel.status).toBe('polling');
+    stop();
+  });
+
   it('falls back to the long poll only after the socket cannot connect, with the same semantics', async () => {
     const { channel, sockets, polls, releaseDelay } = harness();
     const latest: unknown[] = [],

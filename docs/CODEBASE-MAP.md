@@ -547,7 +547,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/feedback-prompt-edits.ts # Note ids of FEEDBACK NEEDED prompts the user explicitly opened with Edit Note; only their saves carry edit_feedback_prompt (HS2-ZXGEFE)
     src/source-stale-notice.ts # Stale-local-source-only detection plus bounded, persisted build-pair dismissals shared across project tabs (HS2-B84P1S, HS2-P54NS2)
     src/client-build.ts # Web client build id: the index.html meta tag name, validation, and reading the loaded/served id (HS2-KPJWBK); src/client-build-host.ts reads it from the host's pinned dist/index.html
-    src/client-update-notice.ts # Host-announced client build signal, loaded/served comparison, and the global pair-keyed dismissal of the newer-client notice (HS2-KPJWBK)
+    src/client-update-notice.ts # Host-announced client build and reload dismissal (HS2-KPJWBK), plus incompatible negotiated protocol state by project API route and channel (HS2-WY8QZX)
     src/ticket-usage-timeline.ts # Buckets a ticket's AI usage events into the timeline gaps and formats the per-gap labels and the per-model plus total usage breakdown (HS2-ZA7W6E, HS2-J14225)
     src/timeline-stage-estimate.ts # The actively worked ticket's in-progress timeline stage: phase-median time left, else claim ETA (HS2-ST6RN1)
     src/terminal-visibility.ts # Tolerant device-local named visibility groups, per-scope selection, CRUD, persisted shell/AI/chat type visibility and scoped bulk inclusion rules
@@ -683,7 +683,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/components/project-setup-warning-banner.tsx # Dismissible warning when opening a project skipped its setup refresh (HS2-0TXM8S)
     src/components/server-build-notice-banner.tsx # Dismissible info strip when a pinned host serves a project through a mismatched shared machine server it could not restart yet (HS2-46BKH7)
     src/components/source-stale-notice-banner.tsx # Dismissible info strip when workspace source is newer than the running server build but the client/server pair matches (HS2-B84P1S)
-    src/components/client-update-notice-banner.tsx # Dismissible info strip with Dismiss and flush-then-Reload when the host serves a newer web client bundle (HS2-KPJWBK)
+    src/components/client-update-notice-banner.tsx # Workspace update banner for a newer web bundle (HS2-KPJWBK) or a named server protocol mismatch (HS2-WY8QZX)
     src/components/notifications-paused-banner.tsx # Kerf StateBanner shown in every project while notifications are paused, with the waiting count and Resume (HS2-QYA9SC)
     src/components/project-strip-actions.tsx # ProjectTabBar zone content: dashboard-mode and Add-project borderless Kerf control groups of native buttons, declared rendersAs toolbar-control-group in kerf.components.json (HS2-PNCDAE)
     src/top-layer-overlay.ts # Opens marked manual-popover overlays (the magnified terminal) into the browser top layer as Kerf renders them (HS2-Z9PQSC)

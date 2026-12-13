@@ -21,6 +21,13 @@ HS2-F285CP covers the idle peer Close acknowledgment and abrupt EOF in
 release the broadcast subscription without advancing the replay cursor and
 leave the checkout live during its reconnect gap.
 
+HS2-WY8QZX: `clients/web/src/realtime-channel.test.ts` covers conflicting welcome and poll
+versions, no autonomous retry, reconnect while demand is absent or interrupted, and matching
+restart. `clients/web/src/client-update-notice.test.ts` separates peers, channels and browser
+bundle updates. `clients/web/src/peer-gateway.test.ts` preserves the socket frame and HTTP 409.
+`clients/web/tests/host-restart-session-recovery.spec.ts` checks the named notice and recovery
+for local and paired servers in the real workspace at wide, medium, narrow and return-to-wide.
+
 HS2-DJ4BX5: `scripts/instruction-policy.test.mjs` requires every tracked ESLint disable
 directive to carry a `-- reason` with an HS2 slug, caps disables per file at the current
 maximum, and rejects `prettier-ignore` directives in every tracked text file. Run-time

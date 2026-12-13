@@ -128,7 +128,10 @@ describe('HS2-H4REBS peer gateway', () => {
     expect((await unresolved.request('/remote-identity')).status).toBe(503);
   });
 
-  it('relays a peer change stream with its own session and never a secret', async () => {
+  it.each([
+    ['/ws/sync', 'hello', 'echo:hello'],
+    ['/rt/host/ws', '{"type":"hello","protocol":1}', '{"type":"incompatible","protocol":2}'],
+  ])('relays %s with its own session and preserves the upstream reply', async (path, requestText, replyText) => {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
     const listen = (server: Server) =>
       new Promise<number>((done) => {
@@ -141,7 +144,8 @@ describe('HS2-H4REBS peer gateway', () => {
     const seen = new Promise<{ url: string; cookie?: string; secret?: string }>((done) =>
       upstream.on('connection', (socket, request) => {
         socket.on('message', (data) => {
-          socket.send(`echo:${(data as Buffer).toString()}`);
+          const received = (data as Buffer).toString();
+          socket.send(received === requestText ? replyText : `unexpected:${received}`);
         });
         done({
           url: request.url ?? '',
@@ -155,7 +159,7 @@ describe('HS2-H4REBS peer gateway', () => {
     installPeerWebSocketGateway(gatewayServer, async () => `http://127.0.0.1:${machinePort}`);
     const gatewayPort = await listen(gatewayServer);
     try {
-      const caller = new WebSocket(`ws://127.0.0.1:${gatewayPort}/ws/sync?checkout=a&secret=smuggled`, {
+      const caller = new WebSocket(`ws://127.0.0.1:${gatewayPort}${path}?checkout=a&secret=smuggled`, {
         headers: { cookie: 'hs2_remote_session=synthetic', 'x-hotsheet-secret': 'smuggled' },
       });
       const reply = new Promise<string>((done) => {
@@ -164,10 +168,10 @@ describe('HS2-H4REBS peer gateway', () => {
         });
       });
       await new Promise((done) => caller.on('open', done));
-      caller.send('hello');
-      expect(await reply).toBe('echo:hello');
+      caller.send(requestText);
+      expect(await reply).toBe(replyText);
       expect(await seen).toEqual({
-        url: '/ws/sync?checkout=a',
+        url: `${path}?checkout=a`,
         cookie: 'hs2_remote_session=synthetic',
         secret: undefined,
       });
@@ -177,5 +181,16 @@ describe('HS2-H4REBS peer gateway', () => {
       await new Promise((done) => gatewayServer.close(done));
       await new Promise((done) => machine.close(done));
     }
+  });
+
+  it('preserves a peer protocol mismatch in the HTTP fallback (HS2-WY8QZX)', async () => {
+    vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
+    const mismatch = { code: 'realtime_protocol_mismatch', protocol: 2, error: 'Another realtime protocol' };
+    const response = await host(vi.fn<typeof fetch>(async () => Response.json(mismatch, { status: 409 }))).request(
+      'https://peer.example.ts.net/rt/host/poll?protocol=1',
+      { headers: { cookie: 'hs2_remote_session=synthetic' } },
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual(mismatch);
   });
 });

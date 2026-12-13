@@ -548,9 +548,10 @@
       "id": "client-update-notice-banner",
       "name": "ClientUpdateNoticeBanner",
       "kind": "component",
-      "purpose": "Dismissible info strip with a flush-then-Reload action when the host serves a newer web client bundle than this page loaded (HS2-KPJWBK).",
+      "purpose": "Workspace notice with reload actions for a newer web bundle (HS2-KPJWBK), or a named rebuild instruction for an incompatible server protocol (HS2-WY8QZX).",
       "useWhen": [
-        "The host announced a web client build that differs from the bundle this page loaded."
+        "The host announced a web client build that differs from the bundle this page loaded.",
+        "The current workspace's server uses another real-time protocol version."
       ],
       "avoidWhen": [
         "The interaction does not need Hot Sheet's domain-specific ClientUpdateNoticeBanner behavior."

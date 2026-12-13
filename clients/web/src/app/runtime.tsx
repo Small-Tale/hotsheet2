@@ -78,6 +78,7 @@ import {
   isRemoteClient,
   stampedBrowserAuthMode,
 } from '../client-origin';
+import { createServerProtocolNotices } from '../client-update-notice';
 import { createLocalRunStarts, mergeRefreshedCommandRuns } from '../command-run-refresh';
 import { type AiFeedbackDialogState } from '../components/ai-feedback-dialog';
 import { APP_WORKBENCH_ID } from '../components/app-shell';
@@ -5895,7 +5896,12 @@ export async function startHotSheetWebClient() {
     },
     remoteHostHealth,
   );
-  const realtimeChannels = createRealtimeChannels((apiPath) => new Api(apiPath, '', { trackBusy: false }));
+  const serverProtocolNotices = createServerProtocolNotices();
+  const realtimeChannels = createRealtimeChannels((apiPath) => new Api(apiPath, '', { trackBusy: false }), {
+    reportProtocol: (apiPath, channel, incompatible) => {
+      serverProtocolNotices.report(apiPath, channel, incompatible);
+    },
+  });
   const createProjectCpuFeed = (apiPath: string) => {
     const poll = () => createHostCpuFeed(() => new Api(apiPath, '', { trackBusy: false }));
     return apiPath ? createChannelHostCpuFeed(() => realtimeChannels.get(apiPath, 'host'), poll) : poll();
@@ -6225,6 +6231,7 @@ export async function startHotSheetWebClient() {
         projectSessionRecovery.forget(projectId);
       }
     },
+    realtimeChannels,
     projectSessionLost: (lost) => {
       projectSessionRecovery.lost(lost);
     },
@@ -8330,6 +8337,11 @@ export async function startHotSheetWebClient() {
       );
     },
     remoteStreamsDown,
+    incompatibleServerName: (target) => {
+      if (!serverProtocolNotices.requiresRebuild(target.apiPath)) return undefined;
+      if (isRemoteProjectId(target.id)) return target.remoteHost ?? target.name;
+      return hostHealth.state.value.snapshot?.host.name ?? 'This Computer';
+    },
     projectTabClaimClock,
     projectTerminalDrawerProps,
     projectTicketCounts,

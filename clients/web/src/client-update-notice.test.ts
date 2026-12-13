@@ -4,6 +4,7 @@ import {
   clientUpdateAvailable,
   clientUpdateNoticeDismissed,
   clientUpdateNoticeKey,
+  createServerProtocolNotices,
   dismissClientUpdateNotice,
   hostClientBuild,
   noteHostClientBuild,
@@ -76,4 +77,20 @@ describe('newer client notice (HS2-KPJWBK)', () => {
     dismissClientUpdateNotice('bundle-a', undefined, { setItem: () => undefined });
     expect(clientUpdateNoticeDismissed.value).toBeUndefined();
   });
+});
+
+it('keeps protocol notices separate by project route and channel (HS2-WY8QZX)', () => {
+  const notices = createServerProtocolNotices();
+  notices.report('/local', 'host', true);
+  notices.report('/peer', 'host', true);
+  notices.report('/peer', 'tickets', true);
+  noteHostClientBuild('bundle-a');
+  expect(notices.requiresRebuild('/peer')).toBe(true);
+  notices.report('/local', 'host', false);
+  expect(notices.requiresRebuild('/local')).toBe(false);
+  expect(notices.requiresRebuild('/peer')).toBe(true);
+  notices.report('/peer', 'host', false);
+  expect(notices.requiresRebuild('/peer')).toBe(true);
+  notices.report('/peer', 'tickets', false);
+  expect(notices.requiresRebuild('/peer')).toBe(false);
 });

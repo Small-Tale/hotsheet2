@@ -67,6 +67,8 @@ export interface RealtimeChannelOptions {
 const SOCKET_OPEN = 1;
 const DEFAULT_SOCKET_FAILURES_BEFORE_POLL = 2;
 const DEFAULT_POLL_WAIT_MS = 25_000;
+const RECOVERY_WELCOME_TIMEOUT_MS = 10_000;
+type RealtimeTransport = 'socket' | 'poll';
 /** Reads `aborted` afresh: an abort can land during any `await`, which narrowing cannot see. */
 const isAborted = (signal: AbortSignal) => signal.aborted;
 
@@ -85,6 +87,7 @@ export class RealtimeChannel {
   /** Ends the current socket session as if it closed (the liveness check). */
   private endSocket: (() => void) | undefined;
   private heartbeatMs = 0;
+  private incompatible: { transport: RealtimeTransport; retryWhenDemanded: boolean } | undefined;
   private readonly delay: BackoffDelay;
   private readonly setTimer: (callback: () => void, ms: number) => number;
   private readonly clearTimer: (timer: number) => void;
@@ -136,13 +139,32 @@ export class RealtimeChannel {
 
   /** Stop everything; later subscribes start again. */
   close(): void {
+    this.incompatible = undefined;
     this.stop('idle');
   }
 
+  /** Retry a mismatch once, when the project's existing authenticated stream reconnects (HS2-WY8QZX). */
+  retryIncompatible(): void {
+    if (!this.incompatible || this.run) return;
+    this.incompatible.retryWhenDemanded = true;
+    this.startAuthorizedRecovery();
+  }
+
+  private startAuthorizedRecovery(): void {
+    if (!this.incompatible?.retryWhenDemanded || !this.subscribers.size) return;
+    this.incompatible.retryWhenDemanded = false;
+    this.start(this.incompatible.transport);
+  }
+
   private topicsChanged(change: { subscribe?: string[]; unsubscribe?: string[] }): void {
-    if (this.currentStatus === 'incompatible') return;
     if (!this.subscribers.size) {
-      this.stop('idle');
+      // Keep an interrupted probe available for renewed demand, without running it in the background.
+      if (this.incompatible && this.run) this.incompatible.retryWhenDemanded = true;
+      this.stop(this.incompatible ? 'incompatible' : 'idle');
+      return;
+    }
+    if (this.currentStatus === 'incompatible') {
+      this.startAuthorizedRecovery();
       return;
     }
     if (!this.run) {
@@ -183,24 +205,29 @@ export class RealtimeChannel {
     socket.close();
   }
 
-  private start(): void {
+  private start(recovery?: RealtimeTransport): void {
     const run = new AbortController();
     this.run = run;
-    void this.loop(run.signal);
+    void this.loop(run.signal, recovery);
   }
 
-  private async loop(signal: AbortSignal): Promise<void> {
+  private async loop(signal: AbortSignal, recovery?: RealtimeTransport): Promise<void> {
     const limit = this.options.socketFailuresBeforePoll ?? DEFAULT_SOCKET_FAILURES_BEFORE_POLL;
     let failures = 0,
-      openFailures = 0;
+      openFailures = recovery === 'poll' ? limit : 0;
     while (!signal.aborted) {
       this.setStatus('connecting');
-      const outcome = openFailures < limit ? await this.socketSession(signal) : await this.pollSession(signal);
+      const usePoll = openFailures >= limit;
+      const outcome = usePoll
+        ? await this.pollSession(signal, recovery !== undefined)
+        : await this.socketSession(signal, recovery !== undefined);
       if (isAborted(signal)) return;
-      if (outcome === 'incompatible') {
+      if (outcome === 'incompatible' || (recovery !== undefined && outcome !== 'opened')) {
+        this.incompatible = { transport: usePoll ? 'poll' : 'socket', retryWhenDemanded: false };
         this.stop('incompatible');
         return;
       }
+      recovery = undefined;
       if (outcome === 'opened') {
         failures = 0;
         openFailures = 0;
@@ -215,7 +242,10 @@ export class RealtimeChannel {
   }
 
   /** One socket from open to close: `opened` if it got its welcome, `unopened` if it never opened. */
-  private socketSession(signal: AbortSignal): Promise<'opened' | 'unopened' | 'failed' | 'incompatible'> {
+  private socketSession(
+    signal: AbortSignal,
+    recovering: boolean,
+  ): Promise<'opened' | 'unopened' | 'failed' | 'incompatible'> {
     return new Promise((resolve) => {
       let socket: RealtimeSocket;
       try {
@@ -230,7 +260,13 @@ export class RealtimeChannel {
       // HS2-4CTS4B: the topics `hello` listed. A topic subscribed or dropped after `hello` and
       // before `welcome` is not sent then (the session is not open yet); it is sent on `welcome`.
       let helloTopics: readonly string[] = [];
+      let recoveryTimer: number | undefined;
+      const clearRecoveryTimer = () => {
+        if (recoveryTimer !== undefined) this.clearTimer(recoveryTimer);
+        recoveryTimer = undefined;
+      };
       const finish = (outcome: 'opened' | 'unopened' | 'failed' | 'incompatible') => {
+        clearRecoveryTimer();
         signal.removeEventListener('abort', aborted);
         if (this.socket === socket) this.dropSocket();
         resolve(outcome);
@@ -239,6 +275,10 @@ export class RealtimeChannel {
         finish('failed');
       };
       signal.addEventListener('abort', aborted, { once: true });
+      if (recovering)
+        recoveryTimer = this.setTimer(() => {
+          finish('failed');
+        }, RECOVERY_WELCOME_TIMEOUT_MS);
       this.endSocket = () => {
         finish(welcomed ? 'opened' : 'failed');
       };
@@ -257,6 +297,12 @@ export class RealtimeChannel {
         this.armLiveness(socket);
         switch (message.type) {
           case 'welcome':
+            if (message.protocol !== REALTIME_PROTOCOL) {
+              finish('incompatible');
+              break;
+            }
+            clearRecoveryTimer();
+            this.incompatible = undefined;
             welcomed = true;
             this.heartbeatMs = message.heartbeat_ms;
             this.armLiveness(socket);
@@ -308,7 +354,7 @@ export class RealtimeChannel {
   }
 
   /** Long polls until one fails: `opened` after any successful reply. */
-  private async pollSession(signal: AbortSignal): Promise<'opened' | 'failed' | 'incompatible'> {
+  private async pollSession(signal: AbortSignal, recovering: boolean): Promise<'opened' | 'failed' | 'incompatible'> {
     let answered = false;
     while (!signal.aborted) {
       const wake = new AbortController();
@@ -318,9 +364,14 @@ export class RealtimeChannel {
       };
       signal.addEventListener('abort', abortWake, { once: true });
       try {
-        const query = this.cursor.pollQuery(this.topics, this.options.pollWaitMs ?? DEFAULT_POLL_WAIT_MS);
-        const reply = parsePollReply(await this.options.poll(this.options.channel, query, wake.signal));
-        if (!reply || reply.protocol !== REALTIME_PROTOCOL) return 'failed';
+        const wait = recovering && !answered ? 0 : (this.options.pollWaitMs ?? DEFAULT_POLL_WAIT_MS);
+        const query = this.cursor.pollQuery(this.topics, wait);
+        const payload = await this.options.poll(this.options.channel, query, wake.signal);
+        if (isAborted(wake.signal)) continue;
+        const reply = parsePollReply(payload);
+        if (!reply) return 'failed';
+        if (reply.protocol !== REALTIME_PROTOCOL) return 'incompatible';
+        this.incompatible = undefined;
         answered = true;
         this.setStatus('polling');
         if (reply.reset) this.reset(reply.epoch, reply.seq);
@@ -329,9 +380,9 @@ export class RealtimeChannel {
         for (const latest of reply.latest) this.deliverLatest(latest);
         this.cursor.advance(reply.seq);
       } catch (reason) {
+        // A topic change aborts this wait; the loop starts a new poll only if the channel still owns demand.
+        if (isAborted(wake.signal)) continue;
         if (reason instanceof RealtimeIncompatibleError) return 'incompatible';
-        // A topic change aborts the wait; poll again at once with the new topics.
-        if (isAborted(wake.signal) && !isAborted(signal)) continue;
         return answered ? 'opened' : 'failed';
       } finally {
         signal.removeEventListener('abort', abortWake);

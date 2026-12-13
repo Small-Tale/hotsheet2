@@ -992,6 +992,10 @@ padding. The cleanup notice passes one app-owned Dismiss/Delete action group to 
 primitive's single action slot, preserving responsive wrapping without duplicating the
 shared banner anatomy.
 
+The workspace update notice uses the same banner slot for a newer web bundle or an
+incompatible server protocol (HS2-WY8QZX). The protocol message names the selected
+project's server and asks the person to rebuild and restart Hot Sheet on that machine.
+
 ## 3. Ticket workspace
 
 ### 3.1 `Workspace` — feature floor
