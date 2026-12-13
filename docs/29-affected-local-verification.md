@@ -646,6 +646,41 @@ state without claiming or creating directories. An empty custom directory can be
 claimed once and reused by the same worktree. A populated unmarked custom
 directory requires a fresh path. This policy does not change hosted CI commands.
 
+When redirecting Mac gate scratch, start with a private directory on a
+sandbox-writable path such as `mktemp -d /private/tmp/hs2-gate.XXXXXX`.
+If the sandbox permits writing to an external volume, create the scratch
+directory outside the repository and every linked checkout. A short symlink
+from a private directory in `/private/tmp` can keep fixture socket paths short.
+The standalone formatter fixture runs Cargo from its scratch package. Cargo
+discovers the workspace from the package's physical directory, so an alias into
+a checkout still puts the package under the checkout's `Cargo.toml`, where
+Cargo rejects it (HS2-49V675).
+
+In a dedicated gate launcher, set `HS2_SCRATCH_DIR` to the absolute path of the
+private directory or its short alias. Before invoking `scripts/check.sh`, check
+its physical ancestry and pass the same chosen path to each temporary directory
+variable:
+
+```sh
+case "${HS2_SCRATCH_DIR:-}" in
+  /*) ;;
+  *) printf '%s\n' 'Set HS2_SCRATCH_DIR to an absolute private directory.' >&2; exit 1 ;;
+esac
+hs2_scratch=$(cd -P -- "$HS2_SCRATCH_DIR" && pwd -P) || exit 1
+hs2_ancestor=$hs2_scratch
+while :; do
+  if [ -f "$hs2_ancestor/Cargo.toml" ]; then
+    printf 'Choose scratch outside this Cargo tree: %s\n' "$hs2_ancestor" >&2
+    exit 1
+  fi
+  [ "$hs2_ancestor" = / ] && break
+  hs2_ancestor=$(dirname "$hs2_ancestor")
+done
+export TMPDIR="$HS2_SCRATCH_DIR" TMP="$HS2_SCRATCH_DIR" TEMP="$HS2_SCRATCH_DIR"
+```
+
+With ordinary system scratch, leave the temporary directory settings alone.
+
 Before forming a plan or launching a check, the gate verifies the Rust and Cargo
 releases and Cargo Clippy version selected by the login shell against
 `rust-toolchain.toml` (HS2-YHG5HC). A mismatch reports the selected and expected
