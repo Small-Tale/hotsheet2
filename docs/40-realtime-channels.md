@@ -203,7 +203,18 @@ use the existing scoped dashboard read. The native ring's shared event cursor co
 invalidations across Terminal and legacy delivery. Resets and authenticated legacy reconnects
 reconcile the state and discard the earlier replay stamps where applicable. The key follows the
 bridge's supervised server across process replacement. It carries no address or credential and
-confers no access. Paired and remote browsers, terminal rename, and older bridge responses use
+confers no access.
+
+### Reviewed desktop remote terminal control (HS2-3Z0TNH)
+
+On the desktop, two approved checkouts on the same remote binding and credential revision share
+one Terminal control subscription. The bridge supplies an opaque grouping key after the
+authenticated open. A separate binding always uses its own subscription even if it names the
+same peer. A new credential revision gets a fresh key and cursor. Each representative uses the
+existing project authentication. Terminal WebSocket and fallback poll requests also present
+their opaque scope, which the bridge checks against the open tab. The bridge also discards a
+pending poll reply after a close or approval change. Checkout-scoped Host topics continue to
+use their own routes. The paired browser host, terminal rename, and older bridge responses use
 the existing legacy path. PTY output and input still use their own visible viewport sockets.
 
 ## 40.9 Mirroring the change ring (HS2-MA5VQA, stage 1)

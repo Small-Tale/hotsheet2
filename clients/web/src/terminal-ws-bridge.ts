@@ -19,7 +19,8 @@ import { closeLikeUpstream } from './ws-close-relay';
 const browserAttach = /^\/__hotsheet\/project-api\/([^/]+)\/terminals\/([^/]+)\/attach$/;
 const browserSync = /^\/__hotsheet\/project-api\/([^/]+)\/ws\/sync$/;
 /** A real-time channel socket (HS2-78H260, docs/40); it reaches the project's server like `/ws/sync`. */
-const browserRealtime = /^\/__hotsheet\/project-api\/([^/]+)\/rt\/(tickets|host|terminal)\/ws$/;
+const browserRealtime =
+  /^\/__hotsheet\/project-api\/([^/]+)\/(?:terminal-control\/([^/]+)\/)?rt\/(tickets|host|terminal)\/ws$/;
 type TargetResolver = (projectId: string, terminalId: string) => string | undefined | Promise<string | undefined>;
 type SyncTargetResolver = (projectId: string, client?: string) => string | undefined | Promise<string | undefined>;
 
@@ -87,14 +88,17 @@ export async function browserProjectWebSocketTarget(
     // The project's authenticated server address, with the channel's path in place of the change
     // stream's. The host channel (Systems capacity) and the tickets channel (orchestration target
     // lines, HS2-PYP3P1, timeline, HS2-MA5VQA, run events, HS2-MV2YGD, and worker views, HS2-RK9DY5)
-    // use the server-side session's checkout; the terminal channel has none.
+    // use the server-side session's checkout; the terminal channel has none. A terminal-control
+    // scope (HS2-3Z0TNH) only ever names the terminal channel.
+    const [, project, terminalControl, channel] = realtime;
+    if (terminalControl && channel !== 'terminal') return undefined;
     try {
-      const resolved = await resolveSync(decodeURIComponent(realtime[1]));
+      const resolved = await resolveSync(decodeURIComponent(project));
       if (resolved === undefined) return undefined;
       const target = new URL(resolved);
-      target.pathname = `/rt/${realtime[2]}/ws`;
+      target.pathname = `/rt/${channel}/ws`;
       target.searchParams.delete('client');
-      if (realtime[2] === 'terminal') target.searchParams.delete('checkout');
+      if (channel === 'terminal') target.searchParams.delete('checkout');
       return target.toString();
     } catch {
       return undefined;
@@ -516,11 +520,20 @@ export function installProjectWebSocketBridge(
             refuseUpgrade(socket);
             return;
           }
-          const project = new URL(request.url ?? '/', 'http://localhost').pathname.match(
-            /\/__hotsheet\/project-api\/([^/]+)\//,
-          )?.[1];
-          const remoteOptions = project ? await projectRemoteWebSocketOptions(decodeURIComponent(project)) : undefined;
+          const pathname = new URL(request.url ?? '/', 'http://localhost').pathname;
+          const project = pathname.match(/\/__hotsheet\/project-api\/([^/]+)\//)?.[1];
+          const controlId = pathname.match(browserRealtime)?.[2];
+          const remoteOptions = project
+            ? await projectRemoteWebSocketOptions(
+                decodeURIComponent(project),
+                controlId ? { id: controlId, upstream: target } : undefined,
+              )
+            : undefined;
           if (socket.destroyed) return;
+          if (controlId && !remoteOptions) {
+            refuseUpgrade(socket);
+            return;
+          }
           browserServer.handleUpgrade(request, socket, head, (browser) => {
             const upstream = new WebSocket(target, {
                 headers: remoteOptions?.headers ?? upstreamHeaders,

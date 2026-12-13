@@ -7,8 +7,15 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
 
-import { closeRemoteServerSessions, projectSessionRegistry, proxyProjectRequest } from '../project-bridge';
+import {
+  closeRemoteServerSessions,
+  openReviewedRemoteProject,
+  projectRemoteWebSocketOptions,
+  projectSessionRegistry,
+  proxyProjectRequest,
+} from '../project-bridge';
 import { installProjectWebSocketBridge } from '../terminal-ws-bridge';
+import { type RemoteServerView, useRemoteRegistryServer } from './host';
 import { remoteProjectId } from './identity';
 
 const first = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -278,7 +285,10 @@ function webSocketText(data: WebSocket.RawData): string {
 }
 
 /** A synthetic reviewed server: checkout roots, a terminal list, and a PTY attach socket. */
-async function fakeTerminalHost(roots: Record<string, string>): Promise<FakeTerminalHost> {
+async function fakeTerminalHost(
+  roots: Record<string, string>,
+  beforeControlPoll?: () => Promise<void>,
+): Promise<FakeTerminalHost> {
   const host: FakeTerminalHost = { origin: '', requests: [], upgrades: [], terminals: [] };
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -298,6 +308,11 @@ async function fakeTerminalHost(roots: Record<string, string>): Promise<FakeTerm
       if (checkout) {
         const id = decodeURIComponent(checkout[1]);
         response.end(JSON.stringify({ id, root: roots[id], alias: id, stores: [] }));
+      } else if (path === '/rt/terminal/poll') {
+        if (beforeControlPoll) void beforeControlPoll().then(() => response.end(JSON.stringify({ events: [] })));
+        else response.end(JSON.stringify({ events: [] }));
+      } else if (path === '/compatibility') {
+        response.end(JSON.stringify({ generation: 'hs2', protocol: { min: 1, max: 1 } }));
       } else if (path === '/terminals' && request.method === 'POST') {
         const body = JSON.parse(text) as { cwd: string };
         const created = { id: `t${host.terminals.length + 1}`, alive: true, busy: false, launch_cwd: body.cwd };
@@ -528,4 +543,135 @@ describe('HS2-PPHJMZ remote terminal transport', () => {
     expect((await proxied(api, '/close', { method: 'POST' })).status).toBe(200);
     expect(await list(app)).toEqual([{ id: 't1', alive: true, busy: false, launch_cwd: app }]);
   });
+});
+
+it('HS2-3Z0TNH admits one desktop control scope per reviewed remote credential generation', async () => {
+  let parkPoll = false;
+  let pollWaiting = () => {};
+  let resumePoll = () => {};
+  const started = new Promise<void>((resolve) => {
+    pollWaiting = resolve;
+  });
+  const resume = new Promise<void>((resolve) => {
+    resumePoll = resolve;
+  });
+  const shared = await fakeTerminalHost({ app: '/srv/app', api: '/srv/api' }, async () => {
+    if (parkPoll) {
+      pollWaiting();
+      await resume;
+    }
+  });
+  const separate = await fakeTerminalHost({ app: '/srv/app' });
+  const binding = (id: string, origin: string): RemoteServerView => ({
+    id,
+    label: 'Synthetic',
+    origin,
+    revision: 1,
+    identity: { server_id: first, ca_fingerprint: null },
+    revoked: false,
+    last_failure: null,
+    last_confirmed_checkouts: [],
+    stale: false,
+  });
+  const entries = [binding(first, shared.origin), binding(second, separate.origin)];
+  const previousMode = process.env.HOTSHEET_BROWSER_AUTH_MODE;
+  const setRegistry = async () =>
+    writeFile(join(process.env.HOTSHEET_HOME!, 'remotes.json'), JSON.stringify({ servers: entries }));
+  const open = (id: string, checkout: string) => openReviewedRemoteProject(id, checkout);
+  const port = await terminalBridge();
+  const openControl = (apiPath: string, scope: string) => {
+    const browser = new WebSocket(`ws://127.0.0.1:${port}${apiPath}/terminal-control/${scope}/rt/terminal/ws`);
+    clients.push(browser);
+    return browser;
+  };
+  const connect = async (project: Awaited<ReturnType<typeof open>>) => {
+    const browser = openControl(project.apiPath, project.remoteTerminalControlId!);
+    const [frame] = (await once(browser, 'message')) as [WebSocket.RawData];
+    expect(webSocketText(frame)).toBe('replay');
+    return browser;
+  };
+
+  await writeRemoteRegistry(entries);
+  await setRegistry();
+  useRemoteRegistryServer(async (_method, path) => {
+    const entry = entries.find((item) => path.startsWith('/remotes/' + item.id + '/'));
+    if (!entry) return new Response(null, { status: 404 });
+    if (path.endsWith('/checkouts'))
+      return Response.json({
+        remote: entry,
+        checkouts: ['app', 'api'].map((id) => ({ id, name: id, state: 'available', sources: [] })),
+      });
+    if (path.endsWith('/bridge-connection'))
+      return Response.json({
+        binding: entry,
+        credentials: {
+          bearer_secret: `session:fixture-${entry.id}-${entry.revision}`,
+          session_origin: 'http://localhost:4175',
+          session_csrf: 'synthetic-csrf',
+        },
+      });
+    return new Response(null, { status: 404 });
+  });
+  try {
+    delete process.env.HOTSHEET_BROWSER_AUTH_MODE;
+    const [app, api, other] = await Promise.all([open(first, 'app'), open(first, 'api'), open(second, 'app')]);
+    expect(app.remoteTerminalControlId).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(api.remoteTerminalControlId).toBe(app.remoteTerminalControlId);
+    expect(other.remoteTerminalControlId).toBeTruthy();
+    expect(other.remoteTerminalControlId).not.toBe(app.remoteTerminalControlId);
+
+    const appSocket = await connect(app);
+    const apiSocket = await connect(api);
+    const otherSocket = await connect(other);
+    expect(shared.upgrades.map(({ url }) => url)).toEqual(['/rt/terminal/ws', '/rt/terminal/ws']);
+    expect(shared.upgrades[0]).toEqual(shared.upgrades[1]);
+    expect(separate.upgrades[0]?.cookie).not.toBe(shared.upgrades[0]?.cookie);
+
+    entries[0] = { ...entries[0], revision: 2 };
+    await setRegistry();
+    const stale = openControl(api.apiPath, api.remoteTerminalControlId!);
+    const [error] = (await once(stale, 'error')) as [Error];
+    expect(error.message).toBe('Unexpected server response: 404');
+    expect(shared.upgrades).toHaveLength(2);
+
+    const closed = [once(appSocket, 'close'), once(apiSocket, 'close')];
+    closeRemoteServerSessions(first);
+    await Promise.all(closed);
+    expect(otherSocket.readyState).toBe(WebSocket.OPEN);
+
+    const updated = await open(first, 'app');
+    expect(updated.remoteTerminalControlId).toBeTruthy();
+    expect(updated.remoteTerminalControlId).not.toBe(app.remoteTerminalControlId);
+    const [replacedError] = (await once(openControl(app.apiPath, app.remoteTerminalControlId!), 'error')) as [Error];
+    expect(replacedError.message).toBe('Unexpected server response: 404');
+    const poll = (scope: string) => proxied(app.id, `/terminal-control/${scope}/rt/terminal/poll`);
+    expect((await poll(app.remoteTerminalControlId!)).status).toBe(404);
+    expect((await poll(updated.remoteTerminalControlId!)).status).toBe(200);
+    expect(shared.requests.filter((request) => request.path.endsWith('/poll')).map(({ path }) => path)).toEqual([
+      '/rt/terminal/poll',
+    ]);
+    expect(
+      await projectRemoteWebSocketOptions(app.id, {
+        id: updated.remoteTerminalControlId!,
+        upstream: separate.origin.replace(/^http:/, 'ws:') + '/rt/terminal/ws',
+      }),
+    ).toBeUndefined();
+    await connect(updated);
+    expect(shared.upgrades[2]?.cookie).not.toBe(shared.upgrades[0]?.cookie);
+
+    parkPoll = true;
+    const pending = poll(updated.remoteTerminalControlId!);
+    await started;
+    closeRemoteServerSessions(first);
+    resumePoll();
+    expect((await pending).status).toBe(404);
+
+    process.env.HOTSHEET_BROWSER_AUTH_MODE = 'remote';
+    expect((await open(first, 'api')).remoteTerminalControlId).toBeUndefined();
+  } finally {
+    resumePoll();
+    useRemoteRegistryServer(undefined);
+    if (previousMode === undefined) delete process.env.HOTSHEET_BROWSER_AUTH_MODE;
+    else process.env.HOTSHEET_BROWSER_AUTH_MODE = previousMode;
+  }
 });

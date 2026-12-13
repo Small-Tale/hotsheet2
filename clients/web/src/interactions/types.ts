@@ -21,6 +21,8 @@ export interface Project {
   changeMuxPath?: string;
   /** The local bridge's opaque terminal-control owner, shared by this supervised server. */
   terminalControlServerId?: string;
+  /** The desktop bridge’s opaque terminal control scope for one reviewed remote credential revision. */
+  remoteTerminalControlId?: string;
   /** HS2-CW8EY3: a remote project's machine, as its tab names it; absent for a local project. */
   remoteHost?: string;
   compatibility: CompatibilityAssessment;

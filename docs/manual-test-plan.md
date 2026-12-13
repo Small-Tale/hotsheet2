@@ -688,6 +688,13 @@ attention and shows the existing question. Closing the other checkout preserves 
 on the remaining project. Verify the hidden viewport still has no I/O socket and the
 last project closure ends the control connection.
 
+**Reviewed remote terminal control (HS2-3Z0TNH).** On the desktop, open two checkouts on the
+same reviewed remote approval and leave the drawer parked. A question from either checkout
+should appear while both tabs share one Terminal control socket. Close the tab that owns the
+socket and verify a new question arrives through the surviving tab. Closing both tabs ends
+their subscription. A separately approved binding keeps its own connection, including when an
+alias points at the same peer.
+
 1. Attach macOS and iOS-sized viewers to the same remote terminal.
 2. Interact with each terminal in turn and verify the configured sizing policy and lease
    expiry without oscillation. Move keyboard focus to surrounding app controls and confirm

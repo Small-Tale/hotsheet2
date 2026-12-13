@@ -120,6 +120,45 @@ describe('HS2-3Z0TNH terminal control', () => {
     expect(refresh.mock.calls.flat()).toEqual([first, second]);
   });
 
+  it('groups desktop remote tabs by reviewed binding, hands off, and replaces a stale revision', () => {
+    const { control, refresh, connections, emit } = fixture();
+    const app = { ...paired, remoteTerminalControlId: 'generation' };
+    const api = { ...app, id: paired.id + '-other-checkout', apiPath: '/projects/remote-api' };
+    const samePeerOtherApproval = {
+      ...api,
+      id: 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAW:remote-checkout',
+      apiPath: '/projects/remote-separate',
+      remoteTerminalControlId: 'separate',
+    };
+
+    control.sync([first, app, api, samePeerOtherApproval]);
+    expect(connections.map(({ apiPath }) => apiPath)).toEqual([
+      first.apiPath,
+      app.apiPath + '/terminal-control/generation',
+      samePeerOtherApproval.apiPath + '/terminal-control/separate',
+    ]);
+    emit(1, 20);
+    expect(refresh.mock.calls.flat()).toEqual([app, api]);
+    expect(control.legacyNeedsRefresh(api, [question(20)])).toBe(false);
+    expect(control.legacyNeedsRefresh(samePeerOtherApproval, [question(20)])).toBe(true);
+
+    refresh.mockClear();
+    control.sync([first, api, samePeerOtherApproval]);
+    expect(connections[1].unsubscribe).toHaveBeenCalledOnce();
+    expect(connections[3].apiPath).toBe(api.apiPath + '/terminal-control/generation');
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(api);
+
+    refresh.mockClear();
+    const newRevision = { ...api, remoteTerminalControlId: 'new-revision' };
+    control.sync([first, newRevision, samePeerOtherApproval]);
+    expect(connections[3].unsubscribe).toHaveBeenCalledOnce();
+    expect(connections[4].apiPath).toBe(api.apiPath + '/terminal-control/new-revision');
+    emit(3, 21);
+    expect(refresh).not.toHaveBeenCalled();
+    emit(4, 1);
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(newRevision);
+  });
+
   it('retains legacy reads for older and paired sessions and independent MCP presence', () => {
     const { control, refresh, connections } = fixture();
     control.sync([old, paired, first]);

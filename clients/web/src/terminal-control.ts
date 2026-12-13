@@ -19,7 +19,7 @@ const dashboardKinds = new Set([
   'terminal_feedback_primary',
 ]);
 
-type ControlProject = Pick<Project, 'id' | 'apiPath' | 'terminalControlServerId'>;
+type ControlProject = Pick<Project, 'id' | 'apiPath' | 'terminalControlServerId' | 'remoteTerminalControlId'>;
 type Channel = Pick<RealtimeChannel, 'subscribe' | 'retryIncompatible'>;
 
 interface Connection {
@@ -35,7 +35,14 @@ interface ServerSubscription<T> {
 }
 
 function serverId(project: ControlProject): string | undefined {
-  return isRemoteProjectId(project.id) ? undefined : project.terminalControlServerId;
+  if (!isRemoteProjectId(project.id)) return project.terminalControlServerId;
+  const id = project.remoteTerminalControlId;
+  return id ? 'remote:' + id : undefined;
+}
+
+function controlPath(project: ControlProject): string {
+  if (!isRemoteProjectId(project.id) || !project.remoteTerminalControlId) return project.apiPath;
+  return project.apiPath + '/terminal-control/' + encodeURIComponent(project.remoteTerminalControlId);
 }
 
 function acceptEvent(recentEvents: Map<string, Set<string>>, projectId: string, key: string): boolean {
@@ -50,7 +57,7 @@ function acceptEvent(recentEvents: Map<string, Set<string>>, projectId: string, 
   return true;
 }
 
-/** One demand-driven terminal control channel per admitted local server (HS2-3Z0TNH). */
+/** One demand-driven terminal control channel per admitted local server or reviewed desktop remote binding (HS2-3Z0TNH). */
 export function createTerminalControl<T extends ControlProject>(
   connect: (apiPath: string) => Channel,
   refresh: (project: T) => void,
@@ -115,9 +122,9 @@ export function createTerminalControl<T extends ControlProject>(
       for (const projectId of server.recentEvents.keys())
         if (!members.has(projectId)) server.recentEvents.delete(projectId);
       const currentPath = server.connection?.apiPath;
-      if ([...members.values()].some((project) => project.apiPath === currentPath)) continue;
+      if ([...members.values()].some((project) => controlPath(project) === currentPath)) continue;
       const first = members.values().next().value;
-      if (first) follow(server, first.apiPath);
+      if (first) follow(server, controlPath(first));
     }
   }
 

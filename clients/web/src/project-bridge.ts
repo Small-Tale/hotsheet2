@@ -96,6 +96,8 @@ export interface ProjectSession {
   changeMuxPath?: string;
   /** An opaque scope shared only by admitted local opens on the same supervised server. */
   terminalControlServerId?: string;
+  /** An opaque scope shared by desktop opens using the same reviewed remote credential revision. */
+  remoteTerminalControlId?: string;
   /** HS2-CW8EY3: a remote project's machine, as its tab names it; absent for a local project. */
   remoteHost?: string;
   compatibility: CompatibilityAssessment;
@@ -149,6 +151,7 @@ interface SessionTarget {
     bindingRevision: number;
     checkoutId: string;
     connection: PrivateRemoteConnection;
+    terminalControlId?: string;
     /** The checkout's root on the remote host, read once for terminal launch and ownership. */
     root?: string;
     /** Ticket stores linked by that checkout, for store-root AI connections. */
@@ -1944,11 +1947,13 @@ export async function openReviewedRemoteProject(bindingId: string, checkoutId: s
   )
     throw new Error('The remote server changed during project open. Retry discovery.');
   const id = remoteProjectId(bindingId, checkoutId);
-  const target: SessionTarget = {
-    url: connection.binding.origin,
-    secret: '',
-    remote: { bindingId, bindingRevision: connection.binding.revision, checkoutId, connection },
+  const remote: NonNullable<SessionTarget['remote']> = {
+    bindingId,
+    bindingRevision: connection.binding.revision,
+    checkoutId,
+    connection,
   };
+  const target: SessionTarget = { url: connection.binding.origin, secret: '', remote };
   sessions.set(id, target);
   for (const wake of remoteSessionWaiters.get(id) ?? []) wake();
   try {
@@ -1960,6 +1965,9 @@ export async function openReviewedRemoteProject(bindingId: string, checkoutId: s
     const metadata = response.ok ? parseServerCompatibility(await response.json()) : undefined;
     const compatibility = assessCompatibility(metadata);
     requireCompatibleServer(compatibility);
+    const terminalControlId =
+      response.ok && sessions.get(id) === target ? reviewedRemoteTerminalControlId(remote) : undefined;
+    remote.terminalControlId = terminalControlId;
     return {
       id,
       root: id,
@@ -1969,6 +1977,7 @@ export async function openReviewedRemoteProject(bindingId: string, checkoutId: s
       stores: [],
       apiPath: `/__hotsheet/project-api/${encodeURIComponent(id)}`,
       changeMuxPath: CHANGE_MUX_PATH,
+      ...(terminalControlId ? { remoteTerminalControlId: terminalControlId } : {}),
       compatibility,
       needsTicketSetup: false,
       needsHs1Migration: false,
@@ -1980,6 +1989,23 @@ export async function openReviewedRemoteProject(bindingId: string, checkoutId: s
     sessions.delete(id);
     throw error;
   }
+}
+
+function reviewedRemoteTerminalControlId(remote: NonNullable<SessionTarget['remote']>): string | undefined {
+  if (remoteBrowserAuthRequired()) return undefined;
+  const { session_origin, session_csrf } = remote.connection.credentials;
+  if (!session_origin || !session_csrf) return undefined;
+  // The registry changes the revision when credentials change. A peer identity or origin can
+  // describe more than one authorization audience. Each route still validates its binding.
+  for (const { remote: current } of sessions.values()) {
+    if (
+      current?.bindingId === remote.bindingId &&
+      current.bindingRevision === remote.bindingRevision &&
+      current.terminalControlId
+    )
+      return current.terminalControlId;
+  }
+  return randomUUID();
 }
 
 function localTerminalControlId(serverStore: string): string | undefined {
@@ -2527,6 +2553,12 @@ export async function proxyProjectRequest(
     // On a remote-mode host the bridge admits only a local-grant session here (HS2-F04J42).
     try {
       await requireCurrentRemoteBinding(target.remote.connection);
+      const control = /^\/terminal-control\/([^/]+)(\/rt\/terminal\/poll(?:\?.*)?)$/.exec(path);
+      if (control) {
+        if (target.remote.terminalControlId !== control[1] || sessions.get(projectId) !== target)
+          return Response.json({ error: PROJECT_SESSION_LOST_MESSAGE }, { status: 404 });
+        path = control[2];
+      }
       if (path.split('?')[0] === '/close') {
         sessions.delete(projectId);
         return Response.json({ closed: true });
@@ -2594,6 +2626,7 @@ export async function proxyProjectRequest(
         nativePath = translated;
       }
       const serverPath = projectScopedServerPath(target.remote.checkoutId, nativePath);
+      const upstreamSignal = signal ?? (control ? request.signal : undefined);
       const response = await remoteRequest(
         new URL(serverPath, target.url),
         {
@@ -2601,10 +2634,21 @@ export async function proxyProjectRequest(
           headers,
           body,
           redirect: 'manual',
-          ...(signal ? { signal } : {}),
+          ...(upstreamSignal ? { signal: upstreamSignal } : {}),
         },
         credentials,
       );
+      if (control) {
+        // A pending poll may finish after its representative closes or its approval changes.
+        const current = await requireCurrentRemoteBinding(target.remote.connection).then(
+          () => sessions.get(projectId) === target,
+          () => false,
+        );
+        if (!current) {
+          void response.body?.cancel().catch(() => undefined);
+          return Response.json({ error: PROJECT_SESSION_LOST_MESSAGE }, { status: 404 });
+        }
+      }
       if (terminalPath && response.ok && request.method !== 'HEAD' && request.method !== 'DELETE')
         return await remoteTerminalResponse(
           response,
@@ -2828,7 +2872,10 @@ export async function projectChangeWebSocketUrl(projectId: string, client?: stri
 }
 
 /** Private, per-project upgrade material. It never enters the browser URL or page state. */
-export async function projectRemoteWebSocketOptions(projectId: string): Promise<
+export async function projectRemoteWebSocketOptions(
+  projectId: string,
+  terminalControl?: { id: string; upstream: string },
+): Promise<
   | {
       headers: Record<string, string>;
       ca?: string;
@@ -2841,6 +2888,16 @@ export async function projectRemoteWebSocketOptions(projectId: string): Promise<
   if (!target?.remote) return undefined;
   // The upgrade handler refuses a remote tab to a session without the local grant (HS2-F04J42).
   await requireCurrentRemoteBinding(target.remote.connection);
+  if (terminalControl) {
+    const upstream = new URL(target.url);
+    upstream.protocol = upstream.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (
+      target.remote.terminalControlId !== terminalControl.id ||
+      sessions.get(projectId) !== target ||
+      upstream.origin !== new URL(terminalControl.upstream).origin
+    )
+      return undefined;
+  }
   const credentials = target.remote.connection.credentials;
   if (!credentials.bearer_secret.startsWith('session:') || !credentials.session_origin || !credentials.session_csrf)
     throw new Error('Remote session needs a new approval.');
