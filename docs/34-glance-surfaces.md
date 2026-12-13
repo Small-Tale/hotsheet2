@@ -397,7 +397,9 @@ pages (option A) over a single integrated line.
 3. **Triage:** `m2-grid-sidebar-projects`. One row per project with state glyph and state word, current
    ticket and phase, sorted by need, stopped-as-expected rows dimmed, durations on hover only (§34.4).
    The All projects group lists Needs you (only when non-zero) and workers live versus expected. Both count
-   only the stores of loaded projects whose tabs are shown, each store once (HS2-0ZVS5W). Expected is each
+   only the stores of loaded projects whose tabs are shown, each store once (HS2-0ZVS5W). Local and
+   peer tabs read their own server's live state. The aggregate counts a stable store instance once
+   across hosts and scopes a legacy store URL id to its host (HS2-23AEMM, HS2-0YFJ1C). Expected is each
    store's coordination worker plan when a dispatcher pool runs one, so a registered worker that never
    claimed reads as missing (HS2-BHPPAS); otherwise its distinct workers that held a claim in its current
    active period (§32.8.3), so finished workers still count.

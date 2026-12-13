@@ -28,7 +28,7 @@ export interface TerminalOperationsSurfaceDependencies {
   ticketRowsByProject: Signal<Record<string, WireTicketRow[]>>;
   tickets: Signal<WireTicketRow[]>;
   /** The pushed per-store live state for the gauge and triage pages (HS2-JTTQMY, HS2-EZSQDF). */
-  liveStates?: LiveStateStore;
+  liveStates?: Pick<LiveStateStore, 'forProject'>;
   hostGauges?: (project: Project) => HostGaugeReadings | undefined;
   /** The selected host's threshold callouts for the Host Stats page (HS2-0WVTWP). */
   hostCallouts?: (project: Project) => readonly HostCallout[];
@@ -75,7 +75,7 @@ export function createTerminalOperationsSurface(dependencies: TerminalOperations
       () => {
         clockTimer = undefined;
         glanceClock.value = Date.now();
-        if (liveStates.states.peek().size > 0) scheduleGlanceClock();
+        if (projects.peek().some((project) => liveStates.forProject(project.id).length > 0)) scheduleGlanceClock();
       },
       GLANCE_CLOCK_MS - (now % GLANCE_CLOCK_MS),
     );

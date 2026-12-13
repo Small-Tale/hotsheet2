@@ -121,7 +121,7 @@ export function allProjectLiveStates(
     return [...localStates, ...remoteStates.values()];
   }
 
-  return { states, forProjects };
+  return { states, forProjects, forProject: (projectId: string) => forProjects([projectId]) };
 }
 
 /** A remote store's key among all open projects' stores: qualified by its binding (HS2-RVQ2J5). */

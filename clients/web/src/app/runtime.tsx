@@ -6021,14 +6021,15 @@ export async function startHotSheetWebClient() {
   // machine-wide on the server the active project talks to.
   /** Set once the Stats glance exists: a stream resync re-reads the Overnight history while Stats shows. */
   const statsOvernight: { resync?: () => Promise<void> } = {};
+  // Every open tab's stores, remote ones labelled with their host (HS2-RVQ2J5, HS2-0YFJ1C).
+  const workspaceLiveStates = allProjectLiveStates(
+    liveStates,
+    remoteLiveStates,
+    (projectId) => projects.value.find((item) => item.id === projectId)?.remoteHost,
+  );
   const standby = createStandbyController({
     notify: showToast,
-    // Every open tab's stores, remote ones labelled with their host (HS2-RVQ2J5).
-    liveStates: allProjectLiveStates(
-      liveStates,
-      remoteLiveStates,
-      (projectId) => projects.value.find((item) => item.id === projectId)?.remoteHost,
-    ),
+    liveStates: workspaceLiveStates,
     openProjectIds: () => projects.value.map((item) => item.id),
     // Machine-wide: this computer's server, even while a remote tab is selected (HS2-N3QBVG).
     api: () => {
@@ -7791,8 +7792,8 @@ export async function startHotSheetWebClient() {
     selectedProjectId,
     ticketRowsByProject,
     tickets,
-    // The grid sidebar's gauge and triage pages and its persisted page (HS2-EZSQDF).
-    liveStates,
+    // The grid sidebar's gauge and triage pages include peer project tabs (HS2-0YFJ1C).
+    liveStates: workspaceLiveStates,
     hostGauges: sidebarHostGauges,
     // HS2-0WVTWP: the grid's Host Stats page gets the Project sidebar's callouts and allowances.
     hostCallouts: (current) => hostCallouts(sidebarHostHealth.forProject(current.id)),
