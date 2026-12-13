@@ -755,11 +755,9 @@ Responsibilities:
   cursor read before its handler ran (HS2-SQKJYG). A change after that cursor may be
   missing from the response, so a client whose read was stamped below its stream's
   handshake cursor replays `since=<stamp>` for exactly that gap instead of reading again.
-  The same responses list the header in `Access-Control-Expose-Headers` (HS2-M0EWHK), so
-  a browser client that reads the server cross-origin can see the stamp wherever a layer
-  grants that origin access. Exposure grants no access by itself: the server sends no
-  `Access-Control-Allow-Origin` and answers no preflight, and shipped web clients reach
-  it through the same-origin local bridge.
+  The same responses list the header in `Access-Control-Expose-Headers` (HS2-M0EWHK).
+  This names a header the browser can read after an independent origin grant.
+  The [browser origin policy](#462-browser-origin-policy-hs2-2gre9m) defines the supported topology.
   The browser's development bridge proxies a credential-free project-scoped
   `/ws/sync` URL to this authenticated loopback endpoint, keeping the server secret
   outside browser JavaScript. The web client handshakes and closes the WebSocket
@@ -2634,6 +2632,21 @@ the machine's credential store. The hidden `remote bridge-connection
 <binding-id>` command is the headless equivalent. Pairing stores a revocable
 session plus the approved Origin and CSRF proof in the secret store. The
 browser gets metadata and a temporary pairing handle, never that reply.
+
+### 4.6.2 Browser origin policy (HS2-2GRE9M)
+
+Serve the browser application and its HTTP and WebSocket bridge routes on one
+origin. The bridge keeps the local server bearer on the host. A paired browser
+uses the existing device session and its origin and CSRF checks. Expose both the
+application and its bridge at the same public origin when deploying through a
+reverse proxy.
+
+Direct browser access to the raw server from another origin is outside the
+supported topology. The raw server sends no `Access-Control-Allow-Origin` and
+provides no CORS preflight policy. The change-cursor exposure header grants no
+origin access. The authenticated CLI, desktop bridge, and server-to-server
+transports keep their existing contracts.
+[Fetch Standard, CORS protocol](https://fetch.spec.whatwg.org/#http-cors-protocol)
 
 ## 4.7 Project settings (shared / local / client) — core-owned
 
