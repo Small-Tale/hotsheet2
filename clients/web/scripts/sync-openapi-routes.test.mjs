@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
+import YAML from 'yaml';
 
 import { routeCoverageErrors } from './check-openapi-routes.mjs';
 import {
@@ -108,5 +110,62 @@ describe('HS2-140YMZ early route/OpenAPI completeness', () => {
     expect(routeCoverageErrors(source, { paths: { '/tickets/{id}': { get: operation, patch: operation } } })).toEqual(
       [],
     );
+  });
+});
+
+describe('HS2-0BT74F protected, WebSocket and claim-token contracts', () => {
+  const contractFile = new URL('../../../docs/contracts/v1/openapi.yaml', import.meta.url);
+  const contract = YAML.parse(readFileSync(contractFile, 'utf8'));
+  const otherCredentials = [{ ClientCertificate: [] }, { RemoteSessionCookie: [] }, { RemoteSessionBearer: [] }];
+  const attach = contract.paths['/terminals/{id}/attach'].get;
+  const resourceToken = contract.paths['/resource-claim-token/{action}'].post;
+
+  it('distinguishes protected and WebSocket credential alternatives from the resource token', () => {
+    expect(contract.security).toEqual([{ HotsheetSecret: [] }, ...otherCredentials]);
+    expect(contract.components.securitySchemes.ClientCertificate).toMatchObject({ type: 'mutualTLS' });
+    expect(contract.components.securitySchemes.RemoteSessionBearer).toMatchObject({ type: 'http', scheme: 'bearer' });
+    for (const ws of [contract.paths['/ws/sync'].get, attach]) {
+      expect(ws.security).toEqual([{ HotsheetQuerySecret: [] }, ...otherCredentials]);
+      const secret = ws.parameters.find(({ name }) => name === 'secret');
+      expect(secret?.in).toBe('query');
+      expect(secret?.required).not.toBe(true);
+    }
+    expect(resourceToken.security).toEqual([{ ResourceClaimRenewalToken: [] }]);
+  });
+
+  it('describes the attach negotiation and its framed replay and control messages', () => {
+    expect(attach.parameters.map(({ name }) => name)).toEqual([
+      'secret',
+      'replay_protocol',
+      'replay_max_bytes',
+      'replay_encoding',
+      'resume_from',
+      'replay_tail_bytes',
+    ]);
+    for (const control of [
+      'terminal_frame',
+      'terminal_replay',
+      'terminal_liveness',
+      'terminal_ping',
+      'terminal_pong',
+      'resize',
+      'pty_size',
+    ]) {
+      expect(attach.description).toContain(control);
+    }
+  });
+
+  it('documents the resource-token retry header and rate-limit envelope', () => {
+    const rateLimit = resourceToken.responses['429'];
+    expect(rateLimit?.headers['Retry-After'].schema).toEqual({ type: 'integer', minimum: 1 });
+    expect(rateLimit?.content['application/json'].schema).toMatchObject({
+      type: 'object',
+      required: ['error', 'code', 'retry_after_seconds'],
+      properties: {
+        error: { type: 'string' },
+        code: { const: 'rate_limited' },
+        retry_after_seconds: { type: 'integer', minimum: 1 },
+      },
+    });
   });
 });
