@@ -194,8 +194,12 @@ Omitting `page_size` preserves the legacy array response for existing integratio
 
 Checkout corrupt diagnostics also expose a safe repair-ticket action. It revalidates the
 reported path, routes the generated work item to the affected store, and returns the
-existing open repair item on repeated requests. The API schedules recoverable work for an
-AI worker; it does not synchronously rewrite or delete an unreadable source file.
+existing open repair item on repeated requests. The operation schedules recoverable work for
+an AI worker and leaves the unreadable source file intact. For the same workflow headlessly,
+run `hotsheet-cli -C <store> doctor --create-repair-ticket <reported-path>` (HS2-K4HPAN).
+The CLI prints the new or existing repair ticket's slug. Use the affected store's path and
+the diagnostic's exact file path. Relative file paths resolve from the current directory.
+A file that requires a newer release must be opened with a compatible Hot Sheet version.
 `GET /checkouts/{reference}/corrupt-tickets` runs on the blocking pool and never stalls
 other requests (HS2-QV8B7R). Each hosted store keeps a stat-validated corrupt-ticket cache
 (`hotsheet_ticketing::CorruptTicketCache`, HS2-KYSBT2), prewarmed in the background when

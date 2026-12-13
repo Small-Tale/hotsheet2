@@ -29,6 +29,7 @@ pub mod claim_host;
 mod claim_release;
 pub mod completion_remote;
 pub mod corrupt_cache;
+pub mod corrupt_repair;
 pub mod distclaim;
 pub mod distwork;
 pub mod features;

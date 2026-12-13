@@ -1,16 +1,15 @@
 //! Checkout ticket listing: merged multi-source pages and corrupt-ticket diagnostics and repair (HS2-YMG48C).
 
 use crate::api_error::ApiError;
-use crate::dto::{CreateReq, ListParams, parse_fields};
+use crate::dto::{ListParams, parse_fields};
 use crate::multistore::StoreEntry;
 use crate::routes::checkouts::{checkout_entries, checkout_lookup_error, code_review_api_error};
 use crate::routes::project_tools::checkout_settings;
 use crate::routes::providers::{
     connection_disabled, provider_for_summary, provider_read_query_after, provider_transfer_error,
 };
-use crate::routes::ticket_writes::do_create;
-use crate::routes::tickets::{api_ticket_with_settings, contextualize_api_ticket};
-use crate::{AppState, code_review};
+use crate::routes::tickets::{api_ticket, api_ticket_with_settings, contextualize_api_ticket};
+use crate::{AppState, code_review, now};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -18,10 +17,13 @@ use axum::response::{IntoResponse, Response};
 use hotsheet_index::TicketSummary;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::checkout_order::{AfterKey, MergeKey};
+use hotsheet_ticketing::corrupt_repair::{
+    NEWER_FORMAT_MESSAGE, RepairTicketOutcome, file_repair_ticket,
+};
 use hotsheet_ticketing::project_time_zone::{ProjectTimeZone, project_time_zone};
 use hotsheet_ticketing::search_expression::{CheckoutSearchContext, CommitReferences, SearchTerm};
 use hotsheet_ticketing::wire::TicketRow;
-use hotsheet_ticketing::{ProviderError, TicketProvider, auto_context, checkout_page, ops};
+use hotsheet_ticketing::{ProviderError, TicketProvider, auto_context, checkout_page};
 use serde::{Deserialize, Serialize};
 use std::path::Path as FsPath;
 use std::sync::Arc;
@@ -669,110 +671,29 @@ fn repair_corrupt_ticket(
 ) -> Result<Response, ApiError> {
     let (_, settings) = checkout_settings(state, reference)?;
     for (_, entry) in checkout_entries(state, reference)? {
-        // HS2-CTX7A5: look for an existing repair ticket and create one in a single step
-        // under the store's ticket lock, so overlapping requests for one path make one
-        // ticket: a later request waits, then finds the first one's marker.
-        let repaired = entry
-            .store
-            .with_ticket_transaction(|| repair_in_store(state, &entry, &settings, req))?;
-        if let Some(response) = repaired {
-            return Ok(response);
-        }
+        let outcome = file_repair_ticket(&entry.store, &req.path, now(), None, |ticket| {
+            state.changed_in(&entry, "created", ticket);
+        })?;
+        let (status, ticket) = match outcome {
+            RepairTicketOutcome::NotCorrupt => continue,
+            RepairTicketOutcome::UpgradeRequired => {
+                return Err(ApiError::new(StatusCode::CONFLICT, NEWER_FORMAT_MESSAGE));
+            }
+            RepairTicketOutcome::Existing(ticket) => (
+                StatusCode::OK,
+                api_ticket_with_settings(&entry, &ticket, &settings)?,
+            ),
+            RepairTicketOutcome::Created(ticket) => (
+                StatusCode::CREATED,
+                contextualize_api_ticket(api_ticket(&entry, &ticket)?, &settings)?,
+            ),
+        };
+        return Ok((status, Json(ticket)).into_response());
     }
     Err(ApiError::new(
         StatusCode::NOT_FOUND,
         "The corrupt ticket is no longer present in this checkout.",
     ))
-}
-
-/// The repair response when `req.path` is corrupt in `entry`'s store, or `None` when this
-/// store does not hold it. Runs inside the store's ticket transaction.
-fn repair_in_store(
-    state: &AppState,
-    entry: &StoreEntry,
-    settings: &hotsheet_ticketing::Settings,
-    req: &CorruptTicketRepairReq,
-) -> Result<Option<Response>, ApiError> {
-    let requested = std::path::PathBuf::from(&req.path);
-    {
-        let listing = entry.store.list_tickets_resilient()?;
-        let Some(corrupt) = listing
-            .corrupt
-            .into_iter()
-            .find(|item| item.path == requested)
-        else {
-            return Ok(None);
-        };
-        if corrupt.error_code == "upgrade_required" {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "This ticket requires a newer Hot Sheet 2 version and cannot be safely auto-repaired.",
-            ));
-        }
-
-        let marker = format!(
-            "<!-- hotsheet:corrupt-repair {} -->",
-            serde_json::to_string(&req.path).unwrap_or_else(|_| "null".into())
-        );
-        if let Some(existing) = listing
-            .tickets
-            .iter()
-            .find(|ticket| ticket.details.contains(&marker) && ops::is_open(ticket))
-        {
-            return Ok(Some(
-                (
-                    StatusCode::OK,
-                    Json(api_ticket_with_settings(entry, existing, settings)?),
-                )
-                    .into_response(),
-            ));
-        }
-
-        let identity = corrupt
-            .slug
-            .clone()
-            .or_else(|| corrupt.id.map(|id| id.to_string()))
-            .or_else(|| {
-                corrupt
-                    .path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-            })
-            .unwrap_or_else(|| "unreadable ticket".into());
-        let details = format!(
-            "Repair the corrupt Hot Sheet ticket file at `{}`.\n\nThe parser reported:\n\n```text\n{}\n```\n\nPreserve all recoverable ticket content, rewrite it with the current canonical ticket format, and verify that Hot Sheet can parse and list it. Do not delete the file or discard content merely to make parsing succeed.\n\n{}",
-            req.path, corrupt.error, marker
-        );
-        let created = do_create(
-            state,
-            entry,
-            CreateReq {
-                title: format!("Repair corrupt ticket {identity}"),
-                category: Some("bug".into()),
-                priority: Some("high".into()),
-                status: None,
-                details: Some(details),
-                tags: Some(vec!["corrupt-ticket".into(), "ai-repair".into()]),
-                up_next: Some(true),
-                blocked_by: None,
-                follow_up_to: None,
-                group: None,
-                group_resolved: false,
-                milestone: None,
-                milestone_resolved: false,
-                due_on: None,
-                actor: None,
-                on_behalf_of: None,
-            },
-        )?;
-        Ok(Some(
-            (
-                StatusCode::CREATED,
-                Json(contextualize_api_ticket(created, settings)?),
-            )
-                .into_response(),
-        ))
-    }
 }
 
 #[cfg(test)]
