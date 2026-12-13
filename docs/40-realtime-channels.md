@@ -203,6 +203,11 @@ The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced
 (stage 3) follow. `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
 because it still carries them.
 
+Before replacing the checkout change socket, carry HS2-5FSJYB's store verification hint to the
+authenticated ticket-channel checkout open and reconnect. Request it only for the checkout's
+linked Git stores, using the existing coalescing and verified window. Keep idle socket traffic
+and subsequent long polls free of verification requests.
+
 ## 40.10 Demand-driven producers (HS2-5K3XFW, stage 1)
 
 A producer that costs something to run, such as a sampler or a file watch, runs only while some

@@ -236,7 +236,14 @@ fn begin_presence(
                 return;
             };
             for source in checkout.sources.iter().filter(|s| s.provider == "git") {
-                state.hosted_source(source);
+                let entry = state.hosted_source(source);
+                // HS2-5FSJYB: reconnect can recover external writes the watcher has not
+                // reported. Recurring cursor polls are not a verification trigger.
+                if channel == presence::Channel::Socket
+                    && let Some(entry) = entry
+                {
+                    entry.freshness.request_verification_if_stale();
+                }
             }
             state.watch_checkout_repository(&checkout);
             // HS2-GMYHNT: a (re)connecting client may have missed changes a lagging

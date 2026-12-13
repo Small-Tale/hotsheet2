@@ -7582,7 +7582,11 @@ be held and released like a backlogged `fseventsd`:
   and later writes; releasing the backlog proves the stream, retires the bridge, and later writes
   arrive through the stream; dropping the watcher unregisters its verifier;
 - `hs2_p702y8_a_local_write_requests_a_verification_unless_one_is_recent`: server writes and
-  purges request a verification only when none is outstanding or recent.
+  purges request a verification only when none is outstanding or recent;
+- `hs2_5fsjyb_checkout_socket_reconnect_recovers_a_write_held_by_the_native_stream`: an open
+  change socket and ordinary cursor polls leave a late external write hidden while the native
+  stream is held. An authenticated checkout reconnect starts recovery and receives the source's
+  store invalidation, with the exact ticket restored to the index.
 
 The store-watcher behaviour tests (`hs2_r6fz54_*`, `hs2_crxwr9_*`, `hs2_vn96j5_*`) request a
 verification after each external write, so a lagging stream answers through the bridge.

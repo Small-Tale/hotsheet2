@@ -362,9 +362,12 @@ stream current when something depends on it:
   after fetching) requests one unconditionally, because the pulled files are writes only the
   stream reports. Without it, a completion pulled from another machine reached the change feed,
   and the site run following it, only when a backlogged `fseventsd` delivered it, minutes later
-  (HS2-VHRBJW). An idle store is never probed. A store without a verifier (the Poll
-  backend, or a stopped watcher) keeps the in-sync rule alone, and a read-only store, which cannot
-  take a probe, is treated as verified.
+  (HS2-VHRBJW). Opening or reconnecting the authenticated checkout change WebSocket also requests
+  stale verification for its linked native Git stores (HS2-5FSJYB). It runs as a non-blocking hint
+  alongside checkout hosting and uses the same verified window and coalescing. No store checks
+  recur while the socket is idle. Cursor polls, list reads, and older sockets without a checkout
+  never request it. A store without a verifier (the Poll backend, or a stopped watcher) keeps the
+  in-sync rule alone, and a read-only store, which cannot take a probe, is treated as verified.
 
 Watcher tests that must survive a backlog drive an in-process stream (`StartupHooks::stream`) that
 reports events and probes in order and can be held and released like a backlogged `fseventsd`. The
