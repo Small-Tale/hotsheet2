@@ -1,10 +1,10 @@
 # 14. Usage/Cost Metrics Interface
 
-> **Status: Design (HS2-69).** A **unified usage/cost metrics interface** every AI
-> tool conforms to, based on what HS1 actually _showed_ in the UI — **not** the HS1
-> debugging telemetry (tracing / span trees / waterfalls, docs/68), which is dropped
-> (maintainer, 2026-08-19). Storage is **files, no DB**. This is the spec + storage
-> design + build plan.
+> **Status: Partial.** The file-based usage and cost pipeline, price table,
+> rollups, retention and per-contributor Git sharing are shipped (HS2-69,
+> HS2-8BCRHS). Codex and Claude usage mappers feed the same pipeline
+> (HS2-8PSAFE, HS2-TJ8FGR). §14.7 records the shipped attribution paths and
+> remaining client work (HS2-47).
 
 ## 14.1 What we keep (only usage/cost)
 

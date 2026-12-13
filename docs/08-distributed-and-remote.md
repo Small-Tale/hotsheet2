@@ -1,10 +1,10 @@
 # 08. Distributed Execution & Remote Access
 
-> **Status: Open.** These are the ticket's two named open questions —
-> "how projects can be run on distributed systems, orchestrated through a single
-> UI" and "how mobile devices (iOS) can/should be configured and connected to one
-> or more servers." This doc frames the design directions and the decisions still
-> to make; it does not lock them.
+> **Status: Partial.** The headless remote registry (HS2-1Y45MZ), host-approved
+> browser sessions and renewal (HS2-7DBJMS, HS2-4B0KSD), and desktop local and
+> remote project tabs (HS2-BT4KN6) are shipped. §8.2 describes the shipped
+> orchestration slices. The dedicated mobile client remains in design (§8.3).
+> The cross-server aggregate view is deferred (O2).
 
 ## 8.1 Two axes of "distributed"
 

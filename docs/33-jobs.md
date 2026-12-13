@@ -1,18 +1,21 @@
 # 33 — Jobs
 
-**Status:** Partly shipped. The core model, state machine, and local store are
-shipped in `crates/hotsheet-jobs` (HS2-GCHX8V, §33.7), with the watch monitor and
-the `job list`, `job show`, and `job watch` commands (HS2-5TC1GQ, §33.8) and the
-GitHub Actions CI watch (HS2-3R9V0R, §33.9), and the headless reported/owned
-commands (HS2-V4Q2MA, §33.13), and authenticated REST with native change-stream
-invalidations (HS2-WPFWS8, §33.14), and MCP reporting/inspection (HS2-B2PAVJ,
-§33.15), and capability-aware CLI retry (HS2-TF6AZT, §33.13). List/Started Job
-summaries (HS2-JR20NM) and linked ticket indicators/header links (HS2-4VK4BN)
-and Workers System columns (HS2-3Y8HQF) are implemented in the web client (§33.5).
-Test-runner specializations are implemented (HS2-YD292M, §33.16). Project-command
-integration, result summaries and notifications remain design only and
-are tracked by the tickets in §33.6
-(design: HS2-M78N64, from HS2-46YX92 annotation #1).
+**Status: Partial.** The core model, state machine and local store ship in
+`crates/hotsheet-jobs` (HS2-GCHX8V, §33.7), with the CLI monitor
+(HS2-5TC1GQ, §33.8) and file watchers (HS2-N1QDZW, §33.10). CI watches ship
+for GitHub Actions, GitLab, Buildkite, CircleCI, Jenkins, Azure Pipelines
+and Bitbucket Pipelines (HS2-3R9V0R, HS2-TPAHYA, HS2-17HVNP, HS2-7H0S8R,
+HS2-JZ1DD2, HS2-BWF72S, §33.9–§33.11d). Validation and deployment runners
+are shipped (HS2-BWAPSX, §33.12).
+
+Headless reporting and capability-aware retry (HS2-V4Q2MA, HS2-TF6AZT, §33.13),
+authenticated REST and change-stream invalidations (HS2-WPFWS8, §33.14), and
+MCP reporting and inspection (HS2-B2PAVJ, §33.15) ship alongside the web Job
+surfaces (HS2-JR20NM, HS2-4VK4BN, HS2-3Y8HQF, §33.5) and test-runner kinds
+(HS2-YD292M, §33.16). Ticket result summaries ship for Markdown/Git sources
+(HS2-BDH12X, §33.17). External-provider result delivery (HS2-GM3FJJ),
+project-command consolidation (HS2-YT619Z), and Job notifications (HS2-FCBYC8)
+remain follow-ups. See §33.6 for the implementation boundaries.
 
 A **Job** is a transient, machine-local record of long-running work such as a test
 run, a project command, or a wait for CI. It is not a ticket: it has no provider,
@@ -595,6 +598,115 @@ id and the store revision), `wait_for_gate_change`, `JobStore::wait_for_change`,
 `ci_outcome`, and `ensure_monitor_running`. A caller that creates a watch must
 make sure the monitor runs; the CLI does, and other callers are HS2-DVJTQN.
 
+## 33.10 File watchers and change waiters (HS2-N1QDZW)
+
+Every wait in the command-line runtime that wakes on a file change starts its
+platform file watcher through `hotsheet_jobs::watch::PathWatcher`. It takes all of
+the waiter's paths, each with its own depth, registers them, and then starts the
+watcher once. `PathWatcher::add` registers one more path later; the worker view
+uses it for a settings directory that did not exist when the wait began.
+
+The reason is the macOS backend. A watcher there is one event stream for all of
+its paths, and starting or stopping a stream is a call into the system file-event
+service. The watcher library restarted the stream for each path, so a
+`coordination wait` over four paths made four starts and three stops before it
+reported readiness. The measurements and the trace are in
+[file-watcher-start-cost-2026-11-12.md](file-watcher-start-cost-2026-11-12.md).
+
+- **Callers.** `coordination wait` (`Coordinator::next`), the worker view watch,
+  and `ChangeWaiter`, which the run event feed, the scheduler follower, the
+  monitor and the Job store waits use.
+- **Long-lived watchers (HS2-654VBY).** The server's repository watcher, its
+  orchestration-settings watcher, the Claude transcript follower and the Codex
+  rollout follower start through `PathWatcher` too, so `hotsheet-aitools` depends
+  on this crate; a separate watcher crate was not worth its build plumbing for one
+  module. `PathWatcher::change` stops and starts paths in one registration, which
+  the Codex follower uses as it moves from its home to `sessions/` to the rollout.
+  Platform registrations, before and after, for one start of each:
+
+  | Watcher                                                          | Before            | After |
+  | ---------------------------------------------------------------- | ----------------- | ----- |
+  | Repository, linked worktree (root, Git dir, common dir)          | 3                 | 1     |
+  | Repository, ordinary checkout                                    | 1                 | 1     |
+  | Claude transcript, session directory present                     | 2                 | 1     |
+  | Codex rollout, home then `sessions/` then rollout                | 5                 | 3     |
+  | Orchestration settings, every directory present                  | one per directory | 1     |
+  | Orchestration settings, each event while `.hotsheet2` is missing | one more          | 0     |
+
+  The server keeps a native watcher of its own only for a ticket store, over one
+  path, and polling watchers, which have no stream to restart; a policy test pins
+  this.
+
+- **Platforms.** macOS uses `notify` 8.2 (`notify-batched` in the workspace
+  manifest), whose `paths_mut` registers several paths before one start. Linux
+  and Windows watch each path separately and have no stream to restart, so they
+  keep `notify` 6 and its per-path call; their code path did not change. The
+  event types `hotsheet_jobs::watch` exports are those of the library in use.
+- **`ChangeWaiter`.** It watches one or several directories recursively and wakes
+  on a content change; reads and lock files are not changes. A change that
+  arrives between two waits ends the next wait at once, and several events of one
+  write are one wake. Every wait also ends at a one-second local re-check, which
+  reads files and sends no request. A waiter whose platform watcher could not
+  start waits out that re-check instead of returning at once.
+- **Followers keep their waiter.** `JobStore::wait_for_change` starts a waiter
+  for one call. A caller that waits step after step passes a `KeptWaiter` to
+  `JobStore::wait_for_change_keeping`, which keeps the waiter of that checkout
+  directory between calls: `wait_for_gate_change`, the orchestration gate
+  follower (`GithubActionsGates`) and the speculation gate probe do. The kept
+  waiter is replaced when the directory was removed and created again or when
+  another checkout is asked for, and a second thread that waits through the same
+  `KeptWaiter` at the same moment uses a waiter of its own. A directory's identity
+  is its device, inode and birth time on Unix, and its volume serial number, file
+  index and creation time on Windows (HS2-H6E3RB); before that Windows kept
+  nothing and started a watcher for every step.
+- **Never waiting on the platform (HS2-F6F42W).** On a loaded Mac the file-event
+  service delivered events in 3 to 14 ms but took up to 7 s to start a stream, 4
+  to 19 s to restart one (adding or moving a path) and up to 46 s to stop one; the
+  `notify` 8 backend's stop also calls `FSEventsPurgeEventsForDeviceUpToEventId`, a
+  device-wide call that serializes every stop on the machine. So the waits and
+  followers start through `hotsheet_jobs::watch::BackgroundWatcher`, which starts,
+  changes and stops the stream on its own thread and returns at once. It reports
+  `WatchStatus::Live` once a start or change has taken effect, and the owner reads
+  again then, because the stream did not report what changed before. A refused
+  start or change is retried with a bounded backoff (100 ms doubling to 5 s),
+  reporting `WatchStatus::Refused` at each attempt so the owner keeps reading;
+  nothing gives up silently. Until the stream is live, `BackgroundWatcher::recheck`
+  asks the owner to read again every second (local files only), as `ChangeWaiter`'s
+  safety re-check does, since no event reports a change meanwhile. Every owner reads once before the stream exists:
+  - `ChangeWaiter::starting` (HS2-WD475E) and `ChangeWaiter::watching`, which
+    still returns only once the stream is live or refused once, share it; going
+    live ends the next wait, and dropping a waiter never waits for the stop;
+  - `coordination wait` and the worker view watch read at once and treat going
+    live (or a refusal) as a rescan event (`watch::rescan_event`). They start
+    `BackgroundWatcher::start_proven` (HS2-HQJTR6): going live waits until the
+    stream delivers a probe (`.hotsheet-watch-probe.*.tmp`, removed at once)
+    written into the coordination directory after each start or change, since a
+    backlogged `fseventsd` accepts a registration and then holds its events for
+    minutes. Until the probe arrives the re-check keeps reading; an unanswered
+    probe is written again after 1 s, doubling to 30 s; probes never reach the
+    owner; an unwritable directory trusts the started stream as before. A
+    backlog that begins after the proof is covered by producer notification
+    (HS2-6YGPF9): pool writers signal both waiters directly over
+    `hotsheet_jobs::wake` (per-pool datagram sockets in a private `/tmp`
+    channel; `docs/03-indexing-and-query.md` describes it), beside these file
+    events, and ticket-store writers signal them over the store's own channel
+    (HS2-WMTD66);
+  - the Codex rollout follower moves its subscription without waiting, and a
+    dropped follower releases its callback at once;
+  - the Claude transcript follower (HS2-PTK0CK) keeps its single recursive macOS
+    stream and leaves retries to the shared watcher;
+  - the orchestration-settings watcher queues new directories on the shared
+    watcher, which replaced its own restart thread;
+  - a target-store watch records every ticket file modified since it was asked
+    for once its stream is live.
+    The server's repository watcher already starts on a thread of its own behind its
+    Git-status bridge and keeps that design. Avoiding the device-wide purge on stop
+    would mean patching or forking `notify`, which was not done; the measurements
+    and the options are recorded on HS2-F6F42W.
+- **Not covered.** The server's ticket watcher and the Claude and Codex usage
+  followers still call the library per path (HS2-654VBY). The workspace
+  carries two versions of the library until it can move as one (HS2-7JKZET).
+
 ## 33.11 GitLab CI watch as shipped (HS2-TPAHYA)
 
 A `gitlab-ci` watch Job follows one commit's CI gate exactly as §33.9 describes for
@@ -994,115 +1106,6 @@ even when Jobs share a timestamp; an unrelated same-time verdict refuses rather
 than guessing ULID creation order. A malformed ancestry cycle also refuses.
 Active, successful and lost watches cannot be directly retried; lost watches
 reattach through the monitor.
-
-## 33.10 File watchers and change waiters (HS2-N1QDZW)
-
-Every wait in the command-line runtime that wakes on a file change starts its
-platform file watcher through `hotsheet_jobs::watch::PathWatcher`. It takes all of
-the waiter's paths, each with its own depth, registers them, and then starts the
-watcher once. `PathWatcher::add` registers one more path later; the worker view
-uses it for a settings directory that did not exist when the wait began.
-
-The reason is the macOS backend. A watcher there is one event stream for all of
-its paths, and starting or stopping a stream is a call into the system file-event
-service. The watcher library restarted the stream for each path, so a
-`coordination wait` over four paths made four starts and three stops before it
-reported readiness. The measurements and the trace are in
-[file-watcher-start-cost-2026-11-12.md](file-watcher-start-cost-2026-11-12.md).
-
-- **Callers.** `coordination wait` (`Coordinator::next`), the worker view watch,
-  and `ChangeWaiter`, which the run event feed, the scheduler follower, the
-  monitor and the Job store waits use.
-- **Long-lived watchers (HS2-654VBY).** The server's repository watcher, its
-  orchestration-settings watcher, the Claude transcript follower and the Codex
-  rollout follower start through `PathWatcher` too, so `hotsheet-aitools` depends
-  on this crate; a separate watcher crate was not worth its build plumbing for one
-  module. `PathWatcher::change` stops and starts paths in one registration, which
-  the Codex follower uses as it moves from its home to `sessions/` to the rollout.
-  Platform registrations, before and after, for one start of each:
-
-  | Watcher                                                          | Before            | After |
-  | ---------------------------------------------------------------- | ----------------- | ----- |
-  | Repository, linked worktree (root, Git dir, common dir)          | 3                 | 1     |
-  | Repository, ordinary checkout                                    | 1                 | 1     |
-  | Claude transcript, session directory present                     | 2                 | 1     |
-  | Codex rollout, home then `sessions/` then rollout                | 5                 | 3     |
-  | Orchestration settings, every directory present                  | one per directory | 1     |
-  | Orchestration settings, each event while `.hotsheet2` is missing | one more          | 0     |
-
-  The server keeps a native watcher of its own only for a ticket store, over one
-  path, and polling watchers, which have no stream to restart; a policy test pins
-  this.
-
-- **Platforms.** macOS uses `notify` 8.2 (`notify-batched` in the workspace
-  manifest), whose `paths_mut` registers several paths before one start. Linux
-  and Windows watch each path separately and have no stream to restart, so they
-  keep `notify` 6 and its per-path call; their code path did not change. The
-  event types `hotsheet_jobs::watch` exports are those of the library in use.
-- **`ChangeWaiter`.** It watches one or several directories recursively and wakes
-  on a content change; reads and lock files are not changes. A change that
-  arrives between two waits ends the next wait at once, and several events of one
-  write are one wake. Every wait also ends at a one-second local re-check, which
-  reads files and sends no request. A waiter whose platform watcher could not
-  start waits out that re-check instead of returning at once.
-- **Followers keep their waiter.** `JobStore::wait_for_change` starts a waiter
-  for one call. A caller that waits step after step passes a `KeptWaiter` to
-  `JobStore::wait_for_change_keeping`, which keeps the waiter of that checkout
-  directory between calls: `wait_for_gate_change`, the orchestration gate
-  follower (`GithubActionsGates`) and the speculation gate probe do. The kept
-  waiter is replaced when the directory was removed and created again or when
-  another checkout is asked for, and a second thread that waits through the same
-  `KeptWaiter` at the same moment uses a waiter of its own. A directory's identity
-  is its device, inode and birth time on Unix, and its volume serial number, file
-  index and creation time on Windows (HS2-H6E3RB); before that Windows kept
-  nothing and started a watcher for every step.
-- **Never waiting on the platform (HS2-F6F42W).** On a loaded Mac the file-event
-  service delivered events in 3 to 14 ms but took up to 7 s to start a stream, 4
-  to 19 s to restart one (adding or moving a path) and up to 46 s to stop one; the
-  `notify` 8 backend's stop also calls `FSEventsPurgeEventsForDeviceUpToEventId`, a
-  device-wide call that serializes every stop on the machine. So the waits and
-  followers start through `hotsheet_jobs::watch::BackgroundWatcher`, which starts,
-  changes and stops the stream on its own thread and returns at once. It reports
-  `WatchStatus::Live` once a start or change has taken effect, and the owner reads
-  again then, because the stream did not report what changed before. A refused
-  start or change is retried with a bounded backoff (100 ms doubling to 5 s),
-  reporting `WatchStatus::Refused` at each attempt so the owner keeps reading;
-  nothing gives up silently. Until the stream is live, `BackgroundWatcher::recheck`
-  asks the owner to read again every second (local files only), as `ChangeWaiter`'s
-  safety re-check does, since no event reports a change meanwhile. Every owner reads once before the stream exists:
-  - `ChangeWaiter::starting` (HS2-WD475E) and `ChangeWaiter::watching`, which
-    still returns only once the stream is live or refused once, share it; going
-    live ends the next wait, and dropping a waiter never waits for the stop;
-  - `coordination wait` and the worker view watch read at once and treat going
-    live (or a refusal) as a rescan event (`watch::rescan_event`). They start
-    `BackgroundWatcher::start_proven` (HS2-HQJTR6): going live waits until the
-    stream delivers a probe (`.hotsheet-watch-probe.*.tmp`, removed at once)
-    written into the coordination directory after each start or change, since a
-    backlogged `fseventsd` accepts a registration and then holds its events for
-    minutes. Until the probe arrives the re-check keeps reading; an unanswered
-    probe is written again after 1 s, doubling to 30 s; probes never reach the
-    owner; an unwritable directory trusts the started stream as before. A
-    backlog that begins after the proof is covered by producer notification
-    (HS2-6YGPF9): pool writers signal both waiters directly over
-    `hotsheet_jobs::wake` (per-pool datagram sockets in a private `/tmp`
-    channel; `docs/03-indexing-and-query.md` describes it), beside these file
-    events, and ticket-store writers signal them over the store's own channel
-    (HS2-WMTD66);
-  - the Codex rollout follower moves its subscription without waiting, and a
-    dropped follower releases its callback at once;
-  - the Claude transcript follower (HS2-PTK0CK) keeps its single recursive macOS
-    stream and leaves retries to the shared watcher;
-  - the orchestration-settings watcher queues new directories on the shared
-    watcher, which replaced its own restart thread;
-  - a target-store watch records every ticket file modified since it was asked
-    for once its stream is live.
-    The server's repository watcher already starts on a thread of its own behind its
-    Git-status bridge and keeps that design. Avoiding the device-wide purge on stop
-    would mean patching or forking `notify`, which was not done; the measurements
-    and the options are recorded on HS2-F6F42W.
-- **Not covered.** The server's ticket watcher and the Claude and Codex usage
-  followers still call the library per path (HS2-654VBY). The workspace
-  carries two versions of the library until it can move as one (HS2-7JKZET).
 
 ## 33.14 Hosting-server REST and change stream (HS2-WPFWS8)
 
