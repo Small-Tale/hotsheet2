@@ -8511,7 +8511,7 @@ test('opens, navigates, resizes, zooms, creates, hides, and restores the project
   await page.screenshot({ path: 'target/visual-captures/hs2-586bvq-terminal-drawer-short.png', fullPage: true });
 });
 
-test('keeps fitted terminal sizing by retaining dedicated drawer sessions across tab switches (HS2-V93PYF)', async ({
+test('restores fitted terminal sizing and the dedicated emulator after detaching a hidden tab (HS2-V93PYF)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -8523,13 +8523,14 @@ test('keeps fitted terminal sizing by retaining dedicated drawer sessions across
   const drawer = page.locator('[data-component="terminal-drawer"]'),
     codex = drawer.getByRole('tab', { name: /Codex Main/ }),
     tests = drawer.getByRole('tab', { name: /Tests/ }),
-    claimsFor = (terminalId: string) =>
+    attachmentsFor = (terminalId: string) =>
       page.evaluate((id) => {
         const sockets = (
-          window as unknown as { __terminalSockets: Array<{ url: string; sent: unknown[] }> }
+          window as unknown as { __terminalSockets: Array<{ url: string; sent: unknown[]; readyState: number }> }
         ).__terminalSockets.filter((socket) => socket.url.includes(`/terminals/${id}/attach`));
-        return sockets.map((socket) =>
-          socket.sent
+        return sockets.map((socket) => ({
+          closed: socket.readyState === WebSocket.CLOSED,
+          claims: socket.sent
             .filter((value): value is string => typeof value === 'string' && value.startsWith('{'))
             .map(
               (value) =>
@@ -8541,7 +8542,7 @@ test('keeps fitted terminal sizing by retaining dedicated drawer sessions across
                   interacting: boolean;
                 },
             ),
-        );
+        }));
       }, terminalId);
 
   await codex.click();
@@ -8550,7 +8551,7 @@ test('keeps fitted terminal sizing by retaining dedicated drawer sessions across
   await expect(firstViewport.locator('.xterm-helper-textarea')).toBeFocused();
   await expect(firstViewport).not.toHaveAttribute('data-grid-size', '80x24');
   await expect
-    .poll(async () => (await claimsFor('codex-main')).at(-1)?.at(-1))
+    .poll(async () => (await attachmentsFor('codex-main')).at(-1)?.claims.at(-1))
     .toMatchObject({
       focus: true,
       visible: true,
@@ -8558,8 +8559,9 @@ test('keeps fitted terminal sizing by retaining dedicated drawer sessions across
   await firstViewport.evaluate((element) => {
     Object.assign(element, { __hs2RetainedTerminal: true });
   });
-  const socketsBeforeSwitch = (await claimsFor('codex-main')).length;
-  const dedicatedClaimsBeforeSwitch = (await claimsFor('codex-main')).at(-1) ?? [];
+  const attachedBeforeSwitch = await attachmentsFor('codex-main'),
+    socketsBeforeSwitch = attachedBeforeSwitch.length,
+    dedicatedClaimsBeforeSwitch = attachedBeforeSwitch.at(-1)!.claims;
   // The drawer opens on its project grid, where this terminal cold-mounts as a visible live tile
   // (HS2-QV814W) and passively claims its scaled 80×24 (HS2-JQCGQF). Only the drawer's fitted size
   // may be claimed as an interaction, and the drawer claims it once the tab shows the session.
@@ -8576,27 +8578,31 @@ test('keeps fitted terminal sizing by retaining dedicated drawer sessions across
     'data-geometry-ready',
     'true',
   );
-  expect(
-    ((await claimsFor('codex-main')).at(-1) ?? [])
-      .slice(dedicatedClaimCountBeforeSwitch)
-      .map(({ cols, rows }) => `${cols}x${rows}`),
-  ).toEqual(expect.arrayContaining([dedicatedSizeBeforeSwitch]));
-  expect(
-    new Set(
-      ((await claimsFor('codex-main')).at(-1) ?? [])
-        .slice(dedicatedClaimCountBeforeSwitch)
-        .map(({ cols, rows }) => `${cols}x${rows}`),
-    ),
-  ).toEqual(new Set([dedicatedSizeBeforeSwitch]));
-  const beforeReturn = (await claimsFor('codex-main')).length;
-  expect(beforeReturn).toBe(socketsBeforeSwitch);
+  await expect.poll(async () => (await attachmentsFor('codex-main')).at(-1)?.closed).toBe(true);
+  const beforeReturn = await attachmentsFor('codex-main');
+  expect(beforeReturn).toHaveLength(socketsBeforeSwitch);
+  expect(new Set(beforeReturn.at(-1)!.claims.slice(dedicatedClaimCountBeforeSwitch).map(sized))).toEqual(
+    new Set([dedicatedSizeBeforeSwitch]),
+  );
   await codex.click();
   const retained = drawer.locator('[data-terminal-id="codex-main"][data-display-mode="interactive"]');
   await expect(retained).toHaveAttribute('data-geometry-ready', 'true');
   await expect(retained).not.toHaveAttribute('data-grid-size', '80x24');
+  await expect(retained.locator('.xterm-helper-textarea')).toBeFocused();
   expect(await retained.evaluate((element) => '__hs2RetainedTerminal' in element)).toBe(true);
-  expect((await claimsFor('codex-main')).length).toBe(socketsBeforeSwitch);
-  expect(((await claimsFor('codex-main')).at(-1) ?? []).slice(tileClaimCount).map(sized)).not.toContain('80x24');
+  await expect
+    .poll(async () => {
+      const attachments = await attachmentsFor('codex-main'),
+        latest = attachments.at(-1);
+      return { count: attachments.length, closed: latest?.closed, claim: latest?.claims.at(-1) };
+    })
+    .toMatchObject({ count: socketsBeforeSwitch + 1, closed: false, claim: { focus: true, visible: true } });
+  const afterReturn = await attachmentsFor('codex-main');
+  expect(afterReturn).toHaveLength(socketsBeforeSwitch + 1);
+  const resumed = afterReturn.at(-1)!;
+  expect(resumed.closed).toBe(false);
+  expect(resumed.claims.map(sized)).not.toContain('80x24');
+  await expect(retained).toHaveAttribute('data-grid-size', sized(resumed.claims.at(-1)!));
   await page.screenshot({ path: 'target/visual-captures/hs2-v93pyf-terminal-retained-after.png', fullPage: true });
 });
 

@@ -183,7 +183,12 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
 
   // A project switch (or hiding the drawer) takes a dedicated terminal out of the page. Keep its
   // emulator warm for immediate paint when shown again. The parked runtime detaches its I/O.
-  function parkTerminalViewport(identity: string, element: HTMLElement, dispose: () => void) {
+  function parkTerminalViewport(
+    identity: string,
+    element: HTMLElement,
+    dispose: () => void,
+    deferredParks?: Map<string, HTMLElement>,
+  ) {
     parkedViewports.get(identity)?.evict();
     const evict = () => {
       if (parkedViewports.get(identity)?.element !== element) return;
@@ -193,7 +198,8 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
     };
     parking.park(element);
     element.dataset.parked = 'true';
-    element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
+    if (deferredParks) deferredParks.set(identity, element);
+    else element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
     parkedViewports.set(identity, { element, dispose, evict });
     trimWarmTerminalLimit(identity);
   }
@@ -386,6 +392,9 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
       ),
       replacementIdentities = new Set(Array.from(elements, terminalViewportIdentity).filter(Boolean)),
       openProjects = new Set(projects.value.map((item) => item.id));
+    // A tile, magnified card, or drawer can adopt this instance in the same render. Keep its
+    // attachment until we know whether it stayed visible (HS2-3Z0TNH).
+    const deferredParks = new Map<string, HTMLElement>();
     // A tile that left the page (or lost its instance) no longer hosts it; the instance parks below.
     for (const [host, hosted] of hostedViewports)
       if (!host.isConnected || hosted.element.parentElement !== host) releaseTileHost(host);
@@ -429,7 +438,7 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
           element.dataset.mountPolicy === 'keep-alive' &&
           openProjects.has(element.dataset.projectId ?? '')
         )
-          parkTerminalViewport(identity, element, dispose);
+          parkTerminalViewport(identity, element, dispose, deferredParks);
         else if (replacementIdentities.has(identity)) dispose();
         else terminalViewportWork.enqueueDisposal(dispose);
       }
@@ -493,6 +502,9 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
     // A tile still on screen after the drawer took its instance back shows the lightweight preview.
     for (const host of releasedHosts) considerTerminalViewportMount(host);
     trimWarmTerminalLimit();
+    for (const [identity, element] of deferredParks)
+      if (parkedViewports.get(identity)?.element === element)
+        element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
     promoteTilePreviews();
     // A render can move a live viewport or re-present its magnified popover, leaving body focused
     // even though the same xterm input survives. Restore only that interrupted focus (HS2-PSV7BG).

@@ -892,6 +892,7 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
     const magnified = view.tile('x', true);
     view.sync();
     expect(instanceX.parentElement).toBe(magnified.frame);
+    expect(instanceX.events).not.toContain(TERMINAL_VIEWPORT_PARK_EVENT);
     const z = view.tile('z');
     view.sync();
     await paint();
@@ -901,6 +902,7 @@ describe('one live instance moves between the drawer and grid tiles (HS2-EYD24K)
     const back = view.tile('x');
     view.sync();
     expect(instanceX.parentElement).toBe(back.preview);
+    expect(instanceX.events).not.toContain(TERMINAL_VIEWPORT_PARK_EVENT);
     expect(view.disposals.get(asElement(instanceX))).not.toHaveBeenCalled();
     expect(view.disposals.get(asElement(instanceY))).toHaveBeenCalledTimes(1);
   });

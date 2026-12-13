@@ -38,17 +38,20 @@ export async function installTerminalFixture(
   {
     nativeSocket = false,
     openDelayMs = 0,
+    resumableReplay = false,
     warmLimit,
   }: {
     nativeSocket?: boolean;
     /** Delay before a fake socket opens, like a real server round trip (HS2-6179FV). */
     openDelayMs?: number;
+    /** Preserve the PTY stream and size across attaches for a replay-aware test. */
+    resumableReplay?: boolean;
     /** Force the lightweight overflow preview for tests of that presentation. */
     warmLimit?: number;
   } = {},
 ) {
   await page.addInitScript(
-    ({ leadingZshMarker, ticketLinks, nativeSocket, openDelayMs }) => {
+    ({ leadingZshMarker, ticketLinks, nativeSocket, openDelayMs, resumableReplay }) => {
       if (nativeSocket) return;
       const nano = (cols = 80, rows = 24) => {
         const bar = (value: string) => `\u001b[7m${value.padEnd(cols).slice(0, cols)}\u001b[0m`,
@@ -57,6 +60,22 @@ export async function installTerminalFixture(
             : '';
         return `\u001b[2J\u001b[H${bar('  GNU nano 8.4                 terminal-fill-proof.txt')}\u001b[2;1H${bar('File: terminal-fill-proof.txt')}${references}\u001b[${Math.max(4, Math.floor(rows / 2))};20H${cols} columns × ${rows} rows\u001b[${Math.max(2, rows - 1)};1H${bar('^G Help  ^O Write Out  ^W Where Is  ^K Cut  ^T Execute')}\u001b[${rows};1H${bar('^X Exit  ^R Read File  ^\\ Replace  ^U Paste  ^J Justify')}`;
       };
+      type FixturePty = { stream: string; size: string; history: number[] };
+      const ptys = new Map<string, FixturePty>(),
+        encoder = new TextEncoder(),
+        firstOutput = leadingZshMarker ? '\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m\r\nprompt % ' : nano();
+      function ptyFor(url: string): FixturePty {
+        const path = new URL(url).pathname,
+          existing = ptys.get(path);
+        if (existing) return existing;
+        const pty = {
+          stream: (ptys.size + 1).toString(16).padStart(16, '0'),
+          size: '80x24',
+          history: [...encoder.encode(firstOutput)],
+        };
+        ptys.set(path, pty);
+        return pty;
+      }
       const sockets: FakeSocket[] = [];
       class FakeSocket extends EventTarget {
         static CONNECTING = 0;
@@ -68,8 +87,12 @@ export async function installTerminalFixture(
         sent: unknown[] = [];
         // The PTY size the program last drew for; the open below draws at nano()'s default.
         ptySize = '80x24';
+        resumedBytes: number | undefined;
+        private readonly pty: FixturePty | undefined;
+        private replaySent = false;
         constructor(public url: string) {
           super();
+          this.pty = resumableReplay ? ptyFor(url) : undefined;
           sockets.push(this);
           setTimeout(() => {
             if (this.readyState === FakeSocket.CLOSED) return;
@@ -81,9 +104,32 @@ export async function installTerminalFixture(
             }
             this.readyState = FakeSocket.OPEN;
             this.dispatchEvent(new Event('open'));
-            const output = leadingZshMarker ? '\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m\r\nprompt % ' : nano();
-            this.dispatchEvent(new MessageEvent('message', { data: new TextEncoder().encode(output).buffer }));
+            if (this.pty) this.replay(this.pty);
+            else this.writeOutput(firstOutput);
           }, openDelayMs);
+        }
+        private replay(pty: FixturePty) {
+          const cursor = new URL(this.url).searchParams.get('resume_from'),
+            [stream, offset] = cursor?.split(':') ?? [],
+            start = Number(offset),
+            resumed = stream === pty.stream && Number.isSafeInteger(start) && start >= 0 && start <= pty.history.length,
+            bytes = new Uint8Array(pty.history.slice(resumed ? start : 0)),
+            terminal_frame = {
+              kind: resumed ? 'resume' : 'replay',
+              encoding: 'identity',
+              bytes: bytes.length,
+              stream: pty.stream,
+              end_offset: pty.history.length,
+            };
+          this.replaySent = true;
+          if (resumed) this.resumedBytes = bytes.length;
+          this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ terminal_frame }) }));
+          this.dispatchEvent(new MessageEvent('message', { data: bytes.buffer }));
+        }
+        writeOutput(output: string) {
+          const bytes = encoder.encode(output);
+          this.pty?.history.push(...bytes);
+          if (!this.pty || this.replaySent) this.dispatchEvent(new MessageEvent('message', { data: bytes.buffer }));
         }
         send(value: unknown) {
           this.sent.push(value);
@@ -103,14 +149,10 @@ export async function installTerminalFixture(
               // claim at the current size, such as each heartbeat, never redraws over output
               // (HS2-D4DVG8, HS2-6657ED). A spec that needs fresh output after a claim dispatches it.
               const size = `${resize.cols}x${resize.rows}`,
-                resized = size !== this.ptySize;
+                resized = size !== (this.pty?.size ?? this.ptySize);
               this.ptySize = size;
-              if (!leadingZshMarker && resized)
-                this.dispatchEvent(
-                  new MessageEvent('message', {
-                    data: new TextEncoder().encode(nano(resize.cols, resize.rows)).buffer,
-                  }),
-                );
+              if (this.pty) this.pty.size = size;
+              if (!leadingZshMarker && resized) this.writeOutput(nano(resize.cols, resize.rows));
             }
           } catch {
             /* input */
@@ -123,7 +165,7 @@ export async function installTerminalFixture(
       }
       Object.assign(window, { WebSocket: FakeSocket, __terminalFeedbackSockets: sockets });
     },
-    { leadingZshMarker, ticketLinks, nativeSocket, openDelayMs },
+    { leadingZshMarker, ticketLinks, nativeSocket, openDelayMs, resumableReplay },
   );
   let createdTerminal = false;
   const ticketRow = (id: string, slug: string, title: string) => ({

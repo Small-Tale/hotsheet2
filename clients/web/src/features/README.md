@@ -2,9 +2,10 @@
 
 From the [developer guide](../../../../src/README.md#trace-a-web-terminal-to-its-pty),
 start in [`terminal-viewports.ts`](terminal-viewports.ts). Its controller mounts
-viewports for terminal placeholders and parks warm ones when their presentation
-changes. Parking retains the emulator and detaches its I/O. Restoring a viewport
-can reuse the same emulator. The controller also evicts warm instances when it
+viewports for terminal placeholders. A move between visible hosts in the same
+render keeps the emulator and its socket. When a viewport goes hidden, parking
+retains the emulator and detaches its I/O. Restoring it resumes from the last
+applied output position. The controller also evicts warm instances when it
 reaches the configured limit.
 
 [`mountTerminalViewport` in `terminal-viewport.ts`](../terminal-viewport.ts)

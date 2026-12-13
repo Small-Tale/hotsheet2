@@ -5172,8 +5172,9 @@ region's safe-area-aware bottom-end placement (HS2-4Y6SM9). Its compact rail swi
 grid, one undecorated interactive xterm session, or one embedded AI conversation that fills
 the content area. The drawer renders only the selected dedicated session. On a tab switch,
 the viewport controller parks the previous live xterm outside the page and restores it on
-return while it remains in the bounded warm cache; the terminal connection and its scroll,
-fit, and input state survive that cycle (HS2-V93PYF, HS2-9B8QHF). While a terminal tab is
+return while it remains in the bounded warm cache. The emulator keeps its scrollback and resumes
+I/O from the last applied output position. The restored session claims its fitted size once
+its geometry settles (HS2-3Z0TNH, HS2-V93PYF, HS2-9B8QHF). While a terminal tab is
 selected, the rail's borderless end group shows **Clear Terminal** (Lucide `eraser`) before the
 hide action (pressing it leaves keyboard focus in the terminal), and physical Command-K clears the focused terminal, like Command-K in macOS Terminal
 (HS2-N2AG8V). Inside a terminal, Command-K clears instead of opening search; Control-K still
@@ -5669,9 +5670,9 @@ snapshot's tiles on screen instead of swapping them for the loading state, which
 unmount every live tile. A placeholder with a different configuration (for example the magnified
 view of a previewed terminal) still mounts its own viewer.
 
-**Kept-alive drawer terminals (HS2-WGTQ6X, HS2-3Z0TNH).** Switching projects, hiding the drawer, or
-leaving a dedicated tab for the project grid or an AI chat takes a dedicated drawer terminal
-out of the page. Its viewport (`data-mount-policy="keep-alive"`) is parked instead of disposed:
+**Kept-alive drawer terminals (HS2-WGTQ6X, HS2-3Z0TNH).** When switching projects, hiding the
+drawer, or selecting another tab leaves a dedicated terminal without a visible host, its
+viewport (`data-mount-policy="keep-alive"`) is parked instead of disposed:
 the live element and its xterm emulator move into a hidden holding area. Parking closes its
 I/O socket and cancels reconnects. When the same terminal renders again, the parked element
 replaces the fresh placeholder, so existing content appears on the first frame. A new attach
@@ -5679,6 +5680,8 @@ uses the emulator's last applied stream position to append output produced while
 The existing replay protocol replaces the snapshot when the cursor is unavailable. If parking
 interrupts a tail-first replay before the full snapshot arrived, the restored viewport requests
 the full snapshot so the earlier history is still available.
+When a tile, Magnified card, or dedicated session adopts the same viewport in a single render,
+the visible terminal keeps its attachment through the handoff.
 Project activation parks the outgoing project's keep-alive viewports
 before changing the selected project signal, so pending xterm rendering in
 the old project cannot hold the destination's first frame during PTY output

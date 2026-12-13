@@ -8,8 +8,8 @@ import { installTerminalFixture } from './terminal-feedback-fixture';
 // when activated and searches the selected terminal.
 test.use({ viewport: { width: 1280, height: 800 } });
 
-async function openDrawerTerminal(page: Page) {
-  await installTerminalFixture(page);
+async function openDrawerTerminal(page: Page, resumableReplay = false) {
+  await installTerminalFixture(page, false, false, { resumableReplay });
   await page.goto('/');
   await openMockedProject(page);
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
@@ -118,7 +118,12 @@ test('HS2-SW2YAZ double-clicking in the terminal search field never maximizes th
 });
 
 type SearchSocketWindow = typeof window & {
-  __terminalFeedbackSockets: Array<EventTarget & { url: string; readyState: number }>;
+  __terminalFeedbackSockets: Array<{
+    url: string;
+    readyState: number;
+    resumedBytes?: number;
+    writeOutput(output: string): void;
+  }>;
 };
 
 /** Write output to a terminal through its newest open fake socket, as the PTY would. */
@@ -128,7 +133,7 @@ async function writeTerminalOutput(page: Page, terminalId: string, output: strin
       const socket = (window as SearchSocketWindow).__terminalFeedbackSockets
         .filter((item) => item.url.includes(`/terminals/${terminalId}/`) && item.readyState === 1)
         .at(-1)!;
-      socket.dispatchEvent(new MessageEvent('message', { data: new TextEncoder().encode(output).buffer }));
+      socket.writeOutput(output);
     },
     { terminalId, output },
   );
@@ -137,7 +142,7 @@ async function writeTerminalOutput(page: Page, terminalId: string, output: strin
 test('HS2-M5QPED terminal search highlights every match and counts them through edits, output, clearing, closing, and terminal switches', async ({
   page,
 }) => {
-  const { drawer, viewport } = await openDrawerTerminal(page);
+  const { drawer, viewport } = await openDrawerTerminal(page, true);
   const group = drawer.locator('.kui-toolbar-control-group[data-content="search"]'),
     trigger = group.getByRole('button', { name: 'Search Terminal' }),
     editor = group.locator('[data-search-field-editor="terminal-search"]'),
@@ -221,6 +226,16 @@ test('HS2-M5QPED terminal search highlights every match and counts them through 
   await drawer.locator('[data-tab-id="terminal-new"] [data-action="select-drawer-item"]').click();
   // Back on the first terminal, which keeps its screen like a real PTY at an unchanged size (HS2-6657ED),
   // the search follows with all three matches and the second terminal's highlights go.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const socket = (window as SearchSocketWindow).__terminalFeedbackSockets
+          .filter(({ url, readyState }) => url.includes('/terminals/terminal-new/') && readyState === WebSocket.OPEN)
+          .at(-1);
+        return socket && { cursor: new URL(socket.url).searchParams.get('resume_from'), bytes: socket.resumedBytes };
+      }),
+    )
+    .toMatchObject({ cursor: expect.stringMatching(/^[0-9a-f]{16}:[1-9]\d*$/), bytes: 0 });
   await expect(highlights()).toHaveCount(4);
   await expect(count).toHaveText(/^\d of 3$/);
   await expect(highlights(nano)).toHaveCount(0);
