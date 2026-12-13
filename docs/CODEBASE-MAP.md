@@ -127,7 +127,9 @@ Cargo workspace builds the native window, while `clients/web/scripts/prepare-des
 stages production web assets, Node, the Rust executables, plugins, and migrator
 resources for bundling. HS2-KY5X6J prepares Windows ARM64/x86_64 `.exe` resources
 for unsigned `--no-bundle` platform builds; `desktop-node-runtime.mjs` verifies
-the staged Node executable on each host. `npm run desktop:build` packages the macOS `.app`, and
+the staged Node executable on each host. `npm run desktop:build` packages the macOS `.app`.
+`clients/web/scripts/bundle-desktop.mjs` signs the staged first-party provider executables
+before Tauri seals a Developer ID bundle (HS2-SM36RV), and
 `npm run desktop:test` checks the staged bridge startup and shutdown.
 `src/desktop-storage-contract.ts` validates the desktop preference transport;
 `src/desktop-storage-bridge.ts` stores private atomic per-key records, and

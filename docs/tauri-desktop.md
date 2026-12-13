@@ -153,6 +153,11 @@ installation. The signed Node sidecar uses the macOS JIT entitlement in
 The staged migrator contains its installed production packages only; development
 tools such as esbuild, Rollup, and fsevents must not enter the signed app.
 
+For a macOS Developer ID build, `desktop:build` uses `APPLE_SIGNING_IDENTITY` to sign the
+staged GitHub, GitLab, and Jira executables with hardened runtime and a secure timestamp
+before Tauri seals the app (HS2-SM36RV). The provider approval digest covers the signed
+package bytes. Use `desktop:build -- --no-sign` for an unsigned development bundle.
+
 If the signing variables are `op://` references in the repository-root `.env`,
 install and sign in to the 1Password CLI, then run `npm run op:desktop:build`
 from `clients/web`. The shortcut resolves those references only for the build

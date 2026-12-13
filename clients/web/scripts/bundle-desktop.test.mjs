@@ -1,0 +1,64 @@
+import { normalize } from 'node:path';
+
+import { expect, it, vi } from 'vitest';
+
+import { bundleDesktop } from './bundle-desktop.mjs';
+
+const identity = 'Developer ID Application: Synthetic Publisher';
+
+it('HS2-SM36RV signs only staged provider executables before the app bundle', async () => {
+  const sign = vi.fn();
+  const bundle = vi.fn();
+  const args = ['--config', 'test-bundle.json', '--skip-stapling'];
+
+  await bundleDesktop(args, { platform: 'darwin', signingIdentity: identity, sign, bundle });
+
+  const providers = ['github', 'gitlab', 'jira'];
+  expect(sign).toHaveBeenCalledTimes(providers.length);
+  for (const [index, provider] of providers.entries()) {
+    const destination = normalize(`src-tauri/resources/ticket-sources/${provider}/bin/hs-ticket-source-${provider}`);
+    expect(sign).toHaveBeenNthCalledWith(
+      index + 1,
+      '/usr/bin/codesign',
+      ['--force', '--sign', identity, '--options', 'runtime', '--timestamp', expect.stringContaining(destination)],
+      { stdio: 'inherit' },
+    );
+  }
+  expect(sign.mock.invocationCallOrder.at(-1)).toBeLessThan(bundle.mock.invocationCallOrder[0]);
+  expect(bundle).toHaveBeenCalledExactlyOnceWith(['bundle', '--bundles', 'app', ...args], 'npm run desktop:build');
+});
+
+it.each([
+  ['darwin', identity, ['--no-sign']],
+  ['darwin', identity, ['--help']],
+  ['darwin', '', []],
+  ['darwin', '-', []],
+  ['win32', identity, []],
+  ['linux', identity, []],
+])('HS2-SM36RV skips provider signing for %s, identity %s, options %j', async (platform, signingIdentity, args) => {
+  const sign = vi.fn();
+  const bundle = vi.fn();
+
+  await bundleDesktop(args, { platform, signingIdentity, sign, bundle });
+
+  expect(sign).not.toHaveBeenCalled();
+  expect(bundle).toHaveBeenCalledExactlyOnceWith(['bundle', '--bundles', 'app', ...args], 'npm run desktop:build');
+});
+
+it('HS2-SM36RV stops before bundling if a provider cannot be signed', async () => {
+  const failure = new Error('synthetic signer failure');
+  const sign = vi
+    .fn()
+    .mockImplementationOnce(() => undefined)
+    .mockImplementationOnce(() => {
+      throw failure;
+    });
+  const bundle = vi.fn();
+
+  await expect(bundleDesktop([], { platform: 'darwin', signingIdentity: identity, sign, bundle })).rejects.toBe(
+    failure,
+  );
+
+  expect(sign).toHaveBeenCalledTimes(2);
+  expect(bundle).not.toHaveBeenCalled();
+});

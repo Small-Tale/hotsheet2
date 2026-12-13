@@ -124,6 +124,11 @@ one, create the ticket, and confirm the app-data `draft-files-v1` directory empt
 Validate codesign, notarization, and
 Gatekeeper with [the desktop guide](tauri-desktop.md).
 
+For HS2-SM36RV, check the three executables under `Contents/Resources/ticket-sources`
+in a fresh signed bundle. Each must use the app's Developer ID team and hardened runtime.
+In an isolated synthetic project, verify that all three packages require explicit digest
+approval before their JSON and Protobuf conformance checks succeed.
+
 ### Desktop close and quit with a pending composer draft (HS2-E0H7S0, HS2-Y4KA47)
 
 For HS2-E0H7S0 / HS2-Y4KA47, use an isolated native profile and synthetic Unicode
