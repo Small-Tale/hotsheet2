@@ -10,8 +10,10 @@ The first macOS Tauri host packages the production Kerf client, a local Node
 bridge, and the Rust service executables (HS2-5R706Q). It opens the same API
 client at a private loopback URL; closing the window stops the bridge and leaves
 the independent server running. The [desktop build and signing guide](tauri-desktop.md)
-describes the Developer ID distribution path. Native integrations beyond
-the host window remain planned.
+describes the Developer ID distribution path. The Tauri host supports OS
+notifications (HS2-ZP869N) and opens external links in the system browser or mail
+client (HS2-0A7FWS). The native menu bar and command registry remain planned
+(HS2-80VPPW).
 
 ## 6.1 Principle: clients are views over the service
 
