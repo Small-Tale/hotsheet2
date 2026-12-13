@@ -203,8 +203,8 @@ two event sources.
   reconnects soon after.
 - **Routing** follows the table in §40.8.
   - A must-deliver event generally uses the topic `store:<store id>`. A client follows a project
-    with that topic, or follows every store with `store:*`. Inbox arrivals and acknowledgements
-    use the checkout-bound `notifications` topic described below.
+    with that topic, or follows every store with `store:*`. Inbox arrivals, acknowledgements and
+    exact-checkout permission events use the private topics described below.
   - A latest-value event uses `<kind>:<store id>`, so each kind keeps one current value per store.
   - A kind the table does not name goes to the `tickets` channel as must-deliver, so a new kind is
     never coalesced by accident.
@@ -299,5 +299,25 @@ Open projects follow notifications while the document is hidden. Closing or repl
 project ends its subscription. An older peer without this capability, or an interrupted
 host connection, uses the existing change stream. The client keeps announcement ids across
 bursts and presents each current unacknowledged id only once. The inbox, Mark as read, and
-history continue to use the existing HTTP API. Permission transport and older endpoint
-retirement remain separate stages of HS2-5K3XFW.
+history continue to use the existing HTTP API.
+
+### Checkout-owned permissions (HS2-5K3XFW)
+
+An authorized registered checkout can follow the explicitly advertised `permissions` topic while
+its project is open, even if the browser is hidden. The exact topic carries ordered
+`permission_asked`, `permission_resolved` and `permission_rules_changed` nudges for that checkout's
+`checkout:<id>` permission identity. The bridge supplies its own native checkout, and the host
+rechecks authorization before socket and poll delivery. An unscoped connection, a wildcard or
+another checkout cannot receive these nudges, including when replaying a retained frame.
+
+A nudge carries its kind, the request id if any, the existing change cursor, and the decision and
+scope when a known answer resolves the request. Tool actions, terminal data and remembered rule
+contents remain in the existing permission, rule and terminal APIs. A resolution applies before
+the inbox read begins and the ask still refreshes the terminal dashboard. A rules change
+invalidates the remembered answers for that checkout.
+
+Older peers and interruptions keep the existing change stream. When both transports deliver the
+same scoped event, the owning project applies it once using the shared change cursor. On a channel
+reset it refreshes the permission, rules and terminal projections. Machine-scope and ambiguous
+legacy identities still use their existing routing through the change stream. Live-agent telemetry
+and older endpoint retirement remain separate stages.

@@ -17,6 +17,7 @@ import { createChangeWebSocketMultiplexers } from '../change-ws-mux';
 import { noteHostClientBuild } from '../client-update-notice';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
 import type { HostHealthResource, ProviderUsageResource } from '../host-health-resource';
+import { followHostPermissions, isPermissionChange } from '../host-permissions';
 import type { Project } from '../interactions/types';
 import { isRecord } from '../json-value';
 import type { LiveStateStore } from '../live-state';
@@ -45,7 +46,7 @@ import { HOST_NOTIFICATIONS_TOPIC } from '../realtime-protocol';
 import type { createRefreshBarrier } from '../refresh-barrier';
 import type { RemoteHostHealth, RemoteProviderUsage } from '../remote-host-health';
 import type { RemoteLiveStates } from '../remote-live-states';
-import { isRemoteProjectId } from '../remote-projects/identity';
+import { isRemoteProjectId, parseRemoteProjectId } from '../remote-projects/identity';
 import { remoteSessionMayHaveChanged } from '../remote-session-access';
 import { type ServerClocks, serverClocks } from '../server-clock';
 import { parsePollResponse } from '../server-response-parsers';
@@ -425,6 +426,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     projectSessionLost,
   } = dependencies;
   const projectChangeStreams = new Map<string, () => void>();
+  const hostPermissionsByProject = new Map<string, ReturnType<typeof followHostPermissions>>();
   /** Each open project's wake: a tab click or the network coming back retries a stream that is down (HS2-ZTAJ1R). */
   const streamWakes = new Map<string, ReturnType<typeof createProjectChangeWake>>();
   const ticketRefresh = createProjectChangeRefresh<Project>(
@@ -496,6 +498,37 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
       }, 180),
     );
   }
+  function applyPermissionResolution(current: Project, event: { id: string; message?: string }) {
+    const resolution = parsePermissionResolution(event.message);
+    // An answer can clear the same request before or after it moves out of machine scope.
+    serverResolvedPermission(`${current.id}:${event.id}`, resolution);
+    serverResolvedPermission(machinePermissionKey(permissionMachineScope(current).id, event.id), resolution);
+  }
+
+  function legacyPermissionEvents(current: Project, events: readonly ChangeEvent[]): ChangeEvent[] {
+    const machine = permissionMachineScope(current).id;
+    return events.filter((event) => {
+      if (!isPermissionChange(event.kind)) return false;
+      const nativeCheckout =
+        typeof event.store === 'string' && event.store.startsWith('checkout:')
+          ? event.store.slice('checkout:'.length)
+          : undefined;
+      if (!nativeCheckout) return true;
+      const owner = projects
+        .peek()
+        .find(
+          (target) =>
+            (parseRemoteProjectId(target.id)?.checkoutId ?? target.id) === nativeCheckout &&
+            permissionMachineScope(target).id === machine,
+        );
+      const host = owner && hostPermissionsByProject.get(owner.id);
+      if (!owner || !host?.isSupported()) return true;
+      // The owner's legacy feed remains available during a host disconnect. Only that feed or
+      // the scoped host channel should apply a stamped, exact-owner event.
+      return owner.id === current.id && host.acceptLegacy(event);
+    });
+  }
+
   function syncProjectChangeStreams() {
     // A disposed runtime never reopens streams, even when a late startup restore calls in.
     if (disposed) return;
@@ -581,6 +614,31 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void refreshHostInbox(ids);
             })
           : undefined;
+        const permissionChannel = realtimeChannels?.get?.(current.apiPath, 'host');
+        const refreshHostPermissions = contained(() => refreshPermissions(current.id));
+        const refreshHostPermissionTerminals = contained(async () => {
+          await refreshTerminalDashboard(true, current);
+        });
+        const hostPermissions =
+          permissionChannel &&
+          followHostPermissions(
+            permissionChannel,
+            (event) => {
+              if (event.kind === 'permission_resolved') applyPermissionResolution(current, event);
+              if (event.kind === 'permission_rules_changed') {
+                permissionRulesChanged(current.id);
+              } else {
+                void refreshHostPermissions();
+                if (event.kind === 'permission_asked') void refreshHostPermissionTerminals();
+              }
+            },
+            () => {
+              permissionRulesChanged(current.id);
+              void refreshHostPermissions();
+              void refreshHostPermissionTerminals();
+            },
+          );
+        if (hostPermissions) hostPermissionsByProject.set(current.id, hostPermissions);
         const stopStream = startStream(current, {
           wake,
           client: new Api(current.apiPath),
@@ -647,16 +705,10 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             void projectProviderUsage?.applyEvents(response.events);
             for (const resource of hostResources) void resource?.applyEvents(response.events);
             const acceptedTurns = new Set(turnStreamEvents(response));
+            const permissions = legacyPermissionEvents(current, response.events);
+            for (const event of permissions)
+              if (event.kind === 'permission_resolved') applyPermissionResolution(current, event);
             for (const event of response.events) {
-              if (event.kind === 'permission_resolved') {
-                const resolution = parsePermissionResolution(event.message);
-                // The answered request is this project's own or, unattributed, its machine's (HS2-VA5MGY).
-                serverResolvedPermission(`${current.id}:${event.id}`, resolution);
-                serverResolvedPermission(
-                  machinePermissionKey(permissionMachineScope(current).id, event.id),
-                  resolution,
-                );
-              }
               if (
                 event.kind === 'turn_event' &&
                 event.turn &&
@@ -687,9 +739,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
                 if (!ticketHighlight(activity)) deliverConversationActivity(current, activity);
               }
             }
-            if (
-              response.events.some((event) => event.kind === 'permission_asked' || event.kind === 'permission_resolved')
-            )
+            if (permissions.some((event) => event.kind === 'permission_asked' || event.kind === 'permission_resolved'))
               await refreshPermissions(current.id);
             const advisoryInvalidations = new Set<string>();
             for (const event of response.events)
@@ -700,7 +750,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
                 await refreshAdvisoryClaim?.(current, event.id, event.slug);
               }
             // A remembered answer was added or revoked, possibly by another client (HS2-KYK1S7).
-            if (response.events.some((event) => event.kind === 'permission_rules_changed'))
+            if (permissions.some((event) => event.kind === 'permission_rules_changed'))
               permissionRulesChanged(current.id);
             if (response.events.some((event) => event.kind === 'drive_updated')) await refreshDriveConnections(current);
             if (
@@ -740,9 +790,9 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
                   event.kind === 'terminal_hook_report' ||
                   // HS2-6MNMVB: an orchestrator session here was taken over, paused or stopped.
                   event.kind === 'terminal_orchestrator' ||
-                  event.kind === 'mcp_presence' ||
-                  event.kind === 'permission_asked',
-              )
+                  event.kind === 'mcp_presence',
+              ) ||
+              permissions.some((event) => event.kind === 'permission_asked')
             )
               void refreshTerminalDashboard(true, current);
             if (containsRepositoryChange(response, current.id)) scheduleRepositoryRefresh(current);
@@ -774,6 +824,8 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           streamWakes.delete(current.id);
           stopStream();
           hostNotifications?.stop();
+          hostPermissions?.stop();
+          hostPermissionsByProject.delete(current.id);
           realtimeChannels?.close(current.apiPath);
           handshakeGap.stop();
           unfollowTicketReads();

@@ -77,6 +77,10 @@ pub(crate) fn publish(realtime: &Realtime, event: &ChangeEvent) {
         super::host_notifications::publish(realtime, event);
         return;
     }
+    if super::host_permissions::is_permission(&event.kind) {
+        super::host_permissions::publish(realtime, event);
+        return;
+    }
     let data = match serde_json::to_value(event) {
         Ok(data) => data,
         Err(error) => {

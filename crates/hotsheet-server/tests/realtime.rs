@@ -107,7 +107,7 @@ async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_d
     let welcome = hello(&mut wildcard, None, &["*"]).await;
     assert_eq!(
         welcome["available_topics"],
-        json!(["systems_capacity", "notifications"])
+        json!(["systems_capacity", "notifications", "permissions"])
     );
     assert_eq!(samples.load(Ordering::SeqCst), 0);
 
@@ -148,7 +148,7 @@ async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_d
     .await;
     assert_eq!(
         reply["available_topics"],
-        json!(["systems_capacity", "notifications"])
+        json!(["systems_capacity", "notifications", "permissions"])
     );
     let epoch = reply["epoch"].as_str().unwrap();
     let reading = if reply["latest"].as_array().unwrap().is_empty() {
@@ -225,7 +225,7 @@ async fn hs2_5k3xfw_notification_replay_matches_the_checkout_inbox_and_keeps_con
     let welcome = hello(&mut initial, None, &["notifications"]).await;
     assert_eq!(
         welcome["available_topics"],
-        json!(["systems_capacity", "notifications"])
+        json!(["systems_capacity", "notifications", "permissions"])
     );
     let epoch = welcome["epoch"].as_str().unwrap();
     let cursor = welcome["seq"].as_u64().unwrap();
@@ -364,6 +364,166 @@ async fn hs2_5k3xfw_notification_replay_matches_the_checkout_inbox_and_keeps_con
     );
     assert!(payloads(&quiet).is_empty());
     assert!(started.elapsed() >= Duration::from_millis(230));
+}
+
+#[tokio::test]
+async fn hs2_5k3xfw_permission_replay_is_limited_to_the_exact_checkout() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+
+    let (dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let registry = CheckoutRegistry::new(dir.path().join("home/checkouts.json"));
+    let checkout = |name| {
+        let root = dir.path().join(name);
+        std::fs::create_dir(&root).unwrap();
+        registry.register(&root, None, None, vec![]).unwrap()
+    };
+    let first = checkout("first");
+    let second = checkout("second");
+    let first_path = format!(
+        "ws://{addr}/rt/host/ws?secret={SECRET}&checkout={}",
+        first.id
+    );
+    let second_path = format!(
+        "ws://{addr}/rt/host/ws?secret={SECRET}&checkout={}",
+        second.id
+    );
+    let mut first_socket = tokio_tungstenite::connect_async(&first_path)
+        .await
+        .unwrap()
+        .0;
+    let mut second_socket = tokio_tungstenite::connect_async(&second_path)
+        .await
+        .unwrap()
+        .0;
+    let welcome = hello(&mut first_socket, None, &["permissions"]).await;
+    hello(&mut second_socket, None, &["permissions"]).await;
+    let epoch = welcome["epoch"].as_str().unwrap();
+    let before = welcome["seq"].as_u64().unwrap();
+
+    let ask = |project: String, connection: &'static str| {
+        tokio::spawn(async move {
+            http_json(
+                "POST",
+                &format!("http://{addr}/permissions/ask"),
+                Some(json!({
+                    "project": project,
+                    "connection": connection,
+                    "tool": "Bash",
+                    "action": "echo synthetic-permission-only"
+                })),
+            )
+            .await
+        })
+    };
+    let first_ask = ask(first.permission_identity(), "synthetic-first");
+    let second_ask = ask(second.permission_identity(), "synthetic-second");
+    let expected_first = next(&mut first_socket).await.unwrap();
+    let expected_second = next(&mut second_socket).await.unwrap();
+    let first_id = expected_first["data"]["id"].as_str().unwrap();
+    let second_id = expected_second["data"]["id"].as_str().unwrap();
+    assert_ne!(first_id, second_id);
+
+    let (status, pending) = http_get(&format!("http://{addr}/permissions")).await;
+    assert_eq!(status, 200);
+    assert!(pending.as_array().unwrap().iter().any(|request| {
+        request["id"].as_u64().unwrap().to_string() == first_id
+            && request["project"] == first.permission_identity()
+            && request["action"] == "echo synthetic-permission-only"
+    }));
+    let answer = |id: String, scope| async move {
+        http_json(
+            "POST",
+            &format!("http://{addr}/permissions/{id}"),
+            Some(json!({"decision":"allow", "scope":scope})),
+        )
+        .await
+    };
+    assert_eq!(answer(first_id.to_owned(), "chat").await.0, 200);
+    assert_eq!(first_ask.await.unwrap(), (200, json!({"decision":"allow"})));
+    assert_eq!(answer(second_id.to_owned(), "once").await.0, 200);
+    assert_eq!(second_ask.await.unwrap().0, 200);
+    // A general store wildcard, an unrelated checkout and an unscoped literal subscription
+    // cannot receive the first request on either transport.
+    state
+        .realtime()
+        .publish_must(ChannelName::Host, "end", json!(null));
+    let scoped = |checkout: &str, topic: &str| {
+        format!(
+            "protocol=1&epoch={epoch}&after={before}&checkout={checkout}&topic={topic}&wait_ms=0"
+        )
+    };
+    let (_, first_poll) = poll(addr, &scoped(&first.id, "permissions")).await;
+    let events = first_poll["events"].as_array().unwrap();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0]["data"]["kind"], "permission_asked");
+    assert_eq!(events[1]["data"]["kind"], "permission_resolved");
+    assert_eq!(events[1]["data"]["message"], "allow:chat");
+    assert_eq!(events[2]["data"]["kind"], "permission_rules_changed");
+    assert!(events.iter().all(|event| {
+        let value = event["data"].as_object().unwrap();
+        event["topic"] == "permissions"
+            && value
+                .keys()
+                .all(|key| matches!(key.as_str(), "kind" | "id" | "cursor" | "message"))
+            && event["data"]["id"] != second_id
+    }));
+    let (_, other) = poll(addr, &scoped(&second.id, "permissions")).await;
+    assert_eq!(other["events"].as_array().unwrap().len(), 2);
+    assert_eq!(other["events"][0]["data"]["id"], second_id);
+    let (_, unscoped) = poll(addr, &scoped("", "permissions")).await;
+    assert_eq!(unscoped["events"], json!([]));
+    let (_, wildcard) = poll(addr, &scoped(&first.id, "*")).await;
+    assert!(
+        wildcard["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|frame| frame["topic"] == "end")
+    );
+
+    first_socket.close(None).await.unwrap();
+    let mut resumed = tokio_tungstenite::connect_async(&first_path)
+        .await
+        .unwrap()
+        .0;
+    hello(&mut resumed, Some((epoch, before)), &["permissions", "end"]).await;
+    let mut replayed = until(&mut resumed, |frame| frame["topic"] == "end").await;
+    replayed.pop();
+    assert_eq!(
+        replayed
+            .iter()
+            .map(|frame| &frame["data"])
+            .collect::<Vec<_>>(),
+        events
+            .iter()
+            .map(|event| &event["data"])
+            .collect::<Vec<_>>(),
+    );
+    second_socket.close(None).await.unwrap();
+    let mut other_socket = tokio_tungstenite::connect_async(&second_path)
+        .await
+        .unwrap()
+        .0;
+    hello(
+        &mut other_socket,
+        Some((epoch, before)),
+        &["permissions", "end"],
+    )
+    .await;
+    let mut other_replay = until(&mut other_socket, |frame| frame["topic"] == "end").await;
+    other_replay.pop();
+    assert_eq!(
+        other_replay
+            .iter()
+            .map(|frame| &frame["data"])
+            .collect::<Vec<_>>(),
+        other["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| &event["data"])
+            .collect::<Vec<_>>(),
+    );
 }
 
 async fn connect(addr: std::net::SocketAddr, channel: &str) -> Socket {

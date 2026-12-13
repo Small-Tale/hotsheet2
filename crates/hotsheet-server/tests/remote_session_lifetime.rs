@@ -527,7 +527,7 @@ async fn hs2_5k3xfw_systems_capacity_checks_remote_authorization_before_initial_
         serde_json::from_str(next(&mut observer).await.to_text().unwrap()).unwrap();
     assert_eq!(
         welcome["available_topics"],
-        json!(["systems_capacity", "notifications"])
+        json!(["systems_capacity", "notifications", "permissions"])
     );
     let retained: Value =
         serde_json::from_str(next(&mut observer).await.to_text().unwrap()).unwrap();
@@ -556,4 +556,130 @@ async fn hs2_5k3xfw_systems_capacity_checks_remote_authorization_before_initial_
         frame.is_close(),
         "revoked session received an initial channel message"
     );
+}
+
+#[tokio::test]
+async fn hs2_5k3xfw_revoked_remote_session_cannot_complete_a_permission_socket_or_poll() {
+    use hotsheet_server::realtime::ChannelName;
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("synthetic-checkout");
+    std::fs::create_dir(&root).unwrap();
+    let clock = ManualClock::new(START);
+    let state = server(dir.path(), &clock);
+    let checkout = CheckoutRegistry::new(dir.path().join("home/checkouts.json"))
+        .register(&root, None, None, vec![])
+        .unwrap();
+    let router = app(state.clone());
+    let addr = serve(state.clone()).await;
+    let observer = pair(&router, "Authorized observer").await;
+    let device = pair(&router, "Revoked tablet").await;
+    let path = format!("/rt/host/ws?checkout={}", checkout.id);
+    let hello = |resume: Option<Value>| {
+        let mut frame = json!({"type":"hello","protocol":1,"topics":["permissions"]});
+        if let Some(resume) = resume {
+            frame["resume"] = resume;
+        }
+        Message::Text(frame.to_string().into())
+    };
+    let mut observing = remote_socket(addr, &path, &observer).await;
+    observing.send(hello(None)).await.unwrap();
+    let welcome = tokio::time::timeout(Duration::from_secs(10), observing.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let welcome: Value = serde_json::from_str(welcome.to_text().unwrap()).unwrap();
+    assert_eq!(welcome["type"], "welcome");
+    let epoch = welcome["epoch"].as_str().unwrap();
+    let after = welcome["seq"].as_u64().unwrap();
+
+    let mut revocable = remote_socket(addr, &path, &device).await;
+    let waiting = {
+        let get = request(
+            "GET",
+            &format!(
+                "/rt/host/poll?protocol=1&checkout={}&epoch={epoch}&after={after}&topic=permissions&wait_ms=10000",
+                checkout.id
+            ),
+            None,
+            Some(&device.cookie),
+            None,
+            false,
+        );
+        let router = router.clone();
+        tokio::spawn(async move { call(&router, get).await })
+    };
+    let mut demand = state.realtime().subscribe_demand(ChannelName::Host);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !state.realtime().wanted(ChannelName::Host, "permissions") {
+            demand.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the remote long poll entered its wait");
+    assert!(!waiting.is_finished());
+    assert_eq!(
+        call(
+            &router,
+            request(
+                "DELETE",
+                &format!("/remote-auth/owner/devices/{}", device.id),
+                None,
+                None,
+                None,
+                true,
+            ),
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+
+    let ask = {
+        let router = router.clone();
+        tokio::spawn(async move {
+            call(
+                &router,
+                request(
+                    "POST",
+                    "/permissions/ask",
+                    Some(json!({
+                        "project": checkout.permission_identity(),
+                        "connection":"synthetic-permission",
+                        "tool":"Bash",
+                        "action":"echo synthetic-permission",
+                    })),
+                    None,
+                    None,
+                    true,
+                ),
+            )
+            .await
+        })
+    };
+    let permitted = tokio::time::timeout(Duration::from_secs(10), observing.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let allowed: Value = serde_json::from_str(permitted.to_text().unwrap()).unwrap();
+    assert_eq!(allowed["data"]["kind"], "permission_asked");
+    revocable
+        .send(hello(Some(json!({"epoch":epoch,"after":after}))))
+        .await
+        .unwrap();
+    let denied = tokio::time::timeout(Duration::from_secs(10), revocable.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(
+        denied.is_close(),
+        "revoked device received a retained permission frame"
+    );
+    assert_eq!(waiting.await.unwrap().0, StatusCode::UNAUTHORIZED);
+    ask.abort();
 }

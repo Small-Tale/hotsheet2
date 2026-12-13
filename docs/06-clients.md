@@ -4545,9 +4545,11 @@ dismissal preserve both the project and all resources. Multi-tab close actions
 apply the same decision project by project instead of silently terminating background
 work.
 
-The web client now implements the permission portion of that floor for Claude and
-Codex. Every open project has a replay-safe long poll; a `permission_asked` event
-triggers one fetch of that project's authenticated permission and connection state. That
+The web client implements the permission portion of that floor for Claude and
+Codex. An open project follows the host's checkout-bound `permissions` topic when
+supported, including while hidden (HS2-5K3XFW). Older peers, interruptions and machine-scope
+or ambiguous legacy prompts use the existing replay-safe change stream. An ask triggers
+one fetch of that project's authenticated permission and connection state. That
 list is machine-wide, so each project keeps only the requests whose identity names it: its
 checkout permission identity (`checkout:<id>`), id, root, or store, from the request or its
 connection. A project tab's bell counts only those requests, so a request pending in one

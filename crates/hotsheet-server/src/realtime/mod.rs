@@ -18,6 +18,7 @@
 
 pub(crate) mod demand;
 mod host_notifications;
+mod host_permissions;
 pub(crate) mod mirror;
 pub(crate) mod routes;
 mod systems_capacity;
@@ -418,7 +419,7 @@ pub(crate) enum ServerMessage<'a> {
         seq: u64,
         heartbeat_ms: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
-        available_topics: Option<[&'static str; 2]>,
+        available_topics: Option<[&'static str; 3]>,
     },
     /// The client's cursor cannot be resumed; it re-reads its state and continues from `seq`.
     Reset {

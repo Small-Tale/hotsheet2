@@ -7,7 +7,7 @@
 
 use super::{
     ChannelHub, ChannelName, ClientMessage, Cursor, Delta, REALTIME_PROTOCOL, ServerMessage,
-    Topics, host_notifications, systems_capacity,
+    Topics, host_notifications, host_permissions, systems_capacity,
 };
 use crate::AppState;
 use axum::Extension;
@@ -92,10 +92,17 @@ pub(crate) async fn channel_socket(
     ws.on_upgrade(move |socket| async move {
         let remote = (!local).then_some(headers);
         // HS2-KY2BV7: a device certificate's socket ends once it is revoked or denied.
-        crate::tls::until_certificate_ends(access, false, async {
-            Connection::new(socket, &state, channel, remote, capacity_scope)
-                .run()
-                .await;
+        crate::tls::until_certificate_ends(access.clone(), false, async {
+            Connection::new(
+                socket,
+                &state,
+                channel,
+                remote,
+                capacity_scope,
+                access.as_ref(),
+            )
+            .run()
+            .await;
         })
         .await;
     })
@@ -108,6 +115,7 @@ struct Connection<'a> {
     hub: &'a ChannelHub,
     /// A remote session's headers, rechecked while the socket is open.
     remote: Option<HeaderMap>,
+    certificate: Option<&'a crate::tls::CertificateAccess>,
     cursor: Cursor,
     topics: Topics,
     hub_topics: Topics,
@@ -139,6 +147,7 @@ impl<'a> Connection<'a> {
         channel: ChannelName,
         remote: Option<HeaderMap>,
         capacity_scope: Option<String>,
+        certificate: Option<&'a crate::tls::CertificateAccess>,
     ) -> Self {
         let hub = state.realtime.hub(channel);
         Self {
@@ -146,6 +155,7 @@ impl<'a> Connection<'a> {
             state,
             hub,
             remote,
+            certificate: certificate.filter(|access| access.certified()),
             cursor: hub.cursor(),
             topics: Topics::default(),
             hub_topics: Topics::default(),
@@ -318,12 +328,7 @@ impl<'a> Connection<'a> {
 
     async fn visible_delta(&mut self, cursor: Option<Cursor>) -> Delta {
         let delta = self.hub.delta(cursor, &self.hub_topics, &self.seen);
-        host_notifications::scope_delta(
-            self.state,
-            checkout_id(self.capacity_scope.as_deref()),
-            delta,
-        )
-        .await
+        scope_events(self.state, self.capacity_scope.as_deref(), delta).await
     }
 
     async fn deliver(&mut self, delta: Delta) -> Result<(), End> {
@@ -335,8 +340,18 @@ impl<'a> Connection<'a> {
             .await?;
         }
         for event in &delta.events {
-            if event.topic == host_notifications::TOPIC {
+            if matches!(
+                event.topic.as_str(),
+                host_notifications::TOPIC | host_permissions::TOPIC
+            ) {
                 self.recheck_remote()?;
+            }
+            if event.topic == host_permissions::TOPIC
+                && self
+                    .certificate
+                    .is_some_and(|certificate| !certificate.allows(false))
+            {
+                return Err(End::Close("client certificate is not authorized".into()));
             }
             self.send(&ServerMessage::Event(event)).await?;
         }
@@ -377,8 +392,20 @@ fn checkout_id(scope: Option<&str>) -> Option<&str> {
     scope.and_then(|topic| topic.strip_prefix(systems_capacity::PRIVATE_PREFIX))
 }
 
-fn available_topics(scope: Option<&str>) -> Option<[&'static str; 2]> {
-    scope.map(|_| [systems_capacity::TOPIC, host_notifications::TOPIC])
+fn available_topics(scope: Option<&str>) -> Option<[&'static str; 3]> {
+    scope.map(|_| {
+        [
+            systems_capacity::TOPIC,
+            host_notifications::TOPIC,
+            host_permissions::TOPIC,
+        ]
+    })
+}
+
+async fn scope_events(state: &AppState, scope: Option<&str>, delta: Delta) -> Delta {
+    let checkout = checkout_id(scope);
+    let delta = host_notifications::scope_delta(state, checkout, delta).await;
+    host_permissions::scope_delta(state, checkout, delta).await
 }
 
 fn scoped_topics(topics: &Topics, scope: Option<&str>) -> Topics {
@@ -393,6 +420,12 @@ fn scoped_topics(topics: &Topics, scope: Option<&str>) -> Topics {
         {
             authorized = authorized
                 .with_private_topic(host_notifications::TOPIC, host_notifications::PRIVATE_TOPIC);
+        }
+        if let Some(checkout) = checkout_id(Some(scope))
+            && topics.iter().any(|topic| topic == host_permissions::TOPIC)
+        {
+            authorized = authorized
+                .with_private_topic(host_permissions::TOPIC, &host_permissions::topic(checkout));
         }
     }
     authorized
@@ -424,7 +457,7 @@ struct PollReply {
     events: Vec<super::MustEvent>,
     latest: Vec<super::LatestEvent>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    available_topics: Option<[&'static str; 2]>,
+    available_topics: Option<[&'static str; 3]>,
 }
 
 impl PollReply {
@@ -603,13 +636,12 @@ pub(crate) async fn channel_poll(
     wake.mark_unchanged();
     let mut capacity_wake = hub.subscribe_capacity_wake();
     capacity_wake.mark_unchanged();
-    let checkout = checkout_id(scope);
-    let wants_notifications = topics
-        .iter()
-        .any(|topic| topic == host_notifications::PRIVATE_TOPIC);
+    let wants_private_events = topics.iter().any(|topic| {
+        topic == host_notifications::PRIVATE_TOPIC
+            || topic.starts_with(host_permissions::PRIVATE_PREFIX)
+    });
     let mut cursor = request.cursor;
-    let mut delta =
-        host_notifications::scope_delta(&state, checkout, hub.delta(cursor, &topics, &seen)).await;
+    let mut delta = scope_events(&state, scope, hub.delta(cursor, &topics, &seen)).await;
     let waited = cursor.is_some() && delta.is_empty() && !request.wait.is_zero();
     if waited {
         let until = tokio::time::sleep(request.wait);
@@ -625,13 +657,8 @@ pub(crate) async fn channel_poll(
                 _ = capacity_wake.changed(), if wants_capacity => false,
                 () = state.stopping() => true,
             };
-            delta = host_notifications::scope_delta(
-                &state,
-                checkout,
-                hub.delta(cursor, &topics, &seen),
-            )
-            .await;
-            if done || !(wants_capacity || wants_notifications) || !delta.is_empty() {
+            delta = scope_events(&state, scope, hub.delta(cursor, &topics, &seen)).await;
+            if done || !(wants_capacity || wants_private_events) || !delta.is_empty() {
                 break;
             }
         }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { followHostPermissions } from './host-permissions';
 import {
   RealtimeChannel,
   type RealtimeChannelOptions,
@@ -108,6 +109,64 @@ function harness(overrides: Partial<RealtimeChannelOptions> = {}) {
 }
 
 const welcome = (seq = 0, epoch = 'E1') => ({ type: 'welcome', protocol: 1, epoch, seq, heartbeat_ms: 20_000 });
+
+describe('checkout permission events (HS2-5K3XFW)', () => {
+  it('deduplicates overlapping legacy and host events, and resumes after an interrupted connection', async () => {
+    const witness = harness();
+    const applied: unknown[] = [];
+    let resets = 0;
+    const permissions = followHostPermissions(
+      witness.channel,
+      (nudge) => applied.push(nudge),
+      () => resets++,
+    );
+    const first = witness.sockets[0];
+    first.open();
+    expect(first.sent).toEqual([{ type: 'hello', protocol: 1, topics: ['permissions'], resume: null, seen: {} }]);
+    first.receive(welcome());
+    expect(permissions.isSupported()).toBe(false);
+    first.drop();
+    await tick();
+    await witness.releaseDelay();
+
+    const live = witness.sockets[1];
+    live.open();
+    live.receive({ ...welcome(), available_topics: ['permissions'] });
+    expect(permissions.isSupported()).toBe(true);
+    expect(resets).toBe(1);
+    const asked = { kind: 'permission_asked', id: '4', cursor: 70 };
+    const resolved = { kind: 'permission_resolved', id: '4', cursor: 73, message: 'allow:chat' };
+    const rules = { kind: 'permission_rules_changed', id: '', cursor: 74 };
+    const push = (socket: FakeSocket, seq: number, data: unknown) => {
+      socket.receive({ type: 'event', topic: 'permissions', seq, data });
+    };
+
+    expect(permissions.acceptLegacy(asked)).toBe(true);
+    push(live, 1, asked);
+    push(live, 2, resolved);
+    expect(permissions.acceptLegacy(resolved)).toBe(false);
+    expect(applied).toEqual([resolved]);
+    live.drop();
+    await tick();
+    expect(permissions.acceptLegacy(rules)).toBe(true);
+    await witness.releaseDelay();
+
+    const resumed = witness.sockets[2];
+    resumed.open();
+    expect(resumed.sent[0]).toMatchObject({ resume: { epoch: 'E1', after: 2 }, topics: ['permissions'] });
+    resumed.receive({ ...welcome(3), available_topics: ['permissions'] });
+    push(resumed, 3, rules);
+    expect(applied).toEqual([resolved]);
+    expect(resets).toBe(2);
+    resumed.receive({ type: 'reset', epoch: 'E2', seq: 0 });
+    push(resumed, 1, asked);
+    expect(applied).toEqual([resolved, asked]);
+    expect(resets).toBe(3);
+    expect(topicMatches('*', 'permissions')).toBe(false);
+    permissions.stop();
+    expect(resumed.closed).toBe(true);
+  });
+});
 
 describe('realtime protocol (HS2-78H260)', () => {
   it('validates every server message and poll reply shape', () => {

@@ -14,6 +14,7 @@ import { type ResponseParser, ServerResponseShapeError } from './server-response
 export const REALTIME_PROTOCOL = 1;
 export const SYSTEMS_CAPACITY_TOPIC = 'systems_capacity';
 export const HOST_NOTIFICATIONS_TOPIC = 'notifications';
+export const HOST_PERMISSIONS_TOPIC = 'permissions';
 
 export type RealtimeChannelName = 'tickets' | 'host' | 'terminal';
 
@@ -51,7 +52,8 @@ export interface RealtimePollReply {
 
 /** Whether a subscription (`name`, or `prefix*`) covers `topic`, as the server's `Topics::matches`. */
 export function topicMatches(pattern: string, topic: string): boolean {
-  if (topic === SYSTEMS_CAPACITY_TOPIC || topic === HOST_NOTIFICATIONS_TOPIC) return pattern === topic;
+  if (topic === SYSTEMS_CAPACITY_TOPIC || topic === HOST_NOTIFICATIONS_TOPIC || topic === HOST_PERMISSIONS_TOPIC)
+    return pattern === topic;
   return pattern.endsWith('*') ? topic.startsWith(pattern.slice(0, -1)) : pattern === topic;
 }
 

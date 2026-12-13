@@ -31,7 +31,7 @@ import {
 } from './project-bridge-response-schema';
 import { resolveProjectRoot } from './project-relocation';
 import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
-import { HOST_NOTIFICATIONS_TOPIC, SYSTEMS_CAPACITY_TOPIC } from './realtime-protocol';
+import { HOST_NOTIFICATIONS_TOPIC, HOST_PERMISSIONS_TOPIC, SYSTEMS_CAPACITY_TOPIC } from './realtime-protocol';
 import type { RegisteredProject } from './registered-projects-model';
 import {
   remoteConnectionCreate,
@@ -2555,7 +2555,9 @@ export function projectScopedServerPath(projectId: string, path: string): string
   if (pathname === '/rt/host/poll') {
     const params = new URLSearchParams(search);
     const topics = params.getAll('topic');
-    if (topics.includes(SYSTEMS_CAPACITY_TOPIC) || topics.includes(HOST_NOTIFICATIONS_TOPIC))
+    if (
+      topics.some((topic) => [SYSTEMS_CAPACITY_TOPIC, HOST_NOTIFICATIONS_TOPIC, HOST_PERMISSIONS_TOPIC].includes(topic))
+    )
       params.set('checkout', projectId);
     else params.delete('checkout');
     search = params.toString();

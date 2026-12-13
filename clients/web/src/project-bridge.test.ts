@@ -628,6 +628,14 @@ describe('authenticatedServerUrl', () => {
 });
 
 describe('projectScopedServerPath', () => {
+  it('binds an exact permission topic to the native checkout (HS2-5K3XFW)', () => {
+    expect(
+      projectScopedServerPath('native-checkout', '/rt/host/poll?checkout=other&topic=permissions&checkout=third'),
+    ).toBe('/rt/host/poll?checkout=native-checkout&topic=permissions');
+    expect(projectScopedServerPath('native-checkout', '/rt/host/poll?checkout=other&topic=permission*')).toBe(
+      '/rt/host/poll?topic=permission*',
+    );
+  });
   it('uses its own checkout for the Systems capacity topic (HS2-5K3XFW)', () => {
     const path = projectScopedServerPath(
       'native-checkout',

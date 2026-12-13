@@ -33,6 +33,7 @@ struct Host {
     addr: std::net::SocketAddr,
     paths: Paths,
     workdir: String,
+    state: AppState,
 }
 
 async fn boot() -> Host {
@@ -48,10 +49,11 @@ async fn boot() -> Host {
     let acl_file = paths.acl();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    let router = app(state.clone());
     tokio::spawn(async move {
         hotsheet_server::tls::serve_tls_with_acl(
             listener,
-            app(state),
+            router,
             config,
             Some(acl_file),
             std::future::pending(),
@@ -70,6 +72,7 @@ async fn boot() -> Host {
         addr,
         paths,
         workdir,
+        state,
     }
 }
 
@@ -192,6 +195,100 @@ async fn attached_terminal(host: &Host, device: &hotsheet_tls::DeviceCert, id: &
 
 /// The recheck runs every second; allow scheduling slack on a loaded machine.
 const WINDOW: Duration = Duration::from_secs(5);
+
+#[tokio::test]
+async fn hs2_5k3xfw_revoked_certificate_cannot_replay_scoped_permissions() {
+    use hotsheet_aitools::{PermissionAsk, PermissionDecision};
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    use serde_json::Value;
+
+    let host = boot().await;
+    let checkout = CheckoutRegistry::new(host._dir.path().join("home/checkouts.json"))
+        .register(std::path::Path::new(&host.workdir), None, None, vec![])
+        .unwrap();
+    let reader = issue_device(&host.paths, "reader").unwrap();
+    set_device_role(&host.paths, "reader", DeviceRole::ReadOnly).unwrap();
+    let revoked = issue_device(&host.paths, "revoked").unwrap();
+    set_device_role(&host.paths, "revoked", DeviceRole::ReadOnly).unwrap();
+    let path = format!("/rt/host/ws?checkout={}", checkout.id);
+    let mut observer = open_socket(&host, &reader, &path).await;
+    let mut late = open_socket(&host, &revoked, &path).await;
+    observer
+        .send(Message::Text(
+            json!({"type":"hello","protocol":1,"topics":["permissions"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let next_json =
+        |message: Message| serde_json::from_str::<Value>(message.to_text().unwrap()).unwrap();
+    let welcome = next_json(
+        tokio::time::timeout(WINDOW, observer.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+    );
+    assert_eq!(welcome["type"], "welcome");
+
+    let permissions = host.state.permission_bridge();
+    let ask = tokio::spawn(async move {
+        permissions
+            .request_timeout_with_pending_async(
+                PermissionAsk {
+                    project: checkout.permission_identity(),
+                    connection: "synthetic-certificate".into(),
+                    tool: "Bash".into(),
+                    action: "echo synthetic-certificate-permission".into(),
+                    agent: None,
+                },
+                WINDOW,
+                PermissionDecision::Deny,
+                |_| {},
+                |_| {},
+            )
+            .await
+    });
+    let granted = next_json(
+        tokio::time::timeout(WINDOW, observer.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+    );
+    assert_eq!(granted["topic"], "permissions");
+    assert_eq!(granted["data"]["kind"], "permission_asked");
+
+    revoke_device(&host.paths, "revoked").unwrap();
+    let _ = late
+        .send(Message::Text(
+            json!({
+                "type": "hello", "protocol": 1, "topics": ["permissions"],
+                "resume": {"epoch": welcome["epoch"], "after": welcome["seq"]},
+            })
+            .to_string()
+            .into(),
+        ))
+        .await;
+    tokio::time::timeout(WINDOW, async {
+        while let Some(Ok(message)) = late.next().await {
+            if message.is_close() {
+                break;
+            }
+            if message.is_text() {
+                assert_ne!(
+                    next_json(message)["topic"],
+                    "permissions",
+                    "revoked certificate received a private replay"
+                );
+            }
+        }
+    })
+    .await
+    .expect("the revoked certificate is disconnected");
+    ask.abort();
+}
 
 #[tokio::test]
 async fn hs2_ky2bv7_revoking_a_certificate_ends_its_open_streams() {
