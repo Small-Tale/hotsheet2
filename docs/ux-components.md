@@ -18,14 +18,12 @@ ticket file. Its `/ux-demo?component=corrupt-ticket-inspector` entry (HS2-6M6VM2
 the unreadable and update-required states plus a remote device, where the host-only Reveal
 control is disabled with its reason (HS2-TYS5SS). Reveal and AI repair update fixture state.
 
-> **Status: initial inventory; implementation started.** The development-only Hono
-> `/ux-demo` catalog shell and production `TagChip`, `StatusBadge`, and initial
-> `TicketRow` components are built in `clients/web` (HS2-61XG15/HS2-H0T0MV/HS2-RP0FKP). This
-> catalog is derived from the
-> [list-mode wireframe](design/exports/Main%20Interface%20Wireframe%20-%20List%20Mode.png),
-> the structural SVG export beside it, and the client requirements in
-> [06-clients.md](06-clients.md). The wireframe establishes information architecture,
-> not final color, type, spacing, or density.
+> **Partial cross-client inventory.** The web client and Tauri host share the shipped
+> components in `clients/web`. Entries identify production wiring, demo coverage, and
+> planned surfaces. The
+> [list-mode wireframe](design/exports/Main%20Interface%20Wireframe%20-%20List%20Mode.png)
+> and its structural SVG record the original information architecture.
+> [Client requirements](06-clients.md) describe current behavior.
 
 Kerf's installed `@kerfjs/ui/docs/interaction-conventions.md` and linked
 `design-philosophy.md` govern shared composition and review. Hot Sheet's
@@ -1014,7 +1012,7 @@ always retain native clipboard behavior.
   selected from either the project sidebar or terminal ticket rail; project-sidebar rows keep
   management controls behind a shared ellipsis/right-click menu, preserve stable identity while
   editing the name and query, and return a deleted active view to Queue after confirmation
-- later: `TerminalDashboard` and `AnalyticsDashboard`
+- `TerminalDashboard` and `StatsDashboard` (see §§6.3 and 9)
 - `WorkspaceState` — loading skeleton, empty state, error/retry, offline snapshot,
   unsupported view, and no-project onboarding
 
@@ -1465,27 +1463,27 @@ Web Awesome value before native autofocus, so dirty values cannot survive reopen
 ordinary input continues updating controlled state (HS2-ZQNW62). Query token editing
 retains its independent caret restoration.
 
-Later custom-query work adds `QueryBuilder`, `FilterRule`, `FilterGroup`, and
-`ViewEditor` without replacing the basic search components.
+`SavedViewDialog` edits custom views through the existing query field. The workspace
+and terminal rail use the same query grammar ([06](06-clients.md) §6.3).
 
 ### 3.5 Selection and batch actions — partial
 
-- `SelectionBar` — persistent affordance tracked with undo history by HS2-4CAN74.
-- `BatchActionMenu` — the selected-row context menu currently supplies the shipped batch
-  surface; a persistent selection bar remains later work.
+- `SelectionBar` and persistent `BatchActionMenu` integration — **planned** (HS2-4CAN74).
+  The selected-row context menu supplies the current batch actions.
 - `TicketContextMenu` — **built**: shared list/board menu with Lucide icons, checked
   metadata submenus, stable field/value action contracts, capability-aware category/status/
   priority changes, add/remove tag dialogs, and confirmed soft deletion. Bulk writes use
   fresh provider concurrency tokens and participate in field-aware Undo. Capture-phase
   composed-path containment keeps shadow-DOM menu interactions open and dismisses on every
   true outside pointer-down or Escape.
-- `BulkTicketDialog` — **demo built**: the add-tag and remove-tag dialogs (remove mode offers the
-  selection's tags as Web Awesome buttons that fill the field), the bulk delete
+- `BulkTicketDialog` — **production + demo built**. The app uses it for the add-tag and
+  remove-tag dialogs (remove mode offers the selection's tags as Web Awesome buttons
+  that fill the field), the bulk delete
   confirmation, and the Empty Trash confirmation with its busy and error states. The
   `bulk-ticket-dialog` UX demo's Presentation setting previews each of these, and Reset returns to
   add-tag. Fixture stand-ins handle Cancel, choice, submit, confirm, and dismissal (HS2-PS9BQV).
-- `TicketGroup` — **demo built**: one collapsible ticket group for the list and for each board
-  column (HS2-WZ3JGZ, HS2-HV8S4Y). A Kerf `SunkenPanel` holds a `ListHeader` disclosure (size
+- `TicketGroup` — **production + demo built**. The list and board columns share this
+  collapsible group (HS2-WZ3JGZ, HS2-HV8S4Y). A Kerf `SunkenPanel` holds a `ListHeader` disclosure (size
   `m`, wrapping, with a count) and the group's tickets; the panel's `outlined` state marks a
   drag target. The header uses `leadingEdge="summary-row"` so the title starts on the ticket type
   icons' left edge at every width, and its `overflowAction` button ("_name_ Group Actions") opens the
@@ -1493,12 +1491,12 @@ Later custom-query work adds `QueryBuilder`, `FilterRule`, `FilterGroup`, and
   demo has name, collapsed, duplicate-name, and drop-target settings with Reset; the overflow
   button or a right-click on its header opens the menu (Select All in Group, Rename Group…,
   Ungroup, and Merge Duplicate Groups for a duplicate name). Behavior: [35-ticket-groups.md](35-ticket-groups.md).
-- `TicketGroupDialog` — **demo built**: the New Group and Rename Group dialog (HS2-TX17CM,
-  HS2-8CDFKR) on Kerf `DialogSurface` with a required Group Name `TextField`, live inline
+- `TicketGroupDialog` — **production + demo built**. New Group and Rename Group use
+  Kerf `DialogSurface` with a required Group Name `TextField`, live inline
   duplicate-name validation, and busy and failed-write states. The `ticket-group-dialog` demo's
-  Presentation setting previews each state, and Reset returns to New Group.
-- `CopyMoveTicketDialog` — tracked by HS2-77M88K.
-- `UndoToast` / `UndoHistory` — tracked by HS2-4CAN74.
+  Presentation setting previews each state, and Reset returns to New Group (HS2-TX17CM, HS2-8CDFKR).
+- `CopyMoveTicketDialog` — **planned** (HS2-77M88K).
+- `UndoToast` and `UndoHistory` — **planned** (HS2-4CAN74).
 
 ## 4. Ticket inspector, reading, and editing
 
@@ -2540,30 +2538,33 @@ so every setup dialog has one back affordance (HS2-WJ4JDW).
 
 ## 8. Setup, settings, and connection management
 
-### 8.1 Initial client path
+### 8.1 Opening projects
 
-- `WelcomeScreen`
-- `ServerConnectionForm`
-- `LocalServerStatus`
-- `ProjectDiscoveryList`
-- `AddProjectFlow`
-- `RecentProjects`
+- `AppEmptyState` presents the workspace before a project opens. `ProjectOpeningState`
+  represents a checkout that is opening.
+- `ProjectSourceChoiceDialog` offers local or remote projects on the desktop.
+  `ProjectDialog` opens a local checkout and owns the open-project error and recovery
+  states. `RemoteProjectDialog` lists the available projects on the connected server.
+- `DesktopRemoteDialog` manages paired servers and discovery from the desktop.
+  `RegisteredProjectsSettings` lists registered checkouts in App Settings.
 
-### 8.2 Later guided setup
+### 8.2 Setup and migration
 
-- `FirstRunWizard`
-- `ToolDetectionResults`
-- `ToolSetupOffer`
-- `MigrationOffer`
-- `MigrationProgress`
-- `RemotePairingFlow` and QR presentation/scanning
+- `TicketSourceSetupDialog` and `ProviderSetupForm` handle new checkout sources and
+  provider configuration. `RepositorySetup` shows recovery steps from the repository
+  popover. `AiToolSettings` shows discovered tools and their setup actions.
+- `Hs1MigrationDialog` and `Hs1MigrationBanner` present the existing HS1 migration flow.
+  See [migration requirements](07-migration.md).
+- `RemoteDevicesSettings` handles browser pairing requests and paired devices. Native
+  device certificate bundle and QR enrollment are **planned** under HS2-KQ8NEP.
+  See [remote access requirements](08-distributed-and-remote.md).
 
 ### 8.3 Settings
 
-- `SettingsWindow`
-- `SettingsNavigation`
-- `SettingsWorkspace` — **demo built**: one category-selected settings surface. The
-  centered page column and reading inset come from Kerf `List` (HS2-0ZF0KS). The
+- `SettingsNavigation` — **production + demo built**. The sidebar lists project and
+  app categories. `SettingsWorkspace` renders the chosen category in the workspace.
+- `SettingsWorkspace` — **production + demo built**. Kerf `List` provides the
+  centered page column and reading inset (HS2-0ZF0KS). The
   `settings-workspace` UX demo's Category setting covers every navigator category, project then
   app, in navigator order, each with its own catalog entry's synthetic fixture; a policy test
   pins the list to the navigator so a new category needs a demo fixture (HS2-ECXFFG). Its Permission automation
@@ -2591,56 +2592,54 @@ so every setup dialog has one back affordance (HS2-WJ4JDW).
   Keyed fingerprints remain internal edit/revoke identities. The displayed rules aggregate
   matching checkout and linked-store namespaces; that does not make each approval
   checkout-wide (see [05 §5.7](05-ai-tool-plugins.md#57-permissions--user-prompts-permission-checks-and-other-prompts)).
-- `SettingsSection`
-- `EffectiveSettingField`
-- `SettingScopePicker`
-- `SecretReferenceField`
-- `TicketProviderConnections`
-- `ProviderIcon` — **demo built** (HS2-PK8THJ): the GitHub, GitLab, and Jira brand marks used by
-  the ticket-source setup dialog, the provider setup form, and the ticket-source settings rows.
+- Project settings include `TicketSourcesSettings`, `AiToolSettings`, `GuidanceSettings`,
+  `DevelopmentStrategySettings`, and `OrchestrationSettings`. Lifecycle uses
+  `TrashSettings`. The Terminals category shows the shell-history preference.
+  `SettingScopeControl` presents setting provenance and scope where supported.
+- App settings include `FeatureSettings`, `RegisteredProjectsSettings`,
+  `RemoteDevicesSettings`, `NotificationSettings`, and `TerminalMemorySettings`.
+- `ProviderIcon` — **production + demo built** (HS2-PK8THJ). The ticket-source setup
+  dialog, provider setup form, and Accounts settings use its GitHub, GitLab, and Jira marks.
   `size="m"` (default) follows the surrounding font size (1em); `size="l"` is the fixed 24px
   identity mark on the Accounts card header. The icon owns its size and has no border or padding.
   The `provider-icon` UX demo shows every kind at both sizes.
-- `ToolPluginSettings`
-- `NotificationSettings`
 - `KeyboardSettings` — **production + demo built** (HS2-QT6PGR, HS2-60YA8A): App Settings →
   Keyboard. Both the app and the `keyboard-settings` UX demo drive it through
   `wireKeyboardSettings` (`components/keyboard-settings-interactions.ts`). The demo owns its own
   signals and saves nothing; its settings switch the Apple (⌘) or Windows and Linux (Ctrl)
   projection and offer a conflicting starting binding, and its event line reports record,
   modifier-only waiting, commit, cancel, and reset.
-- `StandbySettings` — **demo built** (HS2-EQVZTZ): App Settings → General → Standby. A Kerf
+- `StandbySettings` — **production + demo built** (HS2-EQVZTZ). App Settings → General → Standby. A Kerf
   `Switch` turns idle entry on or off and a `Select` picks the idle threshold (presets plus any
   value set from the CLI); both save at once to the machine-wide `PUT /standby-settings`.
-- `HostDiskSettings` — **demo built** (`components/host-disk-settings.tsx`, HS2-KBVZV1): App Settings →
+- `HostDiskSettings` — **production + demo built** (HS2-KBVZV1). App Settings →
   General → Host health disks. A static `ListItem` per disk in a Kerf grouped `List`
   (HS2-5F2DF7): the disk's name leads with its mount, size, and state as the description, and a
   Forget `Button` (for a disconnected or added disk) and then a Monitor `Switch` with a hidden label
   (the store's disk on and disabled) trail. **Add Disk…** opens `AddHostDiskDialog`.
-- `AddHostDiskDialog` — **demo built** (`components/add-host-disk-dialog.tsx`, HS2-KBVZV1): a Kerf
+- `AddHostDiskDialog` — **production + demo built** (HS2-KBVZV1). A Kerf
   `DialogSurface` with one path `TextField`; a refused path keeps the dialog and shows the reason in a
   danger `StateBanner`. Cancel, Escape, and the close button clear its state.
-- `TerminalSettings`
-- `ThemePicker` (the planned `AppearanceSettings`) — **demo built** (HS2-EFTHS6): App Settings →
+- `ThemePicker` — **production + demo built** (HS2-EFTHS6). App Settings →
   General → Theme. Auto (default), Light, and Dark tiles, each a stylized Hot Sheet window in that
   scheme (`theme-tile-art.tsx`), drawn as Kerf `RadioGroup presentation="tiles"` previews (KF-C29WJ9,
   HS2-VW7JVV) with no app CSS; the choice pins `.kui-light` / `.kui-dark` on the document root and is
   stored per browser in `hotsheet.theme`.
 
-## 9. Later major surfaces
-
-These remain in the component architecture but are not initial-client blockers:
+## 9. Major workspace surfaces
 
 - `TerminalDashboard` — interaction contract settled in §6.3; the global screen,
   responsive controls, shared interactive WebSocket/xterm viewport, and project drawer
   composition are built.
-- `AnalyticsDashboard` — throughput, cycle time, category, usage, and cost charts
-- `CustomViewBuilder` — query construction and saved-view editing
-- `AnnouncerOverlay` — digest picture-in-picture, live narration, playback controls,
-  provider/voice choice, and diff visuals
-- `PrintPreview` and export/copy surfaces
-- `CrossServerWorkspace`
-- `FileViewerLauncher` and `DiffReviewLauncher`
+- `StatsDashboard` — **production + demo built**. Project and cross-project Stats share
+  the dashboard for ticket flow and usage.
+- `SavedViewDialog` — **production + demo built**. It edits the query for a saved view using the
+  same expression grammar used in workspace search.
+- `AnnouncerOverlay` — **production + demo built**. The Announcer controller opens the
+  reel and drives narration and its playback controls.
+
+Reserved component names for **planned** surfaces include `PrintPreview`,
+`CrossServerWorkspace`, `FileViewerLauncher`, and `DiffReviewLauncher`.
 
 ## 10. `/ux-demo` catalog and mock support
 
@@ -2742,22 +2741,12 @@ Initial composed demos:
 6. Multi-project tabs with local, remote, reconnecting, and attention states.
 7. Empty, loading, error, offline, and unsupported-provider states.
 
-## 11. Review questions
+## 11. Interaction decisions and Kerf adoption
 
-The first review should settle these before visual polish:
-
-- Whether the sidebar, inspector, and terminal drawer are independently collapsible
-  and how their restored sizes behave.
-- Whether list selection opens the inspector immediately or follows a platform-specific
-  single/double-click convention.
-- What the sidebar percentage represents in the wireframe.
-- Whether category/type is primarily icon-only in dense rows.
-- Whether project tabs represent projects, server connections, checkouts, or a user-facing
-  name over their combined identity.
-- Which controls belong persistently in the top toolbar versus an overflow menu at
-  narrower widths.
-- Whether the terminal drawer is part of the initial feature-floor demo or the first
-  follow-on desktop slice.
+[Web client and Tauri requirements](06-clients.md#63-web-client-and-tauri-desktop-host)
+own the settled behavior for rail and drawer collapse and size restoration, list
+selection and inspector presentation, project tab identity, and responsive action
+placement. The terminal drawer composition is in §6.
 
 ### Kerf beta.107 corrections
 
@@ -2830,9 +2819,10 @@ HS2-MYVVK3 moves `clients/web` and `spikes/kerf-webawesome` to Kerf 5.0.0-beta.5
 `@kerfjs/ui`, `eslint-plugin-kerfjs`). Beta.59 fixes the duplicated `KUI-L201` report for a
 `rendersAs` wrapper (`KF-KV08Y0`), so `TicketSearchField` and `WorkspaceControls` now declare
 their Toolbar parent directly in `clients/web/kerf.components.json`
-(HS2-N0R5W0). Its composition catalog still omits the FloatingToolbar → ToolbarControlGroup
-edge, so the version-pinned adapter in `clients/web/scripts/check-kerf-ui-doctor.mjs` now
-covers beta.58 and beta.59 (HS2-10KEHN remains the upstream tracker). Beta.59 also adds an
+(HS2-N0R5W0). Beta.59's composition catalog omitted the FloatingToolbar → ToolbarControlGroup
+edge. The version-pinned adapter then used by the client covered beta.58 and beta.59
+(HS2-10KEHN). The current lint entry runs the doctor through
+`clients/web/scripts/lint-web-observations.mjs`. Beta.59 also added an
 opt-in managed `SearchFieldModel` (grammar, suggestions, evaluation) for `SearchField`
 and extends `PopupMenu` for nested and context actions; Hot Sheet kept its app-owned
 `TicketSearchField` suggestions until beta.62 closed the model's API gaps (the
@@ -3320,10 +3310,10 @@ demo projects into a component slot (the `ListItem` trailing counts) is styled t
 class too. The guard now reports no `foreign-element` finding in the demo stylesheet; only the
 fixed-aspect terminal card rules tracked by `HS2-0X36TX` remain.
 
-The first fix moved `.app-empty` out of `style.css` into `AppEmptyState`'s own
-`app-empty-state.css`. That also made the UX demo render the production presentation, which it
-previously lacked. The cross-project stats placeholder now composes the new `AppMessageState`
-instead of borrowing the class.
+The first fix moved `.app-empty` from `style.css` to a component stylesheet and let
+the demo render the same empty state as production. The current presentation lives
+in `clients/web/src/components/app-empty-state.tsx`. The cross-project stats placeholder
+used `AppMessageState` during that migration.
 
 HS2-QM0C3T removed nine of its twelve list, navigation, tab, and popover entries (11 of 14
 findings) without changing a rendered pixel or computed style. Each fix gives app markup its own class or uses a child prop:
