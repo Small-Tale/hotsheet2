@@ -2681,6 +2681,18 @@ synthetic tools of `clients/web/tests/first-turn-fallback.spec.ts`. Check each c
 
 Check 1440, 900 and 390 widths in both color schemes, in Chromium and Safari/WebKit.
 
+### Workers view retention (HS2-59B0Z3)
+
+In a disposable checkout, open Workers with a live idle worker, a stopped worker
+whose code handoff is on a parked branch, and a recently stopped worker holding no
+work. The idle column and parked handoff should be visible. The parked ticket stays
+under **Unresolved** after the ticket is closed, while the recently stopped empty
+column leaves immediately. Select the parked ticket, then update the locally
+observed remote default branch to include the original or recorded rewritten commit
+after its integration gate settles. The parked worker leaves the default view while
+the inspector and the live idle column stay open. Reconnect a worker with the same
+identity to confirm it appears once. Review 1440, 1024, 390 and returned 1440 widths.
+
 ## Automated Coverage Summary
 
 - Terminal sizing policy transitions and disconnect healing are automated in Rust and

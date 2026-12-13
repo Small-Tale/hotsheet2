@@ -121,7 +121,9 @@ export function DemoWorkerColumns({
 }) {
   const originals = collectionTickets.value.slice(0, 4),
     rows = originals.map(demoTicket);
-  const details = Object.fromEntries(rows.map((row) => [row.qualified_id, row]));
+  const details = Object.fromEntries(
+    rows.map((row, index) => [row.qualified_id, index === 2 ? { ...row, status: 'completed' as const } : row]),
+  );
   const planned = rows[3]
     ? [
         {
@@ -161,7 +163,15 @@ export function DemoWorkerColumns({
       : {}),
     workers: [
       worker('Integrator', 'integrator', rows[0] ? [assignment(rows[0], 'integrating', true)] : [], []),
-      worker('Codex B', 'worker', rows[1] ? [assignment(rows[1], 'accepted', true)] : [], planned),
+      worker(
+        'Codex B',
+        'worker',
+        [
+          ...(rows[1] ? [assignment(rows[1], 'accepted', true)] : []),
+          ...(rows[2] ? [{ ...assignment(rows[2], 'done', false), awaiting_shipping: true }] : []),
+        ],
+        planned,
+      ),
       {
         // HS2-6WFCZR: a strict worker idling with its reason and a refused request.
         ...worker('Claude C', 'worker', [], []),

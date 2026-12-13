@@ -21,7 +21,7 @@ import {
 const ref = (native_id: string, connection_id = 'git') => ({ connection_id, native_id });
 const ticket = (
   native_id: string,
-  phase: 'accepted' | 'handoff' = 'accepted',
+  phase: NonNullable<WorkerTicket['assignment_phase']> = 'accepted',
   claim_expires_at: number | null = 500,
 ) => ({
   ticket: ref(native_id),
@@ -294,6 +294,24 @@ describe('HS2-E9SR7R worker view projection', () => {
     expect(ids()).toEqual(['two', 'future']);
     delete (details as Record<string, TicketRow | undefined>)['git:two'];
     expect(ids()).toEqual(['future']);
+  });
+
+  it('HS2-59B0Z3 keeps only the closed handoff still awaiting shipping or CI', () => {
+    const parked = { ...ticket('parked', 'done'), awaiting_shipping: true };
+    const waitingCi = { ...ticket('gated', 'ci'), awaiting_shipping: true };
+    const finished = ticket('finished', 'done');
+    const assigned = worker('A', { tickets: [parked, waitingCi, finished] });
+    const details = Object.fromEntries(
+      ['parked', 'gated', 'finished'].map((id) => [`git:${id}`, { status: 'completed' } as TicketRow]),
+    );
+    const groups = (row: WorkerRow) =>
+      workerGroups(row, 100, details).map(({ kind, tickets }) => [kind, tickets.map((item) => item.ref.native_id)]);
+    expect(groups(assigned)).toEqual([
+      ['waiting', ['parked']],
+      ['remote-ci', ['gated']],
+    ]);
+    expect(groups({ ...assigned, availability: 'disconnected' })).toEqual([['unresolved', ['parked', 'gated']]]);
+    expect(groups({ ...assigned, tickets: [finished] })).toEqual([]);
   });
 });
 

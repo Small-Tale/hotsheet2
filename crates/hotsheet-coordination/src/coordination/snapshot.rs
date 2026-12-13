@@ -258,6 +258,17 @@ impl Coordinator {
             selected_connection.as_deref(),
             selected_tickets.as_deref(),
         );
+        let pending_worker_shipping = super::worker_shipping::pending_assignments(
+            &self.project,
+            self.directory
+                .parent()
+                .expect("coordination has a Git common directory"),
+            &state,
+            &ledger,
+            selected_connection
+                .as_deref()
+                .zip(selected_tickets.as_deref()),
+        );
         // HS2-6WFCZR: preference matches read ticket tags, category and priority, which
         // the queue entries omit, so they are part of the semantic cursor too.
         let claim_now = hotsheet_model::Timestamp::from_datetime(
@@ -289,6 +300,9 @@ impl Coordinator {
             &worker_matches,
             &unmatched_tickets,
         ))?);
+        if !pending_worker_shipping.is_empty() {
+            digest.update(serde_json::to_vec(&pending_worker_shipping)?);
+        }
         // HS2-9G0M3V: batch facts wake waiters too; a pool without a ledger keeps its cursor.
         if let Some(batches) = &batches {
             digest.update(serde_json::to_vec(batches)?);
@@ -320,6 +334,7 @@ impl Coordinator {
             source_support,
             planned,
             finished_assignments,
+            pending_worker_shipping,
             integration_strategy,
             worker_matches,
             unmatched_tickets,

@@ -27,6 +27,7 @@ export interface WorkerTicket {
   claim_expires_at: number | null;
   started_phase: string | null;
   eta_at: string | null;
+  awaiting_shipping?: boolean;
 }
 
 export interface PlannedWorkerTicket {
@@ -189,6 +190,8 @@ function ticketRef(value: unknown): WorkerTicketRef {
 function workerTicket(value: unknown): WorkerTicket {
   const item = record(value);
   const phase = nullableString(item.assignment_phase);
+  if (item.awaiting_shipping !== undefined && typeof item.awaiting_shipping !== 'boolean')
+    throw new ServerResponseShapeError('worker view');
   if (
     phase !== null &&
     ![
@@ -212,6 +215,7 @@ function workerTicket(value: unknown): WorkerTicket {
     claim_expires_at: nullableNumber(item.claim_expires_at),
     started_phase: nullableString(item.started_phase),
     eta_at: nullableString(item.eta_at),
+    ...(item.awaiting_shipping === true ? { awaiting_shipping: true } : {}),
   };
 }
 function plannedTicket(value: unknown): PlannedWorkerTicket {
@@ -479,24 +483,28 @@ export function workerGroups(worker: WorkerRow, now = Date.now() / 1000, details
   };
   for (const ticket of representativeWorkerTickets(worker.tickets, now)) {
     // HS2-D5KXBA: assignment history is not ticket status. The source-qualified detail wins.
-    if (details && details[qualifiedWorkerTicket(ticket.ticket)]?.status !== 'started') continue;
+    // HS2-59B0Z3: a closed code handoff can still await default-branch or gate evidence.
+    if (!ticket.awaiting_shipping && details && details[qualifiedWorkerTicket(ticket.ticket)]?.status !== 'started')
+      continue;
     const phase = ticket.assignment_phase;
     const kind: WorkerGroupKind =
       worker.availability !== 'live'
         ? 'unresolved'
         : phase === 'ci'
           ? 'remote-ci'
-          : phase === 'integrating' || phase === 'suspended_integration'
-            ? 'integrating'
-            : worker.role === 'integrator' && (phase === 'handoff' || phase === 'verifying')
-              ? 'waiting'
-              : phase === 'handoff' || phase === 'verifying'
-                ? 'handoff'
-                : ticket.claim_expires_at !== null && ticket.claim_expires_at > now
-                  ? 'working'
-                  : phase === 'offered'
-                    ? 'offered'
-                    : 'assigned';
+          : ticket.awaiting_shipping
+            ? 'waiting'
+            : phase === 'integrating' || phase === 'suspended_integration'
+              ? 'integrating'
+              : worker.role === 'integrator' && (phase === 'handoff' || phase === 'verifying')
+                ? 'waiting'
+                : phase === 'handoff' || phase === 'verifying'
+                  ? 'handoff'
+                  : ticket.claim_expires_at !== null && ticket.claim_expires_at > now
+                    ? 'working'
+                    : phase === 'offered'
+                      ? 'offered'
+                      : 'assigned';
     add(kind, { ref: ticket.ticket, slug: ticket.slug ?? ticket.ticket.native_id, assignment: ticket });
   }
   const assigned = new Set(worker.tickets.map((ticket) => qualifiedWorkerTicket(ticket.ticket)));
@@ -509,7 +517,7 @@ export function workerGroups(worker: WorkerRow, now = Date.now() / 1000, details
   const order: WorkerGroupKind[] =
     worker.role === 'integrator'
       ? ['integrating', 'waiting', 'remote-ci', 'offered', 'working', 'assigned', 'handoff', 'unresolved', 'planned']
-      : ['offered', 'working', 'assigned', 'handoff', 'remote-ci', 'unresolved', 'planned'];
+      : ['offered', 'working', 'assigned', 'handoff', 'waiting', 'remote-ci', 'unresolved', 'planned'];
   return order.flatMap((kind) => groups.get(kind) ?? []);
 }
 

@@ -55,6 +55,10 @@ pub struct WorkerTicket {
     pub claim_expires_at: Option<i64>,
     pub started_phase: Option<StartedPhase>,
     pub eta_at: Option<String>,
+    /// The ticket is closed, but its recorded code handoff still has pending
+    /// shipping or CI evidence (HS2-59B0Z3).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub awaiting_shipping: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,10 +181,15 @@ impl WorkerView {
         include_past: bool,
     ) -> Self {
         let state = &snapshot.state;
-        // HS2-V9BXWF: an assignment on a closed ticket is terminal for display; the
-        // pool keeps the record for audit.
+        // A closed ticket stays visible only while its exact code handoff still
+        // needs shipping or a standing gate (HS2-59B0Z3).
         let finished: BTreeSet<&str> = snapshot
             .finished_assignments
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let awaiting_shipping: BTreeSet<&str> = snapshot
+            .pending_worker_shipping
             .iter()
             .map(String::as_str)
             .collect();
@@ -240,11 +249,10 @@ impl WorkerView {
             .map(|entry| (entry.ticket.qualified(), entry))
             .collect();
         let mut tickets = BTreeMap::<String, Vec<WorkerTicket>>::new();
-        for assignment in state
-            .assignments
-            .values()
-            .filter(|a| a.phase.pending() && !finished.contains(a.id.as_str()))
-        {
+        for assignment in state.assignments.values().filter(|a| {
+            awaiting_shipping.contains(a.id.as_str())
+                || (a.phase.pending() && !finished.contains(a.id.as_str()))
+        }) {
             let key = assignment.ticket.qualified();
             let detail = queue.get(&key);
             tickets
@@ -268,6 +276,7 @@ impl WorkerView {
                     claim_expires_at: None,
                     started_phase: detail.and_then(|d| d.phase),
                     eta_at: None,
+                    awaiting_shipping: awaiting_shipping.contains(assignment.id.as_str()),
                 });
         }
         for claim in &snapshot.live_claims {
@@ -287,6 +296,7 @@ impl WorkerView {
                     claim_expires_at: Some(claim.expires_at),
                     started_phase: claim.started_phase.or_else(|| detail.and_then(|d| d.phase)),
                     eta_at: claim.eta_at.clone(),
+                    awaiting_shipping: false,
                 });
         }
         for (worker, mut held) in tickets {
@@ -303,7 +313,13 @@ impl WorkerView {
                 connection_available: None,
                 observed_alive: None,
                 process_busy: None,
-                availability: Availability::UnresolvedClaimHolder,
+                availability: if held.iter().any(|ticket| ticket.awaiting_shipping)
+                    && held.iter().all(|ticket| ticket.claim_expires_at.is_none())
+                {
+                    Availability::Disconnected
+                } else {
+                    Availability::UnresolvedClaimHolder
+                },
                 lease_expires_at: None,
                 tickets: Vec::new(),
                 planned: Vec::new(),
@@ -531,6 +547,16 @@ impl Coordinator {
         let providers_directory = providers
             .parent()
             .map_or_else(|| registry_home.clone(), std::path::Path::to_path_buf);
+        let git_common = self
+            .directory
+            .parent()
+            .expect("coordination has a Git common directory");
+        let packed_refs = git_common.join("packed-refs");
+        let mut shipping_directories = ["refs", "reftable", "hotsheet-integrations"].map(|name| {
+            let path = git_common.join(name);
+            let watched = path.is_dir();
+            (path, watched)
+        });
         // Every path is registered before the platform watcher starts once
         // (HS2-N1QDZW). HS2-F6F42W: it starts on its own thread, so the first read below
         // happens at once; going live, or a refused start while it is retried, is a
@@ -541,18 +567,26 @@ impl Coordinator {
         // it calls for is reported as such, never as a change.
         // HS2-HQJTR6: live only once the stream delivers a probe written into the
         // coordination directory, so a lagging stream keeps the re-check reading.
+        let mut watched = vec![
+            (self.directory.as_path(), RecursiveMode::NonRecursive),
+            (self.source.as_path(), RecursiveMode::Recursive),
+            (registry_home.as_path(), RecursiveMode::NonRecursive),
+            (providers_directory.as_path(), RecursiveMode::NonRecursive),
+            (git_common, RecursiveMode::NonRecursive),
+            if settings_directory_watched {
+                (settings_directory.as_path(), RecursiveMode::NonRecursive)
+            } else {
+                (self.project.as_path(), RecursiveMode::NonRecursive)
+            },
+        ];
+        watched.extend(
+            shipping_directories
+                .iter()
+                .filter(|(_, exists)| *exists)
+                .map(|(path, _)| (path.as_path(), RecursiveMode::Recursive)),
+        );
         let watcher = self.proven_watcher(
-            &[
-                (self.directory.as_path(), RecursiveMode::NonRecursive),
-                (self.source.as_path(), RecursiveMode::Recursive),
-                (registry_home.as_path(), RecursiveMode::NonRecursive),
-                (providers_directory.as_path(), RecursiveMode::NonRecursive),
-                if settings_directory_watched {
-                    (settings_directory.as_path(), RecursiveMode::NonRecursive)
-                } else {
-                    (self.project.as_path(), RecursiveMode::NonRecursive)
-                },
-            ],
+            &watched,
             move |event: Delivery| {
                 let _ = sender.send(Wake::Event(event));
             },
@@ -625,7 +659,11 @@ impl Coordinator {
                                 || path == &settings_directory
                                 || path == &providers
                                 || path == &checkouts
+                                || path == &packed_refs
                                 || path.starts_with(&tickets)
+                                || shipping_directories
+                                    .iter()
+                                    .any(|(directory, _)| path.starts_with(directory))
                         });
                     relevant.then_some(WatchStep::Rescanned)
                 }
@@ -654,6 +692,12 @@ impl Coordinator {
                 if !settings_directory_watched && settings_directory.is_dir() {
                     watcher.add(&settings_directory, RecursiveMode::NonRecursive);
                     settings_directory_watched = true;
+                }
+                for (directory, watched) in &mut shipping_directories {
+                    if !*watched && directory.is_dir() {
+                        watcher.add(directory, RecursiveMode::Recursive);
+                        *watched = true;
+                    }
                 }
                 observe(step);
                 sampled_at = clock().unix_timestamp();
@@ -695,6 +739,7 @@ mod tests {
             source_support: Vec::new(),
             planned: Vec::new(),
             finished_assignments: Vec::new(),
+            pending_worker_shipping: Vec::new(),
             integration_strategy: None,
             worker_matches: Default::default(),
             unmatched_tickets: Vec::new(),
@@ -734,6 +779,76 @@ mod tests {
             retirement_note: None,
             worktree: None,
         }
+    }
+
+    #[test]
+    fn hs2_59b0z3_keeps_closed_unshipped_work_without_reintroducing_stopped_idle_workers() {
+        let mut snapshot = snapshot();
+        snapshot.state.workers.insert(
+            "live".into(),
+            session("live", "g1", 300, ReturnRoute::HumanRelay),
+        );
+        snapshot.state.workers.insert(
+            "recently-stopped".into(),
+            session("recently-stopped", "g1", 249, ReturnRoute::HumanRelay),
+        );
+        let completed = assignment("integrated", "g1", "closed", Phase::Done);
+        snapshot
+            .state
+            .assignments
+            .insert(completed.id.clone(), completed);
+        let parked = assignment("disconnected", "g1", "parked", Phase::Done);
+        snapshot.pending_worker_shipping.push(parked.id.clone());
+        snapshot.state.assignments.insert(parked.id.clone(), parked);
+        let stalled = assignment("ci-worker", "g1", "ci", Phase::Ci);
+        snapshot.finished_assignments.push(stalled.id.clone());
+        snapshot.pending_worker_shipping.push(stalled.id.clone());
+        snapshot
+            .state
+            .assignments
+            .insert(stalled.id.clone(), stalled);
+
+        let visible = WorkerView::from_snapshot(&snapshot, 250, &BTreeMap::new(), false);
+        assert_eq!(
+            visible
+                .workers
+                .iter()
+                .map(|worker| worker.id.as_str())
+                .collect::<Vec<_>>(),
+            ["live", "ci-worker", "disconnected"]
+        );
+        assert_eq!(visible.workers[2].availability, Availability::Disconnected);
+        assert_eq!(
+            visible.workers[1].tickets[0].assignment_phase,
+            Some(Phase::Ci)
+        );
+        assert!(visible.workers[1].tickets[0].awaiting_shipping);
+        assert!(visible.workers[2].tickets[0].awaiting_shipping);
+        assert_eq!(visible.past_workers, 1);
+
+        snapshot
+            .pending_worker_shipping
+            .retain(|id| id != "operation-parked");
+        snapshot.state.workers.insert(
+            "disconnected".into(),
+            session("disconnected", "g2", 300, ReturnRoute::HumanRelay),
+        );
+        let reconnected = WorkerView::from_snapshot(&snapshot, 250, &BTreeMap::new(), false);
+        let resumed = reconnected
+            .workers
+            .iter()
+            .find(|worker| worker.id == "disconnected")
+            .unwrap();
+        assert_eq!(resumed.availability, Availability::Live);
+        assert!(resumed.tickets.is_empty());
+        let history =
+            WorkerView::from_snapshot_including_past(&snapshot, 250, &BTreeMap::new(), false);
+        assert!(
+            history
+                .workers
+                .iter()
+                .any(|worker| worker.id == "recently-stopped")
+        );
     }
 
     #[test]

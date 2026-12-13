@@ -416,10 +416,14 @@ pub struct Snapshot {
     #[serde(default)]
     pub planned: Vec<PlannedTicket>,
     /// Non-done assignment ids whose selected-source ticket is closed (completed, verified,
-    /// archived, deleted or moved). They are terminal for display and `finish`, and
-    /// `retire-finished` retires them; the pool record itself is unchanged (HS2-V9BXWF).
+    /// archived, deleted or moved). They are terminal for `finish` and
+    /// `retire-finished`; the pool record itself is unchanged (HS2-V9BXWF).
     #[serde(default)]
     pub finished_assignments: Vec<String>,
+    /// Closed code handoffs still awaiting default-branch evidence or a standing
+    /// integration gate. This affects only the Workers projection (HS2-59B0Z3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_worker_shipping: Vec<String>,
     /// The live integrator's strategy, None without a live integrator (HS2-NEY1QH). The
     /// dispatcher reads it here. Default permits reading older snapshots.
     #[serde(default)]

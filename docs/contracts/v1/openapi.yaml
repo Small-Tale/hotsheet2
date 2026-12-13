@@ -36347,6 +36347,9 @@ components:
           type:
             - string
             - 'null'
+        awaiting_shipping:
+          type: boolean
+          description: Closed code handoff still awaiting default-branch or integration gate evidence (HS2-59B0Z3).
       additionalProperties: false
     WorkerRow:
       type: object

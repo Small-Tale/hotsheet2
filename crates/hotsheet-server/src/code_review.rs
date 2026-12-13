@@ -12,14 +12,17 @@
 //! (HS2-0WZRK5).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(test)]
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use hotsheet_coordination::{IntegrationRecord, read_integration_records};
 use hotsheet_ticketing::search_expression::{
     CommitReferences, mentions_ticket_reference as subject_mentions_ticket,
 };
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
@@ -384,19 +387,6 @@ pub fn discover_for_ticket(
     discover_ticket(root, ticket_slug, classification, Some(ticket))
 }
 
-#[derive(Deserialize)]
-struct IntegrationRecord {
-    version: u8,
-    ticket: hotsheet_model::ProjectTicketRef,
-    operation: String,
-    remote: String,
-    branch: String,
-    source_commits: Vec<String>,
-    shipping_commits: Vec<String>,
-    remote_tip: String,
-    recorded_at: String,
-}
-
 fn integration_records(
     root: &Path,
     ticket: &hotsheet_model::ProjectTicketRef,
@@ -405,50 +395,9 @@ fn integration_records(
         root,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
     )?;
-    let digest = format!("{:x}", Sha256::digest(ticket.qualified().as_bytes()));
-    let directory = Path::new(common.trim())
-        .join("hotsheet-integrations")
-        .join(digest);
-    if !directory.exists() {
-        return Ok(Vec::new());
-    }
-    let mut records = Vec::new();
-    for entry in fs::read_dir(directory).map_err(|error| CodeReviewError::Git(error.to_string()))? {
-        let entry = entry.map_err(|error| CodeReviewError::Git(error.to_string()))?;
-        if entry
-            .path()
-            .extension()
-            .is_none_or(|extension| extension != "json")
-        {
-            continue;
-        }
-        let bytes =
-            fs::read(entry.path()).map_err(|error| CodeReviewError::Git(error.to_string()))?;
-        let record: IntegrationRecord = serde_json::from_slice(&bytes).map_err(|error| {
-            CodeReviewError::Git(format!("invalid integration record: {error}"))
-        })?;
-        let valid_sha = |value: &str| {
-            value.len() == 40
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        };
-        if record.version != 1
-            || record.ticket != *ticket
-            || entry.file_name().to_string_lossy() != format!("{}.json", record.operation)
-            || record.remote.is_empty()
-            || record.branch.is_empty()
-            || record.recorded_at.is_empty()
-            || !valid_sha(&record.remote_tip)
-            || record.source_commits.is_empty()
-            || record.shipping_commits.is_empty()
-            || !record.source_commits.iter().all(|value| valid_sha(value))
-            || !record.shipping_commits.iter().all(|value| valid_sha(value))
-        {
-            return Err(CodeReviewError::Git(
-                "invalid integration record identity or commits".into(),
-            ));
-        }
+    let records = read_integration_records(Path::new(common.trim()), ticket)
+        .map_err(|error| CodeReviewError::Git(error.to_string()))?;
+    for record in &records {
         for source in &record.source_commits {
             let retained = git_output(
                 root,
@@ -473,9 +422,7 @@ fn integration_records(
                 ));
             }
         }
-        records.push(record);
     }
-    records.sort_by(|left, right| left.operation.cmp(&right.operation));
     Ok(records)
 }
 

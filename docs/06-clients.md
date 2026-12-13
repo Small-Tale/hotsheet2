@@ -506,16 +506,23 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   live claim, accepted, offered, done, expired claim, then a review-returned blocked
   operation), and a tie keeps the later assignment (HS2-8SZBJJ). The same ticket
   still appears under each other worker that holds it. Render a ticket card only
-  when its authoritative, source-qualified details say **Started**; completion
-  removes the card and updates every section count while the selected inspector
-  and unsaved edit remain available (HS2-D5KXBA). Keep the worker header and
-  its empty state when no Started tickets remain. Missing details do not prove a
+  when its authoritative, source-qualified details say **Started**, or when
+  a closed code handoff still awaits default-branch or CI evidence (HS2-59B0Z3).
+  A live former worker shows that work under **Waiting to integrate** or **Remote CI**.
+  Once the record settles, the card and section counts update while the selected
+  inspector and unsaved edit remain available (HS2-D5KXBA). Keep the worker header and
+  its empty state when a live worker has no listed work. Missing details do not prove a
   ticket is Started. A card completed while the Workers view is visible leaves
   through the shared ticket motion: it fades out in place while the column closes
   up, and reduced motion removes it directly (HS2-PM42ZM).
   If a source or tool cannot be observed, say that coverage is
-  unknown rather than showing zero workers. Keep idle workers visible and give a
-  genuine zero-worker state.
+  unknown rather than showing zero workers. Keep idle live workers visible and give a
+  genuine zero-worker state. The default retains no recent-only columns after a session
+  stops. A disconnected worker stays while it has an unresolved assignment, claim,
+  plan, code handoff or integration gate. The server checks original and recorded
+  rewritten commits against the locally observed remote default branch. A closed
+  or parked handoff remains visible while that evidence is pending.
+  The historical worker view, Git refs and coordination records are preserved.
   Coverage lists each uncovered ticket source once, by name, merging the server's
   `coverage_gaps`, the project's non-Git sources and failed worker-view loads by
   connection id (HS2-7WE7CQ). A failed read or failed load is a warning banner,

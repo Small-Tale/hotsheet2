@@ -1285,8 +1285,10 @@ MCP Job tool definitions, routing and serverless parity live in
 - **CLI:** `crates/hotsheet-cli/src/main.rs` → binary `hotsheet-cli` (live ticket ops).
   `coordination/worker_view.rs` projects exact sessions, assignments and claims;
   `coordination workers` and MCP `hotsheet_workers` expose the headless read;
-  records on closed tickets are terminal and expired idle sessions are past workers,
-  shown only with `--include-past` (HS2-V9BXWF).
+  expired idle sessions are past workers, shown only with `--include-past` (HS2-V9BXWF).
+  `coordination/worker_shipping.rs` checks closed code handoffs against locally
+  observed default-branch ancestry and the integration journal. Its shared record
+  reader also supplies Code Review, which performs its own Git verification (HS2-59B0Z3).
   `crates/hotsheet-server/src/routes/checkout_workers.rs` adds authenticated
   registered-checkout observations and an event-backed worker cursor (HS2-DBECD0).
   `parse_cli` isolates the large debug Clap builder on an explicit 8 MiB parser

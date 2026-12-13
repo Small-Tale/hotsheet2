@@ -66,6 +66,7 @@ mod strategy_tests;
 #[cfg(test)]
 mod tests;
 mod wait;
+mod worker_shipping;
 pub mod worker_view;
 
 use std::fs::{self, OpenOptions};
@@ -91,6 +92,7 @@ pub use preferences::{
 };
 pub use retire::{RetiredAssignment, RetirementReport, SkippedRetirement};
 pub use strategy::{IntegrationStrategy, StrategyPolicy, StrategyRequest};
+pub use worker_shipping::{IntegrationRecord, read_integration_records};
 
 pub struct Coordinator {
     pub(crate) directory: PathBuf,
