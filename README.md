@@ -22,6 +22,9 @@ original [Hot Sheet](https://github.com/brianwestphal/hotsheet).
 
 ## Where to start
 
+For build entry points and a walkthrough of the terminal code, start with the
+[developer guide](src/README.md).
+
 Read [`docs/README.md`](docs/README.md) — the design index, the core bets, the
 requirements summary, and the technology-decision log
 ([`docs/09-technology-decisions.md`](docs/09-technology-decisions.md)).
