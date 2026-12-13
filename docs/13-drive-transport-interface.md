@@ -1,6 +1,11 @@
 # 13. AI-Tool Drive / Transport Interface
 
-> **Status: Design (HS2-67); first slice built (HS2-106).** The seam **every AI tool
+> **Status: Shipped transport foundation (HS2-67, HS2-106).** The shared Drive
+> contract and its spawn, Claude channel, Codex app-server and ACP adapters ship
+> with tool-specific capabilities (§13.0). Live session push remains partial
+> (§13.12).
+>
+> **Initial implementation.** The seam **every AI tool
 > and the whole test harness (HS2-64) hang off**, so it's designed early. **One
 > interface with optional capabilities each tool conforms to as applicable** — no
 > single universal transport (maintainer, 2026-08-19). This is the trait spec + a

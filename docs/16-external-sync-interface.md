@@ -1,10 +1,12 @@
 # 16. Pluggable Ticket-Provider Interface
 
-> **Status: Partial implementation (HS2-QJ5TCT/HS2-ZVZP80, 2026-08-26).** This supersedes the
-> sync-first design from HS2-CARMDM. Hot Sheet's git-backed files remain the
-> default and fullest-featured ticket provider, but they are no longer required.
-> GitHub Issues, GitLab Issues, Jira, and future trackers may be authoritative
-> providers directly, without a parallel Hot Sheet ticket repository.
+> **Status: Shipped core provider interface.** Hot Sheet's Git-backed files
+> remain the default and fullest-featured provider. GitHub Issues, GitLab Issues,
+> and Jira can hold the authoritative ticket records directly (HS2-ZVZP80,
+> HS2-A90JRH, HS2-JAXS4Z). Capabilities vary by provider (§16.4). §16.1 describes
+> shipped runtime-loaded operations, including GitHub webhook issue rereads,
+> and the remaining migration verification (HS2-5P32MR).
+> This supersedes the sync-first design (HS2-CARMDM).
 
 ## 16.1 Product rule
 
