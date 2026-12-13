@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { waitForSettledMotion } from './settled-motion';
 
 const execute = promisify(execFile);
 
@@ -195,7 +196,8 @@ test('HS2-R0E39D crashed worker lease expires before a synthetic claim is taken 
     await expect(secondCard).toBeInViewport();
     await page.screenshot({ path: test.info().outputPath('workers-native-phone-takeover.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.waitForTimeout(500);
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'false');
+    await waitForSettledMotion(page);
     await page.evaluate(() => {
       window.scrollTo(0, 0);
     });

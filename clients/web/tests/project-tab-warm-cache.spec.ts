@@ -4,6 +4,7 @@ import type { ChangeEvent } from '../src/api';
 import { PROJECT_WARM_CACHE_CAPACITY } from '../src/project-warm-cache';
 import { appRequests } from './app-requests';
 import { permissionAskedEvent, ticketChangeEvent } from './server-event-fixtures';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-AZZ9TF: recently used project tabs stay warm (tickets, commands, AI tool inventory, terminal
 // snapshot) so switching is instant — no loading placeholder, busy bars, or "Loading AI tools" /
@@ -358,7 +359,8 @@ test('A→B→A switching between warm projects paints from cache without loadin
     await page.screenshot({ path: `${shots}/warm-switch-wide.png` });
     await page.setViewportSize({ width: 760, height: 800 });
     await expect(workspace.ticketRow('HS2-P1A')).toBeVisible();
-    await page.waitForTimeout(600); // let the responsive sidebar transition settle
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+    await waitForSettledMotion(page);
     await page.screenshot({ path: `${shots}/warm-switch-narrow.png` });
   }
 });

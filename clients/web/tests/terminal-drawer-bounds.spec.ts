@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-0PF13V: the drawer grid sizes its tiles from the measured drawer bounds. A re-render that
 // replaced the drawer (Settings/Notifications unmount it) left the bounds observer on the detached
@@ -211,7 +212,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width: width - 200, height });
     await expectTwoTilesAcrossDrawer(page);
     // Crossing the rail breakpoint animates the side rails; let it settle, then re-check and capture.
-    await page.waitForTimeout(1000);
+    await waitForSettledMotion(page);
     await expectTwoTilesAcrossDrawer(page);
     await page.screenshot({ path: `test-results/hs2-0pf13v-after-window-resize-zoom2-${width - 200}.png` });
     await page.setViewportSize({ width, height });

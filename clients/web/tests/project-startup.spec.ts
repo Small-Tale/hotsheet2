@@ -4,6 +4,7 @@ import type { Capabilities } from '../src/api';
 import type { Project } from '../src/interactions/types';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { projectTab } from './open-mocked-project';
+import { waitForSettledMotion } from './settled-motion';
 
 const capabilities: Capabilities = {
   create: true,
@@ -378,7 +379,8 @@ test('shows local tickets while a mixed-source page waits for credential access'
   await page.screenshot({ path: testInfo.outputPath('local-while-credential-pending-wide.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByText('alpha restored work', { exact: true })).toBeVisible();
-  await page.waitForTimeout(350);
+  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+  await waitForSettledMotion(page);
   await page.screenshot({ path: testInfo.outputPath('local-while-credential-pending-phone.png') });
   full.release();
   await expect(page.getByText('alpha remote work', { exact: true })).toBeVisible();
@@ -428,7 +430,7 @@ test('opens remembered projects concurrently, wires original order, and restores
   fixture.pending.get('alpha')!.release();
   await expect.poll(() => heavyCalls(fixture.calls).some((path) => path.includes('/beta/'))).toBe(true);
   // Cross the normal session debounce while startup is still hidden; no stored draft may be overwritten.
-  await page.waitForTimeout(850);
+  await waitForSettledMotion(page);
   await expect(draft(page, 'beta')).resolves.toBe('beta preserved draft');
   await page.screenshot({ path: 'target/visual-captures/hs2-v9zvw0-restoring-wide.png', fullPage: true });
   tickets.release();
@@ -670,7 +672,7 @@ test('HS2-H0QGK7 keeps the sidebars, toolbar, and drawer for an unavailable tab,
       await expect(toolbar).toBeVisible();
       if (captureDir) {
         // The shell changes layout at the phone breakpoint; capture after its finite transition settles.
-        await page.waitForTimeout(250);
+        await waitForSettledMotion(page);
         await page.screenshot({ path: `${captureDir}/hs2-h0qgk7-unavailable-${name}-${scheme}.png` });
       }
     }

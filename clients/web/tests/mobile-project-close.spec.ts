@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
+import { waitForSettledMotion } from './settled-motion';
+
 test('HS2-7V2EEV closes a missing remembered project on a phone and keeps it forgotten after reload', async ({
   page,
 }) => {
@@ -42,7 +44,7 @@ test('HS2-7V2EEV closes a missing remembered project on a phone and keeps it for
     else await expect(mobileBar).toBeHidden();
     if (captureDir) {
       // The shell changes layout at this breakpoint; capture after its finite transition settles.
-      await page.waitForTimeout(250);
+      await waitForSettledMotion(page);
       await mkdir(captureDir, { recursive: true });
       await page.screenshot({ path: `${captureDir}/hs2-7v2eev-${name}.png` });
     }
@@ -182,7 +184,7 @@ test('HS2-125F0X closes real unavailable desktop project tabs by right-click and
       }
       if (captureDir) {
         // The shell changes layout at this breakpoint; capture after its finite transition settles.
-        await page.waitForTimeout(250);
+        await waitForSettledMotion(page);
         await mkdir(captureDir, { recursive: true });
         await page.screenshot({ path: `${captureDir}/hs2-125f0x-${name}.png` });
       }
@@ -333,7 +335,7 @@ test('HS2-ZKAVZZ explains a moved folder, a file path, and a broken ticket repos
           await page.setViewportSize({ width, height: 844 });
           await expect(failure).toBeVisible();
           // The shell changes layout at this breakpoint; capture after its finite transition settles.
-          await page.waitForTimeout(250);
+          await waitForSettledMotion(page);
           await page.screenshot({ path: `${captureDir}/hs2-zkavzz-moved-${scheme}-${name}.png` });
         }
       }

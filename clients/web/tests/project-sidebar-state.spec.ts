@@ -4,6 +4,7 @@ import { appRequests } from './app-requests';
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { openMockedProject } from './open-mocked-project';
 import { ticketChangeEvent } from './server-event-fixtures';
+import { waitForSettledMotion } from './settled-motion';
 
 const capabilities = {
   create: true,
@@ -183,10 +184,10 @@ test('never renders one project sidebar with another Project Statistics', async 
   await page.getByRole('dialog', { name: 'Create ticket' }).getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('[data-dialog-component="quick-ticket-composer"]')).toBeHidden();
   await expect(summary).toHaveAccessibleName('Open project statistics: 2 completed today, 4 in progress');
-  await page.waitForTimeout(350);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-brdmbb-project-stats-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 600 });
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-brdmbb-project-stats-narrow.png', fullPage: true });
 });
 
@@ -324,7 +325,7 @@ test('an obsolete background count snapshot cannot overwrite a project after an 
   );
   await page.screenshot({ path: 'target/visual-captures/hs2-brdmbb-stale-background-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 600 });
-  await page.waitForTimeout(300);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-brdmbb-stale-background-narrow.png', fullPage: true });
   await finalTickets!.fulfill({
     json: {
