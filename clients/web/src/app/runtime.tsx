@@ -7846,6 +7846,15 @@ export async function startHotSheetWebClient() {
     const hostPath = visible && (onProject || onGrid) ? current.apiPath : undefined;
     sidebarCpu.select(hostPath, current && sidebarCpuHostKey(current.id));
     sidebarHardware.select(hostPath);
+    remoteHostHealth.selectSidebar(
+      hostPath && current && isRemoteProjectId(current.id)
+        ? {
+            projectId: current.id,
+            transport: () => new Api(hostPath),
+            channel: realtimeChannels.get(hostPath, 'host'),
+          }
+        : undefined,
+    );
   });
   const ticketSchedule = createTicketScheduleEditor({
     activeTicket: () => {
@@ -10276,6 +10285,7 @@ export async function startHotSheetWebClient() {
       disposeRemoteHostNames();
       wakeChangeStreamRef.current = undefined;
       projectSessionRecovery.dispose();
+      remoteHostHealth.reset();
       disposeProjectChangeStreams();
       providerQueue.select();
       statsGlance.dispose();
@@ -10295,7 +10305,6 @@ export async function startHotSheetWebClient() {
       disposeJobsClock();
       jobsClockTimer.stop();
       jobs.dispose();
-      remoteHostHealth.reset();
       remoteProviderUsage.reset();
       disposeSidebarPages();
       terminalOperationsSurface.dispose();

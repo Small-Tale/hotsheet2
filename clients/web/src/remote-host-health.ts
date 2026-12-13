@@ -5,6 +5,7 @@ import {
   type ChangeReadState,
   createHostHealthResource,
   createProviderUsageResource,
+  type HostHealthChannel,
   type HostHealthResource,
 } from './host-health-resource';
 import type { ProviderUsageSnapshot } from './provider-allowances';
@@ -15,17 +16,50 @@ interface RemoteResource<T> {
   dispose(): void;
 }
 
+interface RemoteSidebarHealth {
+  projectId: string;
+  transport: Parameters<typeof createHostHealthResource>[0];
+  channel: HostHealthChannel;
+}
+
 /**
  * Host health of cross-server (remote) project tabs (HS2-K4DY5G). The sidebar's disk and memory
  * callouts describe the machine the project runs on, so a remote tab needs its own server's health,
  * read through that tab's bridge path: the local resource reads the Stats project or the first open
  * project and would show this machine's warnings on a remote tab. Each remote project owns a resource
- * fed by its own change stream (`host_health` events and resync). Nothing here reads on a timer.
+ * fed by its own server. The visible sidebar prefers host-channel snapshots, with its own change
+ * stream handling legacy reads and resync.
  */
 export function createRemoteHostHealth() {
-  return createRemoteReadings<HostHealthSnapshot, HostHealthResource, Parameters<typeof createHostHealthResource>[0]>(
-    createHostHealthResource,
-  );
+  const readings = createRemoteReadings<
+    HostHealthSnapshot,
+    HostHealthResource,
+    Parameters<typeof createHostHealthResource>[0]
+  >(createHostHealthResource);
+  let active: { projectId: string; channel: HostHealthChannel; stop: () => void } | undefined;
+
+  function selectSidebar(target?: RemoteSidebarHealth) {
+    if (active?.projectId === target?.projectId && active?.channel === target?.channel) return;
+    active?.stop();
+    active = undefined;
+    if (target) {
+      const resource = readings.resourceFor(target.projectId, target.transport);
+      active = { projectId: target.projectId, channel: target.channel, stop: resource.followLatest(target.channel) };
+    }
+  }
+
+  return {
+    ...readings,
+    selectSidebar,
+    drop(projectId: string) {
+      if (active?.projectId === projectId) selectSidebar();
+      readings.drop(projectId);
+    },
+    reset() {
+      selectSidebar();
+      readings.reset();
+    },
+  };
 }
 
 /** HS2-DWH09K: each remote project's own server's AI provider allowances, as for its host health. */
@@ -49,7 +83,7 @@ export function createRemoteReadings<T, R extends RemoteResource<T>, Transport>(
     if (!resource) {
       resource = create(transport);
       byProject.set(projectId, resource);
-      version.value += 1;
+      version.value = version.peek() + 1;
     }
     return resource;
   }

@@ -4766,6 +4766,12 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/components/host-resource-summary.test.ts # keeps the CPU aggregate and selects cores or history only on the Host Stats page (HS2-4X4GH8)`.
 - End to end: `clients/web/tests/project-live-section.spec.ts # HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps the aggregate reading` verifies 32 cores, aggregate fallback, and returning to the Project page through the shipped sidebar.
 
+### Remote sidebar host-health snapshots (HS2-5K3XFW)
+
+- Behavior: the visible remote sidebar gets the selected host's latest snapshot through its authenticated host channel. A valid snapshot takes precedence over event-driven reads, and changing host or hiding the sidebar releases its subscription.
+- Unit: `clients/web/src/remote-host-health.test.ts # follows only the visible remote sidebar and resumes legacy reads when it stops (HS2-5K3XFW)` checks project isolation, repeated selection, legacy invalidation, and closing the resource. `clients/web/src/host-health-resource.test.ts` covers negotiation, malformed values, reset, and late reads.
+- End to end: `clients/web/tests/project-live-section.spec.ts # HS2-5K3XFW the visible remote Host Stats sidebar follows its own host snapshots` exercises the real sidebar, the remote host transport, and hidden-to-visible resume with responsive light and dark captures.
+
 ### Settings key registry and provenance (HS2-Y3D3SW)
 
 - Behavior: registered keys report their effective value, source layer and layer values; one key is written or reset at one allowed scope; unknown keys and disallowed scopes are refused; feature-route side effects and reads stay consistent; the Global layer is the server's machine home.

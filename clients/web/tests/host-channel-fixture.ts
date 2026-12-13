@@ -3,12 +3,14 @@ import type { Page, WebSocketRoute } from '@playwright/test';
 import { HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { HostHardwareFrame } from '../src/host-hardware-feed';
+import type { HostHealthSnapshot } from '../src/host-health';
 import { isRecord, stringArray, tryParseJson } from '../src/json-value';
-import { REALTIME_PROTOCOL } from '../src/realtime-protocol';
+import { HOST_HEALTH_SNAPSHOT_TOPIC, REALTIME_PROTOCOL } from '../src/realtime-protocol';
 
 type Frames = {
   [HOST_CPU_TOPIC]: HostCpuFrame;
   [HOST_HARDWARE_TOPIC]: HostHardwareFrame;
+  [HOST_HEALTH_SNAPSHOT_TOPIC]: HostHealthSnapshot;
 };
 
 /** Serve sampler frames and optional checkout capabilities on the supplied socket pathname. */
@@ -18,7 +20,7 @@ export async function mockHostChannel(
   initial: Partial<Frames> = {},
   availableTopics: readonly string[] = [],
 ) {
-  const samplerTopics = [HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC] as const;
+  const samplerTopics = [HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC, HOST_HEALTH_SNAPSHOT_TOPIC] as const;
   const topics = new Set([...samplerTopics, ...availableTopics]);
   const latest = new Map<string, { version: number; data: Frames[keyof Frames] }>();
   const subscriptions = new Map<WebSocketRoute, Set<string>>();

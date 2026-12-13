@@ -559,7 +559,6 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         ticketRefresh.cancel(id);
         removeClientNotifications?.(id);
         remoteLiveStates?.drop(id);
-        remoteHostHealth?.drop(id);
         remoteProviderUsage?.drop(id);
         jobs?.drop(id);
         onStreamHealth?.(id, undefined);
@@ -831,6 +830,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           hostNotifications?.stop();
           hostPermissions?.stop();
           hostPermissionsByProject.delete(current.id);
+          remoteHostHealth?.drop(current.id);
           realtimeChannels?.close(current.apiPath);
           handshakeGap.stop();
           unfollowTicketReads();

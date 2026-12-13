@@ -1,9 +1,12 @@
 import { effect } from 'kerfjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createHostHealthResource } from './host-health-resource';
+import { createHostHealthResource, type HostHealthChannel } from './host-health-resource';
+import type { RealtimeSubscriber } from './realtime-channel';
+import { HOST_HEALTH_SNAPSHOT_TOPIC } from './realtime-protocol';
 import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from './remote-host-health';
 import { remoteProjectId } from './remote-projects/identity';
+import { hostHealthFixture } from './ux-demo/host-health-fixtures';
 import { demoHostHealth } from './ux-demo/live-section-fixtures';
 
 const REMOTE = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', 'far-ab12cd');
@@ -12,6 +15,26 @@ const OTHER = remoteProjectId('01M7S5JH74D4GDMHHFPTRD300Q', 'far-ab12cd');
 const transport = (scenario: Parameters<typeof demoHostHealth>[0]) => ({
   hostHealth: () => Promise.resolve(demoHostHealth(scenario)),
 });
+
+function hostChannel() {
+  const stop = vi.fn();
+  let subscriber: RealtimeSubscriber | undefined;
+  const channel = {
+    status: 'open',
+    topicAvailable: () => true,
+    subscribe: vi.fn((topic: string, next: RealtimeSubscriber) => {
+      expect(topic).toBe(HOST_HEALTH_SNAPSHOT_TOPIC);
+      subscriber = next;
+      return stop;
+    }),
+  } satisfies HostHealthChannel;
+  return {
+    channel,
+    stop,
+    publish: (data: ReturnType<typeof demoHostHealth>) =>
+      subscriber?.onLatest?.({ topic: HOST_HEALTH_SNAPSHOT_TOPIC, version: 1, data }),
+  };
+}
 
 describe('remote project host health (HS2-K4DY5G)', () => {
   it('shows a remote project its own server snapshot and a local project the local one', async () => {
@@ -53,6 +76,44 @@ describe('remote project host health (HS2-K4DY5G)', () => {
     await first.refresh();
     expect(reads).toBe(1);
     expect(remote.snapshot(REMOTE)).toEqual(demoHostHealth('normal'));
+  });
+
+  it('follows only the visible remote sidebar and resumes legacy reads when it stops (HS2-5K3XFW)', async () => {
+    const remote = createRemoteHostHealth();
+    const first = hostChannel();
+    const second = hostChannel();
+    const hostHealth = vi.fn(transport('normal').hostHealth);
+    const remoteSelection = { projectId: REMOTE, transport: () => ({ hostHealth }), channel: first.channel };
+    const resource = remote.resourceFor(REMOTE, remoteSelection.transport);
+    const invalidation = (cursor: number) => [{ kind: 'host_health', id: 'health', slug: '', store: '', cursor }];
+
+    remote.selectSidebar(remoteSelection);
+    await resource.applyEvents(invalidation(1));
+    const pushed = hostHealthFixture('disks');
+    first.publish(pushed);
+    remote.selectSidebar(remoteSelection);
+    await resource.applyEvents(invalidation(2));
+    expect(remote.snapshot(REMOTE)).toEqual(pushed);
+    expect(hostHealth).toHaveBeenCalledTimes(1);
+    expect(first.channel.subscribe).toHaveBeenCalledOnce();
+
+    remote.selectSidebar({ projectId: OTHER, transport: () => transport('battery'), channel: second.channel });
+    expect(first.stop).toHaveBeenCalledOnce();
+    first.publish({ ...pushed, level: 'critical' });
+    const other = { ...pushed, host: { ...pushed.host, name: 'Peer host' } };
+    second.publish(other);
+    expect(remote.snapshot(REMOTE)).toEqual(pushed);
+    expect(remote.snapshot(OTHER)).toEqual(other);
+    await resource.applyEvents(invalidation(3));
+    expect(hostHealth).toHaveBeenCalledTimes(2);
+
+    remote.drop(OTHER);
+    expect(second.stop).toHaveBeenCalledOnce();
+    expect(remote.snapshot(OTHER)).toBeUndefined();
+    remote.selectSidebar(remoteSelection);
+    remote.selectSidebar();
+    remote.reset();
+    expect(first.stop).toHaveBeenCalledTimes(2);
   });
 
   it('forgets a closed project and refills after a drop and after a reset', async () => {

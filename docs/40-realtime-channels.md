@@ -363,4 +363,11 @@ no snapshot. The local project bridge supplies the actual checkout for socket an
 A valid snapshot replaces an older HTTP read in flight. Until the channel confirms support and
 delivers a valid snapshot, the existing `host_health` invalidations and resync still read the
 snapshot. Hidden Stats, leaving the surface, or changing local scope releases its previous interest.
-Other host-health consumers retain their existing refresh behavior through the shared resource.
+
+### Visible remote sidebar host health (HS2-5K3XFW)
+
+The visible Project or Workspace Grid sidebar follows the same topic for its selected remote
+project. It uses that project's authenticated host channel and health resource, which also reads
+the remote snapshot on legacy invalidation or resync. Switching project, closing the sidebar, or
+hiding the document ends the subscription. When the sidebar reopens, it receives the retained
+snapshot from that host. The compact resource summary and Host Stats page use the same full snapshot.

@@ -7,6 +7,7 @@ import { HOST_CPU_TOPIC, HOST_HARDWARE_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
 import type { HostHardwareFrame } from '../src/host-hardware-feed';
 import { isMobileViewport } from '../src/mobile-layout';
+import { HOST_HEALTH_SNAPSHOT_TOPIC } from '../src/realtime-protocol';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { demoHardwareFrame, hostGaugeDemoReadings } from '../src/ux-demo/host-gauge-fixtures';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
@@ -2298,6 +2299,91 @@ test('HS2-MKCJZN leads the Host Stats Resources box with a full-width per-core m
         await sidebar.screenshot({ path: testInfo.outputPath(`hs2-mkcjzn-32-${scheme}-${step}-${width}.png`) });
       }
     }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-5K3XFW the visible remote Host Stats sidebar follows its own host snapshots', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const remoteId = remoteProjectId('01M7S5JGSGWFWB3A2WHJ0P2NTC', server.checkoutId);
+    const remotePath = `/__hotsheet/project-api/${encodeURIComponent(remoteId)}`;
+    const read = hostHealthFixture('disks');
+    read.host.name = 'Remote baseline host';
+    read.sampled_at = new Date(now).toISOString();
+    read.valid_until_ms = now + 60_000;
+    const pushed = { ...read, host: { ...read.host, name: 'Remote live host' } };
+    const resumed = { ...read, host: { ...read.host, name: 'Remote resumed host' } };
+    await page.clock.setFixedTime(now);
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    const hostChannel = await mockHostChannel(page, hostSocketPath(remoteId), {}, [
+      HOST_CPU_TOPIC,
+      HOST_HARDWARE_TOPIC,
+      HOST_HEALTH_SNAPSHOT_TOPIC,
+    ]);
+    let reads = 0;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openProject(
+      page,
+      server,
+      async () => {
+        // The real remote bridge translates the browser-side id to the host's checkout id.
+        const remoteCheckoutPath = `${remotePath}/checkouts/${encodeURIComponent(remoteId)}/`;
+        await page.route(
+          (url) => url.pathname.startsWith(remoteCheckoutPath),
+          (route) => {
+            const url = new URL(route.request().url());
+            url.pathname = `${remotePath}/checkouts/${encodeURIComponent(server.checkoutId)}/${url.pathname.slice(remoteCheckoutPath.length)}`;
+            return route.fallback({ url: url.href });
+          },
+        );
+        await page.route(`**${remotePath}/host-health`, (route) => {
+          reads++;
+          return route.fulfill({ json: read });
+        });
+      },
+      remoteId,
+    );
+    const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first();
+    const stats = await openHostStats(sidebar);
+    const header = stats.locator('[data-host-header="remote"]');
+    await expect(header.getByRole('heading', { name: read.host.name })).toBeVisible();
+    await expect.poll(() => hostChannel.followers(HOST_HEALTH_SNAPSHOT_TOPIC)).toBe(1);
+    const initialReads = reads;
+    hostChannel.publish(HOST_HEALTH_SNAPSHOT_TOPIC, pushed);
+    await expect(header.getByRole('heading', { name: pushed.host.name })).toBeVisible();
+    expect(reads).toBe(initialReads);
+
+    const visibility = (state: 'hidden' | 'visible') =>
+      page.evaluate((value) => {
+        Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, state);
+    await visibility('hidden');
+    await expect.poll(() => hostChannel.followers(HOST_HEALTH_SNAPSHOT_TOPIC)).toBe(0);
+    hostChannel.publish(HOST_HEALTH_SNAPSHOT_TOPIC, resumed);
+    await expect(header.getByRole('heading', { name: pushed.host.name })).toBeVisible();
+    await visibility('visible');
+    await expect.poll(() => hostChannel.followers(HOST_HEALTH_SNAPSHOT_TOPIC)).toBe(1);
+    await expect(header.getByRole('heading', { name: resumed.host.name })).toBeVisible();
+
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1440, 900, 390, 1440].entries()) {
+        await showProjectSidebarAt(page, width);
+        await expect(header.getByRole('heading', { name: resumed.host.name })).toBeVisible();
+        expect(await stats.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        await waitForSettledMotion(page);
+        await expect(page.getByText(/no checkout matches remote:/i)).toHaveCount(0);
+        await sidebar.screenshot({ path: testInfo.outputPath(`remote-host-snapshot-${scheme}-${step}-${width}.png`) });
+      }
+    }
+    expect(reads).toBe(initialReads);
   } finally {
     await server.stop(page);
   }
