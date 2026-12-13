@@ -8,7 +8,6 @@ import { ProgressiveTerminalWorkQueue } from '../terminal-progressive-work';
 import {
   mountTerminalViewport,
   TERMINAL_VIEWPORT_PARK_EVENT,
-  TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT,
   TERMINAL_VIEWPORT_PRESENTATION_EVENT,
   TERMINAL_VIEWPORT_REPARENT_EVENT,
   TERMINAL_VIEWPORT_RESUME_EVENT,
@@ -183,11 +182,10 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
   }
 
   // A project switch (or hiding the drawer) takes a dedicated terminal out of the page. Keep its
-  // emulator and socket warm instead of disposing them, so returning shows content at once.
+  // emulator warm for immediate paint when shown again. The parked runtime detaches its I/O.
   function parkTerminalViewport(identity: string, element: HTMLElement, dispose: () => void) {
     parkedViewports.get(identity)?.evict();
     const evict = () => {
-      element.removeEventListener(TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT, evict);
       if (parkedViewports.get(identity)?.element !== element) return;
       parkedViewports.delete(identity);
       element.remove();
@@ -196,7 +194,6 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
     parking.park(element);
     element.dataset.parked = 'true';
     element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
-    element.addEventListener(TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT, evict);
     parkedViewports.set(identity, { element, dispose, evict });
     trimWarmTerminalLimit(identity);
   }
@@ -267,12 +264,11 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
     return true;
   }
 
-  // Show a parked instance inside a grid tile: the same emulator and socket, scaled and non-driving.
+  // Show the parked emulator inside a visible grid tile, scaled and using the existing tile sizing policy.
   function hostInTile(host: HTMLElement, identity: string): boolean {
     const entry = parkedViewports.get(identity);
     if (!entry) return false;
     parkedViewports.delete(identity);
-    entry.element.removeEventListener(TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT, entry.evict);
     delete entry.element.dataset.parked;
     // The tile's own fixed grid is never mounted, so its paint guard must not hide the hosted emulator.
     prepareTileHost(host);
@@ -339,7 +335,6 @@ export function createTerminalViewportsController(dependencies: TerminalViewport
       entry = identity === undefined ? undefined : parkedViewports.get(identity);
     if (!identity || !entry) return false;
     parkedViewports.delete(identity);
-    entry.element.removeEventListener(TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT, entry.evict);
     parking.restore(placeholder, entry.element);
     copyViewportLabel(placeholder, entry.element);
     delete entry.element.dataset.parked;

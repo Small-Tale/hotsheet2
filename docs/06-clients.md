@@ -5666,27 +5666,29 @@ snapshot's tiles on screen instead of swapping them for the loading state, which
 unmount every live tile. A placeholder with a different configuration (for example the magnified
 view of a previewed terminal) still mounts its own viewer.
 
-**Kept-alive drawer terminals (HS2-WGTQ6X).** Switching projects, hiding the drawer, or
+**Kept-alive drawer terminals (HS2-WGTQ6X, HS2-3Z0TNH).** Switching projects, hiding the drawer, or
 leaving a dedicated tab for the project grid or an AI chat takes a dedicated drawer terminal
 out of the page. Its viewport (`data-mount-policy="keep-alive"`) is parked instead of disposed:
-the live element, with its xterm emulator, scrollback and attach socket, moves into a hidden
-holding area. When the same project terminal renders again, the parked element replaces the
-fresh placeholder, so its content appears on the first frame with no reconnect or scrollback
-replay. Project activation parks the outgoing project's keep-alive viewports
+the live element and its xterm emulator move into a hidden holding area. Parking closes its
+I/O socket and cancels reconnects. When the same terminal renders again, the parked element
+replaces the fresh placeholder, so existing content appears on the first frame. A new attach
+uses the emulator's last applied stream position to append output produced while hidden.
+The existing replay protocol replaces the snapshot when the cursor is unavailable. If parking
+interrupts a tail-first replay before the full snapshot arrived, the restored viewport requests
+the full snapshot so the earlier history is still available.
+Project activation parks the outgoing project's keep-alive viewports
 before changing the selected project signal, so pending xterm rendering in
 the old project cannot hold the destination's first frame during PTY output
 (HS2-DM2SK3).
 
-- **Sizing:** a parked viewport keeps its lease with `visible:false` heartbeats, so it never
-  drives the PTY size.
+- **Sizing:** the socket closing releases the parked viewport's size claim. The restored viewport
+  sends its settled dimensions after attach, and an actual input interaction can take sizing ownership.
 - **Resources:** parking releases a Firefox WebGL context, since browsers cap live contexts
   per page. The first resumed frame paints with the DOM renderer, and Firefox restores
   WebGL on the next frame. Chromium and Apple WebKit already use DOM.
 - **Bounds:** at most the configured warm-terminal limit (§6.7.8; 12 before the limits load)
   stay warm, and the oldest is evicted first. Lowering the limit evicts the extra parked
-  terminals at once. Closing a project evicts its parked terminals. A parked socket that closes is
-  evicted rather than reconnected in the background, and the terminal mounts fresh if shown
-  again.
+  terminals at once. Closing a project evicts its parked terminals.
 - **Focus:** a restored terminal takes input focus only when a pending focus request names
   it. Closing a drawer tab from the keyboard keeps focus on the tab bar and cancels older
   deferred input-focus frames, so the newly selected tab keeps focus through repeated Delete
@@ -5696,7 +5698,8 @@ the old project cannot hold the destination's first frame during PTY output
 mount a never-opened terminal as a full dedicated instance, with its normal scrollback, while
 there is room under the warm-terminal limit. A terminal already opened in the drawer uses that
 same instance in the drawer's project grid and in the Workspace Grid. The instance moves between
-places by reparenting; it is never re-mounted, reconnected, or replayed. It sits inside the tile's
+visible places by reparenting, which preserves both emulator and socket. If the instance was
+parked before a tile shows it, it resumes its I/O from the last position. It sits inside the tile's
 morph-skipped preview placeholder, so a re-render never clobbers it. Only visible and near-visible
 tiles cold-mount, at the existing progressive pace of two per turn.
 A grid creates such an instance inert and hidden. If its tile runtime is disposed and the same

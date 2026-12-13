@@ -5,7 +5,6 @@ import type { Project } from '../interactions/types';
 import {
   mountTerminalViewport,
   TERMINAL_VIEWPORT_PARK_EVENT,
-  TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT,
   TERMINAL_VIEWPORT_REPARENT_EVENT,
   TERMINAL_VIEWPORT_RESUME_EVENT,
   type TerminalFocusRequest,
@@ -337,7 +336,7 @@ describe('kept-alive terminal viewports across project switches (HS2-WGTQ6X)', (
     expect(resumed).toEqual([{ focus: true }, { focus: false }]);
   });
 
-  it('evicts parked viewports when their project closes or their socket closes', () => {
+  it('evicts a closed project while preserving other parked viewports (HS2-3Z0TNH)', () => {
     const { projects, disposals, show } = setup(['a', 'b', 'c']);
     const a1 = keepAlive('a', 'one'),
       b1 = keepAlive('b', 'one');
@@ -353,16 +352,10 @@ describe('kept-alive terminal viewports across project switches (HS2-WGTQ6X)', (
     expect(disposals.get(a1)).toHaveBeenCalledTimes(1);
     expect(a1.removed).toBe(true);
 
-    // A parked socket that closes is evicted instead of reconnecting in the background.
-    b1.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT));
-    expect(disposals.get(b1)).toHaveBeenCalledTimes(1);
-    const b1Again = keepAlive('b', 'one');
-    show(b1Again);
-    expect(mount).toHaveBeenLastCalledWith(b1Again, expect.any(Object));
-
-    // A late close event from an evicted viewport is inert.
-    b1.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT));
-    expect(disposals.get(b1)).toHaveBeenCalledTimes(1);
+    show(keepAlive('b', 'one'));
+    expect(disposals.get(b1)).not.toHaveBeenCalled();
+    expect(b1.dataset.parked).toBeUndefined();
+    expect(mount).toHaveBeenCalledTimes(3);
   });
 
   it('bounds how many viewports stay warm, evicting the oldest parked first', () => {

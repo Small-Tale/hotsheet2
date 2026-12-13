@@ -87,7 +87,6 @@ import {
   TERMINAL_RAIL_RESIZE_END_EVENT,
   TERMINAL_USER_INPUT_EVENTS,
   TERMINAL_VIEWPORT_PARK_EVENT,
-  TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT,
   TERMINAL_VIEWPORT_PRESENTATION_EVENT,
   TERMINAL_VIEWPORT_REPARENT_EVENT,
   TERMINAL_VIEWPORT_RESUME_EVENT,
@@ -509,8 +508,8 @@ function initializeTerminalViewport(
     element.dataset.renderer = 'dom';
     return true;
   };
-  loadWebgl();
   let socket: WebSocket | undefined,
+    disposeInbound: (() => void) | undefined,
     reconnect: number | undefined,
     heartbeat: number | undefined,
     fitFrame: number | undefined,
@@ -522,7 +521,8 @@ function initializeTerminalViewport(
     // The server closed the socket because the terminal ended (HS2-QWT94V): keep the output shown and
     // never reattach.
     ended = false,
-    focusRequested = autoFocus,
+    mountFocusAllowed = autoFocus && element.dataset.parked !== 'true',
+    focusRequested = mountFocusAllowed,
     initialReplay = true,
     connectedOnce = false,
     replacementReplayPending = false,
@@ -530,8 +530,8 @@ function initializeTerminalViewport(
     streamPosition: TerminalStreamPosition | undefined,
     // The emulator shows only a replay's tail until the whole replay that follows it.
     tailShown = false,
-    parked = false,
-    webglParked = false,
+    parked = element.dataset.parked === 'true',
+    webglParked = parked,
     livenessSupported = false,
     lastInboundAt = 0,
     pingSeq = 0,
@@ -559,8 +559,11 @@ function initializeTerminalViewport(
     gestureClaim = scaledPreview
       ? undefined
       : terminalGestureClaimAtMount(typeof navigator === 'undefined' ? undefined : navigator, Date.now());
+  if (parked) element.dataset.renderer = 'dom';
+  else loadWebgl();
   own(() => {
     disposed = true;
+    disposeInbound?.();
     if (reconnect !== undefined) window.clearTimeout(reconnect);
     if (heartbeat !== undefined) window.clearInterval(heartbeat);
     if (inputProbe !== undefined) window.clearTimeout(inputProbe);
@@ -810,7 +813,7 @@ function initializeTerminalViewport(
     render.dispose();
   });
   const applySettledGeometry = () => {
-    if (disposed || element.closest('[hidden]')) return;
+    if (disposed || parked || element.closest('[hidden]')) return;
     if (tiled) {
       const frame = element.parentElement;
       if (!frame || !frame.clientWidth || !frame.clientHeight) return;
@@ -923,13 +926,15 @@ function initializeTerminalViewport(
     inputProbe = undefined;
     delete element.dataset.inputHeld;
   };
-  const abandonSocket = () => {
+  const abandonSocket = (connection: 'reconnecting' | 'parked' = 'reconnecting') => {
     const dead = socket;
     socket = undefined;
+    disposeInbound?.();
+    disposeInbound = undefined;
     if (heartbeat !== undefined) window.clearInterval(heartbeat);
     heartbeat = undefined;
     endInputProbe();
-    element.dataset.connection = 'reconnecting';
+    element.dataset.connection = connection;
     try {
       dead?.close();
     } catch {
@@ -946,7 +951,8 @@ function initializeTerminalViewport(
     connect();
   };
   const connect = () => {
-    if (disposed || ended) return;
+    if (disposed || ended || parked || (socket && socket.readyState !== WebSocket.CLOSED)) return;
+    reconnect = undefined;
     initialReplay = true;
     livenessSupported = false;
     element.dataset.connection = 'connecting';
@@ -954,8 +960,9 @@ function initializeTerminalViewport(
       terminalAttachUrl(url, {
         maxBytes: terminalReplayMaxBytes(terminal.options.scrollback ?? 0, terminal.rows),
         compression: terminalReplayCompressionSupported(),
-        // A reconnect asks for only the output it missed (HS2-K93QHA).
-        ...(connectedOnce && streamPosition !== undefined ? { resumeFrom: streamPosition } : {}),
+        // A provisional tail carries the snapshot's end offset before the emulator has the whole
+        // snapshot. Reattach requests the head too if parking interrupted that replacement.
+        ...(connectedOnce && !tailShown && streamPosition !== undefined ? { resumeFrom: streamPosition } : {}),
         // Across a real network a large replay paints its tail first (HS2-K93QHA).
         ...(progressiveReplay ? { tailBytes: TERMINAL_REPLAY_TAIL_BYTES } : {}),
       }),
@@ -973,6 +980,9 @@ function initializeTerminalViewport(
         reconnectNow();
       },
     );
+    disposeInbound = () => {
+      inbound.dispose();
+    };
     current.addEventListener('open', () => {
       if (socket !== current) return;
       // Every attach begins with the broker/server's authoritative scrollback snapshot. Defer
@@ -988,7 +998,7 @@ function initializeTerminalViewport(
         current.send(pendingInput);
         pendingInput = '';
       }
-      if (autoFocus) terminal.focus();
+      if (mountFocusAllowed) terminal.focus();
       lastInboundAt = Date.now();
       heartbeat = window.setInterval(() => {
         if (socketStale()) {
@@ -1088,21 +1098,17 @@ function initializeTerminalViewport(
       if (heartbeat !== undefined) window.clearInterval(heartbeat);
       heartbeat = undefined;
       endInputProbe();
-      // The terminal ended (HS2-QWT94V): its output stays shown, parked or not, and nothing
-      // reattaches. A reattach would only replay the exited terminal and close again, in a loop.
+      // The terminal ended (HS2-QWT94V): let an already-received final replay finish decoding.
+      // A reattach would only replay the exited terminal and close again, in a loop.
       if (terminalSocketEnded(event as CloseEvent)) {
         ended = true;
         pendingInput = '';
         element.dataset.connection = 'ended';
         return;
       }
-      // A parked viewport does not reconnect in the background: its owner evicts it, and the
-      // terminal remounts fresh if it is shown again (HS2-WGTQ6X).
-      if (parked) {
-        element.dataset.connection = 'closed';
-        element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT));
-        return;
-      }
+      socket = undefined;
+      inbound.dispose();
+      disposeInbound = undefined;
       element.dataset.connection = 'reconnecting';
       const delay = terminalReconnectDelay(attempt++);
       reconnect = window.setTimeout(connect, delay);
@@ -1112,10 +1118,19 @@ function initializeTerminalViewport(
       current.close();
     });
   };
-  // Parking keeps the emulator, its scrollback and its socket alive while a project switch takes
-  // the viewport out of the page, so returning shows its content on the first frame (HS2-WGTQ6X).
+  // A hidden viewport keeps its emulator and applied output position (HS2-WGTQ6X, HS2-3Z0TNH).
+  // Closing its I/O releases the server-side size claim and stops hidden replay and heartbeats.
   const park = () => {
     parked = true;
+    mountFocusAllowed = false;
+    focusRequested = false;
+    gestureClaim = undefined;
+    pendingInteraction = false;
+    visible = false;
+    element.dataset.viewportVisible = 'false';
+    if (reconnect !== undefined) window.clearTimeout(reconnect);
+    reconnect = undefined;
+    if (!ended) abandonSocket('parked');
     if (fitFrame !== undefined) window.cancelAnimationFrame(fitFrame);
     fitFrame = undefined;
     if (resumeFrame !== undefined) window.cancelAnimationFrame(resumeFrame);
@@ -1139,6 +1154,7 @@ function initializeTerminalViewport(
     } else {
       claim();
     }
+    reconnectNow();
     // HS2-M5QPED: a terminal restored into the drawer joins an open terminal search.
     if (!scaledPreview) element.dispatchEvent(new CustomEvent(TERMINAL_SEARCH_READY_EVENT, { bubbles: true }));
     if (!webglParked) return;
@@ -1180,7 +1196,7 @@ function initializeTerminalViewport(
   resize.observe(observedTarget());
   fitAndClaim();
   const intersection = new IntersectionObserver((entries) => {
-    const next = entries[0]?.isIntersecting ?? false;
+    const next = !parked && (entries[0]?.isIntersecting ?? false);
     if (next !== visible) {
       visible = next;
       // The arbiter only follows a visible viewport, so an interaction waits for visibility too.
@@ -1260,6 +1276,7 @@ function initializeTerminalViewport(
     tileFollowAttempts = 0;
     const tile = Boolean((event as CustomEvent<TerminalViewportPresentationDetail | null>).detail?.tile);
     const changed = tile !== tiled;
+    const wasParked = parked;
     parked = false;
     if (magnifiedPresentation && !insideMagnified() && !fixedGrid) {
       terminal.options.fontSize = 12;
@@ -1338,6 +1355,7 @@ function initializeTerminalViewport(
     reparent();
     refreshScrollback();
     claim();
+    if (tile && wasParked) reconnectNow();
   };
   element.addEventListener(TERMINAL_VIEWPORT_PRESENTATION_EVENT, present);
   own(() => {
@@ -1546,7 +1564,7 @@ function initializeTerminalViewport(
   };
   const sendInput = (value: string) => {
     // An ended terminal has no program left to type into (HS2-QWT94V).
-    if (scaledPreview || tiled || ended) return;
+    if (scaledPreview || tiled || ended || parked) return;
     const current = socket;
     if (current?.readyState === WebSocket.OPEN && !socketStale()) {
       if (
@@ -1877,10 +1895,11 @@ function initializeTerminalViewport(
     // `resume`, one restored from the parked pool into the drawer after the selection changed).
     element.dispatchEvent(new CustomEvent(TERMINAL_SEARCH_READY_EVENT, { bubbles: true }));
   }
-  connect();
-  if (autoFocus) {
+  if (parked) park();
+  else connect();
+  if (mountFocusAllowed) {
     const focusIfCurrent = (force = false) => {
-      if (disposed || !terminal.element) return;
+      if (disposed || !mountFocusAllowed || !terminal.element) return;
       // Once the requested focus landed, later retries must not reclaim it: a control that took focus
       // and then unmounted (the phone focus-mode Exit pill) leaves <body> active, and refocusing
       // here would re-enter the mode the user just left (HS2-Y9VK3C).

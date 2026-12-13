@@ -17,7 +17,6 @@ import {
   TERMINAL_ENDED_CLOSE_CODE,
   TERMINAL_RAIL_RESIZE_END_EVENT,
   TERMINAL_VIEWPORT_PARK_EVENT,
-  TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT,
   TERMINAL_VIEWPORT_PRESENTATION_EVENT,
   TERMINAL_VIEWPORT_REPARENT_EVENT,
   TERMINAL_VIEWPORT_RESUME_EVENT,
@@ -231,7 +230,7 @@ const resize: Array<{ disconnect: ReturnType<typeof vi.fn>; callback: () => void
     disconnect: ReturnType<typeof vi.fn>;
     callback: (entries: Array<{ isIntersecting: boolean }>) => void;
   }> = [],
-  sockets: Array<EventTarget & { close: ReturnType<typeof vi.fn>; readyState: number }> = [],
+  sockets: Array<EventTarget & { close: ReturnType<typeof vi.fn>; readyState: number; url: string }> = [],
   scheduledTimeouts: Array<() => void> = [];
 const windowMock = {
   innerWidth: 390,
@@ -300,7 +299,7 @@ beforeEach(() => {
       static CLOSED = 3;
       readyState = 0;
       close = vi.fn();
-      constructor() {
+      constructor(readonly url: string) {
         super();
         if (throwSocket) throw new Error('socket failed');
         sockets.push(this);
@@ -1379,6 +1378,57 @@ describe('newly created terminal focus versus its creating menu (HS2-FB4DKM)', (
 });
 
 describe('parked terminal viewports (HS2-WGTQ6X)', () => {
+  it('does not open an I/O socket for a viewport parked before its runtime loads (HS2-3Z0TNH)', () => {
+    const { viewport } = element();
+    viewport.dataset.parked = 'true';
+    const dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' });
+    expect(sockets).toHaveLength(0);
+    expect(viewport.dataset.connection).toBe('parked');
+    dispose();
+  });
+
+  it('requests the whole snapshot if parked before the replay tail is replaced (HS2-3Z0TNH)', () => {
+    const { viewport, listeners } = element();
+    const dispose = mountTerminalViewportRuntime(viewport, {
+      url: 'ws://lan/terminal',
+      viewerId: 'viewer',
+      progressiveReplay: true,
+    });
+    const fire = (type: string) => {
+      for (const [name, handler] of listeners.mock.calls as Array<[string, (event: Event) => void]>)
+        if (name === type) handler(new CustomEvent(type));
+    };
+    const open = (index: number) => {
+      const socket = sockets[index];
+      socket.readyState = 1;
+      socket.dispatchEvent(new Event('open'));
+      return socket;
+    };
+    const replay = (socket: EventTarget, kind: 'tail' | 'replace') => {
+      socket.dispatchEvent(
+        new MessageEvent('message', {
+          data: JSON.stringify({
+            terminal_frame: { kind, encoding: 'identity', bytes: 3, stream: '123456789abcdef0', end_offset: 200 },
+          }),
+        }),
+      );
+      socket.dispatchEvent(new MessageEvent('message', { data: new Uint8Array([65, 66, 67]).buffer }));
+    };
+
+    const initial = open(0);
+    replay(initial, 'tail');
+    fire(TERMINAL_VIEWPORT_PARK_EVENT);
+    replay(initial, 'replace');
+    fire(TERMINAL_VIEWPORT_RESUME_EVENT);
+    expect(new URL(sockets[1].url).searchParams.get('resume_from')).toBeNull();
+
+    replay(open(1), 'replace');
+    fire(TERMINAL_VIEWPORT_PARK_EVENT);
+    fire(TERMINAL_VIEWPORT_RESUME_EVENT);
+    expect(new URL(sockets[2].url).searchParams.get('resume_from')).toBe('123456789abcdef0:200');
+    dispose();
+  });
+
   it('starts a cold tile as an inert DOM-rendered full instance and restores WebGL in the drawer', () => {
     webglAddons.length = 0;
     windowMock.innerWidth = 1440;
@@ -1471,7 +1521,7 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
     allocated.terminals.length = 0;
   });
 
-  it('releases WebGL while parked, restores it after the first resumed frame, and stops at a closed socket', () => {
+  it('releases the I/O socket and WebGL while parked, then restores both on resume (HS2-3Z0TNH)', () => {
     webglAddons.length = 0;
     windowMock.innerWidth = 1440;
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 Gecko/20100101 Firefox/150.0' });
@@ -1500,6 +1550,9 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
     handlers.get(TERMINAL_VIEWPORT_PARK_EVENT)!(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
     expect(webglAddons[0].disposed).toBe(true);
     expect(viewport.dataset.renderer).toBe('dom');
+    expect(viewport.dataset.connection).toBe('parked');
+    expect(socket.close).toHaveBeenCalledTimes(1);
+    expect(windowMock.clearInterval).toHaveBeenCalledTimes(1);
 
     // Resume paints with the DOM renderer first, then restores WebGL on the next frame.
     frames.length = 0;
@@ -1508,20 +1561,25 @@ describe('parked terminal viewports (HS2-WGTQ6X)', () => {
     );
     expect(viewport.dataset.renderer).toBe('dom');
     expect(allocated.terminals[0].focus).toHaveBeenCalled();
+    expect(sockets).toHaveLength(2);
+    expect(viewport.dataset.connection).toBe('connecting');
+    // The previous transport can deliver its close after the new one was created.
+    socket.dispatchEvent(new Event('close'));
+    expect(viewport.dataset.connection).toBe('connecting');
     // HS2-M5QPED: a resumed terminal announces that an open terminal search can reach it.
     expect(dispatched.filter((type) => type === TERMINAL_SEARCH_READY_EVENT)).toHaveLength(2);
     for (const frame of frames.splice(0)) frame();
     expect(webglAddons).toHaveLength(2);
     expect(viewport.dataset.renderer).toBe('webgl');
 
-    // Parked again, a closed socket is reported to the owner instead of reconnecting.
+    // A fast second hide closes the new socket even while its handshake is pending.
     handlers.get(TERMINAL_VIEWPORT_PARK_EVENT)!(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
-    scheduledTimeouts.length = 0;
-    socket.dispatchEvent(new Event('close'));
-    expect(dispatched).toContain(TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT);
-    expect(viewport.dataset.connection).toBe('closed');
+    expect(sockets[1].close).toHaveBeenCalledTimes(1);
+    sockets[1].dispatchEvent(new Event('open'));
+    sockets[1].dispatchEvent(new Event('close'));
+    expect(viewport.dataset.connection).toBe('parked');
     expect(scheduledTimeouts, 'no background reconnect').toHaveLength(0);
-    expect(sockets).toHaveLength(1);
+    expect(sockets).toHaveLength(2);
     dispose();
   });
 
@@ -1890,7 +1948,8 @@ describe('a closed socket reconnects on user activity instead of waiting out its
       socket.dispatchEvent(new Event('close'));
     };
     const fire = (type: string) => {
-      for (const [name, handler] of listeners.mock.calls as Array<[string, () => void]>) if (name === type) handler();
+      for (const [name, handler] of listeners.mock.calls as Array<[string, (event: Event) => void]>)
+        if (name === type) handler(new CustomEvent(type));
     };
     const fireWindow = (type: string) => {
       for (const [name, handler] of windowMock.addEventListener.mock.calls as Array<[string, () => void]>)
@@ -1950,15 +2009,20 @@ describe('a closed socket reconnects on user activity instead of waiting out its
     view.dispose();
   });
 
-  it('leaves a parked viewport alone: its owner evicts it instead', () => {
+  it('cancels an already queued reconnect while a viewport is parked (HS2-3Z0TNH)', () => {
     const view = mountDedicated();
     view.open();
-    view.fire(TERMINAL_VIEWPORT_PARK_EVENT);
     view.close();
-    expect(view.viewport.dataset.connection).toBe('closed');
+    const retry = scheduledTimeouts.at(-1)!;
+    view.fire(TERMINAL_VIEWPORT_PARK_EVENT);
+    expect(windowMock.clearTimeout).toHaveBeenCalledWith(scheduledTimeouts.length);
+    expect(view.viewport.dataset.connection).toBe('parked');
     view.fireWindow('focus');
     view.fire('pointerdown');
+    retry();
     expect(sockets).toHaveLength(1);
+    view.fire(TERMINAL_VIEWPORT_RESUME_EVENT);
+    expect(sockets).toHaveLength(2);
     view.dispose();
   });
 });
@@ -2012,7 +2076,7 @@ describe('a terminal that ended stays ended and never reattaches (HS2-QWT94V)', 
     view.dispose();
   });
 
-  it('ends after a reconnect too, and a parked viewport keeps its output instead of being evicted', () => {
+  it('replays the end of a terminal that exited while parked, then remains ended', () => {
     const view = mountDedicated();
     view.open();
     // A drop without the ended code still reconnects: the server restarted, the network dropped.
@@ -2021,13 +2085,16 @@ describe('a terminal that ended stays ended and never reattaches (HS2-QWT94V)', 
     view.fire('pointerdown');
     expect(sockets).toHaveLength(2);
     view.open();
-    // Parked when the terminal ends: no eviction, no reattach once it is shown again.
+    // After a hidden terminal exits, the visible reattach learns that the server ended it.
     view.fire(TERMINAL_VIEWPORT_PARK_EVENT);
+    expect(view.viewport.dataset.connection).toBe('parked');
+    view.fire(TERMINAL_VIEWPORT_RESUME_EVENT);
+    expect(sockets).toHaveLength(3);
+    view.open();
     view.close(TERMINAL_ENDED_CLOSE_CODE);
     expect(view.viewport.dataset.connection).toBe('ended');
-    view.fire(TERMINAL_VIEWPORT_RESUME_EVENT);
     everyReattachTrigger(view);
-    expect(sockets).toHaveLength(2);
+    expect(sockets).toHaveLength(3);
     view.dispose();
   });
 
@@ -2881,18 +2948,20 @@ describe('one emulator moves between the drawer and a grid tile (HS2-EYD24K)', (
     view.dispose();
   });
 
-  it('survives repeated and redundant moves without leaking or reconnecting', () => {
+  it('preserves one emulator and only reconnects across hidden intervals (HS2-3Z0TNH)', () => {
     const view = mountMovable();
     for (let round = 0; round < 3; round += 1) {
       view.fire(TERMINAL_VIEWPORT_PRESENTATION_EVENT, { tile: true });
       view.fire(TERMINAL_VIEWPORT_PRESENTATION_EVENT, { tile: true });
       view.flush();
+      expect(sockets).toHaveLength(round + 1);
       view.fire(TERMINAL_VIEWPORT_PARK_EVENT);
+      expect(sockets[round].close).toHaveBeenCalledTimes(1);
       view.fire(TERMINAL_VIEWPORT_PRESENTATION_EVENT, { tile: false });
       view.fire(TERMINAL_VIEWPORT_RESUME_EVENT);
       view.flush();
+      expect(sockets).toHaveLength(round + 2);
     }
-    expect(sockets).toHaveLength(1);
     expect(view.viewport.dataset.presentation).toBeUndefined();
     expect(view.terminal.options.disableStdin).toBe(false);
     view.dispose();

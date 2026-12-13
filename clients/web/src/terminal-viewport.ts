@@ -220,8 +220,6 @@ export function terminalTileLayout(
   const scale = Math.min(frameWidth / screenWidth, frameHeight / screenHeight);
   return { scale, x: (frameWidth - screenWidth * scale) / 2, y: (frameHeight - screenHeight * scale) / 2 };
 }
-/** Dispatched by a parked viewport whose socket closed, so its owner evicts it. */
-export const TERMINAL_VIEWPORT_PARKED_CLOSED_EVENT = 'hs-terminal-viewport-parked-closed';
 /** How long an automatic initial focus waits for a second attempt, after layout and mounts settle. */
 export const TERMINAL_FOCUS_RETRY_MS = 120;
 /**
@@ -465,8 +463,7 @@ function mountTerminalRuntime(element: HTMLElement, load: () => Promise<() => ()
       if (disposed) return;
       disposeRuntime = mount();
       element.removeEventListener(TERMINAL_VIEWPORT_RESUME_EVENT, rememberResume);
-      if (element.dataset.parked === 'true') element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_PARK_EVENT));
-      else if (pendingResumeFocus)
+      if (element.dataset.parked !== 'true' && pendingResumeFocus)
         element.dispatchEvent(new CustomEvent(TERMINAL_VIEWPORT_RESUME_EVENT, { detail: { focus: true } }));
     })
     .catch(() => {

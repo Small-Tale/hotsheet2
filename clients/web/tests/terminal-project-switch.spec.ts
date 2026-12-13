@@ -1,11 +1,13 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
+import { routeEmptyJobs } from './empty-jobs-route';
 import { routeAllFeaturesOn } from './feature-areas-route';
+import { realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
-// HS2-WGTQ6X: switching back to a project keeps its drawer terminal alive — the same emulator
-// and socket, painted on the first frame — instead of rebuilding it and replaying scrollback.
+// HS2-WGTQ6X and HS2-3Z0TNH: switching back to a project paints the same warmed emulator on
+// the first frame while its I/O resumes from the server.
 
 const projects = ['a', 'b'].map((id) => ({
   id,
@@ -32,9 +34,9 @@ type SwitchWindow = typeof window & {
   __frames?: Array<{ project?: string; tagged: boolean; text: string }>;
 };
 
-async function installWorkspace(page: Page, movedShell = false) {
+async function installWorkspace(page: Page, movedShell = false, projectAAttach?: string) {
   await page.addInitScript(
-    ({ roots, ids }) => {
+    ({ roots, ids, projectAAttach }) => {
       localStorage.setItem('hotsheet.open-projects', JSON.stringify(roots));
       localStorage.setItem('hotsheet.workspace.active-project-root.v1', roots[0]);
       localStorage.setItem('hotsheet.terminals.drawer-open', 'true');
@@ -87,9 +89,30 @@ async function installWorkspace(page: Page, movedShell = false) {
           this.dispatchEvent(new CloseEvent('close'));
         }
       }
-      Object.assign(window, { WebSocket: FakeSocket, __switchSockets: sockets });
+      const NativeWebSocket = window.WebSocket;
+      const WorkspaceSocket = new Proxy(FakeSocket, {
+        construct(target, args: [string]) {
+          const [url] = args;
+          const incoming = new URL(url);
+          if (!projectAAttach || !incoming.pathname.endsWith('/a/terminals/shell/attach')) return new target(url);
+          const upstream = new URL(projectAAttach);
+          for (const [key, value] of incoming.searchParams) upstream.searchParams.set(key, value);
+          const socket = new NativeWebSocket(upstream);
+          const state = { url, readyState: socket.readyState, closed: false };
+          sockets.push(state);
+          socket.addEventListener('open', () => {
+            state.readyState = socket.readyState;
+          });
+          socket.addEventListener('close', () => {
+            state.readyState = socket.readyState;
+            state.closed = true;
+          });
+          return socket;
+        },
+      });
+      Object.assign(window, { WebSocket: WorkspaceSocket, __switchSockets: sockets });
     },
-    { roots: projects.map((item) => item.root), ids: projects.map((item) => item.id) },
+    { roots: projects.map((item) => item.root), ids: projects.map((item) => item.id), projectAAttach },
   );
   await page.route(appRequests, async (route) => {
     const request = route.request(),
@@ -159,11 +182,12 @@ async function installWorkspace(page: Page, movedShell = false) {
     return route.fulfill({ status: 204 });
   });
   await routeAllFeaturesOn(page);
+  await routeEmptyJobs(page);
 }
 
 const tab = (page: Page, id: string) =>
   page.locator(`[data-tab-kind="project"][data-project-id="${id}"]`).getByRole('tab');
-const narrow = (page: Page) => page.viewportSize()!.width <= 1024;
+const narrow = (page: Page) => page.viewportSize()!.width < 1024;
 // Wide layouts switch projects with tabs; phones use the project Select.
 async function switchTo(page: Page, id: string) {
   if (!narrow(page)) return tab(page, id).click();
@@ -187,6 +211,97 @@ const attachSockets = (page: Page, id: string) =>
       ),
     id,
   );
+
+test('a hidden drawer terminal detaches and resumes real PTY output once (HS2-3Z0TNH)', async ({ page }, testInfo) => {
+  const server = await realTicketServer({ terminalBroker: true });
+  try {
+    const printer = [
+      'import os, sys',
+      "print('BEFORE-PARK', flush=True)",
+      'for line in sys.stdin:',
+      '    cols, rows = os.get_terminal_size()',
+      "    print(f'OUTPUT:{line.strip()}:{cols}x{rows}', flush=True)",
+    ].join('\n');
+    const terminal = await server.request<{ id: string }>('/terminals', 'POST', {
+      command: 'python3',
+      args: ['-u', '-c', printer],
+      cwd: server.root,
+    });
+    const path = `/terminals/${encodeURIComponent(terminal.id)}`;
+    const socketUrl = new URL(`${path}/attach`, server.url);
+    socketUrl.protocol = 'ws:';
+    socketUrl.searchParams.set('secret', server.secret);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installWorkspace(page, false, socketUrl.href);
+    await page.goto('/');
+    await expectActive(page, 'a');
+
+    const surface = dedicated(page, 'a');
+    const rows = surface.locator('.xterm-rows');
+    await expect(rows).toContainText('BEFORE-PARK');
+    await expect(surface).toHaveAttribute('data-connection', 'connected');
+    await expect(surface).toHaveAttribute('data-geometry-ready', 'true');
+    const original = await surface.elementHandle();
+    const initialGrid = await surface.getAttribute('data-grid-size');
+
+    for (const [width, height] of [
+      [1024, 900],
+      [390, 844],
+      [1440, 900],
+    ]) {
+      const visibleSocketCount = (await attachSockets(page, 'a')).length;
+      await switchTo(page, 'b');
+      await expectActive(page, 'b');
+      const parked = page.locator('[data-terminal-viewport-parking] [data-project-id="a"][data-parked="true"]');
+      await expect(parked).toHaveCount(1);
+      await expect.poll(async () => (await attachSockets(page, 'a')).filter((socket) => !socket.closed)).toEqual([]);
+
+      const marker = `hidden-${width}`;
+      const input = await fetch(`${server.url}${path}/input`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'X-Hotsheet-Secret': server.secret },
+        body: JSON.stringify({ data: `${marker}\r` }),
+      });
+      expect(input.status).toBe(204);
+      await expect
+        .poll(async () => (await server.request<{ scrollback?: string }>(path)).scrollback ?? '')
+        .toContain(`OUTPUT:${marker}:`);
+      await page.setViewportSize({ width, height });
+      await expectActive(page, 'b');
+      await expect(parked.locator('.xterm-rows')).not.toContainText(`OUTPUT:${marker}:`);
+      expect(await attachSockets(page, 'a')).toHaveLength(visibleSocketCount);
+
+      await switchTo(page, 'a');
+      await expectActive(page, 'a');
+      await expect(surface).toHaveAttribute('data-connection', 'connected');
+      await expect(rows).toContainText(`OUTPUT:${marker}:`);
+      expect(await surface.evaluate((element, first) => element === first, original)).toBe(true);
+      expect((await rows.innerText()).split(`OUTPUT:${marker}:`)).toHaveLength(2);
+      const sockets = await attachSockets(page, 'a');
+      expect(sockets).toHaveLength(visibleSocketCount + 1);
+      expect(new URL(sockets.at(-1)!.url).searchParams.get('resume_from')).toMatch(/^[0-9a-f]{16}:[1-9]\d*$/);
+      await expect(surface.locator('.xterm-helper-textarea')).not.toBeFocused();
+
+      // Explicit input retakes sizing ownership. The real PTY echoes its current grid.
+      await surface.click();
+      await expect(surface).toHaveAttribute('data-driving', 'true');
+      const nextGrid = await surface.getAttribute('data-grid-size');
+      expect(nextGrid).toMatch(/^\d+x\d+$/);
+      if (width === 390) expect(nextGrid).not.toBe(initialGrid);
+      await page.keyboard.type(`shown-${width}`);
+      await page.keyboard.press('Enter');
+      await expect(rows).toContainText(`OUTPUT:shown-${width}:${nextGrid}`);
+      if (width === 390) {
+        const exit = page.getByRole('button', { name: 'Exit terminal focus', exact: true });
+        await expect(exit).toBeVisible();
+        await exit.click();
+      }
+      await page.screenshot({ path: testInfo.outputPath(`hs2-3z0tnh-return-${width}.png`) });
+    }
+  } finally {
+    await server.stop();
+  }
+});
 
 test('HS2-S46J0W keeps a moved shell tab in its launch project', async ({ page }, testInfo) => {
   await installWorkspace(page, true);
@@ -219,11 +334,11 @@ for (const [width, height] of [
     await switchTo(page, 'b');
     await expect(dedicated(page, 'b')).toHaveAttribute('data-connection', 'connected');
     await expect(dedicated(page, 'a')).toHaveCount(0);
-    // A's viewport is parked out of the page with its socket still open.
+    // A's viewport is parked out of the page with its I/O detached.
     const parked = page.locator('[data-terminal-viewport-parking] [data-project-id="a"][data-parked="true"]');
     await expect(parked).toHaveCount(1);
     await expect(parked).toHaveAttribute('data-renderer', 'dom');
-    expect(await attachSockets(page, 'a')).toEqual([expect.objectContaining({ readyState: 1, closed: false })]);
+    expect(await attachSockets(page, 'a')).toEqual([expect.objectContaining({ readyState: 3, closed: true })]);
 
     // Sample every frame from the click on: the first frame showing project A must already show
     // the same live terminal with its content.
@@ -252,9 +367,12 @@ for (const [width, height] of [
     expect(first!.text).toContain('project a shell ready');
     await page.screenshot({ path: `test-results/hs2-wgtq6x-return-${width}.png` });
 
-    // Same socket, no replay; B is parked warm in turn.
-    expect(await attachSockets(page, 'a')).toHaveLength(1);
-    expect(await attachSockets(page, 'b')).toEqual([expect.objectContaining({ readyState: 1, closed: false })]);
+    // Only the active terminal reconnects; B is parked warm in turn.
+    expect(await attachSockets(page, 'a')).toEqual([
+      expect.objectContaining({ readyState: 3, closed: true }),
+      expect.objectContaining({ readyState: 1, closed: false }),
+    ]);
+    expect(await attachSockets(page, 'b')).toEqual([expect.objectContaining({ readyState: 3, closed: true })]);
     await expect(dedicated(page, 'a')).toHaveAttribute('data-connection', 'connected');
     await expect(dedicated(page, 'a')).not.toHaveAttribute('data-parked', 'true');
     if (width > 1024) await expect(dedicated(page, 'a')).toHaveAttribute('data-renderer', 'dom');
@@ -263,7 +381,7 @@ for (const [width, height] of [
     await dedicated(page, 'a').click();
     await expect(dedicated(page, 'a')).toHaveAttribute('data-viewport-visible', 'true');
 
-    // Closing the other project evicts its parked terminal and closes the socket.
+    // Closing the other project evicts its already-detached parked terminal.
     if (width <= 1024) return; // phones switch projects through a picker without tab close buttons
     await tab(page, 'b').hover();
     await page.getByRole('button', { name: 'Close Project B' }).click();

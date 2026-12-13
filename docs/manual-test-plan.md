@@ -601,6 +601,14 @@ the default-on path is checked by hand.
 
 ### Cross-device terminal sizing
 
+**Regular drawer terminal visibility (HS2-3Z0TNH).** At wide, medium, and phone widths,
+start a disposable shell that continues producing output while its tab or project is hidden.
+Check that its attach WebSocket closes when you leave and that the old text is visible
+as soon as you return. Check that missed lines appear once, in order. Resize while the
+terminal is hidden, then return and type. Verify the PTY reports the restored viewport's
+grid size, and check that a passive return does not move keyboard focus into the terminal.
+Switch repeatedly between the same two tabs and verify only the shown terminal attaches.
+
 1. Attach macOS and iOS-sized viewers to the same remote terminal.
 2. Interact with each terminal in turn and verify the configured sizing policy and lease
    expiry without oscillation. Move keyboard focus to surrounding app controls and confirm
