@@ -8,6 +8,8 @@ import {
 } from '../components/terminal-operations-sidebar';
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
+import { allProjectLiveStates, createRemoteLiveStates } from '../remote-live-states';
+import { remoteProjectId } from '../remote-projects/identity';
 import { createTerminalOperationsSurface } from './terminal-operations-surface';
 
 const MINUTE = 60_000;
@@ -105,27 +107,43 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     surface.dispose();
   });
 
-  it('counts one store hosted by two machines once by its instance id (HS2-23AEMM)', () => {
-    const liveStates = createLiveStateStore();
-    // A local tab and a remote host's clone of the same Git store: two URL ids, one instance id.
-    liveStates.apply(store('local-store', ['p1'], { instance_id: 'I1', workers: { live: 2, expected: 2 } }));
-    liveStates.apply(store('remote-store', ['p2'], { instance_id: 'I1', workers: { live: 2, expected: 2 } }));
-    // Legacy metadata has no instance id and keeps its URL id.
-    liveStates.apply(store('legacy', ['p3'], { workers: { live: 1, expected: 1 } }));
+  it('counts shared instances once and scopes legacy URL ids by host (HS2-23AEMM, HS2-0YFJ1C)', () => {
+    const local = createLiveStateStore();
+    const peers = createRemoteLiveStates();
+    const binding = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    const clone = remoteProjectId(binding, 'p2');
+    const legacy = remoteProjectId(binding, 'p4');
+    local.apply(store('local-store', ['p1'], { instance_id: 'I1', workers: { live: 2, expected: 3 } }));
+    peers.storeFor(clone).apply(store('peer-store', ['p2'], { instance_id: 'I1', workers: { live: 2, expected: 3 } }));
+    // Each legacy store only has a server-local URL id. These two equal ids are independent stores.
+    local.apply(store('legacy', ['p3'], { workers: { live: 1, expected: 2 } }));
+    peers.storeFor(legacy).apply(store('legacy', ['p4'], { workers: { live: 3, expected: 4 } }));
     const projects = signal([
-      { id: 'p1', name: 'One' } as Project,
-      { id: 'p2', name: 'Host · One' } as Project,
-      { id: 'p3', name: 'Three' } as Project,
+      { id: 'p1', name: 'Local clone' } as Project,
+      { id: clone, name: 'Host · Clone' } as Project,
+      { id: 'p3', name: 'Local legacy' } as Project,
+      { id: legacy, name: 'Host · Legacy' } as Project,
     ]);
     const surface = surfaceWith({
-      liveStates,
+      liveStates: allProjectLiveStates(local, peers, () => 'Host'),
       projects,
       projectTicketCounts: () => ({ completed_today: 4, started: 1 }) as CheckoutTicketCounts,
     });
     const props = surface.terminalOperationsSurfaceProps();
-    expect(props.projects.map((item) => item.storeKeys)).toEqual([['instance:I1'], ['instance:I1'], ['legacy']]);
-    expect(aggregateTerminalProjectSummaries(props.projects)).toMatchObject({ completedToday: 8, inProgress: 2 });
-    expect(props.allLive).toMatchObject({ workersLive: 3, workersExpected: 3 });
+    expect(props.projects.map((item) => item.storeKeys)).toEqual([
+      ['instance:I1'],
+      ['instance:I1'],
+      ['legacy'],
+      [`remote:${binding}:legacy`],
+    ]);
+    expect(props.projects.map((item) => [item.live?.workersLive, item.live?.workersExpected])).toEqual([
+      [2, 3],
+      [2, 3],
+      [1, 2],
+      [3, 4],
+    ]);
+    expect(aggregateTerminalProjectSummaries(props.projects)).toMatchObject({ completedToday: 12, inProgress: 3 });
+    expect(props.allLive).toMatchObject({ workersLive: 6, workersExpected: 9 });
     surface.dispose();
   });
 
@@ -200,6 +218,25 @@ describe('grid sidebar live numbers and page (HS2-EZSQDF)', () => {
     vi.advanceTimersByTime(MINUTE);
     expect(vi.getTimerCount()).toBe(0);
     fetchSpy.mockRestore();
+  });
+
+  it('keeps the display clock while a peer tab is open and stops after it closes (HS2-0YFJ1C)', () => {
+    const local = createLiveStateStore();
+    const peers = createRemoteLiveStates();
+    const projectId = remoteProjectId('01ARZ3NDEKTSV4RRFFQ69G5FAV', 'peer');
+    const projects = signal([{ id: projectId, name: 'Host · Peer' } as Project]);
+    peers.storeFor(projectId).apply(store('remote', ['peer']));
+    const surface = surfaceWith({ liveStates: allProjectLiveStates(local, peers, () => 'Host'), projects });
+    expect(surface.terminalOperationsSurfaceProps().allLive?.tokensPerMinute).toBe(600);
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(MINUTE);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(surface.terminalOperationsSurfaceProps().allLive?.tokensPerMinute).toBe(0);
+    projects.value = [];
+    vi.advanceTimersByTime(MINUTE);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(surface.terminalOperationsSurfaceProps().allLive).toBeUndefined();
+    surface.dispose();
   });
 
   it('feeds the Gauges page host readout the All projects live summary (HS2-Y3E10H)', () => {
