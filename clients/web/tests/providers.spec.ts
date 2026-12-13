@@ -9,7 +9,15 @@ import WebSocket from 'ws';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import type { ConversationMessage } from '../src/ai-conversation';
-import type { AdvisoryClaimStatus, ChangeEvent, FullTicket, MediaAnnotation, Note, TicketRow } from '../src/api';
+import type {
+  AdvisoryClaimStatus,
+  ChangeEvent,
+  CommandRun,
+  FullTicket,
+  MediaAnnotation,
+  Note,
+  TicketRow,
+} from '../src/api';
 import type { ConversationExportPayload } from '../src/conversation-export';
 import { createConversationExportBridge } from '../src/conversation-export-bridge';
 import { CONVERSATION_DATABASE, CONVERSATION_RECORDS, type StoredConversation } from '../src/conversation-persistence';
@@ -18843,6 +18851,88 @@ test('runs grouped local commands, confirms stop, exposes history, and saves set
   await commandsSaved0;
   await page.getByLabel('List View').click();
   await expect(page.getByRole('button', { name: 'Review' })).toBeVisible();
+});
+
+test('keeps a command run started while an older refresh reads its history (HS2-HVTA1T)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  const command = page.getByRole('button', { name: 'Run checks', exact: true });
+  await expect(page.getByText('Quality', { exact: true })).toBeVisible();
+  await expect(command).toBeVisible();
+
+  const commandsPath = '**/__hotsheet/project-api/demo-checkout/commands',
+    runsPath = '**/__hotsheet/project-api/demo-checkout/command-runs';
+  const reopenProject = async () => {
+    await page.getByRole('button', { name: 'Add Project' }).click();
+    await page.getByRole('button', { name: 'Local Project' }).click();
+  };
+  const oneCommandGroup = (group: string) =>
+    page.route(
+      commandsPath,
+      (route) =>
+        route.fulfill({ json: [{ id: 'check', title: 'Run checks', program: '/usr/bin/true', args: [], group }] }),
+      { times: 1 },
+    );
+  let releaseStale!: () => void;
+  const holdStale = new Promise<void>((resolve) => {
+    releaseStale = resolve;
+  });
+  let staleReadStarted = false;
+  await page.route(
+    runsPath,
+    async (route) => {
+      staleReadStarted = true;
+      await holdStale;
+      await route.fulfill({ json: [] });
+    },
+    { times: 1 },
+  );
+  await oneCommandGroup('Quality refreshed');
+  const running = page.getByRole('button', { name: 'Running Run checks', exact: true });
+  let allocated: CommandRun;
+  try {
+    await reopenProject();
+    await expect.poll(() => staleReadStarted).toBe(true);
+    // The warm sidebar stays usable while the old history request is intentionally held.
+    const allocation = page.waitForResponse(
+      (response) => response.url().endsWith('/commands/check/run') && response.request().method() === 'POST',
+    );
+    await command.click();
+    const response = await allocation;
+    expect(response.status()).toBe(202);
+    allocated = (await response.json()) as CommandRun;
+    expect(allocated).toMatchObject({ id: 'run-1', command_id: 'check', state: 'running' });
+    await expect(running).toBeVisible();
+  } finally {
+    releaseStale();
+  }
+  // Commands and their runs are applied in one refresh. The updated group proves the stale read
+  // actually settled before the run assertion.
+  await expect(page.getByText('Quality refreshed', { exact: true })).toBeVisible();
+  await expect(running).toBeVisible({ timeout: 5000 });
+
+  await page.route(
+    runsPath,
+    (route) =>
+      route.fulfill({
+        json: [
+          {
+            ...allocated,
+            state: 'completed',
+            exit_code: 0,
+            output: [{ seq: 1, stream: 'stdout', text: 'Synthetic checks completed' }],
+          },
+        ],
+      }),
+    { times: 1 },
+  );
+  await oneCommandGroup('Quality settled');
+  await reopenProject();
+  await expect(page.getByText('Quality settled', { exact: true })).toBeVisible();
+  await expect(running).toHaveCount(0);
+  await expect(command).toHaveAttribute('title', /Last run: completed/);
 });
 
 test('aligns project sidebar highlights, content, and icon hit targets to shared rails', async ({ page }, testInfo) => {
