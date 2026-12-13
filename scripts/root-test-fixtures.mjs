@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // HS2-WC74CR: regenerate scripts/root-test-fixtures.json from what the root tooling tests read.
 //
-//   node scripts/root-test-fixtures.mjs --write   # run the tooling tests under the recorder and write it
+//   node scripts/root-test-fixtures.mjs --write   # record the tooling tests and write the manifest
+//   node scripts/root-test-fixtures.mjs --check   # report unobserved file readers without writing
 //
 // It runs every root tooling test once with the read recorder (scripts/root-test-reads.mjs) in record
 // mode and writes each tracked repository file outside scripts/ that a test read, with its readers,
 // except files a reviewed `directories` entry already declares for that reader.
-// The tooling stage enforces the result on every run, so a stale manifest fails there first.
+// The tooling stage reports missing declarations. The separate check reports unobserved readers.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,11 +27,34 @@ import {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+function checkManifest(manifest, reads, log) {
+  const missing = ROOT_TOOLING_TESTS.filter((test) => !Object.hasOwn(reads, test));
+  if (missing.length) {
+    log(`Incomplete root tooling recording. Missing reads for: ${missing.join(', ')}.`);
+    return 1;
+  }
+
+  const unused = [];
+  for (const [file, readers] of Object.entries(manifest.fixtures)) {
+    const unobserved = readers.filter((test) => !reads[test]?.includes(file));
+    if (unobserved.length) unused.push(`  ${file} (${unobserved.join(', ')})`);
+  }
+  const host = `${process.platform}/${process.arch}`;
+  if (unused.length) {
+    log(`Root tooling fixture readers unobserved on ${host}:\n${unused.join('\n')}`);
+    return 1;
+  }
+  log(`All declared root tooling fixture readers were observed on ${host}.`);
+  return 0;
+}
+
 export function main(argv = process.argv.slice(2), { log = console.log } = {}) {
-  if (!argv.includes('--write')) {
-    log('Usage: node scripts/root-test-fixtures.mjs --write');
+  const check = argv[0] === '--check';
+  if (argv.length !== 1 || (!check && argv[0] !== '--write')) {
+    log('Usage: node scripts/root-test-fixtures.mjs --write|--check');
     return 2;
   }
+  const current = check ? JSON.parse(readFileSync(join(root, MANIFEST_PATH), 'utf8')) : null;
   const record = mkdtempSync(join(tmpdir(), 'hs2-root-test-fixtures-'));
   try {
     const env = { ...process.env, [RECORD_ENV]: record };
@@ -42,9 +66,14 @@ export function main(argv = process.argv.slice(2), { log = console.log } = {}) {
       env,
       stdio: 'inherit',
     });
+    if (check && run.status !== 0) {
+      log('Root tooling tests failed before fixture comparison.');
+      return run.status ?? 1;
+    }
     const reads = {};
     for (const file of readdirSync(record))
       reads[file.replace(/\.json$/, '')] = JSON.parse(readFileSync(join(record, file), 'utf8'));
+    if (check) return checkManifest(current, reads, log);
     writeFileSync(
       join(root, MANIFEST_PATH),
       formatManifest(buildManifest(reads, readManifest(root).directories ?? {})),
