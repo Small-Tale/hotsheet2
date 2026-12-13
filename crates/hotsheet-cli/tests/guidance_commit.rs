@@ -5,6 +5,9 @@ use std::process::{Command, Output};
 
 use hotsheet_ticketing::git;
 
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
 struct Repository {
     temp: tempfile::TempDir,
     config: PathBuf,
@@ -61,7 +64,7 @@ impl Repository {
     }
 
     fn guidance_at(&self, project: &Path, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_hotsheet-cli"));
+        let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
         self.isolated(&mut command);
         // A caller started under another repository's hook must not inherit that index.
         command
@@ -125,6 +128,28 @@ fn hs2_z752e8_never_uses_an_enclosing_repository_or_the_primary_worktree_index()
     );
     assert_eq!(repo.head(), before);
     assert_eq!(repo.index(), index);
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_z752e8_refuses_a_managed_file_redirected_outside_its_worktree() {
+    let repo = Repository::new();
+    let outside = tempfile::tempdir().unwrap();
+    let external = outside.path().join("outside-guidance.md");
+    fs::write(&external, b"Synthetic unrelated guidance.\n").unwrap();
+    std::os::unix::fs::symlink(&external, repo.root().join("AGENTS.md")).unwrap();
+    let old_head = repo.head();
+    let old_index = repo.index();
+
+    let result = repo.guidance(&["--apply"]);
+    assert!(!result.status.success());
+    assert!(report(&result).contains("managed path is redirected or contains a symbolic link"));
+    assert_eq!(repo.head(), old_head);
+    assert_eq!(repo.index(), old_index);
+    assert_eq!(
+        fs::read(&external).unwrap(),
+        b"Synthetic unrelated guidance.\n"
+    );
 }
 
 fn report(output: &Output) -> String {
