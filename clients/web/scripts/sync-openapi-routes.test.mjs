@@ -176,3 +176,30 @@ describe('HS2-0BT74F protected, WebSocket and claim-token contracts', () => {
     });
   });
 });
+
+describe('HS2-GT2Y5G documents GET reads that reconcile state', () => {
+  const contractFile = new URL('../../../docs/contracts/v1/openapi.yaml', import.meta.url);
+  const contract = YAML.parse(readFileSync(contractFile, 'utf8'));
+
+  it.each([
+    ['/live-state', ['refreshes every hosted store', 'persists', 'live_state']],
+    ['/stores/{store_id}/live-state', ['refreshes one hosted store', 'persists', 'live_state']],
+    ['/live-history', ['refreshes live snapshots', 'history observations', 'live_state']],
+    ['/permissions/rules', ['registers checkout permission vaults', 'permission_rules_changed', 'source=orchestrator']],
+    ['/checkouts/{reference}/guidance/rulesync-updates', ['review ticket', 'records the review', 'outdated']],
+    [
+      '/checkouts/{checkout}/providers/{connection_id}/tickets/{id}/advisory-claim',
+      ['at most 16', 'Jira', 'replay ledger', 'change event'],
+    ],
+  ])('describes the reconciliation performed by GET %s', (path, terms) => {
+    const description = String(contract.paths[path]?.get?.description ?? '').replace(/\s+/g, ' ');
+    for (const term of terms) expect(description).toContain(term);
+  });
+
+  it('states when clients should bypass caches and how they should retry', () => {
+    const readme = readFileSync(new URL('../../../docs/contracts/README.md', import.meta.url), 'utf8');
+    const guidance = readme.split('## GET reads that reconcile state\n')[1]?.split('\n## ')[0] ?? '';
+    for (const term of ['authenticated', 'bypass', 'prefetch', 'retry', 'bounded backoff', 'change stream'])
+      expect(guidance).toContain(term);
+  });
+});
