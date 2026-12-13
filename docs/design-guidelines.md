@@ -247,15 +247,58 @@ presentation across surfaces" is proven for each component.
 
 ### 8.4 iOS, Android, and beyond
 
-iOS (client step 4) reuses this document plus the iOS platform considerations in the
-digests (HS2-46RA38): tab bar or adaptable sidebar, sheets with detents, edit menus,
-44 pt targets, Dynamic Type, Live Activities for active claims, App Shortcuts, Home
-Screen quick actions, a widget family, and the remote-first permission-answering role
-from [08](08-distributed-and-remote.md). Android (step 5) keeps the behavioral rules
-(menus, undo, feedback, modality, focus, AI disclosure) and adopts Material
-conventions for presentation. Any future surface — a menu bar extra, a Shortcuts
-action, a widget, a Spotlight result — is designed from the relevant HIG page first
-and recorded here.
+#### iOS and iPadOS (client step 4)
+
+The planned SwiftUI client is remote-first (HS2-46RA38). People pair with a
+server to view, search, and triage tickets, monitor activity, and answer
+permission requests. Identify the requesting session and project so people can
+review the request and its current status before answering. The paired server
+owns ticket data, permission outcomes, AI execution, and terminals. See
+[Native SwiftUI client](06-clients.md#64-native-swiftui-client-macos--ios) and
+[Mobile configuration and connection](08-distributed-and-remote.md#83-mobile-ios-configuration--connection).
+
+- **Navigation.** Use a system tab bar for the main destinations on iPhone.
+  On iPad, let the tab bar adapt into a sidebar when the project and content
+  hierarchy benefits from it. Keep the selected destination and its navigation
+  state when the presentation changes, including in compact iPad windows. Put
+  actions for the current view in its toolbar. [Apple HIG on tab bars](https://developer.apple.com/design/human-interface-guidelines/tab-bars).
+- **Sheets and editing.** Use native sheets for focused tasks such as creating
+  a ticket. On iPhone, offer medium and large detents when the shorter sheet
+  can show the useful starting state. Give long edits room at the large detent.
+  On iPad, use system page or form sheets where appropriate. Preserve selection
+  and draft state as the sheet resizes. Use the system edit menu for text
+  actions and a virtual keyboard that suits each field, such as a URL keyboard
+  for a server address. [Apple HIG on sheets](https://developer.apple.com/design/human-interface-guidelines/sheets),
+  [edit menus](https://developer.apple.com/design/human-interface-guidelines/edit-menus),
+  [virtual keyboards](https://developer.apple.com/design/human-interface-guidelines/virtual-keyboards).
+- **Touch, text, and system chrome.** Give controls a touch target of at least
+  44 × 44 pt. Use Dynamic Type and let labels wrap and layouts reflow at
+  accessibility sizes. Keep the system status bar readable above scrolling
+  content, and keep interactive controls within the safe area.
+  [Apple HIG on accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility),
+  [status bars](https://developer.apple.com/design/human-interface-guidelines/status-bars).
+- **Home Screen quick actions and App Shortcuts.** Use Home Screen quick
+  actions as entry points to frequent tasks people can reach from the app
+  icon. Use App Shortcuts for supported actions people can invoke through
+  Siri, Spotlight, or Shortcuts. Both use the same host, project, capability,
+  and authorization checks as the feature in the app.
+  [Apple HIG on Home Screen quick actions](https://developer.apple.com/design/human-interface-guidelines/home-screen-quick-actions),
+  [App Shortcuts](https://developer.apple.com/design/human-interface-guidelines/app-shortcuts).
+- **Live Activities and widgets.** Use Live Activities for active claims and
+  end them when the server reports release, expiry, or completion. Show a
+  glanceable status on system surfaces and open the app for private ticket
+  details. Use widget sizes that suit the amount of information, such as an
+  Up Next summary with a link to the corresponding queue. Identify stale
+  data when the widget cannot confirm current state.
+  [Apple HIG on Live Activities](https://developer.apple.com/design/human-interface-guidelines/live-activities),
+  [widgets](https://developer.apple.com/design/human-interface-guidelines/widgets).
+
+#### Android and later clients
+
+Android (step 5) keeps the behavioral rules (menus, undo, feedback, modality,
+focus, AI disclosure) and adopts Material conventions for presentation. For
+future Apple surfaces such as a menu bar extra, a widget, or a Spotlight result,
+start with the relevant HIG page and record the choice here.
 
 ---
 
