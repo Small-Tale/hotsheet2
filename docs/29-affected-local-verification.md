@@ -156,6 +156,44 @@ runs the same script, which covers smoke and standalone pushes. Linux branches o
 and macOS branches stay deferred to CI and Platforms. The stubs and measurements are in
 [12-code-organization-and-testing.md](12-code-organization-and-testing.md).
 
+## Reporting Platforms failures to Hot Sheet (HS2-C6P32J)
+
+After the Platforms matrix settles, the final job reads the tested attempt and
+uses the built `hotsheet-cli` to report failed targets in the Hot Sheet ticket
+store. The failure identity combines the target, job kind, and failed step.
+Browser test shards share a failure key. Keep job and step labels stable when
+editing the workflow so open tickets continue to receive their run links.
+
+A new failure creates a high-priority bug. Later runs update the open ticket,
+and repeating the same run leaves its history alone. When the whole target
+passes in a later run, its open failure tickets receive one recovery note for
+the failure episode. A person can close them when the evidence is sufficient.
+The ticket includes the run link, tested commit, target, step, and any
+bounded JUnit test names available for that step. Logs stay in Actions.
+
+The writer uses a disposable Git snapshot with no remote configured for the
+CLI. Its separate transport checkout publishes one fast-forward after all
+ticket edits are committed. If another writer advances the store branch, the
+reporter retries from the new branch tip and checks the run markers again.
+
+To enable writes, create a dedicated SSH key and register its public half as a
+write-enabled deploy key on `Small-Tale/hotsheet2.hs2` only. Store the private half
+as the `HOTSHEET_PLATFORM_TICKET_STORE_SSH_KEY` Actions secret in
+`Small-Tale/hotsheet2`. Run these commands from a private directory.
+
+```sh
+ssh-keygen -t ed25519 -N '' -C 'Hot Sheet Platforms' -f platform-ticket-store
+gh repo deploy-key add platform-ticket-store.pub --allow-write --repo Small-Tale/hotsheet2.hs2
+gh secret set HOTSHEET_PLATFORM_TICKET_STORE_SSH_KEY --repo Small-Tale/hotsheet2 < platform-ticket-store
+```
+
+The headless `node scripts/platform-failure-report.mjs check` fails with the
+setup steps when its credential environment variable is missing. The final
+workflow job displays that setup result and skips ticket writes until the key
+is configured. A release caller passes the same named secret and grants
+`actions: read` and `contents: read`. The writer uses the tested revision
+after verifying that it belongs to reviewed `main`.
+
 ## Saturated `fseventsd` on a macOS gate (HS2-9GGNQQ)
 
 The macOS real-stream watcher tests in the nextest stage first time one raw FSEvents round trip

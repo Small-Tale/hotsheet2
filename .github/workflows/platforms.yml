@@ -26,6 +26,10 @@ on:
         description: 'Targets: all, core, tauri, or a comma-separated list of target ids'
         type: string
         default: all
+    secrets:
+      HOTSHEET_PLATFORM_TICKET_STORE_SSH_KEY:
+        description: Write deploy key for Small-Tale/hotsheet2.hs2 only
+        required: false
 
 permissions:
   contents: read
@@ -814,3 +818,87 @@ jobs:
           path: clients/web/src-tauri/target/nextest/default/junit.xml
           retention-days: 14
           if-no-files-found: ignore
+
+  failure-tickets:
+    name: Report platform failures to Hot Sheet
+    needs: [plan, intel-gpu, core, browsers, browser-report, tauri]
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && github.repository == 'Small-Tale/hotsheet2' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      # Authorize the tested revision against reviewed main before running its writer.
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check reporter access and the tested revision
+        id: access
+        env:
+          HOTSHEET_PLATFORM_TICKET_STORE_SSH_KEY: ${{ secrets.HOTSHEET_PLATFORM_TICKET_STORE_SSH_KEY }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" HEAD
+          git checkout --detach "$GITHUB_SHA"
+          if node scripts/platform-failure-report.mjs check; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Platforms ticket reporting awaits the scoped ticket-store deploy key."
+          fi
+
+      - name: Read the finished attempt's job outcomes
+        if: steps.access.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at \
+            > "$RUNNER_TEMP/platform-created-at"
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            > "$RUNNER_TEMP/platform-jobs.json"
+
+      - name: Download platform test-name reports
+        if: steps.access.outputs.ready == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          pattern: platform-*report*-*
+          path: ${{ runner.temp }}/platform-reports
+
+      - name: Prepare identifier-only ticket updates
+        if: steps.access.outputs.ready == 'true'
+        env:
+          TARGETS: ${{ inputs.targets || 'all' }}
+        run: |
+          node scripts/platform-failure-report.mjs prepare "$GITHUB_RUN_ID" "$(cat "$RUNNER_TEMP/platform-created-at")" "$GITHUB_SHA" "$TARGETS" \
+            "$RUNNER_TEMP/platform-jobs.json" "$RUNNER_TEMP/platform-reports" "$RUNNER_TEMP/platform-ticket-updates.json"
+
+      - name: Install native fixture build dependencies
+        if: steps.access.outputs.ready == 'true'
+        timeout-minutes: 30
+        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm
+
+      - name: Build the headless Hot Sheet CLI
+        if: steps.access.outputs.ready == 'true'
+        run: cargo build --locked -p hotsheet-cli --bin hotsheet-cli
+
+      - name: Check out the authorized ticket store
+        if: steps.access.outputs.ready == 'true'
+        uses: actions/checkout@v5
+        with:
+          repository: Small-Tale/hotsheet2.hs2
+          ssh-key: ${{ secrets.HOTSHEET_PLATFORM_TICKET_STORE_SSH_KEY }}
+          ref: refs/heads/main
+          path: platform-ticket-store
+
+      - name: Publish platform failure and recovery notes
+        if: steps.access.outputs.ready == 'true'
+        run: |
+          node scripts/platform-failure-report.mjs publish "$RUNNER_TEMP/platform-ticket-updates.json" \
+            platform-ticket-store target/debug/hotsheet-cli

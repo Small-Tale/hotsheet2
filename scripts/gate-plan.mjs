@@ -87,6 +87,7 @@ export const ROOT_TOOLING_TESTS = [
   'main-integration-window',
   'integration-batch',
   'macos-dev-signing',
+  'platform-failure-report',
   'platform-matrix',
   'browser-engines',
   'root-test-reads',

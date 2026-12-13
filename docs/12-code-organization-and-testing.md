@@ -1328,6 +1328,10 @@ fast for an idle client. Two rules follow:
   stable job name for HS2-C6P32J, and the per-platform tickets HS2-F2ZVT3, HS2-V9NQ3Y,
   HS2-QW8GWJ, HS2-J9795K and HS2-D11EBT own making it pass. Dispatch a subset with
   `gh workflow run platforms.yml --ref main -f targets=<all|core|tauri|id,id>`.
+  The final job files and updates Hot Sheet failure tickets when the scoped
+  ticket-store credential is configured (HS2-C6P32J). Its report retains
+  identifier-only evidence and deduplicates repeated attempts of the same run.
+  See [Platforms failure reporting](29-affected-local-verification.md#reporting-platforms-failures-to-hot-sheet-hs2-c6p32j).
 - **Local live-provider settings (HS2-5PC0WA):** live-provider tests read their settings
   from a gitignored `.env` at the repo root whose secret values are 1Password references
   (`op://…`), resolved only at run time with

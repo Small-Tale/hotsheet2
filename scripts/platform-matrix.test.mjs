@@ -795,13 +795,14 @@ test(
   },
 );
 
-test('HS2-G172SG installs both Linux native dependency sets through the bounded retry helper', ROOT_TEST_OPTIONS, () => {
+test('HS2-G172SG installs Linux native dependency sets through the bounded retry helper', ROOT_TEST_OPTIONS, () => {
   const steps = workflow
     .split(/\n(?= {6}- name: )/u)
     .filter((step) => step.includes('apt-install-retry.sh libdav1d-dev'));
-  assert.equal(steps.length, 3, 'the core, browser shard (HS2-6CVSWX) and Tauri Linux legs all use the helper');
+  assert.equal(steps.length, 4, 'the Linux core, browser, Tauri, and failure reporter use the helper');
+  assert.equal(steps.filter((step) => /if: matrix\.os == 'linux'/u.test(step)).length, 3);
+  assert.equal(steps.filter((step) => /if: steps\.access\.outputs\.ready == 'true'/u.test(step)).length, 1);
   for (const step of steps) {
-    assert.match(step, /if: matrix\.os == 'linux'/u);
     assert.match(step, /timeout-minutes: 30\n/u);
     assert.match(step, /run: bash \.github\/scripts\/apt-install-retry\.sh libdav1d-dev /u);
   }
@@ -1023,8 +1024,8 @@ test('HS2-QXX81G reaps only apt processes and waits on every apt and dpkg lock',
 // so a mid-publish mirror 404 is retried everywhere rather than failing a single-shot apt-get.
 test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.yml', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  // platforms.yml: core native deps, core fonts, browser shard runtime and fonts (HS2-6CVSWX), Tauri.
-  const expected = { 'ci.yml': 6, 'platforms.yml': 5 };
+  // platforms.yml also installs native libraries for the ticket reporter (HS2-C6P32J).
+  const expected = { 'ci.yml': 6, 'platforms.yml': 6 };
   for (const [name, text] of [
     ['ci.yml', ci],
     ['platforms.yml', workflow],

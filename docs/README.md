@@ -211,7 +211,8 @@ and don't imply reading order — read by group.
 
 Local verification: [29-affected-local-verification.md](29-affected-local-verification.md)
 defines the affected package/browser gate, receipt invalidation, and full CI boundary
-(HS2-RS0FFT). Configured development strategies require a reviewed, exact-tree
+(HS2-RS0FFT). It also documents setup for Platforms failure and recovery tickets
+(HS2-C6P32J). Configured development strategies require a reviewed, exact-tree
 test plan with selected checks, explicit deferrals, and receipt binding
 (HS2-RRNZYN). During a CI outage, `scripts/check.sh --host-only` selects all
 affected native stages and records omitted coverage in a separate receipt
