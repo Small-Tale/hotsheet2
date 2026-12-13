@@ -782,8 +782,43 @@ top-30 cutoff (54-57 ms). It did not ship:
 - Replacing rows still lost focus on a selected message and broke the composer's clearance after a
   turn in the conversation Playwright suites.
 
-HS2-P5FKWX implements the transcript conversion below. HS2-0BGD46 covers the inspector notes and
-timeline, and HS2-SXAJFJ covers the Workers columns and Jobs list.
+HS2-P5FKWX implements the transcript conversion below, and HS2-SXAJFJ covers the Workers
+columns and Jobs list. HS2-0BGD46 measured 40 timeline entries at about 0.4 ms per
+jsdom template pass. The timeline renders only on its own tab and keeps its existing renderer.
+
+### Ticket notes during a streamed turn (HS2-0BGD46)
+
+Kerf 5.0.0-beta.159 preserves a changed snapshot row in place when its top-level element
+keeps its tag and a unique stable `data-key` or `id` (KF-QA5GRS, KF-GS850A). Each ticket
+notes surface uses one keyed collection and the existing note frame identity. A note stays
+in the same collection as its editor opens and closes. Unchanged note data reuses row objects, while
+attachment-bearing notes keep the current ticket index resolver and permission/menu changes
+still invalidate affected presentation.
+
+The `HOTSHEET_TYPING_NOTES` option gives the selected synthetic ticket exactly that many
+visible notes. Use the existing streamed Details workload with matching native fixture and
+browser builds before and after the renderer change.
+
+```sh
+HOTSHEET_TYPING_PROFILE=1 HOTSHEET_TYPING_THROTTLE=4 HOTSHEET_TYPING_NOTES=41 \
+HOTSHEET_TYPING_ONLY='details streaming tool activity' \
+  zsh -ic 'npx playwright test tests/typing-latency-profile.spec.ts --browser chromium --workers=1 --retries=0 -g "profiles typing in ticket editors while an AI turn streams"'
+```
+
+On 2026-12-13, arm64 macOS and the Vite build ran two retries-off samples on each renderer
+with the same fixture, 41 visible notes, a 4x Chromium CPU slowdown, and 60 typed keys per sample.
+Both pairs use the fd92 web base and source-equivalent f239 native fixtures. The candidate
+adds the keyed renderer.
+
+| Metric                                         |      Mapped notes |     Keyed notes |
+| ---------------------------------------------- | ----------------: | --------------: |
+| `LoadedTicketNotes` inclusive sampled CPU      | 182.42, 174.97 ms | 14.25, 15.64 ms |
+| Kerf `renderStaticPhase` inclusive sampled CPU |     1112, 1035 ms |     660, 689 ms |
+| Keydown-to-next-frame p95                      |     30.2, 27.6 ms |   27.1, 27.3 ms |
+
+The notes renderer used about 92% less sampled CPU in this workload. One-minute machine load
+was 7.69 before the baseline pair and 5.71 before the candidate pair. The two samples per side
+show less rendering work. The observed p95 changes range from 0.3 to 3.1 ms amid that load difference.
 
 ### Attachment inspector during a streamed turn (HS2-TXYXYY)
 

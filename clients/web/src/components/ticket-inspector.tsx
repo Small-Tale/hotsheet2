@@ -47,6 +47,7 @@ import type { TicketFieldConflict as TicketFieldConflictState } from '../ticket-
 import type { FollowUpLinkAvailability } from '../ticket-follow-up-link';
 import { ticketJobIndicator } from '../ticket-jobs';
 import type { TicketMilestoneFields } from '../ticket-milestone-fields';
+import { eachKeyPart } from '../ticket-row-items';
 import { isTicketTitleExpanded } from '../ticket-title-disclosure';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
 import { LiveClaimNotice, type LiveClaimNoticeProps } from './active-claim';
@@ -150,6 +151,8 @@ export interface TicketInspectorProps {
   attachmentLabelConflict?: TicketAttachmentLabelConflict;
   attachmentFilenameEdit?: AttachmentFilenameEditing;
   attachmentContext?: AttachmentReferenceContext;
+  /** Distinguishes simultaneously mounted note collections for this ticket. */
+  notesScope?: string;
   notes?: readonly NoteCardProps[];
   editingNoteId?: string;
   noteDraft?: string;
@@ -264,6 +267,7 @@ export function ticketInspectorPanel({
   attachmentLabelConflict,
   attachmentFilenameEdit,
   attachmentContext,
+  notesScope,
   notes,
   editingNoteId,
   noteDraft,
@@ -663,6 +667,10 @@ export function ticketInspectorPanel({
           readerPresentation={presentation === 'reader'}
           feedbackNeeded={feedbackNeeded}
           notes={notes}
+          notesListKey={
+            attachmentContext &&
+            `ticket-notes/${eachKeyPart(JSON.stringify([attachmentContext.checkout, ticketKey, presentation, pushed, notesScope]))}`
+          }
           editingNoteId={editingNoteId}
           noteDraft={noteDraft}
           inlineFeedbackReplies={inlineFeedbackReplies}

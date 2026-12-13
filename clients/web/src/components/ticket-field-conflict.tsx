@@ -55,6 +55,7 @@ export function TicketFieldConflict({
     <section
       class="ticket-field-conflict"
       data-component="ticket-field-conflict"
+      data-key={`conflict-${conflict.key}`}
       data-conflict-field={conflict.key}
       aria-label={`Resolve ${field} Conflict`}
     >

@@ -1045,6 +1045,7 @@ function attributeProfile(
   });
   const top = (map: Map<string, number>, count: number) =>
     [...map.entries()].sort((left, right) => right[1] - left[1]).slice(0, count);
+  const notes = [...inclusive].find(([key]) => key.startsWith('LoadedTicketNotes components/ticket-notes.tsx'));
   const attachments = [...inclusive].find(([key]) =>
     key.startsWith('TicketAttachments components/ticket-attachments.tsx'),
   );
@@ -1053,6 +1054,7 @@ function attributeProfile(
     appFunctions: top(appFunctions, 15),
     inclusive: top(inclusive, 30),
     attachmentsMs: attachments?.[1] ?? 0,
+    notesMs: notes?.[1] ?? 0,
   };
 }
 
@@ -1069,6 +1071,7 @@ interface LongFrame {
 // Performance traces of the synthetic project; HOTSHEET_TYPING_ONLY picks runs by label;
 // HOTSHEET_TYPING_EXCHANGES (default 10) sets how many exchanges the transcript holds first.
 // HOTSHEET_TYPING_ATTACHMENTS selects the attachment panel and sets its synthetic attachment count.
+// HOTSHEET_TYPING_NOTES sets the visible synthetic note count on the inspected ticket (HS2-0BGD46).
 test('profiles typing in ticket editors while an AI turn streams', async ({ page, browser }) => {
   test.setTimeout(600_000);
   const attachmentInput = process.env.HOTSHEET_TYPING_ATTACHMENTS;
@@ -1078,6 +1081,12 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
     (!Number.isInteger(attachmentCount) || attachmentCount < 0 || attachmentCount > 100)
   )
     throw new Error('HOTSHEET_TYPING_ATTACHMENTS must be an integer from 0 to 100.');
+  const noteInput = process.env.HOTSHEET_TYPING_NOTES;
+  const noteCount = noteInput === undefined ? undefined : Number(noteInput);
+  if (noteCount !== undefined && (!Number.isInteger(noteCount) || noteCount < 1 || noteCount > 100))
+    throw new Error('HOTSHEET_TYPING_NOTES must be an integer from 1 to 100.');
+  if (noteCount !== undefined && attachmentCount !== undefined)
+    throw new Error('Select either the note fixture or the attachment fixture for one profile.');
   const server = await realTicketServer(),
     drive = conversationDriveFixture(server.store);
   let streamTimer: ReturnType<typeof setInterval> | undefined;
@@ -1116,6 +1125,15 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
       await attachmentsTab.click();
       await expect(attachmentsPanel).toBeVisible();
       await expect(attachmentsPanel.locator('[data-attachment-id]')).toHaveCount(attachmentCount);
+    } else if (noteCount !== undefined) {
+      const ticket = created[0];
+      // openProfileProject places one linked note on this ticket before these additional notes.
+      for (let index = 1; index < noteCount; index += 1)
+        await server.request(`/tickets/${ticket.id}`, 'PATCH', {
+          note: `Synthetic note ${index} with **markdown**, a list, and a link to ${created[1].slug}.\n\n- first point\n- second point`,
+        });
+      await page.locator(`[data-action="select-ticket-row"][data-ticket-slug="${ticket.slug}"]`).click();
+      await expect(inspector.locator('.ticket-notes__list [data-component="note-card"]')).toHaveCount(noteCount);
     } else {
       await selectedRow.click();
     }
@@ -1240,6 +1258,8 @@ test('profiles typing in ticket editors while an AI turn streams', async ({ page
       );
       if (attachmentCount !== undefined)
         console.log(`${label} TicketAttachments inclusive: ${attributed.attachmentsMs.toFixed(2)} ms`);
+      if (noteCount !== undefined)
+        console.log(`${label} LoadedTicketNotes inclusive: ${attributed.notesMs.toFixed(2)} ms (${noteCount} notes)`);
     };
 
     const details = async () => {

@@ -191,6 +191,7 @@ export function NoteCard({
     <article
       class={`note-card${editorOpen ? ' note-card--editing' : ''}`}
       data-component="note-card"
+      data-key={framed ? undefined : `note-${id}`}
       data-note-id={id}
       data-repairable={repairable ? 'true' : undefined}
       tabIndex={repairable ? 0 : undefined}
