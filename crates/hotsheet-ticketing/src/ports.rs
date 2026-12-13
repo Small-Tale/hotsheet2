@@ -1,7 +1,7 @@
-//! Ports — the adapter traits through which the ticketing engine reaches the outside
-//! world (`docs/12-code-organization-and-testing.md` §12.1, ports & adapters). Real
-//! implementations live in the binaries; tests inject fakes. The engine reads no
-//! global clock/rng and touches no real filesystem or git directly.
+//! Injectable time and randomness for deterministic ticketing operations
+//! (`docs/12-code-organization-and-testing.md` §12.1). Callers supply the clock
+//! and RNG to operations that use these ports, such as `crate::mint_ulid`.
+//! Store and sync workflows handle their own filesystem and Git access.
 
 /// A source of wall-clock time, in milliseconds since the Unix epoch.
 pub trait Clock {

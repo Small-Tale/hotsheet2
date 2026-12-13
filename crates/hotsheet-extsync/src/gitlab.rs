@@ -1070,7 +1070,7 @@ fn capabilities() -> ProviderCapabilities {
         advisory_claims: false,
         atomic_batch: false,
         not_working_report: false,
-        // Comment trailers for scores are HS2-5YNASC; until then a score fails explicitly.
+        // Note confidence round-trips through the Hot Sheet comment trailer (HS2-5YNASC).
         note_confidence: true,
         ai_feedback: false,
         offline_mutation: false,
