@@ -34940,6 +34940,101 @@ test('keeps reader details, blocked reason, and note edit state independent from
   await page.screenshot({ path: 'target/visual-captures/hs2-x3gx39-reader-close-floor.png', fullPage: true });
 });
 
+test('restores Details in the Kerf frame across the reader breakpoint (HS2-6NBH0W)', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('hotsheet.ticket-editor-height.details.sidebar', '132');
+    localStorage.setItem('hotsheet.ticket-editor-height.details.reader', '222');
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
+  const inspector = page.locator('#app-right-rail');
+  await inspector.getByRole('button', { name: 'Edit Ticket details' }).click();
+  const sidebarSource = inspector.getByRole('textbox', { name: 'Ticket details' });
+  await expect(sidebarSource).toHaveCSS('height', '132px');
+  await expect(sidebarSource).toHaveCSS('resize', 'vertical');
+  await sidebarSource.blur();
+  await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
+
+  const desktopReader = page.getByRole('dialog', { name: 'Read and edit HS2-DEMO01' });
+  for (const [width, label, colorScheme] of [
+    [1280, 'wide', 'light'],
+    [1024, 'medium', 'light'],
+    [390, 'phone', 'dark'],
+    [1280, 'returned-wide', 'dark'],
+  ] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width, height: 900 });
+    const reader = width === 390 ? phoneTopReader(page) : desktopReader;
+    await expect(reader).toBeVisible();
+    const frame = reader.locator('.ticket-info-panel__details-surface [data-component="editor-frame"]');
+    await frame.getByRole('button', { name: 'Edit Ticket details' }).click({ position: { x: 4, y: 4 } });
+    const source = frame.getByRole('textbox', { name: 'Ticket details' });
+    await expect(frame).toHaveAttribute('data-inset', 'none');
+    await expect(source).toBeFocused();
+    await expect(source).toHaveCSS('height', '222px');
+    await expect(source).toHaveCSS('padding-inline-start', '0px');
+    await expect(source).toHaveCSS('font-family', /mono/i);
+    await page.screenshot({ path: test.info().outputPath('hs2-6nbh0w-details-' + label + '.png') });
+    await source.blur();
+  }
+
+  await desktopReader.getByRole('button', { name: 'Edit Ticket details' }).click({ position: { x: 4, y: 4 } });
+  const readerSource = desktopReader.getByRole('textbox', { name: 'Ticket details' });
+  const ordinary = await readerSource.evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize));
+  await readerSource.blur();
+  await desktopReader.getByRole('button', { name: 'Use large reader text size' }).click();
+  await desktopReader.getByRole('button', { name: 'Edit Ticket details' }).click({ position: { x: 4, y: 4 } });
+  await expect
+    .poll(() => readerSource.evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize)))
+    .toBeCloseTo(ordinary * 1.5, 1);
+});
+
+test('gives coarse Details content sizing and a touch-safe font despite a saved height (HS2-6NBH0W)', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, hasTouch: true, isMobile: true });
+  try {
+    await context.addInitScript(() => {
+      localStorage.setItem('hotsheet.ticket-editor-height.details.sidebar', '432');
+    });
+    const page = await context.newPage();
+    await mockProject(page);
+    await page.goto('/');
+    await openMockedProject(page);
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+    await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
+    const inspector = page.locator('#app-right-rail');
+    await inspector.getByRole('button', { name: 'Edit Ticket details' }).click({ position: { x: 4, y: 4 } });
+    const source = inspector.getByRole('textbox', { name: 'Ticket details' });
+    await expect(source).toBeFocused();
+    const style = await source.evaluate((node) => {
+      const current = getComputedStyle(node);
+      return {
+        grows: CSS.supports('field-sizing', 'content'),
+        height: Number.parseFloat(current.height),
+        fontSize: Number.parseFloat(current.fontSize),
+        resize: current.resize,
+      };
+    });
+    expect(style.fontSize).toBeGreaterThanOrEqual(16);
+    if (style.grows) {
+      expect(style.resize).toBe('none');
+      expect(style.height).toBeLessThan(432);
+    } else {
+      expect(style.resize).toBe('vertical');
+      expect(style.height).toBe(432);
+    }
+    await expect(
+      page.evaluate(() => localStorage.getItem('hotsheet.ticket-editor-height.details.sidebar')),
+    ).resolves.toBe('432');
+  } finally {
+    await context.close();
+  }
+});
+
 test('persists separate sidebar, reader, and new-ticket heights through rerenders', async ({ page }) => {
   await mockProject(page);
   await page.goto('/');

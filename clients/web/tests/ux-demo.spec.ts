@@ -3861,7 +3861,7 @@ test('presents note kinds and round-trips reader and Markdown editor composition
     'background-color',
     'rgb(255, 255, 255)',
   );
-  await expect(reader.locator('.ticket-info-panel__details-surface .markdown-editor--embedded')).toHaveCSS(
+  await expect(reader.locator('.ticket-info-panel__details-surface [data-component="editor-frame"]')).toHaveCSS(
     'background-color',
     'rgba(0, 0, 0, 0)',
   );
@@ -3897,7 +3897,7 @@ test('presents note kinds and round-trips reader and Markdown editor composition
   await expect(editor.locator('footer')).toHaveCount(0);
   await editor.getByRole('button', { name: 'Expand editor' }).click();
   await expect(editor).toHaveAttribute('data-expanded', 'true');
-  await expect(editor).toHaveCSS('position', 'fixed');
+  await expect(editor.locator('[data-component="editor-frame"]')).toHaveCSS('position', 'fixed');
   await editor.getByRole('textbox', { name: 'Markdown content' }).focus();
   await editor.getByRole('textbox', { name: 'Markdown content' }).blur();
   await expect(editor).toHaveAttribute('data-mode', 'preview');
@@ -3947,7 +3947,9 @@ test('switches the MarkdownEditor demo appearance and inset, then resets them (H
       settings = page.locator('[data-settings="markdown-editor"]'),
       appearance = settings.locator('[name="markdown-appearance"]'),
       inset = settings.locator('[name="markdown-inset"]'),
+      frame = editor.locator('[data-component="editor-frame"]'),
       preview = editor.locator('.markdown-editor__preview'),
+      insetOnSurface = () => preview.evaluate((node) => getComputedStyle(node.parentElement!).paddingInlineStart),
       choose = (control: typeof appearance, value: string) =>
         control.evaluate((node: HTMLElement & { value: string }, next) => {
           node.value = next;
@@ -3955,7 +3957,9 @@ test('switches the MarkdownEditor demo appearance and inset, then resets them (H
         }, value);
     await expect(editor).toHaveAttribute('data-appearance', 'standalone');
     await expect(editor).toHaveAttribute('data-inset', 'padded');
-    await expect(editor.locator('.markdown-editor__toolbar')).toBeVisible();
+    await expect(
+      frame.locator('[data-component="toolbar"]').getByRole('button', { name: 'Expand editor' }),
+    ).toBeVisible();
 
     // The Settings button is reachable, and the live controls start at the defaults.
     await page.locator('[data-action="toggle-settings"]').first().click();
@@ -3966,9 +3970,8 @@ test('switches the MarkdownEditor demo appearance and inset, then resets them (H
     await choose(appearance, 'embedded');
     await expect(editor).toHaveAttribute('data-appearance', 'embedded');
     await expect(editor).toHaveClass(/markdown-editor--embedded/);
-    await expect(editor).toHaveCSS('border-top-width', '0px');
-    await expect(editor.locator('.markdown-editor__surface')).toHaveCSS('padding-top', '0px');
-    await expect(preview).toHaveCSS('padding-top', '12px');
+    await expect(frame).toHaveCSS('border-top-width', '0px');
+    await expect.poll(insetOnSurface).toBe('12px');
     await choose(inset, 'flush');
     await expect(editor).toHaveAttribute('data-inset', 'flush');
     await expect(editor).toHaveClass(/markdown-editor--flush/);
@@ -3988,8 +3991,8 @@ test('switches the MarkdownEditor demo appearance and inset, then resets them (H
     await expect(editor).toHaveAttribute('data-appearance', 'standalone');
     await expect(editor).toHaveAttribute('data-inset', 'padded');
     await expect(editor).not.toHaveClass(/markdown-editor--(embedded|flush)/);
-    await expect(editor.locator('.markdown-editor__surface')).toHaveCSS('padding-top', '16px');
-    await expect(editor).not.toHaveCSS('border-top-width', '0px');
+    await expect.poll(insetOnSurface).toBe('16px');
+    await expect(frame).not.toHaveCSS('border-top-width', '0px');
     await expect(appearance).toHaveJSProperty('value', 'standalone');
     await expect(inset).toHaveJSProperty('value', 'padded');
     await page.screenshot({ path: `target/visual-captures/claude/hs2-qbr5hc-standalone-padded-${width}.png` });
@@ -3998,7 +4001,7 @@ test('switches the MarkdownEditor demo appearance and inset, then resets them (H
     await choose(appearance, 'embedded');
     await expect(editor).toHaveAttribute('data-appearance', 'embedded');
     await expect(editor).toHaveAttribute('data-inset', 'padded');
-    await expect(preview).toHaveCSS('padding-top', '12px');
+    await expect.poll(insetOnSurface).toBe('12px');
   }
 });
 
@@ -9927,20 +9930,14 @@ test('lets inspector Markdown keep its own typography in sidebar and reader (HS2
   }
 });
 
-test('sizes inspector editors and titles through child tokens and own classes (HS2-DYAR0S)', async ({ browser }) => {
+test('sizes inspector note and blocked reason editors and titles (HS2-DYAR0S)', async ({ browser }) => {
   const heights = {
-    '--hs-details-sidebar-height': '131px',
-    '--hs-details-reader-height': '221px',
     '--hs-blocked-reason-sidebar-height': '77px',
     '--hs-blocked-reason-reader-height': '143px',
     '--hs-note-sidebar-height': '99px',
     '--hs-note-reader-height': '187px',
   };
   const editorHeights = async (root: import('@playwright/test').Locator) => {
-    await root.getByRole('button', { name: 'Edit Ticket details' }).getByRole('heading').first().click();
-    const details = root.getByRole('textbox', { name: 'Ticket details' });
-    const detailsHeight = await details.evaluate((node) => getComputedStyle(node).height);
-    await details.blur();
     const note = root.locator('[data-component="note-card"] .note-card__body[aria-label="Edit note"]').first();
     await note.click({ position: { x: 4, y: 4 } });
     const noteHeight = await root
@@ -9951,7 +9948,7 @@ test('sizes inspector editors and titles through child tokens and own classes (H
     const blockedHeight = await root
       .getByRole('textbox', { name: 'Blocked Reason' })
       .evaluate((node) => getComputedStyle(node).height);
-    return { details: detailsHeight, note: noteHeight, blocked: blockedHeight };
+    return { note: noteHeight, blocked: blockedHeight };
   };
   for (const coarse of [false, true]) {
     for (const [component, presentation] of [
@@ -9976,22 +9973,16 @@ test('sizes inspector editors and titles through child tokens and own classes (H
       const title = root.locator('.ticket-inspector__title');
       await expect(title).toHaveCSS('font-size', presentation === 'reader' ? '20px' : '16px');
       await expect(title).toHaveCSS('cursor', 'text');
-      // Stored desktop heights reach each child through its public height token; touch screens drop them.
-      // On touch the demo now loads the shared textarea tokens (HS2-YBBJEN), so the multi-paragraph
-      // details editor grows to its content instead of a stored height, while the short note and empty
-      // blocked-reason editors sit at their component minimums.
+      // The note and blocked reason keep their app-owned sizing tokens. The real-app
+      // resize regression exercises the Details frame's restored height prop.
       const measured = await editorHeights(root);
-      if (coarse) {
-        expect({ note: measured.note, blocked: measured.blocked }).toEqual({ note: '80px', blocked: '64px' });
-        expect(parseFloat(measured.details)).toBeGreaterThan(
-          parseFloat(heights[`--hs-details-${presentation}-height`]),
-        );
-      } else
-        expect(measured).toEqual(
-          presentation === 'reader'
-            ? { details: '221px', note: '187px', blocked: '143px' }
-            : { details: '131px', note: '99px', blocked: '77px' },
-        );
+      expect(measured).toEqual(
+        coarse
+          ? { note: '80px', blocked: '64px' }
+          : presentation === 'reader'
+            ? { note: '187px', blocked: '143px' }
+            : { note: '99px', blocked: '77px' },
+      );
       await context.close();
     }
   }
@@ -10232,7 +10223,7 @@ test('keeps the Markdown preview focus ring inset so an overflow-hidden editor c
   });
   const geometry = await preview.evaluate((node) => {
     const cs = getComputedStyle(node),
-      editor = node.closest('.markdown-editor')!,
+      editor = node.closest('[data-component="editor-frame"]')!,
       er = editor.getBoundingClientRect(),
       r = node.getBoundingClientRect(),
       width = parseFloat(cs.outlineWidth) || 0,
@@ -10241,6 +10232,9 @@ test('keeps the Markdown preview focus ring inset so an overflow-hidden editor c
       focusVisible: node.matches(':focus-visible'),
       offset,
       width,
+      frame: { left: er.left, top: er.top, right: er.right, bottom: er.bottom },
+      preview: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+      scroll: node.parentElement?.scrollTop,
       within:
         r.left - (offset + width) >= er.left - 0.5 &&
         r.top - (offset + width) >= er.top - 0.5 &&
@@ -10250,10 +10244,14 @@ test('keeps the Markdown preview focus ring inset so an overflow-hidden editor c
   });
   expect(geometry.focusVisible).toBe(true);
   expect(geometry.offset).toBeLessThan(0);
-  expect(geometry.within).toBe(true);
-  await page.locator('.markdown-editor').screenshot({
+  expect(geometry.within, JSON.stringify(geometry)).toBe(true);
+  await page.locator('[data-component="editor-frame"]').screenshot({
     path: test.info().outputPath('0WD3YK-markdown-preview-focus-inset.png'),
   });
+  const lastLine = preview.getByText('for a future keyboard save shortcut.', { exact: false });
+  await expect(lastLine).not.toBeInViewport();
+  await lastLine.scrollIntoViewIfNeeded();
+  await expect(lastLine).toBeInViewport();
 });
 
 test('opens the ProjectCloseDialog on its Cancel action, not the running-items scroller (HS2-9YGNMX)', async ({

@@ -217,20 +217,27 @@ describe('TicketInspector', () => {
         css.match(
           new RegExp(`\\.ticket-inspector__body\\[data-presentation='${presentation}'\\] \\{([^}]*)\\}`),
         )?.[1] ?? '';
-      expect(rule).toContain(`--markdown-editor-source-height: var(--hs-details-${presentation}-height, auto);`);
       expect(rule).toContain(
         `--ticket-info-panel-blocked-reason-height: var(--hs-blocked-reason-${presentation}-height, auto);`,
       );
       expect(rule).toContain(`--note-card-editor-height: var(--hs-note-${presentation}-height, auto);`);
     }
     for (const [file, token] of [
-      ['markdown-editor.css', '--markdown-editor-source-height'],
       ['note-card.css', '--note-card-editor-height'],
       ['ticket-info-panel.css', '--ticket-info-panel-blocked-reason-height'],
     ] as const)
       expect(readFileSync(resolve(import.meta.dirname, file), 'utf8')).toContain(`height: var(${token}, auto);`);
-    const sidebar = String(TicketInspector({ ...base, canUpdate: true }));
+    const sidebar = String(
+      TicketInspector({
+        ...base,
+        canUpdate: true,
+        detailsMode: 'write',
+        detailsSourceSizing: { height: 132, finePointerResize: true },
+      }),
+    );
     expect(sidebar).toMatch(/<h1 class="ticket-inspector__title" data-action="edit-ticket-title" data-editable="true"/);
+    expect(sidebar).toContain('data-source-autosize="false" data-source-resize="fine-pointer"');
+    expect(sidebar).toContain('132px');
     const reader = String(TicketInspector({ ...base, presentation: 'reader' }));
     expect(reader).toContain('<h1 class="ticket-inspector__title ticket-inspector__title--reader"');
   });

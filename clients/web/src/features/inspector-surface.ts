@@ -24,7 +24,7 @@ import type { AttachmentReferenceContext } from '../attachment-references';
 import type { LiveClaimNoticeProps } from '../components/active-claim';
 import type { AdvisoryClaimNoticeProps } from '../components/advisory-claim-notice';
 import type { JobsListProps } from '../components/jobs-list';
-import { type MarkdownEditorMode } from '../components/markdown-editor';
+import { type MarkdownEditorMode, type MarkdownEditorSourceSizing } from '../components/markdown-editor';
 import type { NotWorkingSurface } from '../components/not-working-surface';
 import { type TicketStatus } from '../components/status-badge';
 import type { TicketBlockersProps } from '../components/ticket-blockers';
@@ -74,6 +74,7 @@ export interface InspectorSurfaceDependencies {
   defaultProviders: Signal<Record<string, ProjectTicketSources | undefined>>;
   detailsDraft: Signal<string>;
   detailsMode: Signal<MarkdownEditorMode>;
+  detailsSourceSizing?: () => MarkdownEditorSourceSizing;
   duplicateBacklinkState: Signal<{ key: string; backlinks: DuplicateBacklink[]; inaccessibleProjects: string[] }>;
   duplicateTargetFor: (
     ticket: FullTicket,
@@ -166,6 +167,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
     defaultProviders,
     detailsDraft,
     detailsMode,
+    detailsSourceSizing,
     duplicateBacklinkState,
     duplicateTargetFor,
     editingNoteId,
@@ -275,6 +277,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
       tagSuggestions: tagSuggestions(),
       details: detailsMode.value === 'write' ? detailsDraft.value : ticket.details,
       detailsMode: detailsMode.value,
+      detailsSourceSizing: detailsSourceSizing?.(),
       detailsDirty: detailsDraft.value !== ticket.details,
       notes: notes(ticket),
       noteWindows,

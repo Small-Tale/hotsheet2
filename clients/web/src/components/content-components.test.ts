@@ -134,24 +134,23 @@ describe('content components', () => {
     const embedded = String(MarkdownEditor({ value: '## Goal', mode: 'write', dirty: true, appearance: 'embedded' }));
     expect(embedded).not.toContain('<footer>');
     const css = readFileSync(resolve(import.meta.dirname, 'markdown-editor.css'), 'utf8');
-    expect(css).toMatch(/markdown-editor--embedded \{[^}]*grid-template-rows: minmax\(0, 1fr\);[^}]*gap: 0;/);
-    expect(css).toMatch(
-      /markdown-editor--embedded \.markdown-editor__surface \{[^}]*display: grid;[^}]*padding: 0;[^}]*overflow: visible;/,
+    expect(source).toContain('data-component="editor-frame" data-mode="source" data-appearance="framed"');
+    expect(embedded).toContain('data-source-autosize="true" data-source-resize="fine-pointer"');
+    const restored = String(
+      MarkdownEditor({
+        value: '## Goal',
+        mode: 'write',
+        appearance: 'embedded',
+        inset: 'flush',
+        sourceSizing: { height: 221, finePointerResize: true },
+      }),
     );
-    expect(css).toMatch(/markdown-editor--embedded \.markdown-editor__preview \{[^}]*padding: remify\(12px\);/);
-    expect(css).toMatch(
-      /markdown-editor--embedded \.markdown-editor__source \{[^}]*display: block;[^}]*box-sizing: border-box;[^}]*height: var\(--markdown-editor-source-height, auto\);[^}]*padding: remify\(12px\);[^}]*field-sizing: var\(--markdown-editor-source-field-sizing, var\(--hotsheet-textarea-field-sizing, fixed\)\);[^}]*resize: var\(--hotsheet-textarea-resize, vertical\)/,
-    );
-    // The preview fills the editor's overflow:hidden bounds, so its focus ring must be inset or it is clipped (HS2-0WD3YK).
+    expect(restored).toContain('data-appearance="embedded" data-inset="none"');
+    expect(restored).toContain('data-source-autosize="false" data-source-resize="fine-pointer"');
+    expect(restored).toContain('221px');
+    // Keep application preview focus inside the framed surface (HS2-0WD3YK).
     expect(css).toMatch(/markdown-editor__preview:focus-visible \{[^}]*outline-offset: -\d/);
-    // `inset="flush"` lets a host surface own the inset instead of restyling the editor (HS2-MGVE50).
-    expect(css).toMatchSource(
-      /\.markdown-editor--flush \.markdown-editor__preview,\s*\.markdown-editor--flush \.markdown-editor__source \{ padding: 0; \}/,
-    );
     expect(css).not.toContain('.ticket-inspector__body');
-    expect(String(MarkdownEditor({ value: 'x', mode: 'preview', appearance: 'embedded', inset: 'flush' }))).toContain(
-      'markdown-editor--embedded markdown-editor--flush',
-    );
     // TicketInfoPanel uses Kerf ContentItem for the Details surface and its inset.
     expect(embedded).not.toContain('Saving changes');
     const preview = String(MarkdownEditor({ value: '## Goal', mode: 'preview', expanded: true }));

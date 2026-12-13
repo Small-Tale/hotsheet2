@@ -455,7 +455,12 @@ import { type DuplicateTarget } from '../ticket-close';
 import { ticketCompletionTrend } from '../ticket-completion-trend';
 import { aiCreatorLabel } from '../ticket-creator';
 import { parseTicketDeepLink, type TicketDeepLink, ticketDeepLinkRoot } from '../ticket-deep-link';
-import { loadTicketEditorSizes } from '../ticket-editor-size';
+import {
+  loadTicketEditorSizes,
+  manuallyResizedTicketEditorHeight,
+  type TicketEditorPresentation,
+  ticketEditorSizeVariable,
+} from '../ticket-editor-size';
 import {
   mergedEditNotice,
   reconcileActiveDraft,
@@ -7927,6 +7932,16 @@ export async function startHotSheetWebClient() {
     const current = milestoneSurfaceProject.value;
     if (current) void milestoneRegistry.refresh(current);
   });
+  const supportsDetailsAutosize = CSS.supports('field-sizing', 'content');
+  const detailsSourceSizing = (presentation: TicketEditorPresentation) => ({
+    height:
+      coarsePointer.value && supportsDetailsAutosize
+        ? undefined
+        : manuallyResizedTicketEditorHeight(
+            document.documentElement.style.getPropertyValue(ticketEditorSizeVariable('details', presentation)),
+          ),
+    finePointerResize: supportsDetailsAutosize,
+  });
   const { notWorkingSurfaceProps, attachmentItems, selectedInspectorProps, previewInspectorProps } =
     createInspectorSurface({
       ago,
@@ -7956,6 +7971,7 @@ export async function startHotSheetWebClient() {
       defaultProviders,
       detailsDraft,
       detailsMode,
+      detailsSourceSizing: () => detailsSourceSizing('sidebar'),
       duplicateBacklinkState,
       duplicateTargetFor,
       editingNoteId,
@@ -8036,6 +8052,7 @@ export async function startHotSheetWebClient() {
     readerBlockedReasonEditing,
     readerDetailsDraft,
     readerDetailsMode,
+    detailsSourceSizing: () => detailsSourceSizing('reader'),
     readerEditingNoteId,
     readerFeedbackChoiceSelections,
     readerInlineFeedbackReplies,

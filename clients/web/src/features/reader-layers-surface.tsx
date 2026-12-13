@@ -17,7 +17,7 @@ import type { AdvisoryClaimNoticeProps } from '../components/advisory-claim-noti
 import type { AttachmentContextMenuSurface } from '../components/attachment-context-menu-surface';
 import type { ChangeEvidenceSurface } from '../components/change-evidence-surface';
 import type { JobsListProps } from '../components/jobs-list';
-import { type MarkdownEditorMode } from '../components/markdown-editor';
+import { type MarkdownEditorMode, type MarkdownEditorSourceSizing } from '../components/markdown-editor';
 import type { NoteCardProps } from '../components/note-card';
 import type { ReaderLayerSurfaceProps } from '../components/reader-layer-surface';
 import { ReaderLayerSurface } from '../components/reader-layer-surface';
@@ -127,6 +127,7 @@ export interface ReaderLayersSurfaceDependencies {
   readerBlockedReasonEditing: Signal<boolean>;
   readerDetailsDraft: Signal<string>;
   readerDetailsMode: Signal<MarkdownEditorMode>;
+  detailsSourceSizing?: () => MarkdownEditorSourceSizing;
   readerEditingNoteId: Signal<string | undefined>;
   readerFeedbackChoiceSelections: Signal<Record<string, string[]>>;
   readerInlineFeedbackReplies: Signal<Record<string, InlineFeedbackReply[]>>;
@@ -213,6 +214,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     readerBlockedReasonEditing,
     readerDetailsDraft,
     readerDetailsMode,
+    detailsSourceSizing,
     readerEditingNoteId,
     readerFeedbackChoiceSelections,
     readerInlineFeedbackReplies,
@@ -318,6 +320,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
       // Retry and Discard refresh the selected workspace ticket (HS2-BYAVFD).
       pendingOperations: editable ? pendingOperationsFor(ticket) : undefined,
       detailsMode: linked?.detailsMode ?? (editable ? readerDetailsMode.value : 'preview'),
+      detailsSourceSizing: detailsSourceSizing?.(),
       detailsDirty:
         Boolean(linked && linked.detailsDraft !== ticket.details) ||
         (editable && readerDetailsDraft.value !== ticket.details),

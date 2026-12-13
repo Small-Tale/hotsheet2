@@ -1,5 +1,7 @@
 import './markdown-editor.css';
 
+import { lengthVar, px } from '@kerfjs/ui/css-values';
+import { EditorFrame } from '@kerfjs/ui/editor-frame';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Toolbar } from '@kerfjs/ui/toolbar';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
@@ -11,6 +13,10 @@ import type { AttachmentReferenceContext } from '../attachment-references';
 import { MarkdownPreview } from './markdown-preview';
 
 export type MarkdownEditorMode = 'write' | 'preview';
+export interface MarkdownEditorSourceSizing {
+  height?: number;
+  finePointerResize: boolean;
+}
 export interface MarkdownEditorProps {
   value: string;
   mode: MarkdownEditorMode;
@@ -26,6 +32,7 @@ export interface MarkdownEditorProps {
   showExpand?: boolean;
   expandAction?: string;
   editable?: boolean;
+  sourceSizing?: MarkdownEditorSourceSizing;
   attachmentContext?: AttachmentReferenceContext;
   /**
    * Replaces the rendered Markdown inside the preview surface while keeping its click-to-edit entry.
@@ -46,6 +53,7 @@ export function MarkdownEditor({
   showExpand = true,
   expandAction = 'toggle-markdown-expanded',
   editable = true,
+  sourceSizing,
   attachmentContext,
   preview,
 }: MarkdownEditorProps) {
@@ -60,39 +68,51 @@ export function MarkdownEditor({
       data-appearance={appearance}
       data-inset={inset}
     >
-      {(!embedded || showExpand) && (
-        <Toolbar
-          className="markdown-editor__toolbar"
-          label={`${label} Toolbar`}
-          dividerSides={embedded ? '' : 'b'}
-          leading={
-            embedded ? undefined : (
-              <ToolbarText size="small" text={mode === 'write' ? 'Editing Markdown' : 'Markdown'} />
-            )
-          }
-          trailing={
-            showExpand ? (
-              <ToolbarControlGroup single appearance="borderless">
-                <button
-                  type="button"
-                  data-action={expandAction}
-                  aria-label={expanded ? 'Use inline editor' : 'Expand editor'}
-                  title={expanded ? 'Use inline editor' : 'Expand editor'}
-                >
-                  <LucideIcon
-                    size={15.2}
-                    icon={expanded ? Minimize2 : Maximize2}
-                    name={expanded ? 'minimize-2' : 'maximize-2'}
-                  />
-                </button>
-              </ToolbarControlGroup>
-            ) : undefined
-          }
-        />
-      )}
-      <div class="markdown-editor__surface">
+      <EditorFrame
+        mode={mode === 'write' ? 'source' : 'preview'}
+        appearance={embedded ? 'embedded' : 'framed'}
+        inset={inset === 'flush' ? 'none' : 'comfortable'}
+        expanded={expanded}
+        label={label}
+        sourceAutosize={embedded}
+        sourceHeight={embedded && sourceSizing?.height !== undefined ? px(sourceSizing.height) : undefined}
+        sourceResize={embedded && (sourceSizing?.finePointerResize ?? true) ? 'fine-pointer' : undefined}
+        sourceFont="monospace"
+        sourceFontSize={lengthVar('--markdown-editor-source-font-size')}
+        toolbar={
+          !embedded || showExpand ? (
+            <Toolbar
+              label={`${label} Toolbar`}
+              dividerSides={embedded ? '' : 'b'}
+              leading={
+                embedded ? undefined : (
+                  <ToolbarText size="small" text={mode === 'write' ? 'Editing Markdown' : 'Markdown'} />
+                )
+              }
+              trailing={
+                showExpand ? (
+                  <ToolbarControlGroup single appearance="borderless">
+                    <button
+                      type="button"
+                      data-action={expandAction}
+                      aria-label={expanded ? 'Use inline editor' : 'Expand editor'}
+                      title={expanded ? 'Use inline editor' : 'Expand editor'}
+                    >
+                      <LucideIcon
+                        size={15.2}
+                        icon={expanded ? Minimize2 : Maximize2}
+                        name={expanded ? 'minimize-2' : 'maximize-2'}
+                      />
+                    </button>
+                  </ToolbarControlGroup>
+                ) : undefined
+              }
+            />
+          ) : undefined
+        }
+      >
         {mode === 'write' ? (
-          <textarea class="markdown-editor__source" name="markdown-source" aria-label={label} spellcheck="true">
+          <textarea name="markdown-source" aria-label={label} spellcheck="true">
             {value}
           </textarea>
         ) : (
@@ -114,7 +134,7 @@ export function MarkdownEditor({
             )}
           </div>
         )}
-      </div>
+      </EditorFrame>
     </section>
   );
 }

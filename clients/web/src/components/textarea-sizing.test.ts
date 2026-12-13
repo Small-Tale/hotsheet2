@@ -3,6 +3,8 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { MarkdownEditor } from './markdown-editor';
+
 const sourceRoot = new URL('../', import.meta.url);
 
 function stylesheets(directory: URL): string[] {
@@ -37,11 +39,11 @@ describe('touch textarea sizing (HS2-6PC150)', () => {
         .filter(({ body }) => /\bresize:/.test(body) && !/\bresize: none;/.test(body))
         .map((rule) => ({ path, ...rule })),
     );
-    // The details editor, the quick-ticket composer, blocked reason, the attachment gallery, and the
+    // EditorFrame owns Details; the quick-ticket composer, blocked reason, attachment gallery, and the
     // shared native-textarea chrome that notes, note replies, inline feedback, and the Not Working
     // note now share (HS2-FXSMB4); Dev Review was removed (HS2-03PV1C). The field-conflict merge and
     // command editor use Web Awesome textareas that own their sizing (HS2-4GBYYZ, HS2-WNXRG3).
-    expect(resizable.length).toBeGreaterThanOrEqual(5);
+    expect(resizable.length).toBeGreaterThanOrEqual(4);
     for (const { path, selector, body } of resizable) {
       expect({ path, selector, resize: body.match(/resize: [^;]+;/)?.[0] }).toEqual({
         path,
@@ -57,21 +59,15 @@ describe('touch textarea sizing (HS2-6PC150)', () => {
   });
 
   it('sizes the inspector Details editor to its text on every pointer, keeping the grip (HS2-VMZST8)', () => {
-    const inspector = readFileSync(new URL('./ticket-inspector.css', import.meta.url), 'utf8'),
-      editor = readFileSync(new URL('./markdown-editor.css', import.meta.url), 'utf8');
-    expect(inspector).toMatch(
-      /\n\.ticket-inspector__body\[data-presentation\] \{\s*--markdown-editor-source-field-sizing: content;\s*\}/,
-    );
-    expect(editor).toMatch(
-      /markdown-editor--embedded \.markdown-editor__source \{[^}]*height: var\(--markdown-editor-source-height, auto\);[^}]*field-sizing: var\(--markdown-editor-source-field-sizing, var\(--hotsheet-textarea-field-sizing, fixed\)\);[^}]*resize: var\(--hotsheet-textarea-resize, vertical\);/,
-    );
+    const rendered = String(MarkdownEditor({ value: 'Details', mode: 'write', appearance: 'embedded' }));
+    expect(rendered).toContain('data-source-autosize="true" data-source-resize="fine-pointer"');
   });
 
   it('drops stored desktop editor heights on touch so the editors can grow', () => {
     const inspector = readFileSync(new URL('./ticket-inspector.css', import.meta.url), 'utf8'),
       composer = readFileSync(new URL('./quick-ticket-composer.css', import.meta.url), 'utf8');
     expect(inspector).toMatch(
-      /@media \(pointer: coarse\) \{\s*\.ticket-inspector__body\[data-presentation\] \{\s*--markdown-editor-source-height: auto;\s*--ticket-info-panel-blocked-reason-height: auto;\s*--note-card-editor-height: auto;/,
+      /@media \(pointer: coarse\) \{\s*\.ticket-inspector__body\[data-presentation\] \{\s*--ticket-info-panel-blocked-reason-height: auto;\s*--note-card-editor-height: auto;/,
     );
     expect(composer).toMatch(
       /@media \(pointer: coarse\) \{\s*\.quick-ticket-composer__details textarea \{\s*height: auto;\s*min-height: remify\(40px\);/,

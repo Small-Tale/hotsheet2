@@ -57,6 +57,7 @@ export function MarkdownEditorDemo() {
         dirty={markdownValue.value !== markdownSavedValue.value}
         appearance={markdownAppearance.value}
         inset={markdownInset.value}
+        sourceSizing={{ finePointerResize: typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content') }}
       />
       <DemoEvent>{markdownEvent.value}</DemoEvent>
     </CatalogExample>

@@ -55,7 +55,7 @@ import { LiveClaimNotice, type LiveClaimNoticeProps } from './active-claim';
 import { AdvisoryClaimNotice, type AdvisoryClaimNoticeProps } from './advisory-claim-notice';
 import { ConfidenceBadge } from './confidence-badge';
 import { JobsList, type JobsListProps } from './jobs-list';
-import type { MarkdownEditorMode } from './markdown-editor';
+import type { MarkdownEditorMode, MarkdownEditorSourceSizing } from './markdown-editor';
 import type { NoteCardProps } from './note-card';
 import { inspectorToggle, SidebarPane, type SidebarPanelParts } from './sidebar-panel';
 import type { TicketStatus } from './status-badge';
@@ -102,6 +102,7 @@ export interface TicketInspectorProps {
   tagSuggestions?: readonly string[];
   details: string;
   detailsMode?: MarkdownEditorMode;
+  detailsSourceSizing?: MarkdownEditorSourceSizing;
   detailsDirty?: boolean;
   activeTab?: InspectorTab;
   upNext?: boolean;
@@ -235,6 +236,7 @@ export function ticketInspectorPanel({
   tagSuggestions,
   details,
   detailsMode,
+  detailsSourceSizing,
   detailsDirty,
   activeTab: requestedTab = 'info',
   upNext = false,
@@ -666,6 +668,7 @@ export function ticketInspectorPanel({
           composerDraft={composerDraft}
           details={details}
           detailsMode={detailsMode}
+          detailsSourceSizing={detailsSourceSizing}
           detailsDirty={detailsDirty}
           readerPresentation={presentation === 'reader'}
           feedbackNeeded={feedbackNeeded}

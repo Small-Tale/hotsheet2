@@ -730,6 +730,12 @@ last project closure ends the control connection.
     inspector's details editor, the Add tag field, an attachment purpose select, and the ticket
     source repository search. Confirm the page never zooms in on focus. Automated coverage measures
     computed font sizes under Chromium phone emulation, which cannot prove Safari's zoom heuristic.
+    For HS2-6NBH0W, open the real Details editor in the sidebar and reader at wide,
+    medium, phone, and returned-wide sizes. Check flush text alignment, focus, and source text
+    at both reader sizes. Resize the sidebar and reader with a fine pointer, reopen and reload
+    to check their separate stored heights, and verify that a coarse pointer with content-sizing
+    support grows to its text instead. In the MarkdownEditor demo, expand and restore the same
+    draft while the frame keeps the Toolbar above its writing surface.
 15. HS2-Q5TRYD — on a desktop with **classic (always-shown) scrollbars** (macOS "Show scroll
     bars: Always", or Windows), open an AI conversation with a permission request whose command is
     long enough that the card is taller than the dialog (shrink the window). Drag the foreground's

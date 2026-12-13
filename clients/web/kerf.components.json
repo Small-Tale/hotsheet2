@@ -4982,8 +4982,8 @@
           "roles": ["controls"],
           "geometry": {
             "margin": "none",
-            "border": "self",
-            "padding": "self"
+            "border": "none",
+            "padding": "none"
           }
         }
       },

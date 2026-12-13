@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { markdownAppearance, markdownInset, resetMarkdownEditorDemo } from './content-components-demo';
+import { markdownAppearance, markdownInset, markdownMode, resetMarkdownEditorDemo } from './content-components-demo';
 import { MarkdownEditorDemo, MarkdownEditorSettings } from './markdown-editor-demo';
 
 function fakeRoot() {
@@ -21,6 +21,12 @@ describe('MarkdownEditor demo settings (HS2-QBR5HC)', () => {
   beforeEach(() => {
     markdownAppearance.value = 'standalone';
     markdownInset.value = 'padded';
+    markdownMode.value = 'preview';
+  });
+
+  afterEach(() => {
+    markdownMode.value = 'preview';
+    vi.unstubAllGlobals();
   });
 
   it('offers both public variants and a reset action in its settings form', () => {
@@ -30,6 +36,19 @@ describe('MarkdownEditor demo settings (HS2-QBR5HC)', () => {
     expect(settings).toContain('name="markdown-inset"');
     expect(settings).toContain('data-action="reset-settings"');
   });
+
+  it.each([false, true])(
+    'preserves the embedded source resize fallback when field-sizing is %s (HS2-6NBH0W)',
+    (supported) => {
+      vi.stubGlobal('CSS', { supports: () => supported });
+      markdownAppearance.value = 'embedded';
+      markdownMode.value = 'write';
+      const editor = String(MarkdownEditorDemo());
+      expect(editor).toContain('data-source-autosize="true"');
+      if (supported) expect(editor).toContain('data-source-resize="fine-pointer"');
+      else expect(editor).not.toContain('data-source-resize=');
+    },
+  );
 
   it('projects the chosen appearance and inset into the editor, then resets state and live controls', () => {
     markdownAppearance.value = 'embedded';

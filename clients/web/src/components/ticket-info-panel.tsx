@@ -26,7 +26,7 @@ import { ticketFieldConflictNoteId, type TicketFieldConflictPlacement } from '..
 import type { TicketNoteWindow } from '../ticket-note-window';
 import { BlockedBadge } from './blocked-badge';
 import { FeedbackPrompt } from './feedback-prompt';
-import { MarkdownEditor, type MarkdownEditorMode } from './markdown-editor';
+import { MarkdownEditor, type MarkdownEditorMode, type MarkdownEditorSourceSizing } from './markdown-editor';
 import { MarkdownPreview } from './markdown-preview';
 import { type NoteCardProps } from './note-card';
 import { NoteEditor } from './note-editor';
@@ -65,6 +65,7 @@ export interface TicketInfoPanelProps {
   composerDraft?: string;
   details: string;
   detailsMode?: MarkdownEditorMode;
+  detailsSourceSizing?: MarkdownEditorSourceSizing;
   detailsDirty?: boolean;
   readerPresentation?: boolean;
   feedbackNeeded?: boolean;
@@ -187,6 +188,7 @@ function LoadedTicketInfoPanel({
   composerDraft = '',
   details,
   detailsMode = 'preview',
+  detailsSourceSizing,
   detailsDirty = false,
   readerPresentation = false,
   feedbackNeeded = false,
@@ -340,6 +342,7 @@ function LoadedTicketInfoPanel({
                 showExpand={false}
                 label="Ticket details"
                 editable={canEditText}
+                sourceSizing={detailsSourceSizing}
                 attachmentContext={attachmentContext}
                 preview={
                   sidebarDetailsChoices ? (

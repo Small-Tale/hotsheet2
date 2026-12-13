@@ -1637,14 +1637,11 @@ longer contains HS2 store metadata are stale registrations, not user-facing part
   `TicketInspector` reader-presentation variants. The title is the inspector's own
   `.ticket-inspector__title` element (with a `--reader` modifier) rather than a header `h1`
   descendant selector. Persisted editor heights (`ticket-editor-size.ts`) differ per presentation,
-  so the inspector body maps them onto its children's public height tokens instead of sizing
-  their textareas: `MarkdownEditor` reads `--markdown-editor-source-height` (embedded source),
-  `TicketInfoPanel` reads `--ticket-info-panel-blocked-reason-height`, and `NoteCard` reads
-  `--note-card-editor-height`. Each token defaults to `auto`, and a coarse pointer resets all three
-  to `auto` so touch editors grow with their content (HS2-DYAR0S). The body also sets
-  MarkdownEditor's `--markdown-editor-source-field-sizing: content`, so the Details editor opens at its
-  text height with a mouse too (HS2-VMZST8). It reuses the same `ListHeader`/`ListItem`
-  primitives as the left project sidebar for Details, Tags, Notes, Block ticket,
+  so the inspector passes the Details size to Kerf EditorFrame through its typed property
+  (HS2-6NBH0W). A stored fine-pointer height takes precedence, and unsized Details grows with its
+  text. Coarse-pointer browsers with native content sizing ignore the stored height
+  (HS2-DYAR0S, HS2-VMZST8). The blocked reason and note editor keep their own height tokens. The inspector
+  reuses the same `ListHeader`/`ListItem` primitives as the left project sidebar for Details, Tags, Notes, Block ticket,
   and Add note. Headers and content align by their text/icon inset while bordered
   surfaces remain flush below their headers without a second indentation level.
   App-owned spacing follows Kerf's semantic rhythm: 4px inside tight label/action
@@ -1819,7 +1816,8 @@ longer contains HS2 store metadata are stale registrations, not user-facing part
   to edit (non-empty or empty content alike; a click or Enter on a link or other control
   inside the rendered Markdown keeps that control's action, and a double-click's repeat
   press keeps the new editor focused, HS2-H1K9YY), persistent controlled
-  draft, full-surface vertically resizable embedded details with padded text and an
+  draft, a Kerf EditorFrame for standalone, embedded, and expanded editing (HS2-6NBH0W),
+  vertically resizable embedded details with padded text and an
   outer-corner resize handle, inline/expanded presentation, and 150 ms debounced autosave without routine
   Save/Cancel actions. Internal editor controls preserve editing; external blur flushes.
   The embedded appearance reuses the same behavior in inspector and reader without a
@@ -3370,8 +3368,7 @@ HS2-PK1C1X and HS2-M2W2DP cleared the content components' 22 entries. Each fix g
 an own class or configures the child through its props:
 
 - `NoteCard`: `note-card__time` and `note-card__footer`.
-- `MarkdownEditor`: `markdown-editor__source` on the source textarea, so the editor no longer
-  reaches into `MarkdownPreview`.
+- `MarkdownEditor`: Kerf EditorFrame owns native source geometry; the app owns preview focus and edit behavior.
 - `TicketCodeReview`: an own `compare-prompt` and an icon wrapper for layout. The icon is
   sized by LucideIcon `size` and tinted by its `color` prop (HS2-GQ57YW). Commit-summary rules use child combinators, so a commit body's
   Markdown bold and code keep `MarkdownPreview`'s own inherited tone.

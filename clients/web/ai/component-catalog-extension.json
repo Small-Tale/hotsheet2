@@ -1567,8 +1567,8 @@
       "source": "src/components/markdown-editor.tsx",
       "geometry": {
         "margin": "none",
-        "border": "self",
-        "padding": "self"
+        "border": "none",
+        "padding": "none"
       },
       "documentation": "../../docs/ux-components.md"
     },
