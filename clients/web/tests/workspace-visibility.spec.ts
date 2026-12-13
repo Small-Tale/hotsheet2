@@ -261,7 +261,10 @@ test('HS2-W1XEH7 leaves minimized projects out of each workspace unless it shows
   ]);
 });
 
-test('HS2-VYN8Q0 lists minimized projects after the open ones under a Minimized Projects heading', async ({ page }) => {
+test('HS2-VYN8Q0 lists minimized projects after the open ones under a Minimized Projects heading', async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 1440, height: 900 });
   const strip = await openTwoProjects(page);
   // Minimize the first tab, so tab order alone would list it first.
@@ -291,19 +294,69 @@ test('HS2-VYN8Q0 lists minimized projects after the open ones under a Minimized 
   await agentRow.click();
   await expect(agentRow).toContainText('Visible');
   await expect(grid.locator('[data-terminal-key$=":demo-agent"]')).toHaveCount(1);
-  const capture = 'target/visual-captures/hs2-vyn8q0';
-  await dialog.screenshot({ path: `${capture}/light-wide.png`, animations: 'disabled' });
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await dialog.screenshot({ path: `${capture}/dark-wide.png`, animations: 'disabled' });
-  await page.setViewportSize({ width: 960, height: 800 });
-  await dialog.screenshot({ path: `${capture}/dark-medium.png`, animations: 'disabled' });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(heading).toBeVisible();
-  await page.screenshot({ path: `${capture}/dark-narrow.png`, animations: 'disabled' });
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.screenshot({ path: `${capture}/light-narrow.png`, animations: 'disabled' });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await dialog.screenshot({ path: `${capture}/light-wide-return.png`, animations: 'disabled' });
+  // Measure the labels and icon bounds, since the ListHeader and ListItem boxes were
+  // already aligned before Kerf fixed the title-action's inset (HS2-HYGNH0, KF-3S0215).
+  const measurements = [];
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const [label, width, height] of [
+      ['wide', 1440, 900],
+      ['medium', 960, 800],
+      ['narrow', 390, 844],
+      ['wide-return', 1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(heading).toBeVisible();
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise<void>((ready) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              ready();
+            }),
+          ),
+        );
+      });
+      const columns = await dialog.evaluate((surface) => {
+        const labelLeft = (label: Element) => {
+          const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+          for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+            const start = text.textContent?.search(/\S/) ?? -1;
+            if (start < 0) continue;
+            const range = document.createRange();
+            range.setStart(text, start);
+            range.setEnd(text, start + 1);
+            return range.getBoundingClientRect().left;
+          }
+          throw new Error('Workspace Visibility heading has no rendered label');
+        };
+        const projects = Array.from(surface.querySelectorAll('[data-component="list-header"] [data-project-id]'));
+        const minimized = surface.querySelector(
+          '[data-terminal-visibility-minimized] > [data-component="list-header"]',
+        );
+        const icons = Array.from(surface.querySelectorAll('[data-action="toggle-terminal-visibility"] svg'));
+        if (!minimized) throw new Error('Workspace Visibility has no Minimized Projects heading');
+        return {
+          width: window.innerWidth,
+          projects: projects.map(labelLeft),
+          minimized: labelLeft(minimized),
+          icons: icons.map((icon) => icon.getBoundingClientRect().left),
+        };
+      });
+      const position = `${colorScheme} ${label} (${width}px)`;
+      expect(columns.width, position).toBe(width);
+      expect(columns.projects, position).toHaveLength(2);
+      expect(columns.icons, position).toHaveLength(4);
+      const starts = [...columns.projects, columns.minimized, ...columns.icons];
+      expect(Math.max(...starts) - Math.min(...starts), position).toBeLessThanOrEqual(1);
+      measurements.push({ colorScheme, label, ...columns });
+      await dialog.screenshot({ path: testInfo.outputPath(`${colorScheme}-${label}.png`), animations: 'disabled' });
+    }
+  }
+  await testInfo.attach('workspace-visibility-heading-column', {
+    body: JSON.stringify(measurements, null, 2),
+    contentType: 'application/json',
+  });
   // Show minimized off again: the heading and the minimized section leave together.
   await dialog.getByRole('checkbox', { name: 'Show minimized' }).uncheck();
   await expect(heading).toHaveCount(0);
