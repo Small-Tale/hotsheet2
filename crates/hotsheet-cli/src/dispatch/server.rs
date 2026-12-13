@@ -75,9 +75,6 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
     }
 }
 
-/// Run the server for this store in the foreground by exec'ing the sibling
-/// `hotsheet-server` binary (the CLI stays free of a server dependency). Detached +
-/// supervised start is client-owned (HS2-59 / HS2-4072GM).
 /// The explicit-stop flags of `serve` (HS2-9AWEX5 adds `force`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ServeStop {
@@ -86,6 +83,9 @@ pub(crate) struct ServeStop {
     pub force: bool,
 }
 
+/// List known servers, or run the installed server for a start or stop request.
+/// Wait for the installed server child to exit and report an unsuccessful exit.
+/// Detached and supervised starts are client-owned (HS2-59 / HS2-4072GM).
 pub(crate) fn cmd_serve(
     path: &Path,
     bind: &str,

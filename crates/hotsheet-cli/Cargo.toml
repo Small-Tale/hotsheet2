@@ -1,6 +1,6 @@
 [package]
 name = "hotsheet-cli"
-description = "Hot Sheet 2 command-line interface: init/new/ls/show/import."
+description = "Command-line interface for Hot Sheet 2 projects, ticket stores, and server operations."
 edition.workspace = true
 version.workspace = true
 license.workspace = true

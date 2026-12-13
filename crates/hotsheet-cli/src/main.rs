@@ -980,8 +980,8 @@ enum Cmd {
     /// An unregistered checkout uses the selected store. AI tools can read the worklist
     /// without the API. The server also regenerates it when tickets change.
     Worklist,
-    /// Run the Hot Sheet server for this store in the foreground (execs the sibling
-    /// `hotsheet-server` binary). Detached/supervised start is client-owned (HS2-4072GM).
+    /// Run the installed Hot Sheet server for this store as a child and wait for it to exit.
+    /// Detached and supervised starts are client-owned (HS2-4072GM).
     Serve {
         /// Address to bind. Loopback defaults to HTTP; off-loopback defaults to mTLS.
         /// An explicit remote transport may override either default (HS2-W4JJJE).
