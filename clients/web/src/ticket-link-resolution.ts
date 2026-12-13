@@ -129,6 +129,7 @@ export function resolveTicketLink(
   reference: TicketLinkReference,
   projects: readonly TicketLinkProject[],
   activeProjectId: string,
+  incomplete = false,
 ): TicketLinkResolution {
   const candidates = reference.projectId
     ? projects.filter((item) => item.id === reference.projectId)
@@ -155,7 +156,12 @@ export function resolveTicketLink(
   if (copies.length === 1) return { kind: 'open', reference, match: copies[0] };
   if (copies.length > 1) return { kind: 'choose', reference, matches: copies };
   const projectLabel = reference.projectId ? ` in project ${reference.projectId}` : '';
-  return { kind: 'not_found', reference, message: `No exact match for ${reference.slug}${projectLabel}.` };
+  const missing = `No exact match for ${reference.slug}${projectLabel}`;
+  return {
+    kind: 'not_found',
+    reference,
+    message: incomplete ? `Search results may be incomplete. ${missing} was returned.` : `${missing}.`,
+  };
 }
 
 export function ticketLinkMatchKey(match: Pick<TicketLinkMatch, 'projectId' | 'qualifiedId'>): string {

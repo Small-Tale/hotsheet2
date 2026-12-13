@@ -3740,7 +3740,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   unlinked (HS2-5T33YV). Activating one searches exact slugs across every open project:
   one match opens an exact reader layer above the current inspector or reader,
   no match reports a transient toast, and multiple matches open a compact source chooser
-  rather than the advanced-search surface. Copies of one ticket open in several tabs (for
+  rather than the advanced-search surface. If a source failed or returned partial or
+  truncated candidates, a miss toast says that the search may be incomplete. Delivered
+  exact matches remain usable with an incomplete-search warning. Canceling a lookup
+  discards its late feedback (HS2-34GBG0). Copies of one ticket open in several tabs (for
   example a local and a remote clone of one project) are one match, not a choice: matches
   with the same slug and the same Hot Sheet ticket ULID (`native_id`, minted once and
   carried by sync, while each clone's store hash differs) open the best copy directly. The
@@ -4074,7 +4077,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   ticket has no follow-ups yet. It opens
   "Link Follow-Up to <slug>". The inspected ticket is the source. The person searches
   every open project for the target with `TicketReferencePicker`, the picker the close
-  dialog's duplicate target also uses. Results never include the source. Link Follow-Up
+  dialog's duplicate target also uses. The duplicate picker keeps the delivered matches
+  and warns when the checkout's response was partial or truncated (HS2-34GBG0).
+  Results never include the source. Link Follow-Up
   posts both qualified `@project/connection:native` references to the target checkout's
   idempotent `follow-up-links` route, which `hotsheet-cli link-follow-up` and MCP
   `hotsheet_link_follow_up` also call. Choosing a ticket that is already a follow-up is

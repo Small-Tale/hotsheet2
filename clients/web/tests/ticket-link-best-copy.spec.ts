@@ -102,7 +102,7 @@ function stores(remoteUpdatedAt: string) {
   };
 }
 
-async function bestCopyFixture(page: Page, remoteUpdatedAt: string) {
+async function bestCopyFixture(page: Page, remoteUpdatedAt: string, details = sourceDetails) {
   const tickets = stores(remoteUpdatedAt),
     fullReads: string[] = [];
   await page.addInitScript(
@@ -178,7 +178,7 @@ async function bestCopyFixture(page: Page, remoteUpdatedAt: string) {
         ? route.fulfill({
             json: {
               ...ticket,
-              details: ticket === source ? sourceDetails : `${ticket.title}.`,
+              details: ticket === source ? details : `${ticket.title}.`,
               notes: [],
               attachments: [],
               store: remote ? `/stores/${checkout}.hs2` : local.stores[0],
@@ -263,4 +263,74 @@ test('a slug naming different tickets in local and remote tabs still asks which 
   await expect(choice(page)).toHaveAttribute('open', '');
   await expect(choice(page).getByRole('button').filter({ hasText: 'Local ticket reusing a slug' })).toHaveCount(1);
   await expect(choice(page).getByRole('button').filter({ hasText: 'Remote ticket reusing a slug' })).toHaveCount(1);
+});
+
+const truncatedLink = 'HS2-OMIT01';
+const missingLink = 'HS2-MISS01';
+const linkSearch = '**/__hotsheet/project-api/alpha/**';
+const incompleteToast = 'Search results may be incomplete. No exact match for HS2-OMIT01 was returned.';
+
+function isTruncatedLinkSearch(url: string) {
+  const request = new URL(url);
+  return (
+    request.pathname.startsWith(`${local.apiPath}/`) &&
+    request.pathname.endsWith('/tickets') &&
+    request.searchParams.get('text') === truncatedLink
+  );
+}
+
+test('a linked miss explains when the bounded lookup was truncated (HS2-34GBG0)', async ({ page }) => {
+  const { fullReads } = await bestCopyFixture(
+    page,
+    EARLIER,
+    `${sourceDetails} Omitted ticket: ${truncatedLink}. Missing ticket: ${missingLink}.`,
+  );
+  const rows = Array.from({ length: 500 }, (_, index) =>
+    row(localConnection, ulid(String(index)), `HS2-OTHER${index}`, `Title mentions ${truncatedLink}`),
+  );
+  await page.route(linkSearch, (route) => {
+    if (!isTruncatedLinkSearch(route.request().url())) return route.fallback();
+    expect(new URL(route.request().url()).searchParams.get('limit')).toBe('500');
+    return route.fulfill({ json: rows, headers: { 'x-hotsheet-truncated': 'true' } });
+  });
+  const inspector = await openSource(page);
+  const readsBeforeLookup = [...fullReads];
+  await inspector.getByRole('link', { name: missingLink, exact: true }).click();
+  await expect(page.getByText(`No exact match for ${missingLink}.`, { exact: true })).toBeVisible();
+  await inspector.getByRole('link', { name: truncatedLink, exact: true }).click();
+  await expect(page.getByText(incompleteToast, { exact: true })).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByText(`No exact match for ${truncatedLink}.`, { exact: true })).toHaveCount(0);
+  await expect(choice(page).and(page.locator('[open]'))).toHaveCount(0);
+  expect(fullReads).toEqual(readsBeforeLookup);
+});
+
+test('a canceled linked lookup does not publish late truncation feedback (HS2-34GBG0)', async ({ page }) => {
+  await bestCopyFixture(page, EARLIER, `${sourceDetails} Omitted ticket: ${truncatedLink}.`);
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(linkSearch, async (route) => {
+    if (!isTruncatedLinkSearch(route.request().url())) return route.fallback();
+    await gate;
+    return route.fulfill({ json: [], headers: { 'x-hotsheet-truncated': 'true' } });
+  });
+  try {
+    const inspector = await openSource(page);
+    const loading = page.getByRole('dialog', { name: `Opening ${truncatedLink}` });
+    await inspector.getByRole('link', { name: truncatedLink, exact: true }).click();
+    await expect(loading).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(loading).toHaveCount(0);
+    const response = page.waitForResponse((response) => isTruncatedLinkSearch(response.url()));
+    release();
+    await (await response).finished();
+    // Let the canceled open's completed request and the queued render settle.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.getByText(incompleteToast, { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-component="app-error"]')).toHaveCount(0);
+    await expect(inspector.getByRole('link', { name: truncatedLink, exact: true })).toBeVisible();
+  } finally {
+    release();
+  }
 });
