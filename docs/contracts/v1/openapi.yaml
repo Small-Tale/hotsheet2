@@ -4,9 +4,14 @@ info:
   version: 1.0.0
   description:
     Server-owned contracts consumed by browser and native clients. Paths are relative to the Hot Sheet server origin or
-    the checkout-scoped bridge origin. Unknown response members may be added without changing this contract version.
+    the checkout-scoped bridge origin. Unknown response members may be added without changing this contract version. The
+    default credential alternatives apply to protected routes. Individual routes can override these alternatives or
+    require additional permissions, such as a write grant or host access.
 security:
   - HotsheetSecret: []
+  - ClientCertificate: []
+  - RemoteSessionCookie: []
+  - RemoteSessionBearer: []
 paths:
   /compatibility:
     get:
@@ -6154,14 +6159,16 @@ paths:
     get:
       operationId: subscribeChanges
       description:
-        WebSocket upgrade. Pass secret as a query parameter because browser WebSocket clients cannot set the usual
-        secret header. Each text frame is one change event; this transport has no initial replay.
+        WebSocket upgrade. A paired browser must send its registered Origin. Each text frame is one change event; this
+        transport has no initial replay.
       security:
         - HotsheetQuerySecret: []
+        - ClientCertificate: []
+        - RemoteSessionCookie: []
+        - RemoteSessionBearer: []
       parameters:
         - name: secret
           in: query
-          required: true
           schema:
             type: string
         - name: checkout
@@ -17201,6 +17208,9 @@ paths:
       operationId: attach_terminal
       security:
         - HotsheetQuerySecret: []
+        - ClientCertificate: []
+        - RemoteSessionCookie: []
+        - RemoteSessionBearer: []
       responses:
         '101':
           description: WebSocket upgrade with binary PTY frames and optional JSON control frames.
@@ -17222,15 +17232,61 @@ paths:
             text/plain:
               schema:
                 type: string
-      description:
-        WebSocket upgrade. First binary frame replays scrollback; later binary frames stream PTY output. Viewer binary
-        or text frames are PTY input. A text JSON frame may carry resize or terminal_ping control.
+      description: WebSocket upgrade. Attach can write to the PTY and requires a read-write grant when using a
+        certificate or paired session. A paired browser also sends its registered Origin and CSRF proof, through the
+        hs2_remote_csrf cookie or X-Hotsheet-CSRF header.
+
+        Without replay negotiation, the first binary frame replays scrollback and a later replacement starts with
+        `{"terminal_replay":"replace"}`. In the framed protocol a JSON `terminal_frame` header precedes each replay
+        payload. Its `kind` is `replay`, `replace`, `resume`, or `tail`. It gives the `encoding` (`identity` or
+        `deflate-raw`) and uncompressed `bytes`, with `stream` and `end_offset` when a stream position is available. A
+        `tail` is followed by a `replace` before live output. Live output streams in unframed binary chunks.
+
+        Malformed or unsupported replay parameter values disable the corresponding options.
+
+        Viewer binary and ordinary text are PTY input. Viewer JSON control frames carry `resize` (with `viewer_id`,
+        `cols`, and `rows`) or `terminal_ping`. The server announces liveness with `{"terminal_liveness":1}` and echoes
+        the probe sequence in `terminal_pong`. The `pty_size` control reports `cols` and `rows`, with `driven_by`,
+        `answered_by`, and optional `pty_backend` alongside it. A terminal that ends closes with code 4000 after sending
+        its final output.
       parameters:
         - name: secret
           in: query
-          required: true
           schema:
             type: string
+        - name: replay_protocol
+          in: query
+          description: A version of 2 or greater opts into framed replay. Omit it for legacy framing.
+          schema:
+            type: integer
+            minimum: 2
+        - name: replay_max_bytes
+          in: query
+          description: Maximum number of uncompressed bytes in a framed replay payload, with a parser-safe start.
+          schema:
+            type: integer
+            minimum: 1
+        - name: replay_encoding
+          in: query
+          description: Opt into raw deflate for framed replay. The actual encoding is announced in each frame header.
+          schema:
+            type: string
+            enum: [deflate-raw]
+        - name: resume_from
+          in: query
+          description:
+            Last applied position in the form `<hex stream id>:<decimal end offset>`. A retained position in the same
+            stream can resume within the byte cap. Otherwise the server sends a fresh replay.
+          schema:
+            type: string
+        - name: replay_tail_bytes
+          in: query
+          description:
+            Maximum number of bytes in the optional initial tail. A replay larger than twice this size can send a
+            parser-safe tail and then replace it with the requested replay.
+          schema:
+            type: integer
+            minimum: 1
     parameters:
       - name: id
         in: path
@@ -20938,6 +20994,27 @@ paths:
         '403': *a4
         '409': *a4
         '410': *a4
+        '429':
+          description: Too many failed resource-claim token attempts from this peer address.
+          headers:
+            Retry-After:
+              description: Number of seconds to wait before retrying.
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, code, retry_after_seconds]
+                properties:
+                  error:
+                    type: string
+                  code:
+                    const: rate_limited
+                  retry_after_seconds:
+                    type: integer
+                    minimum: 1
         '501': *a4
         default: *a4
   /projects/follow-relocation:
@@ -22333,10 +22410,18 @@ components:
       type: apiKey
       in: header
       name: X-Hotsheet-Secret
+    ClientCertificate:
+      type: mutualTLS
+      description: A trusted client certificate on the configured mutual TLS listener, subject to its grant.
     RemoteSessionCookie:
       type: apiKey
       in: cookie
       name: hs2_remote_session
+      description: A paired browser session. Mutations also require the registered Origin and CSRF proof.
+    RemoteSessionBearer:
+      type: http
+      scheme: bearer
+      description: A paired machine credential, subject to the paired device's granted role.
     HotsheetQuerySecret:
       type: apiKey
       in: query
