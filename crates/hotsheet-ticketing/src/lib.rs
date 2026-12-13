@@ -2,8 +2,9 @@
 //!
 //! The ticketing engine is independent of plugin, AI-tool and terminal crates
 //! (`docs/12-code-organization-and-testing.md` §12.2.1). Its public API is
-//! **synchronous** (docs/09 §9.12), and it reaches the outside world only through
-//! the injected [`ports`].
+//! **synchronous** (docs/09 §9.12). Deterministic operations such as ticket ID
+//! minting can take injected [`ports`]. The filesystem-backed store and sync
+//! workflows also access the filesystem and Git, generate store IDs and read time.
 
 use hotsheet_model::Ulid;
 
@@ -167,9 +168,9 @@ pub use wire::{ApiNote, ApiTicket, TicketRow};
 
 /// Mint a new ticket ULID from an injected clock + rng.
 ///
-/// The core never reads the wall clock or a global rng directly — both come through
-/// ports so tests are deterministic (`docs/12` §12.1). IDs are ULIDs: no central
-/// sequence, mintable offline, k-sortable (`docs/02` §2.4).
+/// Supplied time and randomness make this operation deterministic in tests
+/// (`docs/12` §12.1). ULIDs are k-sortable and can be minted offline without a
+/// central sequence (`docs/02` §2.4).
 pub fn mint_ulid(clock: &dyn Clock, rng: &mut dyn Rng) -> Ulid {
     Ulid::from_parts(clock.now_ms(), rng.next_u128())
 }

@@ -1,10 +1,10 @@
-//! Global secret registry backed by the operating-system credential store.
+//! Global secret registry backed by machine-local encrypted storage.
 //!
-//! Secret values never enter Hot Sheet settings or the ticket store. The global registry
-//! persists only provider metadata under `${HOTSHEET_HOME}/keys.json`; values live in the
-//! macOS Keychain, Linux Secret Service, or Windows Credential Manager. A provider-specific
-//! environment variable is the only fallback and is read-only/explicit — there is no
-//! plaintext-on-disk fallback.
+//! The machine home's `keys.json` records only provider metadata. Provider
+//! secret values are AES-256-GCM envelopes under `machine-secrets/`, with keys
+//! derived from a master held by the native credential store. Legacy per-account
+//! native items can be migrated when no envelope exists. Ordinary provider-key
+//! reads honor an explicit environment override before consulting storage.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -78,7 +78,7 @@ pub trait SecretStore {
     fn delete(&self, account: &str) -> Result<bool, SecretError>;
 }
 
-/// Native process adapter. Arguments never contain secret material; writes use stdin.
+/// Machine-local encrypted backend with its master key in the native credential store.
 pub struct OsKeychain;
 
 /// The same native master/envelopes, with an explicit machine home rather than process globals.

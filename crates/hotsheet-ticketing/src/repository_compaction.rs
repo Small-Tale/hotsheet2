@@ -1,7 +1,9 @@
-//! Read-only planning for reclaiming attachment history in a dedicated Git ticket store.
+//! Plan and execute attachment-history compaction for a dedicated Git ticket store.
 //!
-//! A plan never edits a ticket or repository. Its fingerprint binds the selected payloads
-//! to the current Git head so execution can reject stale previews.
+//! Read-only planning binds the selected payloads to the current Git head.
+//! Execution revalidates the preview and requires exact confirmation, keeps a
+//! mirror backup, and rewrites a disposable clone. Publishing the replacement
+//! branch uses a lease on the reviewed origin head.
 
 use crate::store::{FsStore, StoreError, lock_git_transaction, lock_history_sync};
 use hotsheet_model::{AttachmentActorRole, Note, NoteActor, NoteKind, Status, Timestamp, Ulid};
