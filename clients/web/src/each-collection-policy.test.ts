@@ -53,6 +53,7 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/ai-tool-settings.tsx#AiToolSettings': [2, 'settings'],
   'components/attachment-gallery.tsx#AnnotationShape': [1, 'dialog'],
   'components/attachment-gallery.tsx#AttachmentGallery': [8, 'dialog'],
+  'components/attachment-repair-dialog.tsx#AttachmentRepairDialog': [1, 'dialog'],
   'components/automation-settings.tsx#AutomationSettings': [1, 'settings'],
   'components/away-digest-dialog.tsx#AwayDigestDialog': [1, 'dialog'],
   'components/bulk-ticket-dialog.tsx#BulkTicketDialog': [1, 'dialog'],
