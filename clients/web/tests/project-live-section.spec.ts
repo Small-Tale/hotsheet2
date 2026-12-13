@@ -992,12 +992,18 @@ test('HS2-JR5ADM leaves the branch row fixed when the CI clock changes format @c
  */
 const liveFlow = (live: Locator) =>
   live.evaluate((section) => {
-    const row = section.querySelector<HTMLElement>('[data-live-compact-row]')!,
-      style = getComputedStyle(row),
-      box = row.getBoundingClientRect();
+    const row = section.querySelector<HTMLElement>('[data-live-compact-row]');
+    // HS2-B08M4X: the section can be replaced after the waiting pill was visible. A stale
+    // element has zero geometry and empty computed padding, even if its markup still has pills.
+    if (!row?.isConnected || row.getClientRects().length === 0) return null;
+    const style = getComputedStyle(row),
+      box = row.getBoundingClientRect(),
+      left = box.left + parseFloat(style.paddingLeft),
+      right = box.right - parseFloat(style.paddingRight);
+    if (box.width <= 0 || box.height <= 0 || !Number.isFinite(left) || !Number.isFinite(right)) return null;
     return {
-      left: box.left + parseFloat(style.paddingLeft),
-      right: box.right - parseFloat(style.paddingRight),
+      left,
+      right,
       gap: parseFloat(style.columnGap) || 0,
       chips: Array.from(row.querySelectorAll<HTMLElement>('[data-live-chip]')).map((chip) => {
         const rect = chip.getBoundingClientRect();
@@ -1039,7 +1045,17 @@ test('HS2-T1N4H8 flows the compact Live pills side by side and wraps only when n
       separator = rail.getByRole('separator', { name: 'Resize Sidebar rail' });
     const flows = async (label: string) => {
       await expect(live.locator('[data-live-chip="waiting"]')).toBeVisible({ timeout: 30_000 });
-      const flow = await liveFlow(live);
+      const sample: { value: Awaited<ReturnType<typeof liveFlow>> } = { value: null };
+      await expect
+        .poll(
+          async () => {
+            sample.value = await liveFlow(live);
+            return sample.value !== null;
+          },
+          { message: `${label}: Live row has connected, rendered geometry` },
+        )
+        .toBe(true);
+      const flow = sample.value!;
       expect(flow.chips.length, label).toBeGreaterThan(1);
       for (const [index, chip] of flow.chips.entries()) {
         // Every chip, truncated or not, stays inside the row.
