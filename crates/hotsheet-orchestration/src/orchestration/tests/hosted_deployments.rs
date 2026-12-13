@@ -7,9 +7,9 @@ use std::time::{Duration, Instant};
 use hotsheet_ticketing::orchestration::{Coverage, GateKind, GateState, TargetAction};
 use serde_json::json;
 
-use super::gates::{CI, Scripted, deploy, judge, link, sha, verdict, with_run};
+use super::gates::{CI, Scripted, deploy, judge, link, sha, verdict, with_run, with_run_on};
 use super::hosted_gates::{git_remote, remote};
-use super::tickets::worker;
+use super::tickets::{machine_in, unsupported, worker};
 use super::*;
 
 fn git(root: &Path, args: &[&str]) -> String {
@@ -28,7 +28,7 @@ fn commit_script(root: &Path, script: &str, exit: i32, log: &Path) -> String {
     std::fs::write(
         &path,
         format!(
-            "#!/bin/sh\n{script} \"$1\" \"$(pwd)\" >> '{}'\nexit {exit}\n",
+            "#!/bin/sh\n{script} \"$1\" \"$(pwd -P)\" >> '{}'\nexit {exit}\n",
             log.display()
         ),
     )
@@ -59,12 +59,27 @@ fn lines(path: &Path) -> Vec<String> {
 
 #[test]
 fn hs2_g3vak4_the_targets_tracked_script_runs_once_at_the_gate_commit() {
+    tracked_script_runs_once(tempfile::tempdir().unwrap());
+}
+
+#[test]
+fn hs2_4dfzpt_deployment_worktree_identity_accepts_a_symlinked_temp_root() {
+    let scratch = tempfile::tempdir().unwrap();
+    let real_root = scratch.path().join("physical");
+    std::fs::create_dir(&real_root).unwrap();
+    let alias = scratch.path().join("alias");
+    std::os::unix::fs::symlink(&real_root, &alias).unwrap();
+    tracked_script_runs_once(tempfile::tempdir_in(alias).unwrap());
+}
+
+fn tracked_script_runs_once(root: tempfile::TempDir) {
     let mut rng = Rng(100);
     let mut tx = Transaction {
         clock: &Clock,
         rng: &mut rng,
     };
-    let (mut m, run) = with_run(
+    let (mut m, run) = with_run_on(
+        machine_in(root, 10, false, unsupported, None),
         &[TargetAction::GatesObserve, TargetAction::DeploymentsRun],
         &mut tx,
     );
@@ -149,12 +164,15 @@ fn hs2_g3vak4_the_targets_tracked_script_runs_once_at_the_gate_commit() {
     let ran = lines(&log);
     assert_eq!(ran.len(), 1, "{ran:?}");
     assert!(ran[0].starts_with("v1 beta "), "{ran:?}");
+    // Resolve the physical fixture home because the deployment worktree has already been removed.
     let worktree = m
         .home
+        .canonicalize()
+        .unwrap()
         .join(DEPLOYMENT_WORKTREES_DIRECTORY)
         .join(&m.target.id)
         .join(&started.gate.gate_id);
-    assert!(ran[0].ends_with(&worktree.display().to_string()));
+    assert_eq!(ran[0].strip_prefix("v1 beta "), worktree.to_str());
     assert!(!worktree.exists());
     // The same request again runs nothing.
     m.runtime

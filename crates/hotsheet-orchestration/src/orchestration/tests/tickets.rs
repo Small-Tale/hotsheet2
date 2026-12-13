@@ -166,7 +166,22 @@ pub(super) fn machine_with(
     error: fn(&str) -> ProviderError,
     events: Option<Arc<dyn TargetEvents>>,
 ) -> Machine {
-    let root = tempfile::tempdir().unwrap();
+    machine_in(
+        tempfile::tempdir().unwrap(),
+        server,
+        with_external,
+        error,
+        events,
+    )
+}
+
+pub(super) fn machine_in(
+    root: tempfile::TempDir,
+    server: u128,
+    with_external: bool,
+    error: fn(&str) -> ProviderError,
+    events: Option<Arc<dyn TargetEvents>>,
+) -> Machine {
     let home = root.path().join("home");
     std::fs::create_dir(&home).unwrap();
     let checkouts = CheckoutRegistry::new(home.join("checkouts.json"));

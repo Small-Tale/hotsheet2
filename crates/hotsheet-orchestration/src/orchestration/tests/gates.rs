@@ -125,7 +125,14 @@ pub(super) fn verdict(
 /// A machine with a dispatched run on its target, and a remembered rule for each of
 /// the acting `actions` (HS2-XHQ1EH).
 pub(super) fn with_run(actions: &[TargetAction], tx: &mut Transaction<'_>) -> (Machine, String) {
-    let m = machine(10, false, unsupported);
+    with_run_on(machine(10, false, unsupported), actions, tx)
+}
+
+pub(super) fn with_run_on(
+    m: Machine,
+    actions: &[TargetAction],
+    tx: &mut Transaction<'_>,
+) -> (Machine, String) {
     let mut granted = vec![TargetAction::TicketsRead, TargetAction::WorkStart];
     granted.extend_from_slice(actions);
     bind_and_allow(&m, 1, &granted, tx);
