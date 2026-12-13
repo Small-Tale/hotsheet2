@@ -12255,7 +12255,7 @@
           "name": "WorkspaceControls"
         }
       ],
-      "sourceLinks": ["src/components/workspace-controls.tsx"],
+      "sourceLinks": ["src/components/workspace-controls.tsx", "src/components/workspace-controls.css"],
       "composition": {
         "parents": {
           "mode": "any",

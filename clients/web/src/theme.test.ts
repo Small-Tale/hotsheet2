@@ -240,7 +240,7 @@ describe('shared client theme', () => {
         /font:\s*(?:\d+\s+)?\d*\.?\d+(?:px|rem|em)\b/,
       );
     }
-    expect(css(resolve(sourceRoot, 'components/workspace-header.css'))).toMatch(
+    expect(css(resolve(sourceRoot, 'components/workspace-controls.css'))).toMatch(
       /view-mode-switcher__badge[^}]*font-size: var\(--wa-font-size-3xs\)/,
     );
     expect(css(tokenPath)).toContain('--hs-reader-text-scale: 1.5;');

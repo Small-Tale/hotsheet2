@@ -455,7 +455,14 @@ describe('WorkspaceHeader', () => {
     expect(markup).toContain('class="view-mode-switcher__badge" aria-hidden="true">7</span>');
     expect(markup.match(/data-action="set-view-mode"/g)).toHaveLength(5);
     expect(markup).not.toContain('data-workspace-search="true"');
-    const css = readFileSync(resolve(import.meta.dirname, 'workspace-header.css'), 'utf8');
+  });
+
+  it('keeps the view-mode switcher styles with WorkspaceControls (HS2-XK6HJ3)', () => {
+    const css = readFileSync(resolve(import.meta.dirname, 'workspace-controls.css'), 'utf8');
+    expect(readFileSync(resolve(import.meta.dirname, 'workspace-header.css'), 'utf8')).not.toContain(
+      '.view-mode-switcher__',
+    );
+    expect(css).toMatch(/\.view-mode-switcher__content \{[^}]*position: relative;/);
     expect(css).toMatch(
       /\.view-mode-switcher__badge \{[^}]*min-width: remify\(14\.4px\);[^}]*padding: remify\(1px\) remify\(5px\);/,
     );

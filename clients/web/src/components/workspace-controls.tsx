@@ -1,4 +1,5 @@
 import './workspace-header.css';
+import './workspace-controls.css';
 
 import { foregroundColorVar, px } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
