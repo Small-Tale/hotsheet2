@@ -6762,6 +6762,15 @@ transition history (HS2-XKXE7V).
   It has no dismiss and clears when a sync publishes again. The state contract is
   [02](02-ticket-storage.md) §2.12.2.
 
+  **Keep general sync recovery explicit (HS2-4VPTR5).** The strip presents the
+  server's headless next step for restoring saved writes, aborting a stalled
+  rebase or merge, and adopting a resolved history. The person runs the chosen
+  command against the named store. Restore applies a selected backup ref, abort
+  ends the current replay, and adopt selects a resolved commit. The command
+  checks the current store state before acting, including when the strip is
+  displaying an earlier report. The [guided oversized attachment repair](02-ticket-storage.md#2122-sync-health-publication-failures-and-recovery)
+  has its own preview, backup and confirmation workflow (HS2-VYPTN0).
+
 - **Group registry publication failures (HS2-VFYSQK):** the group-list read the client
   already makes (on project load, after each group operation, and on a
   `group_registry_sync` change event for the shown project, HS2-1CWD0H) carries
