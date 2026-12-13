@@ -522,6 +522,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/terminal-project-scope.ts # Host-wide terminal ownership projection into the most-specific open project root
     src/components/terminal-ticket-rail.tsx # Compact terminal-dashboard ticket/notification rail with project selection and push/pop inspector navigation
     src/components/note-card.tsx # Kind-specific NoteCard (re-exports ConfidenceBadge for older imports)
+    src/ticket-note-window.ts # HS2-7G2YV1 note-card batches and explicit targets for each inspector or reader; ticket-notes.tsx renders only the exposed cards
     src/components/note-repair-review.tsx + src/note-repair-proposal.ts + src/note-repair-conversation.ts # the conversation's note repair question, strict note-level proposal parsing, and when to ask (HS2-5E8Y9R, HS2-YP9WXV)
     src/components/priority-presentation.ts # Shared ticket priority labels, Lucide icons, and --hs-priority-* tokens read by TicketRow and TicketPrioritySelect
     src/components/ticket-row.tsx # TicketList/board/Workers ticket summary composed from Kerf SummaryRow (beta.112): option/drag root, state rail, title/trailing meta, metadata, and list-edge selection; app CSS owns ticket identity/action details (HS2-9Y3V3T, HS2-E9SR7R)

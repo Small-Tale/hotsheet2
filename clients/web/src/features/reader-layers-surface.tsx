@@ -39,6 +39,7 @@ import { ticketUpNextDisabledReason } from '../ticket-bulk-operations';
 import { type TicketFieldConflict } from '../ticket-field-reconciliation';
 import type { FollowUpLinkAvailability } from '../ticket-follow-up-link';
 import type { TicketMilestoneFields } from '../ticket-milestone-fields';
+import type { TicketNoteWindows } from '../ticket-note-window';
 import type { PendingTicketReader } from '../ticket-reader-pending';
 import { linkedReaderCanUpdate, type TicketReaderFrame } from '../ticket-reader-stack';
 import { type TicketTitleEditSurface } from '../ticket-title-editing';
@@ -102,6 +103,7 @@ export interface ReaderLayersSurfaceDependencies {
   ticketJobs?: (projectId: string, ticket: WireTicketRow) => JobsListProps | undefined;
   advisoryClaimNotice: (ticket: WireTicketRow) => AdvisoryClaimNoticeProps | undefined;
   newNoteDraft: Signal<string>;
+  noteWindows?: TicketNoteWindows;
   notes: (ticket: FullTicket) => {
     readonly id: string;
     readonly kind: 'regular' | 'activity' | 'feedback_needed' | 'feedback_draft' | 'status';
@@ -201,6 +203,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     ticketJobs,
     advisoryClaimNotice,
     newNoteDraft,
+    noteWindows,
     notes,
     pendingOperationsFor,
     priority,
@@ -282,6 +285,7 @@ export function createReaderLayersSurface(dependencies: ReaderLayersSurfaceDepen
     return {
       slug: ticket.slug,
       ticketKey: ticket.qualified_id,
+      noteWindows,
       title: ticket.title,
       titleEditing: titleOwner && titleEditingSurface.value === 'reader',
       titleDraft: titleOwner ? titleDraft.value : ticket.title,

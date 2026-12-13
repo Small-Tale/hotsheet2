@@ -23,6 +23,7 @@ import { parseFeedbackChoices } from '../feedback-choices';
 import { DETAILS_FEEDBACK_ID, detailsRequestFeedback } from '../feedback-needed';
 import type { InlineFeedbackReply } from '../feedback-replies';
 import { ticketFieldConflictNoteId, type TicketFieldConflictPlacement } from '../ticket-field-conflict-placement';
+import type { TicketNoteWindow } from '../ticket-note-window';
 import { BlockedBadge } from './blocked-badge';
 import { FeedbackPrompt } from './feedback-prompt';
 import { MarkdownEditor, type MarkdownEditorMode } from './markdown-editor';
@@ -81,6 +82,7 @@ export interface TicketInfoPanelProps {
   updatedLabel?: string;
   attachmentContext?: AttachmentReferenceContext;
   notesListKey?: string;
+  noteWindow?: TicketNoteWindow;
   /** The row-backed partial variant (HS2-15833W): details and notes are placeholders until they load. */
   contentLoading?: boolean;
   /** A field's conflict card, shown beneath that field so it never shifts the clicked control (HS2-3TSEAX). */
@@ -201,6 +203,7 @@ function LoadedTicketInfoPanel({
   updatedLabel = 'Updated now',
   attachmentContext,
   notesListKey,
+  noteWindow,
   contentLoading = false,
   fieldConflict,
 }: TicketInfoPanelProps) {
@@ -385,6 +388,7 @@ function LoadedTicketInfoPanel({
         <TicketNotes
           notes={notes}
           listKey={notesListKey}
+          noteWindow={noteWindow}
           editingNoteId={editingNoteId}
           noteDraft={noteDraft}
           composing={composingNote}

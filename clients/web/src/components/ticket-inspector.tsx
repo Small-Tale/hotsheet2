@@ -47,6 +47,7 @@ import type { TicketFieldConflict as TicketFieldConflictState } from '../ticket-
 import type { FollowUpLinkAvailability } from '../ticket-follow-up-link';
 import { ticketJobIndicator } from '../ticket-jobs';
 import type { TicketMilestoneFields } from '../ticket-milestone-fields';
+import { scopedTicketNoteKey, type TicketNoteWindows } from '../ticket-note-window';
 import { eachKeyPart } from '../ticket-row-items';
 import { isTicketTitleExpanded } from '../ticket-title-disclosure';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
@@ -153,6 +154,7 @@ export interface TicketInspectorProps {
   attachmentContext?: AttachmentReferenceContext;
   /** Distinguishes simultaneously mounted note collections for this ticket. */
   notesScope?: string;
+  noteWindows?: TicketNoteWindows;
   notes?: readonly NoteCardProps[];
   editingNoteId?: string;
   noteDraft?: string;
@@ -268,6 +270,7 @@ export function ticketInspectorPanel({
   attachmentFilenameEdit,
   attachmentContext,
   notesScope,
+  noteWindows,
   notes,
   editingNoteId,
   noteDraft,
@@ -670,6 +673,14 @@ export function ticketInspectorPanel({
           notesListKey={
             attachmentContext &&
             `ticket-notes/${eachKeyPart(JSON.stringify([attachmentContext.checkout, ticketKey, presentation, pushed, notesScope]))}`
+          }
+          noteWindow={
+            !contentLoading
+              ? noteWindows?.open(
+                  notesScope ?? 'workspace-inspector',
+                  scopedTicketNoteKey(attachmentContext?.checkout ?? '', ticketKey),
+                )
+              : undefined
           }
           editingNoteId={editingNoteId}
           noteDraft={noteDraft}

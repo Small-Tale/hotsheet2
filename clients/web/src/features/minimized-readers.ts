@@ -28,6 +28,7 @@ import {
   readerDialogRect,
 } from '../reader-minimize-motion';
 import { clearTicketDraft, saveTicketDraft, ticketDraftKey } from '../ticket-draft-store';
+import { scopedTicketNoteKey, type TicketNoteWindows } from '../ticket-note-window';
 import { reconcileTicketReaderFrame, type TicketReaderEditState, type TicketReaderFrame } from '../ticket-reader-stack';
 import { focusMinimizedControl, nextFrames } from './minimized-dialogs';
 
@@ -54,6 +55,7 @@ export interface MinimizedReadersDependencies {
   workspaceReaderEdit: () => TicketReaderEditState;
   /** Return the workspace reader's drafts to their resting state once a frame owns them. */
   resetWorkspaceReader: () => void;
+  noteWindows?: TicketNoteWindows;
   /** Publish typed text still waiting for a typing pause (HS2-WV0VPE). */
   flushDraftInputs: () => void;
   /** Commit the workspace reader's pending focus-loss saves without leaving its edit modes. */
@@ -100,6 +102,7 @@ export function createMinimizedReaders(dependencies: MinimizedReadersDependencie
     readerTab,
     workspaceReaderEdit,
     resetWorkspaceReader,
+    noteWindows,
     flushDraftInputs,
     flushWorkspaceReader,
     flushLinkedReader,
@@ -233,6 +236,7 @@ export function createMinimizedReaders(dependencies: MinimizedReadersDependencie
         const frame = detachWorkspaceReader();
         if (!frame) return;
         entry = entryFor(frame, tabProjectId);
+        noteWindows?.move(frameId, frame.id, scopedTicketNoteKey(frame.projectId, frame.ticket.qualified_id));
         // The list owns the moved response before the reader closes and the registry is pruned.
         minimizedReaders.value = addMinimizedReader(minimizedReaders.value, entry);
         const previous = feedbackResponseDrafts.get({
@@ -380,6 +384,7 @@ export function createMinimizedReaders(dependencies: MinimizedReadersDependencie
     if (entries.length === 0) return;
     for (const entry of entries) {
       discardUnsavedFields(entry);
+      noteWindows?.close(entry.id);
       feedbackResponseDrafts.clear(
         feedbackResponseDrafts.get({ projectId: entry.projectId, qualifiedId: entry.qualifiedId, surface: entry.id }),
       );
@@ -417,6 +422,7 @@ export function createMinimizedReaders(dependencies: MinimizedReadersDependencie
     if (result.disposed.length === 0) return;
     for (const entry of result.disposed) {
       lastRects.delete(entry.id);
+      noteWindows?.close(entry.id);
       feedbackResponseDrafts.clear(
         feedbackResponseDrafts.get({ projectId: entry.projectId, qualifiedId: entry.qualifiedId, surface: entry.id }),
       );

@@ -6428,6 +6428,15 @@ quieter Activity variant uses an 8px block / 16px inline inset with 4px between 
 regions. Fixed action targets, choice indicators, and glyphs remain explicit geometry
 (HS2-4Y6SM9).
 
+The inspector and reader initially render the newest ten cards in chronological order
+(HS2-7G2YV1). **Show 50 earlier notes** above the list reveals one older batch at a time,
+with the actual count on the final smaller batch. The Notes heading still counts the
+full list, and related AI feedback remains grouped with its parent. An explicitly
+targeted note or an open editor, reply or conflict remains available in its owning view.
+The existing ticket read contains the full note data. Revealing older cards uses that
+data without another request and keeps the existing notes and drafts in place.
+Minimizing and restoring a reader keeps its expanded range within the same app session.
+
 Thumbs feedback on an AI-authored **note** remains a regular, auditable ticket note with
 a persisted `feedback_for` source-note id and structured rating metadata. Older and external-provider notes use the
 exact `AI feedback for note:<id>:` prefix as a compatibility link. The Notes list groups it under the

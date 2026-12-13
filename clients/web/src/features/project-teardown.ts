@@ -58,6 +58,7 @@ export interface ProjectTeardownDependencies {
   linkedReaderStack: Signal<TicketReaderFrame[]>;
   /** Drop the closing tabs' minimized readers (HS2-Q8WF64). */
   disposeMinimizedReaders?: (projectIds: readonly string[]) => void;
+  disposeTicketNoteWindow?: (id: string) => void;
   /** Per-project records dropped as soon as their projects leave the tab list. */
   projectRecords: ReadonlyArray<Signal<Record<string, unknown>>>;
   /** Per-project source and tool-connection records, dropped after the next tab is chosen. */
@@ -107,6 +108,7 @@ export function createProjectTeardown(dependencies: ProjectTeardownDependencies)
     readerOpen,
     linkedReaderStack,
     disposeMinimizedReaders,
+    disposeTicketNoteWindow,
     projectRecords,
     connectionRecords,
     histories,
@@ -147,10 +149,12 @@ export function createProjectTeardown(dependencies: ProjectTeardownDependencies)
       readerReturnFocus.delete(frame.id);
       readerClosing.delete(frame.id);
       readerApprovedClose.delete(frame.id);
+      disposeTicketNoteWindow?.(frame.id);
     }
     linkedReaderStack.value = result.retained;
     disposeMinimizedReaders?.(ids);
     if (closing.has(selectedProjectId.value)) {
+      disposeTicketNoteWindow?.('workspace-reader');
       readerDetailsAutosave.cancel();
       readerNoteAutosave.cancel();
       readerBlockedReasonAutosave.cancel();

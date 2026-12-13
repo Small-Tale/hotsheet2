@@ -468,6 +468,7 @@ import { linkedTicketJobs, ticketJobIndicator, ticketJobsState } from '../ticket
 import { resolveTicketLink, type TicketLinkMatch, ticketReferenceInProject } from '../ticket-link-resolution';
 import { milestoneAssignmentChoices, ticketMilestoneFields } from '../ticket-milestone-fields';
 import { waitForTicketMotionSettled } from '../ticket-motion';
+import { TicketNoteWindows } from '../ticket-note-window';
 import { type ClipboardTicket, type TicketHistory, type TicketSnapshot } from '../ticket-operations';
 import {
   carryTicketReaderEditFocus,
@@ -1454,6 +1455,7 @@ export async function startHotSheetWebClient() {
 
   const editingNoteId = signal<string | undefined>(undefined),
     noteDraft = signal('');
+  const noteWindows = new TicketNoteWindows();
   const readerEditingNoteId = signal<string | undefined>(undefined),
     readerNoteDraft = signal('');
   const feedbackResponseDrafts = createFeedbackResponseDrafts();
@@ -5212,6 +5214,7 @@ export async function startHotSheetWebClient() {
     if (!id || !readerApprovedClose.delete(id)) return;
     if (id === 'workspace-reader') {
       const key = selectedTicket.value?.qualified_id ?? '';
+      noteWindows.close(id);
       readerOpen.value = false;
       focusAfterTicketReader(id, key);
       return;
@@ -5222,6 +5225,7 @@ export async function startHotSheetWebClient() {
     flushDraftInputs();
     const popped = popTicketReaderFrame(linkedReaderStack.value);
     linkedReaderAutosaves.delete(id);
+    noteWindows.close(id);
     linkedReaderStack.value = popped.stack;
     focusAfterTicketReader(id, popped.closed?.ticket.qualified_id ?? '');
   }
@@ -5235,6 +5239,7 @@ export async function startHotSheetWebClient() {
     const saved = await (id === PHONE_WORKSPACE_READER ? flushWorkspaceTicketReader() : flushLinkedReader(id));
     readerClosing.delete(id);
     if (!saved) return false;
+    noteWindows.close(id);
     if (id === PHONE_WORKSPACE_READER) {
       const key = selectedTicket.value?.qualified_id ?? '';
       readerOpen.value = false;
@@ -6527,6 +6532,7 @@ export async function startHotSheetWebClient() {
   });
   // Minimizing ticket readers without closing them (HS2-Q8WF64).
   const minimizedReaderControls = createMinimizedReaders({
+    noteWindows,
     minimizedReaders,
     linkedReaderStack,
     linkedReaderAutosaves,
@@ -6739,6 +6745,9 @@ export async function startHotSheetWebClient() {
     linkedReaderStack,
     disposeMinimizedReaders: (ids) => {
       minimizedDialogs.disposeProjects(ids);
+    },
+    disposeTicketNoteWindow: (id) => {
+      noteWindows.close(id);
     },
     projectRecords: [
       ticketRowsByProject,
@@ -7937,6 +7946,7 @@ export async function startHotSheetWebClient() {
       advisoryClaimNotice,
       newNoteDraft,
       noteDraft,
+      noteWindows,
       notes,
       pendingOperationsFor,
       priority,
@@ -7992,6 +8002,7 @@ export async function startHotSheetWebClient() {
     ticketJobs,
     advisoryClaimNotice,
     newNoteDraft,
+    noteWindows,
     notes,
     pendingOperationsFor,
     priority,
@@ -9801,6 +9812,7 @@ export async function startHotSheetWebClient() {
     blockedReasonDraft,
     readerNoteDraft,
     noteDraft,
+    noteWindows,
     fieldConflictResolution,
     fieldConflict,
     canUpdateSelected,
@@ -10220,6 +10232,7 @@ export async function startHotSheetWebClient() {
       disposeMilestoneMemberRows();
       disposeTicketSchedule();
       disposeMilestoneSurface();
+      noteWindows.reset();
       disposeProjectTabFitReset();
       disposeTerminalSearchCountFit();
       disposeRailToolbarVisibility();

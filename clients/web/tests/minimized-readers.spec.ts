@@ -264,6 +264,10 @@ test('HS2-BF02AC opens and restores a long ticket reader with its header and bot
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
   await expect(page.locator('.app-shell')).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
   let dialog = await openReader(page, 'HS2-DEMO01');
+  // HS2-7G2YV1: minimizing the workspace reader rekeys it to a new frame.
+  await expect(dialog.locator('[data-component="note-card"]')).toHaveCount(10);
+  await dialog.getByRole('button', { name: 'Show 22 earlier notes' }).click();
+  await expect(dialog.locator('[data-component="note-card"]')).toHaveCount(32);
   const assertFrame = async (state: string, width: number) => {
     const frame = await readerFrame(dialog);
     expect(frame.headerTop, JSON.stringify(frame)).toBeGreaterThanOrEqual(frame.dialogTop - 2);
@@ -303,6 +307,7 @@ test('HS2-BF02AC opens and restores a long ticket reader with its header and bot
   await page.getByRole('button', { name: /Restore HS2-DEMO01/ }).click();
   dialog = page.getByRole('dialog', { name: /^Read and edit HS2-DEMO01 in / });
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator('[data-component="note-card"]')).toHaveCount(32);
   await expect(dialog.getByRole('textbox', { name: 'New note' })).toHaveValue(
     'Unsent synthetic note at the bottom of the reader',
   );
