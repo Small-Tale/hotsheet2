@@ -11541,7 +11541,10 @@ paths:
           type: string
     get:
       operationId: store_live_state
-      description: One hosted store's live snapshot (HS2-JTTQMY).
+      description:
+        This read refreshes one hosted store before returning its live snapshot (HS2-JTTQMY). The server persists
+        updated live state and history observations as needed and publishes a `live_state` change when the snapshot
+        materially changes.
       responses:
         '200':
           description: Server-owned response.
@@ -12568,7 +12571,11 @@ paths:
           type: string
     get:
       operationId: getProviderAdvisoryClaim
-      description: Reconcile and replay at most 16 provisional intents for this qualified ticket.
+      description:
+        Before returning status, the server examines at most 16 provisional intents for this qualified ticket. It can
+        replay eligible Jira intents to the linked provider, settle entries in the replay ledger, and emit a change
+        event when an entry settles. Later reads can process more pending entries. Use the returned claim status to
+        distinguish confirmed provider state from provisional local intent.
       responses:
         '200':
           description: Remote and local advisory claim status.
@@ -13653,6 +13660,11 @@ paths:
   /permissions/rules:
     get:
       operationId: list_permission_rules
+      description:
+        The unfiltered read registers checkout permission vaults and reconciles the server's active permission rules
+        with their authenticated storage. Recovering the legacy vault can publish a `permission_rules_changed` event.
+        `source=orchestrator` reads the separate orchestrator ledger and is available even while the bridge vault is
+        loading or locked.
       parameters:
         - name: source
           in: query
@@ -14386,7 +14398,8 @@ paths:
       operationId: get_live_history
       description:
         Every hosted store's recorded live state segments and completion ticks inside a window (HS2-9AN4DN). Default
-        window is the last 12 hours, clipped to now and to the 7-day retention.
+        window is the last 12 hours, clipped to now and to the 7-day retention. Before reading recorded segments, the
+        server refreshes live snapshots and can persist new history observations or publish `live_state` changes.
       parameters:
         - name: since_ms
           in: query
@@ -14421,8 +14434,9 @@ paths:
     get:
       operationId: list_live_states
       description:
-        Every hosted store's live snapshot for glance surfaces (HS2-JTTQMY). The same snapshot is pushed as a
-        `live_state` change event whenever it changes.
+        This read refreshes every hosted store before returning live snapshots for glance surfaces (HS2-JTTQMY). The
+        server persists updated live state and history observations as needed and publishes a `live_state` change when a
+        snapshot materially changes.
       responses:
         '200':
           description: Server-owned response.
@@ -18008,6 +18022,10 @@ paths:
           type: string
     get:
       operationId: get_checkout_rulesync_updates
+      description:
+        Checks standalone Rulesync sources for outdated locks. For an eligible project requiring a consolidation review,
+        the server ensures a review ticket exists in the project's selected ticket source and records the review on the
+        host. A later check can reuse the existing review ticket.
       responses:
         '200':
           description: Server-owned response.

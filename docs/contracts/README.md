@@ -45,3 +45,13 @@ The [portable client-state fixtures](v1/client-state/README.md) pin client-owned
 collection, selection, history, stale-response, and replay transitions in
 versioned JSON. The web runner executes them against shipped client modules;
 SwiftUI and Android can use the same inputs and expected outputs.
+
+## GET reads that reconcile state
+
+The OpenAPI descriptions identify the live state, live history, permission rules,
+Rulesync updates, and advisory claim reads that may reconcile server state. Use
+these authenticated reads on demand. Limit speculative prefetch to reads without
+these effects, and bypass client or intermediary caches when requesting a current
+response. If a transient transport failure requires a retry, use bounded backoff.
+Each repeated read can run reconciliation again. Follow the change stream for
+newer live state when it is available. See [HTTP safe-method semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.1).
