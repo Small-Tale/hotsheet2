@@ -5265,8 +5265,9 @@ Readable terminal ids keep their title-cased words, and a user's rename
 always wins; renames are shared through the server (HS2-89FPV1, below).
 The menu has no redundant heading, and only the AI shell submenu carries a disclosure chevron. Its popup keeps the commands within the
 viewport as the drawer and window resize, and supplies native menu keyboard navigation
-(HS2-ZKKRZS, HS2-R8SMK2). Rapid Escape/reopen keeps arrow navigation and Enter selection
-working even while Web Awesome's previous hide animation is finishing (HS2-1PM38K).
+(HS2-ZKKRZS, HS2-R8SMK2). Kerf PopupMenu handles the rapid Escape and reopen sequence
+(HS2-BH7NZ4, HS2-2E3DGQ). ArrowDown and ArrowUp move focus in the reopened menu, and
+Enter selects the focused command (HS2-1PM38K).
 The AI shell submenu reopens by hover and ArrowRight after any close, including an Escape close
 followed by an immediate reopen and a breakpoint resize while it is open (HS2-GV7A43). Kerf's
 PopupMenu owns that recovery since 5.0.0-beta.64 (`KF-A388BJ`), so the client carries no submenu
