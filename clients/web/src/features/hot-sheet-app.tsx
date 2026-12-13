@@ -131,6 +131,7 @@ export interface HotSheetAppDependencies {
   canStageNewTicketAttachments: () => boolean;
   changeEvidenceSurface: (readerScope?: string) => SafeHtml;
   commandDialogSurface: () => SafeHtml;
+  attachmentRepairDialog: () => SafeHtml;
   /** HS2-77SRHC: the Orchestration view's Show All Decisions… dialog. */
   orchestrationDecisionsDialog: () => SafeHtml;
   milestoneDialog?: () => SafeHtml;
@@ -309,6 +310,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
     canStageNewTicketAttachments,
     changeEvidenceSurface,
     commandDialogSurface,
+    attachmentRepairDialog,
     orchestrationDecisionsDialog,
     composerAttachmentError,
     composerAttachmentMessage,
@@ -659,6 +661,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
           clientBundle={{ loaded: loadedClientBuildId(), served: hostClientBuild.value }}
         />
         {repositoryStatusSurface()}
+        {attachmentRepairDialog()}
         {changeEvidenceSurface()}
         <BulkTicketDialog state={ticketScheduleDialog() ?? bulkTicketDialog.value} />
         <TicketGroupDialog state={ticketGroupDialog.value} />

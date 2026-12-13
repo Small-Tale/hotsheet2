@@ -186,7 +186,7 @@ fn ensure_dedicated_clean_store(root: &Path) -> Result<(String, String), Compact
     Ok((head, branch))
 }
 
-fn file_hash(path: &Path) -> Result<(u64, String), CompactionError> {
+pub(crate) fn file_hash(path: &Path) -> Result<(u64, String), CompactionError> {
     let mut file = File::open(path)?;
     let mut digest = Sha256::new();
     let mut bytes = 0u64;
@@ -202,7 +202,7 @@ fn file_hash(path: &Path) -> Result<(u64, String), CompactionError> {
     Ok((bytes, format!("{:x}", digest.finalize())))
 }
 
-fn git_output_bounded(root: &Path, args: &[&str]) -> Result<Vec<u8>, CompactionError> {
+pub(crate) fn git_output_bounded(root: &Path, args: &[&str]) -> Result<Vec<u8>, CompactionError> {
     let mut child = crate::git::command_in(root)
         .args(args)
         .stdout(Stdio::piped())
@@ -230,7 +230,7 @@ fn git_output_bounded(root: &Path, args: &[&str]) -> Result<Vec<u8>, CompactionE
     Ok(output)
 }
 
-fn historical_attachment_path(path: &str) -> bool {
+pub(crate) fn historical_attachment_path(path: &str) -> bool {
     let parts = path.split('/').collect::<Vec<_>>();
     if !(parts.len() == 3 || parts.len() == 4)
         || parts[0] != "attachments"

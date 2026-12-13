@@ -1,7 +1,7 @@
 import { delegate, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { Api, type CodeReview, type FullTicket, type RepositoryStatus } from '../api';
+import { Api, type CodeReview, type FullTicket, type RepositoryStatus, type TicketStoreSyncReport } from '../api';
 import { type ChangeEvidenceView } from '../components/change-evidence-dialog';
 import { type RepositorySetupStep } from '../components/repository-setup';
 import { wireRepositoryBrowser } from '../components/repository-status-interactions';
@@ -13,10 +13,13 @@ import {
 import { type CodeReviewComparison, codeReviewTarget } from '../components/ticket-code-review';
 import { copyText } from '../copy-text';
 import { createCoalescedInput } from '../debounced-autosave';
+import { attachmentRepairAvailable, type createAttachmentRepairController } from '../features/attachment-repair';
 import type { FollowUpLinkController } from '../features/follow-up-link';
 import { readerScopeOf } from '../features/linked-reader-subject';
 import { HostOnlyActionError } from '../host-only-actions';
+import { ATTACHMENT_REPAIR_ACTIONS } from '../interaction-attrs/attachment-repair';
 import { REPOSITORY_ACTIONS, REPOSITORY_TARGETS } from '../interaction-attrs/repository';
+import { wireAttachmentRepairDialog } from './attachment-repair';
 import { data } from './dom';
 import { type Control, type Project, type RepositoryDetailState } from './types';
 
@@ -48,6 +51,8 @@ export interface RepositoryInteractionsDependencies {
   readonly changeEvidenceReader: Signal<string | undefined>;
   readonly selectedTicket: Signal<FullTicket | null>;
   readonly codeReviewMessage: Signal<string>;
+  readonly attachmentRepair?: ReturnType<typeof createAttachmentRepairController>;
+  readonly ticketStoreSyncReport?: (projectId: string) => TicketStoreSyncReport | undefined;
   /** Code Review's Link Existing Ticket as Follow-Up flow (HS2-MCGCPQ). */
   readonly followUpLink: FollowUpLinkController;
   readonly openProject: (
@@ -90,6 +95,17 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
     followUpLink,
     openProject,
   } = dependencies;
+  const { attachmentRepair, ticketStoreSyncReport } = dependencies;
+  if (attachmentRepair && ticketStoreSyncReport) {
+    lifetime.add(
+      delegate(document.body, 'click', ATTACHMENT_REPAIR_ACTIONS.open.selector, () => {
+        const current = project();
+        if (current && attachmentRepairAvailable(current))
+          attachmentRepair.open(current, ticketStoreSyncReport(current.id));
+      }),
+    );
+    lifetime.add(wireAttachmentRepairDialog(document.body, attachmentRepair));
+  }
   lifetime.add(
     delegate(document.body, 'click', REPOSITORY_ACTIONS.openRepositoryStatus.selector, () => {
       const status = repository.value,

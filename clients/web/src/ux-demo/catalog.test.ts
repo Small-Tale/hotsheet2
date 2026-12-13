@@ -234,6 +234,7 @@ describe('UX demo catalog', () => {
       'client-update-notice-banner',
       'repository-size-banner',
       'ticket-store-sync-banner',
+      'attachment-repair-dialog',
       'group-registry-sync-banner',
       'ticket-group-operation-banner',
       'notifications-paused-banner',

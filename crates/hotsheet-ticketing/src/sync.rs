@@ -100,6 +100,16 @@ pub enum SyncReport {
     HistoryRecoveryRequired,
 }
 
+pub(crate) fn history_recovery_reason(root: &Path) -> Option<&'static str> {
+    if crate::sync_attachment_repair::repair_pending(root) {
+        Some(crate::sync_attachment_repair::INTERRUPTED)
+    } else if crate::repository_compaction::recovery_required(root) {
+        Some("a history rewrite replaced the remote; recover this checkout before syncing")
+    } else {
+        None
+    }
+}
+
 /// Limits a cycle checks against; tests shrink them to stay fast.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SyncLimits {
@@ -278,22 +288,16 @@ fn cycle_steps(
     moved: &mut Vec<crate::sync_stale_locks::MovedLock>,
 ) -> (SyncReport, CycleDetail) {
     // HS2-RFJ1GN: never replay an old local branch after compaction replaced origin.
-    if crate::repository_compaction::recovery_required(root) {
-        return failed(
-            SyncReport::HistoryRecoveryRequired,
-            "a history rewrite replaced the remote; recover this checkout before syncing",
-        );
+    if let Some(reason) = history_recovery_reason(root) {
+        return failed(SyncReport::HistoryRecoveryRequired, reason);
     }
     // A sync that already passed its entry check must finish before a rewrite
     // starts; one waiting behind a rewrite must see its recovery guard (HS2-RFJ1GN).
     let Ok(_history) = lock_history_sync(root) else {
         return failed(SyncReport::Offline, "could not lock the store for sync");
     };
-    if crate::repository_compaction::recovery_required(root) {
-        return failed(
-            SyncReport::HistoryRecoveryRequired,
-            "a history rewrite replaced the remote; recover this checkout before syncing",
-        );
+    if let Some(reason) = history_recovery_reason(root) {
+        return failed(SyncReport::HistoryRecoveryRequired, reason);
     }
     // Belt-and-suspenders: commit any stray working-tree changes so the tree is clean for a
     // rebase (Hot Sheet edits already auto-commit, but an external edit may not have).

@@ -132,6 +132,7 @@ import {
 } from '../ticket-views';
 import { hs1CleanupPromptDismissed } from '../workspace-session';
 import type { AnnouncerPlacements } from './announcer-controller';
+import { attachmentRepairAvailable } from './attachment-repair';
 import type { ApprovalReminder } from './remote-approval-reminders';
 import type { SystemsController } from './systems';
 
@@ -1016,7 +1017,10 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
               dismissed: current.repositorySizeWarningDismissed,
               projectId: current.id,
             })}
-            {TicketStoreSyncBanner({ report: ticketStoreSyncReport(current.id) })}
+            {TicketStoreSyncBanner({
+              report: ticketStoreSyncReport(current.id),
+              hostActionsAvailable: attachmentRepairAvailable(current),
+            })}
             {GroupRegistrySyncBanner({ status: projectGroupRegistrySync.value[current.id] })}
             {TicketGroupOperationBanner({ operation: ticketGroupOperation.value, projectId: current.id })}
             {current.serverBuildNotice && !current.serverBuildNoticeDismissed && (

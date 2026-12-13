@@ -146,6 +146,26 @@ describe('TicketStoreSyncBanner (HS2-ADHFKZ)', () => {
     expect(html).not.toContain('GH001');
   });
 
+  it('offers the attachment repair only on the host and shows an interrupted repair immediately (HS2-VYPTN0)', () => {
+    const rejected = report(['synthetic.hs2', REJECTED]);
+    const local = String(TicketStoreSyncBanner({ report: rejected, hostActionsAvailable: true }));
+    expect(local).toContain('Review Attachment Repair…');
+    expect(local).toContain('open-attachment-repair');
+    expect(local).not.toContain('available from this device');
+    const remote = String(TicketStoreSyncBanner({ report: rejected, hostActionsAvailable: false }));
+    expect(remote).toContain('Repairing ticket attachments happens on the computer running Hot Sheet');
+    expect(remote).toMatch(/disabled(?:\s|=|>)/);
+    const interrupted = health('pending', { attachment_repair_pending: true });
+    const recovery = String(
+      TicketStoreSyncBanner({ report: report(['synthetic.hs2', interrupted]), hostActionsAvailable: true }),
+    );
+    expect(recovery).toContain('Recover Attachment Repair…');
+    expect(recovery).toContain('An interrupted attachment repair needs local recovery');
+    expect(String(TicketStoreSyncBanner({ report: report(['synthetic.hs2', health('rejected')]) }))).not.toContain(
+      'open-attachment-repair',
+    );
+  });
+
   it('shows a persistent Git lock with its file and the safe recovery (HS2-6ACT5Y)', () => {
     const html = String(TicketStoreSyncBanner({ report: report(['web.hs2', BLOCKED]) }));
     expect(html).toContain('Ticket store web.hs2 is not publishing changes');
