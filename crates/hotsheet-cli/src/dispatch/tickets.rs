@@ -11,7 +11,8 @@ use hotsheet_model::{
     to_file_string,
 };
 use hotsheet_ticketing::{
-    FsStore, NewTicket, Person, Roster, TicketPatch, TicketQuery, git_connection_id, ops,
+    FsStore, NewTicket, Person, Roster, TicketCollection, TicketPatch, TicketQuery,
+    git_connection_id, ops,
 };
 
 use crate::{
@@ -294,6 +295,7 @@ pub(crate) fn cmd_ls(path: &PathBuf, f: &LsFilters) -> Result<()> {
     let query = TicketQuery {
         // Validate enum filters up front so a typo errors instead of matching none.
         status: f.status.as_deref().map(parse_status_str).transpose()?,
+        collection: f.collection,
         priority: f.priority.as_deref().map(parse_priority).transpose()?,
         category: f.category.clone(),
         tags: f.tags.clone(),
@@ -309,7 +311,9 @@ pub(crate) fn cmd_ls(path: &PathBuf, f: &LsFilters) -> Result<()> {
         assignee: resolve_person(&f.assignee)?,
         review_requested: resolve_person(&f.review_requested)?,
         review_by: resolve_person(&f.review_by)?,
-        claimed: f.claimed.then_some(true),
+        needs_review: f.needs_review.then_some(true),
+        ai_created: f.ai_created.then_some(true),
+        claimed: f.claimed_filter(),
         blocked: f.blocked_filter(),
         lifecycles: hotsheet_ticketing::parse_lifecycle_list(&f.lifecycles.join(","))
             .map_err(|error| anyhow::anyhow!(error))?,
@@ -334,9 +338,21 @@ pub(crate) fn cmd_ls(path: &PathBuf, f: &LsFilters) -> Result<()> {
             .as_deref()
             .map(|date| super::milestones::due_milestone_ids(&store, date.trim()))
             .unwrap_or_default(),
+        created_after: f.created_after.clone(),
+        created_before: f.created_before.clone(),
+        updated_after: f.updated_after.clone(),
+        updated_before: f.updated_before.clone(),
+        completed_after: f.completed_after.clone(),
+        completed_before: f.completed_before.clone(),
+        verified_after: f.verified_after.clone(),
+        verified_before: f.verified_before.clone(),
+        has_attachment: f.has_attachment.then_some(true),
+        has_media_annotation: f.has_media_annotation.then_some(true),
+        attachment_patterns: f.attachment_patterns.clone(),
         min_confidence: f.min_confidence,
         max_confidence: f.max_confidence,
         sort: f.sort.parse().map_err(|e: String| anyhow::anyhow!(e))?,
+        descending: f.desc,
         limit: f.limit,
         page_after,
         ..Default::default()
@@ -1790,6 +1806,9 @@ pub(crate) struct LsFilters {
     /// Only this status.
     #[arg(long)]
     status: Option<String>,
+    /// Only tickets in this collection: queue, archive, trash, or all (excludes trash).
+    #[arg(long)]
+    collection: Option<TicketCollection>,
     /// Only this priority.
     #[arg(long)]
     priority: Option<String>,
@@ -1827,9 +1846,18 @@ pub(crate) struct LsFilters {
     /// Only tickets whose review was requested by this person (git email, or `me`).
     #[arg(long = "review-by")]
     review_by: Option<String>,
-    /// Only tickets with a worker claim (a held lease).
+    /// Only tickets with unanswered feedback or a pending review request.
     #[arg(long)]
+    needs_review: bool,
+    /// Only tickets created on an AI's own initiative.
+    #[arg(long)]
+    ai_created: bool,
+    /// Only tickets with a recorded worker claim. Use --is active to check its lease.
+    #[arg(long, conflicts_with = "unclaimed")]
     claimed: bool,
+    /// Only tickets without a recorded worker claim.
+    #[arg(long)]
+    unclaimed: bool,
     /// Only tickets with a non-empty blocked reason (HS2-BSYW6F).
     #[arg(long, conflicts_with = "unblocked")]
     blocked: bool,
@@ -1859,6 +1887,39 @@ pub(crate) struct LsFilters {
     /// earlier) is on or before this `YYYY-MM-DD` date.
     #[arg(long, value_name = "YYYY-MM-DD")]
     due_before: Option<String>,
+    /// Creation timestamp at or after this date or RFC 3339 timestamp.
+    #[arg(long, value_name = "DATE")]
+    created_after: Option<String>,
+    /// Creation timestamp at or before this date or RFC 3339 timestamp.
+    #[arg(long, value_name = "DATE")]
+    created_before: Option<String>,
+    /// Last update timestamp at or after this date or RFC 3339 timestamp.
+    #[arg(long, value_name = "DATE")]
+    updated_after: Option<String>,
+    /// Last update timestamp at or before this date or RFC 3339 timestamp.
+    #[arg(long, value_name = "DATE")]
+    updated_before: Option<String>,
+    /// Completion timestamp at or after this date or RFC 3339 timestamp.
+    #[arg(long, value_name = "DATE")]
+    completed_after: Option<String>,
+    /// Completion timestamp at or before this date or RFC 3339 timestamp.
+    #[arg(long, value_name = "DATE")]
+    completed_before: Option<String>,
+    /// Verification timestamp at or after this date or RFC 3339 timestamp.
+    #[arg(long, value_name = "DATE")]
+    verified_after: Option<String>,
+    /// Verification timestamp at or before this date or RFC 3339 timestamp.
+    #[arg(long, value_name = "DATE")]
+    verified_before: Option<String>,
+    /// Only tickets with an attachment.
+    #[arg(long)]
+    has_attachment: bool,
+    /// Only tickets with a media annotation on an attachment.
+    #[arg(long)]
+    has_media_annotation: bool,
+    /// Only tickets with an attachment filename matching each pattern (repeatable, * wildcard).
+    #[arg(long = "attachment", value_name = "PATTERN")]
+    attachment_patterns: Vec<String>,
     /// Only completed/verified tickets whose derived confidence is at least this (0-100).
     #[arg(long, value_name = "0-100", value_parser = clap::value_parser!(u8).range(0..=100))]
     min_confidence: Option<u8>,
@@ -1869,6 +1930,9 @@ pub(crate) struct LsFilters {
     /// (least confident first, unscored last).
     #[arg(long, default_value = "id")]
     sort: String,
+    /// Sort in descending order.
+    #[arg(long)]
+    desc: bool,
     /// Cap the number of rows shown (after sort).
     #[arg(long)]
     limit: Option<usize>,
@@ -1879,6 +1943,15 @@ pub(crate) struct LsFilters {
 }
 
 impl LsFilters {
+    /// `Some(true)` for `--claimed`, `Some(false)` for `--unclaimed`, else `None`.
+    fn claimed_filter(&self) -> Option<bool> {
+        match (self.claimed, self.unclaimed) {
+            (true, _) => Some(true),
+            (_, true) => Some(false),
+            _ => None,
+        }
+    }
+
     /// `Some(true)` for `--blocked`, `Some(false)` for `--unblocked`, else `None`.
     fn blocked_filter(&self) -> Option<bool> {
         match (self.blocked, self.unblocked) {

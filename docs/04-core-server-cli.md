@@ -1272,6 +1272,23 @@ hotsheet renew HS-7f3k9q --worker orchestrator-1             # extend active lea
 hotsheet release HS-7f3k9q --worker orchestrator-1           # stop advertising work
 ```
 
+`ls` queries one Git store. Use `hotsheet -C <store-path> ls` to select it,
+or the checkout tickets API to query linked sources together (HS2-M0B4W2).
+
+- `--claimed` and `--unclaimed` filter on the recorded claim holder. Use
+  `--is active` to match a live lease. `--needs-review` and `--ai-created`
+  use the same predicates as `--is needs-review` and `--is ai-created`.
+- `--created-after` / `--created-before`, `--updated-after` / `--updated-before`,
+  `--completed-after` / `--completed-before`, and `--verified-after` /
+  `--verified-before` apply the inclusive lifecycle bounds from [docs/03](03-indexing-and-query.md).
+  They accept a date or RFC 3339 timestamp.
+- `--has-attachment` and `--has-media-annotation` select tickets with those
+  properties. Repeat `--attachment '<pattern>'` to require a filename match
+  for each case-insensitive pattern. `*` is the wildcard.
+- `--collection queue|archive|trash|all` uses the existing collection filters.
+  `all` excludes Trash. Add `--desc` for descending sort and keep the same
+  `--sort` and `--desc` when continuing with `--page-after`.
+
 Claim, claim-next, renew and release need the caller's own worker id: `--worker`, else
 `HOTSHEET_WORKER_ID`, which a launched session sets. With neither the command fails with an
 actionable error instead of sharing one default identity; the server and MCP tools refuse a
