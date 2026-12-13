@@ -8870,7 +8870,7 @@ fn doctor_lists_corrupt_tickets_without_aborting_on_the_first() {
 fn hs2_k4hpan_doctor_files_one_repair_ticket_in_the_selected_store() {
     let owned = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
-    let owned_path = std::fs::canonicalize(owned.path()).unwrap();
+    let owned_path = hotsheet_sync::paths::canonicalize(owned.path()).unwrap();
     let root = owned_path.as_path();
     hs(root).arg("init").assert().success();
     hs(other.path()).arg("init").assert().success();
