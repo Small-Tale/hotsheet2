@@ -15,6 +15,7 @@ export const INSPECTOR_AND_EDITOR_ACTIONS = {
   toggleTicketTitle: action('toggle-ticket-title'),
   editMarkdown: action('edit-markdown'),
   addTicketNote: action('add-ticket-note'),
+  showEarlierTicketNotes: action('show-earlier-ticket-notes'),
   cancelNewNote: action('cancel-new-note'),
   createNoteForm: action('create-note-form'),
   addInlineFeedbackReply: action('add-inline-feedback-reply'),

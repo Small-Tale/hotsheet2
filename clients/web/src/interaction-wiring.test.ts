@@ -108,6 +108,7 @@ const registrations = new Set([
   'wireMarkdownDetailsEditor',
   'wireNoteComposer',
   'wireNoteEditor',
+  'wireTicketNoteWindows',
   'window.addEventListener',
   'document.addEventListener',
 ]);

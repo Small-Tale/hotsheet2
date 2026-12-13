@@ -1,6 +1,7 @@
 import '@kerfjs/ui/list-inset-text.css';
 import './ticket-notes.css';
 
+import { Button } from '@kerfjs/ui/button';
 import { pct, rem } from '@kerfjs/ui/css-values';
 import { List } from '@kerfjs/ui/list';
 import { ListHeader } from '@kerfjs/ui/list-header';
@@ -17,7 +18,9 @@ import type { AttachmentReferenceContext } from '../attachment-references';
 import { featureOn } from '../feature-areas';
 import { isFeedbackPromptEdit } from '../feedback-prompt-edits';
 import type { InlineFeedbackReply } from '../feedback-replies';
+import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
 import { internTicketNoteRows } from '../ticket-note-rows';
+import { ticketNotePage, type TicketNoteWindow } from '../ticket-note-window';
 import { NoteCard, type NoteCardProps } from './note-card';
 import { NoteComposer } from './note-composer';
 
@@ -97,6 +100,7 @@ interface TicketNotesProps {
   noteConflict?: NoteConflictRow;
   /** Stable inspector or reader collection identity within the app mount (HS2-0BGD46). */
   listKey?: string;
+  noteWindow?: TicketNoteWindow;
 }
 
 interface NoteConflictRow {
@@ -163,11 +167,26 @@ function LoadedTicketNotes({
   attachmentContext,
   noteConflict,
   listKey,
+  noteWindow,
 }: TicketNotesProps) {
   const visibleNotes = nestAiFeedback(
     notes.filter((note) => !(note.kind === 'activity' && note.body.startsWith('Started phase changed from '))),
   );
-  const cards = visibleNotes.map((note): NoteCardProps => ({
+  const windowData = noteWindow?.data.value;
+  const targets = new Set([editingNoteId, noteConflict?.noteId, windowData?.target].filter((id) => id !== undefined));
+  for (const [id, replies] of Object.entries(inlineFeedbackReplies)) {
+    if (replies.length > 0) targets.add(id);
+  }
+  for (const [id, choices] of Object.entries(feedbackChoiceSelections)) {
+    if (choices.length > 0) targets.add(id);
+  }
+  for (const note of visibleNotes) {
+    if (note.responseDraft) targets.add(note.id);
+  }
+  const { shown, earlier } = noteWindow
+    ? ticketNotePage(visibleNotes, windowData?.revealed, targets)
+    : { shown: visibleNotes, earlier: [] };
+  const cards = shown.map((note): NoteCardProps => ({
     ...note,
     attachmentContext: undefined,
     density: 'compact',
@@ -209,6 +228,23 @@ function LoadedTicketNotes({
             count={visibleNotes.length}
             countLabel={`${visibleNotes.length} ${visibleNotes.length === 1 ? 'note' : 'notes'}`}
           />
+        )}
+        {noteWindow && earlier.length > 0 && (
+          <Row hAlign="center" controlInsets="tb" rootAttributes={{ 'data-key': 'earlier-ticket-notes' }}>
+            <Button
+              type="button"
+              emphasis="secondary"
+              shape="pill"
+              action={INSPECTOR_AND_EDITOR_ACTIONS.showEarlierTicketNotes.value}
+              rootAttributes={{
+                'data-note-window-scope': noteWindow.scope,
+                'data-note-window-ticket': noteWindow.ticket,
+                'data-earlier-notes': JSON.stringify(earlier),
+              }}
+            >
+              {`Show ${earlier.length} earlier ${earlier.length === 1 ? 'note' : 'notes'}`}
+            </Button>
+          </Row>
         )}
         {visibleNotes.length > 0 ? (
           <List className="ticket-notes__list" gap={rem(0.55)}>

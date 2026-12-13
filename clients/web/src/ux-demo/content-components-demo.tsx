@@ -24,6 +24,7 @@ import { parseFeedbackChoices, updateFeedbackChoiceDocumentSelection } from '../
 import { DETAILS_FEEDBACK_ID } from '../feedback-needed';
 import { beginFeedbackPromptEdit } from '../feedback-prompt-edits';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
+import { TicketNoteWindows, wireTicketNoteWindows } from '../ticket-note-window';
 import { selectDemo, selectedId } from './components/demo-state';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
@@ -133,6 +134,13 @@ export function latestDemoConfidence(notes: readonly NoteCardProps[]): number | 
 export const noteComposerValue = signal('Summarize the design decision and link the verification evidence.');
 
 export const READER_NOTES: NoteCardProps[] = [
+  ...Array.from({ length: 6 }, (_value, index): NoteCardProps => ({
+    id: `reader-history-${index + 1}`,
+    kind: 'regular',
+    author: 'Reader review',
+    time: `${8 - index} hours ago`,
+    body: `Recorded the result of reader layout check ${index + 1}.`,
+  })),
   {
     id: 'reader-status',
     kind: 'status' as const,
@@ -191,6 +199,7 @@ export const READER_NOTES: NoteCardProps[] = [
   },
 ];
 export const readerNotes = signal(READER_NOTES);
+const readerDemoWindows = new TicketNoteWindows();
 /** A pending prompt as the sidebar inspector shows it (HS2-08EAH1); it shares the reader's selection state. */
 export const SIDEBAR_FEEDBACK_NOTE = {
   id: 'sidebar-feedback-groups',
@@ -302,6 +311,7 @@ export function TicketReaderDemo() {
         detailsMode={markdownMode.value}
         detailsDirty={markdownValue.value !== markdownSavedValue.value}
         notes={readerNotes.value}
+        noteWindows={readerDemoWindows}
         editingNoteId={editingNoteId.value}
         noteDraft={noteDraft.value}
         feedbackChoiceSelections={readerFeedbackChoiceSelections.value}
@@ -394,6 +404,10 @@ export function openDemoTicketReader(): void {
 function wireContentComponentsDemo(root: HTMLElement): () => void {
   const demoListeners = createScope();
   demoListeners.add(wireDialogStack(document.body));
+  demoListeners.add(wireTicketNoteWindows(document.body, readerDemoWindows));
+  demoListeners.add(() => {
+    readerDemoWindows.reset();
+  });
   // Open the reader whenever its entry is selected, from a deep link or the catalog sidebar, so the
   // stage never shows an empty TicketReader (HS2-G2XKEH).
   demoListeners.add(
@@ -658,6 +672,7 @@ function wireContentComponentsDemo(root: HTMLElement): () => void {
   const onReaderCloseRequest = (event: Event) => {
     if (!(event.target instanceof HTMLDialogElement) || !event.target.matches('.ticket-reader-dialog')) return;
     readerDialogOpen.value = false;
+    readerDemoWindows.close('ux-demo-ticket-reader');
   };
   document.addEventListener('kui-request-close', onReaderCloseRequest, true);
   demoListeners.add(() => {

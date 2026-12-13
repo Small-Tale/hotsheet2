@@ -2,6 +2,7 @@ import { mount, signal } from 'kerfjs';
 import { html } from 'kerfjs/html';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { TicketNoteWindows, wireTicketNoteWindows } from '../ticket-note-window';
 import type { NoteCardProps } from './note-card';
 import { TicketFieldConflict } from './ticket-field-conflict';
 import { TicketNotes } from './ticket-notes';
@@ -47,6 +48,79 @@ function row(root: ParentNode, id: string) {
   if (!current) throw new Error(`Missing note ${id}`);
   return current;
 }
+
+it('HS2-7G2YV1 constructs only the newest ten note cards on first open', () => {
+  const notes = Array.from({ length: 63 }, (_value, index) => note(String(index + 1)));
+  const noteWindow = new TicketNoteWindows().open('inspector', 'fixture:ticket');
+  const root = mountNotes(() => TicketNotes({ notes, listKey: 'notes/initial-window', noteWindow }));
+  const newest = notes.slice(-10);
+
+  expect(
+    [...root.querySelectorAll('.ticket-notes__list article[data-note-id]')].map((card) =>
+      card.getAttribute('data-note-id'),
+    ),
+  ).toEqual(newest.map((item) => item.id));
+  expect(rendered).toEqual(newest.map((item) => item.body));
+});
+
+it('HS2-7G2YV1 adds fifty earlier cards and the final remainder without replacing current rows', () => {
+  const notes = signal(Array.from({ length: 64 }, (_value, index) => note(String(index + 1))));
+  const windows = new TicketNoteWindows(),
+    noteWindow = windows.open('inspector', 'fixture:ticket');
+  const root = mountNotes(() => TicketNotes({ notes: notes.value, listKey: 'notes/batches', noteWindow }));
+  const stop = wireTicketNoteWindows(root, windows);
+  const earlier = () => root.querySelector<HTMLButtonElement>('[data-action="show-earlier-ticket-notes"]');
+  const count = () => root.querySelectorAll('.ticket-notes__list article[data-note-id]').length;
+  const newest = row(root, '64');
+  try {
+    expect(count()).toBe(10);
+    expect(earlier()?.textContent.trim()).toBe('Show 50 earlier notes');
+    rendered.length = 0;
+    earlier()?.click();
+    expect(count()).toBe(60);
+    expect(rendered).toHaveLength(50);
+    expect(row(root, '64')).toBe(newest);
+
+    // A refresh can add a note and remove the oldest revealed one.
+    notes.value = [...notes.value.filter(({ id }) => id !== '5'), note('65')];
+    expect(count()).toBe(60);
+    expect(row(root, '6')).toBeDefined();
+    expect(earlier()?.textContent.trim()).toBe('Show 4 earlier notes');
+    earlier()?.click();
+    expect(count()).toBe(64);
+    expect(row(root, '64')).toBe(newest);
+    expect(earlier()).toBeNull();
+  } finally {
+    stop();
+  }
+});
+
+it('HS2-7G2YV1 keeps a targeted grouped note and an older edit in the owning window', () => {
+  const notes = [
+    ...Array.from({ length: 20 }, (_value, index) => note(String(index + 1))),
+    { ...note('rating'), feedbackFor: '1' },
+  ];
+  const windows = new TicketNoteWindows();
+  windows.reveal('reader', 'fixture:ticket', 'rating');
+  const noteWindow = windows.open('reader', 'fixture:ticket');
+  const root = mountNotes(() =>
+    TicketNotes({ notes, listKey: 'notes/targeted', noteWindow, editingNoteId: '4', noteDraft: 'Older local draft' }),
+  );
+  const topRows = [...root.querySelectorAll('.ticket-notes__list > [data-key]')];
+  const renderedIds = topRows.map((card) => card.getAttribute('data-key')?.slice('note-'.length));
+  expect(renderedIds).toEqual(['1', '4', ...notes.slice(-11, -1).map(({ id }) => id)]);
+  expect(row(root, '1').querySelector('[data-note-id="rating"]')).not.toBeNull();
+  expect(row(root, '4').querySelector<HTMLTextAreaElement>('textarea[name="note-body"]')?.value).toBe(
+    'Older local draft',
+  );
+  expect(windows.open('inspector', 'fixture:ticket').data.peek().target).toBeUndefined();
+  windows.move('reader', 'detached-reader', 'fixture:ticket');
+  expect(windows.current('reader', 'fixture:ticket')).toBeUndefined();
+  expect(windows.open('detached-reader', 'fixture:ticket').data.peek().target).toBe('rating');
+  expect(windows.open('reader', 'fixture:another-ticket').data.peek().target).toBeUndefined();
+  windows.close('detached-reader');
+  expect(windows.current('detached-reader', 'fixture:ticket')).toBeUndefined();
+});
 
 it('HS2-0BGD46 renders no unchanged notes and morphs an immutable refresh in place', () => {
   const unrelated = signal(0),

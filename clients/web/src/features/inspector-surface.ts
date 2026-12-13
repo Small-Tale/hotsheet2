@@ -37,6 +37,7 @@ import { ticketUpNextDisabledReason } from '../ticket-bulk-operations';
 import { type TicketFieldConflict } from '../ticket-field-reconciliation';
 import { followUpLinkAvailability } from '../ticket-follow-up-link';
 import type { TicketMilestoneFields } from '../ticket-milestone-fields';
+import type { TicketNoteWindows } from '../ticket-note-window';
 import { type TicketTitleEditSurface } from '../ticket-title-editing';
 import type { TimelineUsageRow } from '../ticket-usage-timeline';
 import type { StoredPendingAttachment } from '../workspace-session';
@@ -95,6 +96,7 @@ export interface InspectorSurfaceDependencies {
   advisoryClaimNotice: (ticket: WireTicketRow) => AdvisoryClaimNoticeProps | undefined;
   newNoteDraft: Signal<string>;
   noteDraft: Signal<string>;
+  noteWindows?: TicketNoteWindows;
   notes: (ticket: FullTicket) => {
     readonly id: string;
     readonly kind: 'regular' | 'activity' | 'feedback_needed' | 'feedback_draft' | 'status';
@@ -178,6 +180,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
     advisoryClaimNotice,
     newNoteDraft,
     noteDraft,
+    noteWindows,
     notes,
     priority,
     project,
@@ -274,6 +277,7 @@ export function createInspectorSurface(dependencies: InspectorSurfaceDependencie
       detailsMode: detailsMode.value,
       detailsDirty: detailsDraft.value !== ticket.details,
       notes: notes(ticket),
+      noteWindows,
       editingNoteId: editingNoteId.value,
       noteDraft: noteDraft.value,
       feedbackChoiceSelections: feedbackChoiceSelections?.value,

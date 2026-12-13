@@ -455,6 +455,7 @@ attachments-and-gallery	delegateCapture	document.body	'pause'	'.attachment-galle
 attachments-and-gallery	delegateCapture	document.body	'pointerdown'	'[data-component="attachment-gallery"]'
 attachments-and-gallery	delegateCapture	document.body	'pointerup'	'[data-component="attachment-gallery"]'
 attachments-and-gallery	document.addEventListener	'pointercancel'
+inspector-and-editor	wireTicketNoteWindows	document.body
 inspector-and-editor	delegate	document.body	'click'	'[data-action="toggle-inspector-up-next"]'
 inspector-and-editor	delegate	document.body	'click'	'[data-action="copy-ticket-slug"]'
 inspector-and-editor	delegate	document.body	'change'	'[name="inspector-category"]'

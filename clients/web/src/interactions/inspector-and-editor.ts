@@ -45,6 +45,7 @@ import { INSPECTOR_AND_EDITOR_ACTIONS, INSPECTOR_AND_EDITOR_TARGETS } from '../i
 import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { manuallyResizedTicketEditorHeight, saveTicketEditorSize, ticketEditorKind } from '../ticket-editor-size';
 import { noteEditPatch, resolvedConflictPatch, type TicketFieldConflict } from '../ticket-field-reconciliation';
+import { scopedTicketNoteKey, type TicketNoteWindows, wireTicketNoteWindows } from '../ticket-note-window';
 import { type TicketPatch } from '../ticket-operations';
 import { isReaderEditMoving } from '../ticket-reader-focus';
 import {
@@ -64,6 +65,7 @@ import { type Control, type DetailsFinishTask, type Project } from './types';
 /** Live application bindings used by this handler group. */
 export interface InspectorAndEditorInteractionsDependencies {
   readonly selectedTicket: Signal<FullTicket | null>;
+  readonly noteWindows?: TicketNoteWindows;
   readonly updateSelectedTracked: (patch: TicketPatch) => Promise<boolean>;
   readonly showToast: (message: string) => void;
   readonly error: Signal<string>;
@@ -194,6 +196,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   const lifetime = createScope();
   const {
     selectedTicket,
+    noteWindows,
     updateSelectedTracked,
     showToast,
     error,
@@ -280,6 +283,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     codeReview,
     minimizedReaderControls,
   } = dependencies;
+  if (noteWindows) lifetime.add(wireTicketNoteWindows(document.body, noteWindows));
   // Field edits target the top linked ticket reader when one is open, exactly like the workspace
   // reader otherwise (HS2-KRVWKF): updateSelected/updateSelectedTracked already route patches there,
   // so the ticket the control reads, its provider capability, and its optimistic value follow suit.
@@ -1652,6 +1656,12 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
         'workspace-reader',
         target as HTMLElement,
         () => {
+          if (noteWindows && noteId !== DETAILS_FEEDBACK_ID) {
+            const current = project(),
+              ticket = selectedTicket.peek();
+            if (current && ticket)
+              noteWindows.reveal(WORKSPACE_READER_SCOPE, scopedTicketNoteKey(current.id, ticket.qualified_id), noteId);
+          }
           readerOpen.value = true;
         },
         () => {
