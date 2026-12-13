@@ -48,6 +48,39 @@ Batch mode writes the manifest. Version 1:
 
 Tickets are routed by their qualified `(connection_id, native_id)`; the slug is only for display. Without `changed_files`, the files come from `git diff-tree` of each shipping commit in `--project`. The manifest order is the batch order, and it breaks ranking ties.
 
+## CI First attribution (HS2-H21PJS)
+
+For a completed red full `CI` run on `main`, use the range command from the
+registered project. It reads the project's CI First policy and the selected
+linked Git ticket store. Fetch `origin/main` when the local checkout needs the
+red run's history.
+
+```sh
+node scripts/ci-first-attribution.mjs --run <red-run-id> \
+  --project <checkout> --store <linked-store> --dry-run
+
+node scripts/ci-first-attribution.mjs --run <red-run-id> \
+  --project <checkout> --store <linked-store> --report-to <ticket-slug>
+```
+
+The command chooses the nearest successful full `CI` revision on the red
+commit's first-parent history from recent successful main runs. For older
+history, give `--green-run <run-id>` to validate a designated earlier green
+run. Slug-first subjects group multiple shipping commits under each qualified
+ticket. The JSON lists skipped commits, including unowned subjects and ticket
+slugs absent from the selected store. An applying run requires every slug-first
+commit in the range to resolve to a ticket. A successful full run at the same
+source leaves an empty attribution range.
+
+The existing attribution rules rank the results using a disposable detached
+checkout at the red revision and the run's test evidence. An applying run
+uses the existing idempotent follow-up writer and
+adds one summary note for the red attempt on the nominated ticket. A changed
+run attempt requires a fresh review. The JSON includes the manifest, range,
+skipped commits, ranked proposals, and filing results when applied. Use
+`--actor-role` and `--actor-id` to identify the note author and `--cli` to
+select a particular Hot Sheet CLI binary.
+
 ## On-demand bisect (HS2-9PHHHS)
 
 Invoke `hotsheet-ci-bisect` for an individual attributed test that still needs a

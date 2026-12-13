@@ -31,6 +31,7 @@ import {
 } from './ci-failure-attribution.mjs';
 import { bisectBatch, outcomeFromRun, parseCheck } from './ci-bisect.mjs';
 import { bisectVitestReport } from './ci-bisect-vitest-reporter.mjs';
+import { greenPredecessor, main as ciFirstAttribution, rangeManifest } from './ci-first-attribution.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { parseLog } from './ci-failure-parse.mjs';
 import { relabel } from './failing-test-coverage.mjs';
@@ -703,6 +704,153 @@ test('HS2-HAHX20 a suspect on another connection is reported as an unsupported l
 // End to end: the real CLI process, the real hotsheet-cli, an isolated home and synthetic store, a
 // synthetic Git checkout, and the recorded synthetic log fixture.
 const cliBinary = process.env.HS2_HOTSHEET_CLI ?? join(root, 'target/debug/hotsheet-cli');
+
+function firstRun(headSha, databaseId, fields = {}) {
+  return { databaseId, headSha, attempt: 1, workflowName: 'CI', headBranch: 'main', event: 'workflow_dispatch',
+    status: 'completed', conclusion: 'success', createdAt: '2026-01-01T00:00:00Z', ...fields };
+}
+
+test('HS2-H21PJS chooses the nearest full green first-parent run', ROOT_TEST_OPTIONS, () => {
+  const red = SHA('a');
+  const nearest = SHA('b');
+  const earlier = SHA('c');
+  const history = [red, nearest, earlier];
+  const candidates = [
+    firstRun(SHA('d'), 9004, { createdAt: '2026-01-05T00:00:00Z' }),
+    firstRun(earlier, 9002, { createdAt: '2026-01-03T00:00:00Z' }),
+    firstRun(nearest, 9003, { workflowName: 'CI quick', createdAt: '2026-01-04T00:00:00Z' }),
+    firstRun(nearest, 9001),
+  ];
+  assert.equal(greenPredecessor(history, candidates).databaseId, 9001);
+  assert.equal(greenPredecessor(history, candidates.slice(0, 3)).databaseId, 9002);
+  assert.throws(() => greenPredecessor(history, [firstRun(red, 9005)]), /no new shipping range/);
+  assert.throws(() => greenPredecessor(history, [firstRun(nearest, 9006, { event: 'pull_request' })]), /No green full CI run/);
+});
+
+test('HS2-H21PJS groups ordered shipping commits and exposes unqualified records', ROOT_TEST_OPTIONS, () => {
+  const lookups = [];
+  const result = rangeManifest({
+    green: firstRun(SHA('1'), 9000), red: firstRun(SHA('5'), 9001), projectId: 'fixture-checkout', connection: 'fixture-connection',
+    commits: [
+      { sha: SHA('2'), subject: 'TS-AAA000 Implement the behavior' },
+      { sha: SHA('3'), subject: 'Unowned maintenance mentions TS-AAA000 later' },
+      { sha: SHA('4'), subject: 'TS-AAA000 Add evidence' },
+      { sha: SHA('5'), subject: 'TS-AAA001 Missing source record' },
+    ],
+    resolveTicket(slug) { lookups.push(slug); return slug === 'TS-AAA000' ? { id: 'fixture-native' } : null; },
+  });
+  assert.deepEqual(lookups, ['TS-AAA000', 'TS-AAA001']);
+  assert.deepEqual(result.manifest.tickets, [{
+    slug: 'TS-AAA000', ticket: { project_id: 'fixture-checkout', connection_id: 'fixture-connection', native_id: 'fixture-native' },
+    shipping_commits: [SHA('2'), SHA('4')], source_commits: [],
+  }]);
+  assert.deepEqual(result.skipped, [
+    { sha: SHA('3'), reason: 'no-slug-first-subject' },
+    { sha: SHA('5'), slug: 'TS-AAA001', reason: 'ticket-not-found-in-linked-store' },
+  ]);
+});
+
+test('HS2-H21PJS attributes a synthetic red main range and records one real report',
+  { ...ROOT_TEST_OPTIONS, skip: existsSync(cliBinary) ? false : `no hotsheet-cli at ${cliBinary}` },
+  (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'hs2-h21pjs-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const project = join(root, 'project');
+    const store = join(root, 'store');
+    const home = join(root, 'home');
+    for (const directory of [project, store, home]) mkdirSync(directory);
+    const env = withoutGitRepositoryEnv({
+      PATH: process.env.PATH, HOTSHEET_HOME: home, HOTSHEET_NATIVE_SECRETS: 'deny',
+      GIT_AUTHOR_NAME: 'Synthetic Fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+      GIT_COMMITTER_NAME: 'Synthetic Fixture', GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+      GIT_CONFIG_GLOBAL: join(home, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
+    });
+    const local = (file, args, cwd = project, input) => spawnSync(file, args, { cwd, encoding: 'utf8', env, input });
+    const checked = (file, args) => {
+      const result = local(file, args);
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      return result.stdout.trimEnd();
+    };
+    const hs = (...args) => checked(cliBinary, ['-C', store, ...args]);
+    const git = (...args) => checked('git', args);
+    const commit = (subject, file, contents) => {
+      mkdirSync(dirname(join(project, file)), { recursive: true });
+      writeFileSync(join(project, file), contents);
+      git('add', '--', file);
+      git('commit', '-qm', subject);
+      return git('rev-parse', 'HEAD');
+    };
+    hs('init', '--prefix', 'TS');
+    git('init', '-qb', 'main');
+    git('remote', 'add', 'origin', 'git@github.com:synthetic/attribution.git');
+    const checkout = JSON.parse(hs('checkout', 'register', project, '--store', store));
+    hs('coordination', '--project', project, 'development-strategy-set', '--preset', 'ci-first');
+    const newTicket = (title) => /Created (\S+)/.exec(hs('new', '--title', title, '--category', 'feature'))[1];
+    const suspect = newTicket('Synthetic suspect');
+    const reporter = newTicket('Synthetic maintainers report');
+    const path = 'crates/demo-core/src/parser.rs';
+    const green = commit('Synthetic starting tree', path, 'pub fn parse() -> bool { true }\n');
+    const first = commit(`${suspect} Add the first shipping change`, path, 'pub fn parse() -> bool { false }\n');
+    const skipped = commit('Synthetic unowned metadata', 'README.md', 'Synthetic data.\n');
+    const red = commit(`${suspect} Add the second shipping change`, path, 'pub fn parse() -> bool { false /* synthetic */ }\n');
+    const future = commit('Synthetic later change', path, 'pub fn parse() -> bool { true /* later */ }\n');
+    git('update-ref', 'refs/remotes/origin/main', future);
+    const originalIndex = readFileSync(join(project, '.git/index'));
+    const redRecord = firstRun(red, 9001, { conclusion: 'failure', createdAt: '2026-01-02T00:00:00Z' });
+    const gitHub = (drift, workflowName = 'CI') => {
+      let reviewedReads = 0;
+      return (file, args, cwd, input) => {
+        if (file !== 'gh') {
+          if (file === 'git' && args.includes('ls-files')) {
+            assert.notEqual(cwd, project);
+            assert.match(readFileSync(join(cwd, path), 'utf8'), /false \/\* synthetic \*\//);
+          }
+          return local(file, args, cwd, input);
+        }
+        assert.deepEqual(args.slice(-2), ['--repo', 'synthetic/attribution']);
+        if (args[1] === 'download') return { status: 1, stdout: '', stderr: '' };
+        if (args[1] === 'list') return { status: 0, stdout: JSON.stringify([
+          firstRun(future, 9002, { createdAt: '2026-01-03T00:00:00Z' }), firstRun(green, 9000),
+        ]) };
+        assert.equal(args[1], 'view');
+        if (args[2] === '9000') return { status: 0, stdout: JSON.stringify(firstRun(green, 9000)) };
+        assert.equal(args[2], '9001');
+        if (args.includes('--log-failed')) return { status: 0, stdout: [
+          'Tests\tRun\t2026-01-02T00:00:00Z         FAIL [   0.120s] demo-core parser::tests::parses_header',
+          'Tests\tRun\t2026-01-02T00:00:01Z ##[error]Process completed with exit code 100.',
+        ].join('\n') };
+        if (args[args.indexOf('--json') + 1].includes('workflowName')) reviewedReads += 1;
+        return { status: 0, stdout: JSON.stringify({ ...redRecord, workflowName, attempt: drift && reviewedReads > 1 ? 2 : 1 }) };
+      };
+    };
+    const args = ['--project', project, '--store', store, '--cli', cliBinary, '--run', '9001', '--actor-role', 'ai', '--actor-id', 'synthetic-h21pjs'];
+    const run = (extra, drift = false) => ciFirstAttribution([...args, ...extra], { run: gitHub(drift), log() {} });
+    const dry = run(['--dry-run']);
+    assert.equal(dry.range.green, green);
+    assert.equal(dry.range.red, red);
+    assert.deepEqual(dry.skipped, [{ sha: skipped, reason: 'no-slug-first-subject' }]);
+    assert.deepEqual(dry.manifest.tickets[0].shipping_commits, [first, red]);
+    assert.equal(dry.manifest.tickets[0].ticket.project_id, checkout.id);
+    assert.equal(dry.proposals[0].identity, 'nextest:demo-core parser::tests::parses_header');
+    const explicit = run(['--dry-run', '--report-to', reporter, '--green-run', '9000']);
+    assert.equal(explicit.range.green, green);
+    assert.equal(explicit.reportNote, undefined);
+    assert.doesNotMatch(hs('ls', '--tag', TAG), /TS-/);
+    assert.throws(() => ciFirstAttribution([...args, '--report-to', reporter], { run: gitHub(false, 'CI quick'), log() {} }), /completed red full CI/);
+    assert.throws(() => run(['--report-to', reporter], true), /changed before recording/);
+    assert.doesNotMatch(hs('ls', '--tag', TAG), /TS-/);
+    const firstResult = run(['--report-to', reporter]);
+    assert.equal(firstResult.filed[0].action, 'created');
+    assert.equal(firstResult.reportNote, 'recorded');
+    const repeat = run(['--report-to', reporter]);
+    assert.equal(repeat.filed[0].action, 'existing');
+    assert.equal(repeat.reportNote, 'existing');
+    const marker = `ci-first-attribution: 9001:1:${red}`;
+    assert.equal(hs('show', reporter).split('\n').filter((line) => line === marker).length, 1);
+    assert.equal(git('rev-parse', 'HEAD'), future);
+    assert.deepEqual(readFileSync(join(project, '.git/index')), originalIndex);
+  },
+);
 
 function bisectFixture(t) {
   const base = mkdtempSync(join(tmpdir(), 'hs2-9phhhs-'));
