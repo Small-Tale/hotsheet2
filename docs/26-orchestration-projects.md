@@ -439,6 +439,10 @@ and computes the due fields as usual (HS2-5P32MR).
 The hosted list also uses an approved package advertising cursor pages. Its
 continuation and filters remain the same when later requests use the native
 provider. Package results cannot exceed the requested page size (HS2-5P32MR).
+Hosted recovery of a create by operation ID can use an approved package
+advertising FindTransfer. It returns the original qualified ticket and provenance
+or an empty result. An upstream failure after dispatch retains its refusal code
+and ends that lookup (HS2-5P32MR).
 A Git-backed target answers `target_ticket_not_found` only after any local Git
 transaction in its store (an autocommit, or a sync cycle's replay, which rewrites
 changed ticket files) has ended: a read that misses or finds a half-written file

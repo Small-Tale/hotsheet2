@@ -33,6 +33,7 @@ static TICKET_NOTE_WRITE_FAILURES: AtomicU64 = AtomicU64::new(0);
 pub enum HostedExternalRead {
     Detail,
     Page,
+    OperationLookup,
 }
 
 /// Opens a live provider for one external connection. Injected so tests never reach an
@@ -508,7 +509,12 @@ impl OrchestrationRuntime {
         operation_id: &str,
     ) -> Result<Option<HostedTicket>, OrchestrationError> {
         identifier(operation_id, "bounded operation id required")?;
-        self.hosted_provider(checkout_id, connection_id)?
+        let provider = self.hosted_provider_for(
+            checkout_id,
+            connection_id,
+            Some(HostedExternalRead::OperationLookup),
+        )?;
+        provider
             .find_transfer(operation_id)
             .map_err(op_error)?
             .map(|ticket| {

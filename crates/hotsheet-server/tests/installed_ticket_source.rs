@@ -37,6 +37,8 @@ mod github_webhook;
 mod gitlab_create;
 #[path = "installed_ticket_source/hosted_detail.rs"]
 mod hosted_detail;
+#[path = "installed_ticket_source/hosted_operation.rs"]
+mod hosted_operation;
 #[path = "installed_ticket_source/hosted_page.rs"]
 mod hosted_page;
 #[path = "installed_ticket_source/jira_create.rs"]

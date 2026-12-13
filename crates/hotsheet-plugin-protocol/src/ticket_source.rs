@@ -24,6 +24,8 @@ pub const QUERY_AFTER_FEATURE: &str = "query_after";
 pub const SUMMARY_FEATURE: &str = "summary";
 /// Read a full ticket through a provider-accepted alias in its own connection.
 pub const GET_RESOLVED_FEATURE: &str = "get_resolved";
+/// Look up the ticket created by an existing transfer operation.
+pub const FIND_TRANSFER_FEATURE: &str = "find_transfer";
 /// Resolve a provider-accepted alias through a scoped read before storing a reference.
 pub const RESOLVE_NATIVE_ID_FEATURE: &str = "resolve_native_id";
 /// The provider reports its field mutation timings through UpdateTimed.

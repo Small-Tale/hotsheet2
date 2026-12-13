@@ -1486,6 +1486,7 @@ pub(super) fn open_hosted_read_provider(
             let supported = match operation {
                 HostedExternalRead::Detail => provider.supports_resolved_get(),
                 HostedExternalRead::Page => provider.pages_by_cursor(),
+                HostedExternalRead::OperationLookup => provider.supports_transfer_lookup(),
             };
             if supported {
                 provider

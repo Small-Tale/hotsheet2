@@ -7,9 +7,10 @@ use hotsheet_model::{AiFeedback, CloseReason, NoteActor, NoteKind, ReviewRequest
 use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_ID_FIELD,
     ATTACHMENT_MARKUP_FEATURE, ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE,
-    COMPOUND_NOTE_APPEND_FEATURE, GET_RESOLVED_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE,
-    QUERY_PAGE_FEATURE, QUERY_STREAM_FEATURE, RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE,
-    SUMMARY_FEATURE, TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, UnaryMethod, method,
+    COMPOUND_NOTE_APPEND_FEATURE, FIND_TRANSFER_FEATURE, GET_RESOLVED_FEATURE,
+    PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_PAGE_FEATURE, QUERY_STREAM_FEATURE,
+    RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE, SUMMARY_FEATURE, TICKET_ID_FIELD,
+    UPDATE_TIMING_FEATURE, UnaryMethod, method,
 };
 use hotsheet_plugin_protocol::{PluginError, code, v1};
 use hotsheet_ticketing::advisory_claim::{
@@ -59,6 +60,7 @@ pub struct RuntimeTicketProvider {
     supports_summary: bool,
     supports_native_id_resolution: bool,
     supports_resolved_get: bool,
+    supports_transfer_lookup: bool,
     reports_update_timing: bool,
     supports_compound_note_append: bool,
     supports_current_user_assignment: bool,
@@ -110,6 +112,7 @@ impl RuntimeTicketProvider {
             supports_summary: false,
             supports_native_id_resolution: false,
             supports_resolved_get: false,
+            supports_transfer_lookup: false,
             reports_update_timing: false,
             supports_compound_note_append: false,
             supports_current_user_assignment: false,
@@ -179,6 +182,10 @@ impl RuntimeTicketProvider {
             .features
             .iter()
             .any(|feature| feature == GET_RESOLVED_FEATURE);
+        provider.supports_transfer_lookup = reply
+            .features
+            .iter()
+            .any(|feature| feature == FIND_TRANSFER_FEATURE);
         provider.reports_update_timing = reply
             .features
             .iter()
@@ -258,6 +265,10 @@ impl RuntimeTicketProvider {
 
     pub fn supports_resolved_get(&self) -> bool {
         self.supports_resolved_get
+    }
+
+    pub fn supports_transfer_lookup(&self) -> bool {
+        self.supports_transfer_lookup
     }
 
     pub fn reports_update_timing(&self) -> bool {

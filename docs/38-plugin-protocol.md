@@ -643,6 +643,11 @@ Hosted target lists use the `query_page` feature announced by Describe over the
 existing QueryPage method. The host passes the provider cursor and filters
 through and rejects a response above the requested row limit. Older packages
 use the same native cursor before the query is sent (HS2-5P32MR).
+Hosted operation recovery uses the `find_transfer` feature announced by
+Describe over the existing FindTransfer method. The host sends the original
+operation ID to the selected source. The qualified result, empty result and
+typed error keep their existing contract. A package without the feature uses
+the native path before dispatch (HS2-5P32MR).
 The checkout-attached third-party read path still uses its own exact-revision
 admission and process ownership.
 

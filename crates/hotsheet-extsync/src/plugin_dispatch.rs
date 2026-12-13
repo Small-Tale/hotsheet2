@@ -14,9 +14,9 @@ use hotsheet_plugin_protocol::serve::{CallContext, Handler, ServeOptions, serve}
 use hotsheet_plugin_protocol::ticket_source::{
     ASSIGN_CURRENT_USER_FEATURE, ATTACHMENT_DELETE_IDS_FEATURE, ATTACHMENT_MARKUP_FEATURE,
     ATTACHMENT_READ_FEATURE, ATTACHMENT_UPLOAD_FEATURE, CAPABILITY, COMPOUND_NOTE_APPEND_FEATURE,
-    GET_RESOLVED_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE, QUERY_PAGE_FEATURE,
-    QUERY_STREAM_FEATURE, RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE, SUMMARY_FEATURE,
-    TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, method,
+    FIND_TRANSFER_FEATURE, GET_RESOLVED_FEATURE, PURGE_TRASHED_FEATURE, QUERY_AFTER_FEATURE,
+    QUERY_PAGE_FEATURE, QUERY_STREAM_FEATURE, RESOLVE_NATIVE_ID_FEATURE, RESTORE_FEATURE,
+    SUMMARY_FEATURE, TICKET_ID_FIELD, UPDATE_TIMING_FEATURE, method,
 };
 use hotsheet_plugin_protocol::{Payload, PluginError, Transport, code, v1};
 use hotsheet_ticketing::provider::INVALID_NOTE_RESPONSE_TARGET;
@@ -98,6 +98,7 @@ impl TicketSourceDispatcher {
         features.push(SUMMARY_FEATURE.into());
         features.push(RESOLVE_NATIVE_ID_FEATURE.into());
         features.push(GET_RESOLVED_FEATURE.into());
+        features.push(FIND_TRANSFER_FEATURE.into());
         features.push(ASSIGN_CURRENT_USER_FEATURE.into());
         features.push(RESTORE_FEATURE.into());
         features.push(PURGE_TRASHED_FEATURE.into());
