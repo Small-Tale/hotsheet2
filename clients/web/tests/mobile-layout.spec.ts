@@ -1,9 +1,13 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
+import { isRecord, tryParseJson } from '../src/json-value';
+import { REALTIME_PROTOCOL } from '../src/realtime-protocol';
 import { appRequests } from './app-requests';
 import { activateKeepingFocus, appCommandModifier, focusTabKey } from './engine-input';
 import { routeAllFeaturesOn } from './feature-areas-route';
+import { mockHostChannel } from './host-channel-fixture';
 import { capabilities, DEFAULT_TERMINALS, openDemoProject, project, ticket } from './mobile-project-fixture';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
 import { waitForSettledMotion } from './settled-motion';
@@ -1688,6 +1692,21 @@ test('pane chrome draws scroll dividers only while content scrolls beneath it (H
   await expect(header).not.toHaveAttribute('data-scroll-divider', /b/);
 });
 
+const hostSocketPath = '/__hotsheet/project-api/demo-checkout/rt/host/ws';
+
+function mockReportingSidebarHost(page: Page) {
+  return mockHostChannel(page, hostSocketPath, {
+    [HOST_CPU_TOPIC]: {
+      seq: 1,
+      status: 'live',
+      sampled_at: new Date().toISOString(),
+      busy_percent: 42,
+      core_percent: [42],
+      interval_ms: 2_000,
+    },
+  });
+}
+
 test('keeps the Project Pane until the selected host reports and remembers Host Stats (HS2-4F4EBG)', async ({
   page,
 }, testInfo) => {
@@ -1702,6 +1721,18 @@ test('keeps the Project Pane until the selected host reports and remembers Host 
   });
   await page.clock.setFixedTime(now);
   await page.setViewportSize({ width: 390, height: 420 });
+  // HS2-A6AYZ7: this case intentionally exercises the legacy CPU fallback, including
+  // its HTTP status transitions. The peer must negotiate an incompatible protocol first.
+  await page.routeWebSocket(
+    (url) => url.pathname === hostSocketPath,
+    (socket) => {
+      socket.onMessage((raw) => {
+        const message = tryParseJson(raw.toString());
+        if (isRecord(message) && message.type === 'hello')
+          socket.send(JSON.stringify({ type: 'incompatible', protocol: REALTIME_PROTOCOL + 1 }));
+      });
+    },
+  );
   await openDemoProject(page);
   await page.evaluate((key) => {
     localStorage.setItem(key, 'host-stats');
@@ -1803,31 +1834,9 @@ test('Project and Host Stats pages each drive the sidebar Pane scroll dividers (
 }, testInfo) => {
   // Kerf pairs Pane chrome with a sole-child PagedView's active page (KF-71MMW9, KF-ES1T1R) through the
   // same app-root wireScrollDividers call that HS2-TAZJ0V pins for the single-page Pane.
-  const cpuEndpoint = /\/host-health\/cpu\?/u;
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   await page.setViewportSize({ width: 1440, height: 600 });
+  await mockReportingSidebarHost(page);
   await openDemoProject(page);
-  await page.route(cpuEndpoint, async (route) => {
-    // Each fresh subscription (a remount re-subscribes) gets one report, which enables the second
-    // page; a long poll for the next sample stays open until teardown.
-    const after = new URL(route.request().url()).searchParams.get('after');
-    if (after !== null && after !== '0') {
-      await held;
-      return route.abort().catch(() => undefined);
-    }
-    const frame: HostCpuFrame = {
-      seq: 1,
-      status: 'live',
-      sampled_at: new Date().toISOString(),
-      busy_percent: 42,
-      core_percent: [42],
-      interval_ms: 2_000,
-    };
-    return route.fulfill({ json: frame });
-  });
 
   const sidebar = page.locator('#app-left-rail [data-component="pane"]').first(),
     header = sidebar.locator('> .kui-pane__header'),
@@ -1899,7 +1908,6 @@ test('Project and Host Stats pages each drive the sidebar Pane scroll dividers (
       }
     }
   } finally {
-    release();
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   }
 });
@@ -1909,30 +1917,9 @@ test('the Project sidebar footer and page dots fit the 600px desktop floor and a
 }, testInfo) => {
   // The AppShell's 1024x600 floor (docs/ux-components.md 2.1) is what the desktop host enforces. At that
   // height the sidebar Pane's footer and the PagedView page dots must stay on screen and clickable.
-  const cpuEndpoint = /\/host-health\/cpu\?/u;
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   await page.setViewportSize({ width: 1440, height: 600 });
+  await mockReportingSidebarHost(page);
   await openDemoProject(page);
-  await page.route(cpuEndpoint, async (route) => {
-    // One report enables the Host Stats page; the long poll for the next sample stays open until teardown.
-    const after = new URL(route.request().url()).searchParams.get('after');
-    if (after !== null && after !== '0') {
-      await held;
-      return route.abort().catch(() => undefined);
-    }
-    const frame: HostCpuFrame = {
-      seq: 1,
-      status: 'live',
-      sampled_at: new Date().toISOString(),
-      busy_percent: 42,
-      core_percent: [42],
-      interval_ms: 2_000,
-    };
-    return route.fulfill({ json: frame });
-  });
 
   const sidebar = page.locator('#app-left-rail [data-component="pane"]').first(),
     footer = sidebar.locator('> .kui-pane__footer'),
@@ -1981,7 +1968,6 @@ test('the Project sidebar footer and page dots fit the 600px desktop floor and a
       }
     }
   } finally {
-    release();
     await page.unrouteAll({ behavior: 'ignoreErrors' });
   }
 });

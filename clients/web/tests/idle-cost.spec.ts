@@ -3,7 +3,8 @@ import { promisify } from 'node:util';
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
+import { parseServerMessage, REALTIME_PROTOCOL } from '../src/realtime-protocol';
+import { openUpstreamSocket, proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 
 const execute = promisify(execFile);
 
@@ -48,6 +49,7 @@ async function seedClaimedTickets(fixture: { store: string; root: string; env: N
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 
 async function openRealProjects(page: Page, projects: Array<{ id: string; name: string; server: Server }>) {
+  const hostSockets = new Set<ReturnType<typeof openUpstreamSocket>>();
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, async (route) => {
     const root = (route.request().postDataJSON() as { root: string }).root;
     const project = projects.find((item) => item.server.root === root);
@@ -76,6 +78,38 @@ async function openRealProjects(page: Page, projects: Array<{ id: string; name: 
       await route.fulfill({ response });
     });
     await routeProjectChangeSocket(page, server, id);
+    // HS2-A6AYZ7: the sidebar follows the native host channel. Route it to the
+    // same real fixture as project changes so idle work never uses the HTTP fallback.
+    await page.routeWebSocket(
+      (url) => url.pathname === `/__hotsheet/project-api/${id}/rt/host/ws`,
+      (route) => {
+        const target = new URL('/rt/host/ws', server.url);
+        target.protocol = 'ws:';
+        target.searchParams.set('secret', server.secret);
+        const upstream = openUpstreamSocket(route, target);
+        if (!upstream) return;
+        const pending: Array<string | Buffer> = [];
+        route.onMessage((message) => {
+          if (upstream.readyState === upstream.OPEN) upstream.send(message);
+          else if (upstream.readyState === upstream.CONNECTING) pending.push(message);
+        });
+        upstream.on('open', () => {
+          for (const message of pending.splice(0)) upstream.send(message);
+        });
+        upstream.on('message', (data: Buffer, binary) => {
+          if (upstream.readyState !== upstream.OPEN) return;
+          if (binary) {
+            route.send(data);
+            return;
+          }
+          const text = data.toString('utf8');
+          const message = parseServerMessage(text);
+          if (message?.type === 'welcome' && message.protocol === REALTIME_PROTOCOL) hostSockets.add(upstream);
+          route.send(text);
+        });
+        upstream.on('close', () => hostSockets.delete(upstream));
+      },
+    );
   }
   await page.addInitScript(
     (roots) => {
@@ -83,6 +117,7 @@ async function openRealProjects(page: Page, projects: Array<{ id: string; name: 
     },
     projects.map((project) => project.server.root),
   );
+  return () => hostSockets.size;
 }
 
 /** Count frames, DOM mutations and running animations from before the app's first script. */
@@ -145,7 +180,7 @@ test('keeps an idle app with live claims free of per-frame work and requests (HS
   const bravo = await realTicketServer({ seed: seedClaimedTickets });
   try {
     await instrumentIdleCost(page);
-    await openRealProjects(page, [
+    const connectedHosts = await openRealProjects(page, [
       { id: 'idle-alpha', name: 'Idle alpha', server: alpha },
       { id: 'idle-bravo', name: 'Idle bravo', server: bravo },
     ]);
@@ -161,6 +196,7 @@ test('keeps an idle app with live claims free of per-frame work and requests (HS
     // Open the inspector on the claimed ticket without an ETA, as a user leaves it.
     await claimed.filter({ hasNot: page.locator('[aria-valuenow]') }).click();
     await expect(page.locator('#app-right-rail [data-component="live-claim-notice"]')).toBeVisible();
+    await expect.poll(connectedHosts).toBeGreaterThan(0);
     // Settled: no DOM mutation for a second and a half.
     await expect
       .poll(
