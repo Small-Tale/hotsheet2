@@ -2404,6 +2404,8 @@ authoritative flag reference. Full-text search is `ls --text`; there is no separ
 | Command help                            | `help`                                                                                                                                                                                                                                                                           | §4.4.1                                                                                                                    |
 
 The help output also lists `jobs` as an alias for `job`.
+The internal `merge-driver` command is hidden from help and reserved for
+[the store's Git merge drivers](02-ticket-storage.md#27-concurrency--automatic-conflict-resolution).
 
 ## 4.5 How the three stay consistent
 
