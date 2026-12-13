@@ -176,7 +176,7 @@ pub use ticket_list::{
     TargetTicketRow, TargetTicketSearch,
 };
 pub use tickets::{
-    CreateTargetTicket, ExternalProviders, HostedCreate, HostedExternalRead, HostedTicket,
+    CreateTargetTicket, ExternalProviders, HostedCreate, HostedExternalOperation, HostedTicket,
     HostedUpdate, LinkOutcome, LinkTargetTicket, LinkView, ListLinks, LiveExternalProviders,
     OrchestrationTicket, ReadTargetTicket, TargetTicket, TargetTicketFields, TargetTicketResult,
     UnlinkTargetTicket, UpdateTargetTicket,

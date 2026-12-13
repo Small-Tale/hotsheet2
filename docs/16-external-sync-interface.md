@@ -99,8 +99,10 @@ identity. Target lists can use an approved package advertising cursor pages.
 The same cursor remains usable if package approval changes. The host preserves
 filters and rejects a reply larger than the requested page. Operation lookup can
 use the exact approved package advertising FindTransfer, keeping the original
-operation ID and source provenance. The native provider handles writes and reads
-whose package is unapproved or lacks the required capability (HS2-5P32MR).
+operation ID and source provenance. Hosted creates use one admitted package
+for the lookup and write when it advertises FindTransfer and supports Create.
+The native provider handles hosted updates and operations whose package is
+unapproved or lacks the required capability (HS2-5P32MR).
 The shared first-party adapter projects saved connection metadata into the runtime
 configuration and accepts the token resolved by the host. It keeps key references
 and webhook configuration in the host and preserves the connection's qualified ID.

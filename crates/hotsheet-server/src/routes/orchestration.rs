@@ -6,7 +6,7 @@ use axum::{
     http::{Method, StatusCode},
 };
 use hotsheet_orchestration::{
-    Backoff, BranchFollowState, ExternalProviders, GateFollowState, HostedExternalRead,
+    Backoff, BranchFollowState, ExternalProviders, GateFollowState, HostedExternalOperation,
     LiveExternalProviders, MAX_BRANCH_WAIT_MS, MAX_SCHEDULER_WAIT_MS, MAX_TARGET_EVENT_WAIT_MS,
     OrchestrationRuntime, SchedulerFollowState, TargetEventPage, TargetEvents, TargetSessionEvent,
     TargetTicketEvent, WatchState, best_effort, error_status, is_fast_step,
@@ -50,13 +50,13 @@ impl ExternalProviders for ServerExternalProviders {
         self.native.open(config, connection)
     }
 
-    fn open_read(
+    fn open_operation(
         &self,
         config: &ProviderConfigRegistry,
         connection: &ProviderConnection,
-        operation: HostedExternalRead,
+        operation: HostedExternalOperation,
     ) -> Result<Arc<dyn TicketProvider>, ProviderError> {
-        super::providers::open_hosted_read_provider(&self.state, config, connection, operation)
+        super::providers::open_hosted_provider(&self.state, config, connection, operation)
     }
 }
 

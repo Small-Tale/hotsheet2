@@ -443,6 +443,11 @@ Hosted recovery of a create by operation ID can use an approved package
 advertising FindTransfer. It returns the original qualified ticket and provenance
 or an empty result. An upstream failure after dispatch retains its refusal code
 and ends that lookup (HS2-5P32MR).
+For a hosted create, a package must support both Create and FindTransfer.
+The selected binding checks the operation ID and sends the write. A retry with
+the original source returns the existing ticket; a different source conflicts.
+If the write's reply is lost, the caller can recover the ticket by its original
+operation ID (HS2-5P32MR).
 A Git-backed target answers `target_ticket_not_found` only after any local Git
 transaction in its store (an autocommit, or a sync cycle's replay, which rewrites
 changed ticket files) has ended: a read that misses or finds a half-written file

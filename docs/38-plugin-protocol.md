@@ -648,6 +648,11 @@ Describe over the existing FindTransfer method. The host sends the original
 operation ID to the selected source. The qualified result, empty result and
 typed error keep their existing contract. A package without the feature uses
 the native path before dispatch (HS2-5P32MR).
+Hosted create uses the same admitted binding for FindTransfer and Create,
+selected by the `find_transfer` feature and the existing create capability.
+The Create draft carries the original operation ID and qualified source. A
+package failure after dispatch returns through the normal hosted refusal path,
+and the caller reconciles through FindTransfer (HS2-5P32MR).
 The checkout-attached third-party read path still uses its own exact-revision
 admission and process ownership.
 

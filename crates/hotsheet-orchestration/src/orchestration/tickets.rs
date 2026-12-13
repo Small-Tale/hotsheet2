@@ -28,12 +28,13 @@ use super::*;
 
 static TICKET_NOTE_WRITE_FAILURES: AtomicU64 = AtomicU64::new(0);
 
-/// Hosted reads a server can route through an approved runtime package.
+/// Hosted operations a server can route through an approved runtime package.
 #[derive(Clone, Copy)]
-pub enum HostedExternalRead {
+pub enum HostedExternalOperation {
     Detail,
     Page,
     OperationLookup,
+    TransferCreate,
 }
 
 /// Opens a live provider for one external connection. Injected so tests never reach an
@@ -45,12 +46,12 @@ pub trait ExternalProviders: Send + Sync {
         connection: &ProviderConnection,
     ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ProviderError>;
 
-    /// Open a source for a hosted read when the embedder has a runtime selector.
-    fn open_read(
+    /// Open a source for a hosted operation when the embedder has a runtime selector.
+    fn open_operation(
         &self,
         config: &ProviderConfigRegistry,
         connection: &ProviderConnection,
-        _operation: HostedExternalRead,
+        _operation: HostedExternalOperation,
     ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, ProviderError> {
         self.open(config, connection)
     }
@@ -394,19 +395,11 @@ fn summary(ticket: &Value) -> Value {
 impl OrchestrationRuntime {
     // ---- Hosted half: runs on the machine that hosts the target checkout. ----
 
-    pub(super) fn hosted_provider(
-        &self,
-        checkout_id: &str,
-        connection_id: &str,
-    ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, OrchestrationError> {
-        self.hosted_provider_for(checkout_id, connection_id, None)
-    }
-
     pub(super) fn hosted_provider_for(
         &self,
         checkout_id: &str,
         connection_id: &str,
-        read: Option<HostedExternalRead>,
+        operation: Option<HostedExternalOperation>,
     ) -> Result<Arc<dyn hotsheet_ticketing::TicketProvider>, OrchestrationError> {
         identifier(connection_id, "bounded connection id required")?;
         let checkout = self.owner(checkout_id)?;
@@ -430,11 +423,12 @@ impl OrchestrationRuntime {
             // Refuse before building a client, so a disabled source is never contacted.
             return Err(OrchestrationError::TargetOperation(TargetOpError::Disabled));
         }
-        match read {
+        match operation {
             None => self.external.open(&self.providers, &connection),
-            Some(operation) => self
-                .external
-                .open_read(&self.providers, &connection, operation),
+            Some(operation) => {
+                self.external
+                    .open_operation(&self.providers, &connection, operation)
+            }
         }
         .map_err(op_error)
     }
@@ -446,8 +440,11 @@ impl OrchestrationRuntime {
         native_id: &str,
     ) -> Result<HostedTicket, OrchestrationError> {
         native(native_id)?;
-        let provider =
-            self.hosted_provider_for(checkout_id, connection_id, Some(HostedExternalRead::Detail))?;
+        let provider = self.hosted_provider_for(
+            checkout_id,
+            connection_id,
+            Some(HostedExternalOperation::Detail),
+        )?;
         let ticket = provider.get_detail(native_id).map_err(op_error)?;
         let due = self.hosted_due(checkout_id, &provider.descriptor().capabilities, &ticket);
         Ok(HostedTicket {
@@ -512,7 +509,7 @@ impl OrchestrationRuntime {
         let provider = self.hosted_provider_for(
             checkout_id,
             connection_id,
-            Some(HostedExternalRead::OperationLookup),
+            Some(HostedExternalOperation::OperationLookup),
         )?;
         provider
             .find_transfer(operation_id)
@@ -549,7 +546,11 @@ impl OrchestrationRuntime {
             .title
             .clone()
             .ok_or(OrchestrationError::Invalid("ticket title required"))?;
-        let provider = self.hosted_provider(checkout_id, &request.connection_id)?;
+        let provider = self.hosted_provider_for(
+            checkout_id,
+            &request.connection_id,
+            Some(HostedExternalOperation::TransferCreate),
+        )?;
         if !provider.descriptor().capabilities.create {
             return Err(OrchestrationError::TargetOperation(
                 TargetOpError::Unsupported,
@@ -604,7 +605,7 @@ impl OrchestrationRuntime {
         if request.fields.is_empty() {
             return Err(OrchestrationError::Invalid("no ticket field to update"));
         }
-        let provider = self.hosted_provider(checkout_id, &request.connection_id)?;
+        let provider = self.hosted_provider_for(checkout_id, &request.connection_id, None)?;
         if !provider.descriptor().capabilities.update {
             return Err(OrchestrationError::TargetOperation(
                 TargetOpError::Unsupported,

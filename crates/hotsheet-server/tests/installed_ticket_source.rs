@@ -35,6 +35,8 @@ mod github_app;
 mod github_webhook;
 #[path = "installed_ticket_source/gitlab_create.rs"]
 mod gitlab_create;
+#[path = "installed_ticket_source/hosted_create.rs"]
+mod hosted_create;
 #[path = "installed_ticket_source/hosted_detail.rs"]
 mod hosted_detail;
 #[path = "installed_ticket_source/hosted_operation.rs"]

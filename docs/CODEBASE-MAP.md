@@ -1936,8 +1936,8 @@ Source adapters beyond the selected local queue are explicit unsupported operati
 (HS2-3ETJ26); remote CI/app wake requires an actual supported route, not polling.
 External descriptors share configuration-owned canonical capabilities with live adapters;
 `crates/hotsheet-server/src/routes/orchestration.rs` supplies the live server's
-hosted detail, cursor-page and operation lookup adapter to the shared target
-runtime. It uses the approved package and source checks in
+hosted detail, cursor-page, operation lookup and create adapter to the shared
+target runtime. It uses the approved package and source checks in
 `routes/providers/mod.rs` (HS2-5P32MR).
 `crates/hotsheet-server/src/github_webhooks.rs` receives source-bound GitHub HMAC
 deliveries and emits through the bounded event cursor ring. Issue deliveries
