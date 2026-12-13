@@ -334,12 +334,18 @@ and a drag of the bottom edge, all stopped at a 632 pt frame with 600 px of cont
 On the packaged macOS desktop app, open a project. Find the app's Node bridge (the
 `node … local-host.mjs` child of the Hot Sheet 2 process, for example with Activity
 Monitor's process tree) and force-quit only that process. Within a few seconds the
-window reloads on the same address and the project reappears; the window title stays
-"Hot Sheet 2". Force-quit the new bridge four more times in quick succession: after the
-quick retries, the title reads "Hot Sheet 2 — local bridge stopped, retrying (quit and
-reopen to restart now)" until the next retry succeeds (within 30 seconds), and then
-returns to "Hot Sheet 2". Finally, quit the app normally and confirm no bridge is
-relaunched and no `node … local-host.mjs` process remains.
+window reloads on the same address, the project reappears, and the title stays
+"Hot Sheet 2". Repeat twice to exercise all three quick retries. Force-quit the next
+bridge to enter the 30-second retry delay. The title reads "Hot Sheet 2 — local bridge
+stopped, retrying (quit and reopen to restart now)" and returns to "Hot Sheet 2" after
+the window reloads successfully. Finally, quit the app normally and confirm no bridge
+is relaunched and no `node … local-host.mjs` process remains.
+
+Verified on macOS 27.2.1 arm64 with an isolated unsigned package at
+`92c3b0ff5552bd65cfd05f6bc60a2e22b891b87a` (HS2-R9W17E). The native webview
+reopened the synthetic project and read its ticket in the same window and origin
+after all four bridge exits. The slow-retry notice appeared and cleared, and
+normal quit stopped the final bridge without starting another.
 
 ### Open page survives a host restart (HS2-6DPA11)
 
