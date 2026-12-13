@@ -74,6 +74,7 @@ export const PEER_GATEWAY_PREFIXES = [
   'provider-transfers',
   'providers',
   'remote-auth',
+  'remote-change',
   'remote-checkouts',
   'remote-identity',
   'remotes',

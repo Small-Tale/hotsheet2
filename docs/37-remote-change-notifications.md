@@ -1,8 +1,9 @@
 # 37. Remote-change notifications
 
 Status: partial. The contract, connections, bindings, router, hub and headless workflow ship
-with HS2-8X2S08, and the Ably adapter with HS2-BWJWWX; waking Git ticket-source sync from a hint is
-HS2-HY8ZPG; server routes and client settings are HS2-9DHKTF.
+with HS2-8X2S08, the Ably adapter with HS2-BWJWWX, and the server lifecycle and health
+with HS2-6269XG. Waking Git ticket-source sync is HS2-HY8ZPG. Server configuration
+routes and client settings are HS2-9DHKTF.
 
 A Hot Sheet server learns that a Git remote advanced by running its own sync. An external event
 service (a GitHub webhook fanned through a realtime channel, for example) can say so sooner. This
@@ -99,8 +100,22 @@ supervised thread per connection, and reports a typed `Health` per connection: `
   definition or channel set changed restarts, one nothing is bound to stops and reads `idle`, and a
   source that lost its bindings has its held hints forgotten.
 
-The consumer implements `ChangeListener` (`changed`, `recheck`, `health`). Wiring a server's
-listener to wake Git ticket-source sync is HS2-HY8ZPG.
+The server owns the hub (HS2-6269XG). It reads the registry at startup and after a
+native file notification, including atomic replacement and removal. The existing
+machine watcher also covers changes made by the CLI. A valid registry with at least
+one binding creates the hub. Unbinding the last source or stopping the server shuts
+it down and joins its workers. Server shutdown waits within its configured drain
+limit when an adapter is still connecting. An unreadable or malformed registry leaves
+the last loaded configuration active. An unbound server runs no hub or adapter thread.
+
+Authenticated `GET /remote-change/health` returns a `connections` map keyed by
+connection id. The host realtime topic `remote-change-health` publishes the same
+latest snapshot. Each value contains the state and, where applicable, `since_ms` or
+`retry_in_ms`. Adapter error text and credentials stay on the machine. A configured
+unbound connection reports `idle`. Deleting a connection removes it from the snapshot.
+
+The consumer implements `ChangeListener` (`changed`, `recheck`, `health`). The server
+publishes health now. Waking Git ticket-source sync from a hint or recheck is HS2-HY8ZPG.
 
 ## 37.6 Headless workflow
 
@@ -126,12 +141,13 @@ outage never affects Git sync, which keeps its own schedule.
 
 ## 37.8 Status
 
-| Piece                                                                     | Status                                                               |
-| ------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Contract, registry, router, hub, workflow, CLI                            | shipped (HS2-8X2S08)                                                 |
-| Ably adapter and the GitHub push mapping                                  | shipped (HS2-BWJWWX); the live service is checked by hand, see below |
-| Start the hub with the server and wake Git ticket-source sync from a hint | HS2-HY8ZPG and its follow-up for server startup                      |
-| Server routes and client settings                                         | HS2-9DHKTF                                                           |
+| Piece                                                         | Status                                                               |
+| ------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Contract, registry, router, hub, workflow, CLI                | shipped (HS2-8X2S08)                                                 |
+| Ably adapter and the GitHub push mapping                      | shipped (HS2-BWJWWX); the live service is checked by hand, see below |
+| Start and reload the server hub and publish connection health | shipped (HS2-6269XG)                                                 |
+| Wake Git ticket-source sync from a hint or recheck            | HS2-HY8ZPG                                                           |
+| Server configuration routes and client settings               | HS2-9DHKTF                                                           |
 
 ## 37.9 The Ably adapter (HS2-BWJWWX)
 

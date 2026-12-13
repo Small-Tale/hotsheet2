@@ -159,6 +159,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /remote-change/health:
+    get:
+      operationId: getRemoteChangeHealth
+      summary: Read the machine's remote-change connection health
+      responses:
+        '200':
+          description:
+            Connection states with applicable timing fields. The host publishes the same snapshot on its
+            remote-change-health realtime topic.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections]
+                properties:
+                  connections:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      required: [state]
+                      properties:
+                        state:
+                          type: string
+                          enum: [idle, connecting, connected, reconnecting, auth_failed, misconfigured]
+                        since_ms:
+                          type: integer
+                          minimum: 0
+                          description: Host time when the current connection was established, in Unix milliseconds.
+                        retry_in_ms:
+                          type: integer
+                          minimum: 0
+                          description: Backoff duration when reconnecting, in milliseconds.
+                      additionalProperties: false
+                additionalProperties: false
   /remote-auth/pair:
     post:
       operationId: pair_remote_browser

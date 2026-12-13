@@ -488,6 +488,8 @@ async fn main() -> Result<()> {
     startup.step("store watcher");
     state.start_job_watcher()?;
     startup.step("job watcher");
+    let remote_changes = state.start_remote_change_hub();
+    startup.step("remote-change hub");
     // Write each finished Job's result note on its spawning ticket (HS2-BDH12X). Held for
     // the run.
     let _job_results = hotsheet_server::job_results::spawn_job_results(state.clone());
@@ -739,6 +741,12 @@ async fn main() -> Result<()> {
     // A probe started during the drain must not outlive the process either (HS2-BH3M53).
     hotsheet_aitools::probe::stop_probes();
     state.stop_code_plugins();
+    state.begin_stopping();
+    match tokio::time::timeout(drain, remote_changes).await {
+        Ok(Ok(())) => {}
+        Ok(Err(_)) => shutdown_log("shutdown: remote-change hub task failed"),
+        Err(_) => shutdown_log("shutdown: remote-change hub still stopping after the drain"),
+    }
     // Orchestration loops, timers and followers end before the store is released
     // (HS2-H1CSSN); a step still in flight after the grace does nothing more.
     let orchestration = state

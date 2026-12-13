@@ -67,6 +67,7 @@ mod milestone_gate_watch;
 pub mod multistore;
 pub mod notification_router;
 pub mod notifications;
+mod remote_change_runtime;
 // HS2-H1CSSN: the owner of this server's orchestration loops and threads.
 pub mod orchestration_tasks;
 mod presence;
@@ -348,6 +349,7 @@ pub struct AppState {
     /// cursor N" over plain HTTP.
     event_log: Arc<Mutex<EventLog>>,
     job_watch: Arc<job_watch::JobWatch>,
+    remote_changes: remote_change_runtime::RemoteChanges,
     /// Identity of this server's in-memory change ring (HS2-BMBWF9).
     change_epoch: Ulid,
     /// The shared real-time channels (HS2-78H260): `/rt/{channel}/ws` and `/rt/{channel}/poll`.
@@ -763,6 +765,7 @@ impl AppState {
         Self {
             command_schedule_kick: Arc::new(tokio::sync::Notify::new()),
             job_watch: Arc::default(),
+            remote_changes: Default::default(),
             store,
             remote_runtime: None,
             code_plugins,
@@ -881,8 +884,17 @@ impl AppState {
         if self.is_stopping() {
             return Ok(());
         }
-        self.job_watch
-            .ensure(self.machine_home(), &self.event_log, &self.events)
+        self.job_watch.ensure(
+            self.machine_home(),
+            &self.event_log,
+            &self.events,
+            &self.remote_changes,
+        )
+    }
+
+    /// Follow the remote-change registry and own its optional connection hub.
+    pub fn start_remote_change_hub(&self) -> tokio::task::JoinHandle<()> {
+        self.remote_changes.start(self.clone())
     }
 
     /// Resolves when an authenticated client has atomically entered quiescence and asked
@@ -2666,6 +2678,7 @@ pub fn app(state: AppState) -> Router {
         // a small unauthenticated liveness probe.
         .route("/compatibility", get(compatibility))
         .route("/remote-identity", get(routes::remotes::identity))
+        .route("/remote-change/health", get(remote_change_runtime::health))
         .route("/remote-checkouts", get(routes::remotes::hosted_checkouts))
         .route(
             "/remotes",

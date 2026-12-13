@@ -179,6 +179,11 @@ The pairs above are pinned in both orders by
 `clients/web/src/features/runtime-split-controllers.test.ts # HS2-SX3DDS` and
 `clients/web/src/pending-activities.test.ts`.
 
+The host also publishes remote-change connection health on the latest-value topic
+`remote-change-health` (HS2-6269XG). Each event is the full authenticated
+`GET /remote-change/health` snapshot. A removed connection disappears from the next
+snapshot. This topic carries no adapter error text or credentials.
+
 ## 40.9 Mirroring the change ring (HS2-MA5VQA, stage 1)
 
 While the clients still read `/ws/sync` and `/ws/poll`, the server publishes every change event

@@ -15,6 +15,7 @@ use hotsheet_sync::LockExt;
 use tokio::sync::broadcast;
 
 use crate::events::{ChangeEvent, EventLog, emit_change};
+use crate::remote_change_runtime::RemoteChanges;
 
 pub(crate) const CHANGE_KIND: &str = "jobs_changed";
 
@@ -274,10 +275,19 @@ impl JobWatch {
         home: &Path,
         log: &Arc<Mutex<EventLog>>,
         events: &broadcast::Sender<ChangeEvent>,
+        remote_changes: &RemoteChanges,
     ) -> io::Result<()> {
-        self.ensure_with(home, log, events, Box::new(PathWatcher::start))
+        self.ensure_with_registry(
+            home,
+            log,
+            events,
+            Box::new(PathWatcher::start),
+            JobStore::at(home),
+            Some(remote_changes),
+        )
     }
 
+    #[cfg(test)]
     pub(crate) fn ensure_with(
         &self,
         home: &Path,
@@ -288,6 +298,7 @@ impl JobWatch {
         self.ensure_store(home, log, events, start, JobStore::at(home))
     }
 
+    #[cfg(test)]
     pub(crate) fn ensure_store(
         &self,
         home: &Path,
@@ -295,6 +306,18 @@ impl JobWatch {
         events: &broadcast::Sender<ChangeEvent>,
         start: StartStream,
         store: JobStore,
+    ) -> io::Result<()> {
+        self.ensure_with_registry(home, log, events, start, store, None)
+    }
+
+    fn ensure_with_registry(
+        &self,
+        home: &Path,
+        log: &Arc<Mutex<EventLog>>,
+        events: &broadcast::Sender<ChangeEvent>,
+        start: StartStream,
+        store: JobStore,
+        remote_changes: Option<&RemoteChanges>,
     ) -> io::Result<()> {
         let mut current = self.current.lock_or_recover();
         if let Some(watch) = current.as_ref().filter(|watch| watch.home == home) {
@@ -340,15 +363,45 @@ impl JobWatch {
         let live = Arc::new(tokio::sync::Notify::new());
         #[cfg(test)]
         let ready = live.clone();
+        let registry =
+            remote_changes.and_then(|remote_changes| match remote_changes.register(home) {
+                Ok(watch) => Some(Arc::new(watch)),
+                Err(_) => {
+                    tracing::warn!(
+                        code = "remote_change_watch_unavailable",
+                        "remote-change registry could not be watched"
+                    );
+                    None
+                }
+            });
+        let mut paths = vec![
+            (root.as_path(), RecursiveMode::Recursive),
+            (processes.as_path(), RecursiveMode::Recursive),
+        ];
+        if let Some(watch) = &registry {
+            paths.push((watch.directory(), RecursiveMode::NonRecursive));
+        }
+        let change_watch = registry.clone();
+        let status_watch = registry.clone();
         let watcher = BackgroundWatcher::start_with(
-            &[
-                (&root, RecursiveMode::Recursive),
-                (&processes, RecursiveMode::Recursive),
-            ],
-            move |_| changes.reconcile(),
+            &paths,
+            move |delivery| {
+                if let Some(watch) = &change_watch {
+                    if watch.observes(&delivery) {
+                        watch.request_reload();
+                    }
+                    if watch.only_registry_paths(&delivery) {
+                        return;
+                    }
+                }
+                changes.reconcile();
+            },
             move |state| {
                 // Cover writes before readiness, lost events and refused starts.
                 status.reconcile();
+                if let Some(watch) = &status_watch {
+                    watch.request_reload();
+                }
                 if state == WatchStatus::Refused {
                     tracing::warn!(code = "jobs_watch_start_refused", "Job watcher will retry");
                 }

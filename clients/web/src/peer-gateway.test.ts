@@ -57,6 +57,7 @@ describe('HS2-H4REBS peer gateway', () => {
     for (const path of [
       '/remote-identity',
       '/remote-auth/pair',
+      '/remote-change/health',
       '/checkouts/a/tickets',
       '/ws/sync',
       '/tickets',
