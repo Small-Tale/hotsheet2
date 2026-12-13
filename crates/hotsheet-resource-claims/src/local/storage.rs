@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::ClaimError;
 
-pub(crate) const SCHEMA_VERSION: u64 = 1;
+const LEGACY_SCHEMA_VERSION: u64 = 1;
+const COMPACTED_SCHEMA_VERSION: u64 = 2;
 /// Largest state file read or written.
 pub(crate) const MAX_STATE_BYTES: usize = 4 * 1024 * 1024;
-/// Most resources (live or released) one namespace remembers. A released resource keeps
-/// its record, because the record holds the fencing counter.
+/// Most resource records one namespace retains before attempting compaction.
 pub(crate) const MAX_RESOURCES: usize = 4096;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -22,9 +22,36 @@ pub(crate) struct State {
     pub(crate) schema_version: u64,
     #[serde(default)]
     pub(crate) resources: BTreeMap<String, Record>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pruned_fencing_floor: Option<u64>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+impl State {
+    /// HS2-FYXHA6: keep each live grant and carry the maximum discarded counter forward.
+    pub(crate) fn compact_inactive(&mut self, now_ms: u64) -> bool {
+        let before = self.resources.len();
+        let mut floor = self.pruned_fencing_floor.unwrap_or_default();
+        self.resources.retain(|_, record| {
+            let live = record
+                .claim
+                .as_ref()
+                .is_some_and(|claim| claim.expires_at_ms > now_ms);
+            if !live {
+                floor = floor.max(record.fencing);
+            }
+            live
+        });
+        if self.resources.len() == before {
+            return false;
+        }
+        // An older binary will refuse this file instead of erasing the namespace floor.
+        self.schema_version = COMPACTED_SCHEMA_VERSION;
+        self.pruned_fencing_floor = Some(floor);
+        true
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Record {
     /// The fencing token of the latest grant; it only ever grows.
     pub(crate) fencing: u64,
@@ -124,8 +151,8 @@ impl NamespaceStore {
     /// and never create an absent namespace.
     pub(crate) fn read(&self) -> Result<State, ClaimError> {
         let empty = State {
-            schema_version: SCHEMA_VERSION,
-            resources: BTreeMap::new(),
+            schema_version: LEGACY_SCHEMA_VERSION,
+            ..State::default()
         };
         if !self.check_dir()? {
             return Ok(empty);
@@ -142,7 +169,10 @@ impl NamespaceStore {
             return Err(ClaimError::Corrupt);
         }
         let state: State = serde_json::from_slice(&bytes).map_err(|_| ClaimError::Corrupt)?;
-        if state.schema_version != SCHEMA_VERSION {
+        if !matches!(
+            (state.schema_version, state.pruned_fencing_floor),
+            (LEGACY_SCHEMA_VERSION, None) | (COMPACTED_SCHEMA_VERSION, Some(_))
+        ) {
             return Err(ClaimError::Corrupt);
         }
         Ok(state)
@@ -150,8 +180,11 @@ impl NamespaceStore {
 
     /// Publish `state` by staging a complete private file and renaming it into place.
     /// A crash before the rename leaves the previous state intact.
-    pub(crate) fn write(&self, state: &State) -> Result<(), ClaimError> {
-        let bytes = serde_json::to_vec_pretty(state).map_err(|_| ClaimError::Corrupt)?;
+    pub(crate) fn write(&self, state: &mut State, now_ms: u64) -> Result<(), ClaimError> {
+        let mut bytes = serde_json::to_vec_pretty(state).map_err(|_| ClaimError::Corrupt)?;
+        if bytes.len() > MAX_STATE_BYTES && state.compact_inactive(now_ms) {
+            bytes = serde_json::to_vec_pretty(state).map_err(|_| ClaimError::Corrupt)?;
+        }
         if bytes.len() > MAX_STATE_BYTES {
             return Err(ClaimError::Capacity("claim namespace state is full".into()));
         }

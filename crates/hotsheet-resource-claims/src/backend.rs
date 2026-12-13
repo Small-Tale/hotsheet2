@@ -70,6 +70,6 @@ pub trait ClaimBackend: Send + Sync {
 
     /// Check a fencing token a protected resource received. `Ok` only while it is the
     /// live claim's token; [`ClaimError::NotHolder`] once a later grant exists and
-    /// [`ClaimError::Expired`] once the lease lapsed.
+    /// [`ClaimError::Expired`] once the lease lapsed while its history is retained.
     fn verify_fencing(&self, target: &ResourceRef, fencing_token: u64) -> Result<(), ClaimError>;
 }

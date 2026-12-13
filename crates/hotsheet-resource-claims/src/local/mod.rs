@@ -24,7 +24,7 @@ use crate::model::{
     validate_metadata, wait_ms,
 };
 use crate::token;
-use storage::{MAX_RESOURCES, NamespaceStore, Record, SCHEMA_VERSION, State, StoredClaim};
+use storage::{MAX_RESOURCES, NamespaceStore, Record, State, StoredClaim};
 use waiters::Waiter;
 
 /// The directory under the machine home that holds every machine-scoped namespace.
@@ -125,8 +125,7 @@ impl LocalBackend {
         let mut state = store.read()?;
         let now_ms = self.clock.now_ms();
         let (value, wake) = change(&mut state, now_ms)?;
-        state.schema_version = SCHEMA_VERSION;
-        store.write(&state)?;
+        store.write(&mut state, now_ms)?;
         drop(lock);
         if wake {
             // Publication already succeeded; a failed wake-up only delays a waiter to
@@ -303,15 +302,22 @@ impl ClaimBackend for LocalBackend {
             if !state.resources.contains_key(target.resource())
                 && state.resources.len() >= MAX_RESOURCES
             {
-                return Err(ClaimError::Capacity(format!(
-                    "namespace '{}' already tracks {MAX_RESOURCES} resources",
-                    target.namespace()
-                )));
+                state.compact_inactive(now_ms);
+                if state.resources.len() >= MAX_RESOURCES {
+                    return Err(ClaimError::Capacity(format!(
+                        "namespace '{}' already tracks {MAX_RESOURCES} resources",
+                        target.namespace()
+                    )));
+                }
             }
+            let pruned_fencing_floor = state.pruned_fencing_floor.unwrap_or_default();
             let record = state
                 .resources
                 .entry(target.resource().to_owned())
-                .or_default();
+                .or_insert(Record {
+                    fencing: pruned_fencing_floor,
+                    claim: None,
+                });
             record.fencing = record
                 .fencing
                 .checked_add(1)
@@ -474,7 +480,7 @@ impl ClaimBackend for LocalBackend {
         let record = state.resources.get(target.resource());
         let latest = record.map_or(0, |record| record.fencing);
         if fencing_token == 0 || fencing_token > latest {
-            return Err(ClaimError::invalid("fencing token was never issued"));
+            return Err(ClaimError::invalid("unrecognized fencing token"));
         }
         if fencing_token < latest {
             return Err(ClaimError::NotHolder);

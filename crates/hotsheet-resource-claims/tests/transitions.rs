@@ -515,39 +515,178 @@ fn hs2_h3wppy_corrupt_or_interrupted_state_is_never_overwritten() {
 }
 
 #[test]
-fn hs2_h3wppy_a_full_namespace_refuses_new_resources_only() {
+fn hs2_fyxha6_compacts_inactive_records_and_keeps_fencing_across_restart() {
     let f = fixture();
-    let first = f.backend.acquire(&target("pool/r0"), &lease(60)).unwrap();
-    // Fill the namespace with released records without 4096 slow writes.
+    let held = target("pool/held");
+    let expired = target("pool/expired");
+    let live = f.backend.acquire(&held, &lease(60)).unwrap();
+    let retired = f.backend.acquire(&expired, &lease(1)).unwrap();
     let dir = f.dir.path().join("resource-claims/namespaces/pool");
-    let mut state: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(dir.join("state.json")).unwrap()).unwrap();
-    for n in 1..4096 {
-        state["resources"][format!("r{n}")] = serde_json::json!({ "fencing": 3 });
+    let path = dir.join("state.json");
+    let mut state: serde_json::Value = serde_json::from_str(&state_text(&f, "pool")).unwrap();
+    assert_eq!(state["schema_version"], 1);
+    for n in 0..4094 {
+        state["resources"][format!("retired-{n}")] = serde_json::json!({ "fencing": 3 });
     }
-    std::fs::write(dir.join("state.json"), serde_json::to_vec(&state).unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec_pretty(&state).unwrap()).unwrap();
+    f.clock.advance_ms(1000);
 
-    let error = f
-        .backend
-        .acquire(&target("pool/new"), &lease(60))
-        .unwrap_err();
-    assert_eq!(error.code(), "capacity");
+    let first = f.backend.acquire(&target("pool/new"), &lease(60)).unwrap();
+    assert_eq!(first.claim.fencing_token, 4);
+    f.backend
+        .verify_fencing(&held, live.claim.fencing_token)
+        .unwrap();
+    let compacted: serde_json::Value = serde_json::from_str(&state_text(&f, "pool")).unwrap();
+    assert_eq!(compacted["schema_version"], 2);
+    assert_eq!(compacted["pruned_fencing_floor"], 3);
+    assert_eq!(compacted["resources"].as_object().unwrap().len(), 2);
     assert_eq!(
         f.backend
-            .acquire(&target("pool/r9"), &lease(60))
+            .verify_fencing(&expired, retired.claim.fencing_token)
+            .unwrap_err()
+            .code(),
+        "invalid"
+    );
+
+    let reopened = LocalBackend::new(
+        f.dir.path().join("resource-claims"),
+        f.clock.clone(),
+        key(7),
+    );
+    let next = reopened.acquire(&expired, &lease(60)).unwrap();
+    assert_eq!(next.claim.fencing_token, 4);
+    assert_eq!(
+        reopened
+            .verify_fencing(&expired, retired.claim.fencing_token)
+            .unwrap_err()
+            .code(),
+        "not_holder"
+    );
+    assert_eq!(
+        reopened
+            .renew(retired.renewal_token.expose(), Duration::from_secs(60))
+            .unwrap_err()
+            .code(),
+        "not_holder"
+    );
+    reopened
+        .verify_fencing(&expired, next.claim.fencing_token)
+        .unwrap();
+    reopened.release(live.renewal_token.expose()).unwrap();
+    assert_eq!(reopened.get(&held).unwrap(), None);
+    assert_eq!(
+        reopened
+            .acquire(&target("pool/retired-9"), &lease(60))
             .unwrap()
             .claim
             .fencing_token,
         4
     );
+}
+
+#[test]
+fn hs2_fyxha6_a_namespace_with_4096_live_records_refuses_only_new_resources() {
+    let f = fixture();
+    let holder = target("pool/r0");
+    let first = f.backend.acquire(&holder, &lease(60)).unwrap();
+    let path = f
+        .dir
+        .path()
+        .join("resource-claims/namespaces/pool/state.json");
+    let mut state: serde_json::Value = serde_json::from_str(&state_text(&f, "pool")).unwrap();
+    let record = state["resources"]["r0"].clone();
+    for n in 1..4096 {
+        let mut row = record.clone();
+        row["claim"]["claim_id"] = serde_json::json!(ulid::Ulid::from(n as u128).to_string());
+        state["resources"][format!("r{n}")] = row;
+    }
+    let full = serde_json::to_vec_pretty(&state).unwrap();
+    std::fs::write(&path, &full).unwrap();
+
+    let new = target("pool/new");
+    assert_eq!(
+        f.backend.acquire(&new, &lease(60)).unwrap_err().code(),
+        "capacity"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), full);
+    f.backend
+        .verify_fencing(&holder, first.claim.fencing_token)
+        .unwrap();
     f.backend.release(first.renewal_token.expose()).unwrap();
+    assert_eq!(
+        f.backend
+            .acquire(&holder, &lease(60))
+            .unwrap()
+            .claim
+            .fencing_token,
+        2
+    );
+    assert_eq!(
+        f.backend.acquire(&new, &lease(60)).unwrap_err().code(),
+        "capacity"
+    );
     assert_eq!(
         f.backend
             .list(&Namespace::parse("pool").unwrap())
             .unwrap()
             .len(),
-        1
+        4096
     );
+}
+
+#[test]
+fn hs2_fyxha6_compacts_expired_records_at_the_state_byte_limit() {
+    const STATE_BYTES: usize = 4 * 1024 * 1024;
+    let f = fixture();
+    let held = target("pool/held");
+    let live = f.backend.acquire(&held, &lease(60)).unwrap();
+    let path = f
+        .dir
+        .path()
+        .join("resource-claims/namespaces/pool/state.json");
+    let mut state: serde_json::Value = serde_json::from_str(&state_text(&f, "pool")).unwrap();
+    let initial_size = serde_json::to_vec_pretty(&state).unwrap().len();
+    let mut record = state["resources"]["held"].clone();
+    record["fencing"] = serde_json::json!(11);
+    record["claim"]["expires_at_ms"] = serde_json::json!(START_MS + 1000);
+    record["claim"]["metadata"] =
+        serde_json::json!({"note": format!("plain:{}", "x".repeat(3500))});
+    state["resources"]["retired-0000"] = record.clone();
+    let row_size = serde_json::to_vec_pretty(&state).unwrap().len() - initial_size;
+    let retired = (STATE_BYTES - initial_size) / row_size;
+    for n in 0..retired {
+        record["claim"]["claim_id"] = serde_json::json!(ulid::Ulid::from(n as u128).to_string());
+        state["resources"][format!("retired-{n:04}")] = record.clone();
+    }
+    let full = serde_json::to_vec_pretty(&state).unwrap();
+    assert!(full.len() <= STATE_BYTES && STATE_BYTES - full.len() < row_size);
+    assert!(retired < 4095);
+    std::fs::write(&path, &full).unwrap();
+
+    let new = target("pool/new");
+    let request = lease(60).with_metadata(BTreeMap::from([(
+        "note".into(),
+        format!("plain:{}", "y".repeat(4000)),
+    )]));
+    assert_eq!(
+        f.backend.acquire(&new, &request).unwrap_err().code(),
+        "capacity"
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), full);
+    f.clock.advance_ms(1000);
+    let admitted = f.backend.acquire(&new, &request).unwrap();
+    assert_eq!(admitted.claim.fencing_token, 1);
+    f.backend
+        .verify_fencing(&held, live.claim.fencing_token)
+        .unwrap();
+    let compacted: serde_json::Value = serde_json::from_str(&state_text(&f, "pool")).unwrap();
+    assert_eq!(compacted["pruned_fencing_floor"], 11);
+    assert_eq!(compacted["resources"].as_object().unwrap().len(), 2);
+    let old = f
+        .backend
+        .acquire(&target("pool/retired-0000"), &lease(60))
+        .unwrap();
+    assert_eq!(old.claim.fencing_token, 12);
 }
 
 #[test]

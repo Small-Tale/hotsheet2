@@ -186,9 +186,18 @@ clock is the machine's clock (injectable in tests).
   (`state.lock`), re-reads the state, and publishes a complete replacement by atomic
   rename, so a crash mid-write leaves the previous state. Directories are `0700` and
   files `0600`. Reads take no lock and never create a namespace.
-- **Fencing.** Each resource record keeps the fencing token of its latest grant. The
-  record stays after a release, so the counter never goes backwards. A namespace
-  remembers at most 4096 resources and refuses a new one with `capacity`.
+- **Fencing.** Each retained resource keeps the token of its latest grant. If a new
+  resource would exceed 4096 records, or a state write would exceed 4 MiB, the
+  backend discards released and expired records under the namespace lock
+  (HS2-FYXHA6). It persists the highest discarded token as a namespace floor. A
+  resource without a retained record starts above that floor. Live grants keep their
+  exact tokens and leases. If live grants alone still fill the namespace, the
+  operation returns `capacity` and leaves the published state intact. Verification
+  returns `invalid` for a forgotten token and `not_holder` for an older token after
+  the resource is acquired again. The first compaction upgrades the state file from
+  version 1 to version 2, which records the floor. An older executable refuses a
+  version 2 file. Use a version 2-capable executable for each process sharing a
+  compacted namespace.
 - **Waiting.** A waiter binds a loopback datagram socket and publishes its port in the
   namespace's `waiters` directory before it inspects state. A release, or a renewal
   that shortens a lease, publishes the new state and then sends one datagram to each
