@@ -179,6 +179,30 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     expect(statuses).toEqual(['connecting', 'idle']);
   });
 
+  it('HS2-5K3XFW distinguishes an old welcome from explicit capacity support after reconnect', async () => {
+    const { channel, sockets, releaseDelay } = harness();
+    const topic = 'systems_capacity';
+    const support: (boolean | undefined)[] = [];
+    const values: unknown[] = [];
+    const stopObserving = channel.onAvailableTopics(() => support.push(channel.topicAvailable(topic)));
+    const stop = channel.subscribe(topic, { onLatest: (frame) => values.push(frame.data) });
+    expect(channel.topicAvailable(topic)).toBeUndefined();
+    sockets[0].open();
+    sockets[0].receive(welcome());
+    expect(support).toEqual([false]);
+    sockets[0].drop();
+    await tick();
+    await releaseDelay();
+    sockets[1].open();
+    sockets[1].receive({ ...welcome(), available_topics: [topic] });
+    sockets[1].receive({ type: 'latest', topic, version: 1, data: 'scoped' });
+    expect(support).toEqual([false, true]);
+    expect(values).toEqual(['scoped']);
+    stop();
+    expect(support).toEqual([false, true, undefined]);
+    stopObserving();
+  });
+
   it('says hello, delivers events and latest values, and sends subscription changes', async () => {
     const { channel, sockets } = harness();
     const events: unknown[] = [],

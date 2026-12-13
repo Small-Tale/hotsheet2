@@ -19,12 +19,14 @@
 pub(crate) mod demand;
 pub(crate) mod mirror;
 pub(crate) mod routes;
+mod systems_capacity;
 
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
 /// The protocol version a client and server must share. A client on another version is told
 /// `incompatible`; how it asks the person to rebuild is HS2-WY8QZX.
@@ -69,6 +71,7 @@ pub struct Realtime {
     host: ChannelHub,
     terminal: ChannelHub,
     heartbeat: std::time::Duration,
+    capacity_started: AtomicBool,
 }
 
 impl Default for Realtime {
@@ -86,6 +89,7 @@ impl Realtime {
             host: ChannelHub::default(),
             terminal: ChannelHub::default(),
             heartbeat,
+            capacity_started: AtomicBool::new(false),
         }
     }
 
@@ -215,6 +219,14 @@ impl Topics {
     pub(crate) fn iter(&self) -> impl Iterator<Item = &String> {
         self.0.iter()
     }
+
+    /// Add a private topic after the route has verified the owning checkout. Wire
+    /// topics cannot contain its control-character prefix or match it by wildcard.
+    fn with_systems_capacity(mut self, topic: &str) -> Self {
+        self.0.remove(systems_capacity::TOPIC);
+        self.0.insert(topic.to_owned());
+        self
+    }
 }
 
 /// One channel's sequence, resend ring and latest values.
@@ -222,8 +234,9 @@ impl Topics {
 pub(crate) struct ChannelHub {
     epoch: Ulid,
     state: Mutex<HubState>,
-    /// Bumped on every publish, so waiting connections and long polls wake.
+    /// Bumped on public publishes, so waiting connections and long polls wake.
     wake: tokio::sync::watch::Sender<u64>,
+    capacity_wake: tokio::sync::watch::Sender<u64>,
     /// The topics clients want now (HS2-5K3XFW).
     demand: demand::Demand,
 }
@@ -246,6 +259,7 @@ impl Default for ChannelHub {
             epoch: Ulid::new(),
             state: Mutex::default(),
             wake: tokio::sync::watch::channel(0).0,
+            capacity_wake: tokio::sync::watch::channel(0).0,
             demand: demand::Demand::default(),
         }
     }
@@ -271,6 +285,10 @@ impl ChannelHub {
     /// Wakes after any publish made after this call.
     pub(crate) fn subscribe_wake(&self) -> tokio::sync::watch::Receiver<u64> {
         self.wake.subscribe()
+    }
+
+    fn subscribe_capacity_wake(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.capacity_wake.subscribe()
     }
 
     /// Publish a must-deliver message; returns its sequence number.
@@ -300,8 +318,17 @@ impl ChannelHub {
             state.generation += 1;
             (state.version, state.generation)
         });
-        self.wake.send_replace(generation);
+        if topic.starts_with(systems_capacity::PRIVATE_PREFIX) {
+            self.capacity_wake.send_replace(generation);
+        } else {
+            self.wake.send_replace(generation);
+        }
         version
+    }
+
+    /// Drop a private snapshot when its checkout has no followers.
+    fn forget_latest(&self, topic: &str) {
+        self.state.with_lock(|state| state.latest.remove(topic));
     }
 
     /// What a client with `cursor` and `seen` latest versions has not seen yet for `topics`.
@@ -389,6 +416,8 @@ pub(crate) enum ServerMessage<'a> {
         epoch: Ulid,
         seq: u64,
         heartbeat_ms: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        available_topics: Option<[&'static str; 1]>,
     },
     /// The client's cursor cannot be resumed; it re-reads its state and continues from `seq`.
     Reset {

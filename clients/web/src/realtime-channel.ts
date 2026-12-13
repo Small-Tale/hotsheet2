@@ -79,6 +79,8 @@ export class RealtimeChannel {
   readonly cursor = new RealtimeCursor();
   private readonly subscribers = new Map<string, Set<RealtimeSubscriber>>();
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
+  private readonly availabilityListeners = new Set<() => void>();
+  private availableTopics: ReadonlySet<string> | undefined;
   private currentStatus: RealtimeStatus = 'idle';
   private socket: RealtimeSocket | undefined;
   private run: AbortController | undefined;
@@ -109,6 +111,29 @@ export class RealtimeChannel {
   onStatus(listener: (status: RealtimeStatus) => void): () => void {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);
+  }
+
+  /** The latest handshake's explicit topic support, or undefined before negotiation. */
+  topicAvailable(topic: string): boolean | undefined {
+    return this.availableTopics?.has(topic);
+  }
+
+  onAvailableTopics(listener: () => void): () => void {
+    this.availabilityListeners.add(listener);
+    return () => this.availabilityListeners.delete(listener);
+  }
+
+  private setAvailableTopics(topics?: readonly string[]): void {
+    if (topics === undefined) {
+      if (this.availableTopics === undefined) return;
+      this.availableTopics = undefined;
+    } else {
+      const next = new Set(topics);
+      if (this.availableTopics?.size === next.size && [...next].every((topic) => this.availableTopics?.has(topic)))
+        return;
+      this.availableTopics = next;
+    }
+    for (const listener of [...this.availabilityListeners]) listener();
   }
 
   /** The topics with at least one subscriber. */
@@ -191,6 +216,7 @@ export class RealtimeChannel {
     this.pollWake?.abort();
     this.pollWake = undefined;
     this.dropSocket();
+    this.setAvailableTopics(status === 'incompatible' ? [] : undefined);
     this.setStatus(status);
   }
 
@@ -228,6 +254,7 @@ export class RealtimeChannel {
         return;
       }
       recovery = undefined;
+      if (usePoll && outcome === 'failed') this.setAvailableTopics([]);
       if (outcome === 'opened') {
         failures = 0;
         openFailures = 0;
@@ -307,6 +334,7 @@ export class RealtimeChannel {
             this.heartbeatMs = message.heartbeat_ms;
             this.armLiveness(socket);
             this.cursor.welcome(message.epoch, message.seq);
+            this.setAvailableTopics(message.available_topics ?? []);
             this.setStatus('open');
             this.sendTopicsChangedSinceHello(socket, helloTopics);
             break;
@@ -373,6 +401,7 @@ export class RealtimeChannel {
         if (reply.protocol !== REALTIME_PROTOCOL) return 'incompatible';
         this.incompatible = undefined;
         answered = true;
+        this.setAvailableTopics(reply.available_topics ?? []);
         this.setStatus('polling');
         if (reply.reset) this.reset(reply.epoch, reply.seq);
         else this.cursor.welcome(reply.epoch, reply.seq);

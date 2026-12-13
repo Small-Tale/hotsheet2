@@ -6,7 +6,8 @@
 //! browser session, which is rechecked while a socket stays open.
 
 use super::{
-    ChannelHub, ChannelName, ClientMessage, Cursor, Delta, REALTIME_PROTOCOL, ServerMessage, Topics,
+    ChannelHub, ChannelName, ClientMessage, Cursor, Delta, REALTIME_PROTOCOL, ServerMessage,
+    Topics, systems_capacity,
 };
 use crate::AppState;
 use axum::Extension;
@@ -87,11 +88,14 @@ pub(crate) async fn channel_socket(
         Err(response) => return *response,
     };
     let access = access.map(|Extension(access)| access);
+    let capacity_scope = systems_capacity::scope(&state, channel, &params).await;
     ws.on_upgrade(move |socket| async move {
         let remote = (!local).then_some(headers);
         // HS2-KY2BV7: a device certificate's socket ends once it is revoked or denied.
         crate::tls::until_certificate_ends(access, false, async {
-            Connection::new(socket, &state, channel, remote).run().await;
+            Connection::new(socket, &state, channel, remote, capacity_scope)
+                .run()
+                .await;
         })
         .await;
     })
@@ -106,13 +110,15 @@ struct Connection<'a> {
     remote: Option<HeaderMap>,
     cursor: Cursor,
     topics: Topics,
+    hub_topics: Topics,
+    capacity_scope: Option<String>,
     seen: HashMap<String, u64>,
 }
 
 impl Drop for Connection<'_> {
     fn drop(&mut self) {
         // A closed socket wants nothing any more.
-        self.hub.demand().release(self.topics.iter());
+        self.hub.demand().release(self.hub_topics.iter());
     }
 }
 
@@ -132,6 +138,7 @@ impl<'a> Connection<'a> {
         state: &'a AppState,
         channel: ChannelName,
         remote: Option<HeaderMap>,
+        capacity_scope: Option<String>,
     ) -> Self {
         let hub = state.realtime.hub(channel);
         Self {
@@ -141,14 +148,17 @@ impl<'a> Connection<'a> {
             remote,
             cursor: hub.cursor(),
             topics: Topics::default(),
+            hub_topics: Topics::default(),
+            capacity_scope,
             seen: HashMap::new(),
         }
     }
 
     /// Follow `topics` from now on; producers see the change in the hub's demand.
     fn set_topics(&mut self, topics: Topics) {
-        self.hub.demand().release(self.topics.iter());
-        self.hub.demand().hold(topics.iter());
+        self.hub.demand().release(self.hub_topics.iter());
+        self.hub_topics = scoped_topics(&topics, self.capacity_scope.as_deref());
+        self.hub.demand().hold(self.hub_topics.iter());
         self.topics = topics;
     }
 
@@ -198,18 +208,28 @@ impl<'a> Connection<'a> {
             .await?;
             return Err(End::Close("incompatible protocol".into()));
         }
+        // Checkout capacity's permission must still be current after waiting for hello.
+        if self.capacity_scope.is_some() {
+            self.recheck_remote()?;
+        }
         self.set_topics(Topics::new(topics).map_err(refuse)?);
-        self.seen = seen;
+        self.seen = scoped_seen(seen, self.capacity_scope.as_deref());
         // Subscribe before reading, so a publish in between wakes the loop below.
         let mut wake = self.hub.subscribe_wake();
         wake.mark_unchanged();
-        let delta = self.hub.delta(resume, &self.topics, &self.seen);
+        let mut capacity_wake = self.hub.subscribe_capacity_wake();
+        capacity_wake.mark_unchanged();
+        let delta = self.hub.delta(resume, &self.hub_topics, &self.seen);
         self.send(&ServerMessage::Welcome {
             protocol: REALTIME_PROTOCOL,
             epoch: self.hub.epoch(),
             seq: delta.seq,
             heartbeat_ms: u64::try_from(self.state.realtime.heartbeat().as_millis())
                 .unwrap_or(u64::MAX),
+            available_topics: self
+                .capacity_scope
+                .as_ref()
+                .map(|_| [systems_capacity::TOPIC]),
         })
         .await?;
         self.deliver(delta).await?;
@@ -222,11 +242,21 @@ impl<'a> Connection<'a> {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    let delta = self.hub.delta(Some(self.cursor), &self.topics, &self.seen);
+                    let delta = self.hub.delta(Some(self.cursor), &self.hub_topics, &self.seen);
                     if !delta.is_empty() {
                         heartbeat.reset();
                     }
                     self.deliver(delta).await?;
+                }
+                changed = capacity_wake.changed(), if wants_capacity(&self.topics, self.capacity_scope.as_deref()) => {
+                    if changed.is_err() {
+                        return Ok(());
+                    }
+                    let delta = self.hub.delta(Some(self.cursor), &self.hub_topics, &self.seen);
+                    if !delta.is_empty() {
+                        heartbeat.reset();
+                        self.deliver(delta).await?;
+                    }
                 }
                 message = self.socket.recv() => {
                     let Some(Ok(message)) = message else { return Err(End::Gone) };
@@ -241,11 +271,7 @@ impl<'a> Connection<'a> {
                     self.send(&ServerMessage::Heartbeat { seq: self.cursor.after }).await?;
                 }
                 _ = recheck.tick(), if self.remote.is_some() => {
-                    if let Some(headers) = &self.remote
-                        && crate::routes::remote_auth::session(self.state, headers, false, true).is_err()
-                    {
-                        return Err(End::Close("remote session revoked".into()));
-                    }
+                    self.recheck_remote()?;
                 }
                 () = self.state.stopping() => return Err(End::Close("server stopping".into())),
             }
@@ -263,11 +289,15 @@ impl<'a> Connection<'a> {
                     !topics
                         .iter()
                         .any(|pattern| super::demand::pattern_matches(pattern, seen))
+                        && !(self.capacity_scope.as_deref() == Some(seen.as_str())
+                            && topics.iter().any(|topic| topic == systems_capacity::TOPIC))
                 });
                 let mut wanted = self.topics.clone();
                 wanted.add(topics).map_err(refuse)?;
                 self.set_topics(wanted);
-                let delta = self.hub.delta(Some(self.cursor), &self.topics, &self.seen);
+                let delta = self
+                    .hub
+                    .delta(Some(self.cursor), &self.hub_topics, &self.seen);
                 self.deliver(delta).await
             }
             ClientMessage::Unsubscribe { topics } => {
@@ -275,11 +305,20 @@ impl<'a> Connection<'a> {
                 wanted.remove(topics);
                 // A topic no remaining subscription covers is forgotten, as the client forgets it,
                 // so a later subscribe sends its current value again (HS2-JS45WK).
-                self.seen.retain(|seen, _| wanted.matches(seen));
                 self.set_topics(wanted);
+                self.seen.retain(|seen, _| self.hub_topics.matches(seen));
                 Ok(())
             }
         }
+    }
+
+    fn recheck_remote(&self) -> Result<(), End> {
+        if let Some(headers) = &self.remote
+            && crate::routes::remote_auth::session(self.state, headers, false, true).is_err()
+        {
+            return Err(End::Close("remote session revoked".into()));
+        }
+        Ok(())
     }
 
     async fn deliver(&mut self, delta: Delta) -> Result<(), End> {
@@ -293,9 +332,14 @@ impl<'a> Connection<'a> {
         for event in &delta.events {
             self.send(&ServerMessage::Event(event)).await?;
         }
-        for latest in &delta.latest {
-            self.send(&ServerMessage::Latest(latest)).await?;
-            self.seen.insert(latest.topic.clone(), latest.version);
+        for mut latest in delta.latest {
+            let topic = latest.topic.clone();
+            if topic.starts_with(systems_capacity::PRIVATE_PREFIX) {
+                self.recheck_remote()?;
+            }
+            name_for_client(&mut latest);
+            self.send(&ServerMessage::Latest(&latest)).await?;
+            self.seen.insert(topic, latest.version);
         }
         self.cursor = Cursor {
             epoch: self.hub.epoch(),
@@ -317,6 +361,35 @@ fn refuse(message: String) -> End {
     End::Refuse(message)
 }
 
+fn wants_capacity(topics: &Topics, scope: Option<&str>) -> bool {
+    scope.is_some() && topics.iter().any(|topic| topic == systems_capacity::TOPIC)
+}
+
+fn scoped_topics(topics: &Topics, scope: Option<&str>) -> Topics {
+    match scope {
+        Some(scope) if wants_capacity(topics, Some(scope)) => {
+            topics.clone().with_systems_capacity(scope)
+        }
+        _ => topics.clone(),
+    }
+}
+
+fn scoped_seen(mut seen: HashMap<String, u64>, scope: Option<&str>) -> HashMap<String, u64> {
+    seen.retain(|topic, _| !topic.starts_with(systems_capacity::PRIVATE_PREFIX));
+    if let Some(scope) = scope
+        && let Some(version) = seen.remove(systems_capacity::TOPIC)
+    {
+        seen.insert(scope.to_owned(), version);
+    }
+    seen
+}
+
+fn name_for_client(latest: &mut super::LatestEvent) {
+    if latest.topic.starts_with(systems_capacity::PRIVATE_PREFIX) {
+        latest.topic = systems_capacity::TOPIC.to_owned();
+    }
+}
+
 /// One long-poll reply: what the client had not seen, and where to resume.
 #[derive(Debug, Serialize)]
 struct PollReply {
@@ -326,10 +399,13 @@ struct PollReply {
     reset: bool,
     events: Vec<super::MustEvent>,
     latest: Vec<super::LatestEvent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    available_topics: Option<[&'static str; 1]>,
 }
 
 impl PollReply {
-    fn new(hub: &ChannelHub, delta: Delta) -> Self {
+    fn new(hub: &ChannelHub, mut delta: Delta, scope: Option<&str>) -> Self {
+        delta.latest.iter_mut().for_each(name_for_client);
         Self {
             protocol: REALTIME_PROTOCOL,
             epoch: hub.epoch(),
@@ -337,6 +413,7 @@ impl PollReply {
             reset: delta.reset,
             events: delta.events,
             latest: delta.latest,
+            available_topics: scope.map(|_| [systems_capacity::TOPIC]),
         }
     }
 }
@@ -461,17 +538,54 @@ pub(crate) async fn channel_poll(
             .into_response();
     }
     let hub = state.realtime.hub(channel);
+    let capacity_scope = systems_capacity::scope(&state, channel, &params).await;
+    if capacity_scope.is_some()
+        && !local
+        && crate::routes::remote_auth::session(&state, &headers, false, false).is_err()
+    {
+        return (StatusCode::UNAUTHORIZED, "remote session revoked").into_response();
+    }
+    if capacity_scope.is_some()
+        && access
+            .as_ref()
+            .is_some_and(|Extension(access)| !access.allows(false))
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            "client certificate is not authorized",
+        )
+            .into_response();
+    }
+    let scope = capacity_scope.as_deref();
+    let wants_capacity = wants_capacity(&request.topics, scope);
+    let topics = scoped_topics(&request.topics, scope);
+    let seen = scoped_seen(request.seen, scope);
     // A long poll has no connection between requests: its topics stay wanted for its wait.
     hub.demand().touch(request.topics.iter(), request.wait);
+    let _capacity_demand = capacity_scope
+        .as_ref()
+        .filter(|_| wants_capacity)
+        .map(|topic| systems_capacity::PollDemand::hold(hub.demand(), topic));
     let mut wake = hub.subscribe_wake();
     wake.mark_unchanged();
-    let delta = hub.delta(request.cursor, &request.topics, &request.seen);
+    let mut capacity_wake = hub.subscribe_capacity_wake();
+    capacity_wake.mark_unchanged();
+    let delta = hub.delta(request.cursor, &topics, &seen);
     if request.cursor.is_none() || !delta.is_empty() || request.wait.is_zero() {
-        return Json(PollReply::new(hub, delta)).into_response();
+        return Json(PollReply::new(hub, delta, scope)).into_response();
     }
-    tokio::select! {
-        _ = tokio::time::timeout(request.wait, wake.changed()) => {}
-        () = state.stopping() => {}
+    let until = tokio::time::sleep(request.wait);
+    tokio::pin!(until);
+    loop {
+        tokio::select! {
+            () = &mut until => break,
+            _ = wake.changed() => {}
+            _ = capacity_wake.changed(), if wants_capacity => {}
+            () = state.stopping() => break,
+        }
+        if !wants_capacity || !hub.delta(request.cursor, &topics, &seen).is_empty() {
+            break;
+        }
     }
     if !local && crate::routes::remote_auth::session(&state, &headers, false, false).is_err() {
         return (StatusCode::UNAUTHORIZED, "remote session revoked").into_response();
@@ -484,8 +598,8 @@ pub(crate) async fn channel_poll(
         )
             .into_response();
     }
-    let delta = hub.delta(request.cursor, &request.topics, &request.seen);
-    Json(PollReply::new(hub, delta)).into_response()
+    let delta = hub.delta(request.cursor, &topics, &seen);
+    Json(PollReply::new(hub, delta, scope)).into_response()
 }
 
 #[cfg(test)]

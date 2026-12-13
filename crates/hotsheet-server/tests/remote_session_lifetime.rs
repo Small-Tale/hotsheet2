@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use hotsheet_server::remote_auth::{IDLE_TTL, ManualClock, SESSION_TTL};
 use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::{FsStore, StoreMetadata};
@@ -169,10 +169,12 @@ async fn serve(state: AppState) -> std::net::SocketAddr {
 }
 
 async fn sync_socket(addr: std::net::SocketAddr, device: &Paired) -> SyncSocket {
+    remote_socket(addr, "/ws/sync", device).await
+}
+
+async fn remote_socket(addr: std::net::SocketAddr, path: &str, device: &Paired) -> SyncSocket {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-    let mut upgrade = format!("ws://{addr}/ws/sync")
-        .into_client_request()
-        .unwrap();
+    let mut upgrade = format!("ws://{addr}{path}").into_client_request().unwrap();
     let headers = upgrade.headers_mut();
     headers.insert("origin", ORIGIN.parse().unwrap());
     headers.insert(
@@ -484,5 +486,71 @@ async fn hs2_4b0ksd_revoking_an_active_device_closes_its_stream_and_reports_revo
     assert_eq!(
         (status, failure["code"].clone()),
         (StatusCode::UNAUTHORIZED, json!("session_invalid"))
+    );
+}
+
+#[tokio::test]
+async fn hs2_5k3xfw_systems_capacity_checks_remote_authorization_before_initial_delivery() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("synthetic-checkout");
+    std::fs::create_dir(&root).unwrap();
+    let clock = ManualClock::new(START);
+    let state = server(dir.path(), &clock)
+        .with_capacity_source(Box::new(hotsheet_server::RoomyFixtureCapacity::default()));
+    let checkout = CheckoutRegistry::new(dir.path().join("home/checkouts.json"))
+        .register(&root, None, None, vec![dir.path().join("store")])
+        .unwrap();
+    let router = app(state.clone());
+    let addr = serve(state).await;
+    let observer = pair(&router, "Synthetic observer").await;
+    let device = pair(&router, "Synthetic tablet").await;
+    let path = format!("/rt/host/ws?checkout={}", checkout.id);
+    let hello = Message::Text(
+        json!({"type":"hello","protocol":1,"topics":["systems_capacity"]})
+            .to_string()
+            .into(),
+    );
+
+    let mut observer = remote_socket(addr, &path, &observer).await;
+    observer.send(hello.clone()).await.unwrap();
+    async fn next(socket: &mut SyncSocket) -> Message {
+        tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await
+            .expect("server message")
+            .expect("open connection")
+            .expect("valid frame")
+    }
+    let welcome: Value =
+        serde_json::from_str(next(&mut observer).await.to_text().unwrap()).unwrap();
+    assert_eq!(welcome["available_topics"], json!(["systems_capacity"]));
+    let retained: Value =
+        serde_json::from_str(next(&mut observer).await.to_text().unwrap()).unwrap();
+    assert_eq!(retained["topic"], "systems_capacity");
+    assert_eq!(retained["data"]["state"], "ready");
+
+    // The device connected while still authorized. Its first subscription must use the
+    // authorization that is current when the server would disclose the retained reading.
+    let mut socket = remote_socket(addr, &path, &device).await;
+    let (status, _) = call(
+        &router,
+        request(
+            "DELETE",
+            &format!("/remote-auth/owner/devices/{}", device.id),
+            None,
+            None,
+            None,
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    socket.send(hello).await.unwrap();
+    let frame = next(&mut socket).await;
+    assert!(
+        frame.is_close(),
+        "revoked session received an initial channel message"
     );
 }

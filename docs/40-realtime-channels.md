@@ -264,5 +264,23 @@ client wants its topic.
 The Stats page, project and Grid sidebars, and Systems follow `host_cpu` whenever their CPU surface
 is visible and has a project API path (HS2-A6AYZ7). Stats uses its local host path even when a remote
 project is in scope. A paired machine without an open project and a Stats view with only its direct
-host API use the CPU HTTP read. Moving machine capacity onto the `host` channel and removing the
-older endpoints are later stages of HS2-5K3XFW.
+host API use the CPU HTTP read.
+
+### Systems machine capacity (HS2-5K3XFW)
+
+The visible Systems screen follows `systems_capacity` through each machine's first open project
+tab. The bridge binds the socket and any capacity poll to that project's authorized native
+checkout. A client-supplied checkout cannot change this binding. A scoped `welcome` or poll reply
+explicitly advertises the topic in `available_topics`. A protocol-1 peer may omit the field.
+Only exact subscriptions receive capacity. Unscoped follows and wildcard subscriptions give no
+access to private checkout readings, and another checkout's changes cannot wake a capacity poll.
+The server rechecks remote authorization after `hello` and before delivering a capacity frame.
+
+The latest value is `{"state":"ready","capacity":…}` or `{"state":"unavailable"}`. The
+projection carries the memory, processor, disk, tool, session status, capabilities and limits
+displayed in Systems, and the version used to refresh admission. It leaves orchestration claims,
+process details and coordination data in the existing checkout HTTP API. Sampling starts on demand,
+deduplicates on capacity version and stops after the last scoped follower leaves and any existing
+poll linger expires. A hidden page releases its subscriptions. See [Systems live data](06-clients.md#live-data-no-fixed-interval-polling)
+for the opening sign-in recheck and older or tabless peer fallback. Permissions, notifications
+and older endpoint retirement are separate stages of HS2-5K3XFW.

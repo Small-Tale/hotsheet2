@@ -12,6 +12,7 @@ import { type ResponseParser, ServerResponseShapeError } from './server-response
 
 /** Must match `REALTIME_PROTOCOL` in `crates/hotsheet-server/src/realtime/mod.rs`. */
 export const REALTIME_PROTOCOL = 1;
+export const SYSTEMS_CAPACITY_TOPIC = 'systems_capacity';
 
 export type RealtimeChannelName = 'tickets' | 'host' | 'terminal';
 
@@ -28,7 +29,7 @@ export interface RealtimeLatestEvent {
 }
 
 export type RealtimeServerMessage =
-  | { type: 'welcome'; protocol: number; epoch: string; seq: number; heartbeat_ms: number }
+  | { type: 'welcome'; protocol: number; epoch: string; seq: number; heartbeat_ms: number; available_topics?: string[] }
   | { type: 'reset'; epoch: string; seq: number }
   | ({ type: 'event' } & RealtimeMustEvent)
   | ({ type: 'latest' } & RealtimeLatestEvent)
@@ -44,10 +45,12 @@ export interface RealtimePollReply {
   reset: boolean;
   events: RealtimeMustEvent[];
   latest: RealtimeLatestEvent[];
+  available_topics?: string[];
 }
 
 /** Whether a subscription (`name`, or `prefix*`) covers `topic`, as the server's `Topics::matches`. */
 export function topicMatches(pattern: string, topic: string): boolean {
+  if (topic === SYSTEMS_CAPACITY_TOPIC) return pattern === topic;
   return pattern.endsWith('*') ? topic.startsWith(pattern.slice(0, -1)) : pattern === topic;
 }
 
@@ -57,6 +60,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 const text = (value: unknown): value is string => typeof value === 'string';
+const topicList = (value: unknown): value is string[] => Array.isArray(value) && value.every(text);
 
 function mustEvent(value: unknown): RealtimeMustEvent | undefined {
   return record(value) && count(value.seq) && text(value.topic) && 'data' in value
@@ -81,13 +85,18 @@ export function parseServerMessage(raw: string): RealtimeServerMessage | undefin
   if (!record(value)) return undefined;
   switch (value.type) {
     case 'welcome':
-      return count(value.protocol) && text(value.epoch) && count(value.seq) && count(value.heartbeat_ms)
+      return count(value.protocol) &&
+        text(value.epoch) &&
+        count(value.seq) &&
+        count(value.heartbeat_ms) &&
+        (value.available_topics === undefined || topicList(value.available_topics))
         ? {
             type: 'welcome',
             protocol: value.protocol,
             epoch: value.epoch,
             seq: value.seq,
             heartbeat_ms: value.heartbeat_ms,
+            ...(value.available_topics === undefined ? {} : { available_topics: value.available_topics }),
           }
         : undefined;
     case 'reset':
@@ -120,7 +129,8 @@ export function parsePollReply(value: unknown): RealtimePollReply | undefined {
     !count(value.seq) ||
     typeof value.reset !== 'boolean' ||
     !Array.isArray(value.events) ||
-    !Array.isArray(value.latest)
+    !Array.isArray(value.latest) ||
+    (value.available_topics !== undefined && !topicList(value.available_topics))
   )
     return undefined;
   const events = value.events.map(mustEvent),
@@ -133,6 +143,7 @@ export function parsePollReply(value: unknown): RealtimePollReply | undefined {
     reset: value.reset,
     events: events as RealtimeMustEvent[],
     latest: latest as RealtimeLatestEvent[],
+    ...(value.available_topics === undefined ? {} : { available_topics: value.available_topics }),
   };
 }
 

@@ -42,6 +42,9 @@ impl Default for Demand {
 
 /// Whether a subscription `pattern` (a name, or `prefix*`) covers `topic`.
 pub(crate) fn pattern_matches(pattern: &str, topic: &str) -> bool {
+    if topic.starts_with(super::systems_capacity::PRIVATE_PREFIX) {
+        return pattern == topic;
+    }
     match pattern.strip_suffix('*') {
         Some(prefix) => topic.starts_with(prefix),
         None => pattern == topic,
@@ -105,5 +108,23 @@ impl Demand {
     /// Wakes when some pattern becomes wanted.
     pub(crate) fn subscribe(&self) -> tokio::sync::watch::Receiver<u64> {
         self.changed.subscribe()
+    }
+
+    pub(super) fn wanted_systems_capacity(&self) -> std::collections::BTreeSet<String> {
+        self.state.with_lock(|state| {
+            let now = Instant::now();
+            state
+                .held
+                .keys()
+                .chain(
+                    state
+                        .until
+                        .iter()
+                        .filter_map(|(key, deadline)| (*deadline > now).then_some(key)),
+                )
+                .filter(|topic| topic.starts_with(super::systems_capacity::PRIVATE_PREFIX))
+                .cloned()
+                .collect()
+        })
     }
 }

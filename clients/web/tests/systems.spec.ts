@@ -6,6 +6,7 @@ import WebSocket from 'ws';
 
 import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
 import { isRecord, stringArray, tryParseJson } from '../src/json-value';
+import { SYSTEMS_CAPACITY_TOPIC } from '../src/realtime-protocol';
 import { hostHealthFixture, LONG_PROCESS_NAME } from '../src/ux-demo/host-health-fixtures';
 import { setLeftRail } from './project-sidebar-layout';
 import { openUpstreamSocket, proxyFetch, realTicketServer } from './real-ticket-server';
@@ -26,13 +27,16 @@ const TABLESS = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
 const UNREACHABLE = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
 
 /** Follow the project bridge's path mapping and forward CPU frames from the real isolated server. */
-async function proxyHostChannel(page: Page, apiPath: string, server: Server) {
+async function proxyHostChannel(page: Page, apiPath: string, server: Server, capacityCheckout?: string) {
   const followers = new Set<WebSocket>();
+  const capacityFollowers = new Set<WebSocket>();
   let cpuFollows = 0;
   let cpuFrames = 0;
+  let capacityFrames = 0;
   const target = new URL('/rt/host/ws', server.url);
   target.protocol = 'ws:';
   target.searchParams.set('secret', server.secret);
+  if (capacityCheckout) target.searchParams.set('checkout', capacityCheckout);
   await page.routeWebSocket(
     (url) => url.pathname === `${apiPath}/rt/host/ws`,
     (socket) => {
@@ -48,6 +52,10 @@ async function proxyHostChannel(page: Page, apiPath: string, server: Server) {
             followers.delete(peer);
           }
         }
+        if (isRecord(request) && stringArray(request.topics).includes(SYSTEMS_CAPACITY_TOPIC)) {
+          if (request.type === 'hello' || request.type === 'subscribe') capacityFollowers.add(peer);
+          else if (request.type === 'unsubscribe') capacityFollowers.delete(peer);
+        }
         if (peer.readyState === WebSocket.OPEN) peer.send(message);
         else if (peer.readyState === WebSocket.CONNECTING) {
           peer.once('open', () => {
@@ -59,18 +67,29 @@ async function proxyHostChannel(page: Page, apiPath: string, server: Server) {
         if (peer.readyState !== WebSocket.OPEN || isBinary || !Buffer.isBuffer(message)) return;
         const text = message.toString('utf8');
         const frame = tryParseJson(text);
-        if (isRecord(frame) && frame.type === 'latest' && frame.topic === HOST_CPU_TOPIC) cpuFrames++;
+        if (isRecord(frame) && frame.type === 'latest') {
+          if (frame.topic === HOST_CPU_TOPIC) cpuFrames++;
+          if (frame.topic === SYSTEMS_CAPACITY_TOPIC && isRecord(frame.data) && frame.data.state === 'ready')
+            capacityFrames++;
+        }
         socket.send(text);
       });
       peer.on('close', () => {
         followers.delete(peer);
+        capacityFollowers.delete(peer);
       });
     },
   );
-  return { followers: () => followers.size, cpuFollows: () => cpuFollows, cpuFrames: () => cpuFrames };
+  return {
+    followers: () => followers.size,
+    cpuFollows: () => cpuFollows,
+    cpuFrames: () => cpuFrames,
+    capacityFollowers: () => capacityFollowers.size,
+    capacityFrames: () => capacityFrames,
+  };
 }
 
-async function openMachines(page: Page, server: Server) {
+async function openMachines(page: Page, server: Server, localCapacityTopic = false) {
   const localId = server.checkoutId;
   const apiPath = `/__hotsheet/project-api/${localId}`;
   const remoteId = `remote:${BINDING}:${server.checkoutId}`;
@@ -79,7 +98,7 @@ async function openMachines(page: Page, server: Server) {
   await page.routeWebSocket(/.*/u, (route) => {
     void route.close();
   });
-  const localCpu = await proxyHostChannel(page, apiPath, server);
+  const localCpu = await proxyHostChannel(page, apiPath, server, localCapacityTopic ? localId : undefined);
   const remoteCpu = await proxyHostChannel(page, remotePath, server);
   await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/u, (route) =>
     route.fulfill({
@@ -239,6 +258,98 @@ function recordReads(page: Page, paths: { apiPath: string; remotePath: string })
 
 const machineRow = (page: Page, id: string) =>
   page.locator(`[data-component="systems-sidebar"] [data-machine-id="${id}"]`);
+
+test('HS2-5K3XFW visible Systems uses explicit checkout capacity and preserves compatible fallback', async ({
+  page,
+}, testInfo) => {
+  const server = await realTicketServer({
+    env: { HOTSHEET_HOST_HEALTH_SAMPLER: 'on', HOTSHEET_TEST_ROOMY_CAPACITY: '1' },
+  });
+  try {
+    await ownerLimits(server.home, { max_sessions: 3 });
+    const paths = await openMachines(page, server, true);
+    // Keep unrelated host names, process names and disk paths out of these capacity captures.
+    await page.route(
+      (url) => url.pathname === `${paths.apiPath}/host-health`,
+      (route) => route.fulfill({ json: hostHealthFixture() }),
+    );
+    const reads = recordReads(page, paths);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('[data-tab-kind="project"][data-location="remote"]')).toHaveCount(1);
+    expect(paths.localCpu.capacityFollowers()).toBe(0);
+    expect(reads.filter((event) => event.kind === 'capacity')).toEqual([]);
+    const dashboard = page.locator('[aria-label="Global Dashboards"]').first();
+    await dashboard.getByRole('button', { name: 'Systems' }).click();
+    const view = page.locator('[data-component="systems-view"]');
+    await expect(view).toHaveAttribute('data-machine-id', 'local');
+    await expect.poll(paths.localCpu.capacityFollowers).toBe(1);
+    await expect.poll(paths.localCpu.capacityFrames).toBeGreaterThan(0);
+    const capabilities = view.locator('[data-systems-section="Capabilities"]');
+    await expect(capabilities).toContainText('Memory');
+    const limit = page
+      .locator('[data-component="systems-inspector"]')
+      .locator('[data-systems-limit="Sessions per Machine"]');
+    await expect(limit).toContainText('3');
+    // The opening HTTP reply cannot supply this later change. It must arrive as a scoped latest value.
+    const firstFrames = paths.localCpu.capacityFrames();
+    await ownerLimits(server.home, { max_sessions: 8 });
+    await expect(limit).toContainText('8');
+    expect(paths.localCpu.capacityFrames()).toBeGreaterThan(firstFrames);
+
+    await expect
+      .poll(() =>
+        ['remote', 'tabless'].every((machine) =>
+          reads.some((read) => read.kind === 'capacity' && read.machine === machine && read.after !== null),
+        ),
+      )
+      .toBe(true);
+    const localReads = () => reads.filter((event) => event.kind === 'capacity' && event.machine === 'local');
+    expect(localReads()).toEqual([{ kind: 'capacity', machine: 'local', after: null, recheck: 'now' }]);
+
+    for (const [label, width, height] of [
+      ['wide', 1440, 900],
+      ['medium', 1024, 900],
+      ['phone', 390, 844],
+      ['wide-return', 1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(view).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await capabilities.scrollIntoViewIfNeeded();
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: testInfo.outputPath(`systems-capacity-${label}.png`) });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await capabilities.scrollIntoViewIfNeeded();
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: testInfo.outputPath('systems-capacity-phone-dark.png') });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect.poll(paths.localCpu.capacityFollowers).toBe(0);
+    expect(localReads()).toHaveLength(1);
+    const delivered = paths.localCpu.capacityFrames();
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect.poll(paths.localCpu.capacityFollowers).toBe(1);
+    await expect.poll(paths.localCpu.capacityFrames).toBeGreaterThan(delivered);
+    expect(localReads()).toHaveLength(2);
+    expect(localReads().every((read) => read.after === null && read.recheck === 'now')).toBe(true);
+    await page.locator('[data-tab-kind="project"][data-location="local"]').first().click();
+    await expect(view).toHaveCount(0);
+    await expect.poll(paths.localCpu.capacityFollowers).toBe(0);
+    expect(localReads()).toHaveLength(2);
+  } finally {
+    await server.stop(page);
+  }
+});
 
 async function capture(page: Page, name: string) {
   await waitForSettledMotion(page);

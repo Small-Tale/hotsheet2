@@ -85,14 +85,14 @@ export async function browserProjectWebSocketTarget(
     realtime = url.pathname.match(browserRealtime);
   if (realtime) {
     // The project's authenticated server address, with the channel's path in place of the change
-    // stream's; the channel takes no tab or checkout parameters (HS2-5K3XFW).
+    // stream's. Only the host channel uses the server-side session's checkout for Systems capacity.
     try {
       const resolved = await resolveSync(decodeURIComponent(realtime[1]));
       if (resolved === undefined) return undefined;
       const target = new URL(resolved);
       target.pathname = `/rt/${realtime[2]}/ws`;
       target.searchParams.delete('client');
-      target.searchParams.delete('checkout');
+      if (realtime[2] !== 'host') target.searchParams.delete('checkout');
       return target.toString();
     } catch {
       return undefined;

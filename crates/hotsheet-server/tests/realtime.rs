@@ -8,6 +8,11 @@ use hotsheet_server::realtime::{ChannelName, Realtime};
 use hotsheet_server::{AppState, app};
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
@@ -17,12 +22,21 @@ type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn serve(heartbeat: Duration) -> (tempfile::TempDir, AppState, std::net::SocketAddr) {
+    serve_with(heartbeat, |state| state).await
+}
+
+async fn serve_with(
+    heartbeat: Duration,
+    configure: impl FnOnce(AppState) -> AppState,
+) -> (tempfile::TempDir, AppState, std::net::SocketAddr) {
     let dir = tempfile::tempdir().unwrap();
     let store = FsStore::init_git(dir.path().join("store"), &StoreMetadata::new("SYN")).unwrap();
-    let state = AppState::new(store, SECRET.into())
-        .unwrap()
-        .with_machine_home(dir.path().join("home"))
-        .with_realtime(Realtime::with_heartbeat(heartbeat));
+    let state = configure(
+        AppState::new(store, SECRET.into())
+            .unwrap()
+            .with_machine_home(dir.path().join("home"))
+            .with_realtime(Realtime::with_heartbeat(heartbeat)),
+    );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let router = app(state.clone());
@@ -35,6 +49,131 @@ async fn serve(heartbeat: Duration) -> (tempfile::TempDir, AppState, std::net::S
         .unwrap();
     });
     (dir, state, addr)
+}
+
+struct CapacityReadings(Arc<AtomicUsize>);
+
+impl hotsheet_server::CapacitySource for CapacityReadings {
+    fn machine(&mut self) -> hotsheet_server::MachineReading {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        hotsheet_server::MachineReading::default()
+    }
+
+    fn disk(&mut self, checkout: &Path) -> Option<(u64, u64)> {
+        let free_mb = if checkout.ends_with("first") {
+            10_000
+        } else {
+            20_000
+        };
+        Some((free_mb * 1024 * 1024, 50_000 * 1024 * 1024))
+    }
+
+    fn resident_bytes(&mut self, _: &[u32]) -> std::collections::HashMap<u32, u64> {
+        std::collections::HashMap::new()
+    }
+
+    fn tools(&mut self, _: &[PathBuf]) -> Option<Vec<(String, bool)>> {
+        Some(Vec::new())
+    }
+}
+
+#[tokio::test]
+async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_demand() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    let samples = Arc::new(AtomicUsize::new(0));
+    let (dir, state, addr) = serve_with(Duration::from_secs(60), |state| {
+        state.with_capacity_source(Box::new(CapacityReadings(samples.clone())))
+    })
+    .await;
+    let registry = CheckoutRegistry::new(dir.path().join("home/checkouts.json"));
+    let checkout = |name| {
+        let root = dir.path().join(name);
+        std::fs::create_dir(&root).unwrap();
+        registry
+            .register(&root, None, None, vec![dir.path().join("store")])
+            .unwrap()
+            .id
+    };
+    let first = checkout("first");
+    let second = checkout("second");
+    let private = |id: &str| format!("ws://{addr}/rt/host/ws?secret={SECRET}&checkout={id}");
+    let mut unscoped = connect(addr, "host").await;
+    let welcome = hello(&mut unscoped, None, &["systems_capacity", "*"]).await;
+    assert!(welcome.get("available_topics").is_none());
+    let mut wildcard = tokio_tungstenite::connect_async(private(&first))
+        .await
+        .unwrap()
+        .0;
+    let welcome = hello(&mut wildcard, None, &["*"]).await;
+    assert_eq!(welcome["available_topics"], json!(["systems_capacity"]));
+    assert_eq!(samples.load(Ordering::SeqCst), 0);
+
+    let mut authorized = tokio_tungstenite::connect_async(private(&first))
+        .await
+        .unwrap()
+        .0;
+    hello(&mut authorized, None, &["systems_capacity"]).await;
+    let reading = next(&mut authorized).await.unwrap();
+    assert_eq!(reading["topic"], "systems_capacity");
+    assert_eq!(reading["data"]["capacity"]["disk"]["free_mb"], 10_000);
+    let snapshot = reading["data"]["capacity"].as_object().unwrap();
+    for scheduler_field in [
+        "checkout_id",
+        "server_id",
+        "claims",
+        "claim_namespaces",
+        "pool",
+        "speculation",
+    ] {
+        assert!(!snapshot.contains_key(scheduler_field), "{scheduler_field}");
+    }
+    state
+        .realtime()
+        .publish_latest(ChannelName::Host, "marks", json!("ordered"));
+    assert_eq!(next(&mut unscoped).await.unwrap()["topic"], "marks");
+    assert_eq!(next(&mut wildcard).await.unwrap()["topic"], "marks");
+
+    let (_, with_first) = poll(addr, &format!("protocol=1&checkout={second}&topic=*")).await;
+    assert_eq!(
+        with_first["latest"],
+        json!([{"topic":"marks","version":2,"data":"ordered"}])
+    );
+    let (_, reply) = poll(
+        addr,
+        &format!("protocol=1&checkout={second}&topic=systems_capacity"),
+    )
+    .await;
+    assert_eq!(reply["available_topics"], json!(["systems_capacity"]));
+    let epoch = reply["epoch"].as_str().unwrap();
+    let reading = if reply["latest"].as_array().unwrap().is_empty() {
+        poll(addr, &format!("protocol=1&checkout={second}&epoch={epoch}&after=0&topic=systems_capacity&wait_ms=1000")).await.1
+    } else {
+        reply
+    };
+    assert_eq!(reading["latest"][0]["topic"], "systems_capacity");
+    assert_eq!(
+        reading["latest"][0]["data"]["capacity"]["disk"]["free_mb"],
+        20_000
+    );
+    let (_, forged) = poll(
+        addr,
+        &format!("protocol=1&checkout={first}&checkout={second}&topic=systems_capacity"),
+    )
+    .await;
+    assert!(forged.get("available_topics").is_none());
+    assert_eq!(forged["latest"], json!([]));
+
+    send(
+        &mut authorized,
+        json!({"type":"unsubscribe","topics":["systems_capacity"]}),
+    )
+    .await;
+    authorized.close(None).await.unwrap();
+    // The fallback poll can keep its producer live during the short inter-request linger.
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let stopped = samples.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    assert_eq!(samples.load(Ordering::SeqCst), stopped);
 }
 
 async fn connect(addr: std::net::SocketAddr, channel: &str) -> Socket {

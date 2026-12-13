@@ -1169,6 +1169,8 @@ export interface OrchestrationCapacity {
   /** HS2-5H8R0N: the machine owner's own placement limits; absent from an older host, each unset one absent. */
   owner_limits?: OrchestrationOwnerLimits;
 }
+/** Capacity shown by Systems. The checkout-bound host topic carries only this projection. */
+export type SystemsMachineCapacity = Omit<OrchestrationCapacity, 'claims' | 'claim_namespaces'>;
 /** HS2-5H8R0N: limits a machine's owner set for sessions started there (`orchestration admission set`). */
 export interface OrchestrationOwnerLimits {
   max_sessions?: number;

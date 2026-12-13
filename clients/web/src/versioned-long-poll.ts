@@ -24,13 +24,15 @@ export function startVersionedLongPoll<T extends { version: string }>(options: {
   onError: (error: unknown) => void;
   delay?: (ms: number, signal: AbortSignal) => Promise<void>;
   now?: () => number;
+  /** A compatible live source has already supplied this resource's opaque version. */
+  initialVersion?: string;
 }): () => void {
   const now = options.now ?? (() => Date.now());
   const controller = new AbortController();
   const stopped = () => controller.signal.aborted;
   const wait = options.delay ?? abortableDelay;
   void (async () => {
-    let version: string | undefined;
+    let version = options.initialVersion;
     let misses = 0;
     while (!stopped()) {
       const started = now();

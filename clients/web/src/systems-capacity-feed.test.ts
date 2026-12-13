@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { OrchestrationCapacity } from './api';
-import { createSystemsCapacityFeeds } from './systems-capacity-feed';
+import type { RealtimeSubscriber } from './realtime-channel';
+import { SYSTEMS_CAPACITY_TOPIC } from './realtime-protocol';
+import { createSystemsCapacityFeeds, type SystemsCapacityChannel } from './systems-capacity-feed';
 import { systemsDemoCapacity } from './ux-demo/systems-fixtures';
 
 const snapshot = (version: string | undefined, free = 1000): OrchestrationCapacity => {
@@ -31,7 +33,102 @@ function server() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+function source() {
+  let offered: boolean | undefined;
+  let subscription: RealtimeSubscriber | undefined;
+  let observe: (() => void) | undefined;
+  const stop = vi.fn();
+  const channel: SystemsCapacityChannel = {
+    topicAvailable: vi.fn(() => offered),
+    onAvailableTopics(listener) {
+      observe = listener;
+      return () => {
+        observe = undefined;
+      };
+    },
+    subscribe(topic, follower) {
+      expect(topic).toBe(SYSTEMS_CAPACITY_TOPIC);
+      subscription = follower;
+      return stop;
+    },
+  };
+  return {
+    channel,
+    stop,
+    supports(value: boolean) {
+      offered = value;
+      observe?.();
+    },
+    latest(data: unknown) {
+      subscription?.onLatest?.({ data, topic: SYSTEMS_CAPACITY_TOPIC, version: 1 });
+    },
+  };
+}
+
 describe('HS2-DR0ZSQ Systems capacity streams', () => {
+  it('uses advertised capacity after the one opening read and ignores a late response (HS2-5K3XFW)', async () => {
+    const { reads, read } = server();
+    const host = source();
+    const feeds = createSystemsCapacityFeeds(read);
+    feeds.sync([{ machineId: 'local', projectId: 'p1', channel: host.channel }]);
+    expect(reads.map((item) => item.after)).toEqual([undefined]);
+    host.latest({ state: 'ready', capacity: snapshot('before-negotiation') });
+    expect(feeds.states.value.has('local')).toBe(false);
+    host.supports(true);
+    host.latest({ state: 'ready', capacity: snapshot('topic', 2500) });
+    reads[0].resolve(snapshot('opening', 1200));
+    await settle();
+    expect(feeds.states.value.get('local')?.capacity?.version).toBe('topic');
+    expect(reads).toHaveLength(1);
+    feeds.stop();
+    expect(host.stop).toHaveBeenCalledTimes(1);
+    expect(reads[0].signal.aborted).toBe(true);
+    host.latest({ state: 'ready', capacity: snapshot('after-hide') });
+    expect(feeds.states.value.get('local')?.capacity?.version).toBe('topic');
+  });
+
+  it('reuses the opening read for an older host and recovers to the available topic (HS2-5K3XFW)', async () => {
+    const { reads, read } = server();
+    const host = source();
+    const feeds = createSystemsCapacityFeeds(read);
+    feeds.sync([{ machineId: 'local', projectId: 'p1', channel: host.channel }]);
+    host.supports(false);
+    expect(reads).toHaveLength(1);
+    reads[0].resolve(snapshot('legacy'));
+    await settle();
+    expect(reads[1].after).toBe('legacy');
+    host.supports(true);
+    expect(reads[1].signal.aborted).toBe(true);
+    host.latest({ state: 'ready', capacity: snapshot('topic') });
+    reads[1].resolve(snapshot('late'));
+    await settle();
+    expect(feeds.states.value.get('local')?.capacity?.version).toBe('topic');
+
+    host.latest({ state: 'unavailable' });
+    expect(reads[2].after).toBe('topic');
+    feeds.stop();
+    expect(reads[2].signal.aborted).toBe(true);
+  });
+
+  it('discards inherited values across a same-ID host route replacement (HS2-5K3XFW)', async () => {
+    const { reads, read } = server();
+    const first = source(),
+      replacement = source();
+    const feeds = createSystemsCapacityFeeds(read);
+    feeds.sync([{ machineId: 'remote', projectId: 'r1', channel: first.channel }]);
+    first.supports(true);
+    first.latest({ state: 'ready', capacity: snapshot('old') });
+    feeds.sync([{ machineId: 'remote', projectId: 'r1', channel: replacement.channel }]);
+    expect(first.stop).toHaveBeenCalledTimes(1);
+    expect(reads[0].signal.aborted).toBe(true);
+    expect(feeds.states.value.has('remote')).toBe(false);
+    first.latest({ state: 'ready', capacity: snapshot('stale') });
+    replacement.supports(true);
+    replacement.latest({ state: 'ready', capacity: snapshot('new') });
+    expect(feeds.states.value.get('remote')?.capacity?.version).toBe('new');
+    expect(reads).toHaveLength(2);
+    feeds.stop();
+  });
   it('long-polls each machine with the version it last saw and reports each new snapshot once', async () => {
     const { reads, read } = server();
     let clock = 0;

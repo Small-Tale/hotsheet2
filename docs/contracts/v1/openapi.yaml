@@ -21915,6 +21915,11 @@ paths:
         - HotsheetSecret: []
         - HotsheetQuerySecret: []
       parameters:
+        - name: checkout
+          in: query
+          description: Optional authorized checkout for the host channel's exact systems_capacity topic (HS2-5K3XFW).
+          schema:
+            type: string
         - name: secret
           in: query
           schema:
@@ -21943,6 +21948,11 @@ paths:
         - HotsheetSecret: []
         - HotsheetQuerySecret: []
       parameters:
+        - name: checkout
+          in: query
+          description: Optional authorized checkout for the host channel's exact systems_capacity topic (HS2-5K3XFW).
+          schema:
+            type: string
         - name: protocol
           in: query
           required: true
@@ -21988,6 +21998,11 @@ paths:
                 type: object
                 required: [protocol, epoch, seq, reset, events, latest]
                 properties:
+                  available_topics:
+                    description: Optional topic capabilities advertised for the bound checkout.
+                    type: array
+                    items:
+                      type: string
                   protocol:
                     type: integer
                   epoch:

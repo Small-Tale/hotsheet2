@@ -628,6 +628,18 @@ describe('authenticatedServerUrl', () => {
 });
 
 describe('projectScopedServerPath', () => {
+  it('uses its own checkout for the Systems capacity topic (HS2-5K3XFW)', () => {
+    const path = projectScopedServerPath(
+      'native-checkout',
+      '/rt/host/poll?checkout=other&topic=systems_capacity&topic=host_cpu&checkout=third',
+    );
+    const request = new URL(path, 'http://bridge.invalid');
+    expect(request.searchParams.getAll('checkout')).toEqual(['native-checkout']);
+    expect(request.searchParams.getAll('topic')).toEqual(['systems_capacity', 'host_cpu']);
+    expect(projectScopedServerPath('native-checkout', '/rt/host/poll?checkout=other&topic=*')).toBe(
+      '/rt/host/poll?topic=*',
+    );
+  });
   it('scopes project settings independently of ticket sources and leaves host APIs alone', () => {
     expect(projectScopedServerPath('project one', '/commands')).toBe('/checkouts/project%20one/commands');
     // Kept (possibly empty) command groups live beside the project's commands (HS2-EZ5KMC).

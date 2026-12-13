@@ -110,6 +110,7 @@ import type {
   SettingProvenance,
   SettingScope,
   SourceDetach,
+  SystemsMachineCapacity,
   TerminalInfo,
   TerminalLimits,
   TerminalName,
@@ -1977,21 +1978,40 @@ export const parseOrchestrationSites = shape<OrchestrationSitesView>('orchestrat
       listOf(orchestrationSite.check)(project.sites),
   ),
 });
+const systemsCapacityFields = {
+  sampled_at_ms: isNullableNumber,
+  memory: measured(['free_mb', 'total_mb']),
+  cpu: measured(['load_percent', 'logical_cpus']),
+  disk: measured(['free_mb', 'total_mb']),
+  tools: (field: unknown) =>
+    field === null ||
+    listOf((tool) => isRecord(tool) && isString(tool.tool) && isBoolean(tool.installed) && isBoolean(tool.configured))(
+      field,
+    ),
+  sessions: (field: unknown) =>
+    field === null ||
+    listOf((session) => isRecord(session) && isString(session.session_id) && isBoolean(session.busy))(field),
+};
+const systemsCapacityOptional = {
+  capabilities: capabilitiesShape.check,
+  version: isString,
+  // HS2-5H8R0N: the owner's placement limits; each one is absent when unset.
+  owner_limits: (field: unknown) =>
+    isRecord(field) &&
+    ['max_sessions', 'min_free_ram_mb', 'max_cpu_percent', 'min_free_disk_mb'].every(
+      (name) => field[name] === undefined || isNumber(field[name]),
+    ),
+};
+export const parseSystemsMachineCapacity = shape<SystemsMachineCapacity>(
+  'Systems machine capacity',
+  systemsCapacityFields,
+  {},
+  systemsCapacityOptional,
+);
 export const parseOrchestrationCapacity = shape<OrchestrationCapacity>(
   'target capacity',
   {
-    sampled_at_ms: isNullableNumber,
-    memory: measured(['free_mb', 'total_mb']),
-    cpu: measured(['load_percent', 'logical_cpus']),
-    disk: measured(['free_mb', 'total_mb']),
-    tools: (field) =>
-      field === null ||
-      listOf(
-        (tool) => isRecord(tool) && isString(tool.tool) && isBoolean(tool.installed) && isBoolean(tool.configured),
-      )(field),
-    sessions: (field) =>
-      field === null ||
-      listOf((session) => isRecord(session) && isString(session.session_id) && isBoolean(session.busy))(field),
+    ...systemsCapacityFields,
     claims: (field) =>
       field === null ||
       listOf(
@@ -2001,17 +2021,7 @@ export const parseOrchestrationCapacity = shape<OrchestrationCapacity>(
     claim_namespaces: isStringArray,
   },
   {},
-  // HS2-P5GTSW: `version` lets a reader wait for the next change (HS2-DR0ZSQ's Systems screen).
-  {
-    capabilities: capabilitiesShape.check,
-    version: isString,
-    // HS2-5H8R0N: the owner's placement limits; each one is absent when unset.
-    owner_limits: (field) =>
-      isRecord(field) &&
-      ['max_sessions', 'min_free_ram_mb', 'max_cpu_percent', 'min_free_disk_mb'].every(
-        (name) => field[name] === undefined || isNumber(field[name]),
-      ),
-  },
+  systemsCapacityOptional,
 );
 export const parseOrchestrationAdmission = shape<OrchestrationAdmission>('admission decision', {
   outcome: oneOf('accepted', 'reduced', 'refused'),

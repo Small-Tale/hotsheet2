@@ -31,6 +31,7 @@ import {
 } from './project-bridge-response-schema';
 import { resolveProjectRoot } from './project-relocation';
 import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
+import { SYSTEMS_CAPACITY_TOPIC } from './realtime-protocol';
 import type { RegisteredProject } from './registered-projects-model';
 import {
   remoteConnectionCreate,
@@ -2551,6 +2552,12 @@ export function projectScopedServerPath(projectId: string, path: string): string
   // (HS2-ARJ9J1); the browser only knows its project, so the bridge names the checkout.
   let search = query.join('?');
   if (pathname === '/ws/poll') search = `${search}${search ? '&' : ''}checkout=${encodeURIComponent(projectId)}`;
+  if (pathname === '/rt/host/poll') {
+    const params = new URLSearchParams(search);
+    if (params.getAll('topic').includes(SYSTEMS_CAPACITY_TOPIC)) params.set('checkout', projectId);
+    else params.delete('checkout');
+    search = params.toString();
+  }
   return `${scoped ? `/checkouts/${encodeURIComponent(projectId)}` : ''}${pathname}${search ? `?${search}` : ''}`;
 }
 

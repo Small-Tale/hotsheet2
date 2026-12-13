@@ -159,12 +159,14 @@ describe('terminal WebSocket bridge', () => {
     installProjectWebSocketBridge({ httpServer: bridgeHttp }, () => undefined, sync);
     const bridgePort = await listen(bridgeHttp);
     // The browser's own query never reaches the server: the bridge supplies the credential.
-    const client = new WebSocket(`ws://127.0.0.1:${bridgePort}/__hotsheet/project-api/p/rt/host/ws?secret=browser`);
+    const client = new WebSocket(
+      `ws://127.0.0.1:${bridgePort}/__hotsheet/project-api/p/rt/host/ws?secret=browser&checkout=other`,
+    );
     await once(client, 'open');
     client.send('{"type":"hello"}');
     const [echo] = await once(client, 'message');
     expect(echo.toString()).toBe('{"type":"hello"}');
-    expect(requested).toEqual(['/rt/host/ws?secret=server-only']);
+    expect(requested).toEqual(['/rt/host/ws?secret=server-only&checkout=p']);
     expect(sync).toHaveBeenCalledWith('p');
     client.close();
     await once(client, 'close');

@@ -13,7 +13,11 @@ import { describeRefusal } from '../orchestration-refusals';
 import { admissionTools } from '../orchestration-settings-model';
 import { isRemoteProjectId } from '../remote-projects/identity';
 import { REMOTE_MACHINE_CHECKOUT } from '../remote-projects/machine';
-import { createSystemsCapacityFeeds, type SystemsCapacityRead } from '../systems-capacity-feed';
+import {
+  createSystemsCapacityFeeds,
+  type SystemsCapacityChannel,
+  type SystemsCapacityRead,
+} from '../systems-capacity-feed';
 import {
   admissionRow,
   LOCAL_MACHINE_ID,
@@ -70,6 +74,8 @@ export interface SystemsDependencies {
   api: (projectId: string) => SystemsApi | undefined;
   /** The selected open project's shared host channel (HS2-A6AYZ7). */
   projectCpuChannel?: (projectId: string) => HostChannel | undefined;
+  /** The same project-scoped host channel used for visible Systems capacity (HS2-5K3XFW). */
+  projectCapacityChannel?: (projectId: string) => SystemsCapacityChannel | undefined;
   /**
    * HS2-CMXKK2: a paired remote's machine reads through the bridge's machine path for its binding,
    * for a remote with no open tab. Absent where the bridge offers none (a plain browser): such a
@@ -92,7 +98,7 @@ export interface SystemsDependencies {
 
 /**
  * The Systems screen (HS2-DR0ZSQ): which machine is selected and the live reads behind it. While the
- * screen shows on a visible page it keeps one capacity long poll per connected machine and the live
+ * screen shows on a visible page it keeps one capacity stream per connected machine and the live
  * CPU feed for the selected one. Leaving the screen or hiding the page stops them all. AI Tool
  * Capacity is read once each time the screen opens. Nothing here runs on a timer.
  */
@@ -254,7 +260,9 @@ export function createSystemsController(dependencies: SystemsDependencies) {
     feeds.sync(
       machines.value.flatMap((machine) => {
         const key = machineReadKey(machine);
-        return key ? [{ machineId: machine.id, projectId: key }] : [];
+        if (!key) return [];
+        const channel = machine.projectId ? dependencies.projectCapacityChannel?.(machine.projectId) : undefined;
+        return [{ machineId: machine.id, projectId: key, ...(channel ? { channel } : {}) }];
       }),
     );
   });

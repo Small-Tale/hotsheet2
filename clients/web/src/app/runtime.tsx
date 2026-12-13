@@ -7375,6 +7375,10 @@ export async function startHotSheetWebClient() {
     standbyEnteredAtMs: () => standby.enteredAtMs.value,
   });
   statsOvernight.resync = () => (shellMode.peek() === 'stats' ? statsGlance.refreshOvernight() : Promise.resolve());
+  const systemsHostChannel = (projectId: string) => {
+    const target = projects.peek().find((item) => item.id === projectId);
+    return target ? realtimeChannels.get(target.apiPath, 'host') : undefined;
+  };
   // HS2-DR0ZSQ: the Systems screen's machines and their live reads, which run only while it shows.
   const systems = createSystemsController({
     showing: () => shellMode.value === 'systems',
@@ -7387,10 +7391,8 @@ export async function startHotSheetWebClient() {
       const target = projects.peek().find((item) => item.id === projectId);
       return target ? new Api(target.apiPath, '', { trackBusy: false }) : undefined;
     },
-    projectCpuChannel: (projectId) => {
-      const target = projects.peek().find((item) => item.id === projectId);
-      return target ? realtimeChannels.get(target.apiPath, 'host') : undefined;
-    },
+    projectCpuChannel: systemsHostChannel,
+    projectCapacityChannel: systemsHostChannel,
     // HS2-CMXKK2: a paired remote with no open tab is read through the bridge's machine path.
     machineApi: (bindingId) =>
       new Api(`/__hotsheet/remotes/${encodeURIComponent(bindingId)}/machine`, '', { trackBusy: false }),

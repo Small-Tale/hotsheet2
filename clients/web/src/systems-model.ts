@@ -7,10 +7,10 @@
  */
 import type {
   OrchestrationAdmission,
-  OrchestrationCapacity,
   OrchestrationDestination,
   OrchestrationSitesView,
   OrchestrationToolCapacity,
+  SystemsMachineCapacity,
 } from './api';
 import type { HostCpuFrame } from './host-cpu-feed';
 import type { HostHealthSnapshot } from './host-health';
@@ -169,13 +169,13 @@ export function selectedSystemsMachine(machines: readonly SystemsMachine[], sele
 /** The live readings one machine has, any of which may be missing. */
 export interface SystemsMachineReadings {
   health?: HostHealthSnapshot;
-  capacity?: OrchestrationCapacity;
+  capacity?: SystemsMachineCapacity;
   /** The live CPU frame, only for the selected machine while Systems shows. */
   cpu?: HostCpuFrame;
 }
 
 /** How many AI sessions run on the machine, or `undefined` while unknown. */
-export function aiSessionCount(capacity: OrchestrationCapacity | undefined): number | undefined {
+export function aiSessionCount(capacity: SystemsMachineCapacity | undefined): number | undefined {
   return capacity?.sessions?.length ?? undefined;
 }
 
@@ -268,7 +268,7 @@ function aiToolDescription(installed: boolean, signedIn: boolean | undefined, co
  * `undefined` while the snapshot is unread.
  */
 export function aiToolRows(
-  capacity: OrchestrationCapacity | undefined,
+  capacity: SystemsMachineCapacity | undefined,
   toolLabel: (tool: string) => string = (tool) => tool,
 ): SystemsAiToolRow[] | undefined {
   if (!capacity) return undefined;
@@ -332,7 +332,7 @@ export function capabilityRows(readings: SystemsMachineReadings): SystemsValueRo
 }
 
 /** The Toolchains table: each installed toolchain and its version; `undefined` while unreported. */
-export function toolchainRows(capacity: OrchestrationCapacity | undefined): SystemsValueRow[] | undefined {
+export function toolchainRows(capacity: SystemsMachineCapacity | undefined): SystemsValueRow[] | undefined {
   const toolchains = capacity?.capabilities?.toolchains;
   if (!toolchains) return undefined;
   return toolchains
@@ -356,7 +356,7 @@ export interface SystemsSessionRow {
 
 /** The inspector's AI Sessions Here: each running AI session, named by its terminal when it is known. */
 export function sessionRows(
-  capacity: OrchestrationCapacity | undefined,
+  capacity: SystemsMachineCapacity | undefined,
   terminals: readonly SystemsKnownTerminal[],
   toolLabel: (tool: string) => string = (tool) => tool,
 ): SystemsSessionRow[] | undefined {
@@ -507,7 +507,7 @@ export function admissionRow(
  * one leaves each project's policy value, so it says so. `undefined` while the snapshot is unread or the
  * machine does not report its limits (an older host).
  */
-export function placementLimitRows(capacity: OrchestrationCapacity | undefined): SystemsValueRow[] | undefined {
+export function placementLimitRows(capacity: SystemsMachineCapacity | undefined): SystemsValueRow[] | undefined {
   const limits = capacity?.owner_limits;
   if (!limits) return undefined;
   const policy = 'Set by each project';
