@@ -162,6 +162,16 @@ test('HS2-Y32T8A disables every Up Next control with its reason for a provider w
     await expect(composerStar).toHaveAttribute('aria-pressed', 'false');
     await expect(composerStar).toHaveAttribute('title', reason);
     await capture(page, 'composer-light-1440');
+    // HS2-9A4ABT: the disabled primary still leaves the separate Backlog choice available.
+    const options = composer.getByRole('button', { name: 'Choose Destination' });
+    await expect(options).toBeEnabled();
+    await options.click();
+    const destinations = page.getByRole('menu', { name: 'Choose Destination' });
+    await expect(destinations.getByRole('menuitemradio', { name: 'Up Next' })).toHaveAttribute('aria-disabled', 'true');
+    await destinations.getByRole('menuitemradio', { name: 'Backlog' }).click();
+    await expect(composerStar).toHaveAccessibleName('Remove new ticket from Backlog');
+    await expect(composerStar).toBeEnabled();
+    await expect(options).toHaveAttribute('aria-expanded', 'false');
 
     // Nothing reached the server.
     expect(await upNextOf(server, ready.id)).toBe(false);

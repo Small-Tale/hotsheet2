@@ -12,6 +12,7 @@ export const SEARCH_AND_COMPOSER_ACTIONS = {
   minimizeTicketComposer: action('minimize-ticket-composer'),
   /** The destination toggle: Up Next or Backlog, whichever it shows (HS2-SMH0K5). */
   toggleNewTicketDestination: action('toggle-new-ticket-destination'),
+  toggleNewTicketDestinationOptions: action('toggle-new-ticket-destination-options'),
   /** A destination menu choice; the item's `value` is `up-next` or `backlog` (HS2-SMH0K5). */
   chooseNewTicketDestination: action('choose-new-ticket-destination'),
   removeNewTicketAttachment: action('remove-new-ticket-attachment'),
@@ -30,6 +31,7 @@ export const SEARCH_AND_COMPOSER_ACTIONS = {
 export const SEARCH_AND_COMPOSER_TARGETS = {
   /** The composer's Kerf DialogSurface, which protects its own `data-component` (HS2-CR912H). */
   quickTicketComposer: attr('data-dialog-component', 'quick-ticket-composer'),
+  newTicketDestinationMenu: attr('data-new-ticket-destination-menu', 'true'),
   newTicketTitleField: attr('name', 'new-ticket-title'),
   newTicketDetailsField: attr('name', 'new-ticket-details'),
   newTicketCategoryField: attr('name', 'new-ticket-category'),

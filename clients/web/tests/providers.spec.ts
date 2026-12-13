@@ -18056,9 +18056,15 @@ test('creates a ticket with a chosen priority and in Backlog from the composer (
     priority = dialog.locator('kui-select[name="new-ticket-priority"]'),
     // HS2-SMH0K5: one destination control replaces the star and the Add to Backlog checkbox.
     destination = dialog.locator('[data-action="toggle-new-ticket-destination"]'),
+    options = dialog.getByRole('button', { name: 'Choose Destination' }),
+    menu = page.getByRole('menu', { name: 'Choose Destination' }),
+    title = dialog.getByRole('textbox', { name: 'Ticket Title' }),
+    details = dialog.getByRole('textbox', { name: 'Details' }),
     chooseDestination = async (name: 'Up Next' | 'Backlog') => {
-      await dialog.getByRole('button', { name: 'Choose Destination' }).click();
-      await page.getByRole('menuitemradio', { name }).click();
+      await options.click();
+      await expect(options).toHaveAttribute('aria-expanded', 'true');
+      await menu.getByRole('menuitemradio', { name }).click();
+      await expect(options).toHaveAttribute('aria-expanded', 'false');
     };
   await launcher.click();
   // Defaults: Default priority and Not Started (the Up Next toggle unpressed) outside the Backlog view.
@@ -18066,6 +18072,41 @@ test('creates a ticket with a chosen priority and in Backlog from the composer (
   await expect(dialog.getByRole('checkbox', { name: 'Add to Backlog' })).toHaveCount(0);
   await expect(destination).toHaveAttribute('aria-pressed', 'false');
   await expect(destination).toHaveAccessibleName('Add new ticket to Up Next');
+  const split = dialog.locator('[data-component="split-button"][data-new-ticket-destination]');
+  await expect(split.getByRole('button')).toHaveCount(2);
+  await expect(options).toHaveAttribute('aria-haspopup', 'menu');
+  await expect(options).toHaveAttribute('aria-expanded', 'false');
+  await title.fill('Prioritized backlog idea');
+  await details.fill('Keep this draft.');
+  // HS2-9A4ABT: the options half keeps its own menu keys and focus return.
+  await options.focus();
+  await options.press('ArrowDown');
+  await expect(menu.getByRole('menuitemradio', { name: 'Up Next' })).toBeFocused();
+  await expect(options).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(options).toBeFocused();
+  await expect(options).toHaveAttribute('aria-expanded', 'false');
+  await options.press('ArrowUp');
+  await expect(menu.getByRole('menuitemradio', { name: 'Backlog' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await options.click();
+  await expect(menu).toBeVisible();
+  await options.click();
+  await expect(menu).toBeHidden();
+  await expect(options).toHaveAttribute('aria-expanded', 'false');
+  await options.click();
+  await expect(menu).toBeVisible();
+  await title.click();
+  await expect(menu).toBeHidden();
+  await expect(options).toHaveAttribute('aria-expanded', 'false');
+  await expect(title).toBeFocused();
+  // The explicitly opened and dismissed menu does not choose, toggle, clear, or send.
+  await expect(destination).toHaveAttribute('aria-pressed', 'false');
+  await expect(title).toHaveValue('Prioritized backlog idea');
+  await expect(details).toHaveValue('Keep this draft.');
+  expect(creates).toHaveLength(0);
   await priority.locator('.kui-select__trigger').click();
   await priority.locator('.kui-select__option[data-value="high"]').click();
   await expect(priority).toHaveJSProperty('value', 'high');
@@ -18086,17 +18127,53 @@ test('creates a ticket with a chosen priority and in Backlog from the composer (
   await expect(destination).toHaveAttribute('aria-pressed', 'true');
   await settledAnimations(dialog);
   await page.screenshot({ path: 'target/visual-captures/hs2-v72hcc-composer-wide.png' });
-  await dialog.getByRole('textbox', { name: 'Ticket Title' }).fill('Prioritized backlog idea');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [phase, width] of [
+      ['wide', 1280],
+      ['medium', 900],
+      ['phone', 390],
+      ['restored', 1280],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await waitForSettledMotion(page);
+      await expect(destination).toBeInViewport();
+      await expect(options).toBeInViewport();
+      await expect(destination).toHaveAttribute('aria-pressed', 'true');
+      await page.screenshot({
+        path: test.info().outputPath(`hs2-9a4abt-${scheme}-${phase}-${width}.png`),
+        animations: 'disabled',
+      });
+      if (phase === 'phone') {
+        await options.click();
+        await expect(menu.getByRole('menuitemradio', { name: 'Backlog' })).toHaveAttribute('aria-checked', 'true');
+        await expect(menu).toBeInViewport();
+        await page.screenshot({
+          path: test.info().outputPath(`hs2-9a4abt-${scheme}-phone-menu-${width}.png`),
+          animations: 'disabled',
+        });
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeHidden();
+        await expect(options).toHaveAttribute('aria-expanded', 'false');
+      }
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(title).toHaveValue('Prioritized backlog idea');
+  await expect(details).toHaveValue('Keep this draft.');
+  expect(creates).toHaveLength(0);
   await dialog.getByRole('button', { name: 'Create ticket' }).click();
   await expect(dialog).toBeHidden();
   expect(creates.at(-1)).toMatchObject({
     title: 'Prioritized backlog idea',
+    details: 'Keep this draft.',
     priority: 'high',
     status: 'backlog',
     up_next: false,
   });
   // The next draft starts over at the defaults, its toggle still showing the last chosen Backlog.
   await launcher.click();
+  await expect(options).toHaveAttribute('aria-expanded', 'false');
   await expect(priority).toHaveJSProperty('value', 'default');
   await expect(destination).toHaveAttribute('aria-pressed', 'false');
   await expect(destination).toHaveAccessibleName('Add new ticket to Backlog');

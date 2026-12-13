@@ -77,6 +77,7 @@ import { DemoWorkerColumns } from './worker-columns-demo';
 import {
   composerCategory,
   composerClosing,
+  composerDestinationOptionsOpen,
   composerDetails,
   composerExpanded,
   composerTitle,
@@ -637,6 +638,7 @@ export function AppShellDemo() {
         details={composerDetails.value}
         category={composerCategory.value}
         upNext={composerUpNext.value}
+        destinationOptionsOpen={composerDestinationOptionsOpen.value}
         providerName="Hot Sheet Git"
         formId="app-shell-demo-new-ticket-form"
       />

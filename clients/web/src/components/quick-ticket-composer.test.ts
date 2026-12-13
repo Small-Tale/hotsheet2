@@ -44,6 +44,11 @@ describe('QuickTicketComposer', () => {
         String(QuickTicketComposer({ expanded: true, ...props })),
       star = (props: Partial<Parameters<typeof QuickTicketComposer>[0]>) =>
         /<button[^>]*data-action="toggle-new-ticket-destination"[^>]*>/u.exec(render(props))?.[0] ?? '';
+    const options = /<button[^>]*data-action="toggle-new-ticket-destination-options"[^>]*>/u.exec(
+      render({ upNextDisabledReason: reason }),
+    )?.[0];
+    expect(options).toBeDefined();
+    expect(options).not.toContain(' disabled');
     const disabled = star({ upNext: true, upNextDisabledReason: reason });
     expect(disabled).toContain(' disabled');
     expect(disabled).toContain('aria-pressed="false"');
@@ -74,6 +79,8 @@ describe('QuickTicketComposer', () => {
     expect(toggle(none)).toContain('aria-label="Add new ticket to Up Next"');
     expect(toggle(none)).toContain('data-lucide="star"');
     expect(none).toContain('Choose Destination');
+    // HS2-9A4ABT: the visible control is one Kerf split with a quiet, named icon toggle.
+    expect(none).toMatch(/data-component="split-button"[^>]*data-emphasis="plain"[^>]*data-icon-only\b/u);
     expect(checked(none, 'up-next')).toBe('true');
     expect(checked(none, 'backlog')).toBe('false');
 
@@ -92,6 +99,11 @@ describe('QuickTicketComposer', () => {
 
     // Creating locks the control with the rest of the form.
     expect(toggle(render({ submitting: true }))).toContain(' disabled');
+    const options = (markup: string) =>
+      /<button[^>]*data-action="toggle-new-ticket-destination-options"[^>]*>/u.exec(markup)?.[0] ?? '';
+    expect(options(none)).toContain('aria-expanded="false"');
+    expect(options(render({ destinationOptionsOpen: true }))).toContain('aria-expanded="true"');
+    expect(options(render({ submitting: true }))).toContain(' disabled');
   });
 
   it('HS2-2Z11A5 identifies a follow-up source in the shared creation dialog', () => {

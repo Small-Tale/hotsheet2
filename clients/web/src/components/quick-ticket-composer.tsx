@@ -8,11 +8,12 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu } from '@kerfjs/ui/popup-menu';
 import { Row } from '@kerfjs/ui/row';
 import { Select } from '@kerfjs/ui/select';
+import { SplitButton } from '@kerfjs/ui/split-button';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { DialogSurface, openDialog } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
-import { ChevronDown, Clock3, Minus, Paperclip, Plus, Star, Trash2, TriangleAlert, Upload } from 'lucide';
+import { Clock3, Minus, Paperclip, Plus, Star, Trash2, TriangleAlert, Upload } from 'lucide';
 
 import { SEARCH_AND_COMPOSER_ACTIONS, SEARCH_AND_COMPOSER_TARGETS } from '../interaction-attrs/search-and-composer';
 import { SHELL_AND_GLOBAL_TARGETS } from '../interaction-attrs/shell-and-global';
@@ -54,6 +55,7 @@ export interface QuickTicketComposerProps {
   backlog?: boolean;
   /** The destination the toggle shows while neither Up Next nor Backlog is on (HS2-SMH0K5). */
   lastDestination?: NewTicketDestination;
+  destinationOptionsOpen?: boolean;
   providerName?: string;
   /** The project default, which may differ from the selected or only writable source. */
   defaultSourceName?: string;
@@ -164,20 +166,21 @@ const DESTINATION_COPY: Record<NewTicketDestination, { name: string; icon: typeo
 
 /**
  * The new ticket's destination (HS2-SMH0K5): an icon toggle for the shown destination, star for Up
- * Next or clock for Backlog, and a menu that chooses between them; the two are never both on. Kerf's
- * SplitButton is a loud labeled action without a pressed state, so until it offers a quiet icon
- * toggle split (KF-MC9HXC) this composes an icon-only pressed Button and a PopupMenu icon trigger.
+ * Next or clock for Backlog, and a menu that chooses between them. The quiet SplitButton owns the
+ * two native buttons while PopupMenu owns the radio items and focus (HS2-9A4ABT, KF-MC9HXC).
  */
 function NewTicketDestinationControl({
   upNext,
   backlog,
   lastDestination,
+  optionsOpen,
   upNextDisabledReason,
   disabled,
 }: {
   upNext: boolean;
   backlog: boolean;
   lastDestination: NewTicketDestination;
+  optionsOpen: boolean;
   upNextDisabledReason?: string;
   disabled: boolean;
 }) {
@@ -187,13 +190,19 @@ function NewTicketDestinationControl({
     { name, icon, iconName } = DESTINATION_COPY[shown],
     unavailable = shown === 'up-next' ? upNextDisabledReason : undefined;
   return (
-    <Row gap="xs" vAlign="middle" rootAttributes={{ 'data-new-ticket-destination': shown }}>
-      <Button
+    <>
+      <SplitButton
         action={SEARCH_AND_COMPOSER_ACTIONS.toggleNewTicketDestination.value}
+        optionsAction={SEARCH_AND_COMPOSER_ACTIONS.toggleNewTicketDestinationOptions.value}
+        optionsLabel="Choose Destination"
+        optionsExpanded={optionsOpen}
+        optionsDisabled={disabled}
+        rootAttributes={{ 'data-new-ticket-destination': shown }}
         emphasis="plain"
+        tone="neutral"
         pressed={active}
         disabled={disabled || Boolean(unavailable)}
-        ariaLabel={active ? `Remove new ticket from ${name}` : `Add new ticket to ${name}`}
+        accessibleLabel={active ? `Remove new ticket from ${name}` : `Add new ticket to ${name}`}
         title={unavailable ?? (active ? `Remove from ${name}` : `Add to ${name}`)}
         // Only the star fills when on, as everywhere else; a filled clock would hide its hands.
         icon={
@@ -202,10 +211,9 @@ function NewTicketDestinationControl({
       />
       <PopupMenu
         label="Choose Destination"
-        icon={<LucideIcon icon={ChevronDown} name="chevron-down" />}
-        caret={false}
-        disabled={disabled}
+        context
         placement="bottom-end"
+        rootAttributes={SEARCH_AND_COMPOSER_TARGETS.newTicketDestinationMenu.attrs}
         items={(['up-next', 'backlog'] as const).map((destination) => ({
           kind: 'radio' as const,
           label: DESTINATION_COPY[destination].name,
@@ -217,7 +225,7 @@ function NewTicketDestinationControl({
           disabledReason: destination === 'up-next' ? upNextDisabledReason : undefined,
         }))}
       />
-    </Row>
+    </>
   );
 }
 
@@ -236,6 +244,7 @@ export function QuickTicketComposer({
   milestoneDisabledReason,
   backlog = false,
   lastDestination = 'up-next',
+  destinationOptionsOpen = false,
   providerName = 'Hot Sheet',
   defaultSourceName = providerName,
   sourceIsDefault = true,
@@ -374,6 +383,7 @@ export function QuickTicketComposer({
               upNext={upNext}
               backlog={backlog}
               lastDestination={lastDestination}
+              optionsOpen={destinationOptionsOpen}
               upNextDisabledReason={upNextDisabledReason}
               disabled={submitting}
             />
