@@ -2,13 +2,12 @@
 
 ## 1.1 The shape
 
-Hot Sheet 2 is built as **one core library** with thin surfaces around it. The
-core owns all domain logic; the surfaces are adapters.
+Hot Sheet 2 shares its domain logic across Rust crates. The server, CLI, and MCP
+shim adapt those crates for different callers.
 
-![Hot Sheet 2 architecture: one hotsheet-core Rust crate (model, store, index,
-watch, query, plugins, coord, merge-driver) that the server and CLI link and that
-the Tauri and SwiftUI clients embed; the server exposes HTTP/WebSocket/MCP to
-remote clients and to AI tools.](diagrams/architecture.svg)
+![Shared Rust domain crates support the server, CLI, and serverless MCP shim.
+Graphical clients connect to the server over HTTP and WebSocket. AI tools use
+the stdio MCP shim or the CLI.](diagrams/architecture.svg)
 
 > Diagram source: [`diagrams/src/architecture.html`](diagrams/src/architecture.html)
 > → rendered to [`diagrams/architecture.svg`](diagrams/architecture.svg) with
@@ -16,14 +15,12 @@ remote clients and to AI tools.](diagrams/architecture.svg)
 
 ## 1.2 Components
 
-### hotsheet-core (library)
+### Core Rust libraries
 
-The heart. Everything domain-specific lives here so it is written and tested
-once. It is **I/O-capable but policy-free**: it reads/writes files and spawns
-processes through injected adapters, so it can be unit-tested against in-memory
-fakes and linked into its **two host binaries — the server and the CLI** (clients
-are not hosts; they use the server's API). See
-[04-core-server-cli.md](04-core-server-cli.md).
+The core is the logical domain layer. Its implementation spans the crates in the
+[workspace layout](12-code-organization-and-testing.md#122-workspace-layout-full-monorepo).
+The server, CLI, and serverless MCP shim call those libraries. Graphical clients
+use the server API. See [04-core-server-cli.md](04-core-server-cli.md).
 
 Key modules:
 
@@ -76,7 +73,6 @@ A thin `axum`/`tokio` process that wraps the core and exposes:
 - **REST** over HTTP for CRUD/query.
 - **WebSocket** for live push (index changes, claims, terminal streams,
   permission prompts).
-- **MCP** for AI tools (the `hotsheet_*` tool surface).
 - The **filesystem watcher** and **terminal/PTY manager** run here (they need a
   long-lived process).
 
@@ -88,15 +84,20 @@ attach to one server. See [04-core-server-cli.md](04-core-server-cli.md) §4.3.
 A thin `clap` process that wraps the core for **direct-to-disk** operations —
 create/list/edit/search/complete tickets without a running server. When a server
 is running, disk changes it makes are picked up by the watcher and reindexed.
-Also hosts developer/ops commands (`init`, `migrate`, `reindex`, `serve`,
-`doctor`). See [04-core-server-cli.md](04-core-server-cli.md) §4.4.
+Also hosts developer/ops commands (`init`, `import`, `reindex`, `serve`,
+`doctor`). Hot Sheet 1 migration runs through the separate `hotsheet-migrate`
+binary. See [04-core-server-cli.md](04-core-server-cli.md) §4.4.
+
+### hotsheet-mcp (binary)
+
+The `hotsheet-mcp` stdio shim exposes the `hotsheet_*` tools through JSON-RPC.
+It can forward requests to a running Hot Sheet server or use the core libraries
+in serverless mode. See [05-ai-tool-plugins.md](05-ai-tool-plugins.md) §5.8.
 
 ### Clients
 
-**Pure consumers of the server API in every case — no client ever embeds the
-core.** A local project and a remote project differ only in _which_ server the
-client talks to (a localhost server vs. a remote origin); the client is the same
-thin HTTP/WS/MCP consumer either way.
+**Graphical clients consume the server API over HTTP and WebSocket.** They use a
+localhost server for local projects and a remote origin for remote projects.
 
 - **Tauri desktop** — a Rust shell hosting a web UI. It **auto-starts and
   supervises the local server** when none is running, then talks to it over

@@ -197,17 +197,15 @@
     <div class="wrap">
       <div class="title">Hot Sheet 2 — Architecture</div>
       <div class="subtitle">
-        One core library. The server is an independent, always-on service; every client is a pure API consumer. Ticket
-        providers are authoritative; SQLite is a rebuildable cache.
+        Shared Rust crates hold the domain logic. The server runs independently of graphical clients. Ticket providers
+        are authoritative, and SQLite is a rebuildable cache.
       </div>
 
       <!-- CORE -->
       <div class="core">
         <div class="core-head">
-          <span class="core-name mono">hotsheet-core</span>
-          <span class="core-tag"
-            >Rust crate — all domain logic, written &amp; tested once, I/O via injected adapters</span
-          >
+          <span class="core-name mono">Core Rust libraries</span>
+          <span class="core-tag">Shared domain logic</span>
         </div>
         <div class="chips">
           <div class="chip"><b class="mono">model</b><span>tickets, notes, stores, projects</span></div>
@@ -222,7 +220,7 @@
       </div>
 
       <div class="band">
-        <span class="arrow">▲</span> used in-process by the two Rust binaries <span class="arrow">▲</span>
+        <span class="arrow">▲</span> used by the server, CLI, and serverless MCP shim <span class="arrow">▲</span>
       </div>
 
       <!-- SERVER + CLI use the core -->
@@ -231,24 +229,23 @@
           <div class="name mono">hotsheet-server</div>
           <div class="kind">axum + tokio · the always-on service</div>
           <div class="desc">
-            Hosts the fs watcher, the index, the terminals/PTYs, and the AI-tool plugin host. Exposes HTTP REST ·
-            WebSocket · MCP. One instance per machine, serving every local project. Runs independently of any client.
+            Hosts the filesystem watcher, the index, the terminals/PTYs, and the AI-tool plugin host. Serves local
+            projects over HTTP and WebSocket and runs independently of clients.
           </div>
         </div>
         <div class="surface">
           <div class="name mono">hotsheet-cli</div>
           <div class="kind">clap · direct-to-disk</div>
           <div class="desc">
-            Ticket ops straight against the files (works with no server running) + init / serve / reindex / migrate /
-            doctor. A running server's watcher picks up its edits.
+            Edits local ticket files directly. Commands include init, import, serve, reindex, and doctor. A running
+            server's watcher picks up its edits.
           </div>
         </div>
       </div>
 
       <div class="band">
         <span class="arrow">▼</span> the server exposes &nbsp;<span class="pill mono">HTTP</span>&nbsp;
-        <span class="pill mono">WebSocket</span>&nbsp; <span class="pill mono">MCP</span>&nbsp; — localhost + secret by
-        default, mTLS when exposed
+        <span class="pill mono">WebSocket</span>&nbsp; — localhost + secret by default, mTLS when exposed
       </div>
 
       <div class="callout">
@@ -276,7 +273,8 @@
         <div class="cons">
           <div class="name">AI tools — Claude, Codex, …</div>
           <div class="desc">
-            Reach tickets over MCP (the hotsheet_* tools) or the CLI. Plugin-only — no first-class tool.
+            Use the CLI or the hotsheet-mcp stdio shim. The shim forwards to the server or uses the core libraries
+            directly in serverless mode.
           </div>
         </div>
       </div>
