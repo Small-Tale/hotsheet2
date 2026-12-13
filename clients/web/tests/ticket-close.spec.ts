@@ -76,7 +76,7 @@ const collision = {
   slug: 'HS2-1S6DS9',
   title: 'Different local ticket with the same slug',
 };
-const titleMatches = Array.from({ length: 21 }, (_, index) => ({
+const titleMatches = Array.from({ length: 498 }, (_, index) => ({
   ...collision,
   id: `title-${index}`,
   native_id: `title-${index}`,
@@ -279,9 +279,14 @@ test('closes a duplicate within its project and opens a historical cross-project
     if (path.endsWith('/tickets') && request.method() === 'GET') {
       const query = url.searchParams.get('text');
       if (query) searchedProjects.push(target ? 'target-project' : 'source-project');
-      const results = query ? (target ? [canonical] : [...titleMatches, linkedCanonical, collision]) : rows;
+      const truncated = query === 'hs2-1s6ds9',
+        titles = truncated ? titleMatches : titleMatches.slice(0, 21),
+        results = query ? (target ? [canonical] : [...titles, linkedCanonical, collision]) : rows;
       return route.fulfill({
-        headers: !target && query && !url.searchParams.has('page_size') ? { 'x-hotsheet-partial': 'true' } : undefined,
+        headers:
+          !target && query && !url.searchParams.has('page_size')
+            ? { [truncated ? 'x-hotsheet-truncated' : 'x-hotsheet-partial']: 'true' }
+            : undefined,
         json: ticketsJson(request, results),
       });
     }
@@ -311,6 +316,19 @@ test('closes a duplicate within its project and opens a historical cross-project
   await expect(candidate).toBeVisible();
   expect(searchedProjects).toEqual(['source-project']);
   await expect(dialog.getByRole('button', { name: /HS2-1S6DS9.*Hot Sheet 2/ })).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toContainText('Search results may be incomplete for Kerf');
+
+  // A full bounded response can omit matches even when the source itself is healthy (HS2-34GBG0).
+  const truncated = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname.endsWith('/tickets') && url.searchParams.get('text') === 'hs2-1s6ds9';
+  });
+  await search.fill('hs2-1s6ds9');
+  const boundedResponse = await truncated;
+  expect(new URL(boundedResponse.url()).searchParams.get('limit')).toBe('500');
+  expect((await boundedResponse.json()) as unknown[]).toHaveLength(500);
+  expect(searchedProjects).toEqual(['source-project', 'source-project']);
+  await expect(candidate).toBeVisible();
   await expect(dialog.getByRole('alert')).toContainText('Search results may be incomplete for Kerf');
   await expect(dialog.locator('form > [data-component="list"]')).toHaveCSS('row-gap', '16px');
   // Kerf's framed result picker: a 4px inset, 1px frame, and the 68px/224px bounds (KF-SHW2J9, HS2-Z46VA7).

@@ -81,6 +81,19 @@ describe('ticket link resolution', () => {
     });
   });
 
+  it('qualifies a missing match when the source search is incomplete (HS2-34GBG0)', () => {
+    const reference = parseTicketLinkReference('@alpha-01/HS2-MISSING')!;
+    expect(resolveTicketLink(reference, projects, 'alpha-01', true)).toEqual({
+      kind: 'not_found',
+      reference,
+      message: 'Search results may be incomplete. No exact match for HS2-MISSING in project alpha-01 was returned.',
+    });
+    expect(resolveTicketLink(parseTicketLinkReference('HS2-LOCAL1')!, projects, 'alpha-01', true)).toMatchObject({
+      kind: 'open',
+      match: { projectId: 'alpha-01', slug: 'HS2-LOCAL1' },
+    });
+  });
+
   it('returns every distinct exact source match for a simple choice dialog', () => {
     const duplicate = ticket('HS2-SHARED1', 'jira', 'Shared from Jira');
     const withDuplicates = [{ ...projects[0], tickets: [...projects[0].tickets, duplicate, duplicate] }, projects[1]];

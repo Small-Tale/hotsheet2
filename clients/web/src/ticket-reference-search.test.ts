@@ -58,6 +58,21 @@ describe('searchTicketReferences (HS2-MCGCPQ)', () => {
     expect(result.errors).toEqual(['Alpha is offline.', 'Search results may be incomplete for Beta.']);
   });
 
+  it('warns when a bounded checkout result is truncated and keeps its exact candidate (HS2-34GBG0)', async () => {
+    const project = { id: 'alpha', name: 'Alpha' },
+      query = 'HS2-CANON',
+      titleMatches = Array.from({ length: 499 }, (_, index) =>
+        row('git', String(index), `HS2-OTHER${index}`, `Mentions ${query}`),
+      ),
+      exact = row('git', 'canonical', query);
+    const result = await searchTicketReferences([project], query, async () =>
+      rows([...titleMatches, exact], { truncated: true }),
+    );
+    expect(result.errors).toEqual(['Search results may be incomplete for Alpha.']);
+    expect(result.candidates).toHaveLength(TICKET_REFERENCE_RESULT_LIMIT);
+    expect(result.candidates[0]).toMatchObject({ projectId: 'alpha', qualifiedId: 'git:canonical', slug: query });
+  });
+
   it('bounds the list and returns nothing for no projects', async () => {
     const many = Array.from({ length: TICKET_REFERENCE_RESULT_LIMIT + 5 }, (_, index) =>
       row('git', String(index), `HS2-${index}`),

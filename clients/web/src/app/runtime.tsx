@@ -5159,27 +5159,26 @@ export async function startHotSheetWebClient() {
         result.status === 'fulfilled'
           ? [{ id: result.value.project.id, name: result.value.project.name, tickets: result.value.result.items }]
           : [],
-      );
-    if (
-      results.some(
+      ),
+      incomplete = results.some(
         (result) => result.status === 'rejected' || result.value.result.partial || result.value.result.truncated,
-      )
-    )
-      error.value =
-        'Linked-ticket search results may be incomplete because a source failed or reached its result limit.';
+      );
     for (const item of linkProjects)
       ticketRowsByProject.value = {
         ...ticketRowsByProject.value,
         [item.id]: mergeTicketLinkRows(ticketRowsByProject.value[item.id] ?? [], item.tickets),
       };
-    const resolution = resolveTicketLink(reference, linkProjects, preferredProjectId);
     if (!pendingTicketReaderControl.isCurrent(open)) return;
+    const resolution = resolveTicketLink(reference, linkProjects, preferredProjectId, incomplete);
     if (resolution.kind !== 'open') pendingTicketReaderControl.finish(open);
     if (resolution.kind === 'not_found') {
       ticketLinkReturnFocus = undefined;
       showToast(resolution.message);
       return;
     }
+    if (incomplete)
+      error.value =
+        'Linked-ticket search results may be incomplete because a source failed or reached its result limit.';
     if (resolution.kind === 'choose') {
       ticketLinkChoice.value = resolution;
       return;
