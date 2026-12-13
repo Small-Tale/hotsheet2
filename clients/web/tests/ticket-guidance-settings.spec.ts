@@ -102,6 +102,13 @@ test('HS2-6HNKGA Ticket guidance edits auto_context per category and tag in the 
     await expect(row('concept')).toHaveCount(0);
     await expect(row('bug')).toContainText('Reproduce the bug first');
     await expect(row('bug').locator('[data-guidance-source="builtin"]')).toContainText('Built-in');
+    await expect(row('investigation')).toContainText('primary source or a reproducible observation');
+    expect(await guidanceFor('investigation', [])).toEqual([
+      expect.objectContaining({
+        key: 'investigation',
+        text: expect.stringContaining('primary source or a reproducible observation'),
+      }),
+    ]);
     await expect(settings).toContainText('No tag has guidance yet.');
 
     // Edit Guidance…: typing writes nothing; Save Guidance writes Shared with project and toasts.

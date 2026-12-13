@@ -50,6 +50,11 @@ fn category(key: &str, text: &str) -> AutoContextEntry {
     }
 }
 
+const FINDINGS_GUIDANCE: &str = "Keep this ticket to findings and recommendations. \
+    Support decisive findings with a primary source or a reproducible observation. \
+    Explain the tradeoff behind each recommendation. Keep short factual findings concise. \
+    When proposing work, immediately create follow-up tickets without asking and link them as next actions.";
+
 /// HS1-compatible read-time defaults. They are never written to settings automatically.
 pub fn defaults() -> Vec<AutoContextEntry> {
     vec![
@@ -73,10 +78,7 @@ pub fn defaults() -> Vec<AutoContextEntry> {
             "task",
             "Make sure you understand the surrounding context before starting. Immediately create a follow-up ticket without asking for anything left incomplete.",
         ),
-        category(
-            "investigation",
-            "Investigate and write up your findings; recommend concrete next steps. Don't implement the change yet — immediately create follow-up tickets without asking for the work you propose.",
-        ),
+        category("investigation", FINDINGS_GUIDANCE),
         category(
             "concept",
             "Explore multiple directions before converging. Align with the existing design language and brand. Include rationale for the chosen concept, and ask clarifying questions on ambiguous requirements.",
@@ -93,10 +95,7 @@ pub fn defaults() -> Vec<AutoContextEntry> {
             "asset",
             "Produce the asset to the required specs and formats. Follow the existing style and naming conventions; confirm dimensions / format before delivering.",
         ),
-        category(
-            "research",
-            "Investigate and write up your findings with concrete recommendations. Don't start production work yet — immediately create follow-up tickets without asking for the work you propose.",
-        ),
+        category("research", FINDINGS_GUIDANCE),
         category(
             "design",
             "Align with the existing design language and brand before proposing changes. Include mockups and rationale, and ask clarifying questions on ambiguous requirements.",
@@ -251,6 +250,58 @@ mod tests {
                 "{category} guidance must forbid asking first"
             );
         }
+    }
+
+    #[test]
+    fn hs2_8n6yjg_findings_defaults_require_traceable_evidence() {
+        let entries = defaults();
+        for key in ["investigation", "research"] {
+            let guidance = resolve(&ticket(key, &[]), &entries);
+            let [context] = guidance.as_slice() else {
+                panic!("expected one built-in guidance entry for {key}");
+            };
+            assert_eq!(context.source, AutoContextSource::Category);
+            for instruction in [
+                "Keep this ticket to findings and recommendations",
+                "primary source or a reproducible observation",
+                "tradeoff behind each recommendation",
+                "Keep short factual findings concise",
+                "link them as next actions",
+            ] {
+                assert!(
+                    context.text.contains(instruction),
+                    "{key} lacks {instruction}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hs2_8n6yjg_findings_guidance_can_be_replaced_or_suppressed() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings::with_global_home(dir.path(), dir.path().join("home"));
+        settings
+            .set(
+                SETTING_KEY,
+                json!([
+                    {"type": "category", "key": "investigation", "text": "  "},
+                    {"type": "category", "key": "research", "text": "Summarize the measured result."}
+                ]),
+                crate::settings::Scope::Shared,
+            )
+            .unwrap();
+
+        let entries = effective(&settings).unwrap();
+        assert!(resolve(&ticket("investigation", &[]), &entries).is_empty());
+        let guidance = resolve(&ticket("research", &[]), &entries);
+        assert_eq!(
+            guidance.as_slice(),
+            &[TicketAutoContext {
+                source: AutoContextSource::Category,
+                key: "research".into(),
+                text: "Summarize the measured result.".into(),
+            }]
+        );
     }
 
     #[test]

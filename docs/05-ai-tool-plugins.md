@@ -2977,7 +2977,10 @@ Per the ticket's "evaluate other AI-tool interface concepts to carry over":
   category matching is exact, and tag matching is case-insensitive with matched tags
   sorted by key. The computed structured `{source,key,text}` blocks are returned by
   REST and both MCP modes for get/query/claim and rendered beneath each generated
-  worklist row. They are never persisted in a ticket or the index. **Settings UI
+  worklist row. They are never persisted in a ticket or the index. For investigation and research
+  (HS2-8N6YJG), the built-ins keep the ticket focused on findings. They ask for a primary source or
+  reproducible observation for decisive findings, the tradeoff behind each recommendation, and
+  links to follow-up tickets for proposed work. Short factual findings stay concise. **Settings UI
   (HS2-6HNKGA):** Project Settings › Ticket guidance shows the effective guidance for the
   project's categories and every configured tag, with the scope that supplies each entry.
   You can edit, turn off, reset, add, and delete entries there. It writes one scope's array
