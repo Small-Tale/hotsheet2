@@ -16240,6 +16240,8 @@ paths:
                 $ref: '#/components/schemas/ApiError'
     post:
       operationId: report_claude_status_line
+      security:
+        - HotsheetSecret: []
       description:
         Accept sanitized Claude Code status-line metrics from the trusted local bearer for the exact live session.
       requestBody:
@@ -16707,6 +16709,8 @@ paths:
   /host-health/provider-usage/api-throughput:
     post:
       operationId: reportHostApiThroughput
+      security:
+        - HotsheetSecret: []
       description:
         Record rate-limit headers from an already received response (HS2-CAJY7Q). Requires the local host bearer.
       requestBody:

@@ -133,6 +133,13 @@ describe('HS2-0BT74F protected, WebSocket and claim-token contracts', () => {
     expect(resourceToken.security).toEqual([{ ResourceClaimRenewalToken: [] }]);
   });
 
+  it('HS2-X4F64S keeps both telemetry report operations on the local host bearer', () => {
+    expect([
+      contract.paths['/host-health/provider-usage/api-throughput'].post.security,
+      contract.paths['/terminals/{id}/provider-usage'].post.security,
+    ]).toEqual([[{ HotsheetSecret: [] }], [{ HotsheetSecret: [] }]]);
+  });
+
   it('describes the attach negotiation and its framed replay and control messages', () => {
     expect(attach.parameters.map(({ name }) => name)).toEqual([
       'secret',
