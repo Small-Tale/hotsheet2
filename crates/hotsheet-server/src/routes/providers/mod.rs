@@ -1490,6 +1490,10 @@ pub(super) fn open_hosted_provider(
                 HostedExternalOperation::TransferCreate => {
                     provider.supports_transfer_lookup() && provider.descriptor().capabilities.create
                 }
+                HostedExternalOperation::FieldUpdate => {
+                    provider.supports_native_id_resolution()
+                        && provider.descriptor().capabilities.update
+                }
             };
             if supported {
                 provider

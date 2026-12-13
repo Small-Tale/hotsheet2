@@ -43,6 +43,8 @@ mod hosted_detail;
 mod hosted_operation;
 #[path = "installed_ticket_source/hosted_page.rs"]
 mod hosted_page;
+#[path = "installed_ticket_source/hosted_update.rs"]
+mod hosted_update;
 #[path = "installed_ticket_source/jira_create.rs"]
 mod jira_create;
 #[path = "installed_ticket_source/jira_overlay.rs"]

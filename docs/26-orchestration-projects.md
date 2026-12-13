@@ -448,6 +448,10 @@ The selected binding checks the operation ID and sends the write. A retry with
 the original source returns the existing ticket; a different source conflicts.
 If the write's reply is lost, the caller can recover the ticket by its original
 operation ID (HS2-5P32MR).
+Hosted updates resolve accepted aliases through a package that advertises
+ResolveNativeId and supports Update. An unrelated numeric result or a stale
+expected token refuses before the write. A dispatched rate limit is returned
+directly (HS2-5P32MR).
 A Git-backed target answers `target_ticket_not_found` only after any local Git
 transaction in its store (an autocommit, or a sync cycle's replay, which rewrites
 changed ticket files) has ended: a read that misses or finds a half-written file

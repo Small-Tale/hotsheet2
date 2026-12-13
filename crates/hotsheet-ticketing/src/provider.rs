@@ -1490,6 +1490,15 @@ pub trait TicketProvider: Send + Sync {
         now: Timestamp,
         patch: ProviderPatch,
     ) -> Result<ApiTicket, ProviderError>;
+    /// Update through an input spelling accepted by the provider.
+    fn update_resolved(
+        &self,
+        native_id: &str,
+        now: Timestamp,
+        patch: ProviderPatch,
+    ) -> Result<ApiTicket, ProviderError> {
+        self.update(native_id, now, patch)
+    }
     /// Hosts can request phase timing without requiring every provider to instrument itself.
     fn update_timed(
         &self,

@@ -19,7 +19,8 @@ use hotsheet_ticketing::advisory_claim::{
 use hotsheet_ticketing::checkout_order::MergeKey;
 use hotsheet_ticketing::ops::{NoteEditInput, NoteMetadataInput};
 use hotsheet_ticketing::provider::{
-    ISSUE_CHANGED_SINCE_READ, ProviderMutationTiming, validate_resolved_ticket_detail,
+    ISSUE_CHANGED_SINCE_READ, ProviderMutationTiming, canonical_native_id_matches,
+    validate_resolved_ticket_detail,
 };
 use hotsheet_ticketing::store::AttachmentMarkup;
 use hotsheet_ticketing::wire::{ApiAttachment, ApiTicket};
@@ -780,6 +781,22 @@ impl TicketProvider for RuntimeTicketProvider {
         let request = encode_update(self.reference(native_id), &now, &patch)
             .map_err(|error| self.error(native_id, "update", error))?;
         self.call_ticket(&method::UPDATE, &request, native_id, "update")
+    }
+
+    fn update_resolved(
+        &self,
+        native_id: &str,
+        now: Timestamp,
+        patch: ProviderPatch,
+    ) -> Result<ApiTicket, ProviderError> {
+        let resolved = self.resolve_native_id(native_id)?;
+        if !canonical_native_id_matches(&self.descriptor.provider, native_id, &resolved) {
+            return Err(ProviderError::Conflict {
+                ticket: native_id.into(),
+                message: "provider returned an unrelated native id".into(),
+            });
+        }
+        self.update(&resolved, now, patch)
     }
 
     fn update_timed(
