@@ -18,18 +18,19 @@ impl PreparedRefUpdate {
                 "The repair transaction did not have two exact Git object identities.",
             );
         }
-        let mut child = git::command_in(root)
-            .args([
-                "update-ref",
-                "-m",
-                "Adopt reviewed oversized attachment repair",
-                "--stdin",
-            ])
-            .env("LC_ALL", "C")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+        let mut child = git::spawn(
+            git::command_in(root)
+                .args([
+                    "update-ref",
+                    "-m",
+                    "Adopt reviewed oversized attachment repair",
+                    "--stdin",
+                ])
+                .env("LC_ALL", "C")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null()),
+        )?;
         let Some(output) = child.stdout.take() else {
             let _ = child.kill(); // Stop the owned Git process when its output cannot be observed.
             let _ = child.wait(); // Reap the process without replacing the preparation failure.

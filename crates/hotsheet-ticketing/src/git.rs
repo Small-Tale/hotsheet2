@@ -42,7 +42,7 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 
 /// Environment variables removed from every git subprocess.
 ///
@@ -376,7 +376,7 @@ fn describe(command: &Command) -> String {
 }
 
 /// Run a prepared git `command` (from [`command`] or [`command_in`]) to completion,
-/// capturing stdout and stderr: the one place a Hot Sheet git runner executes Git
+/// capturing stdout and stderr through the shared Git execution boundary
 /// (HS2-BZD7Q4). The command's own environment, directory and stdin are left as built,
 /// so every runner keeps its settings; output is always captured, never inherited.
 pub fn run(command: &mut Command) -> Result<GitOutput, GitError> {
@@ -384,15 +384,22 @@ pub fn run(command: &mut Command) -> Result<GitOutput, GitError> {
     finish(command, result)
 }
 
+/// Start a prepared Git child whose pipes and exit are managed by the caller.
+/// Preserves the command's stdio and the original spawn error.
+pub(crate) fn spawn(command: &mut Command) -> std::io::Result<Child> {
+    command.spawn()
+}
+
 /// [`run`] that writes `input` to Git's stdin first. A write error is ignored, as Git
 /// reports a short read itself; the exit status decides the result.
 pub fn run_with_stdin(command: &mut Command, input: &[u8]) -> Result<GitOutput, GitError> {
     use std::io::Write;
-    let child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
+    let child = spawn(
+        command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let result = child.and_then(|mut child| {
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(input);

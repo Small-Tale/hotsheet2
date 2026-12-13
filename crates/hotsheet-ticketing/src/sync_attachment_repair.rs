@@ -192,11 +192,12 @@ fn attachment_path_supported(path: &str) -> bool {
 }
 
 fn blob_digest(root: &Path, oid: &str) -> Result<(u64, String)> {
-    let mut child = git::command_in(root)
-        .args(["cat-file", "blob", oid])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
+    let mut child = git::spawn(
+        git::command_in(root)
+            .args(["cat-file", "blob", oid])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+    )?;
     let mut digest = Sha256::new();
     let mut size = 0;
     let mut buffer = [0; 64 * 1024];
