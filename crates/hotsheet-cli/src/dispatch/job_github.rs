@@ -119,7 +119,27 @@ fn retry_after_ms(
     Some(delay.min(MAX_RETRY_AFTER_MS))
 }
 
+fn repository_actions_url(api_base: &str, repository: &str) -> Option<String> {
+    if api_base == DEFAULT_API {
+        return Some(format!("https://github.com/{repository}/actions"));
+    }
+    let uri = api_base.parse::<ureq::http::Uri>().ok()?;
+    let authority = uri.authority()?.as_str();
+    if uri.scheme_str() != Some("https")
+        || uri.path() != "/api/v3"
+        || uri.query().is_some()
+        || authority.contains('@')
+    {
+        return None;
+    }
+    Some(format!("https://{authority}/{repository}/actions"))
+}
+
 impl GithubApi for UreqGithubApi {
+    fn repository_actions_url(&self, repository: &str) -> Option<String> {
+        repository_actions_url(self.base.as_deref()?, repository)
+    }
+
     fn send(&mut self, request: &ApiRequest) -> Result<ApiResponse, ApiUnavailable> {
         let unavailable = ApiUnavailable::no_credentials(NO_TOKEN_RETRY_MS);
         let base = self.base.clone().ok_or(unavailable)?;
@@ -185,6 +205,27 @@ pub(super) use hotsheet_jobs::repo_from_remote;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hs2_z6r8jt_actions_links_use_the_validated_provider_origin() {
+        let actions_url = |base| super::repository_actions_url(base, "acme/widgets");
+        assert_eq!(
+            actions_url(super::DEFAULT_API).as_deref(),
+            Some("https://github.com/acme/widgets/actions")
+        );
+        assert_eq!(
+            actions_url("https://github.example.test:8443/api/v3").as_deref(),
+            Some("https://github.example.test:8443/acme/widgets/actions")
+        );
+        for base in [
+            "https://token@github.example.test/api/v3",
+            "https://github.example.test/other",
+            "https://github.example.test/api/v3?token=synthetic",
+            "http://localhost/api/v3",
+        ] {
+            assert_eq!(actions_url(base), None);
+        }
+    }
+
     use super::*;
     use std::collections::HashMap;
 

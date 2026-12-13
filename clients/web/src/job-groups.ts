@@ -1,4 +1,5 @@
 import type { JobView } from './api';
+import { awaitsGithubRun } from './job-presentation';
 
 export interface JobGroup {
   /** The newest member: its steps, progress, ETA, run link and details stand for the group. */
@@ -16,6 +17,7 @@ export interface KeyedJobGroup extends JobGroup {
 export function jobGroupKey(job: JobView): string {
   // Latest values are producer-optional: a watch not yet matched to a run has neither key.
   const { run_id: run, run_attempt: attempt }: Partial<Record<string, string>> = job.latest;
+  if (awaitsGithubRun(job)) return JSON.stringify([job.job_key, null, null, job.status, job.liveness]);
   return job.kind.family === 'watch' && run
     ? JSON.stringify([job.job_key, run, attempt, job.status, job.liveness])
     : `job:${job.id}`;
@@ -26,7 +28,8 @@ export function jobGroupKey(job: JobView): string {
  * its own record (its gate needs that commit covered); only the list merges them. Watch Jobs group
  * by job key (provider, repository, branch and workflow), run id and attempt, and by status and
  * liveness, so a member that stops watching, or that a newer run covers alone, splits out on the
- * next snapshot. Jobs without a run id, and every other family, stay single.
+ * next snapshot. GitHub watches awaiting a run group by workflow and liveness. Other Jobs
+ * without a run id remain separate.
  */
 export function groupJobsByRun(jobs: readonly JobView[]): KeyedJobGroup[] {
   const groups = new Map<string, JobView[]>();

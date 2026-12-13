@@ -211,8 +211,10 @@ group. Dismiss on a finished group dismisses every member; Cancel goes to the
 lead, since cancelling the shared run is one provider request. Each commit keeps
 its own Job record, so gates, `job show`, MCP and ticket Job indicators stay per
 commit. A member that stops watching, finishes differently, or that a newer run
-covers alone splits out on the next snapshot; Jobs not yet matched to a run, and
-other families, never group. The client groups the list; the server is unchanged.
+covers alone splits out on the next snapshot. GitHub watches awaiting a run group
+by repository, branch, workflow and liveness and display "Awaiting CI"
+(HS2-Z6R8JT). Their per-commit gates stay pending. Other unmatched Jobs remain
+separate.
 Cancel appears only for a declared capability on an active Job, Open only for a
 declared HTTP(S) URL, and Dismiss only after the server reports a terminal state.
 A rejected action uses the shared toast without inventing a successful transition;
@@ -526,9 +528,13 @@ gate stays `pending`.
 **Steps, ETA, and links.** The steps are the jobs of the newest covering run;
 an in-progress job counts its completed steps. The producer ETA of a run in
 progress is its start plus the median duration of at least 3 of the last 10
-successful runs of the same workflow in the listing; the history estimate of
-§33.7 applies otherwise. The Job publishes the run's page as its URL. The Job
-carries the qualified ticket that waits on the gate, when the caller names one,
+successful runs of the same workflow in the listing. GitHub uses run durations
+for this estimate, beginning at the covering run’s start time (HS2-Z6R8JT).
+Waiting CI watches have no history ETA.
+The Job publishes the run's page as its URL. When GitHub Actions has no covering
+run URL, the watch can publish the repository's Actions page on its configured
+web host. Both local and remote Jobs use the same Open action (HS2-Z6R8JT). The
+Job carries the qualified ticket that waits on the gate, when the caller names one,
 and the commit. The outcome holds identifiers only: the gate, the commit,
 repository, branch, and workflow, and the run's id, attempt, head commit,
 conclusion, and URL, and the run's `created_at` and, once it completed, `updated_at` as

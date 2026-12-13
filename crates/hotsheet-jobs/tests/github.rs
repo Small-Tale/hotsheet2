@@ -105,6 +105,11 @@ impl FakeApi {
 }
 
 impl GithubApi for FakeApi {
+    fn repository_actions_url(&self, repository: &str) -> Option<String> {
+        (!self.0.lock().unwrap().down)
+            .then(|| format!("https://github.example.test/{repository}/actions"))
+    }
+
     fn send(&mut self, request: &ApiRequest) -> Result<ApiResponse, ApiUnavailable> {
         let mut fake = self.0.lock().unwrap();
         fake.log.push(request.clone());
@@ -192,6 +197,60 @@ fn step(fx: &Fixture, monitor: &mut Monitor) {
 
 fn gate(fx: &Fixture) -> GateState {
     gate_state(&fx.store, CHECKOUT, &target()).unwrap().state
+}
+
+#[test]
+fn hs2_z6r8jt_waiting_for_a_run_has_an_actions_link_and_no_elapsed_estimate() {
+    let fx = fixture();
+    let api = FakeApi::default();
+    api.runs(Vec::new());
+    let job = ensure_ci_watch(&fx.store, CHECKOUT, &target(), &CiWatchOptions::default()).unwrap();
+    let mut monitor = monitor(&fx, &api);
+    monitor.tick().unwrap();
+    let mut waiting = fx.get(&job.id);
+    assert_eq!(waiting.status, Status::Waiting);
+    assert_eq!(gate(&fx), GateState::Pending);
+    assert_eq!(
+        waiting.url.as_deref(),
+        Some("https://github.example.test/acme/widgets/actions")
+    );
+    waiting.history_estimate_ms = Some(30_000);
+    assert!(waiting.eta().is_none());
+
+    api.runs(vec![run(9, SHA, "in_progress", None)]);
+    api.jobs(
+        9,
+        vec![workflow_job(
+            91,
+            "test",
+            "in_progress",
+            None,
+            &["completed", "in_progress"],
+        )],
+    );
+    step(&fx, &mut monitor);
+    let running = fx.get(&job.id);
+    assert_eq!(running.latest["run_id"], "9");
+    let mut with_history = running.clone();
+    with_history.history_estimate_ms = Some(30_000);
+    assert!(with_history.eta().is_none());
+    assert_eq!(running.latest["current_step"], "test");
+    assert!(running.progress().is_some());
+    assert_eq!(
+        running.url.as_deref(),
+        Some("https://github.example.test/acme/widgets/actions/runs/9")
+    );
+
+    api.runs(Vec::new());
+    step(&fx, &mut monitor);
+    let waiting_again = fx.get(&job.id);
+    assert_eq!(waiting_again.status, Status::Waiting);
+    assert_eq!(gate(&fx), GateState::Pending);
+    assert!(!waiting_again.latest.contains_key("run_id"));
+    assert!(!waiting_again.latest.contains_key("run_started_ms"));
+    assert!(!waiting_again.latest.contains_key("current_step"));
+    assert!(waiting_again.progress().is_none());
+    assert_eq!(waiting_again.url.as_deref(), waiting.url.as_deref());
 }
 
 #[test]
@@ -980,7 +1039,11 @@ fn hostile_provider_text_cannot_break_the_record() {
 
     let running = fx.get(&job.id);
     assert_eq!(running.status, Status::Running, "the report was accepted");
-    assert_eq!(running.url, None, "only https links are published");
+    assert_eq!(
+        running.url.as_deref(),
+        Some("https://github.example.test/acme/widgets/actions"),
+        "an unsafe run URL falls back to the repository Actions page"
+    );
     assert_eq!(running.steps.len(), 512);
     assert!(running.steps[0].label.starts_with("line one line two"));
     assert_eq!(running.steps[0].label.len(), 200);

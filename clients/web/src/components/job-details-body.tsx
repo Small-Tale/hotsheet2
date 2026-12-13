@@ -5,7 +5,7 @@ import { Text } from '@kerfjs/ui/text';
 
 import type { JobView } from '../api';
 import { JOB_OUTPUT_ACTION } from '../interaction-attrs/jobs';
-import { jobDetailFields, jobStepProgress, jobStepRows } from '../job-presentation';
+import { awaitsGithubRun, jobDetailFields, jobStepProgress, jobStepRows } from '../job-presentation';
 import type { JobDetailsState } from '../jobs-resource';
 
 export interface JobDetailsBodyProps {
@@ -57,7 +57,7 @@ export function JobDetailsBody({ job, members, title, details }: JobDetailsBodyP
       ))}
       {members.length > 1 && (
         <Text variant="p" size="compact" tone="quiet" wrap="anywhere">
-          Also covers{' '}
+          {awaitsGithubRun(job) ? 'Also watching' : 'Also covers'}{' '}
           {members
             .slice(1)
             .map((member) => member.title)

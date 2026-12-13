@@ -169,6 +169,7 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
       run_attempt: '1',
       run_head_sha: 'f6c37db429e594b44292f8ba392515412d550bf0',
       run_id: '47766293766',
+      run_started_ms: '1800000000000',
       run_status: 'in_progress',
     };
     it('leaves a CI watch run identity out of the details', () => {
@@ -241,4 +242,32 @@ describe('HS2-JR20NM Job boundary and presentation', () => {
     expect(jobUrl(demoJob({ capabilities: { cancel: false, retry: false, open_url: false } }))).toBeUndefined();
     expect(jobStepRows(demoJob().steps).map((item) => item.label)).toEqual(['Checks', 'Checks / Unit tests']);
   });
+});
+
+it('HS2-Z6R8JT renders an unmatched GitHub watch without a stale history estimate', () => {
+  const waiting = demoJob({
+    kind: { family: 'watch', name: 'github-actions' },
+    status: 'waiting',
+    latest: {},
+    progress: undefined,
+    eta: { finish_at_ms: 1_800_000_120_000, source: 'history' },
+  });
+  expect(jobPresentation(waiting, 1_800_003_600_000)).toMatchObject({
+    status: 'Awaiting CI',
+    value: undefined,
+    percent: undefined,
+    eta: undefined,
+  });
+});
+
+it('HS2-Z6R8JT estimates the covering run from its start after a long watch wait', () => {
+  const runStart = 1_800_003_600_000;
+  const job = demoJob({
+    kind: { family: 'watch', name: 'github-actions' },
+    latest: { run_id: '9', run_started_ms: String(runStart) },
+    progress: undefined,
+    eta: { finish_at_ms: runStart + 120_000, source: 'producer' },
+  });
+  expect(jobPresentation(job, runStart + 30_000).percent).toBe('~25%');
+  expect(jobPresentation({ ...job, latest: { run_id: '9' } }, runStart + 30_000).percent).toBeUndefined();
 });

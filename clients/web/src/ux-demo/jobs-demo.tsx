@@ -99,6 +99,24 @@ export function resetJobsDemo() {
         feed: { first_seq: 1, next_seq: 1 },
       }),
     ),
+    // HS2-Z6R8JT: commits awaiting the same workflow share a row and an Actions link.
+    ...['f283a71', 'bc6226b'].map((sha, index) =>
+      demoJob({
+        id: `01M6FXNGCHPJB35XDTCDS5VSR${index}`,
+        title: `CI on main for ${sha}`,
+        kind: { family: 'watch', name: 'github-actions' },
+        job_key: 'github:synthetic/repo:main:ci.yml',
+        created_ms: 1_800_000_000_010 + index,
+        status: 'waiting',
+        latest: {},
+        steps: [],
+        progress: null,
+        eta: null,
+        feed: { first_seq: 1, next_seq: 1 },
+        capabilities: { cancel: false, retry: true, open_url: true },
+        url: 'https://github.example.test/synthetic/repo/actions',
+      }),
+    ),
     // HS2-G7YHVY: a merged run whose long title truncates while its +2 badge stays after it.
     ...['3f1a2b9', '5c6d7e8', '9a0b1c2'].map((sha, index) =>
       demoJob({

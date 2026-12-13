@@ -70,6 +70,16 @@ describe('HS2-0NYXW7 CI-watch Jobs that share a run', () => {
   });
 });
 
+it('HS2-Z6R8JT groups GitHub watches awaiting the same workflow and splits a matched run', () => {
+  const waiting = { status: 'waiting' } as const;
+  const first = ci(older, '857dc0c', undefined, waiting);
+  const second = ci(newer, '8c88cd7', undefined, waiting);
+  expect(shape([first, second])).toEqual([{ lead: newer, members: [newer, older] }]);
+  expect(shape([first, ci(newer, '8c88cd7', '4776', waiting)])).toHaveLength(2);
+  expect(shape([first, { ...second, job_key: 'github:synthetic/repo:another:ci.yml' }])).toHaveLength(2);
+  expect(shape([first, { ...second, liveness: 'stalled' }])).toHaveLength(2);
+});
+
 describe('HS2-DNG7BQ a selected merged row follows its members', () => {
   const third = '01M6FXNGCHPJB35XDTCDS5VSN3';
   const merged = () => [ci(older, '857dc0c', '4776'), ci(newer, '8c88cd7', '4776'), ci(third, 'a1b2c3d', '4776')];

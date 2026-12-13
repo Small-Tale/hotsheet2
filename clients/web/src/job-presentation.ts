@@ -10,6 +10,12 @@ export function jobStartAge(job: JobView, now: number): string | undefined {
   return jobHasStarted(job) ? formatRelativeTime(job.started_ms, now) : undefined;
 }
 
+const isGithubWatch = (job: JobView) => job.kind.family === 'watch' && job.kind.name === 'github-actions';
+
+export function awaitsGithubRun(job: JobView): boolean {
+  return isGithubWatch(job) && job.status === 'waiting' && !job.latest.run_id;
+}
+
 /** Hosting state is authoritative: a render clock never changes liveness or retention. */
 export function jobPresentation(job: JobView, now: number) {
   const finished = job.liveness === 'finished';
@@ -18,17 +24,19 @@ export function jobPresentation(job: JobView, now: number) {
       ? 'Stalled'
       : job.cancel_requested_ms != null && !finished
         ? 'Cancelling'
-        : (
-            {
-              queued: 'Queued',
-              running: 'Running',
-              waiting: 'Waiting',
-              succeeded: 'Succeeded',
-              failed: 'Failed',
-              cancelled: 'Cancelled',
-              lost: 'Lost',
-            } as const
-          )[job.status];
+        : awaitsGithubRun(job)
+          ? 'Awaiting CI'
+          : (
+              {
+                queued: 'Queued',
+                running: 'Running',
+                waiting: 'Waiting',
+                succeeded: 'Succeeded',
+                failed: 'Failed',
+                cancelled: 'Cancelled',
+                lost: 'Lost',
+              } as const
+            )[job.status];
   const estimate = estimatedJobFraction(job, now);
   const estimated = estimate !== undefined && estimate > (job.progress?.fraction ?? 0);
   const value = estimated
@@ -45,7 +53,9 @@ export function jobPresentation(job: JobView, now: number) {
       : undefined;
   // Spoken: an estimate must never read as measured progress (HS2-GS868H).
   const percentLabel = estimated ? `estimated ${Math.floor(estimate * 100)}%` : percent;
-  const remaining = job.eta && !finished ? Math.max(0, Math.ceil((job.eta.finish_at_ms - now) / 60_000)) : undefined;
+  const hasCiEta = !isGithubWatch(job) || (job.status === 'running' && job.eta?.source === 'producer');
+  const remaining =
+    job.eta && !finished && hasCiEta ? Math.max(0, Math.ceil((job.eta.finish_at_ms - now) / 60_000)) : undefined;
   const eta = remaining === undefined ? undefined : remaining === 0 ? 'ETA now' : `~${remaining}m`;
   const tone =
     job.status === 'failed' || job.status === 'lost'
@@ -67,8 +77,19 @@ export const JOB_ESTIMATE_CAP = 0.95;
  * stalled, idle and finished Jobs never imply live work they are not doing.
  */
 export function estimatedJobFraction(job: JobView, now: number): number | undefined {
-  if (job.liveness !== 'live' || (job.status !== 'running' && job.status !== 'waiting') || !job.eta) return;
-  const start = job.started_ms ?? job.created_ms;
+  if (
+    job.liveness !== 'live' ||
+    (job.status !== 'running' && job.status !== 'waiting') ||
+    !job.eta ||
+    awaitsGithubRun(job)
+  )
+    return;
+  const start = isGithubWatch(job) ? Number(job.latest.run_started_ms) : (job.started_ms ?? job.created_ms);
+  if (
+    !Number.isSafeInteger(start) ||
+    (isGithubWatch(job) && (job.status !== 'running' || job.eta.source !== 'producer'))
+  )
+    return;
   const span = job.eta.finish_at_ms - start;
   if (!(span > 0) || now <= start) return;
   return Math.min(JOB_ESTIMATE_CAP, (now - start) / span);
@@ -84,6 +105,7 @@ export const CI_RUN_IDENTITY_KEYS: ReadonlySet<string> = new Set([
   'run_head_sha',
   'run_id',
   'run_status',
+  'run_started_ms',
 ]);
 
 /**

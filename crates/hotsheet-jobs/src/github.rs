@@ -568,6 +568,11 @@ impl From<ApiUnavailable> for WatchError {
 /// tests supply fixtures.
 pub trait GithubApi: Send {
     fn send(&mut self, request: &ApiRequest) -> Result<ApiResponse, ApiUnavailable>;
+
+    /// A browser destination for a validated repository, when this port knows the web host.
+    fn repository_actions_url(&self, _repository: &str) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1057,11 +1062,14 @@ impl<A: GithubApi> WatchSource for GithubActionsSource<A> {
             return Ok(Poll::NotModified);
         }
         cached.reported = !unfinished;
-        let steps = current.map(|_| steps_of(&cached.jobs));
-        let current_step = cached
-            .jobs
-            .iter()
-            .find(|job| job.status.as_deref() == Some("in_progress"))
+        let steps = Some(current.map_or_else(Vec::new, |_| steps_of(&cached.jobs)));
+        let current_step = current
+            .and_then(|_| {
+                cached
+                    .jobs
+                    .iter()
+                    .find(|job| job.status.as_deref() == Some("in_progress"))
+            })
             .and_then(|job| job.name.as_deref())
             .map(|name| clean(name, 200));
 
@@ -1100,20 +1108,40 @@ impl<A: GithubApi> WatchSource for GithubActionsSource<A> {
             };
             latest.insert("run_status".to_owned(), clean(status, 64));
         }
+        if let Some(started) = current.and_then(Run::started_ms) {
+            latest.insert("run_started_ms".to_owned(), started.to_string());
+        }
         if let Some(step) = current_step {
             latest.insert("current_step".to_owned(), step);
         }
         // A queued run has not started, so there is nothing to add a duration to yet.
         let running = current.filter(|run| run.status.as_deref() == Some("in_progress"));
+        let clear_latest = [
+            "run_id",
+            "run_attempt",
+            "run_head_sha",
+            "run_status",
+            "run_started_ms",
+            "current_step",
+        ]
+        .into_iter()
+        .filter(|key| !latest.contains_key(*key))
+        .map(str::to_owned)
+        .collect();
+        let url = current
+            .and_then(|run| run.html_url.clone())
+            .filter(|url| {
+                url.starts_with("https://")
+                    && url.len() <= 2000
+                    && !url.chars().any(char::is_control)
+            })
+            .or_else(|| self.api.repository_actions_url(&target.repo));
         Ok(Poll::Observed(Box::new(Observation {
             steps,
             eta_finish_at_ms: running.and_then(|run| estimate_finish(&runs, run, now_ms)),
             latest,
-            url: current.and_then(|run| run.html_url.clone()).filter(|url| {
-                url.starts_with("https://")
-                    && url.len() <= 2000
-                    && !url.chars().any(char::is_control)
-            }),
+            clear_latest,
+            url,
             ..Observation::new(state)
         })))
     }

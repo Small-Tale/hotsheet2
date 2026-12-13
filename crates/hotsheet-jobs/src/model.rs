@@ -346,6 +346,15 @@ impl Job {
                 source: EtaSource::Producer,
             });
         }
+        // A CI watch begins before its run. GitHub estimates from actual run durations,
+        // so historical watch durations would fold the waiting time into the run.
+        if self.kind.family == ProducerFamily::Watch
+            && (self.kind.name == crate::github::GITHUB_ACTIONS_KIND
+                || (self.status == Status::Waiting
+                    && crate::github::CiProvider::from_kind(&self.kind.name).is_some()))
+        {
+            return None;
+        }
         let started = self.started_ms?;
         let estimate = self.history_estimate_ms?;
         Some(Eta {

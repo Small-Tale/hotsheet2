@@ -70,6 +70,8 @@ pub struct Observation {
     /// Absolute expected finish time, when the source can estimate one.
     pub eta_finish_at_ms: Option<u64>,
     pub latest: BTreeMap<String, String>,
+    /// Previously reported values that are absent from this observation.
+    pub clear_latest: Vec<String>,
     /// Published only when the Job's kind declares `open_url`.
     pub url: Option<String>,
     pub feed: Vec<FeedLine>,
@@ -82,6 +84,7 @@ impl Observation {
             steps: None,
             eta_finish_at_ms: None,
             latest: BTreeMap::new(),
+            clear_latest: Vec::new(),
             url: None,
             feed: Vec::new(),
         }
@@ -714,6 +717,9 @@ impl Monitor {
             .into_iter()
             .map(|(key, value)| (key, Some(value)))
             .collect();
+        for key in observation.clear_latest {
+            latest.entry(key).or_insert(None);
+        }
         latest.extend(recovered());
         if !matches!(observation.state, Observed::Waiting | Observed::Running) {
             latest.entry(CURRENT_STEP_KEY.to_owned()).or_insert(None);
