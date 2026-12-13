@@ -45,6 +45,12 @@ state boundaries, and user-facing vocabulary. A `TicketRow`, `TicketInspector`, 
 `TerminalDrawer` should mean the same feature on both platforms. They do not need to
 share rendering mechanics or reproduce one another's primitive hierarchy.
 
+The planned iOS and iPadOS client shares these feature names, state boundaries,
+and action outcomes. The native tab bar or sidebar, sheets, and system surfaces
+present the same ticket, search, and permission features. Their actions use the
+same capability checks and server-confirmed outcomes. See the
+[iOS and iPadOS platform plan](design-guidelines.md#ios-and-ipados-client-step-4).
+
 | Feature component             | Web implementation                                   | macOS SwiftUI implementation                      |
 | ----------------------------- | ---------------------------------------------------- | ------------------------------------------------- |
 | Application shell and regions | Kerf composition, CSS grid/split panes               | `NavigationSplitView`, split views, window scenes |
@@ -54,7 +60,7 @@ share rendering mechanics or reproduce one another's primitive hierarchy.
 | Menus, dialogs, drawers       | Web Awesome primitives where suitable                | Native menus, sheets, popovers, inspectors        |
 | Terminal viewport             | Imperative terminal widget behind a Kerf `ref`/scope | Native terminal surface wrapper                   |
 
-Rules for both clients:
+Rules across client implementations:
 
 - Components receive typed view state and emit semantic actions; they do not call
   provider-specific ticket APIs directly.
