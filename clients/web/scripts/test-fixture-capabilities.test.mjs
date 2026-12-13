@@ -213,6 +213,13 @@ describe('HS2-SFVWN5 unattended credential boundary', () => {
     expect(read('../../../crates/hotsheet-cli/tests/cli.rs')).toContain('c["isolated_native_credentials"].as_bool()');
   });
 
+  it('HS2-QEY2QC keeps the default Codex home in the real browser fixture', () => {
+    const harness = readFileSync(new URL('../tests/real-ticket-server.ts', import.meta.url), 'utf8');
+    expect(harness).toMatch(/codexHome = resolve\(directory, 'codex'\)/);
+    expect(harness).toMatch(/\.\.\.options\.env,\s*HOTSHEET_HOME:[^\n]+\n\s*CODEX_HOME: codexHome,\s*};/);
+    expect(harness).toMatch(/try \{\s*await mkdir\(codexHome\);\s*await execute\(cli,/);
+  });
+
   it('HS2-Q97FR7 documents the same isolated build the fixture refusal names', () => {
     const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
     const command =
