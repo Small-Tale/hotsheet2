@@ -6961,7 +6961,7 @@ async function useLightweightTerminalPreviews(page: import('@playwright/test').P
   );
 }
 
-test('uses independent width and height terminal dashboard zoom scales', async ({ page }) => {
+test('uses independent width and height terminal dashboard zoom scales', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
   await installFakeTerminalSockets(page, true);
   await mockProject(page);
@@ -7020,7 +7020,7 @@ test('uses independent width and height terminal dashboard zoom scales', async (
     }, terminalId);
   await expect.poll(() => latestClaim('codex-main')).toMatchObject({ cols: 80, rows: 24, focus: true });
   const naturalClaim = await latestClaim('codex-main');
-  await page.screenshot({ path: 'target/visual-captures/hs2-w3gphw-workspace-zoom-wide.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('terminal-dashboard-axes-wide.png'), fullPage: true });
   await dashboard.getByRole('button', { name: /Zoom In, Fit Fewer Items across/ }).click();
   await expect(dashboard).toHaveAttribute('data-fit', '3');
   await expect(page.evaluate(() => localStorage.getItem('hotsheet.terminals.fit-across'))).resolves.toBe('3');
@@ -7043,7 +7043,7 @@ test('uses independent width and height terminal dashboard zoom scales', async (
   await expect(dashboard).toHaveAttribute('data-fit', '3');
   await expect(page.evaluate(() => localStorage.getItem('hotsheet.terminals.fit-high'))).resolves.toBe('3');
   await expect(page.evaluate(() => localStorage.getItem('hotsheet.terminals.fit-across'))).resolves.toBe('3');
-  await page.screenshot({ path: 'target/visual-captures/hs2-w3gphw-workspace-zoom-narrow.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('terminal-dashboard-axes-narrow.png'), fullPage: true });
   const compactTile = dashboard.locator('[data-terminal-key="demo-checkout:codex-main"]');
   await expect(compactTile).toHaveAttribute('data-preview-only', 'true');
   await expect(compactTile.locator('[data-display-mode="scaled-preview"]')).toHaveCount(1);
@@ -8177,7 +8177,9 @@ test('centers, focuses, and opens the magnified terminal from its footer', async
   await expect(magnifiedTile).toHaveCount(0);
 });
 
-test('opens, navigates, resizes, zooms, creates, hides, and restores the project terminal drawer', async ({ page }) => {
+test('opens, navigates, resizes, zooms, creates, hides, and restores the project terminal drawer', async ({
+  page,
+}, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await installFakeTerminalSockets(page, true);
   await mockProject(page);
@@ -8252,7 +8254,7 @@ test('opens, navigates, resizes, zooms, creates, hides, and restores the project
   expect(wrapped[1].x).toBeGreaterThan(wrapped[0].x);
   await expect(page.evaluate(() => localStorage.getItem('hotsheet.terminals.drawer-fit-high'))).resolves.toBe('2');
   await page.screenshot({ path: 'target/visual-captures/hs2-5rj7t0-drawer-grid.png', fullPage: true });
-  await page.screenshot({ path: 'target/visual-captures/hs2-w3gphw-drawer-grid-zoom.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('terminal-drawer-lifecycle-grid-zoom.png'), fullPage: true });
   const drawerZoom = dashboard.getByRole('toolbar', { name: 'Workspace Tile Zoom' });
   await expect(drawerZoom).toHaveAttribute('data-component', 'floating-toolbar');
   const codexTile = drawer.locator('[data-component="terminal-tile"][data-terminal-key="demo-checkout:codex-main"]');
@@ -13320,7 +13322,9 @@ test('snaps the drawer track while compositing visibility motion and suppressing
   await expect(page.getByRole('button', { name: 'Show Terminal Drawer' })).toBeVisible();
 });
 
-test('keeps the collapsed terminal-drawer restore action on canonical shell insets (HS2-4Y6SM9)', async ({ page }) => {
+test('keeps the collapsed terminal-drawer restore action on canonical shell insets (HS2-4Y6SM9)', async ({
+  page,
+}, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await mockProject(page);
   await page.goto('/');
@@ -13347,7 +13351,7 @@ test('keeps the collapsed terminal-drawer restore action on canonical shell inse
     path: 'target/visual-captures/hs2-4y6sm9-app-shell-drawer-restore-wide.png',
     fullPage: true,
   });
-  await page.screenshot({ path: 'target/visual-captures/hs2-w3gphw-drawer-restore-wide.png', fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('hs2-4y6sm9-app-shell-drawer-restore-wide.png'), fullPage: true });
   await page.setViewportSize({ width: 1024, height: 600 });
   await expect(restore).toBeVisible();
   expect(await insets()).toEqual({ right: '16px', bottom: '16px' });
@@ -13355,7 +13359,10 @@ test('keeps the collapsed terminal-drawer restore action on canonical shell inse
     path: 'target/visual-captures/hs2-4y6sm9-app-shell-drawer-restore-narrow.png',
     fullPage: true,
   });
-  await page.screenshot({ path: 'target/visual-captures/hs2-w3gphw-drawer-restore-narrow.png', fullPage: true });
+  await page.screenshot({
+    path: testInfo.outputPath('hs2-4y6sm9-app-shell-drawer-restore-narrow.png'),
+    fullPage: true,
+  });
 });
 
 test('projects an indexed feedback-needed note into the real row and inspector rails', async ({ page }) => {

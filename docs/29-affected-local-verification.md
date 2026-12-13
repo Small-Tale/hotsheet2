@@ -354,6 +354,22 @@ group keeps its coverage. Edits that keep the count, aggregators and test files 
 requirement. Measured on 2026-11-07, the planning check took about 20 ms and the inventory test
 ran in 9.2 s in Chromium, including Vite startup.
 
+**Whole provider file scheduling (HS2-VNVBZF).** The local gate's unfiltered
+`tests/providers.spec.ts` invocation can schedule independent cases across two
+Chromium workers when the existing local policy allows two. The gate's report
+flags leave that selection intact. A one-worker run, mixed file selection, CI,
+explicit command-line options beyond gate reporting, and a higher environment
+worker override retain the prior mode.
+
+On December 13, 2026, two sequential runs on the same macOS host used the same
+source, fixture binaries, two-worker ceiling, tracing and zero retries. The
+serial file took 38m35s and the parallel file took 20m56s (45.8% less wall time).
+Both yielded the same 660 passes and five skips by case ID. The median case
+increased from 2.99s to 3.21s, and aggregate peak runner-process RSS rose from
+3.92 to 5.96 GiB. WindowServer identity stayed the same with no surface alerts.
+This sample measures the provider stage and does not establish a change in
+ticket throughput or failure correction rates across the integration queue.
+
 **Startup lifecycle bindings (HS2-5XX64Y).** Startup and activation code lives in the composition
 root `app/runtime.tsx` and in controller modules with no class or route hooks, such as
 `features/project-lifecycle.ts` and `remote-tab-reveal.ts`. Neither the hook match nor the walk to

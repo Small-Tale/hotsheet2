@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { localPlaywrightWorkers, lowerPlaywrightPriority, playwrightNiceness } from './playwright-workers.mjs';
+import {
+  localPlaywrightWorkers,
+  localProviderParallelWorkers,
+  lowerPlaywrightPriority,
+  playwrightNiceness,
+} from './playwright-workers.mjs';
 
 describe('local Playwright worker count (HS2-MHPHZB)', () => {
   it('uses half the cores on an idle machine', () => {
@@ -26,6 +31,48 @@ describe('local Playwright worker count (HS2-MHPHZB)', () => {
     expect(localPlaywrightWorkers({ cpus: 10, load1: 40, override: '0' })).toBe(3);
     expect(localPlaywrightWorkers({ cpus: 10, load1: 40, ci: true })).toBeUndefined();
     expect(localPlaywrightWorkers({ cpus: 10, load1: 40, ci: true, override: '2' })).toBe(2);
+  });
+});
+
+describe('whole local provider Playwright scheduling (HS2-VNVBZF)', () => {
+  const provider = 'tests/providers.spec.ts';
+
+  it('uses at most two workers for the bare or instrumented provider-only gate', () => {
+    const workers = localPlaywrightWorkers({ cpus: 15, load1: 0.5 });
+    expect(localProviderParallelWorkers({ args: [provider], workers, ci: false })).toBe(2);
+    expect(
+      localProviderParallelWorkers({
+        args: [provider, '--forbid-only', '--reporter=line,json,../../scripts/playwright-shard-progress.mjs'],
+        workers,
+        ci: false,
+      }),
+    ).toBe(2);
+    expect(localProviderParallelWorkers({ args: [provider], workers: 2, override: '2', ci: false })).toBe(2);
+  });
+
+  it('leaves one-worker, higher explicit environment and CI policies alone', () => {
+    expect(localProviderParallelWorkers({ args: [provider], workers: 1, ci: false })).toBeUndefined();
+    expect(localProviderParallelWorkers({ args: [provider], workers: 1, override: '1', ci: false })).toBeUndefined();
+    expect(localProviderParallelWorkers({ args: [provider], workers: 4, override: '4', ci: false })).toBeUndefined();
+    expect(localProviderParallelWorkers({ args: [provider], workers: 2, ci: true })).toBeUndefined();
+  });
+
+  it.each(
+    [
+      null,
+      [],
+      [provider, 'tests/contracts.spec.ts'],
+      ['tests/contracts.spec.ts', provider],
+      [provider, '--grep', 'a specific case'],
+      [provider, '--list'],
+      [provider, '--browser=webkit'],
+      [provider, '--workers', '1'],
+      [provider, '--workers=7'],
+      [provider, '-j', '7'],
+      [provider, '--project=chromium'],
+    ].map((args) => ({ args })),
+  )('leaves explicit or mixed argv unchanged: $args', ({ args }) => {
+    expect(localProviderParallelWorkers({ args, workers: 7, ci: false })).toBeUndefined();
   });
 });
 

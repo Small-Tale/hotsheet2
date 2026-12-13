@@ -19,6 +19,26 @@ export function localPlaywrightWorkers({ cpus, load1, override, ci = false }) {
   return Math.max(Math.min(3, half), half - excess);
 }
 
+/**
+ * HS2-VNVBZF: parallelize only the local gate's whole provider file. Its optional
+ * reporting flags do not affect selection. Leave every other invocation to its
+ * existing worker and scheduling policy.
+ * @param {{ args: string[] | null, workers: number | undefined, override?: string, ci: boolean }} input
+ */
+export function localProviderParallelWorkers({ args, workers, override, ci }) {
+  const requested = Number.parseInt(override ?? '', 10);
+  if (
+    ci ||
+    (workers ?? 0) < 2 ||
+    requested > 2 ||
+    args?.[0] !== 'tests/providers.spec.ts' ||
+    args.slice(1).some((arg) => arg !== '--forbid-only' && !arg.startsWith('--reporter='))
+  ) {
+    return undefined;
+  }
+  return 2;
+}
+
 /** Default niceness for local Playwright runs (HS2-FVT34A). */
 export const DEFAULT_PLAYWRIGHT_NICE = 10;
 

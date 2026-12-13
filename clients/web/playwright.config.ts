@@ -10,7 +10,11 @@ import { holdRunnerWebkitSlots } from './scripts/browser-slots.mjs';
 import { recordBridgeOwner, releaseBridgeHome, sweepAbandonedBridgeHomes } from './scripts/playwright-bridge-home.mjs';
 import { playwrightServerPort } from './scripts/playwright-port.mjs';
 import { playwrightTestArgs, runnerWebkitGuard } from './scripts/playwright-webkit-guard.mjs';
-import { localPlaywrightWorkers, lowerPlaywrightPriority } from './scripts/playwright-workers.mjs';
+import {
+  localPlaywrightWorkers,
+  localProviderParallelWorkers,
+  lowerPlaywrightPriority,
+} from './scripts/playwright-workers.mjs';
 import {
   isolateAiToolProbes,
   isolateHostHealthSampler,
@@ -44,9 +48,15 @@ const localWorkers = localPlaywrightWorkers({
   override: process.env.HOTSHEET_PLAYWRIGHT_WORKERS,
   ci: Boolean(process.env.CI),
 });
+const runnerArgs = playwrightTestArgs(process.argv);
+const providerWorkers = localProviderParallelWorkers({
+  args: runnerArgs,
+  workers: localWorkers,
+  override: process.env.HOTSHEET_PLAYWRIGHT_WORKERS,
+  ci: Boolean(process.env.CI),
+});
 // `--browser webkit|all` launches a WebKit browser per worker: the runner holds one slot per worker
 // before any worker starts, and runs only as many workers as it holds slots (HS2-M6TZB5).
-const runnerArgs = playwrightTestArgs(process.argv);
 const runnerSlots = await holdRunnerWebkitSlots({
   args: runnerArgs,
   env: process.env,
@@ -95,7 +105,8 @@ export default defineConfig({
   // and give whole flows and assertions headroom for a busy CPU (HS2-MHPHZB). `--workers` or
   // HOTSHEET_PLAYWRIGHT_WORKERS still overrides the count; local WebKit runs as many workers as it
   // holds slots (HS2-M6TZB5).
-  workers: runnerSlots?.workers ?? localWorkers,
+  workers: runnerSlots?.workers ?? providerWorkers ?? localWorkers,
+  ...(providerWorkers === undefined ? {} : { fullyParallel: true }),
   // Known flakes titled `@quarantine <slug>` are skipped unless HOTSHEET_RUN_QUARANTINED=1;
   // docs/test-quarantine.md tracks each one (HS2-3PX1E4).
   grepInvert: quarantineGrepInvert(),
