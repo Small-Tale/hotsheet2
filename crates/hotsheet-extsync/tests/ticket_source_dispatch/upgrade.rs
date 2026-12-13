@@ -1,4 +1,4 @@
-//! Account-free upgrade exercises the real subprocess and HTTP client for each provider.
+//! Account-free provider reads through the real subprocess and HTTP client.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -8,7 +8,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use hotsheet_extsync::{descriptor, open_runtime_provider};
 use hotsheet_plugin_host::PluginStatus;
 use hotsheet_plugin_protocol::Transport;
-use hotsheet_ticketing::{ProviderConfigRegistry, ProviderError, TicketProvider};
+use hotsheet_ticketing::{
+    ProviderConfigRegistry, ProviderConnection, ProviderError, TicketProvider, TicketQuery,
+};
 use serde_json::{Value, json};
 
 use super::start_trusted;
@@ -88,6 +90,55 @@ fn hs2_5p32mr_legacy_connections_read_through_both_plugin_transports() {
     }
 }
 
+#[test]
+fn hs2_j7gz4j_installed_github_continues_numeric_links_on_both_transports() {
+    let collection = "/api/v3/repos/synthetic/project/issues";
+    let query = "page=2&marker=a%2Fb%2Bc&Case=Keep";
+    for transport in [Transport::Json, Transport::Protobuf] {
+        let temp = tempfile::tempdir().expect("isolated plugin home");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind synthetic GitHub HTTP");
+        let base = format!(
+            "http://{}/api/v3",
+            listener.local_addr().expect("fixture URL")
+        );
+        let alias = format!("{base}/repositories/123/issues?{query}");
+        let link = format!("<{alias}>; rel=\"next\"");
+        let canonical = format!("{base}/repos/synthetic/project/issues?{query}");
+        let connection: ProviderConnection = serde_json::from_value(json!({
+            "id": "github-pages", "provider": "github", "locator": "synthetic/project",
+            "settings": {"api_base": base}
+        }))
+        .expect("configured GitHub connection");
+        let upstream = std::thread::spawn(move || {
+            let auth = ("authorization", format!("Bearer {TOKEN}"));
+            let issue = |number| {
+                json!([{
+                    "number": number, "title": "Synthetic issue", "state": "open",
+                    "html_url": format!("https://github.example.invalid/synthetic/project/issues/{number}"),
+                    "created_at": CREATED, "updated_at": UPDATED
+                }])
+            };
+            serve_response(&listener, collection, None, &auth, Some(&link), issue(42));
+            serve_response(&listener, collection, Some(query), &auth, None, issue(43));
+        });
+        let host = start_trusted(temp.path(), "github", transport);
+        let provider = open_runtime_provider(host.clone(), &connection, TOKEN.into())
+            .expect("open GitHub through its approved package");
+        let first = provider
+            .query_page(&TicketQuery::default(), None, 1)
+            .unwrap();
+        assert_eq!(first.items[0].native_id, "42");
+        assert_eq!(first.next_cursor.as_deref(), Some(canonical.as_str()));
+        let second = provider
+            .query_page(&TicketQuery::default(), first.next_cursor.as_deref(), 1)
+            .unwrap();
+        assert_eq!(second.items[0].native_id, "43");
+        assert!(second.next_cursor.is_none());
+        host.shutdown_all();
+        upstream.join().expect("both GitHub page exchanges");
+    }
+}
+
 fn serve_reads(listener: TcpListener) {
     let auth = [
         ("authorization", format!("Bearer {TOKEN}")),
@@ -123,11 +174,18 @@ fn serve_reads(listener: TcpListener) {
             json!({"total":0,"comments":[]}),
         ),
     ] {
-        serve_response(&listener, path, &auth[auth_index], response);
+        serve_response(&listener, path, None, &auth[auth_index], None, response);
     }
 }
 
-fn serve_response(listener: &TcpListener, path: &str, auth: &(&str, String), response: Value) {
+fn serve_response(
+    listener: &TcpListener,
+    path: &str,
+    expected_query: Option<&str>,
+    auth: &(&str, String),
+    link: Option<&str>,
+    response: Value,
+) {
     let (mut stream, _) = listener.accept().expect("receive native provider request");
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
@@ -140,10 +198,12 @@ fn serve_response(listener: &TcpListener, path: &str, auth: &(&str, String), res
     reader.read_line(&mut line).expect("read request line");
     let mut parts = line.split_whitespace();
     assert_eq!(parts.next(), Some("GET"));
-    assert_eq!(
-        parts.next().and_then(|target| target.split('?').next()),
-        Some(path)
-    );
+    let target = parts.next().expect("request target");
+    let mut target = target.splitn(2, '?');
+    assert_eq!(target.next(), Some(path));
+    if let Some(query) = expected_query {
+        assert_eq!(target.next(), Some(query));
+    }
     let mut authenticated = false;
     loop {
         line.clear();
@@ -160,5 +220,6 @@ fn serve_response(listener: &TcpListener, path: &str, auth: &(&str, String), res
         "native request used its resolved synthetic credential"
     );
     let body = response.to_string();
-    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).expect("send fixture response");
+    let link = link.map_or_else(String::new, |link| format!("Link: {link}\r\n"));
+    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{link}Connection: close\r\n\r\n{body}", body.len()).expect("send fixture response");
 }

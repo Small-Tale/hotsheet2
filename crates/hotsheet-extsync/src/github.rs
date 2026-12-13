@@ -920,7 +920,7 @@ impl GitHubProvider {
             .into_iter()
             .filter(|issue| issue.pull_request.is_none())
             .collect();
-        let next = next.map(|next| self.page_cursor(&next)).transpose()?;
+        let next = next.map(|next| self.next_issue_cursor(&next)).transpose()?;
         if next.as_deref() == Some(url.as_str()) {
             return Err(self.pagination_error("GitHub pagination cycle detected"));
         }
@@ -932,6 +932,29 @@ impl GitHubProvider {
             ticket: self.config.connection_id.clone(),
             message: message.into(),
         }
+    }
+
+    fn next_issue_cursor(&self, link: &str) -> Result<String, ProviderError> {
+        let api_base = &self.config.api_base;
+        let link = crate::github_pagination::target(api_base, link)
+            .map_err(|error| self.pagination_error(error))?;
+        let numeric_prefix = crate::github_pagination::target(
+            api_base,
+            &format!("{}/repositories/", api_base.trim_end_matches('/')),
+        )
+        .map_err(|error| self.pagination_error(error))?;
+        // HS2-J7GZ4J: GitHub emits numeric aliases in Link headers. Carry the query to
+        // our configured collection so its path still controls which repository is read.
+        if let Some((path, query)) = link.split_once('?')
+            && let Some(repository_id) = path
+                .strip_prefix(&numeric_prefix)
+                .and_then(|resource| resource.strip_suffix("/issues"))
+            && !repository_id.is_empty()
+            && repository_id.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return self.page_cursor(&self.endpoint(&format!("issues?{query}")));
+        }
+        self.page_cursor(&link)
     }
 
     fn page_cursor(&self, cursor: &str) -> Result<String, ProviderError> {

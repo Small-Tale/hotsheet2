@@ -1231,7 +1231,11 @@ including an explicit default port. Relative/query-only/network-path links, cred
 fragments, whitespace/control characters, backslashes and path traversal are rejected before
 another authenticated request. Ticket cursors additionally retain the configured API path
 prefix (including Enterprise `/api/v3`) and the selected repository's issue-list path;
-`/issues?` text inside a query value cannot grant that path scope. A malformed or foreign next
+`/issues?` text inside a query value cannot grant that path scope. When GitHub returns
+`/repositories/<numeric-id>/issues` inside the configured API prefix in a next link, Hot Sheet
+retains its query bytes and rewrites the path to the configured repository's issue list before
+returning the cursor or following it (HS2-J7GZ4J). Caller-provided cursors still require the
+configured repository path. A malformed or foreign next
 target fails the read explicitly rather than presenting a truncated success. Account lists
 retain their 100-request bound per walk; issue aggregation and native keyset walks allow
 10,000 requests per walk (up to one million issues at the native page size). Cycles and

@@ -49,6 +49,63 @@ fn provider(transport: Arc<Pages>) -> GitHubProvider {
 }
 
 #[test]
+fn hs2_j7gz4j_numeric_server_link_uses_configured_repository_for_continuation() {
+    let next = "HTTPS://GHE.TEST/api/v3/repositories/123/issues?page=2&cursor=a%2Fb%2Bc&Case=Keep";
+    let canonical =
+        "https://ghe.test/api/v3/repos/synthetic/issues/issues?page=2&cursor=a%2Fb%2Bc&Case=Keep";
+    let issue = |number| {
+        json!({
+            "number": number, "title": "synthetic", "state": "open",
+            "html_url": format!("https://ghe.test/synthetic/issues/issues/{number}"),
+            "created_at": "2026-10-01T00:00:00Z", "updated_at": "2026-10-01T00:00:00Z"
+        })
+    };
+    let transport = pages(vec![
+        page(json!([issue(1)]), Some(next)),
+        page(json!([issue(2)]), None),
+    ]);
+    let provider = provider(transport.clone());
+    let query = TicketQuery::default();
+    assert!(provider.query_page(&query, Some(next), 1).is_err());
+    assert!(transport.urls.lock_or_recover().is_empty());
+
+    let first = provider.query_page(&query, None, 1).unwrap();
+    assert_eq!(first.items.len(), 1);
+    assert_eq!(first.next_cursor.as_deref(), Some(canonical));
+    let second = provider
+        .query_page(&query, first.next_cursor.as_deref(), 1)
+        .unwrap();
+    assert_eq!(second.items.len(), 1);
+    assert!(second.next_cursor.is_none());
+    let urls = transport.urls.lock_or_recover();
+    assert_eq!(urls.len(), 2);
+    assert_eq!(urls[1], canonical);
+}
+
+#[test]
+fn hs2_j7gz4j_numeric_server_link_requires_exact_origin_prefix_and_issue_collection() {
+    for next in [
+        "https://foreign.test/api/v3/repositories/123/issues?page=2",
+        "https://ghe.test:443/api/v3/repositories/123/issues?page=2",
+        "https://ghe.test/api/v30/repositories/123/issues?page=2",
+        "https://ghe.test/api/v3/repositories//issues?page=2",
+        "https://ghe.test/api/v3/repositories/%31/issues?page=2",
+        "https://ghe.test/api/v3/repositories/12a/issues?page=2",
+        "https://ghe.test/api/v3/repositories/123/issues/1?page=2",
+        "https://ghe.test/api/v3/repositories/123/issues",
+    ] {
+        let transport = pages(vec![page(json!([]), Some(next))]);
+        assert!(
+            provider(transport.clone())
+                .query_page(&TicketQuery::default(), None, 100)
+                .is_err(),
+            "{next}"
+        );
+        assert_eq!(transport.urls.lock_or_recover().len(), 1);
+    }
+}
+
+#[test]
 fn hs2_tag2zp_both_owners_reject_links_before_another_authenticated_request() {
     for next in [
         "https://foreign.test/api/v3/issues?page=2",
