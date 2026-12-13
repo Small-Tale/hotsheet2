@@ -1217,12 +1217,14 @@ for (const lateResult of ['success', 'refusal'] as const) {
 // "Row overflow menu" choice); the projects sit under a heading that names the server; the advanced
 // TLS fields sit in a Kerf Disclosure rather than a hand-built details element.
 test('lists remote servers and projects as rows with an overflow menu (HS2-A5CKQS)', async ({ page }) => {
-  const id = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
+  const id = '01ARZ3NDEKTSV4RRFFQ69G5FAX',
+    origin =
+      'http://studio-production-review-west-lab.factory-floor-data-quality-mac-mirror.internal-mock-build-farm.example.test:8787';
   const remotes = [
     {
       id,
       label: 'Studio',
-      origin: 'http://studio.test:8787',
+      origin,
       identity: { server_id: id, ca_fingerprint: null },
       revision: 3,
       revoked: false,
@@ -1266,7 +1268,7 @@ test('lists remote servers and projects as rows with an overflow menu (HS2-A5CKQ
   await expect(servers.getByText('Approved Servers')).toBeVisible();
   const row = servers.locator(`[data-component="list-action-row"][data-remote-id="${id}"]`);
   await expect(row).toBeVisible();
-  await expect(row.getByText('http://studio.test:8787')).toBeVisible();
+  await expect(row.getByText(origin)).toBeVisible();
   // Edit and Remove are not inline row buttons any more.
   await expect(dialog.getByRole('button', { name: 'Edit Studio' })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Remove Studio' })).toHaveCount(0);
@@ -1279,16 +1281,50 @@ test('lists remote servers and projects as rows with an overflow menu (HS2-A5CKQ
   await expect(projects.locator('[data-checkout-id="gone"]')).toContainText('Unavailable');
   await expect(row.getByRole('button', { name: 'Studio', exact: true })).toHaveAttribute('aria-current', /.+/);
 
-  for (const [width, height] of [
-    [1440, 900],
-    [900, 700],
-    [390, 844],
-    [1440, 900],
-  ] as const) {
-    await page.setViewportSize({ width, height });
-    await expect(row.getByRole('button', { name: 'Actions for Studio' })).toBeInViewport();
-    await page.screenshot({ path: `target/visual-captures/hs2-a5ckqs-servers-${width}.png`, animations: 'disabled' });
+  // HS2-28EC8R: keep the full origin under the server name, even in a phone-width dialog.
+  const originText = row.getByText(origin, { exact: true });
+  const studioMenu = row.getByRole('button', { name: 'Actions for Studio' });
+  const addresses = [];
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [step, width, height] of [
+      ['wide', 1440, 900],
+      ['medium', 900, 700],
+      ['phone', 390, 844],
+      ['restored', 1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(studioMenu).toBeInViewport();
+      await page.screenshot({
+        path: test.info().outputPath(`hs2-28ec8r-${scheme}-${step}-${width}.png`),
+        animations: 'disabled',
+      });
+      const address = await originText.evaluate((node) => {
+        const row = node.closest('[data-component="list-action-row"]')!,
+          label = row.querySelector('.kui-list-action-row__primary-label')!.getBoundingClientRect(),
+          command = row.querySelector('button[aria-haspopup="menu"]')!.getBoundingClientRect(),
+          range = document.createRange();
+        range.selectNodeContents(node);
+        const lines = [...range.getClientRects()];
+        return {
+          lineCount: new Set(lines.map((line) => Math.round(line.top))).size,
+          top: lines[0].top,
+          right: Math.max(...lines.map((line) => line.right)),
+          labelBottom: label.bottom,
+          commandLeft: command.left,
+          overflow: row.scrollWidth - row.clientWidth,
+        };
+      });
+      if (width === 390) expect(address.lineCount, `${scheme} phone origin wraps`).toBeGreaterThan(1);
+      addresses.push({ ...address, context: `${scheme} ${step} ${width}px` });
+    }
   }
+  for (const address of addresses) {
+    expect(address.top, address.context).toBeGreaterThanOrEqual(address.labelBottom - 1);
+    expect(address.right, address.context).toBeLessThanOrEqual(address.commandLeft);
+    expect(address.overflow, address.context).toBeLessThanOrEqual(1);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
 
   await row.getByRole('button', { name: 'Actions for Studio' }).click();
   const menu = page.getByRole('menu', { name: 'Actions for Studio' });
@@ -1296,7 +1332,7 @@ test('lists remote servers and projects as rows with an overflow menu (HS2-A5CKQ
   await expect(menu.getByRole('menuitem', { name: 'Remove' })).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-a5ckqs-server-menu-1440.png', animations: 'disabled' });
   await menu.getByRole('menuitem', { name: 'Edit' }).click();
-  await expect(dialog.getByRole('textbox', { name: 'Server Address' })).toHaveValue('http://studio.test:8787');
+  await expect(dialog.getByRole('textbox', { name: 'Server Address' })).toHaveValue(origin);
 
   const tls = dialog.locator('[data-remote-tls-settings]');
   await expect(tls).toHaveJSProperty('open', false);

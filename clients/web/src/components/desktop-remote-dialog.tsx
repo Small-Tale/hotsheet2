@@ -164,9 +164,8 @@ export function DesktopRemoteDialog({
           ) : undefined}
           {/* Servers and their projects are list rows, not solid buttons, so the two levels read as
               different things: a server row opens discovery and keeps Edit and Remove behind its
-              overflow menu (HS2-A5CKQS, maintainer choice "Row overflow menu"). The rows stay
-              single-line, so a long origin ellipsizes, until KF-89C223 keeps a multiline row's
-              description on its own line. */}
+              overflow menu (HS2-A5CKQS, maintainer choice "Row overflow menu"). Multiline rows wrap
+              the full origin below the server name (HS2-28EC8R, KF-89C223). */}
           {!formOpen && servers.length > 0 && (
             <List gap="2xs" rootAttributes={{ 'data-remote-servers': '' }}>
               <ListHeader label="Approved Servers" />
@@ -178,6 +177,7 @@ export function DesktopRemoteDialog({
                     <ListActionRow
                       label={server.label}
                       description={server.origin}
+                      multiline
                       status={server.last_failure ? 'Retry' : undefined}
                       accessibleLabel={server.last_failure ? `Retry ${server.label}` : server.label}
                       action={PROJECT_LIFECYCLE_ACTIONS.discoverDesktopRemoteServer.value}

@@ -26,6 +26,7 @@ describe('DesktopRemoteDialog (HS2-A5CKQS)', () => {
     const markup = render({ servers: [server('studio', 'Studio'), server('build', 'Build', 'No answer')] });
     expect(markup).toContain('Approved Servers');
     expect(markup.match(/data-component="list-action-row"/g)).toHaveLength(2);
+    expect(markup.match(/data-multiline="true"/g)).toHaveLength(2); // HS2-28EC8R
     expect(markup).toContain('data-remote-id="studio"');
     expect(markup).toContain('data-revision="2"');
     expect(markup).toContain('data-action="discover-desktop-remote-server"');
