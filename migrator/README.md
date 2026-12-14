@@ -64,10 +64,12 @@ downloads nothing (HS2-D0V2NB).
   differences across releases (e.g. `ticket_blocked_by` didn't exist at v0.17.x)
   degrade gracefully instead of erroring.
 
-The newer-than-bundle **fetch** path is validated end-to-end against a real PG18
-(0.5.x) datadir, but isn't in the offline test suite because it downloads an engine
-(tracked as **HS2-1V0XZB**). Old + current datadirs are covered offline with real on-disk
-clusters (the old one written by a devDependency 0.3.x engine).
+Offline tests cover real on-disk old, current, and PG18 datadirs. For PG18,
+`npm ci` caches the exact test-only 0.5.4 archive and `npm pack --offline` reads the
+same bytes. The exporter exercises the original `pglite-migrate` acquisition over
+loopback, reuses the acquired engine, and refuses a modified archive before installing
+it (HS2-1V0XZB). Keep the same npm cache between dependency installation and testing.
+The PG18 fixture alias does not ship with the exporter.
 
 ## Tests
 

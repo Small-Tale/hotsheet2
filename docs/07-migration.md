@@ -65,9 +65,9 @@
 > when the producer has real totals; unknown phases remain indeterminate
 > (HS2-SF9ZZG). Only a verified backup enables the banner offering
 > explicit removal of live HS1 artifacts
-> while preserving every backup and the HS2 store link. (The `pglite-migrate` fetch
-> for a newer-than-bundle datadir remains outside offline CI because it downloads an
-> engine — HS2-1V0XZB.)
+> while preserving every backup and the HS2 store link. The offline migrator suite
+> serves the exact pinned PG18 engine archive from a synthetic loopback registry and
+> checks acquisition, reuse, and checksum refusal on a real PG18 datadir (HS2-1V0XZB).
 
 ## 7.1 The problem
 
