@@ -1048,6 +1048,10 @@ fn setup_assets_fingerprint(plugins: &[Plugin]) -> String {
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v6.md"),
         ),
         (
+            "legacy-ticket-driven-work-v7.md",
+            include_str!("../../../plugins/shared/legacy-ticket-driven-work-v7.md"),
+        ),
+        (
             "legacy-ticket-driven-work-v8.md",
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v8.md"),
         ),

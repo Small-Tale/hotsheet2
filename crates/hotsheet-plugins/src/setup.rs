@@ -2670,6 +2670,7 @@ const GUIDANCE_SECTIONS: &[GuidanceSection] = &[
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v4.md"),
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v5.md"),
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v6.md"),
+            include_str!("../../../plugins/shared/legacy-ticket-driven-work-v7.md"),
             include_str!("../../../plugins/shared/legacy-ticket-driven-work-v8.md"),
         ],
     },
@@ -3201,7 +3202,7 @@ fn marked_artifact_requires_preservation(
             && !push_policy_only_diff(installed, bundled))
             || (version_prefix == INSTRUCTIONS_VERSION_PREFIX
                 && bundled_version >= 66
-                && (65..bundled_version).contains(&installed_version)
+                && (64..bundled_version).contains(&installed_version)
                 && !known_previous_workflow(installed, bundled))
             || installed_version > bundled_version
             || (installed_version == bundled_version
@@ -5577,6 +5578,97 @@ args = ["--path", "{{store}}"]
         std::fs::write(&path, &customized).unwrap();
         refresh_setup_in(store.path(), root, Some(&enabled), &[]).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), customized);
+    }
+
+    #[test]
+    fn hs2_fbhj95_refresh_upgrades_only_the_exact_literal_v64_workflow() {
+        let store = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        run_setup_in(store.path(), root, Some("codex"), false, None, &[]).unwrap();
+        let path = root.join("AGENTS.md");
+        let fresh = std::fs::read_to_string(&path).unwrap();
+        let plugin = crate::builtin_plugins()
+            .into_iter()
+            .find(|plugin| plugin.id() == "codex")
+            .unwrap();
+        let policy = PushPolicy::PerTicket;
+        let plugin = plugin.with_push_policy(&policy.skill_wording(), policy.wording());
+        let current = plugin.instructions_body().trim_end();
+        let legacy = include_str!("../../../plugins/shared/legacy-workflow-v64.md").trim_end();
+        assert_eq!(
+            marked_version(legacy, INSTRUCTIONS_VERSION_PREFIX),
+            Some(64)
+        );
+        assert!(fresh.contains(current));
+        let customized = legacy.replacen(
+            "## Hot Sheet — ticket workflow",
+            "## Local Hot Sheet — ticket workflow",
+            1,
+        );
+        assert_ne!(customized, legacy);
+        let enabled = HashSet::from(["codex".to_owned()]);
+
+        for (kind, installed, expected) in [
+            ("stock", legacy, current),
+            ("customized", &customized, &customized),
+        ] {
+            let with_local_text = |body| {
+                format!(
+                    "Local preface.\n\n{}\nLocal footer.\n",
+                    fresh.replace(current, body)
+                )
+            };
+            std::fs::write(&path, with_local_text(installed)).unwrap();
+            let expected = with_local_text(expected);
+            for _ in 0..2 {
+                refresh_setup_in(store.path(), root, Some(&enabled), &[]).unwrap();
+                let refreshed = std::fs::read_to_string(&path).unwrap();
+                assert!(
+                    refreshed == expected,
+                    "{kind} literal v64 refresh changed the wrong guidance"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hs2_fbhj95_refresh_upgrades_only_the_exact_v7_ticket_workflow() {
+        let store = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        run_setup_in(store.path(), root, Some("codex"), false, None, &[]).unwrap();
+        let path = root.join("AGENTS.md");
+        let fresh = std::fs::read_to_string(&path).unwrap();
+        let current = include_str!("../../../plugins/shared/ticket-driven-work.md").trim();
+        let legacy = include_str!("../../../plugins/shared/legacy-ticket-driven-work-v7.md").trim();
+        assert!(fresh.contains(current));
+        let specifics = "<!-- hotsheet:begin specifics=ticket-driven-work v=7 -->\nLocal policy.\n<!-- hotsheet:end specifics=ticket-driven-work -->";
+        let with_specifics =
+            |body| guidance_with_specifics(body, "ticket-driven-work", Some(specifics));
+        let stock = with_specifics(legacy);
+        let customized_body =
+            legacy.replace("## Ticket-Driven Work", "## Local Ticket-Driven Work");
+        let customized = with_specifics(&customized_body);
+        assert_ne!(customized, stock);
+        let enabled = HashSet::from(["codex".to_owned()]);
+
+        for (kind, installed, expected) in [
+            ("stock", stock, with_specifics(current)),
+            ("customized", customized.clone(), customized),
+        ] {
+            let input = fresh.replace(current, &installed) + "\nUser footer remains.\n";
+            let expected = fresh.replace(current, &expected) + "\nUser footer remains.\n";
+            std::fs::write(&path, input).unwrap();
+            for _ in 0..2 {
+                refresh_setup_in(store.path(), root, Some(&enabled), &[]).unwrap();
+                let refreshed = std::fs::read_to_string(&path).unwrap();
+                assert!(
+                    refreshed == expected,
+                    "{kind} v7 refresh changed the wrong guidance"
+                );
+            }
+        }
     }
 
     #[test]
