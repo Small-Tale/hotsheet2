@@ -3,8 +3,11 @@
 use std::path::Path;
 use std::process::Command;
 
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
 fn wrapper(home: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_hotsheet-server"));
+    let mut command = Command::new(workspace_bin::path("hotsheet-server"));
     command
         .current_dir(home)
         .env("HOTSHEET_HOME", home)
