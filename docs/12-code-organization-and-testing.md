@@ -806,8 +806,10 @@ a simple, disposable standalone tool ([07](07-migration.md) §7.2.1).
 
 A single literal merged report across Rust + TS + (later) Swift is impractical, so:
 
-- **Per-surface gates in CI:** `cargo-llvm-cov` (Rust), Playwright/istanbul (web),
-  `vitest` (migrator) — each with its own high threshold.
+- **Line-coverage gates in CI:** `cargo-llvm-cov` (Rust) and Vitest (migrator)
+  each enforce their configured thresholds. Web Vitest and Playwright check
+  behavior in CI. Web line-coverage instrumentation and its gate remain open
+  under HS2-FPXSD0.
 - **A feature-layer report** in [`TEST-COVERAGE.md`](TEST-COVERAGE.md) records unit,
   E2E, and manual evidence for each shipped surface; CI validates its statuses and
   evidence paths with `scripts/check-test-coverage.mjs`. There is **no fake merged lcov**.
@@ -1361,9 +1363,10 @@ fast for an idle client. Two rules follow:
   image/video freehand strokes, feedback replies, popup anchoring, concurrent autosave,
   bulk provider projection, and ticket context menus (HS2-28MBS9, HS2-ZHN7XS). Locally, agents run
   only the specs a ticket affects; the full browser suite runs in CI (below, HS2-D95TXJ).
-  **Pending (HS2-FPXSD0):** raise measured coverage
-  floors, close remaining web coverage gaps, and add the macOS matrix leg for
-  terminal/native-client surfaces.
+- **Native macOS testing (HS2-31RGRK):** the separate
+  [Platforms workflow](../.github/workflows/platforms.yml) runs Apple Silicon
+  core and Playwright jobs. Its Tauri job runs desktop shell Rust tests and
+  builds an unsigned `.app`. Covering main CI remains the ticket completion gate.
 - The web gate installs Playwright Chromium and its Linux dependencies after `npm ci`
   with `npx playwright install --with-deps chromium`. The smoke job bounds an
   attempt at 10 minutes, and the full-suite shards bound one at 12 minutes;
