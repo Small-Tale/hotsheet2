@@ -296,7 +296,7 @@ export function parseVitestJson(report, { job = 'report', step = 'vitest', root 
 }
 
 /** Failed (`unexpected`) and flaky tests from a Playwright JSON report. */
-export function parsePlaywrightJson(report, { job = 'report', step = 'playwright' } = {}) {
+export function parsePlaywrightJson(report, { job = 'report', step = 'playwright', resolvePlaywrightFile = (file) => file } = {}) {
   const failures = new Map();
   const flaky = new Map();
   const visit = (suite, titles) => {
@@ -305,8 +305,9 @@ export function parsePlaywrightJson(report, { job = 'report', step = 'playwright
       for (const test of spec.tests ?? []) {
         const target = test.status === 'unexpected' ? failures : test.status === 'flaky' ? flaky : null;
         if (!target) continue;
-        const id = `${spec.file} › ${[...nextTitles, spec.title].join(' › ')}`;
-        const entry = target.get(id) ?? { framework: 'playwright', kind: 'test', job, step, file: spec.file, test: id, locations: [], projects: [], excerpt: excerpt(id) };
+        const file = resolvePlaywrightFile(spec.file, report.config?.rootDir);
+        const id = `${file} › ${[...nextTitles, spec.title].join(' › ')}`;
+        const entry = target.get(id) ?? { framework: 'playwright', kind: 'test', job, step, file, test: id, locations: [], projects: [], excerpt: excerpt(id) };
         if (test.projectName && !entry.projects.includes(test.projectName)) entry.projects.push(test.projectName);
         target.set(id, entry);
       }

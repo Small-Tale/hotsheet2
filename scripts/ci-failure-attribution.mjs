@@ -889,11 +889,26 @@ export function fetchRun(runId, { project, run = command, scratch } = {}) {
   };
 }
 
+/** Qualify a test-root-relative report file with the same spelling as Playwright's job log. */
+function resolvePlaywrightReportFile(file, rootDir, files) {
+  if (typeof file !== 'string' || typeof rootDir !== 'string') return file;
+  const root = rootDir.replaceAll('\\', '/').replace(/\/+$/, '');
+  if (root !== 'clients/web/tests' && !root.endsWith('/clients/web/tests')) return file;
+  const relative = file.replaceAll('\\', '/');
+  if (relative.split('/').some((part) => !part || part === '.' || part === '..')) return file;
+  // Preserve qualified paths and do not infer paths by basename from unknown roots.
+  if (resolvePath(relative, files, ['clients/web', ''])) return file;
+  const spec = `tests/${relative}`;
+  return files.has(`clients/web/${spec}`) ? spec : file;
+}
+
 /** Parse saved logs and reports (offline, or reports the CI uploaded). */
-export function parseInputs({ log, earlierLogs = [], reports = [], readFile = (path) => readFileSync(path, 'utf8') }) {
+export function parseInputs({ log, earlierLogs = [], reports = [], files = new Set(), readFile = (path) => readFileSync(path, 'utf8') }) {
   const latest = log ? parseLog(readFile(log)) : { failures: [], flaky: [] };
   for (const report of reports) {
-    const parsed = parseReport(readFile(report));
+    const parsed = parseReport(readFile(report), {
+      resolvePlaywrightFile: (file, rootDir) => resolvePlaywrightReportFile(file, rootDir, files),
+    });
     latest.failures.push(...parsed.failures);
     latest.flaky.push(...parsed.flaky);
   }
@@ -961,6 +976,7 @@ export function main(argv, { run: spawn = command, log = console.log, cwd = proc
         log: options.log && at(options.log),
         earlierLogs: options['earlier-log'].map(at),
         reports: options.report.map(at),
+        files: repo.files,
       }),
     };
   }

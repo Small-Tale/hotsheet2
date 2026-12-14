@@ -19,6 +19,7 @@ import {
   MARKER,
   nextestFiles,
   parseArgs,
+  parseInputs,
   parseLcov,
   rankFailure,
   rankingContext,
@@ -119,6 +120,67 @@ const failure = (overrides) => ({
   ...overrides,
 });
 const summary = (ranking) => ranking.suspects.map(({ slug, signal, confidence }) => `${slug} ${signal} ${confidence}`);
+
+test('HS2-Y2EAB2 a test-root-relative report matches saved Playwright text and its ranking', ROOT_TEST_OPTIONS, () => {
+  const repo = memoryRepo();
+  const inputs = {
+    log: '  1) [chromium] › tests/board.spec.ts:6:3 › board › opens a card',
+    report: JSON.stringify({
+      config: { rootDir: '/worker/site/clients/web/tests' },
+      suites: [{
+        title: 'board.spec.ts',
+        file: 'board.spec.ts',
+        suites: [{
+          title: 'board',
+          specs: [
+            { title: 'opens a card', file: 'board.spec.ts', tests: [{ status: 'unexpected', projectName: 'chromium' }] },
+            { title: 'closes a card', file: 'board.spec.ts', tests: [{ status: 'flaky', projectName: 'webkit' }] },
+          ],
+        }],
+      }],
+    }),
+  };
+  const manifest = manifestFor([A, B, C]);
+  const run = { id: '42' };
+  const parse = (options) => parseInputs({ ...options, files: repo.files, readFile: (path) => inputs[path] });
+  const proposals = (parsed) => attribute({ manifest, parsed, run, repo }).proposals;
+  const [text] = proposals(parse({ log: 'log' }));
+  const [json, flaky] = proposals(parse({ reports: ['report'], earlierLogs: ['log'] }));
+
+  assert.equal(json.identity, text.identity);
+  assert.deepEqual(json.files, ['clients/web/tests/board.spec.ts']);
+  assert.deepEqual(json.files, text.files);
+  assert.deepEqual(json.suspects, text.suspects);
+  assert.equal(json.suspects[0].signal, 'exercised_by_spec');
+  assert.equal(flaky.kind, 'flaky');
+  assert.equal(flaky.identity, 'playwright:tests/board.spec.ts › board › closes a card');
+  assert.equal(proposals(parse({ log: 'log', reports: ['report'] })).length, 2);
+});
+
+test('HS2-Y2EAB2 only a supported report root and a tracked spec path qualify a filename', ROOT_TEST_OPTIONS, () => {
+  const files = new Set([
+    'clients/web/tests/board.spec.ts',
+    'clients/web/tests/nested/board.spec.ts',
+    'spikes/kerf-webawesome/tests/board.spec.ts',
+  ]);
+  for (const [rootDir, file, expected] of [
+    ['C:\\work\\demo\\clients\\web\\tests', 'nested\\board.spec.ts', 'tests/nested/board.spec.ts'],
+    ['/worker/site/clients/web/tests', 'tests/board.spec.ts', 'tests/board.spec.ts'],
+    ['/worker/site/clients/web/tests', 'clients/web/tests/board.spec.ts', 'clients/web/tests/board.spec.ts'],
+    ['/worker/site/clients/web/tests', 'unknown/board.spec.ts', 'unknown/board.spec.ts'],
+    ['/worker/site/clients/web/tests', '../tests/board.spec.ts', '../tests/board.spec.ts'],
+    ['/worker/site/spikes/kerf-webawesome/tests', 'board.spec.ts', 'board.spec.ts'],
+    [undefined, 'board.spec.ts', 'board.spec.ts'],
+  ]) {
+    const report = JSON.stringify({
+      config: { rootDir },
+      suites: [{ specs: [{ title: 'check', file, tests: [{ status: 'unexpected' }] }] }],
+    });
+    const parsed = parseInputs({ reports: ['report'], files, readFile: () => report });
+    assert.equal(parsed.failures[0].file, expected);
+    assert.equal(parsed.failures[0].test, `${expected} › check`);
+  }
+});
 
 test('HS2-HAHX20 a single obvious culprit: the ticket that changed the failing test file ranks first', ROOT_TEST_OPTIONS, () => {
   const ranking = rankFailure(
