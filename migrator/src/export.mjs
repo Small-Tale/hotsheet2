@@ -525,7 +525,7 @@ async function tryBundled(work) {
  * Fallback for a datadir written by a PGLite newer than the bundle (e.g. PGLite
  * 0.5.x / PG18): let pglite-migrate fetch a pinned, hash-verified engine matching the
  * datadir on demand (opt-in; downloads ~9 MB, cached). Validated end-to-end against a
- * real PG18 datadir; the network fetch isn't exercised by the offline suite (HS2-82).
+ * real PG18 datadir; the network fetch isn't exercised by the offline suite (HS2-1V0XZB).
  */
 async function openViaPgliteMigrate(work) {
   const { openDataDir } = await import('pglite-migrate');
@@ -548,7 +548,7 @@ async function openViaPgliteMigrate(work) {
   const causes = failures.length ? ` Causes: ${failures.join('; ')}.` : '';
   throw new Error(
     'could not open this datadir: the bundled engine is a different Postgres major and ' +
-      "pglite-migrate's fetch-missing-engine did not yield a working engine. See docs/07 / HS2-82." +
+      "pglite-migrate's fetch-missing-engine did not yield a working engine. See docs/07 / HS2-1V0XZB." +
       causes,
   );
 }

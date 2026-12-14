@@ -168,7 +168,9 @@ describe('exportDatadir engine selection (HS2-D0V2NB)', () => {
     openDataDir
       .mockRejectedValueOnce(new Error('postgres refused'))
       .mockRejectedValueOnce(new Error('template1 refused'));
-    await expect(exportDatadir(hs, null)).rejects.toThrow(/postgres: postgres refused; template1: template1 refused/);
+    await expect(exportDatadir(hs, null)).rejects.toThrow(
+      'See docs/07 / HS2-1V0XZB. Causes: postgres: postgres refused; template1: template1 refused.',
+    );
     expect(openDataDir).toHaveBeenCalledTimes(2);
   });
 
