@@ -404,7 +404,12 @@ fn merge_checkout_page(
                     connection_id: store_id.clone(),
                 });
                 let (rows, typical_phases) = entry.read_index(|index| {
-                    Ok((index.query(&query)?, index.typical_phase_durations()?))
+                    let rows = index.query(&query)?;
+                    let phases = rows
+                        .iter()
+                        .filter_map(hotsheet_ticketing::phase_timing::row_estimate_phase);
+                    let typical = index.typical_phase_durations(phases)?;
+                    Ok((rows, typical))
                 })?;
                 // HS2-ZR8B4N: provisional and lost claims, read once for the batch.
                 let standings = hotsheet_ticketing::claim_gate::ClaimStandings::read(&entry.store);

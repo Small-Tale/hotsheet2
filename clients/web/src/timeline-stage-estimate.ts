@@ -1,11 +1,16 @@
 import { approximateDuration, claimEtaPresentation, isTicketActivelyWorkedOn } from './active-ticket-work';
-import type { TicketRow } from './api';
+import type { FullTicket } from './api';
 
 type StageEstimateTicket = Pick<
-  Partial<TicketRow>,
-  'status' | 'started_phase' | 'started_phase_since' | 'claim_eta_at' | 'claim_started_at'
+  Partial<FullTicket>,
+  | 'status'
+  | 'started_phase'
+  | 'started_phase_since'
+  | 'checkout_phase_estimate_ms'
+  | 'claim_eta_at'
+  | 'claim_started_at'
 > &
-  Pick<TicketRow, 'claimed_by' | 'claim_lease_expires_at'>;
+  Pick<FullTicket, 'claimed_by' | 'claim_lease_expires_at'>;
 
 /** The in-progress timeline stage's estimate: a short label and an explanatory title (HS2-ST6RN1). */
 export interface TimelineStageEstimate {
@@ -24,12 +29,10 @@ export interface TimelineStageEstimate {
  */
 export function timelineStageEstimate(
   ticket: StageEstimateTicket,
-  typicalByPhase: Readonly<Record<string, number>> | undefined,
   now = Date.now(),
 ): TimelineStageEstimate | undefined {
   if (ticket.status !== 'started' || !isTicketActivelyWorkedOn(ticket, now)) return undefined;
-  const phase = ticket.started_phase,
-    typical = phase ? typicalByPhase?.[phase] : undefined,
+  const typical = ticket.started_phase ? ticket.checkout_phase_estimate_ms : undefined,
     since = Date.parse(ticket.started_phase_since ?? '');
   if (typical !== undefined && Number.isFinite(typical) && typical > 0 && Number.isFinite(since)) {
     const deadline = since + typical,
@@ -50,11 +53,4 @@ export function timelineStageEstimate(
       remainingMs: eta.kind === 'estimate' ? Math.max(0, Date.parse(ticket.claim_eta_at ?? '') - now) : 0,
     };
   return { title: 'In progress; no estimate yet' };
-}
-
-/** Each phase's median wall time from a phase report, keyed by phase id (HS2-ST6RN1). */
-export function typicalPhaseDurations(report: {
-  phases: readonly { phase: string; wall: { median_ms: number } }[];
-}): Record<string, number> {
-  return Object.fromEntries(report.phases.map((row) => [row.phase, row.wall.median_ms]));
 }

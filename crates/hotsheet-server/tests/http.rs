@@ -33800,6 +33800,189 @@ async fn phase_report_routes_serve_the_cli_report_with_bounds() {
     assert!(missing.status().is_client_error(), "{}", missing.status());
 }
 
+#[tokio::test]
+async fn checkout_detail_estimates_phase_from_completed_history_in_linked_git_stores() {
+    use hotsheet_model::{StartedPhase, Status, Timestamp, Ulid};
+    use hotsheet_ticketing::{NewTicket, TicketPatch, ops};
+
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let primary = FsStore::init_git(root.join("primary"), &StoreMetadata::new("PRI")).unwrap();
+    let sibling = FsStore::init_git(root.join("sibling"), &StoreMetadata::new("SIB")).unwrap();
+    let seed = |store: &FsStore, spans: &[(u8, StartedPhase)], end: u8, status: Status| {
+        let id = Ulid::new();
+        let at = |minute| Timestamp::new(format!("2026-01-02T00:{minute:02}:00Z"));
+        let prefix = &store.metadata().unwrap().ticket_prefix;
+        ops::create(
+            store,
+            id,
+            prefix,
+            at(0),
+            NewTicket {
+                title: "Synthetic phase history".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for &(minute, phase) in spans {
+            ops::update(
+                store,
+                &id,
+                at(minute),
+                TicketPatch {
+                    status: Some(Status::Started),
+                    started_phase: Some(Some(phase)),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+        ops::update(
+            store,
+            &id,
+            at(end),
+            TicketPatch {
+                status: Some(status),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    };
+    use StartedPhase::{Planning, Working};
+    seed(
+        &primary,
+        &[(1, Working), (3, Planning), (4, Working)],
+        7,
+        Status::Completed,
+    );
+    seed(
+        &primary,
+        &[(1, Working), (51, Planning)],
+        52,
+        Status::Started,
+    );
+    seed(&sibling, &[(1, Working)], 9, Status::Completed);
+    seed(&sibling, &[(1, Working)], 12, Status::Completed);
+
+    let checkout = root.join("project");
+    std::fs::create_dir(&checkout).unwrap();
+    let router = app(AppState::new(primary.clone(), SECRET.into())
+        .unwrap()
+        .with_machine_home(root.join("machine"))
+        .with_checkout_registry(root.join("checkouts.json"))
+        .with_default_codex_home(root.join("no-codex-home")));
+    let request = async |method: &str, path: &str, body: Option<&str>, expected: StatusCode| {
+        let response = router
+            .clone()
+            .oneshot(authed(method, path, body))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected, "{method} {path}");
+        body_json(response).await
+    };
+    let registration = serde_json::json!({
+        "root": checkout, "alias": "history", "stores": [primary.root(), sibling.root()]
+    })
+    .to_string();
+    request(
+        "POST",
+        "/checkouts",
+        Some(&registration),
+        StatusCode::CREATED,
+    )
+    .await;
+    let live = request(
+        "POST",
+        "/tickets",
+        Some(r#"{"title":"Active ticket"}"#),
+        StatusCode::CREATED,
+    )
+    .await;
+    let id = live["id"].as_str().unwrap();
+    let detail_path = format!("/checkouts/history/tickets/{id}");
+    let claim_path = format!("{detail_path}/claim");
+
+    request(
+        "POST",
+        &claim_path,
+        Some(r#"{"worker":"phase-worker","eta":"45m"}"#),
+        StatusCode::OK,
+    )
+    .await;
+    let updated = request(
+        "PATCH",
+        &detail_path,
+        Some(r#"{"started_phase":"working"}"#),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(updated["started_phase_estimate_ms"], 3 * 60_000);
+    assert_eq!(updated["checkout_phase_estimate_ms"], 8 * 60_000);
+    let detail = request("GET", &detail_path, None, StatusCode::OK).await;
+    assert_eq!(
+        detail["checkout_phase_estimate_ms"],
+        updated["checkout_phase_estimate_ms"]
+    );
+    assert_eq!(
+        detail["started_phase_estimate_ms"],
+        updated["started_phase_estimate_ms"]
+    );
+    let page = request(
+        "GET",
+        "/checkouts/history/tickets?page_size=10",
+        None,
+        StatusCode::OK,
+    )
+    .await;
+    let row = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == id)
+        .unwrap();
+    assert_eq!(
+        row["started_phase_estimate_ms"],
+        detail["started_phase_estimate_ms"]
+    );
+    assert!(row.get("checkout_phase_estimate_ms").is_none());
+    let report = request(
+        "GET",
+        "/checkouts/history/phase-report",
+        None,
+        StatusCode::OK,
+    )
+    .await;
+    let working = report["phases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["phase"] == "working")
+        .unwrap();
+    assert_eq!(working["tickets"], 3);
+    assert_eq!(
+        working["wall"]["median_ms"],
+        detail["checkout_phase_estimate_ms"]
+    );
+
+    let unavailable = request(
+        "PATCH",
+        &detail_path,
+        Some(r#"{"started_phase":"integrating"}"#),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(unavailable.get("checkout_phase_estimate_ms").is_none());
+    assert_eq!(unavailable["claim_eta_at"], detail["claim_eta_at"]);
+    let inactive = request(
+        "PATCH",
+        &detail_path,
+        Some(r#"{"status":"completed"}"#),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(inactive.get("checkout_phase_estimate_ms").is_none());
+}
+
 /// HS2-Q1WCCY: `GET /confidence-report` serves the calibration report: each completion's
 /// reported score against what happened next, per rubric band.
 #[tokio::test]

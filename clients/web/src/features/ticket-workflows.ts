@@ -148,7 +148,7 @@ import {
   selectionVisibleInView,
   type TicketView,
 } from '../ticket-views';
-import { timelineStageEstimate, typicalPhaseDurations } from '../timeline-stage-estimate';
+import { timelineStageEstimate } from '../timeline-stage-estimate';
 import { trashEmptyLeftTickets, trashEmptySummary } from '../trash-empty-summary';
 import { ensureVideoPoster } from '../video-posters';
 import { reconcileWorkerTicketSelection } from '../worker-ticket-refresh';
@@ -507,9 +507,6 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   /** HS2-9WXBGF: the rows ticket actions resolve slugs against: the loaded list, then context rows. */
   const knownTicketRows = (projectId: string, listed = projectTabTicketRows(projectId)) =>
     withContextRows(listed, contextTicketRows?.(projectId) ?? []);
-  /** Each project's median phase durations for the in-progress timeline stage, loaded once (HS2-ST6RN1). */
-  const typicalPhasesByProject = signal<Record<string, Readonly<Record<string, number>>>>({});
-  const typicalPhaseLoads = new Set<string>();
   /** Rebase-and-retry attempts after a stale-token rejection before an edit is reported as failed. */
   const MAX_CONCURRENT_EDIT_RETRIES = 4;
   const FEEDBACK_ALREADY_RESOLVED = 'This feedback request was already resolved, so no response was sent.';
@@ -2178,9 +2175,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   function timeline(ticket: FullTicket) {
     const entries = ticketTimelineEntries(ticket),
       usage = timelineUsageLabels(entries, ticketUsageFor(ticket)),
-      current = project(),
       // The last entry is the stage under way while someone holds a live claim (HS2-ST6RN1).
-      inProgress = timelineStageEstimate(ticket, current ? typicalPhasesByProject.value[current.id] : undefined),
+      inProgress = timelineStageEstimate(ticket),
       // Each step's slice of the actual, or for an open ticket the estimated, total time (HS2-TE86WX).
       shares = timelineShares(
         entries.map((entry) => entry.timestamp),
@@ -2196,20 +2192,6 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       ...(inProgress && index === entries.length - 1 ? { inProgress } : {}),
       ...(shares[index] ? { share: shares[index] } : {}),
     }));
-  }
-  /** Load the project's phase medians once, the first time an actively worked ticket is shown (HS2-ST6RN1). */
-  async function loadTypicalPhases(ticket: FullTicket) {
-    const current = project();
-    if (!current || typicalPhaseLoads.has(current.id) || !timelineStageEstimate(ticket, undefined)) return;
-    typicalPhaseLoads.add(current.id);
-    try {
-      const report = await new Api(current.apiPath).checkoutPhaseReport(current.id);
-      typicalPhasesByProject.value = { ...typicalPhasesByProject.value, [current.id]: typicalPhaseDurations(report) };
-    } catch {
-      // The estimate is decoration: without history the stage falls back to the claim ETA, and the
-      // next time a ticket is shown may load it again.
-      typicalPhaseLoads.delete(current.id);
-    }
   }
   function timelineUsage(ticket: FullTicket) {
     return timelineUsageLabels(ticketTimelineEntries(ticket), ticketUsageFor(ticket)).breakdown;
@@ -2494,7 +2476,6 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         .catch(() => undefined);
     if (inspectorTab.value === 'code-review') void refreshCodeReview();
     void refreshTicketUsage();
-    void loadTypicalPhases(ticket);
   }
   /** Read the selected ticket's AI usage for the timeline; a provider without local metrics yields none. */
   async function refreshTicketUsage() {

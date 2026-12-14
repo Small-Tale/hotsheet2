@@ -105,8 +105,8 @@ pub struct ApiTicket {
     /// When the current Started phase began, derived from phase activity notes (HS2-YDGM04).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_phase_since: Option<String>,
-    /// Typical (median) duration of the current testing phase in this store, in
-    /// milliseconds; present only with at least three prior closed spans (HS2-YDGM04).
+    /// Typical (median) duration of the current Started phase in this store, in
+    /// milliseconds; present only with at least three prior closed spans (HS2-9AP3M3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_phase_estimate_ms: Option<u64>,
     pub worker_label: Option<String>,

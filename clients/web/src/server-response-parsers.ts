@@ -93,7 +93,6 @@ import type {
   OrchestrationToolCapacity,
   OrchestrationToolCapacityRow,
   PermissionRequest,
-  PhaseReport,
   PollResponse,
   ProjectTicketRef,
   ProjectTypeView,
@@ -785,6 +784,7 @@ export const parseStoredTicket = shape<FullTicket & { store: string; feedback_de
       }
     },
   },
+  { checkout_phase_estimate_ms: (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 },
 );
 
 export const parseProviderOutboxOperation = shape<ProviderOutboxOperation>(
@@ -1845,13 +1845,6 @@ export const parseCommandDefinition = shape<CommandDefinition>(
 );
 
 export const parseCustomView = shape<CustomView>('view', { id: isString, name: isString, query: isString });
-
-const parsePhaseStats = shape<PhaseReport['phases'][number]>('phase stats', {
-  phase: isString,
-  wall: (value) => isRecord(value) && isNumber(value.median_ms),
-});
-
-export const parsePhaseReport = shape<PhaseReport>('phase report', { phases: listOf(parsePhaseStats.check) });
 
 const parseCommandLaunch = shape<NonNullable<CommandRun['launch']>>(
   'command launch',

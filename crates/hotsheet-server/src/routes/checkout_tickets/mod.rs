@@ -37,7 +37,7 @@ use crate::{AppState, multistore, now, provider_overlay};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-use hotsheet_model::{CloseReason, Ticket, Ulid};
+use hotsheet_model::{CloseReason, Status, Ticket, Timestamp, Ulid};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::provider::canonical_native_id_matches;
 use hotsheet_ticketing::{
@@ -643,14 +643,61 @@ fn probe_provider_source(
 pub(crate) async fn get_checkout_ticket(
     State(state): State<AppState>,
     Path((reference, id)): Path<(String, String)>,
-) -> Result<Json<ResolvedTicket>, ApiError> {
+) -> Result<Json<CheckoutTicketDetail>, ApiError> {
     tokio::task::spawn_blocking(move || {
         let (checkout, _, mut resolved) = resolve_checkout_ticket(&state, &reference, &id)?;
         resolved.ticket = contextualize_api_ticket(resolved.ticket, &checkout.settings())?;
-        Ok(Json(resolved))
+        Ok(Json(checkout_ticket_detail(&state, &checkout.id, resolved)))
     })
     .await
     .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+}
+
+#[derive(Serialize)]
+pub(crate) struct CheckoutTicketDetail {
+    #[serde(flatten)]
+    pub(crate) resolved: ResolvedTicket,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checkout_phase_estimate_ms: Option<u64>,
+}
+
+fn checkout_ticket_detail(
+    state: &AppState,
+    reference: &str,
+    resolved: ResolvedTicket,
+) -> CheckoutTicketDetail {
+    let checkout_phase_estimate_ms = checkout_phase_estimate(state, reference, &resolved.ticket);
+    CheckoutTicketDetail {
+        resolved,
+        checkout_phase_estimate_ms,
+    }
+}
+
+fn checkout_phase_estimate(state: &AppState, reference: &str, ticket: &ApiTicket) -> Option<u64> {
+    if ticket.status != Status::Started
+        || ticket.started_phase_since.is_none()
+        || ticket.claimed_by.as_deref().is_none_or(str::is_empty)
+    {
+        return None;
+    }
+    let expiry = Timestamp::new(ticket.claim_lease_expires_at.as_deref()?).instant()?;
+    if expiry <= time::OffsetDateTime::now_utc() {
+        return None;
+    }
+
+    // Same Git source set and per-ticket sample rule as the explicit checkout phase report.
+    // An unavailable store or index leaves the optional estimate absent, so a readable
+    // ticket can still use its claim ETA.
+    let phase = ticket.started_phase?;
+    let mut samples = Vec::new();
+    for (_, entry) in checkout_entries(state, reference).ok()? {
+        samples.extend(
+            entry
+                .read_index(|index| index.completed_phase_durations(phase))
+                .ok()?,
+        );
+    }
+    hotsheet_ticketing::phase_timing::median_ms(samples)
 }
 
 pub(crate) async fn get_checkout_ticket_note_doctor(
@@ -955,10 +1002,14 @@ pub(crate) async fn update_checkout_ticket(
         return Ok((
             provider_timing_headers(timing, started.elapsed()),
             Json(CheckoutUpdateResult {
-                resolved: ResolvedTicket {
-                    store: source.connection_id.clone(),
-                    ticket: contextualize_api_ticket(ticket, &settings)?,
-                },
+                detail: checkout_ticket_detail(
+                    &state,
+                    &checkout.id,
+                    ResolvedTicket {
+                        store: source.connection_id.clone(),
+                        ticket: contextualize_api_ticket(ticket, &settings)?,
+                    },
+                ),
                 feedback_delivery,
             }),
         ));
@@ -1014,10 +1065,14 @@ pub(crate) async fn update_checkout_ticket(
     Ok((
         HeaderMap::new(),
         Json(CheckoutUpdateResult {
-            resolved: ResolvedTicket {
-                store: multistore::store_url_id(&entry.store),
-                ticket: contextualize_api_ticket(api, &settings)?,
-            },
+            detail: checkout_ticket_detail(
+                &state,
+                &checkout.id,
+                ResolvedTicket {
+                    store: multistore::store_url_id(&entry.store),
+                    ticket: contextualize_api_ticket(api, &settings)?,
+                },
+            ),
             feedback_delivery,
         }),
     ))
@@ -1026,7 +1081,7 @@ pub(crate) async fn update_checkout_ticket(
 #[derive(Serialize)]
 pub(crate) struct CheckoutUpdateResult {
     #[serde(flatten)]
-    resolved: ResolvedTicket,
+    detail: CheckoutTicketDetail,
     #[serde(skip_serializing_if = "Option::is_none")]
     feedback_delivery: Option<Delivery>,
 }

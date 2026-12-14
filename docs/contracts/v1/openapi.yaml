@@ -34955,6 +34955,12 @@ components:
           type: string
         started_phase_estimate_ms:
           type: integer
+        checkout_phase_estimate_ms:
+          type: integer
+          minimum: 0
+          description:
+            The median of eligible tickets' total time in this phase across the checkout's linked Git stores. Returned
+            by checkout ticket GET and PATCH when a Started ticket has a live claim and history is available.
         worker_label:
           anyOf:
             - type: string

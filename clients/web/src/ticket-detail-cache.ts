@@ -90,12 +90,13 @@ export function createTicketDetailCache(limit = TICKET_DETAIL_CACHE_LIMIT) {
 
 export type TicketDetailCache = ReturnType<typeof createTicketDetailCache>;
 
-/** Whether a background refresh returned the same revision the inspector already shows. */
+/** Whether a background refresh returned the same detail, including its derived estimate. */
 export function sameTicketRevision(shown: FullTicket, refreshed: FullTicket) {
   return (
     shown.qualified_id === refreshed.qualified_id &&
     shown.updated_at === refreshed.updated_at &&
     shown.concurrency_token === refreshed.concurrency_token &&
+    shown.checkout_phase_estimate_ms === refreshed.checkout_phase_estimate_ms &&
     shown.notes.length === refreshed.notes.length &&
     shown.attachments.length === refreshed.attachments.length
   );

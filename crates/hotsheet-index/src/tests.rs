@@ -137,6 +137,11 @@ fn phase(phase: StartedPhase) -> TicketPatch {
 #[test]
 fn typical_testing_durations_follow_upserts_deletes_and_rebuilds() {
     let (_dir, store, index) = seeded();
+    let typical = || {
+        index
+            .typical_phase_durations(hotsheet_ticketing::phase_report::PHASES)
+            .unwrap()
+    };
     let ids = ["01ARZ3NDEKTSV4RRFFQ69G5FB0", "01ARZ3NDEKTSV4RRFFQ69G5FB1"];
     // Two closed final-testing spans (4m, 8m): below the three-span threshold.
     for (id, end) in ids
@@ -152,7 +157,7 @@ fn typical_testing_durations_follow_upserts_deletes_and_rebuilds() {
         );
         phase_step(&store, &index, id, end, phase(StartedPhase::Working));
     }
-    assert!(index.typical_phase_durations().unwrap().is_empty());
+    assert!(typical().is_empty());
     // A third span (6m) re-entering on the first ticket reaches the threshold: median 6m.
     phase_step(
         &store,
@@ -167,10 +172,7 @@ fn typical_testing_durations_follow_upserts_deletes_and_rebuilds() {
         row.started_phase_since.as_deref(),
         Some("2026-08-19T02:00:00Z")
     );
-    assert!(
-        index.typical_phase_durations().unwrap().is_empty(),
-        "open span excluded"
-    );
+    assert!(typical().is_empty(), "open span excluded");
     phase_step(
         &store,
         &index,
@@ -181,15 +183,82 @@ fn typical_testing_durations_follow_upserts_deletes_and_rebuilds() {
             ..Default::default()
         },
     );
-    let typical = index.typical_phase_durations().unwrap();
-    assert_eq!(typical.get(&StartedPhase::FinalTesting), Some(&360_000));
-    assert_eq!(typical.get(&StartedPhase::InitialTesting), None);
+    let before_rebuild = typical();
+    assert_eq!(
+        before_rebuild.get(&StartedPhase::FinalTesting),
+        Some(&360_000)
+    );
+    assert_eq!(before_rebuild.get(&StartedPhase::InitialTesting), None);
     // Rebuild derives the same spans from the files.
     index.rebuild_from_store(&store).unwrap();
-    assert_eq!(index.typical_phase_durations().unwrap(), typical);
+    assert_eq!(typical(), before_rebuild);
     // Removing a ticket drops its spans below the threshold again.
     index.delete(&ulid(ids[1])).unwrap();
-    assert!(index.typical_phase_durations().unwrap().is_empty());
+    assert!(typical().is_empty());
+}
+
+#[test]
+fn completed_phase_totals_exclude_unhealthy_sources_and_restore_with_repair() {
+    let (_dir, store, index) = seeded();
+    let id = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
+    for (at, current_phase) in [
+        ("2026-08-19T01:00:00Z", StartedPhase::Working),
+        ("2026-08-19T01:03:00Z", StartedPhase::Planning),
+        ("2026-08-19T01:04:00Z", StartedPhase::Working),
+        ("2026-08-19T01:06:00Z", StartedPhase::FinalTesting),
+    ] {
+        phase_step(&store, &index, id, at, phase(current_phase));
+    }
+    let sample = || {
+        index
+            .completed_phase_durations(StartedPhase::Working)
+            .unwrap()
+    };
+    assert!(
+        sample().is_empty(),
+        "open ticket with closed spans is ineligible"
+    );
+    phase_step(
+        &store,
+        &index,
+        id,
+        "2026-08-19T01:07:00Z",
+        TicketPatch {
+            status: Some(Status::Completed),
+            ..Default::default()
+        },
+    );
+    assert_eq!(sample(), vec![300_000], "repeat spans form one sample");
+    let mut ticket = store.read_ticket(&ulid(id)).unwrap();
+    let completed = ticket.completed_at.clone();
+    ticket.status = Status::Verified;
+    store.write_ticket(&ticket).unwrap();
+    index.reconcile(&store).unwrap();
+    assert_eq!(sample(), vec![300_000]);
+    ticket.status = Status::Archive;
+    ticket.completed_at = Some(Timestamp::new("legacy missing completion"));
+    store.write_ticket(&ticket).unwrap();
+    index.reconcile(&store).unwrap();
+    assert!(sample().is_empty());
+    ticket.completed_at = completed;
+    let path = store.write_ticket(&ticket).unwrap();
+    index.rebuild_from_store(&store).unwrap();
+    assert_eq!(sample(), vec![300_000]);
+
+    let healthy_bytes = std::fs::read(&path).unwrap();
+    std::fs::write(&path, "unparseable synthetic ticket").unwrap();
+    index.reconcile(&store).unwrap();
+    assert!(sample().is_empty());
+    assert!(
+        index
+            .query(&TicketQuery::default())
+            .unwrap()
+            .iter()
+            .any(|row| row.id == id)
+    );
+    std::fs::write(&path, healthy_bytes).unwrap();
+    index.reconcile(&store).unwrap();
+    assert_eq!(sample(), vec![300_000]);
 }
 
 #[test]
@@ -3306,8 +3375,9 @@ fn derived_feedback_projection_is_pinned_to_index_schema_version_hs2_4zfb8k() {
         // mid-line note no longer needs feedback (HS2-RG6Z9H); 27: the milestone and due
         // date columns (HS2-A820C1); 28: cached timestamp sort keys (HS2-6G4M4D); 29: FTS
         // multi-valued columns separate values with U+001F for the substring match (HS2-7TYHES).
-        // 30: literal trigram text search (HS2-H5RN1C).
-        (30, vec![true, false, true, false, true, false]),
+        // 30: literal trigram text search (HS2-H5RN1C); 31: all Started-phase spans
+        // and phase-report eligibility (HS2-9AP3M3).
+        (31, vec![true, false, true, false, true, false]),
         "feedback_needed derivation changed: bump the index SCHEMA_VERSION (HS2-4ZFB8K)"
     );
 }
