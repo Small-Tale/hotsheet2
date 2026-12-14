@@ -163,7 +163,17 @@ async function realFixture() {
   await backupGit(store, ['config', 'user.email', 'hotsheet@example.invalid']);
   await backupGit(store, ['commit', '--allow-empty', '-m', 'Before import']);
   const beforeImport = await backupGit(store, ['rev-parse', 'HEAD']);
-  await writeFile(resolve(store, 'hotsheet-store.json'), '{}');
+  // The importer creates a supported store before recording completion.
+  await writeFile(
+    resolve(store, 'hotsheet-store.json'),
+    JSON.stringify({
+      schemaVersion: 'hotsheet/v3-random-suffix-shards',
+      ticketPrefix: 'HS',
+      idStrategy: 'ulid',
+      shard: 'id-suffix-2',
+      instanceId: '01ARZ3NDEKTSV4RRFFQ69G5FAV',
+    }),
+  );
   await writeFile(resolve(store, 'hotsheet-hs1-import.json'), JSON.stringify({ sourceProject: root }));
   await mkdir(resolve(store, 'attachments'));
   await writeFile(resolve(store, 'attachments/proof.png'), 'Imported payload');
