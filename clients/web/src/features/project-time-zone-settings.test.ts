@@ -27,8 +27,6 @@ function deferredClient() {
   };
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 describe('project time zone settings controller (HS2-SZF152)', () => {
   it('loads the zone in effect, then a choice shows at once and saves', async () => {
     const { client, reads, saves } = deferredClient();
@@ -156,7 +154,7 @@ describe('project time zone settings controller (HS2-SZF152)', () => {
     expect(settings.view('a').diagnostic).toBe('');
   });
 
-  it('reports a failed read, ignores a project that is no longer open, and resets', async () => {
+  it.each(['answer', 'error'] as const)('reports a failed read and ignores a late %s after reset', async (outcome) => {
     const { client, reads } = deferredClient();
     let open = true;
     const settings = createProjectTimeZoneSettings({ client: () => (open ? client : undefined) });
@@ -164,13 +162,24 @@ describe('project time zone settings controller (HS2-SZF152)', () => {
     reads[0].reject(new Error('offline'));
     await loaded;
     expect(settings.view('p')).toMatchObject({ message: 'offline', loading: false });
+
+    const pending = settings.refresh('p');
     open = false;
     await settings.refresh('p');
     await settings.save('p', 'UTC');
-    expect(client.timeZoneSettings).toHaveBeenCalledTimes(1);
+    expect(client.timeZoneSettings).toHaveBeenCalledTimes(2);
     expect(client.saveTimeZoneSettings).not.toHaveBeenCalled();
     settings.reset();
     expect(settings.states.value).toEqual({});
-    await flush();
+    if (outcome === 'answer') reads[1].resolve({ time_zone: 'Europe/Berlin' });
+    else reads[1].reject(new Error('stale read failure'));
+    await pending;
+    expect(settings.states.value).toEqual({});
+
+    open = true;
+    const reopened = settings.refresh('p');
+    reads[2].resolve({ time_zone: 'Asia/Tokyo' });
+    await reopened;
+    expect(settings.view('p')).toEqual({ timeZone: 'Asia/Tokyo', loading: false, message: '', diagnostic: '' });
   });
 });
