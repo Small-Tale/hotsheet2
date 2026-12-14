@@ -1010,7 +1010,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       tests/cli.rs, tests/migrate.rs #  E2E for each binary (assert_cmd)
       src/dispatch/terminal_brokers.rs # HS2-RHJ221 `terminal-brokers prune [--min-age-hours] [--json]`: headless safe prune of stale detached-broker namespaces
       src/dispatch/host_doctor.rs # HS2-V0WMCD `doctor host`: bounded, content-free bootstrap, broker, FSEvents, and DNS report
-      src/dispatch/terminal_relay.rs # HS2-HYF56Y `terminal-relay install|status|uninstall [--server] [--json]`: headless macOS relay LaunchAgent workflow (the desktop app runs the same install)
+      src/dispatch/terminal_relay.rs # HS2-HYF56Y macOS terminal-relay LaunchAgent commands: install/status [--server] [--json], uninstall [--json] (desktop uses the same install)
       tests/terminal_relay.rs # HS2-HYF56Y headless install/idempotent reinstall/status/uninstall against a fake launchctl that starts the real relay; no-desktop-session refusal writes nothing
       tests/git_env_isolation.rs # real hotsheet-cli under hook-style GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE aimed at a sentinel repo: init/new/edit/sync touch only the store (HS2-RRD417)
       tests/plugin_conformance.rs #  HS2-64 hard gate: every plugin (builtin + on-disk) validated — capabilities + headless-setup E2E; a new tool inherits it by existing
