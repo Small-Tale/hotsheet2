@@ -10,7 +10,6 @@
     "crates/hotsheet-aitools/src/system.rs": 1,
     "crates/hotsheet-cli/src/bin/hotsheet-migrate.rs": 1,
     "crates/hotsheet-cli/src/dispatch/claims.rs": 1,
-    "crates/hotsheet-cli/src/dispatch/claude_status_line.rs": 2,
     "crates/hotsheet-cli/src/dispatch/job_github.rs": 1,
     "crates/hotsheet-cli/src/dispatch/job_run.rs": 1,
     "crates/hotsheet-cli/src/dispatch/providers.rs": 1,

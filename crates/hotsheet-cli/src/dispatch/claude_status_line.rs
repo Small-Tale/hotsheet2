@@ -39,6 +39,7 @@ pub(crate) fn run(command: &[OsString]) -> Result<()> {
         if let Some(mut input) = child.stdin.take()
             && input.write_all(&prefix).is_ok()
         {
+            // The child's exit status remains authoritative after a partial copy.
             let _ = io::copy(&mut source, &mut input);
         }
         Some(child.wait()?)
@@ -74,6 +75,7 @@ fn report(reading: &ClaudeStatusLineReport) {
     // Delivery is best effort. Keep the credential in this request header and the
     // report out of output so telemetry never changes the displayed status line.
     if let Ok(body) = serde_json::to_vec(reading) {
+        // A delivery failure affects this sample only. Each invocation reports independently.
         let _ = client
             .post(url)
             .header("X-Hotsheet-Secret", &secret)
