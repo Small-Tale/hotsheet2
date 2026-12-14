@@ -1,5 +1,7 @@
 //! Real CLI coverage of machine query refusals before remote registry resolution.
 
+#[path = "../../test-support/coverage_profile.rs"]
+mod coverage_profile;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -14,6 +16,10 @@ fn assert_refusal(home: &Path, args: &[&str], code: i32, diagnostics: &[&str]) {
         .args(["remote", "machine", "01ARZ3NDEKTSV4RRFFQ69G5FAV"])
         .args(args)
         .env_clear()
+        .env(
+            coverage_profile::ENV,
+            coverage_profile::child_path(home.join("remote-arguments-%p-%m.profraw")),
+        )
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("HOTSHEET_HOME", home)

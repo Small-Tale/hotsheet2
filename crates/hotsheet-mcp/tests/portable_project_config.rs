@@ -1,5 +1,7 @@
 //! A committed MCP entry resolves the code project, including from a nested directory.
 
+#[path = "../../test-support/coverage_profile.rs"]
+mod coverage_profile;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -422,6 +424,10 @@ fn hs2_pn848f_claude_local_override_launches_under_a_gui_path_from_another_direc
         .args(&args)
         .current_dir(&elsewhere)
         .env_clear()
+        .env(
+            coverage_profile::ENV,
+            coverage_profile::child_path(root.path().join("portable-mcp-%p-%m.profraw")),
+        )
         .env("PATH", gui_path)
         .env("HOTSHEET_HOME", &home);
     // Windows sockets need SystemRoot even in a minimal environment (HS2-AMAQSV).

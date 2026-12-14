@@ -1276,6 +1276,11 @@ fast for an idle client. Two rules follow:
   tables, excludes workspace build outputs from its dependency cache, and reports
   filesystem capacity around collection. The cache uses a fresh key so it cannot
   restore earlier target archives (HS2-3SF6DQ).
+  Fixtures that clear the environment of an instrumented native child pass only the
+  runner's `LLVM_PROFILE_FILE` through the fixture's allowlist. Resolve a relative
+  pattern from the test runner's directory before setting the child's working directory
+  so the collector can find the profile after fixture cleanup. With an absent or empty
+  setting, use the fixture's own temporary destination (HS2-7Y771Q).
   A scheduled, creds-gated **`Live tier`** workflow (`live.yml`, nightly + manual
   dispatch) runs the `#[ignore]` live
   codex/claude turns (`HOTSHEET_CODEX_LIVE`/`HOTSHEET_CLAUDE_LIVE`) only on a runner

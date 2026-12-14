@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+#[path = "../../../../../test-support/coverage_profile.rs"]
+mod coverage_profile;
+
 #[derive(Clone, Default)]
 struct Memory {
     values: Arc<Mutex<BTreeMap<String, String>>>,
@@ -623,6 +626,10 @@ impl ChildOwner {
             ])
             // No inherited Git locators, native opt-ins, account tokens or home.
             .env_clear()
+            .env(
+                coverage_profile::ENV,
+                coverage_profile::child_path(root.join("owned-key-metadata-%p-%m.profraw")),
+            )
             .env("HOME", root)
             .env("CODEX_HOME", root)
             .env("HOTSHEET_HOME", root)
