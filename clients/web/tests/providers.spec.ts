@@ -42,8 +42,10 @@ import { openGlobalDashboard } from './global-dashboards';
 import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject, projectTab, ticketListLoaded } from './open-mocked-project';
 import {
+  assertPhoneInspectorRoundTrips,
   assertPhoneReaderCoversWorkspaceStars,
   backOnPhone,
+  expectDroppedPhoneInspector,
   expectPhoneLayoutSettled,
   openTicketOnPhone,
   phoneReaderViews,
@@ -15623,7 +15625,7 @@ test('renders an uncached ticket from its list row while the full detail loads (
   await page.screenshot({ path: 'target/visual-captures/hs2-15833w-loaded-390.png' });
 });
 
-test('pushes an uncached ticket row-backed partial detail onto the terminal rail while it loads (HS2-1ABEYX)', async ({
+test('pushes an uncached ticket row-backed partial detail onto the terminal rail while it loads (HS2-1ABEYX, HS2-G9R4WG)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -15662,10 +15664,13 @@ test('pushes an uncached ticket row-backed partial detail onto the terminal rail
   await expect(third).not.toHaveAttribute('data-content-loading', 'true');
   // A phone drops the Workspace Grid ticket rail and its toggle (HS2-AZTESX decision 8); the grid keeps
   // the whole work area, and the rail returns on a desktop.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole('button', { name: 'Show ticket rail' })).toHaveCount(0);
-  await expect(rail).toHaveCount(0);
-  await expect(page.locator('#app-compact-navigation [data-nav-key="inspector"]')).toHaveCount(0);
+  const grid = page.getByRole('region', { name: 'Workspace Grid' });
+  for (const width of [768, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(grid).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show ticket rail' })).toHaveCount(0);
+    await expectDroppedPhoneInspector(page);
+  }
   await page.screenshot({ path: 'target/visual-captures/hs2-1abeyx-rail-dropped-390.png' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(rail).toBeVisible();
@@ -25135,7 +25140,9 @@ test('identifies a ticket from newer HS2 as upgrade-required instead of corrupt'
   await expect(inspector.getByRole('button', { name: 'Attempt AI repair' })).toHaveCount(0);
 });
 
-test('lays the corrupt row icon beside its text for a real server diagnostic (HS2-SJVM8C)', async ({ page }) => {
+test('lays the corrupt row icon beside its text for a real server diagnostic (HS2-SJVM8C, HS2-G9R4WG)', async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
   try {
@@ -25174,7 +25181,7 @@ test('lays the corrupt row icon beside its text for a real server diagnostic (HS
     const corrupt = page.locator('[data-component="corrupt-ticket-row"]');
     await expect(corrupt).toContainText(created.slug);
     await expect(corrupt.locator('[data-component="summary-row"][role="group"]')).toHaveCount(1);
-    for (const width of [1280, 390]) {
+    for (const width of [1280, 768, 390]) {
       await page.setViewportSize({ width, height: 900 });
       if (width < 1024) await expect(page.getByRole('button', { name: 'Show Project Sidebar' })).toBeVisible();
       await expect(corrupt).toBeInViewport({ ratio: 1 });
@@ -25223,8 +25230,17 @@ test('lays the corrupt row icon beside its text for a real server diagnostic (HS
       await expect.poll(pickerLabel).toBe('Ticket errors');
       await expect(corrupt).toContainText(created.slug);
       await waitForSettledMotion(page);
-      await page.screenshot({ path: test.info().outputPath('hs2-0vpmfs-picker-ticket-errors-390.png') });
+      await page.screenshot({ path: test.info().outputPath(`hs2-0vpmfs-picker-ticket-errors-${width}.png`) });
+      const recovery = corrupt.getByRole('button', { name: `Open recovery for ${created.slug}` });
+      const inspector = phoneTopView(page).locator('[data-component="corrupt-ticket-inspector"]');
+      await assertPhoneInspectorRoundTrips(page, {
+        open: () => recovery.click(),
+        content: inspector.getByText(`${created.id}.md`, { exact: false }),
+        parent: recovery,
+        capture: `ticket-recovery-${width}`,
+      });
     }
+    await page.setViewportSize({ width: 1280, height: 900 });
     await corrupt.getByRole('button', { name: `Open recovery for ${created.slug}` }).click();
     await expect(page.locator('[data-component="corrupt-ticket-inspector"]')).toContainText(`${created.id}.md`);
   } finally {
@@ -40498,7 +40514,7 @@ test('shows and resolves cross-project permission notifications with badges and 
   await expect(page.getByText('allowed this kind of request')).toBeVisible();
 });
 
-test('shows equally timed permission decisions in newest recorded order', async ({ page }) => {
+test('shows equally timed permission decisions in newest recorded order (HS2-G9R4WG)', async ({ page }) => {
   const resolvedAt = Date.now() - 1_000;
   await page.addInitScript(
     (items) => {
@@ -40551,10 +40567,12 @@ test('shows equally timed permission decisions in newest recorded order', async 
   await waitForSettledMotion(page);
   await expect(cards.nth(0)).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: 'target/visual-captures/hs2-erc966-history-wide.png' });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
-  await waitForSettledMotion(page);
-  await expect(cards.nth(0)).toBeInViewport({ ratio: 1 });
+  for (const width of [768, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectDroppedPhoneInspector(page);
+    await waitForSettledMotion(page);
+    await expect(cards.nth(0)).toBeInViewport({ ratio: 1 });
+  }
   await page.screenshot({ path: 'target/visual-captures/hs2-erc966-history-phone.png' });
 });
 

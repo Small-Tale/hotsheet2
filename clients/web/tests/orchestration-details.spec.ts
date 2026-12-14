@@ -23,6 +23,7 @@ import {
   type Ticket,
   visualPass,
 } from './orchestration-real-fixtures';
+import { assertPhoneInspectorRoundTrips, phoneTopView } from './phone-stack';
 import { waitForSettledMotion } from './settled-motion';
 
 const execute = promisify(execFile);
@@ -80,6 +81,35 @@ test('HS2-15G5T4 the card inspector’s Plan section reads the readiness plan', 
       check: () => expect(section).toContainText('In progress'),
       atPhone: () => view.locator(`[data-ticket-slug="${plan.first.slug}"]`).click(),
     });
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-G9R4WG the phone Orchestration card opens and pops its inspector', async ({ page }) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    await orchestrateSelf(server);
+    const plan = await planTwoSteps(server);
+    await plan.dispatch();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openOrchestration(page, server);
+    const board = page.locator('[data-orchestration-view="true"]');
+    const card = board.locator(`[data-ticket-slug="${plan.first.slug}"]`);
+    const inspector = phoneTopView(page).locator('[data-orchestration-inspector]');
+    const inProgress = inspector.locator('[data-orchestration-section="Plan"]').getByText('In progress');
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await assertPhoneInspectorRoundTrips(page, {
+        open: () => card.click(),
+        content: inProgress,
+        parent: card,
+        capture: `orchestration-card-${width}`,
+      });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(board).toHaveAttribute('data-layout', 'grid');
   } finally {
     await server.stop(page);
   }
