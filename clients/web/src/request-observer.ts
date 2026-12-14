@@ -14,6 +14,8 @@ export type RequestObserver = (
   path: string,
 ) => ((response: Response | undefined, milestones: RequestMilestones) => void) | undefined;
 
+// The development monitor owns this slot across API clients. In-flight requests keep their
+// captured callbacks, and a disposer cannot clear a different observer.
 let observer: RequestObserver | undefined;
 
 /** Install the observer; the returned function removes it again. */
