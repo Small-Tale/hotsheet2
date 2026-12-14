@@ -146,6 +146,35 @@ describe('HS2-RH6AJ3 createDriveContextReadings', () => {
     expect(readings.readings.value).toEqual({});
   });
 
+  it('resyncs only the open chats in the recovering project', async () => {
+    const read = vi
+      .fn<DriveUsageReader>()
+      .mockResolvedValueOnce(usage(context({ used_tokens: 10 })))
+      .mockResolvedValueOnce(usage(context({ used_tokens: 20 })))
+      .mockResolvedValueOnce(usage(context({ used_tokens: 30 })))
+      .mockResolvedValueOnce(usage(context({ used_tokens: 40 })));
+    const readings = createDriveContextReadings(read);
+    await readings.ensure('recovering', 'shared');
+    await readings.ensure('recovering', 'other');
+    await readings.ensure('recovering', 'closed');
+    await readings.ensure('independent', 'shared');
+    readings.forget('recovering', 'closed');
+
+    read.mockClear();
+    read.mockImplementation((_project, connection) =>
+      Promise.resolve(usage(context({ used_tokens: connection === 'shared' ? 100 : 200 }))),
+    );
+    await readings.resync('recovering');
+
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledWith('recovering', 'shared');
+    expect(read).toHaveBeenCalledWith('recovering', 'other');
+    expect(readings.reading('recovering', 'shared')?.used_tokens).toBe(100);
+    expect(readings.reading('recovering', 'other')?.used_tokens).toBe(200);
+    expect(readings.reading('recovering', 'closed')).toBeUndefined();
+    expect(readings.reading('independent', 'shared')?.used_tokens).toBe(40);
+  });
+
   it('drops a reply that lands after the chat closed or the readings were disposed', async () => {
     const pending = deferred<DriveProviderUsage>();
     const readings = createDriveContextReadings(() => pending.promise);
