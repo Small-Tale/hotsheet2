@@ -21,6 +21,7 @@ struct FakeJira {
     title: Mutex<String>,
     revision: Mutex<u32>,
     timeout_after_write: AtomicBool,
+    acknowledge_without_write_once: AtomicBool,
     rate_limit_once: AtomicBool,
     reject_once: AtomicBool,
     offline_once: AtomicBool,
@@ -38,6 +39,7 @@ impl Default for FakeJira {
             title: Mutex::new("Remote title".into()),
             revision: Mutex::new(1),
             timeout_after_write: AtomicBool::default(),
+            acknowledge_without_write_once: AtomicBool::default(),
             rate_limit_once: AtomicBool::default(),
             reject_once: AtomicBool::default(),
             offline_once: AtomicBool::default(),
@@ -81,6 +83,16 @@ impl GitHubTransport for FakeJira {
                     status: 429,
                     headers: HashMap::from([("retry-after".into(), "1".into())]),
                     body: "rate limited".into(),
+                });
+            }
+            if self
+                .acknowledge_without_write_once
+                .swap(false, Ordering::SeqCst)
+            {
+                return Ok(HttpResponse {
+                    status: 204,
+                    headers: HashMap::new(),
+                    body: String::new(),
                 });
             }
             *self.title.lock().unwrap() =
@@ -1047,6 +1059,95 @@ async fn same_operation_id_retried_across_every_dispatch_state_is_one_remote_wri
     let (changed, _) = queue(&server, json!([edit("same", "Different")])).await;
     assert!(changed.is_client_error(), "{changed}");
     assert_eq!(*fake.title.lock().unwrap(), "Retried intent");
+}
+
+#[tokio::test]
+async fn hs2_mx68z0_success_with_stale_readback_requires_an_explicit_retry() {
+    const OPERATION: &str = "stale-acknowledgement";
+    const INTENT: &str = "Keep this local title";
+
+    let dir = tempfile::tempdir().unwrap();
+    FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let fake = Arc::new(FakeJira::default());
+    let state = outbox_state(dir.path(), &fake);
+    let server = app(state.clone());
+    let operations = || json!([edit(OPERATION, INTENT)]);
+    let ticket_uri = format!("/providers/{CONNECTION}/tickets/{NATIVE_ID}");
+    let read_ticket = || {
+        let server = server.clone();
+        let request = request("GET", &ticket_uri, None);
+        async move {
+            let response = server.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            json_body(response).await
+        }
+    };
+
+    assert_eq!(queue(&server, operations()).await.0, StatusCode::ACCEPTED);
+    fake.acknowledge_without_write_once
+        .store(true, Ordering::SeqCst);
+    assert_eq!(dispatch_jira_at(&state, 100).await.unwrap(), 1);
+    assert_eq!(put_count(&fake), 1);
+    assert_eq!(*fake.title.lock().unwrap(), "Remote title");
+
+    let response = server
+        .clone()
+        .oneshot(request(
+            "GET",
+            &format!("/providers/{CONNECTION}/outbox"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let statuses = json_body(response).await;
+    assert_eq!(statuses.as_array().unwrap().len(), 1);
+    let attention = &statuses[0];
+    assert_eq!(attention["operation_id"], OPERATION);
+    assert_eq!(attention["connection_id"], CONNECTION);
+    assert_eq!(attention["native_id"], NATIVE_ID);
+    assert_eq!(attention["state"], "needs_attention");
+    assert_eq!(attention["attempts"], 1);
+    assert_eq!(
+        attention["last_error"],
+        "provider acknowledgement did not contain local intent"
+    );
+    assert_eq!(attention["conflict"]["title"], "Remote title");
+    let pending = read_ticket().await;
+    assert_eq!(pending["title"], INTENT);
+    assert_eq!(pending["pending_operation_ids"], json!([OPERATION]));
+
+    // A repeat admission leaves the attention row unclaimable, even on a later pass.
+    let (status, repeated) = queue(&server, operations()).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(repeated[0]["operation_id"], OPERATION);
+    assert_eq!(repeated[0]["state"], "needs_attention");
+    assert_eq!(dispatch_jira_at(&state, 10_000).await.unwrap(), 0);
+    assert_eq!(put_count(&fake), 1);
+
+    let response = server
+        .clone()
+        .oneshot(request(
+            "POST",
+            &format!("/providers/{CONNECTION}/outbox/{OPERATION}"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let retry = json_body(response).await;
+    assert_eq!(retry["operation_id"], OPERATION);
+    assert_eq!(retry["state"], "queued");
+    assert_eq!(dispatch_jira_at(&state, 10_001).await.unwrap(), 1);
+    assert_eq!(put_count(&fake), 2);
+    assert_eq!(*fake.title.lock().unwrap(), INTENT);
+    assert_eq!(
+        outbox(&server).await,
+        [(OPERATION.into(), "confirmed".into(), 2)]
+    );
+    let confirmed = read_ticket().await;
+    assert_eq!(confirmed["title"], INTENT);
+    assert!(confirmed.get("pending_operation_ids").is_none());
 }
 
 #[tokio::test]
