@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { expect, type Page, test } from '@playwright/test';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
+import { stepOfCard } from '../src/orchestration-timeline-board';
 import { fakeGithubActions } from './fake-github-actions';
 import {
   capture,
@@ -711,11 +712,17 @@ test('HS2-A7YCB2 Link Again watches a CI gate the provider kept ending, and word
     await expect(events).toContainText('CI gate: passed');
     await expect(events).not.toContainText(/Gate( ·|$)/);
     await capture(page, 'hs2-a7ycb2', 'linked-again-passed-1440');
+    const stepId = stepOfCard((await card.getAttribute('data-ticket-qualified-id')) ?? undefined);
+    if (!stepId) throw new Error('The Link Again card did not expose a step identity');
     await visualPass(page, 'hs2-7njn7s', 'gate-events', {
       show: events,
       check: () => expect(events).toContainText('CI gate: passed'),
       atPhone: () => card.click(),
     });
+    // HS2-X0NS72: the phone inspector can still be mounted when the viewport first returns to desktop.
+    const desktopInspector = page.locator('#app-right-rail [data-orchestration-inspector]');
+    await expect(desktopInspector).toHaveAttribute('data-orchestration-inspector', stepId);
+    await expect(desktopInspector.locator('[data-orchestration-section="Events"]')).toContainText('CI gate: passed');
     await visualPass(page, 'hs2-n9bfhw', 'gate-settled', {
       show: events,
       check: () => expect(runSection).not.toContainText('Not verified'),
