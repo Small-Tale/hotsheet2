@@ -3,6 +3,8 @@
 use assert_cmd::Command;
 use std::{path::Path, time::Duration};
 
+#[path = "../../test-support/coverage_profile.rs"]
+mod coverage_profile;
 #[path = "../../test-support/first_launch.rs"]
 mod first_launch;
 #[path = "../../test-support/workspace_bin.rs"]
@@ -22,6 +24,10 @@ fn command(root: &Path, home: &Path) -> Command {
     }
     command
         .current_dir(root)
+        .env(
+            coverage_profile::ENV,
+            coverage_profile::child_path(root.join("cli-key-metadata-%p-%m.profraw")),
+        )
         .env("HOME", root.join("user"))
         .env("USERPROFILE", root.join("user"))
         .env("HOTSHEET_HOME", home)

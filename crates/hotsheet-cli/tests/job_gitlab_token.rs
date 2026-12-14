@@ -6,6 +6,8 @@
 //! `glab` to an executable image, not a script.
 #![cfg(unix)]
 
+#[path = "../../test-support/coverage_profile.rs"]
+mod coverage_profile;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -23,6 +25,10 @@ fn status(home: &Path, path: &Path, api: &str, environment: Option<&str>) -> (Va
     command
         .args(["job", "watch", "status"])
         .env_clear()
+        .env(
+            coverage_profile::ENV,
+            coverage_profile::child_path(path.join("job-gitlab-%p-%m.profraw")),
+        )
         .env("HOME", home)
         .env("HOTSHEET_HOME", home)
         .env("PATH", path)

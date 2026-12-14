@@ -7,6 +7,8 @@ use assert_cmd::Command;
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 
+#[path = "../../test-support/coverage_profile.rs"]
+mod coverage_profile;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -18,6 +20,10 @@ fn isolated_command(home: &Path) -> Command {
     }
     command
         .current_dir(home)
+        .env(
+            coverage_profile::ENV,
+            coverage_profile::child_path(home.join("provider-billing-%p-%m.profraw")),
+        )
         .env("HOTSHEET_HOME", home)
         .env("HOTSHEET_NATIVE_SECRETS", "deny")
         .timeout(Duration::from_secs(20));

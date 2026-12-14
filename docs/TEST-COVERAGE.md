@@ -4560,6 +4560,7 @@ HS2-Q939Y2 extends `setup_diagnose_is_read_only_and_predicts_refresh_paths` to c
 | Report a malformed checkout registry as invalid and preserve its raw bytes (HS2-9N8KVR)                                     | —                                                 | `crates/hotsheet-cli/tests/cli.rs # setup_diagnose_is_read_only_and_predicts_refresh_paths` checks invalid status and fixture bytes              | —                                                                                                                                   |
 
 `crates/hotsheet-cli/tests/setup_diagnose_registry.rs # HS2-A119JD` adds offline CLI checks for an unreadable registry, a mismatched project or store, and a matching registration. Diagnosis predicts the exact registry write for an incomplete link while preserving every fixture file.
+The same suite checks absolute and runner-relative profile patterns and the fixture-owned fallback for absent and empty settings (HS2-7Y771Q). The existing CLI, server, MCP and metadata-owner fixture flows use the shared test-only destination when they clear a native child's environment. Instrumented CI collects those child profiles from the runner's coverage directory after the temporary fixtures are removed.
 
 ### Unparsable AI-tool configs are never replaced (HS2-RMQ5XX)
 

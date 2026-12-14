@@ -1,5 +1,7 @@
 //! Offline CLI coverage of checkout registry diagnosis and proposed registration writes.
 
+#[path = "../../test-support/coverage_profile.rs"]
+mod coverage_profile;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -34,12 +36,6 @@ fn registry_for(project: &Path, store: &Path) -> Vec<u8> {
 
 fn diagnose(home: &Path, store: &Path, project: &Path, empty_path: &Path) -> Value {
     // Keep the coverage runtime's output out of the checkout we are proving read-only.
-    let coverage_profile = std::env::var_os("LLVM_PROFILE_FILE")
-        .filter(|value| !value.is_empty())
-        .map_or_else(
-            || home.join("setup-diagnose-%p.profraw"),
-            |path| std::path::absolute(path).expect("resolve the test runner's profile path"),
-        );
     let output = Command::new(workspace_bin::path("hotsheet-cli"))
         .arg("-C")
         .arg(store)
@@ -52,7 +48,10 @@ fn diagnose(home: &Path, store: &Path, project: &Path, empty_path: &Path) -> Val
         .env("HOTSHEET_HOME", home)
         .env("HOTSHEET_NATIVE_SECRETS", "deny")
         .env("HOTSHEET_AI_TOOL_PROBES", "off")
-        .env("LLVM_PROFILE_FILE", coverage_profile)
+        .env(
+            coverage_profile::ENV,
+            coverage_profile::child_path(home.join("setup-diagnose-%p.profraw")),
+        )
         .env("PATH", empty_path)
         .current_dir(project)
         .stdin(Stdio::null())
@@ -64,6 +63,28 @@ fn diagnose(home: &Path, store: &Path, project: &Path, empty_path: &Path) -> Val
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn hs2_7y771q_profile_patterns_are_resolved_in_the_test_runner() {
+    let fixture = tempfile::tempdir().unwrap();
+    let fallback = fixture.path().join("child-%p-%m.profraw");
+    let absolute = fixture.path().join("configured-%p-%m.profraw");
+    assert_eq!(
+        coverage_profile::resolve_path(Some(absolute.clone().into_os_string()), fallback.clone()),
+        absolute,
+    );
+    let relative = Path::new("coverage").join("configured-%p-%m.profraw");
+    assert_eq!(
+        coverage_profile::resolve_path(Some(relative.clone().into_os_string()), fallback.clone()),
+        std::env::current_dir().unwrap().join(relative),
+    );
+    for missing in [None, Some(std::ffi::OsString::new())] {
+        assert_eq!(
+            coverage_profile::resolve_path(missing, fallback.clone()),
+            fallback,
+        );
+    }
 }
 
 #[test]

@@ -1,5 +1,8 @@
 //! HS2-HWC0FS: actual authenticated account handler in an owned isolated child.
 #![cfg(any(unix, windows))]
+#[path = "../../test-support/coverage_profile.rs"]
+mod coverage_profile;
+
 use std::{
     path::PathBuf,
     process::{Child, Command, Stdio},
@@ -42,6 +45,10 @@ fn hs2_hwc0fs_actual_account_parent_backfills_private_metadata_without_public_ge
         ])
         .env_clear()
         .current_dir(root.path())
+        .env(
+            coverage_profile::ENV,
+            coverage_profile::child_path(root.path().join("server-key-metadata-%p-%m.profraw")),
+        )
         .env("HS2_HWC_ACCOUNT_ROOT", root.path())
         .env("HOTSHEET_HOME", root.path().join("private-key-home"))
         .env("HOME", root.path().join("user"))

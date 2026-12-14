@@ -1,4 +1,7 @@
 //! HS2-HWC0FS: Windows owner tests use real ACLs/handles/locks, injected secrets.
+#[path = "../../../../../../test-support/coverage_profile.rs"]
+mod coverage_profile;
+
 use super::super::super::{Metadata, Owner, Step};
 use super::super::{
     FILE_GENERIC_READ, FILE_READ_ATTRIBUTES, OPEN_EXISTING, READ_CONTROL, directory, identity, open,
@@ -575,6 +578,7 @@ impl ChildOwner {
             .args(["--ignored", "--exact", "secrets::metadata_owner::windows::security::tests::hs2_hwc0fs_windows_owned_metadata_child", "--nocapture"])
             // No inherited Git locators, native opt-ins, account tokens or home.
             .env_clear().env("SystemRoot", std::env::var_os("SystemRoot").expect("Windows system root required"))
+            .env(coverage_profile::ENV, coverage_profile::child_path(root.join("owned-key-metadata-%p-%m.profraw")))
             .env("USERPROFILE", root).env("TEMP", root).env("TMP", root)
             .env("HOME", root).env("CODEX_HOME", root)
             .env("HOTSHEET_HOME", root).env("XDG_CONFIG_HOME", root)

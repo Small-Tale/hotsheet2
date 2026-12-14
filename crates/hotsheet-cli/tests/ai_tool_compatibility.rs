@@ -1,6 +1,10 @@
 //! HS2-PMWY37: real CLI coverage for the bundled providers' version inventory.
 
 #[cfg(any(unix, windows))]
+#[path = "../../test-support/coverage_profile.rs"]
+mod coverage_profile;
+
+#[cfg(any(unix, windows))]
 #[path = "../../test-support/first_launch.rs"]
 mod first_launch;
 
@@ -41,6 +45,10 @@ fn hs2_apv5x0_machine_inventory_leaves_linked_worklists_untouched() {
         }
         let output = command
             .current_dir(&checkout)
+            .env(
+                coverage_profile::ENV,
+                coverage_profile::child_path(root.path().join("ai-inventory-%p-%m.profraw")),
+            )
             .env("HOME", root.path().join("user"))
             .env("USERPROFILE", root.path().join("user"))
             .env("HOTSHEET_HOME", &home)
@@ -202,6 +210,10 @@ while read -r message; do :; done
     let run = |args: &[&str], probes: &str| {
         Command::new(workspace_bin::path("hotsheet-cli"))
             .env_clear()
+            .env(
+                coverage_profile::ENV,
+                coverage_profile::child_path(root.path().join("ai-diagnostics-%p-%m.profraw")),
+            )
             .env("PATH", &bin)
             .env("HOME", &home)
             .env("HOTSHEET_HOME", home.join(".hotsheet2"))
