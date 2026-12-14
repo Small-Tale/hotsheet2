@@ -263,6 +263,8 @@ still pins all hosted stores for version skew.
   after, which covers the gap between long-polls.
 - **Explicit close:** a client closing a project calls `POST /checkouts/{reference}/close?client=<id>`.
   That drops its lease immediately and triggers an unhost sweep; an unknown checkout returns 404.
+  Reopening in the same tab starts a fresh lease. Late teardown from the previous stream
+  leaves the replacement lease active (HS2-ZRC3VS).
 - **Removal:** `DELETE /checkouts/{reference}` (the server side of `checkout remove`,
   HS2-X4RZ73) answers 409 while any live lease names the checkout. After a removal it requests
   the same unhost sweep.
