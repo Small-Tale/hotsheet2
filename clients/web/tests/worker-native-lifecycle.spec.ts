@@ -146,7 +146,7 @@ test('HS2-R0E39D crashed worker lease expires before a synthetic claim is taken 
       .toBe('disconnected');
     await expect(firstCard).toContainText('Disconnected', { timeout: 30_000 });
     await page.setViewportSize({ width: 900, height: 750 });
-    await page.waitForTimeout(500);
+    await waitForSettledMotion(page);
     await page.evaluate(() => {
       window.scrollTo(0, 0);
     });
@@ -188,7 +188,8 @@ test('HS2-R0E39D crashed worker lease expires before a synthetic claim is taken 
     expect(after.workers.find((item) => item.id === second)?.availability).toBe('live');
     expect(after.past_workers).toBeGreaterThan(0);
     await page.setViewportSize({ width: 390, height: 760 });
-    await page.waitForTimeout(500);
+    await expect(page.locator('[data-component="app-shell"]')).toHaveAttribute('data-mobile', 'true');
+    await waitForSettledMotion(page);
     await page.evaluate(() => {
       window.scrollTo(0, 0);
     });
