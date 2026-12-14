@@ -136,6 +136,10 @@ fn fake_plugin_main() {
         _ => {}
     }
     let reply = handle(&state_dir, &envelope, mode.trim());
+    // HS2-4P3RH8: make a held acquire run past the caller's 200 ms wait budget.
+    if mode.trim() == "late_held_reply" && reply["error"]["code"] == "held_by" {
+        std::thread::sleep(Duration::from_millis(250));
+    }
     // HS2-Q9HWQC: the grant is stored, then the plugin dies before answering.
     if mode.trim() == "granted_then_crash" && envelope["op"] == "acquire" {
         std::process::exit(3);
@@ -487,6 +491,51 @@ fn hs2_322zsz_an_external_plugin_with_a_blocking_wait_passes_the_conformance_sui
         advance: &std::thread::sleep,
         short_lease: Duration::from_millis(900),
     });
+}
+
+#[test]
+fn hs2_4p3rh8_a_late_held_reply_preserves_the_advertised_wait_behavior() {
+    let wait = Duration::from_millis(200);
+    let resource = target("vms/one");
+    let request = lease(60);
+
+    for (mechanism, expected) in [("none", "unsupported"), ("blocking", "wait_timeout")] {
+        let plugin = install("fake", mechanism, 20);
+        let backend = plugin.approved_backend("fake");
+        let first = backend.acquire_wait(&resource, &request, wait).unwrap();
+        plugin.mode("late_held_reply");
+
+        let before = plugin.runs().len();
+        let started = Instant::now();
+        let error = backend.acquire_wait(&resource, &request, wait).unwrap_err();
+        assert!(
+            started.elapsed() >= wait,
+            "the held reply must exceed the wait budget"
+        );
+        assert_eq!(error.code(), expected, "{mechanism}: {error}");
+        if let ClaimError::WaitTimedOut { holder } = error {
+            assert_eq!(holder.claim_id, first.claim.claim_id);
+        }
+        assert_eq!(
+            plugin.runs().len(),
+            before + 1,
+            "no second plugin process is needed"
+        );
+
+        match backend.acquire_wait(&resource, &request, Duration::ZERO) {
+            Err(ClaimError::WaitTimedOut { holder }) => {
+                assert_eq!(holder.claim_id, first.claim.claim_id)
+            }
+            other => panic!("a zero wait should still name the holder: {other:?}"),
+        }
+
+        plugin.mode("garbage");
+        let error = backend.acquire_wait(&resource, &request, wait).unwrap_err();
+        assert_eq!(error.code(), "backend_unreachable");
+        assert!(error.to_string().contains("without a result"));
+        plugin.mode("");
+        backend.release(first.renewal_token.expose()).unwrap();
+    }
 }
 
 // ---- the protocol -------------------------------------------------------------------

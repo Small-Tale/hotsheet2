@@ -682,15 +682,16 @@ impl ClaimBackend for ExternalBackend {
         loop {
             match self.acquire(target, request) {
                 Err(ClaimError::HeldBy { holder }) => {
-                    let remaining = deadline.saturating_duration_since(Instant::now());
-                    if remaining.is_zero() {
-                        return Err(ClaimError::WaitTimedOut { holder });
-                    }
-                    if self.manifest.wait == ManifestWait::None {
+                    // HS2-4P3RH8: a slow initial acquire can consume the whole wait budget.
+                    if self.manifest.wait == ManifestWait::None && !timeout.is_zero() {
                         return Err(ClaimError::Unsupported(format!(
                             "plugin '{}' cannot wait; acquire again later",
                             self.manifest.id
                         )));
+                    }
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err(ClaimError::WaitTimedOut { holder });
                     }
                     if let WaitOutcome::TimedOut { holder } = self.wait_free(target, remaining)? {
                         return Err(ClaimError::WaitTimedOut { holder });
