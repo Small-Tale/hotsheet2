@@ -32,7 +32,6 @@ it('HS2-J0T5TF prevents new fixed Playwright waits', () => {
     'ticket-edit-sequencing.spec.ts': 11,
     'ticket-editor-autosave-transitions.spec.ts': 9,
     'ticket-reader-stack.spec.ts': 9,
-    'touch-field-font.spec.ts': 2,
     'typing-latency-profile.spec.ts': 26,
     'ux-demo.spec.ts': 1,
     'webkit-memory.spec.ts': 3,

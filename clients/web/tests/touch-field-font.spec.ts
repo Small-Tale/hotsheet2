@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
 import { openTicketOnPhone } from './phone-stack';
+import { waitForSettledMotion } from './settled-motion';
 
 // HS2-8JPRRC: iOS zooms the page into any focused text field set below 16px, so touch screens keep
 // every text field at least that size while desktop keeps the compact type.
@@ -410,7 +411,7 @@ async function auditPopulatedSurfaces(page: Page, label: 'phone' | 'tablet') {
           await locator.tap();
         }
         // Let the form's slide-in transition settle so the screenshot shows the finished state.
-        await page.waitForTimeout(400);
+        await waitForSettledMotion(page);
         await shot(`${provider.split(' ')[0].toLowerCase()}-form`);
         await closeDialog(page);
       }
@@ -427,7 +428,7 @@ async function auditPopulatedSurfaces(page: Page, label: 'phone' | 'tablet') {
       await field.fill('codex-preview');
       await audit('AI tools other model');
       // Let the dialog's open transition settle so the screenshot shows the finished state.
-      await page.waitForTimeout(400);
+      await waitForSettledMotion(page);
       await shot('ai-other-model');
       await page
         .locator('[data-dialog-component="manual-model-dialog"]')
