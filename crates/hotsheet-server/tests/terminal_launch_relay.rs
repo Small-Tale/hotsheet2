@@ -9,7 +9,7 @@
 #![cfg(target_os = "macos")]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -116,21 +116,27 @@ impl Fixture {
             .process_group(0);
     }
 
+    fn relay_command(&self, socket: &Path, log: &Path) -> Command {
+        let mut command = Command::new(server_binary());
+        command.arg("--terminal-launch-relay").arg(socket);
+        self.base(&mut command, log);
+        command
+    }
+
     /// The stand-in for the launchd-started relay, in this (healthy) namespace.
     fn start_relay(&self) -> Held {
+        self.start_relay_at(&self.relay_socket())
+    }
+
+    fn start_relay_at(&self, socket: &Path) -> Held {
         let log = self.dir.path().join("relay.log");
-        let mut command = Command::new(server_binary());
-        command
-            .arg("--terminal-launch-relay")
-            .arg(self.relay_socket());
-        self.base(&mut command, &log);
         let held = Held {
-            child: command.spawn().unwrap(),
+            child: self.relay_command(socket, &log).spawn().unwrap(),
             log,
         };
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
-            match hotsheet_terminals::launch_relay::relay_hello(&self.relay_socket()) {
+            match hotsheet_terminals::launch_relay::relay_hello(socket) {
                 Ok(hello) => {
                     assert_eq!(hello.pid, held.child.id());
                     assert!(!hello.bootstrap.is_dead(), "{hello:?}");
@@ -309,6 +315,57 @@ async fn hs2_hyf56y_dead_namespace_server_gets_a_live_broker_through_the_relay()
     assert!(terminal_ids(&mut client).await.is_empty());
     drop(server);
     drop(relay);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_0k2c1f_relay_entry_refuses_to_replace_a_regular_file() {
+    use std::io::Write;
+
+    let fixture = Fixture::new();
+    // macOS Unix sockets require a short pathname. Own the entire directory so
+    // even a fail-open regression is cleaned up without visiting a real namespace.
+    let endpoint = tempfile::tempdir_in("/tmp").unwrap();
+    fs::set_permissions(endpoint.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = endpoint.path().join("relay.sock");
+    let bytes = b"synthetic relay socket reservation";
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&socket)
+        .unwrap()
+        .write_all(bytes)
+        .unwrap();
+    let before = fs::symlink_metadata(&socket).unwrap();
+    let log = fixture.dir.path().join("relay-refused.log");
+    let mut child = tokio::process::Command::from(fixture.relay_command(&socket, &log))
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let status = match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
+        Ok(status) => status.unwrap(),
+        Err(_) => {
+            child.kill().await.unwrap();
+            panic!("relay did not exit after refusing the regular file");
+        }
+    };
+    assert_eq!(status.code(), Some(1));
+    let error = fs::read_to_string(&log).unwrap();
+    assert!(
+        error.contains("refusing to remove an unowned or non-socket broker path"),
+        "{error}"
+    );
+    let after = fs::symlink_metadata(&socket).unwrap();
+    assert!(after.is_file());
+    assert_eq!(
+        (after.dev(), after.ino(), after.mode()),
+        (before.dev(), before.ino(), before.mode())
+    );
+    assert_eq!(fs::read(&socket).unwrap(), bytes);
+
+    fs::remove_file(&socket).unwrap();
+    let _relay = fixture.start_relay_at(&socket);
+    assert!(fixture.relayed_broker_launches().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
