@@ -17938,8 +17938,28 @@ fn hs2_j4g9gb_cli_links_relinks_and_clears_an_existing_note_response() {
         .assert()
         .success();
     assert_eq!(read(), linked);
-    // Relink through the provider command, with its optimistic token.
     let token = linked["concurrency_token"].as_str().unwrap().to_owned();
+    // A provider edit cannot link a missing note or apply another change in the same request.
+    hs(dir.path())
+        .args([
+            "provider-edit",
+            &connection,
+            &slug,
+            "--title",
+            "must not write",
+            "--response-to",
+            &second,
+            "--expected-token",
+            &token,
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "--response-to requires --note or --note-file",
+        ));
+    assert_eq!(read(), linked);
+
+    // Relink through the provider command with the same optimistic token.
     hs(dir.path())
         .args([
             "provider-edit",
