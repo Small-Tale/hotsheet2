@@ -22,6 +22,7 @@ import {
   stageGroup,
   WEB_SPEC_POLICY_TESTS,
   webPolicyTestStage,
+  rustSourcePolicyStage,
   webTestReads,
 } from './gate-plan.mjs';
 import { selectBudget, staticCheckStage } from './gate-budget.mjs';
@@ -558,4 +559,33 @@ test('HS2-FR24AC a changed spec or a file a web test reads selects its policy te
   assert.ok(!webTestReads("new URL('../tests/', import.meta.url)", 'src/a.ts'));
   assert.ok(webTestReads("'src/a.ts'", 'src/a.ts'));
   assert.ok(!webTestReads("'./a-b.css'", 'src/b.css'), 'a longer name that ends the same is another file');
+});
+
+test('HS2-VDYCMQ source inventories match new, moved and unrelated inputs', ROOT_TEST_OPTIONS, () => {
+  const jsx = { path: 'src/each-collection-policy.test.ts', source: 'readFileSync(readdirSync(sourceRoot)[0]);' };
+  const names = ['clients/web/src/old-row.tsx', 'clients/web/src/new/renamed-row.tsx'];
+  assert.match(webPolicyTestStage(names, [jsx]).command, /each-collection-policy/);
+  assert.equal(webPolicyTestStage(names, [jsx], [jsx.path]), null, 'binary suites stay out of the web floor');
+  for (const unrelated of ['clients/web/src/row.spec.tsx', 'clients/web/src/row.test.tsx', 'clients/web/tests/row.tsx']) {
+    assert.equal(webPolicyTestStage([unrelated], [jsx])?.command.includes(jsx.path) ?? false, false, unrelated);
+  }
+
+  const spelling = 'node scripts/rust-source-policy.mjs one-path-spelling';
+  const git = `${spelling} ticketing-git-execution`;
+  assert.equal(rustSourcePolicyStage(['crates/hotsheet-cli/src/path.rs']).command, spelling);
+  assert.equal(
+    rustSourcePolicyStage(['crates/hotsheet-ticketing/src/old.rs', 'crates/hotsheet-sync/src/new/renamed.rs']).command,
+    git,
+    'the old path still reaches the ticketing inventory',
+  );
+  for (const unrelated of [
+    'crates/hotsheet-ticketing/src/git.rs',
+    'crates/hotsheet-ticketing/src/child/tests.rs',
+    'crates/hotsheet-ticketing/src/child/parser_tests.rs',
+    'crates/hotsheet-ticketing/tests/fixture.rs',
+  ]) {
+    assert.equal(rustSourcePolicyStage([unrelated]).command, spelling, unrelated);
+  }
+  assert.equal(rustSourcePolicyStage(['docs/sample.rs', 'crates/.cache/example.rs', 'crates/target/example.rs']), null);
+  assert.equal(rustSourcePolicyStage(['crates/hotsheet-ticketing/tests/no_bare_git_spawn.rs']).command, git);
 });

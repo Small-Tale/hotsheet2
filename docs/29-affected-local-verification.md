@@ -566,6 +566,17 @@ are never selected, so the stage builds nothing. On 2026-12-10 the budget deferr
 `test:unit` three times, and an uncommented sub-budget action cap (HS2-4DCFMG), a host
 modifier in a WebKit spec (HS2-5YZBPA), and a moved pinned literal reached main.
 
+**Source inventories run in the same floor (HS2-VDYCMQ).** A non-test TSX change in
+`clients/web/src/` selects the documented JSX collection inventory even when the policy
+test never names the file. A Rust source change under `crates/` selects the cross-crate
+path spelling policy. A production Rust change under `crates/hotsheet-ticketing/src/` also
+selects the error-preserving Git execution inventory, subject to that test's excluded
+files. Changed paths include deleted files and both sides of moves. The Rust floor
+compiles the existing standard-library-only policy tests with the pinned compiler into
+a temporary directory and runs only the named assertions. This keeps the floor cheap
+on a cold Cargo cache. The full web unit and Nextest suites retain their usual budget
+and CI coverage.
+
 A rerun on the same inputs reuses passed stage receipts and spends a fresh budget on the
 deferred stages. Under CI First `scripts/push.sh` does not require the receipt at all;
 the covering main CI run is the gate.

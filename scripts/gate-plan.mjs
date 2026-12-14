@@ -220,6 +220,12 @@ export function rootTestReadStage(changes, fixtures = ROOT_TEST_FIXTURES) {
 /** HS2-FR24AC: the web policy tests every Playwright spec change must pass before CI First defers. */
 export const WEB_SPEC_POLICY_TESTS = ['src/playwright-config.test.ts', 'src/eslint-policy.test.ts'];
 
+const JSX_COLLECTION_POLICY = 'src/each-collection-policy.test.ts';
+
+function scansJsxCollections(path) {
+  return /^src\/.+\.tsx$/u.test(path) && !/\.(?:test|spec)\.tsx$/u.test(path);
+}
+
 /** The Vitest project a web test file belongs to (clients/web/vitest.config.ts). */
 function webTestProject(path) {
   if (path === 'src/eslint-policy.test.ts') return 'eslint-policy';
@@ -263,10 +269,14 @@ export function webPolicyTestStage(changes, tests, binary = []) {
     for (const path of WEB_SPEC_POLICY_TESTS) selected.add(path);
     reasons.push('a Playwright spec changed');
   }
+  const jsxInventoryChanged = web.some(scansJsxCollections);
   const readsFiles = (source) => /\breaddirSync\(|\breadFileSync\(/u.test(source);
   for (const { path, source } of tests) {
     if (binary.includes(path) || !/^src\/.+\.test\.ts$/u.test(path)) continue;
-    if (web.includes(path) && readsFiles(source)) selected.add(path);
+    if (path === JSX_COLLECTION_POLICY && jsxInventoryChanged) {
+      selected.add(path);
+      reasons.push('HS2-VDYCMQ: the production JSX collection inventory changed');
+    } else if (web.includes(path) && readsFiles(source)) selected.add(path);
     else if (web.some((changed) => changed !== path && webTestReads(source, changed))) selected.add(path);
   }
   if (selected.size === 0) return null;
@@ -281,6 +291,41 @@ export function webPolicyTestStage(changes, tests, binary = []) {
     reasons: [
       `HS2-FR24AC: ${files.join(', ')} check${files.length === 1 ? 's' : ''} the changed web files${reasons.length ? ` (${reasons.join('; ')})` : ''}; run before any suite, never deferred`,
     ],
+  };
+}
+
+/**
+ * HS2-VDYCMQ: these Rust tests read source inventories instead of linking a crate.
+ * The local floor runs the existing exact assertions via rustc, even on a cold Cargo cache.
+ */
+export function rustSourcePolicyStage(changes) {
+  const sources = changes.filter(
+    (path) =>
+      /^crates\/.+\.rs$/u.test(path) &&
+      path.split('/').slice(1, -1).every((part) => part !== 'target' && !part.startsWith('.')),
+  );
+  if (!sources.length) return null;
+  const policies = ['one-path-spelling'];
+  const reasons = ['HS2-VDYCMQ: the workspace Rust path spelling inventory changed'];
+  if (
+    sources.some(
+      (path) =>
+        path === 'crates/hotsheet-ticketing/tests/no_bare_git_spawn.rs' ||
+        (path.startsWith('crates/hotsheet-ticketing/src/') &&
+          path !== 'crates/hotsheet-ticketing/src/git.rs' &&
+          !/(?:\/tests|_tests)\.rs$/u.test(path)),
+    )
+  ) {
+    policies.push('ticketing-git-execution');
+    reasons.push('HS2-VDYCMQ: the ticketing production Git execution inventory changed');
+  }
+  return {
+    cwd: '.',
+    group: 'always',
+    selected: true,
+    force: true,
+    command: `node scripts/rust-source-policy.mjs ${policies.join(' ')}`,
+    reasons,
   };
 }
 

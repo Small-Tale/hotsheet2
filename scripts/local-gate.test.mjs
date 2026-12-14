@@ -2967,6 +2967,64 @@ test('HS2-B5GH05 runs after the CI First clock expires and isolates host-only re
   assert.throws(() => runGate({ ...ordinary, verify: true }), /No valid exact-input local gate receipt/);
 });
 
+test('HS2-VDYCMQ runs changed source inventories after budget exhaustion', ROOT_TEST_OPTIONS, (t) => {
+  const cases = [
+    {
+      changes: ['clients/web/src/components/new-row.tsx'],
+      policy: ['npx vitest run --project unit src/each-collection-policy.test.ts'],
+      broad: 'npm run test:unit',
+    },
+    {
+      changes: ['crates/hotsheet-ticketing/src/new/git_call.rs'],
+      policy: ['node scripts/rust-source-policy.mjs one-path-spelling ticketing-git-execution'],
+      broad: 'cargo nextest run --all-features --status-level leak',
+    },
+    {
+      changes: ['crates/hotsheet-cli/tests/cli.rs'],
+      policy: ['node scripts/rust-source-policy.mjs one-path-spelling'],
+      broad: 'cargo nextest run --all-features --status-level leak',
+    },
+    { changes: ['clients/web/src/components/unrelated.spec.tsx', 'docs/README.md'], policy: [] },
+  ];
+  for (const { changes, policy, broad } of cases) {
+    const f = fixture(t);
+    f.put('clients/web/src/each-collection-policy.test.ts', 'readFileSync(readdirSync(sourceRoot)[0]);');
+    f.git('add', 'clients/web/src/each-collection-policy.test.ts');
+    f.git('commit', '--quiet', '-m', 'unchanged source inventory');
+    f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    for (const path of changes) f.put(path, '// synthetic source');
+    f.git('add', ...changes);
+    f.git('commit', '--quiet', '-m', 'change inventoried paths');
+    const profile = ciFirstProfile();
+    const planned = prepare(f.repo, undefined, false, f.options.versions, { profile });
+    const inventoryCommands = (commands) =>
+      commands.filter((command) => /rust-source-policy|each-collection-policy/.test(command));
+    assert.deepEqual(inventoryCommands(planned.checks.map(({ command }) => command)), policy);
+    assert.ok(planned.checks.filter(({ command }) => policy.includes(command)).every(staticCheckStage));
+    let now = 0;
+    const ran = [];
+    assert.equal(
+      runGate({
+        ...f.options,
+        profile,
+        clock: () => now,
+        runner: ({ command }) => {
+          now += 60_000;
+          ran.push(command);
+          return { status: 0 };
+        },
+      }),
+      0,
+    );
+    assert.deepEqual(inventoryCommands(ran), policy);
+    if (broad) {
+      assert.ok(!ran.includes(broad));
+      const receipt = JSON.parse(readFileSync(join(planned.cache, `${planned.key}.json`), 'utf8'));
+      assert.ok(receipt.deferred.includes(broad), `${broad} is still reported as deferred`);
+    }
+  }
+});
+
 test('HS2-ZGS7JP best effort budgets a T2 ticket, needs no analyzed selection or plan, and lists deferrals', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
   const profile = ciFirstProfile();
