@@ -32,7 +32,6 @@ const BASELINE: &[(&str, usize)] = &[
     ("hotsheet-cli/tests/cli.rs", 1),
     ("hotsheet-cli/tests/terminal_relay.rs", 2),
     ("hotsheet-notify/src/external.rs", 2),
-    ("hotsheet-plugins/src/mcp_local_layer.rs", 2),
     ("hotsheet-plugins/src/shared_host.rs", 3),
     ("hotsheet-server/src/routes/terminals/launch.rs", 10),
     ("hotsheet-server/tests/terminal_launch_relay.rs", 1),
