@@ -5,12 +5,14 @@
 //! of lingering as an unregistered, orphaned listener.
 
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use hotsheet_server::lifecycle::InstanceInfo;
-use hotsheet_ticketing::{FsStore, StoreMetadata};
+use hotsheet_ticketing::{FileLock, FsStore, StoreMetadata};
 
 #[path = "../../test-support/first_launch.rs"]
 mod first_launch;
@@ -142,4 +144,136 @@ fn simultaneous_starts_leave_exactly_one_registered_server() {
     }
     assert!(!instance.exists(), "{}", logs());
     assert!(!lock.exists(), "{}", logs());
+}
+
+#[test]
+fn hs2_p03szj_listener_serves_while_orphaned_drive_release_waits() {
+    use hotsheet_model::{Timestamp, Ulid};
+    use hotsheet_ticketing::{NewTicket, ops};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let home = fixture.path().join("home");
+    let primary = fixture.path().join("primary");
+    let orphan = fixture.path().join("orphan");
+    let primary_store = FsStore::init_git(&primary, &StoreMetadata::new("HS")).unwrap();
+    let orphan_store = FsStore::init_git(&orphan, &StoreMetadata::new("ORPHAN")).unwrap();
+    let now = Timestamp::new("2026-09-28T00:00:00Z");
+    let ticket = ops::create(
+        &orphan_store,
+        Ulid::new(),
+        "ORPHAN",
+        now.clone(),
+        NewTicket {
+            title: "Synthetic orphan claim".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let worker = "fake-previous-connection";
+    let claimed = ops::claim(
+        &orphan_store,
+        &ticket.id,
+        &now,
+        Timestamp::new("2099-01-01T00:00:00Z"),
+        worker,
+        None,
+    )
+    .unwrap();
+    let catalog_dir = home
+        .join("drive")
+        .join(hotsheet_server::multistore::store_url_id(&primary_store));
+    fs::create_dir_all(&catalog_dir).unwrap();
+    if let Some(host) = claimed.claim_host {
+        fs::write(
+            home.join(hotsheet_ticketing::claim_host::HOST_ID_FILE),
+            host,
+        )
+        .unwrap();
+    }
+    fs::write(
+        catalog_dir.join("sessions.json"),
+        serde_json::json!({"live_drives": [{
+            "connection_id": "previous-connection", "worker_id": worker, "store_path": orphan,
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+
+    let server = server_binary();
+    let lock =
+        FileLock::acquire(fs::File::open(orphan.join(".hotsheet-note-mutation.lock")).unwrap())
+            .unwrap();
+    let log = fs::File::create(fixture.path().join("server.log")).unwrap();
+    let mut group = Group(vec![
+        Command::new(server)
+            .arg("-C")
+            .arg(&primary)
+            .args([
+                "--bind",
+                "127.0.0.1:0",
+                "--no-terminal-broker",
+                "--exit-on-stdin-eof",
+            ])
+            .env("HOTSHEET_HOME", &home)
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(Stdio::piped())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    ]);
+    let project = hotsheet_tls::project_id(&primary);
+    let instance = home.join("instances").join(format!("{project}.json"));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let info: InstanceInfo = loop {
+        if let Ok(text) = fs::read_to_string(&instance)
+            && let Ok(info) = serde_json::from_str(&text)
+        {
+            break info;
+        }
+        assert!(
+            group.0[0].try_wait().unwrap().is_none(),
+            "server exited before serving"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "listener held behind orphan store mutation lock"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    let address = info.url.strip_prefix("http://").unwrap().parse().unwrap();
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream
+        .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut status = String::new();
+    BufReader::new(stream).read_line(&mut status).unwrap();
+    assert!(status.starts_with("HTTP/1.1 200 "), "{status}");
+    assert_eq!(
+        orphan_store
+            .read_ticket(&ticket.id)
+            .unwrap()
+            .claimed_by
+            .as_deref(),
+        Some(worker)
+    );
+
+    drop(lock);
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while orphan_store
+        .read_ticket(&ticket.id)
+        .unwrap()
+        .claimed_by
+        .is_some()
+    {
+        assert!(
+            Instant::now() < deadline,
+            "orphan claim did not clear after lock release"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
 }

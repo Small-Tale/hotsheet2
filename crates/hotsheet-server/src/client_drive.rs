@@ -13,6 +13,7 @@ use hotsheet_aitools::{
     TurnEvent, TurnRequest, prepare_trigger_with_home,
 };
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 
 pub struct PrepareDrive {
     pub journal_home: Option<PathBuf>,
@@ -343,6 +344,12 @@ pub struct LiveDrive {
     pub store_path: PathBuf,
 }
 
+#[derive(Default)]
+struct OrphanedDriveCleanup {
+    queued: Vec<LiveDrive>,
+    active: HashMap<String, watch::Sender<()>>,
+}
+
 struct ClientConnection {
     id: String,
     tool: String,
@@ -367,7 +374,7 @@ pub struct ClientDriveManager {
     home_root: Option<PathBuf>,
     active_sessions: Arc<Mutex<HashSet<String>>>,
     /// Drives the previous server run left open, taken once at startup.
-    orphaned_drives: Arc<Mutex<Vec<LiveDrive>>>,
+    orphaned_drives: Arc<Mutex<OrphanedDriveCleanup>>,
 }
 
 impl Default for ClientDriveManager {
@@ -394,7 +401,7 @@ impl ClientDriveManager {
         session_path: PathBuf,
         home_root: PathBuf,
     ) -> Result<Self, ClientDriveError> {
-        let mut sessions: SessionCatalog = if session_path.exists() {
+        let sessions: SessionCatalog = if session_path.exists() {
             let text = std::fs::read_to_string(&session_path)
                 .map_err(|error| ClientDriveError::Persistence(error.to_string()))?;
             serde_json::from_str(&text)
@@ -402,7 +409,12 @@ impl ClientDriveManager {
         } else {
             SessionCatalog::default()
         };
-        let orphaned = std::mem::take(&mut sessions.live_drives);
+        // A write for an unrelated drive may happen before startup recovery finishes.
+        // Keep the old records on disk until their cleanup has finished.
+        let orphaned = OrphanedDriveCleanup {
+            queued: sessions.live_drives.clone(),
+            ..OrphanedDriveCleanup::default()
+        };
         Ok(Self {
             backend,
             connections: Arc::new(Mutex::new(HashMap::new())),
@@ -463,6 +475,11 @@ impl ClientDriveManager {
 
         // The drive's session worker id: its claims are released when the drive closes.
         let worker_id = hotsheet_aitools::session_worker_id(&request.tool, &id);
+        if self.orphaned_drive_completion(&worker_id).is_some() {
+            return Err(ClientDriveError::Conflict(format!(
+                "connection '{id}' is waiting for its previous claim cleanup"
+            )));
+        }
         request
             .env
             .push(format!("{}={worker_id}", hotsheet_aitools::WORKER_ID_ENV));
@@ -904,11 +921,55 @@ impl ClientDriveManager {
         }
     }
 
-    /// The drives the previous server run left open (their tool sessions ended with it), taken
-    /// once so their claims can be released (HS2-VFXEF4).
-    pub fn take_orphaned_drives(&self) -> Vec<LiveDrive> {
+    /// Begin startup recovery once. Keep the matching worker from starting another
+    /// drive until the old worker's claims have been examined (HS2-P03SZJ).
+    pub(crate) fn take_orphaned_drives(&self) -> Vec<LiveDrive> {
+        self.orphaned_drives.with_lock(|cleanup| {
+            let drives = std::mem::take(&mut cleanup.queued);
+            for drive in &drives {
+                cleanup
+                    .active
+                    .entry(drive.worker_id.clone())
+                    .or_insert_with(|| watch::channel(()).0);
+            }
+            drives
+        })
+    }
+
+    fn orphaned_drive_completion(&self, worker: &str) -> Option<watch::Receiver<()>> {
         self.orphaned_drives
-            .with_lock(|drives| std::mem::take(&mut *drives))
+            .with_lock(|cleanup| cleanup.active.get(worker).map(watch::Sender::subscribe))
+    }
+
+    pub(crate) async fn wait_for_orphaned_drive(&self, tool: &str, connection: Option<&str>) {
+        let Some(connection) = connection else {
+            return;
+        };
+        let worker = hotsheet_aitools::session_worker_id(tool, connection);
+        if let Some(mut pending) = self.orphaned_drive_completion(&worker) {
+            // The sender is dropped only after its cleanup has ended.
+            let _ = pending.changed().await;
+        }
+    }
+
+    pub(crate) fn finish_orphaned_drive(&self, worker: &str, examined: bool) {
+        if examined
+            && let Err(error) = self.update_catalog(|catalog| {
+                catalog
+                    .live_drives
+                    .retain(|drive| drive.worker_id != worker);
+            })
+        {
+            tracing::warn!(worker, %error, "retaining orphaned drive cleanup record");
+        }
+        self.orphaned_drives.with_lock(|cleanup| {
+            cleanup.active.remove(worker);
+        });
+    }
+
+    pub(crate) fn stop_orphaned_drive_cleanup(&self) {
+        self.orphaned_drives
+            .with_lock(|cleanup| cleanup.active.clear());
     }
 
     /// Apply `change` to the session catalog and persist it atomically when persistence is on.
@@ -1813,8 +1874,8 @@ mod tests {
 
     /// Drives open when a server stops are reported once by the next run, so their claims can
     /// be released; drives that ended cleanly are not (HS2-VFXEF4).
-    #[test]
-    fn drives_left_open_by_a_previous_run_are_reported_once() {
+    #[tokio::test]
+    async fn drives_left_open_by_a_previous_run_are_reported_once() {
         let dir = tempfile::tempdir().unwrap();
         let catalog = dir.path().join("sessions.json");
         let backend = || {
@@ -1870,19 +1931,43 @@ mod tests {
         );
         assert!(second.take_orphaned_drives().is_empty());
 
-        // The next write drops the stale ledger; a new drive is recorded on its own.
+        // An unrelated drive may open while the old drive's claim recovery is pending.
         second
             .create_or_attach(prepare("/project"), Some("next".into()), None)
             .unwrap();
-        let third =
-            ClientDriveManager::with_persistence(backend(), catalog, dir.path().join("homes"))
-                .unwrap();
-        let orphaned: Vec<String> = third
-            .take_orphaned_drives()
-            .into_iter()
-            .map(|drive| drive.connection_id)
-            .collect();
-        assert_eq!(orphaned, ["next"]);
+        let persisted = || {
+            let manager = ClientDriveManager::with_persistence(
+                backend(),
+                catalog.clone(),
+                dir.path().join("homes"),
+            )
+            .unwrap();
+            manager
+                .take_orphaned_drives()
+                .into_iter()
+                .map(|drive| drive.connection_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(persisted(), ["open", "next"]);
+        assert!(matches!(
+            second.create_or_attach(prepare("/project"), Some("open".into()), None),
+            Err(ClientDriveError::Conflict(_))
+        ));
+
+        let waiting = second.wait_for_orphaned_drive("fake", Some("open"));
+        tokio::pin!(waiting);
+        assert!(
+            std::future::poll_fn(|cx| std::task::Poll::Ready(
+                waiting.as_mut().poll(cx).is_pending()
+            ))
+            .await
+        );
+        second.finish_orphaned_drive("fake-open", true);
+        waiting.await;
+        assert_eq!(persisted(), ["next"]);
+        second
+            .create_or_attach(prepare("/project"), Some("open".into()), None)
+            .unwrap();
     }
 
     /// A drive's tool gets a session worker id, and only closing the drive ends the session

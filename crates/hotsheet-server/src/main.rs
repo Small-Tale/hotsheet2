@@ -479,9 +479,9 @@ async fn main() -> Result<()> {
         println!("forgot {} saved name(s) of ended terminals", pruned.len());
     }
     startup.step("terminal name prune");
-    // Chat drives do not survive a restart; release what their ended sessions still hold.
-    hotsheet_server::release_orphaned_drive_sessions(&state).await;
-    startup.step("chat drive release");
+    // Chat drives do not survive a restart. Start cleanup before accepting a
+    // reattach, but let the listener and unrelated requests proceed.
+    let _orphaned_drive_cleanup = hotsheet_server::spawn_orphaned_drive_claim_cleanup(&state);
 
     // Keep the index fresh + broadcast external edits. Held for the run.
     let _watch = hotsheet_server::spawn_watcher(state.clone())?;

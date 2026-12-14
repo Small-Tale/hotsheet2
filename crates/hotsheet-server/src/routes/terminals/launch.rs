@@ -1227,38 +1227,110 @@ fn watch_broker_terminal_session_exit(
 /// server memory, so their tool sessions ended with it (HS2-VFXEF4). Each drive's store is
 /// opened directly because a project's store may not be hosted yet. Returns the released slugs.
 pub async fn release_orphaned_drive_sessions(state: &AppState) -> Vec<String> {
+    let Some(cleanup) = spawn_orphaned_drive_claim_cleanup(state) else {
+        return Vec::new();
+    };
+    cleanup.await.unwrap_or_default()
+}
+
+/// Start old chat-drive cleanup without holding the listener's startup path.
+#[must_use]
+pub fn spawn_orphaned_drive_claim_cleanup(
+    state: &AppState,
+) -> Option<tokio::task::JoinHandle<Vec<String>>> {
+    let before = time::OffsetDateTime::now_utc();
     let orphaned = state.client_drives.take_orphaned_drives();
     if orphaned.is_empty() {
-        return Vec::new();
+        return None;
     }
-    tokio::task::spawn_blocking(move || {
-        let mut released = Vec::new();
-        for drive in orphaned {
-            match FsStore::open(&drive.store_path)
-                .map_err(|error| error.to_string())
-                .and_then(|store| {
-                    ops::release_worker_automatically(&store, now(), &drive.worker_id)
-                        .map_err(|error| error.to_string())
-                }) {
-                Ok(tickets) => released.extend(tickets.into_iter().map(|ticket| ticket.slug)),
-                Err(error) => tracing::warn!(
-                    worker = %drive.worker_id,
-                    store = %drive.store_path.display(),
-                    %error,
-                    "releasing chat drive claims failed"
-                ),
+    let drives = state.client_drives.clone();
+    let state = state.clone();
+    Some(tokio::spawn(async move {
+        let result = tokio::task::spawn_blocking(move || {
+            release_orphaned_drive_claims(&state, orphaned, before)
+        })
+        .await;
+        // A panic or interrupted worker must not leave requests waiting on a
+        // vanished cleanup task. Unprocessed catalog records remain recoverable.
+        drives.stop_orphaned_drive_cleanup();
+        match result {
+            Ok(released) => released,
+            Err(error) => {
+                tracing::warn!(%error, "orphaned chat drive recovery stopped");
+                Vec::new()
             }
         }
-        if !released.is_empty() {
-            tracing::warn!(
-                tickets = %released.join(", "),
-                "released claims left by ended chat drives"
-            );
+    }))
+}
+
+fn release_orphaned_drive_claims(
+    state: &AppState,
+    orphaned: Vec<crate::client_drive::LiveDrive>,
+    before: time::OffsetDateTime,
+) -> Vec<String> {
+    use std::collections::{BTreeMap, HashMap, HashSet};
+    use std::time::Instant;
+
+    let mut stores = BTreeMap::<_, HashSet<_>>::new();
+    for drive in orphaned {
+        stores
+            .entry(drive.store_path)
+            .or_default()
+            .insert(drive.worker_id);
+    }
+    let mut remaining = HashMap::new();
+    for workers in stores.values() {
+        for worker in workers {
+            *remaining.entry(worker.clone()).or_insert(0usize) += 1;
         }
-        released
-    })
-    .await
-    .unwrap_or_default()
+    }
+    let mut pending = HashSet::new();
+    let mut released = Vec::new();
+    for (path, workers) in stores {
+        if state.is_stopping() {
+            break;
+        }
+        let opening = Instant::now();
+        let store = FsStore::open(&path);
+        let open_ms = opening.elapsed().as_millis() as u64;
+        let result = store.map_err(ops::OpError::from).and_then(|store| {
+            ops::release_startup_worker_claims(&store, &workers, before, || state.is_stopping())
+        });
+        match result {
+            Ok(report) => {
+                tracing::info!(
+                    workers = workers.len(),
+                    scanned_tickets = report.scanned,
+                    released_claims = report.released.len(),
+                    pending_workers = report.pending_workers.len(),
+                    open_ms,
+                    scan_ms = report.scan_time.as_millis() as u64,
+                    release_ms = report.release_time.as_millis() as u64,
+                    backend_ms = report.backend_time.as_millis() as u64,
+                    "orphaned chat drive claim recovery finished for store"
+                );
+                if let Some(error) = report.first_error {
+                    tracing::warn!(%error, "releasing an orphaned chat drive claim failed");
+                }
+                released.extend(report.released.into_iter().map(|ticket| ticket.slug));
+                pending.extend(report.pending_workers);
+            }
+            Err(error) => {
+                tracing::warn!(workers = workers.len(), open_ms, %error, "orphaned chat drive claim recovery failed");
+                pending.extend(workers.iter().cloned());
+            }
+        }
+        for worker in workers {
+            let count = remaining.get_mut(&worker).expect("counted cleanup worker");
+            *count -= 1;
+            if *count == 0 {
+                state
+                    .client_drives
+                    .finish_orphaned_drive(&worker, !pending.contains(&worker));
+            }
+        }
+    }
+    released
 }
 
 /// The bound on each detached-broker round trip server startup makes before its listener binds

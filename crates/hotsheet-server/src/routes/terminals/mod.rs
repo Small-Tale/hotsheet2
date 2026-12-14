@@ -25,7 +25,8 @@ pub(crate) use launch::{
     release_session_claims_blocking,
 };
 pub use launch::{
-    prune_orphaned_terminal_names, release_orphaned_drive_sessions, resume_broker_terminal_sessions,
+    prune_orphaned_terminal_names, release_orphaned_drive_sessions,
+    resume_broker_terminal_sessions, spawn_orphaned_drive_claim_cleanup,
 };
 pub(crate) use signals::{
     TerminalAiConnectionReq, answer_terminal_question, ask_terminal_question,

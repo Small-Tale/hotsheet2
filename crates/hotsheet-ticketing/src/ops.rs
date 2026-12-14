@@ -9,6 +9,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::str::FromStr;
+use std::time::{Duration, Instant};
 
 use hotsheet_model::{
     ClaimEvent, ClaimEventKind, CloseReason, Confidence, Note, NoteKind, Priority,
@@ -4131,6 +4132,17 @@ pub fn release_automatic(
     worker: &str,
     attempt: Ulid,
 ) -> Result<AutomaticRelease, OpError> {
+    release_automatic_timed(store, id, now, worker, attempt, None)
+}
+
+fn release_automatic_timed(
+    store: &FsStore,
+    id: &Ulid,
+    now: Timestamp,
+    worker: &str,
+    attempt: Ulid,
+    backend_time: Option<&mut Duration>,
+) -> Result<AutomaticRelease, OpError> {
     use crate::claim_release::{self, ClaimAttempt, RemoteRelease};
 
     store.with_ticket_transaction(|| {
@@ -4146,11 +4158,15 @@ pub fn release_automatic(
             return Ok(AutomaticRelease::Unverified);
         };
         let owns = |holder: &str| gate.owns(holder, worker);
+        let started = backend_time.is_some().then(Instant::now);
         let remote = if local_clear {
             claim_release::recover(&gate.cas, identity, owns)
         } else {
             claim_release::release(&gate.cas, identity, &now, owns)
         };
+        if let (Some(elapsed), Some(started)) = (backend_time, started) {
+            *elapsed += started.elapsed();
+        }
         match remote {
             Ok(RemoteRelease::Confirmed(receipt)) => {
                 match project_automatic_release(store, id, worker, attempt, &receipt)? {
@@ -4334,6 +4350,97 @@ pub fn release_worker_automatically(
     Ok(released)
 }
 
+/// One startup scan of a store for ended chat workers (HS2-P03SZJ). A worker
+/// with an unverified or reserved release keeps its durable cleanup record.
+#[derive(Debug)]
+pub struct StartupClaimRecovery {
+    pub released: Vec<Ticket>,
+    pub pending_workers: HashSet<String>,
+    pub first_error: Option<OpError>,
+    pub scanned: usize,
+    pub scan_time: Duration,
+    pub release_time: Duration,
+    pub backend_time: Duration,
+}
+
+pub fn release_startup_worker_claims(
+    store: &FsStore,
+    workers: &HashSet<String>,
+    before: time::OffsetDateTime,
+    stopping: impl Fn() -> bool,
+) -> Result<StartupClaimRecovery, OpError> {
+    let scan = Instant::now();
+    let tickets = store.list_tickets_resilient()?.tickets;
+    let mut result = StartupClaimRecovery {
+        released: Vec::new(),
+        pending_workers: HashSet::new(),
+        first_error: None,
+        scanned: tickets.len(),
+        scan_time: scan.elapsed(),
+        release_time: Duration::ZERO,
+        backend_time: Duration::ZERO,
+    };
+    let release = Instant::now();
+    for ticket in tickets {
+        if stopping() {
+            result.pending_workers.extend(workers.iter().cloned());
+            break;
+        }
+        let Some(worker) = ticket
+            .claimed_by
+            .as_deref()
+            .filter(|id| workers.contains(*id))
+        else {
+            continue;
+        };
+        let attempt = claim_gate::attempt_id(&ticket, worker);
+        // The scan runs after serving begins. A worker name alone cannot identify
+        // claims acquired on another process after this startup began.
+        let observed_at = match attempt {
+            Some(attempt) => ticket
+                .claim_history
+                .iter()
+                .find(|event| event.id == attempt)
+                .and_then(|event| event.at.instant()),
+            // Legacy claims lack a claim event. A later edit makes them ambiguous.
+            None => ticket.updated_at.instant(),
+        };
+        match observed_at {
+            Some(at) if at >= before => continue,
+            None => {
+                result.pending_workers.insert(worker.to_owned());
+                continue;
+            }
+            Some(_) => {}
+        }
+        let now = Timestamp::from_datetime(time::OffsetDateTime::now_utc());
+        let outcome = match attempt {
+            Some(attempt) => release_automatic_timed(
+                store,
+                &ticket.id,
+                now,
+                worker,
+                attempt,
+                Some(&mut result.backend_time),
+            ),
+            None => release_legacy_local_claim(store, &ticket, now),
+        };
+        match outcome {
+            Ok(AutomaticRelease::Released(ticket)) => result.released.push(*ticket),
+            Ok(AutomaticRelease::AlreadyClear | AutomaticRelease::Replaced) => {}
+            Ok(AutomaticRelease::Reserved | AutomaticRelease::Unverified) => {
+                result.pending_workers.insert(worker.to_owned());
+            }
+            Err(error) => {
+                result.first_error.get_or_insert(error);
+                result.pending_workers.insert(worker.to_owned());
+            }
+        }
+    }
+    result.release_time = release.elapsed();
+    Ok(result)
+}
+
 /// Renew a claim's lease. Must be the holding `worker`.
 pub fn renew(
     store: &FsStore,
@@ -4486,6 +4593,67 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn hs2_p03szj_startup_recovery_keeps_new_and_unrelated_attempts() {
+        let (_dir, store) = store();
+        let old = "2026-10-15T00:01:00Z";
+        let startup = ts("2026-10-15T00:02:00Z").instant().unwrap();
+        let new = "2026-10-15T00:03:00Z";
+        let claimed = |name, worker, acquired| {
+            let ticket = titled(&store, name);
+            claim(
+                &store,
+                &ticket.id,
+                &ts(acquired),
+                ts("2099-01-01T00:00:00Z"),
+                worker,
+                None,
+            )
+            .unwrap()
+        };
+        let ended = claimed("first ended drive", "fake-orphan-1", old);
+        let also_ended = claimed("second ended drive", "fake-orphan-2", old);
+        let live = claimed("new attempt", "fake-orphan-1", new);
+        let replaced = claimed("replaced after the scan", "fake-orphan-1", old);
+        let unrelated = claimed("unrelated claim", "terminal-live", old);
+        let workers = HashSet::from(["fake-orphan-1".into(), "fake-orphan-2".into()]);
+
+        let stopped = release_startup_worker_claims(&store, &workers, startup, || true).unwrap();
+        assert!(stopped.released.is_empty());
+        assert_eq!(stopped.pending_workers, workers);
+        let replacement = std::cell::OnceCell::new();
+        let recovery = release_startup_worker_claims(&store, &workers, startup, || {
+            // This callback runs after the scan has already captured the old attempt.
+            replacement.get_or_init(|| {
+                let worker = "fake-orphan-1";
+                release(&store, &replaced.id, ts(new), worker, false).unwrap();
+                claim(
+                    &store,
+                    &replaced.id,
+                    &ts(new),
+                    ts("2099-01-01T00:00:00Z"),
+                    worker,
+                    None,
+                )
+                .unwrap()
+            });
+            false
+        })
+        .unwrap();
+        assert_eq!(recovery.scanned, 5);
+        assert_eq!(recovery.released.len(), 2);
+        assert!(recovery.pending_workers.is_empty());
+        assert!(recovery.first_error.is_none());
+        for ticket in [ended, also_ended] {
+            assert!(store.read_ticket(&ticket.id).unwrap().claimed_by.is_none());
+        }
+        for ticket in [live, unrelated, replacement.into_inner().unwrap()] {
+            let preserved = store.read_ticket(&ticket.id).unwrap();
+            assert_eq!(preserved.claimed_by, ticket.claimed_by);
+            assert_eq!(preserved.claim_history, ticket.claim_history);
+        }
     }
 
     /// HS2-DQJPW0: the claim lifecycle records this host, a ticket synced from another host
