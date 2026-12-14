@@ -9,6 +9,7 @@ import {
   type ProviderConnection,
   type ProviderDescriptor,
 } from '../api';
+import { REMEMBERED_OPEN_PROJECTS_KEY } from '../browser-storage';
 import { opensProjectsRemotely } from '../client-origin';
 import { copyWhenReady } from '../clipboard-when-ready';
 import { resolveTicketSourceColor } from '../components/customization-palette';
@@ -368,7 +369,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       await wireOpenedProject(root, opened);
       // A retried tab that followed a relocated checkout forgets its old root (HS2-86ES0B).
       if (remember || opened.project.root !== root)
-        localStorage.setItem('hotsheet.open-projects', JSON.stringify(dependencies.rememberedProjectRoots()));
+        localStorage.setItem(REMEMBERED_OPEN_PROJECTS_KEY, JSON.stringify(dependencies.rememberedProjectRoots()));
       dependencies.startPermissionUpdates();
       dependencies.syncProjectChangeStreams();
       // The opened tab is visible while the open finishes; if the user picked a tab meanwhile, that

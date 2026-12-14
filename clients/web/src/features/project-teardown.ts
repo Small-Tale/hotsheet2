@@ -1,6 +1,7 @@
 import type { Signal } from 'kerfjs';
 
 import { Api, type CommandDefinition, type CommandRun } from '../api';
+import { REMEMBERED_OPEN_PROJECTS_KEY } from '../browser-storage';
 import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/project-restore-error';
 import type { Project } from '../interactions/types';
 import { disposeTicketReaderFrames, type TicketReaderFrame } from '../ticket-reader-stack';
@@ -178,7 +179,7 @@ export function createProjectTeardown(dependencies: ProjectTeardownDependencies)
     // A failed remembered root has no live server session or per-project records to tear down.
     if (!ids.some((id) => projects.value.some((item) => item.id === id))) {
       if (failedRoots.size)
-        localStorage.setItem('hotsheet.open-projects', JSON.stringify(currentRememberedProjectRoots()));
+        localStorage.setItem(REMEMBERED_OPEN_PROJECTS_KEY, JSON.stringify(currentRememberedProjectRoots()));
       return;
     }
     disposeProjectTicketReaders(ids);
@@ -207,7 +208,7 @@ export function createProjectTeardown(dependencies: ProjectTeardownDependencies)
         selectedProjectRestoreRoot.value = projectRestoreFailures.value[0].root;
     }
     pruneProjectRecords(connectionRecords, closing);
-    localStorage.setItem('hotsheet.open-projects', JSON.stringify(currentRememberedProjectRoots()));
+    localStorage.setItem(REMEMBERED_OPEN_PROJECTS_KEY, JSON.stringify(currentRememberedProjectRoots()));
     syncProjectChangeStreams();
     commandDialogId.value = undefined;
     commandSettingsEditingId.value = undefined;

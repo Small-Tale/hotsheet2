@@ -69,6 +69,7 @@ import { automationCommandChoices } from '../automation-rules';
 import { type BoardColumnPage, isPerColumnBoardView } from '../board-pagination';
 import { createBreakpointRailMotion } from '../breakpoint-rail-motion';
 import { browserOutboxId, browserRandomId } from '../browser-id';
+import { REMEMBERED_OPEN_PROJECTS_KEY } from '../browser-storage';
 import { type BulkUpdateProgress, createBulkUpdateProgress } from '../bulk-update-progress';
 import { claimHolderName } from '../claim-holder';
 import { createClientNotifications } from '../client-notifications';
@@ -974,7 +975,7 @@ export async function startHotSheetWebClient() {
       Number(localStorage.getItem('hotsheet.terminals.fit-phone')) || TERMINAL_GRID_DEFAULT_PHONE,
     );
   const rememberedRoots = [
-      ...new Set(stringArray(tryParseJson(localStorage.getItem('hotsheet.open-projects') || '[]'))),
+      ...new Set(stringArray(tryParseJson(localStorage.getItem(REMEMBERED_OPEN_PROJECTS_KEY) || '[]'))),
     ],
     initialProjectRestorePending = signal(rememberedRoots.length > 0),
     // Remembered roots still opening in the background after the active project was revealed (HS2-2BEJXD).
@@ -10251,7 +10252,7 @@ export async function startHotSheetWebClient() {
       localProjectRestoreSettled = true;
       // Remember the current root, so the next start opens it directly (HS2-86ES0B).
       if (followedRelocations.size > 0)
-        localStorage.setItem('hotsheet.open-projects', JSON.stringify(currentRememberedProjectRoots()));
+        localStorage.setItem(REMEMBERED_OPEN_PROJECTS_KEY, JSON.stringify(currentRememberedProjectRoots()));
       revealRemoteTabWhenIdle();
       if (startupTicketDeepLink) await openStartupTicketDeepLink(startupTicketDeepLink);
       startPermissionUpdates();
