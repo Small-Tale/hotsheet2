@@ -171,14 +171,14 @@ impl CommandRunner for LiveRunner {
         let out_reader = std::thread::spawn(move || {
             let mut buf = Vec::new();
             if let Some(pipe) = stdout.as_mut() {
-                let _ = pipe.read_to_end(&mut buf);
+                let _ = pipe.read_to_end(&mut buf); // Keep any stdout already read for result parsing.
             }
             buf
         });
         let err_reader = std::thread::spawn(move || {
             let mut buf = Vec::new();
             if let Some(pipe) = stderr.as_mut() {
-                let _ = pipe.read_to_end(&mut buf);
+                let _ = pipe.read_to_end(&mut buf); // Keep any stderr already read for failure diagnostics.
             }
             buf
         });
