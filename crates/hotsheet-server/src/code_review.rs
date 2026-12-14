@@ -18,6 +18,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use hotsheet_coordination::{IntegrationRecord, read_integration_records};
+use hotsheet_ticketing::git_history::{self, HistoryError, LOG_LIMIT, log_format};
 use hotsheet_ticketing::search_expression::{
     CommitReferences, mentions_ticket_reference as subject_mentions_ticket,
 };
@@ -26,8 +27,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-const LOG_LIMIT: usize = 2_000;
+#[cfg(test)]
 const FIELD_SEPARATOR: char = '\u{1f}';
+#[cfg(test)]
 const RECORD_SEPARATOR: char = '\u{1e}';
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -357,15 +359,14 @@ pub fn slugs_with_commits(
 
 /// One bounded history snapshot for code-review search terms in a checkout.
 pub(crate) fn commit_references(root: &Path) -> Result<CommitReferences, CodeReviewError> {
-    let (mut commits, _, _) = discover_commits(root)?;
-    commits.extend(discover_unmerged_commits(root).0);
-    Ok(CommitReferences::new(
-        commits
-            .iter()
-            .flat_map(reference_texts)
-            .map(str::to_owned)
-            .collect(),
-    ))
+    git_history::commit_references(root).map_err(history_error)
+}
+
+fn history_error(error: HistoryError) -> CodeReviewError {
+    match error {
+        HistoryError::NotRepository => CodeReviewError::NotRepository,
+        HistoryError::Git(error) => CodeReviewError::Git(error),
+    }
 }
 
 pub fn discover_with_classification(
@@ -1002,100 +1003,29 @@ fn repository_range(commits: &[CodeReviewCommit], ahead: usize) -> Option<CodeRe
 fn discover_commits(
     root: &Path,
 ) -> Result<(Vec<CodeReviewCommit>, Option<String>, bool), CodeReviewError> {
-    if !git_success(root, &["rev-parse", "--git-dir"]) {
-        return Err(CodeReviewError::NotRepository);
-    }
+    let output = git_history::head_log(root).map_err(history_error)?;
     let difftool = git_output(root, &["config", "--get", "diff.tool"])
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty());
-    let output = match git_output(
-        root,
-        &[
-            "log",
-            "-n",
-            &LOG_LIMIT.to_string(),
-            "--decorate=short",
-            &log_format(),
-            "HEAD",
-        ],
-    ) {
-        Ok(output) => output,
-        Err(_) if !git_success(root, &["rev-parse", "--verify", "HEAD"]) => String::new(),
-        Err(error) => return Err(error),
-    };
     let all = parse_log(&output);
     let truncated = all.len() == LOG_LIMIT;
     Ok((all, difftool, truncated))
 }
 
-/// Commits reachable from a local branch or another worktree's detached `HEAD` but not
-/// from this checkout's `HEAD`, each tagged with where it was found (HS2-0WZRK5). Best
-/// effort: an unreadable repository, an unborn `HEAD`, or a failing scan yields none.
-/// Returns whether the scan hit the log limit.
+/// Commits reachable from a local branch or another worktree's detached HEAD but not
+/// from this checkout's HEAD, each tagged with where it was found (HS2-0WZRK5).
 fn discover_unmerged_commits(root: &Path) -> (Vec<CodeReviewCommit>, bool) {
-    if !git_success(root, &["rev-parse", "--verify", "HEAD"]) {
-        return (Vec::new(), false);
-    }
-    let worktrees = git_output(root, &["worktree", "list", "--porcelain"])
-        .map(|output| parse_worktrees(&output))
-        .unwrap_or_default();
-    let limit = LOG_LIMIT.to_string();
-    let format = format!(
-        "{}{FIELD_SEPARATOR}%S{RECORD_SEPARATOR}",
-        log_format_fields()
-    );
-    let mut args = vec![
-        "log",
-        "-n",
-        &limit,
-        "--decorate=short",
-        "--source",
-        &format,
-        "--branches",
-    ];
-    // Detached worktree HEADs are not branches; name them as extra tips.
-    args.extend(
-        worktrees
-            .keys()
-            .filter(|tip| !tip.starts_with("refs/"))
-            .map(String::as_str),
-    );
-    args.extend(["--not", "HEAD"]);
-    let Ok(output) = git_output(root, &args) else {
+    let Some(log) = git_history::unmerged_log(root) else {
         return (Vec::new(), false);
     };
-    let mut commits = parse_log(&output);
+    let mut commits = parse_log(&log.output);
     for commit in &mut commits {
         let source = commit.unmerged.take().and_then(|source| source.branch);
-        commit.unmerged = Some(unmerged_source(source.as_deref(), &worktrees));
+        commit.unmerged = Some(unmerged_source(source.as_deref(), &log.worktrees));
     }
     let truncated = commits.len() == LOG_LIMIT;
     (commits, truncated)
-}
-
-/// Map each worktree's checked-out tip (`refs/heads/<branch>`, or a detached commit sha)
-/// to its directory, from `git worktree list --porcelain`.
-fn parse_worktrees(output: &str) -> HashMap<String, String> {
-    let mut tips = HashMap::new();
-    for block in output.split("\n\n") {
-        let mut path = None;
-        let mut head = None;
-        let mut branch = None;
-        for line in block.lines() {
-            if let Some(value) = line.strip_prefix("worktree ") {
-                path = Some(value.to_owned());
-            } else if let Some(value) = line.strip_prefix("HEAD ") {
-                head = Some(value.to_owned());
-            } else if let Some(value) = line.strip_prefix("branch ") {
-                branch = Some(value.to_owned());
-            }
-        }
-        if let (Some(path), Some(tip)) = (path, branch.or(head)) {
-            tips.insert(tip, path);
-        }
-    }
-    tips
 }
 
 /// Describe a `git log --source` source (`refs/heads/<branch>` or a commit sha).
@@ -1150,16 +1080,6 @@ fn unmerged_ranges(matched: &[CodeReviewCommit]) -> Vec<CodeReviewRange> {
         flush(&mut run, &mut ranges);
     }
     ranges
-}
-
-fn log_format() -> String {
-    format!("{}{RECORD_SEPARATOR}", log_format_fields())
-}
-
-fn log_format_fields() -> String {
-    format!(
-        "--format=%H{FIELD_SEPARATOR}%h{FIELD_SEPARATOR}%P{FIELD_SEPARATOR}%cI{FIELD_SEPARATOR}%s{FIELD_SEPARATOR}%b{FIELD_SEPARATOR}%D"
-    )
 }
 
 pub fn launch(
@@ -1466,37 +1386,24 @@ fn git_success(root: &Path, args: &[&str]) -> bool {
 }
 
 fn parse_log(output: &str) -> Vec<CodeReviewCommit> {
-    output
-        .split(RECORD_SEPARATOR)
-        .filter_map(|record| {
-            let record = record.trim_start_matches(['\r', '\n']);
-            if record.is_empty() {
-                return None;
-            }
-            let mut fields = record.splitn(8, FIELD_SEPARATOR);
-            Some(CodeReviewCommit {
-                sha: fields.next()?.to_owned(),
-                short_sha: fields.next()?.to_owned(),
-                parents: fields
-                    .next()?
-                    .split_whitespace()
-                    .map(str::to_owned)
-                    .collect(),
-                committed_at: fields.next()?.to_owned(),
-                subject: fields.next()?.to_owned(),
-                body: fields.next()?.trim_end_matches(['\r', '\n']).to_owned(),
-                refs: parse_decorations(fields.next().unwrap_or("").trim_matches(['\r', '\n'])),
-                // A `--source` scan appends the reaching ref; carried here until
-                // `discover_unmerged_commits` resolves it.
-                unmerged: fields
-                    .next()
-                    .map(|source| source.trim_matches(['\r', '\n']))
-                    .filter(|source| !source.is_empty())
-                    .map(|source| UnmergedSource {
-                        branch: Some(source.to_owned()),
-                        worktree: None,
-                    }),
-            })
+    git_history::parse_log(output)
+        .map(|commit| CodeReviewCommit {
+            sha: commit.sha.to_owned(),
+            short_sha: commit.short_sha.to_owned(),
+            parents: commit
+                .parents
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect(),
+            committed_at: commit.committed_at.to_owned(),
+            subject: commit.subject.to_owned(),
+            body: commit.body.to_owned(),
+            refs: parse_decorations(commit.decorations),
+            // The unmerged scan resolves the reaching ref into its display source.
+            unmerged: commit.source.map(|source| UnmergedSource {
+                branch: Some(source.to_owned()),
+                worktree: None,
+            }),
         })
         .collect()
 }
@@ -1704,21 +1611,12 @@ mod tests {
     }
 
     #[test]
-    fn worktree_porcelain_maps_branch_and_detached_tips_to_directories() {
+    fn unmerged_source_maps_branch_and_detached_tips_to_directories() {
         let sha = "a".repeat(40);
-        let porcelain = format!(
-            "worktree /repo\nHEAD {b}\nbranch refs/heads/main\n\n\
-             worktree /wt/feature\nHEAD {c}\nbranch refs/heads/feature\n\n\
-             worktree /wt/detached\nHEAD {sha}\ndetached\n\n\
-             worktree /wt/bare\nbare\n",
-            b = "b".repeat(40),
-            c = "c".repeat(40),
-        );
-        let tips = parse_worktrees(&porcelain);
-        assert_eq!(tips.get("refs/heads/feature").unwrap(), "/wt/feature");
-        assert_eq!(tips.get(&sha).unwrap(), "/wt/detached");
-        assert_eq!(tips.len(), 3);
-
+        let tips = HashMap::from([
+            ("refs/heads/feature".to_owned(), "/wt/feature".to_owned()),
+            (sha.clone(), "/wt/detached".to_owned()),
+        ]);
         let feature = unmerged_source(Some("feature"), &tips);
         assert_eq!(feature.branch.as_deref(), Some("feature"));
         assert_eq!(feature.worktree.as_deref(), Some("/wt/feature"));
