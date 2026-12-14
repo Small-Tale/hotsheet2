@@ -709,7 +709,7 @@ mod tests {
 
     fn defs() -> Vec<CommandDefinition> {
         serde_json::from_str(
-            r#"[{"id":"build","title":"Build","kind":"shell","command":"make"},{"id":"ai","title":"AI","kind":"ai","prompt":"Go"},{"id":"echo","title":"Echo","program":"/bin/echo","args":[]}]"#,
+            r#"[{"id":"build","title":"Build","kind":"shell","command":"make"},{"id":"ai","title":"AI","kind":"ai","prompt":"Go"},{"id":"echo","title":"Echo","program":"unlaunched-fixture","args":[]}]"#,
         )
         .unwrap()
     }
