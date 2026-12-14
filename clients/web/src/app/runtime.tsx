@@ -69,7 +69,11 @@ import { automationCommandChoices } from '../automation-rules';
 import { type BoardColumnPage, isPerColumnBoardView } from '../board-pagination';
 import { createBreakpointRailMotion } from '../breakpoint-rail-motion';
 import { browserOutboxId, browserRandomId } from '../browser-id';
-import { REMEMBERED_OPEN_PROJECTS_KEY, TERMINAL_FIT_STORAGE_KEYS } from '../browser-storage';
+import {
+  REMEMBERED_OPEN_PROJECTS_KEY,
+  SHOW_LOADING_ACTIVITY_STORAGE_KEY,
+  TERMINAL_FIT_STORAGE_KEYS,
+} from '../browser-storage';
 import { type BulkUpdateProgress, createBulkUpdateProgress } from '../bulk-update-progress';
 import { claimHolderName } from '../claim-holder';
 import { createClientNotifications } from '../client-notifications';
@@ -830,7 +834,7 @@ export async function startHotSheetWebClient() {
   const terminalGroups = signal<TerminalDashboardGroup[]>([]),
     terminalDashboardLoading = signal(false),
     terminalDashboardMessage = signal('');
-  const showLoadingActivity = signal(localStorage.getItem('hotsheet.show-loading-activity') === 'true');
+  const showLoadingActivity = signal(localStorage.getItem(SHOW_LOADING_ACTIVITY_STORAGE_KEY) === 'true');
   // App Settings → General → Theme (HS2-EFTHS6): pin the stored scheme before the first render.
   const themePreference = signal(readThemePreference(localStorage));
   applyThemePreference(document.documentElement, themePreference.value);

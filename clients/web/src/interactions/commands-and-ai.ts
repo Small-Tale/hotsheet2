@@ -16,6 +16,7 @@ import {
   type GuidanceRecommendationDecision,
   type ProviderConnection,
 } from '../api';
+import { SHOW_LOADING_ACTIVITY_STORAGE_KEY } from '../browser-storage';
 import type { createCommandGroupDialog } from '../command-group-dialog';
 import { type CommandDropTarget } from '../command-order';
 import { wireAiBackupProviders } from '../components/ai-backup-providers-interactions';
@@ -985,7 +986,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     delegate(document.body, 'change', COMMANDS_AND_AI_ACTIONS.toggleLoadingActivity.selector, (_event, target) => {
       const checked = (target as HTMLInputElement).checked;
       showLoadingActivity.value = checked;
-      localStorage.setItem('hotsheet.show-loading-activity', String(checked));
+      localStorage.setItem(SHOW_LOADING_ACTIVITY_STORAGE_KEY, String(checked));
     }),
   );
   lifetime.add(

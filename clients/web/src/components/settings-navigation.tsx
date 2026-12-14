@@ -31,6 +31,7 @@ import {
   Zap,
 } from 'lucide';
 
+import { SHOW_LOADING_ACTIVITY_STORAGE_KEY } from '../browser-storage';
 import { type FeatureId, featureOn } from '../feature-areas';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { SidebarPane, type SidebarPanelParts } from './sidebar-panel';
@@ -172,7 +173,7 @@ export const SETTINGS_STORAGE: Record<SettingsCategory, readonly SettingsStorage
   ],
   general: [
     { control: 'Theme', browser: 'hotsheet.theme' },
-    { control: 'Show loading activity', browser: 'hotsheet.show-loading-activity' },
+    { control: 'Show loading activity', browser: SHOW_LOADING_ACTIVITY_STORAGE_KEY },
   ],
   accounts: [{ control: 'Sign-ins and sign out', server: '/accounts' }],
   notifications: [
