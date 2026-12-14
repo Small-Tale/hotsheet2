@@ -86,6 +86,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             Ok(())
         }
         Cmd::Sync {
+            repair,
             status,
             json,
             abort_stalled_rebase,
@@ -105,6 +106,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             repair_project,
             repair_attachments,
         ) {
+            _ if repair => cmd_sync_merge_repair(path, json),
             (Some(stall), Some(prompt), Some(project), None) => {
                 cmd_sync_run_repair(path, &stall, &prompt, &project)
             }
@@ -743,6 +745,22 @@ fn cmd_sync_restore_saved_writes(path: &Path, backup_ref: &str) -> Result<()> {
         println!(
             "Restored {count} change{plural} saved under {backup_ref}; they match the branch, so nothing was committed."
         );
+    }
+    Ok(())
+}
+
+fn cmd_sync_merge_repair(path: &Path, json: bool) -> Result<()> {
+    FsStore::open_without_maintenance(path)?;
+    hotsheet_ticketing::sync::repair_sync(path);
+    hotsheet_cli::sync_kick::request_host_sync(&hotsheet_plugins::hotsheet_home(), path);
+    let health = hotsheet_ticketing::sync_health::health(path);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&health)?);
+    } else {
+        print!("{}", render_sync_health(&health));
+    }
+    if health.state.is_failure() {
+        anyhow::bail!("sync repair stopped; see the recorded sync health outcome");
     }
     Ok(())
 }

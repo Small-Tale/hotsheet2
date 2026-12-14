@@ -1,7 +1,9 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
+import { delegate, signal } from 'kerfjs';
 
 import type { TicketStoreSyncHealth, TicketStoreSyncReport } from '../api';
 import { TicketStoreSyncBanner } from '../components/ticket-store-sync-banner';
+import { SYNC_REPAIR_ACTIONS } from '../interaction-attrs/sync-repair';
 import type { DemoModule } from './demo-module';
 
 function demoReport(...stores: Array<[string, TicketStoreSyncHealth]>): TicketStoreSyncReport {
@@ -17,6 +19,15 @@ function demoReport(...stores: Array<[string, TicketStoreSyncHealth]>): TicketSt
 }
 
 const BASE = { syncing: false, incoming_commits: 0, last_success_at: '2026-11-09T18:00:00Z' } as const;
+const mergeDemoState = signal<'ready' | 'failed' | 'repaired'>('ready');
+const MERGE: TicketStoreSyncHealth = {
+  ...BASE,
+  state: 'conflict',
+  incoming_commits: 2,
+  unpublished_commits: 257,
+  consecutive_failures: 1,
+  next_action: 'Try a bounded merge with Repair Sync or hotsheet-cli sync --repair.',
+};
 
 const REJECTED: TicketStoreSyncHealth = {
   ...BASE,
@@ -87,6 +98,29 @@ export function TicketStoreSyncBannerDemo() {
   return (
     <>
       <CatalogExample
+        label="Bounded Merge Repair"
+        note="The first attempt shows a request failure; retry clears the repaired store. Reset restores the example."
+        viewport={{ width: 'full' }}
+      >
+        {TicketStoreSyncBanner({
+          report: demoReport([
+            'Merge Example',
+            mergeDemoState.value === 'repaired' ? { ...MERGE, state: 'synced' } : MERGE,
+          ]),
+          syncRepair: {
+            source: 'git:Merge Example',
+            busy: false,
+            error: mergeDemoState.value === 'failed' ? 'The repair request could not finish. Try again.' : undefined,
+          },
+        })}
+      </CatalogExample>
+      <CatalogExample label="Merge Repair in Progress" viewport={{ width: 'full' }}>
+        {TicketStoreSyncBanner({
+          report: demoReport(['Busy Example', MERGE]),
+          syncRepair: { source: 'git:Busy Example', busy: true },
+        })}
+      </CatalogExample>
+      <CatalogExample
         label="Push Rejected"
         note="The remote refused the push because an unpublished attachment is over its file size limit."
         viewport={{ width: 'full' }}
@@ -135,6 +169,17 @@ export function TicketStoreSyncBannerDemo() {
 /** The catalog entries this file renders. */
 export const demoModule: DemoModule = {
   entries: {
-    'ticket-store-sync-banner': { catalogExamples: true, Demo: TicketStoreSyncBannerDemo },
+    'ticket-store-sync-banner': {
+      catalogExamples: true,
+      Demo: TicketStoreSyncBannerDemo,
+      reset: () => {
+        mergeDemoState.value = 'ready';
+      },
+    },
   },
+  wire: (root) =>
+    delegate(root, 'click', SYNC_REPAIR_ACTIONS.repair.selector, (_event, target) => {
+      if (target.getAttribute('data-sync-repair-source') === 'git:Merge Example')
+        mergeDemoState.value = mergeDemoState.peek() === 'ready' ? 'failed' : 'repaired';
+    }),
 };

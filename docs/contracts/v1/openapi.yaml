@@ -9489,6 +9489,33 @@ paths:
         schema:
           type: string
   /checkouts/{reference}/repository/sync:
+    post:
+      operationId: checkout_sync_repair
+      description: Host-authorized bounded merge repair for one linked Git ticket source (HS2-XJC62Z).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source]
+              properties:
+                source:
+                  type: string
+              additionalProperties: false
+      responses:
+        '200':
+          description: Current sync health after the bounded repair, including any unresolved failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketStoreSyncReport'
+        default:
+          description: Host access, source admission, or worker failure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
     get:
       operationId: checkout_repository_sync
       responses:
@@ -42318,6 +42345,25 @@ components:
         - incoming_commits
         - consecutive_failures
       properties:
+        merge_repair:
+          type: object
+          required: [at, head, upstream, trigger, outcome]
+          properties:
+            at:
+              type: string
+            head:
+              type: string
+            upstream:
+              type: string
+            trigger:
+              type: string
+              enum: [large_divergence, replay_conflict, requested]
+            outcome:
+              type: string
+              enum: [started, merged, conflict, unsupported, concurrent_write, locked]
+            commit:
+              type: string
+          additionalProperties: false
         state:
           $ref: '#/components/schemas/TicketStoreSyncState'
         syncing:

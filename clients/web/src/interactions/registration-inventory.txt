@@ -60,6 +60,7 @@ project-lifecycle	delegate	document.body	'click'	'[data-action="recover-unhealth
 project-lifecycle	delegate	document.body	'click'	'[data-action="reload-client"]'
 project-lifecycle	delegate	document.body	'click'	'[data-action="dismiss-client-update-notice"]'
 project-lifecycle	delegate	document.body	'click'	'[data-action="reload-for-client-update"]'
+repository	delegate	document.body	'click'	'[data-action="repair-ticket-store-sync"]'
 repository	delegate	document.body	'click'	'[data-action="open-attachment-repair"]'
 repository	wireAttachmentRepairDialog	document.body
 repository	delegate	document.body	'click'	'[data-action="open-repository-status"]'

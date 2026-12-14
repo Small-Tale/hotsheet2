@@ -241,6 +241,9 @@ Local test dependency and timing baseline: [30-test-dependency-baseline-2026-11-
 | [Qualified blockers](43-qualified-ticket-dependencies.md)    | Qualified blockers across linked sources, with source authority and merge rules                                                                                                                                                                                                                                                                                                                                                                                           | Design only (HS2-AXH4VJ)                                |
 | [ticket-repository-remotes.md](ticket-repository-remotes.md) | User guide: back up a ticket repository to a private Git remote from the app or CLI                                                                                                                                                                                                                                                                                                                                                                                       | Guide                                                   |
 
+Bounded ticket-store merge repair is shipped through automatic sync, the CLI, and
+the conflict banner (HS2-XJC62Z; [02](02-ticket-storage.md) §2.12.2).
+
 Sync health flags a configured migrator and the next sync repairs the semantic
 merge driver before replay (HS2-TGPE3J).
 

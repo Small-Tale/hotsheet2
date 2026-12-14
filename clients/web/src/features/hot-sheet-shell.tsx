@@ -209,6 +209,7 @@ export interface HotSheetShellDependencies {
   repositorySizeReport: (projectId: string) => RepositorySizeReport | undefined;
   /** The project's last ticket-store sync health report, when one has loaded (HS2-ADHFKZ). */
   ticketStoreSyncReport: (projectId: string) => TicketStoreSyncReport | undefined;
+  ticketStoreSyncRepairState?: (projectId: string) => { source: string; busy: boolean; error?: string } | undefined;
   searchHelpOpen: Signal<boolean>;
   searchOpen: Signal<boolean>;
   guidanceSearchOpen: Signal<boolean>;
@@ -340,6 +341,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     projectTicketCounts,
     repositorySizeReport,
     ticketStoreSyncReport,
+    ticketStoreSyncRepairState,
     searchHelpOpen,
     searchOpen,
     guidanceSearchOpen,
@@ -1024,6 +1026,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             })}
             {TicketStoreSyncBanner({
               report: ticketStoreSyncReport(current.id),
+              syncRepair: ticketStoreSyncRepairState?.(current.id),
               hostActionsAvailable: attachmentRepairAvailable(current),
             })}
             {GroupRegistrySyncBanner({ status: projectGroupRegistrySync.value[current.id] })}

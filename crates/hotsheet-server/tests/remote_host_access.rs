@@ -214,6 +214,11 @@ fn host_routes(missing: &str) -> Vec<(&'static str, String, Value)> {
         // three actions may reach admission or the unknown checkout without host access.
         (
             "POST",
+            "/checkouts/missing-checkout/repository/sync".into(),
+            json!({ "source": "synthetic" }),
+        ),
+        (
+            "POST",
             "/checkouts/missing-checkout/repository/attachment-repair".into(),
             json!({ "action": "preview", "source": "synthetic", "backup": missing }),
         ),

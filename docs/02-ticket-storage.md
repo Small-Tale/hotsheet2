@@ -1541,7 +1541,28 @@ Headless parity:
 - `hotsheet-cli sync` runs the same ask-the-AI workflow as the server (§2.12.4), and
   `hotsheet-cli sync --adopt <commit>` adopts a history resolved in a temporary worktree.
 
-Bounded automatic repair through the merge path remains a follow-up (HS2-XJC62Z).
+**Bounded merge repair (HS2-XJC62Z).** On Git 2.40 or newer, divergence with more
+than 256 outgoing commits uses one isolated merge instead of replaying each local
+commit. A smaller isolated replay that conflicts also tries that merge: an
+intermediate local revision can conflict even when the final trees merge cleanly.
+The registered semantic drivers resolve the merge tree. A successful merge retains
+both original parents; a checked branch update refuses concurrent writes to incoming
+paths. At most three such integration attempts run per exchange, within the existing
+bounded fetch/push-race loop. A failed merge or interrupted attempt is not repeated
+automatically for the same HEAD/upstream pair. Git older than 2.40 reports the missing
+capability instead of replaying a large divergence.
+
+The conflict banner's **Repair Sync** action and `hotsheet-cli sync --repair [--json]`
+run the same bounded cycle, allowing an explicit retry. The GUI action requires host
+access and names exactly one linked Git source. Neither route bypasses designated
+code-repository ownership, unfinished integration, history-recovery, transaction-lock,
+managed-format or publication guards; neither force-pushes. A merge is not proof of
+publication: ordinary push and the cycle's final health state still decide that.
+The durable optional `merge_repair` record contains the time, original HEAD/upstream,
+trigger (`large_divergence`, `replay_conflict`, or `requested`), exact outcome
+(`started`, `merged`, `conflict`, `unsupported`, `concurrent_write`, or `locked`), and
+candidate commit when one was built. Later no-op cycles retain this evidence; it
+contains no ticket bodies, remote credentials, or customer content.
 
 **Guided oversized attachment repair (HS2-VYPTN0).** The publication banner opens a
 review for a linked dedicated Git store with a rejected oversized attachment. Review

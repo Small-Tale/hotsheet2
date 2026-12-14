@@ -54,12 +54,14 @@ use std::process::Stdio;
 use crate::git::{GitError, GitOutput};
 use crate::store::{lock_git_transaction, lock_history_sync};
 use crate::sync_health::{
-    CycleDetail, OVERSIZED_OBJECT_BYTES, OversizedObject, integration_in_progress,
-    record_attempt_start, record_outcome, recorded_conflict,
+    CycleDetail, MergeRepairOutcome, MergeRepairTrigger, OVERSIZED_OBJECT_BYTES, OversizedObject,
+    integration_in_progress, record_attempt_start, record_merge_repair, record_outcome,
+    recorded_conflict,
 };
 use crate::sync_replay::{
     BranchMove, Continued, MAX_REPLAY_ATTEMPTS, ReplayError, continue_unfinished,
-    isolated_replay_supported, move_branch_to, replay_onto_upstream, unmerged_paths,
+    isolated_replay_supported, merge_onto_upstream, move_branch_to, replay_onto_upstream,
+    unmerged_paths,
 };
 
 /// The outcome of one [`sync_once`] cycle.
@@ -113,6 +115,7 @@ pub(crate) fn history_recovery_reason(root: &Path) -> Option<&'static str> {
 /// Limits a cycle checks against; tests shrink them to stay fast.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SyncLimits {
+    pub merge_threshold: u32,
     pub oversized_bytes: u64,
     pub replay: ReplayMode,
     /// Further fetch-integrate-push attempts after a push loses a race (HS2-R2BC3N).
@@ -145,6 +148,7 @@ const LOCK_RACE_RECHECK: std::time::Duration = std::time::Duration::from_millis(
 impl Default for SyncLimits {
     fn default() -> Self {
         Self {
+            merge_threshold: MAX_REPLAY_COMMITS,
             oversized_bytes: OVERSIZED_OBJECT_BYTES,
             replay: ReplayMode::Auto,
             push_race_retries: PUSH_RACE_RETRIES,
@@ -180,6 +184,8 @@ fn random_u64() -> u64 {
 pub(crate) enum ReplayMode {
     /// Outside the working tree when the installed Git supports it, else `git rebase`.
     Auto,
+    /// Explicit bounded merge repair, shared by the CLI and graphical action.
+    Merge,
     /// `git rebase` in the working tree: the path for a Git older than 2.40 and for a
     /// history the isolated replay does not handle. Tests select it to cover that path.
     #[cfg_attr(
@@ -193,6 +199,21 @@ pub(crate) enum ReplayMode {
 /// durable sync health.
 pub fn sync_once(root: &Path) -> SyncReport {
     sync_once_with(root, SyncLimits::default())
+}
+
+/// A larger divergence uses one merge instead of per-commit replay (HS2-XJC62Z).
+pub const MAX_REPLAY_COMMITS: u32 = 256;
+
+/// Try one bounded cycle using the merge path for a divergence. This never rewrites
+/// either published history and retains all ordinary sync admission/publication guards.
+pub fn repair_sync(root: &Path) -> SyncReport {
+    sync_once_with(
+        root,
+        SyncLimits {
+            replay: ReplayMode::Merge,
+            ..SyncLimits::default()
+        },
+    )
 }
 
 pub(crate) fn sync_once_with(root: &Path, limits: SyncLimits) -> SyncReport {
@@ -507,7 +528,7 @@ fn exchange(root: &Path, limits: SyncLimits) -> Exchange {
 /// Replay local commits onto the fetched upstream and move the branch there. The caller
 /// holds the Git transaction lock.
 fn integrate(root: &Path, limits: SyncLimits) -> Result<(), (SyncReport, CycleDetail)> {
-    let isolated = limits.replay == ReplayMode::Auto && isolated_replay_supported();
+    let isolated = limits.replay != ReplayMode::LiveRebase && isolated_replay_supported();
     for _ in 0..MAX_REPLAY_ATTEMPTS {
         // A Hot Sheet write that landed its file while fetch ran (or while an earlier
         // replay of this cycle ran) commits only once it takes the lock; commit it here
@@ -516,10 +537,25 @@ fn integrate(root: &Path, limits: SyncLimits) -> Result<(), (SyncReport, CycleDe
         crate::sync_managed::check_replay(root)
             .map_err(|error| failed(SyncReport::Rejected, error.to_string()))?;
         let heads = current_heads(root);
-        // HS2-ADHFKZ: the same divergence already failed to merge; replaying thousands
-        // of local commits again cannot change the answer.
-        if heads.is_some() && recorded_conflict(root) == heads {
-            return Err(conflict(heads, &[]));
+        let previous_conflict = heads.is_some() && recorded_conflict(root) == heads;
+        let (ahead, _) = ahead_behind(root);
+        let merge_trigger = if ahead > 0 && limits.replay == ReplayMode::Merge {
+            Some(MergeRepairTrigger::Requested)
+        } else if ahead > limits.merge_threshold {
+            Some(MergeRepairTrigger::LargeDivergence)
+        } else if previous_conflict {
+            Some(MergeRepairTrigger::ReplayConflict)
+        } else {
+            None
+        };
+        if let Some(trigger) = merge_trigger {
+            match merge_integration(root, heads.clone(), trigger, isolated)? {
+                BranchMove::Moved => return Ok(()),
+                BranchMove::Locked(locks) => {
+                    return Err(blocked(root, "the branch update", &locks));
+                }
+                BranchMove::Refused => continue,
+            }
         }
         if !isolated {
             return live_rebase(root, heads);
@@ -537,7 +573,16 @@ fn integrate(root: &Path, limits: SyncLimits) -> Result<(), (SyncReport, CycleDe
                     BranchMove::Refused => {}
                 }
             }
-            Err(ReplayError::Conflict(paths)) => return Err(conflict(heads, &paths)),
+            Err(ReplayError::Conflict(_)) => {
+                match merge_integration(root, heads, MergeRepairTrigger::ReplayConflict, isolated)?
+                {
+                    BranchMove::Moved => return Ok(()),
+                    BranchMove::Locked(locks) => {
+                        return Err(blocked(root, "the branch update", &locks));
+                    }
+                    BranchMove::Refused => {}
+                }
+            }
             Err(ReplayError::Unsupported(_)) => return live_rebase(root, heads),
         }
     }
@@ -545,6 +590,67 @@ fn integrate(root: &Path, limits: SyncLimits) -> Result<(), (SyncReport, CycleDe
         SyncReport::Offline,
         "local writes kept changing files the incoming changes touch; the next sync retries",
     ))
+}
+
+fn merge_integration(
+    root: &Path,
+    heads: Option<(String, String)>,
+    trigger: MergeRepairTrigger,
+    supported: bool,
+) -> Result<BranchMove, (SyncReport, CycleDetail)> {
+    let Some((head, upstream)) = heads else {
+        return Err(failed(
+            SyncReport::Offline,
+            "could not read the divergence heads",
+        ));
+    };
+    let previous = crate::sync_health::read_record(root).and_then(|record| record.merge_repair);
+    if trigger != MergeRepairTrigger::Requested
+        && previous.as_ref().is_some_and(|repair| {
+            repair.head == head
+                && repair.upstream == upstream
+                && matches!(
+                    repair.outcome,
+                    MergeRepairOutcome::Started
+                        | MergeRepairOutcome::Conflict
+                        | MergeRepairOutcome::Unsupported
+                )
+        })
+    {
+        return Err(conflict(Some((head, upstream)), &[]));
+    }
+    let record =
+        |outcome, commit| record_merge_repair(root, &head, &upstream, trigger, outcome, commit);
+    if !supported {
+        record(MergeRepairOutcome::Unsupported, None);
+        return Err(failed(
+            SyncReport::Conflict,
+            "bounded merge repair requires Git 2.40 or newer; update Git and run hotsheet-cli sync --repair",
+        ));
+    }
+    record(MergeRepairOutcome::Started, None);
+    let tip = match merge_onto_upstream(root, &head, &upstream) {
+        Ok(tip) => tip,
+        Err(ReplayError::Conflict(paths)) => {
+            record(MergeRepairOutcome::Conflict, None);
+            return Err(conflict(Some((head, upstream)), &paths));
+        }
+        Err(ReplayError::Unsupported(reason)) => {
+            record(MergeRepairOutcome::Unsupported, None);
+            return Err(failed(
+                SyncReport::Conflict,
+                format!("bounded merge repair stopped: {reason}"),
+            ));
+        }
+    };
+    let moved = move_branch_to(root, &head, &tip);
+    let outcome = match &moved {
+        BranchMove::Moved => MergeRepairOutcome::Merged,
+        BranchMove::Locked(_) => MergeRepairOutcome::Locked,
+        BranchMove::Refused => MergeRepairOutcome::ConcurrentWrite,
+    };
+    record(outcome, Some(tip));
+    Ok(moved)
 }
 
 /// Picks of one live rebase whose only conflict is a machine-local root file
@@ -1398,6 +1504,8 @@ mod machine_provider_tests;
 mod managed_tests;
 #[cfg(test)]
 mod merge_driver_tests;
+#[cfg(test)]
+mod merge_repair_tests;
 #[cfg(test)]
 mod push_race_tests;
 #[cfg(test)]

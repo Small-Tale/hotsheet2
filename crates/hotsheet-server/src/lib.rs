@@ -170,7 +170,7 @@ use routes::checkouts::{
     add_checkout_source, checkout_attachment_repair, checkout_repository_commits,
     checkout_repository_compaction, checkout_repository_file_action, checkout_repository_files,
     checkout_repository_size, checkout_repository_status, checkout_repository_sync,
-    configure_checkout_repository_remote, create_corrupt_ticket_repair,
+    checkout_sync_repair, configure_checkout_repository_remote, create_corrupt_ticket_repair,
     execute_checkout_repository_compaction, follow_project_relocation, get_checkout_code_review,
     get_checkout_ticket_usage, initialize_checkout_repository, list_checkout_corrupt_tickets,
     list_checkout_tickets, list_checkouts, open_checkout_code_review,
@@ -2331,7 +2331,7 @@ pub fn app(state: AppState) -> Router {
         )
         .route(
             "/checkouts/{reference}/repository/sync",
-            get(checkout_repository_sync),
+            get(checkout_repository_sync).post(checkout_sync_repair),
         )
         .route(
             "/checkouts/{reference}/repository/compaction",

@@ -176,6 +176,40 @@ pub struct SyncRecord {
     /// The last time sync moved provably stale Git locks aside, and which (HS2-T0V269).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale_lock_recovery: Option<StaleLockRecovery>,
+    /// Last bounded merge repair, retained across later successful/no-op cycles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_repair: Option<MergeRepair>,
+}
+
+/// Content-free evidence of the last merge-path attempt (HS2-XJC62Z).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MergeRepair {
+    pub at: String,
+    pub head: String,
+    pub upstream: String,
+    pub trigger: MergeRepairTrigger,
+    pub outcome: MergeRepairOutcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeRepairTrigger {
+    LargeDivergence,
+    ReplayConflict,
+    Requested,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeRepairOutcome {
+    Started,
+    Merged,
+    Conflict,
+    Unsupported,
+    ConcurrentWrite,
+    Locked,
 }
 
 /// Stale Git locks one pass moved aside (HS2-T0V269).
@@ -196,6 +230,8 @@ pub struct CycleDetail {
 /// The health contract the server and `hotsheet-cli sync --status` expose.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SyncHealth {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_repair: Option<MergeRepair>,
     pub state: SyncState,
     /// A cycle is running now.
     pub syncing: bool,
@@ -286,6 +322,7 @@ pub fn health(store_path: &Path) -> SyncHealth {
 fn health_at(store_path: &Path, now: OffsetDateTime) -> SyncHealth {
     let record = read_record(store_path).unwrap_or_default();
     let mut health = SyncHealth {
+        merge_repair: record.merge_repair.clone(),
         state: SyncState::Pending,
         syncing: is_active(&record, now),
         upstream: None,
@@ -470,8 +507,9 @@ fn next_action(health: &SyncHealth) -> Option<String> {
                 .to_string()
         }
         SyncState::Conflict => {
-            "Resolve the conflicting ticket body in the store with Git, commit, then run \
-             `hotsheet-cli sync`."
+            "Run `hotsheet-cli sync --repair` to try a bounded merge without rewriting either \
+             history. If a conflict remains, resolve it in the store with Git, commit, then \
+             run `hotsheet-cli sync`."
                 .to_string()
         }
         SyncState::Blocked => crate::sync_locks::LOCK_RECOVERY_ACTION.to_string(),
@@ -496,6 +534,28 @@ pub(crate) fn record_attempt_start(store_path: &Path) {
     let mut record = read_record(store_path).unwrap_or_default();
     record.attempt_started_at = Some(now_string());
     write_record(store_path, &record);
+}
+
+/// Record before attempting the merge as well as after it; a killed attempt is
+/// not replayed indefinitely against the same pair by background sync.
+pub(crate) fn record_merge_repair(
+    root: &Path,
+    head: &str,
+    upstream: &str,
+    trigger: MergeRepairTrigger,
+    outcome: MergeRepairOutcome,
+    commit: Option<String>,
+) {
+    let mut record = read_record(root).unwrap_or_default();
+    record.merge_repair = Some(MergeRepair {
+        at: now_string(),
+        head: head.into(),
+        upstream: upstream.into(),
+        trigger,
+        outcome,
+        commit,
+    });
+    write_record(root, &record);
 }
 
 /// Record a finished cycle's outcome.

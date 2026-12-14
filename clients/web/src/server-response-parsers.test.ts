@@ -1050,6 +1050,23 @@ describe('HS2-ADHFKZ ticket-store sync health parser matches the Rust SyncHealth
     expect(parseTicketStoreSyncReport({ checkout_id: 'x', stores: [] }).stores).toEqual([]);
   });
 
+  it('HS2-XJC62Z validates durable bounded merge evidence', () => {
+    const merge_repair = {
+      at: '2026-12-14T00:00:00Z',
+      head: 'a'.repeat(40),
+      upstream: 'b'.repeat(40),
+      trigger: 'requested',
+      outcome: 'merged',
+      commit: 'c'.repeat(40),
+    };
+    expect(parseTicketStoreSyncReport(wire({ ...minimal, merge_repair })).stores[0]?.health.merge_repair).toEqual(
+      merge_repair,
+    );
+    expect(() =>
+      parseTicketStoreSyncReport(wire({ ...minimal, merge_repair: { ...merge_repair, outcome: 'unknown' } })),
+    ).toThrow();
+  });
+
   it('accepts the HS2-R2BC3N push race state and rejects an unknown state', () => {
     const raced = { ...minimal, state: 'push_raced', reason: 'another pusher moved the remote' };
     expect(parseTicketStoreSyncReport(wire(raced)).stores[0]?.health.state).toBe('push_raced');

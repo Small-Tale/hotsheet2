@@ -31,6 +31,57 @@ function deferred<T>() {
 }
 
 describe('createTicketStoreSync (HS2-ADHFKZ)', () => {
+  it('HS2-XJC62Z repairs one qualified source, coalesces clicks, and fences stale reads and reset', async () => {
+    const mutation = deferred<TicketStoreSyncReport>();
+    const staleRead = deferred<TicketStoreSyncReport>();
+    const request = vi.fn().mockResolvedValueOnce(report('conflict')).mockReturnValue(staleRead.promise);
+    const repair = vi.fn(() => mutation.promise);
+    const sync = createTicketStoreSync(request, { repair });
+    await sync.load(PROJECT);
+    const old = sync.load(PROJECT);
+    const pending = sync.repair(PROJECT, 'git:web');
+    expect(sync.repairState(PROJECT.id)).toEqual({ source: 'git:web', busy: true });
+    await sync.repair(PROJECT, 'git:web');
+    expect(repair).toHaveBeenCalledExactlyOnceWith(PROJECT, 'git:web');
+    mutation.resolve(report('synced'));
+    await pending;
+    staleRead.resolve(report('conflict'));
+    await old;
+    expect(sync.report(PROJECT.id)?.stores[0]?.health.state).toBe('synced');
+    expect(sync.repairState(PROJECT.id)?.busy).toBe(false);
+    sync.reset();
+    expect(sync.report(PROJECT.id)).toBeUndefined();
+    expect(sync.repairState(PROJECT.id)).toBeUndefined();
+  });
+
+  it('HS2-XJC62Z keeps failures beside the source and allows retry without automatic mutation retries', async () => {
+    const repair = vi.fn().mockRejectedValueOnce(new Error('request failed')).mockResolvedValueOnce(report('synced'));
+    const sync = createTicketStoreSync(async () => report('conflict'), { repair });
+    await sync.load(PROJECT);
+    await sync.repair(PROJECT, 'unknown');
+    expect(repair).not.toHaveBeenCalled();
+    await sync.repair(PROJECT, 'git:web');
+    expect(sync.repairState(PROJECT.id)?.error).toBe('request failed');
+    expect(sync.report(PROJECT.id)?.stores[0]?.health.state).toBe('conflict');
+    await sync.repair(PROJECT, 'git:web');
+    expect(repair).toHaveBeenCalledTimes(2);
+    expect(sync.repairState(PROJECT.id)?.error).toBeUndefined();
+  });
+
+  it('HS2-XJC62Z ignores mutation completion after reset and refuses remote projects', async () => {
+    const mutation = deferred<TicketStoreSyncReport>();
+    const repair = vi.fn(() => mutation.promise);
+    const sync = createTicketStoreSync(async () => report('conflict'), { repair });
+    await sync.load(PROJECT);
+    await sync.repair({ ...PROJECT, remoteHost: 'remote' }, 'git:web');
+    expect(repair).not.toHaveBeenCalled();
+    const pending = sync.repair(PROJECT, 'git:web');
+    sync.reset();
+    mutation.resolve(report('synced'));
+    await pending;
+    expect(sync.report(PROJECT.id)).toBeUndefined();
+    expect(sync.repairState(PROJECT.id)).toBeUndefined();
+  });
   it('loads a project once on first show, then only on explicit reloads', async () => {
     const request = vi.fn(async () => report('rejected'));
     const sync = createTicketStoreSync(request);

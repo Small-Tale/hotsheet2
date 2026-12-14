@@ -2500,8 +2500,12 @@ export async function startHotSheetWebClient() {
   // showing the project again asks again. HS2-JAJFC2: it raises no toast. An unreachable server is
   // already shown by the app's connection state, and a refusal means there is no health to show.
   // A background health read never drives the busy bars, including its quiet retries (HS2-JAJFC2).
-  const ticketStoreSync = createTicketStoreSync((target) =>
-    new Api(target.apiPath, '', { trackBusy: false }).checkoutRepositorySync(target.id),
+  const ticketStoreSync = createTicketStoreSync(
+    (target) => new Api(target.apiPath, '', { trackBusy: false }).checkoutRepositorySync(target.id),
+    {
+      repair: (target, source) =>
+        new Api(target.apiPath, '', { trackBusy: false }).checkoutSyncRepair(target.id, source),
+    },
   );
   effect(() => {
     const current = project();
@@ -8407,6 +8411,7 @@ export async function startHotSheetWebClient() {
     projectTicketCounts,
     repositorySizeReport,
     ticketStoreSyncReport,
+    ticketStoreSyncRepairState: ticketStoreSync.repairState,
     searchHelpOpen,
     searchOpen,
     guidanceSearchOpen,
@@ -9358,6 +9363,7 @@ export async function startHotSheetWebClient() {
     followUpLink: followUpLinkController,
     attachmentRepair,
     ticketStoreSyncReport,
+    repairTicketStoreSync: ticketStoreSync.repair,
     ticketBlockers: ticketBlockersController,
     openProject,
     currentRememberedProjectRoots,

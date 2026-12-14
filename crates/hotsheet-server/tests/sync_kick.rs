@@ -21,6 +21,65 @@ use tower::ServiceExt;
 
 const SECRET: &str = "test-secret";
 
+#[tokio::test]
+async fn hs2_xjc62z_explicit_repair_merges_only_the_named_linked_source() {
+    let fixture = Fixture::new();
+    fixture.advance_remote();
+    std::fs::write(fixture.project.join("local.txt"), "synthetic local\n").unwrap();
+    git(&fixture.project, &["add", "local.txt"]);
+    git(&fixture.project, &["commit", "--quiet", "-m", "local"]);
+    let local = git_stdout(&fixture.project, &["rev-parse", "HEAD"]);
+    let remote = fixture.remote_head();
+    let registry =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(fixture.home.join("checkouts.json"));
+    let checkout = registry
+        .resolve(fixture.dir.path().join("code").to_str().unwrap())
+        .unwrap();
+    let source = &checkout.sources[0].connection_id;
+    let router = app(fixture.state.clone());
+    let path = format!("/checkouts/{}/repository/sync", checkout.id);
+    let request = |source: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(&path)
+            .header("x-hotsheet-secret", SECRET)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::json!({"source": source}).to_string(),
+            ))
+            .unwrap()
+    };
+    let refused = router.clone().oneshot(request("not-linked")).await.unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(git_stdout(&fixture.project, &["rev-parse", "HEAD"]), local);
+    let response = router.clone().oneshot(request(source)).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let report: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(report["stores"][0]["health"]["state"], "synced");
+    assert_eq!(
+        report["stores"][0]["health"]["merge_repair"]["outcome"],
+        "merged"
+    );
+    assert_eq!(
+        git_stdout(&fixture.project, &["show", "-s", "--format=%P", "HEAD"]),
+        format!("{local} {remote}")
+    );
+    assert_eq!(
+        fixture.remote_head(),
+        git_stdout(&fixture.project, &["rev-parse", "HEAD"])
+    );
+    let repeated = router.oneshot(request(source)).await.unwrap();
+    assert_eq!(repeated.status(), StatusCode::OK);
+    let body = repeated.into_body().collect().await.unwrap().to_bytes();
+    let report: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(report["stores"][0]["health"]["state"], "up_to_date");
+    assert_eq!(
+        report["stores"][0]["health"]["merge_repair"]["outcome"],
+        "merged"
+    );
+}
+
 fn git(cwd: &Path, args: &[&str]) {
     let status = hotsheet_ticketing::git::command()
         .args(args)

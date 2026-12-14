@@ -66,6 +66,62 @@ pub(crate) enum ReplayError {
     Unsupported(String),
 }
 
+/// HS2-XJC62Z: merge both histories once, through the semantic driver, without
+/// checking out either side. The caller owns the checked branch update.
+pub(crate) fn merge_onto_upstream(
+    root: &Path,
+    head: &str,
+    upstream: &str,
+) -> Result<String, ReplayError> {
+    let merged = crate::git::completed(crate::git::run(
+        crate::git::command()
+            .arg("-C")
+            .arg(root)
+            .args([
+                "merge-tree",
+                "--write-tree",
+                "--no-messages",
+                head,
+                upstream,
+            ])
+            .stdin(Stdio::null()),
+    ))
+    .map_err(|error| ReplayError::Unsupported(error.to_string()))?;
+    let output = String::from_utf8_lossy(&merged.stdout);
+    let tree = output.lines().next().unwrap_or_default().trim();
+    let tree = match merged.status.code() {
+        Some(0) if !tree.is_empty() => tree.to_string(),
+        Some(1) => match local_only_conflicts(&output) {
+            Some(paths) if !tree.is_empty() => without_root_entries(root, tree, &paths)
+                .ok_or_else(|| {
+                    ReplayError::Unsupported("could not drop a machine-local file".into())
+                })?,
+            _ => return Err(ReplayError::Conflict(conflicted_paths(&output))),
+        },
+        _ => {
+            return Err(ReplayError::Unsupported(
+                "Git could not construct the merge tree".into(),
+            ));
+        }
+    };
+    let commit = crate::git::completed(crate::git::run_with_stdin(
+        crate::git::command()
+            .arg("-C")
+            .arg(root)
+            .args(committer_identity(root))
+            .args(["commit-tree", &tree, "-p", head, "-p", upstream]),
+        b"Merge incoming ticket-store changes\n",
+    ))
+    .map_err(|error| ReplayError::Unsupported(error.to_string()))?;
+    let id = String::from_utf8_lossy(&commit.stdout).trim().to_string();
+    if !commit.status.success() || id.is_empty() {
+        return Err(ReplayError::Unsupported(
+            "Git could not create the merge commit".into(),
+        ));
+    }
+    Ok(id)
+}
+
 /// Replay the local commits the upstream lacks onto the fetched upstream and return the
 /// new tip commit, without touching the working tree, the index, or any ref. The commit
 /// selection matches `git rebase @{u}`: no merge commits, no commits whose patch the

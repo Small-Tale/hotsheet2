@@ -5,6 +5,16 @@ When automation lands, remove the manual-only step and record it below.
 
 ## Current manual checks
 
+### Bounded sync repair (HS2-XJC62Z)
+
+On the rebuilt real application with synthetic divergent Git stores, inspect the
+Repair Sync action and its busy and unresolved-conflict states at wide, medium,
+narrow, and wide again in both schemes. Check readable copy, wrapping actions,
+keyboard focus and visible focus rings. Confirm the action is unavailable to a
+remote device without host access and absent during unfinished integration or
+history recovery. Automated CLI/server/browser behavior is in
+`clients/web/tests/sync-repair.spec.ts`; these checks cover visual judgment.
+
 ### Workers workspace (HS2-E9SR7R)
 
 With a rebuilt client and synthetic tickets, open Workers at wide, medium, and

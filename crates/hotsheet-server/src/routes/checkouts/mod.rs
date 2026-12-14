@@ -1,6 +1,8 @@
 //! Project / checkout registration, sources, repository, code review, and checkout ticket listing.
 
 mod attachment_repair;
+mod sync_repair;
+pub(crate) use sync_repair::checkout_sync_repair;
 mod listing;
 mod removal;
 pub(crate) use attachment_repair::checkout_attachment_repair;

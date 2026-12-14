@@ -7,6 +7,7 @@ import { attachmentRepairSources } from '../features/attachment-repair';
 import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-actions';
 import { ATTACHMENT_REPAIR_ACTIONS } from '../interaction-attrs/attachment-repair';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
+import { SYNC_REPAIR_ACTIONS } from '../interaction-attrs/sync-repair';
 import { formatBytes } from './repository-size';
 import { ShellBanner } from './shell-banner';
 
@@ -192,10 +193,12 @@ export function TicketStoreSyncBanner({
   report,
   nowMs = Date.now(),
   hostActionsAvailable = hostActionsAvailableHere(),
+  syncRepair,
 }: {
   report: TicketStoreSyncReport | undefined;
   nowMs?: number;
   hostActionsAvailable?: boolean;
+  syncRepair?: { source: string; busy: boolean; error?: string };
 }) {
   const failing = failingTicketStores(report, nowMs);
   const first = failing.at(0);
@@ -223,12 +226,17 @@ export function TicketStoreSyncBanner({
   const help = first.health.ai_help;
   const repair = attachmentRepairSources(report).at(0);
   const repairDisabled = hostOnlyDisabledReason('repository-attachment-repair', hostActionsAvailable);
+  const mergeAvailable = first.health.state === 'conflict' && !first.health.attachment_repair_pending;
+  const mergeState = syncRepair?.source === first.connection_id ? syncRepair : undefined;
+  const mergeDisabled = hostOnlyDisabledReason('repository-sync-repair', hostActionsAvailable);
   const detail = [
     others === 0 ? syncFailureSummary(first.health) : `${first.label}: ${syncFailureSummary(first.health)}`,
     help && !restatesAiHelp(help, first.health.next_action) ? aiHelpSentence(help) : undefined,
     unpublishedSentence(first.health.unpublished_commits),
     first.health.next_action && plainServerText(first.health.next_action),
     repair && repairDisabled,
+    mergeAvailable && mergeDisabled,
+    mergeState?.error,
     others > 0
       ? `${others} more ${others === 1 ? 'store needs' : 'stores need'} attention; run hotsheet-cli sync --status in each.`
       : undefined,
@@ -243,8 +251,21 @@ export function TicketStoreSyncBanner({
       detail={detail}
       icon={<LucideIcon icon={CloudAlert} name="cloud-alert" />}
       action={
-        repair || help?.ticket ? (
+        repair || mergeAvailable || help?.ticket ? (
           <>
+            {mergeAvailable && (
+              <Button
+                size="compact"
+                shape="pill"
+                action={SYNC_REPAIR_ACTIONS.repair.value}
+                loading={mergeState?.busy}
+                disabled={Boolean(mergeDisabled) || first.health.syncing || mergeState?.busy}
+                title={mergeDisabled}
+                rootAttributes={{ 'data-sync-repair-source': first.connection_id }}
+              >
+                Repair Sync
+              </Button>
+            )}
             {repair && (
               <Button
                 size="compact"

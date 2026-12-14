@@ -881,14 +881,18 @@ enum Cmd {
     /// the semantic merge driver (rebase), and push local commits. Normally automatic — this
     /// is the explicit "sync now" (docs/02 §2.12). Every cycle records the store's durable
     /// sync health (HS2-ADHFKZ), which `--status` prints without contacting the remote.
-    #[command(group(clap::ArgGroup::new("sync_json_mode").args(["status", "repair_attachments"])))]
+    #[command(group(clap::ArgGroup::new("sync_json_mode").args(["status", "repair_attachments", "repair"])))]
     #[command(display_order = root_help::STORES)]
     Sync {
+        /// Try bounded merge repair without rewriting either history, then publish through
+        /// ordinary sync. The graphical Repair Sync action uses this same workflow.
+        #[arg(long, conflicts_with_all = ["status", "abort_stalled_rebase", "adopt", "recover_stale_locks", "restore_saved_writes", "repair_attachments", "recover_attachment_repair", "run_repair"])]
+        repair: bool,
         /// Print the store's sync health (last attempt/success, unpublished commits,
         /// failure state, reason, next step) instead of syncing. Read-only and local.
         #[arg(long, conflicts_with = "abort_stalled_rebase")]
         status: bool,
-        /// Print JSON for `--status` or `--repair-attachments`.
+        /// Print JSON for `--status`, `--repair`, or `--repair-attachments`.
         #[arg(long, requires = "sync_json_mode")]
         json: bool,
         /// Abort a rebase or merge left in progress in the store, after recording a backup

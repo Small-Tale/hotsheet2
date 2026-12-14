@@ -52,7 +52,7 @@ fn write_ticket(root: &Path, body: &str, message: &str) {
 #[cfg(unix)]
 #[test]
 fn hs2_9tv6a2_a_cycle_registers_the_driver_before_it_replays() {
-    for mode in [ReplayMode::Auto, ReplayMode::LiveRebase] {
+    for mode in [ReplayMode::Auto, ReplayMode::LiveRebase, ReplayMode::Merge] {
         let (dir, store, peer) = remote_with_two_clones();
         let (program, calls) = recording_driver(dir.path());
         // The shared history has the ticket but no `.gitattributes`, and this checkout

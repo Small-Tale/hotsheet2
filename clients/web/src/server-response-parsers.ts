@@ -1114,6 +1114,21 @@ const ticketStoreSyncHealth = shape<TicketStoreSyncHealth>(
     oversized: listOf(shape('oversized object', { path: isString, bytes: isNumber, limit_bytes: isNumber }).check),
     next_action: isString,
     attachment_repair_pending: isBoolean,
+    merge_repair: shape(
+      'bounded merge repair',
+      {
+        at: isString,
+        head: isString,
+        upstream: isString,
+        trigger: (field) =>
+          typeof field === 'string' && ['large_divergence', 'replay_conflict', 'requested'].includes(field),
+        outcome: (field) =>
+          typeof field === 'string' &&
+          ['started', 'merged', 'conflict', 'unsupported', 'concurrent_write', 'locked'].includes(field),
+      },
+      {},
+      { commit: isString },
+    ).check,
     merge_driver: (field) => field === 'registered' || field === 'repaired' || field === 'missing',
     merge_driver_repaired_at: isString,
     ai_help: ticketStoreAiHelp.check,

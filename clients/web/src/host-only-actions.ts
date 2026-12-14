@@ -15,6 +15,7 @@ export type HostOnlyAction =
   | 'git-source-backup'
   | 'repository-compaction'
   | 'repository-attachment-repair'
+  | 'repository-sync-repair'
   | 'hs1-migration';
 
 const ACTION_LABELS: Record<HostOnlyAction, string> = {
@@ -31,6 +32,7 @@ const ACTION_LABELS: Record<HostOnlyAction, string> = {
   // HS2-9H01J2: compaction writes its mirror backup to a host path (HS2-JTBA4F).
   'repository-compaction': 'Compacting a ticket repository happens',
   'repository-attachment-repair': 'Repairing ticket attachments happens',
+  'repository-sync-repair': 'Repairing ticket-store sync happens',
   'hs1-migration': 'Managing a Hot Sheet 1 migration happens',
 };
 

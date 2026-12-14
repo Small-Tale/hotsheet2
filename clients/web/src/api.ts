@@ -603,6 +603,14 @@ export interface TicketStoreAiHelp {
 }
 /** One ticket store's durable sync health; computed by the server without contacting the remote. */
 export interface TicketStoreSyncHealth {
+  merge_repair?: {
+    at: string;
+    head: string;
+    upstream: string;
+    trigger: 'large_divergence' | 'replay_conflict' | 'requested';
+    outcome: 'started' | 'merged' | 'conflict' | 'unsupported' | 'concurrent_write' | 'locked';
+    commit?: string;
+  };
   state: TicketStoreSyncState;
   syncing: boolean;
   upstream?: string;
@@ -3292,6 +3300,13 @@ export class Api {
   /** Each linked Git ticket store's durable sync health (HS2-ADHFKZ). */
   checkoutRepositorySync = (checkout: string) =>
     this.parsed(parseTicketStoreSyncReport, `/checkouts/${encodeURIComponent(checkout)}/repository/sync`);
+
+  checkoutSyncRepair = (checkout: string, source: string) =>
+    this.hostAction('repository-sync-repair').parsed(
+      parseTicketStoreSyncReport,
+      `/checkouts/${encodeURIComponent(checkout)}/repository/sync`,
+      { method: 'POST', body: JSON.stringify({ source }) },
+    );
 
   checkoutAttachmentRepair = (checkout: string, request: AttachmentRepairRequest) =>
     this.hostAction('repository-attachment-repair').parsed(

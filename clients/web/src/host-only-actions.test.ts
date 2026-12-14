@@ -119,6 +119,15 @@ describe('host-only Git setup and Hot Sheet 1 writes (HS2-14RX3G)', () => {
 });
 
 describe('Git source link and relink (HS2-CGXGWY)', () => {
+  it('HS2-XJC62Z refuses sync repair on a remote client before issuing a request', async () => {
+    const fetchMock = ok();
+    vi.stubGlobal('fetch', fetchMock);
+    asDevice('phone.tailnet.ts.net');
+    await expect(new Api('/api').checkoutSyncRepair('c', 'git-a')).rejects.toThrow(
+      hostOnlyActionMessage('repository-sync-repair'),
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
   const git: ProviderConnection = {
     id: 'git-a',
     provider: 'git',

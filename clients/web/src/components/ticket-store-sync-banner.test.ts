@@ -56,6 +56,27 @@ const BLOCKED = health('blocked', {
 });
 
 describe('failingTicketStores (HS2-ADHFKZ)', () => {
+  it('HS2-XJC62Z scopes repair to the conflicting source and reflects busy/error/host state', () => {
+    const conflicted = report(['first', health('conflict')], ['second', health('conflict')]);
+    const rendered = String(
+      TicketStoreSyncBanner({
+        report: conflicted,
+        hostActionsAvailable: true,
+        syncRepair: { source: 'git:first', busy: true, error: 'The previous attempt failed.' },
+      }),
+    );
+    expect(rendered).toContain('data-sync-repair-source="git:first"');
+    expect(rendered).not.toContain('data-sync-repair-source="git:second"');
+    expect(rendered).toContain('aria-busy="true"');
+    expect(rendered).toContain('The previous attempt failed.');
+    const remote = String(TicketStoreSyncBanner({ report: conflicted, hostActionsAvailable: false }));
+    expect(remote).toContain('disabled');
+    expect(remote).toContain('isn');
+    for (const state of ['rebase_in_progress', 'history_recovery_required', 'rejected'] as const)
+      expect(String(TicketStoreSyncBanner({ report: report(['first', health(state)]) }))).not.toContain(
+        'data-sync-repair-source',
+      );
+  });
   it('lists only stores whose publication is failing, across every state', () => {
     const states: Array<[TicketStoreSyncState, boolean]> = [
       ['not_repository', false],

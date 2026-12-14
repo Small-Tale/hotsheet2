@@ -19,6 +19,7 @@ import { readerScopeOf } from '../features/linked-reader-subject';
 import { HostOnlyActionError } from '../host-only-actions';
 import { ATTACHMENT_REPAIR_ACTIONS } from '../interaction-attrs/attachment-repair';
 import { REPOSITORY_ACTIONS, REPOSITORY_TARGETS } from '../interaction-attrs/repository';
+import { SYNC_REPAIR_ACTIONS } from '../interaction-attrs/sync-repair';
 import { wireAttachmentRepairDialog } from './attachment-repair';
 import { data } from './dom';
 import { type Control, type Project, type RepositoryDetailState } from './types';
@@ -53,6 +54,7 @@ export interface RepositoryInteractionsDependencies {
   readonly codeReviewMessage: Signal<string>;
   readonly attachmentRepair?: ReturnType<typeof createAttachmentRepairController>;
   readonly ticketStoreSyncReport?: (projectId: string) => TicketStoreSyncReport | undefined;
+  readonly repairTicketStoreSync?: (target: Project, source: string) => Promise<void>;
   /** Code Review's Link Existing Ticket as Follow-Up flow (HS2-MCGCPQ). */
   readonly followUpLink: FollowUpLinkController;
   readonly openProject: (
@@ -96,6 +98,16 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
     openProject,
   } = dependencies;
   const { attachmentRepair, ticketStoreSyncReport } = dependencies;
+  if (dependencies.repairTicketStoreSync) {
+    lifetime.add(
+      delegate(document.body, 'click', SYNC_REPAIR_ACTIONS.repair.selector, (_event, target) => {
+        const current = project();
+        const source = target.getAttribute('data-sync-repair-source');
+        if (current && source && attachmentRepairAvailable(current))
+          void dependencies.repairTicketStoreSync?.(current, source);
+      }),
+    );
+  }
   if (attachmentRepair && ticketStoreSyncReport) {
     lifetime.add(
       delegate(document.body, 'click', ATTACHMENT_REPAIR_ACTIONS.open.selector, () => {
