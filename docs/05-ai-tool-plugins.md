@@ -2979,20 +2979,22 @@ project `time_zone` in `list`), `delete` (clears every member first) and `move_o
 (a title resolves through the checkout's registry and never creates a milestone), and the
 `milestone`, `has_milestone` and `due_before` filters of `hotsheet_query`.
 
-AI tools reach tickets two ways, both over the one core:
+AI tools reach the shared ticketing operations through MCP or the CLI.
 
 - **MCP** — the `hotsheet_*` tool surface (create/update/get/query/claim/etc.).
   **Decided (maintainer, 2026-08-19): a small per-project MCP shim** spawned into
   each tool's config (as HS1 does with `channel.ts`), _not_ the server exposing MCP
   directly. This keeps the per-project namespacing (`hotsheet-channel-<slug>`) and
   the channel model tools already expect, and lets a tool reach the right project by
-  its own config. The plugin's `mcp` capability writes whichever entry the tool's
-  config format needs; the shim proxies to the core/server.
-- **CLI** — `hotsheet` commands ([04-core-server-cli.md](04-core-server-cli.md) §4.4),
+  its own config. The plugin's `mcp` capability writes the entry in the tool's
+  config format.
+- **CLI** — `hotsheet-cli` commands ([04-core-server-cli.md](04-core-server-cli.md) §4.4),
   for tools that shell out.
 
-Both are thin over `hotsheet-core`; there is no duplicated handler tree (HS1's MCP
-tools proxy the REST API — HS2's proxy the core directly).
+In project and proxy modes, the shim sends authenticated HTTP requests to the
+running server. In serverless mode it calls shared ticketing operations against
+the selected local store. The CLI uses the same domain crates for direct local
+operations.
 
 ### 5.8.1 MCP tool inventory
 
