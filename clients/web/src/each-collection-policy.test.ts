@@ -100,7 +100,6 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/orchestration-policy-settings.tsx#OrchestrationPolicySettings': [2, 'settings'],
   'components/orchestration-project-detail.tsx#OrchestrationProjectDetail': [4, 'view'],
   'components/orchestration-project-detail.tsx#limitsSection': [1, 'view'],
-  'components/orchestration-settings.tsx#projectsTree': [1, 'settings'],
   'components/orchestration-template-dialog.tsx#OrchestrationTemplateDialog': [1, 'dialog'],
   'components/orchestration-template-dialog.tsx#TemplateDetail': [4, 'dialog'],
   'components/orchestration-template-editor.tsx#OrchestrationTemplateEditor': [2, 'settings'],

@@ -1041,7 +1041,8 @@ describe('the Add a Site and Separate menus (HS2-E9VVQF)', () => {
         siteChoices: { W: [{ ...clone, sameStore: true }], D: [] },
       }),
     );
-    expect(markup.match(/>Add a Site</g)).toHaveLength(2);
+    // Widgets' group and home site share commands. Docs offers its own Add a Site.
+    expect(markup.match(/>Add a Site</g)).toHaveLength(3);
     expect(markup).toContain('Open Projects in the Same Ticket Store');
     expect(markup).toContain('data-action="add-orchestration-site"');
     expect(markup).toContain('data-project-id="clone"');
@@ -1230,9 +1231,9 @@ describe('the Projects tree (HS2-M1T6KN)', () => {
     expect(order).toEqual([...order].sort((left, right) => left - right));
     expect(open.match(/data-orchestration-project-group=/g)).toHaveLength(1);
     expect(open.match(/data-orchestration-project="/g)).toHaveLength(4);
-    // One context menu per project and site, none for the group, with no row "…" menu.
-    expect(open.match(/data-orchestration-project-menu=/g)).toHaveLength(4);
-    expect(open).not.toContain('data-lucide="more-horizontal"');
+    // The group and each visible project or site have their own Kerf menu.
+    expect(open).not.toContain('data-orchestration-project-menu=');
+    expect(open).toContain('data-lucide="more-horizontal"');
     expect(open).toContain('Actions for Mobile');
     expect(open).toContain('Separate from API');
     expect(open).toContain('Make Mobile the Home Site');
