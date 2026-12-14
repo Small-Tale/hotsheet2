@@ -1803,10 +1803,12 @@ writes reject the request explicitly. Checkout-scoped MCP `hotsheet_create` acce
 the same qualified `follow_up_to` and writes the link in serverless mode. Code Review
 resolves each target independently;
 missing or unavailable targets remain visible as diagnostics without blocking the source.
-If target creation succeeds but the source link write fails, creation returns the
-target with `follow_up_link_error`. Retry only the idempotent
-`/checkouts/{reference}/follow-up-links` operation, `hotsheet-cli link-follow-up
-<source> <qualified-target>`, or MCP `hotsheet_link_follow_up`.
+If target creation succeeds and saving the source link fails, HTTP and MCP return the
+created target with `follow_up_link_error`. The CLI prints its `Created` result and
+writes a warning with the link-only repair command to stderr (HS2-ST2FMD). Retry the
+idempotent link for the existing target with `POST /checkouts/{reference}/follow-up-links`,
+`hotsheet-cli link-follow-up <source> <qualified-target>`, or MCP
+`hotsheet_link_follow_up`.
 
 #### Ticket groups (HS2-PDSHNN, HS2-8CDFKR, HS2-9KZSD4)
 
