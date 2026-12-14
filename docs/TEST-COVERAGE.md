@@ -2917,8 +2917,17 @@ dev revision. It checks dev-to-pinned adoption, repeated dev opens with the pinn
 notice, refused stop and dev binary replacement, preserving the pinned server revision,
 PID and broker identity while the pinned browser opens without a notice. The alternate
 fixture's Cargo target is separate and reused across runs; its helper tests reject failed,
-stale and non-isolated artifacts. The newer-schema incompatibility/error path remains a
-separate real-host verification gap tracked by HS2-A7FX4X.
+stale and non-isolated artifacts. HS2-A7FX4X extends the real-host sequence with a synthetic
+store declaring a schema above the pinned server's supported maximum. The actual dev CLI
+reports that schema read-only; repeated opens return the actionable pinned-owner refusal,
+preserve every store file and the pinned server/broker identities, and leave a compatible
+project usable through both hosts. This proves refusal, not future-schema write support.
+HS2-K1M1Z7 pins compatibility's non-refresh command policy and exercises the actual CLI
+with JSON/text output, current/future schemas, and malformed metadata in
+`crates/hotsheet-cli/tests/cli.rs`; the real-host snapshot also guards every store file.
+HS2-VZT5A4 covers actual setup refresh, tool installation and guidance-owner refusal on
+future/malformed metadata before store locks or project writes, retaining the existing
+supported-store refresh and source-free setup controls in the same CLI suite.
 HS2-NRYAXT checks native Windows `.exe` selection and current-checkout identity in
 `clients/web/scripts/vitest-build-binaries.test.mjs`, `clients/web/src/local-host.test.ts`,
 `clients/web/src/migration-lock.test.ts`, and `clients/web/src/project-bridge.test.ts`. The real-checkout

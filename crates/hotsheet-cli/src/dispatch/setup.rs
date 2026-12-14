@@ -1376,6 +1376,14 @@ pub(crate) fn cmd_setup(
     guidance_owner: Option<String>,
 ) -> Result<()> {
     let project_dir = project.unwrap_or_else(|| store.to_path_buf());
+    // HS2-VZT5A4: format refusal precedes admission locks and every setup writer.
+    // A project without store metadata still supports source-free setup.
+    if store
+        .join(hotsheet_ticketing::STORE_METADATA_FILE)
+        .is_file()
+    {
+        FsStore::open_without_maintenance(store)?.metadata()?;
+    }
     if let Some(owner) = guidance_owner {
         let before = hotsheet_plugins::setup::guidance_owner_in(&project_dir)?;
         hotsheet_plugins::setup::set_guidance_owner_in(&project_dir, &owner)?;

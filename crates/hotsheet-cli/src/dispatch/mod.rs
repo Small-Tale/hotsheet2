@@ -269,6 +269,7 @@ impl Cmd {
                 | Cmd::Remote(_)
                 | Cmd::Orchestration(_)
                 | Cmd::Init { .. }
+                | Cmd::Compatibility { .. }
                 | Cmd::Coordination(_)
                 | Cmd::ManagedComplete(_)
                 | Cmd::ManagedHandover(_)
@@ -352,4 +353,17 @@ pub(crate) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
 /// A group handler received a command [`Cmd::group`] routes elsewhere.
 fn misrouted(group: &str) -> ! {
     unreachable!("command routed to the {group} dispatch group by mistake")
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Cmd;
+
+    #[test]
+    fn hs2_k1m1z7_compatibility_never_refreshes_worklists() {
+        for json in [false, true] {
+            assert!(!Cmd::Compatibility { json }.refreshes_worklists());
+        }
+        assert!(Cmd::Worklist.refreshes_worklists());
+    }
 }

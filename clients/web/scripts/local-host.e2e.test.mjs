@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   appendFile,
   chmod,
@@ -876,6 +877,59 @@ it(
       expect(devAgain.body.serverBuildNotice).toContain('belongs to the pinned production host');
       expect((await machineServer(home))?.pid).toBe(owned.pid);
       await freshOpenOnPinnedHost('after the dev host reopened');
+
+      // HS2-A7FX4X: an actual newer schema takes the pinned-owner refusal path, rather
+      // than the compatible different-build notice above. The real CLI can report this
+      // numeric schema without claiming that it can write the future format.
+      const newerProject = resolve(home, 'newer-app'),
+        newerStore = resolve(home, 'newer-app.hs2');
+      await mkdir(newerProject);
+      await run(devBinaries.HOTSHEET_CLI_BIN, ['-C', newerStore, 'init', '--prefix', 'NS'], { env });
+      const serverCompatibility = await fetch(`${devOrigin}${devAgain.body.apiPath}/compatibility`);
+      expect(serverCompatibility.status).toBe(200);
+      const newerSchema = (await serverCompatibility.json()).store_schema.max + 1,
+        metadataPath = resolve(newerStore, 'hotsheet-store.json'),
+        metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+      await writeFile(metadataPath, `${JSON.stringify({ ...metadata, schemaVersion: newerSchema }, null, 2)}\n`);
+      const snapshotStore = async (directory = newerStore) => {
+        const entries = await readdir(directory, { withFileTypes: true });
+        return Promise.all(
+          entries
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map(async (entry) => {
+              const path = resolve(directory, entry.name);
+              return [
+                entry.name,
+                entry.isDirectory()
+                  ? await snapshotStore(path)
+                  : createHash('sha256')
+                      .update(await readFile(path))
+                      .digest('hex'),
+              ];
+            }),
+        );
+      };
+      const beforeRefusal = await snapshotStore(),
+        selected = JSON.parse(
+          (await run(devBinaries.HOTSHEET_CLI_BIN, ['-C', newerStore, 'compatibility', '--json'], { env })).stdout,
+        );
+      expect(selected.selected_store_schema).toBe(newerSchema);
+      expect(await snapshotStore()).toEqual(beforeRefusal);
+      for (const attempt of [1, 2]) {
+        const incompatible = await openThrough(devOrigin, newerProject, newerStore);
+        expect(incompatible.status, `newer-schema attempt ${attempt}`).toBe(400);
+        expect(incompatible.body.error).toContain('belongs to the pinned production host');
+        expect(incompatible.body.error).toContain('will not restart or replace it');
+        expect(incompatible.body.error).toContain('npm run prod:rebuild');
+        expect(incompatible.body.error).toContain(revision);
+        expect(await snapshotStore()).toEqual(beforeRefusal);
+        expect((await machineServer(home))?.pid).toBe(owned.pid);
+        expect((await machineServer(home))?.build_revision).toBe(revision);
+        expect(await expectFixtureBroker(home, owned, expect)).toEqual(pinnedBroker);
+      }
+      const compatibleAfterRefusal = await openThrough(devOrigin, project, ticketStore);
+      expect(compatibleAfterRefusal.status, JSON.stringify(compatibleAfterRefusal.body)).toBe(201);
+      await freshOpenOnPinnedHost('after repeated newer-schema refusals');
 
       // (a) `npm run server:rebuild` ends with this stop. It is refused, so no host can relaunch the
       // server from another build; the dev host keeps attaching to the pinned server.

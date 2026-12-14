@@ -5774,6 +5774,78 @@ fn hs2_8qj6w3_prefix_reads_and_sets_the_prefix_for_new_tickets_only() {
 }
 
 #[test]
+fn hs2_k1m1z7_compatibility_keeps_current_and_future_stores_unchanged() {
+    let store = tempfile::tempdir().unwrap();
+    hs(store.path())
+        .args(["init", "--prefix", "HS"])
+        .assert()
+        .success();
+    let metadata_path = store.path().join("hotsheet-store.json");
+    let mut metadata: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&metadata_path).unwrap()).unwrap();
+    let exclude = store.path().join(".git/info/exclude");
+    let original_exclude = std::fs::read(&exclude).ok();
+    for schema in [
+        hotsheet_ticketing::STORE_SCHEMA_VERSION,
+        hotsheet_ticketing::STORE_SCHEMA_VERSION + 1,
+    ] {
+        metadata["schemaVersion"] = schema.into();
+        let bytes = serde_json::to_vec(&metadata).unwrap();
+        std::fs::write(&metadata_path, &bytes).unwrap();
+        for args in [vec!["compatibility"], vec!["compatibility", "--json"]] {
+            hs(store.path()).args(args).assert().success();
+            assert_eq!(std::fs::read(&metadata_path).unwrap(), bytes);
+            assert_eq!(std::fs::read(&exclude).ok(), original_exclude);
+            assert!(!store.path().join(".hotsheet2/worklist.md").exists());
+        }
+    }
+    std::fs::write(&metadata_path, b"{invalid").unwrap();
+    hs(store.path())
+        .args(["compatibility", "--json"])
+        .assert()
+        .failure();
+    assert_eq!(std::fs::read(&metadata_path).unwrap(), b"{invalid");
+    assert_eq!(std::fs::read(&exclude).ok(), original_exclude);
+    assert!(!store.path().join(".hotsheet2/worklist.md").exists());
+}
+
+#[test]
+fn hs2_vzt5a4_setup_refuses_future_and_malformed_stores_before_writes() {
+    let store = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    hs(store.path())
+        .args(["init", "--prefix", "HS"])
+        .assert()
+        .success();
+    let metadata_path = store.path().join("hotsheet-store.json");
+    let mut metadata: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&metadata_path).unwrap()).unwrap();
+    metadata["schemaVersion"] = (hotsheet_ticketing::STORE_SCHEMA_VERSION + 1).into();
+    let exclude = store.path().join(".git/info/exclude");
+    let original_exclude = std::fs::read(&exclude).ok();
+    for bytes in [serde_json::to_vec(&metadata).unwrap(), b"{invalid".to_vec()] {
+        std::fs::write(&metadata_path, &bytes).unwrap();
+        for args in [
+            vec!["setup", "--refresh"],
+            vec!["setup", "claude"],
+            vec!["setup", "--guidance-owner", "rulesync"],
+        ] {
+            hs(store.path())
+                .args(args)
+                .arg("--project")
+                .arg(project.path())
+                .assert()
+                .failure();
+            assert_eq!(std::fs::read(&metadata_path).unwrap(), bytes);
+            assert_eq!(std::fs::read(&exclude).ok(), original_exclude);
+            assert!(!store.path().join(".hotsheet-note-mutation.lock").exists());
+            assert!(!store.path().join(".hotsheet2/worklist.md").exists());
+            assert_eq!(std::fs::read_dir(project.path()).unwrap().count(), 0);
+        }
+    }
+}
+
+#[test]
 fn compatibility_reports_created_and_selected_store_schemas_headlessly() {
     let store = tempfile::tempdir().unwrap();
     hs(store.path())

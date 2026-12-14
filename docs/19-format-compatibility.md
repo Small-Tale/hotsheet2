@@ -72,8 +72,13 @@ rewrite this registry because they cannot preserve the recovery marker.
 
 Store-schema compatibility is checked before a store is attached to a server, not on its
 first ticket mutation. `hotsheet-cli compatibility --json` exposes the schema the current
-headless bootstrap creates and, when `-C` selects a store, that store's schema. Graphical
-bootstrap compares it with the active project's authenticated server range before writing
+headless bootstrap creates and, when `-C` selects a store, that store's schema. JSON
+and text compatibility probes leave the selected store unchanged, including its derived
+worklist and Git exclusions, even when reporting a newer numeric schema (HS2-K1M1Z7).
+Setup validates existing store metadata before admission locks, guidance changes or
+checkout registration; malformed and newer schemas are refused without those writes.
+Projects without store metadata retain source-free setup (HS2-VZT5A4).
+Graphical bootstrap compares it with the active project's authenticated server range before writing
 the new repository. If an older detached server cannot host it, creation is refused with
 project-scoped restart guidance and no partially usable store is left behind.
 
