@@ -325,3 +325,72 @@ describe('hs2_k7czr2 page listeners are owned by a lifetime', () => {
     for (const [, line] of calls) expect(line).toMatch(/^(?:lifetime|demoListeners)\.add\(wireTopLayerOverlays\(/);
   });
 });
+
+describe('workspace pagination reset owners (HS2-1ETZ3R, HS2-K40115)', () => {
+  const tree = ts.createSourceFile('runtime.tsx', runtime, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  function functionBody(statements: readonly ts.Statement[], name: string): ts.Block {
+    const declaration = statements.filter(ts.isFunctionDeclaration).find((node) => node.name?.text === name);
+    if (!declaration?.body) throw new Error(`Missing runtime function ${name}`);
+    return declaration.body;
+  }
+
+  function directExpressions(block: ts.Block): ts.Expression[] {
+    return block.statements.flatMap((statement) => {
+      if (ts.isExpressionStatement(statement)) return [statement.expression];
+      if (ts.isVariableStatement(statement))
+        return statement.declarationList.declarations.flatMap(({ initializer }) => (initializer ? [initializer] : []));
+      return [];
+    });
+  }
+
+  function batchBody(block: ts.Block): { call: ts.CallExpression; body: ts.Block } {
+    const call = directExpressions(block)
+      .filter(ts.isCallExpression)
+      .find(({ expression }) => ts.isIdentifier(expression) && expression.text === 'batch');
+    const callback = call?.arguments[0];
+    if (!call || !callback || !ts.isArrowFunction(callback) || !ts.isBlock(callback.body))
+      throw new Error('Missing direct runtime batch');
+    return { call, body: callback.body };
+  }
+
+  const expressionText = (node: ts.Expression) => sourceTokens(node.getText(tree));
+
+  function expectResetsBefore(block: ts.Block, publish: ts.Expression) {
+    const expressions = directExpressions(block);
+    const boundary = expressions.indexOf(publish);
+    expect(boundary).toBeGreaterThanOrEqual(0);
+    const before = expressions.slice(0, boundary).map(expressionText);
+    expect(before).toContain('resetBoardColumnPages()');
+    expect(before).toContain('resetProgressiveTicketRendering()');
+  }
+
+  const boot = functionBody(tree.statements, 'startHotSheetWebClient');
+  const bodyOf = (name: string) => functionBody(boot.statements, name);
+
+  it('resets the active page and loading maps and the progressive render limit', () => {
+    const boardResets = directExpressions(bodyOf('resetBoardColumnPages')).map(expressionText);
+    expect(boardResets).toContain('boardColumnPages.value={}');
+    expect(boardResets).toContain('boardColumnLoading.value={}');
+    expect(directExpressions(bodyOf('resetProgressiveTicketRendering')).map(expressionText)).toContain(
+      'renderedTicketLimit.value=INITIAL_TICKET_RENDER_COUNT',
+    );
+  });
+
+  it('resets both owners before selecting a new ticket view', () => {
+    const { body } = batchBody(bodyOf('selectTicketView'));
+    const publish = directExpressions(body).find((node) => expressionText(node) === 'selectedView.value=next');
+    if (!publish) throw new Error('Missing selected ticket view publication');
+    expectResetsBefore(body, publish);
+  });
+
+  it('resets both owners before project activation publishes or restores state', () => {
+    for (const name of ['selectProjectTab', 'selectTerminalRailProject'])
+      expect(directExpressions(bodyOf(name)).map(expressionText)).toContain('activateOpenProject(next)');
+    const { body } = batchBody(bodyOf('activateOpenProject'));
+    const publish = batchBody(body);
+    expect(directExpressions(publish.body).map(expressionText)).toContain(
+      'selectedProjectId.value=drawerActivation.projectId',
+    );
+    expectResetsBefore(body, publish.call);
+  });
+});
