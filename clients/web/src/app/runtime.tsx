@@ -9372,8 +9372,17 @@ export async function startHotSheetWebClient() {
     statsProjectId,
     setShellMode,
     selectSystemsMachine: (machineId: string | undefined) => {
-      if (machineId) systems.select(machineId);
-      setShellMode('systems');
+      batch(() => {
+        if (machineId) {
+          systems.select(machineId);
+          // A phone machine row takes the selected machine from the sidebar into the Workbench stack.
+          if (shellMode.peek() === 'systems' && viewportMobile.peek()) {
+            setSidebarVisible(false);
+            setInspectorVisible(true);
+          }
+        }
+        setShellMode('systems');
+      });
     },
     selectTerminalRailProject,
     toggleGridSidebarMinimizedProjects: () => {

@@ -407,9 +407,14 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
     const entries = phoneEntries.value;
     if (!viewportMobile.value || entries.length === 0) return undefined;
     const readers = phoneReaderViews();
-    const views = entries.flatMap((entry) => {
-      if (entry.kind === 'inspector')
-        return inspector && !isNavigationPanel(inspector) ? [panelNavigationView(entry.key, inspector)] : [];
+    const views = entries.flatMap<NavStackView>((entry) => {
+      if (entry.kind === 'inspector') {
+        if (!inspector || isNavigationPanel(inspector)) return [];
+        const view = panelNavigationView(entry.key, inspector);
+        if (shellMode.value !== 'systems') return [view];
+        // The compact Systems title shrinks before it reaches Back, using the existing panel title.
+        return [{ ...view, toolbar: { ...view.toolbar, center: inspector.toolbar.title, centerAlign: 'balanced' } }];
+      }
       // A pending open's loading view: the reader skeleton a row open shows before its detail (HS2-SJ3CAD).
       if (entry.kind === 'loading')
         return [panelNavigationView(entry.key, inspectorSkeletonPanel({ slug: entry.slug }))];
