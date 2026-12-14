@@ -17039,6 +17039,52 @@ fn lifecycle_cli_reports_quiescence_and_requests_safe_restart() {
     assert!(!none.status.success());
 }
 
+#[test]
+fn hs2_769ppz_remote_device_update_requires_a_field_before_host_discovery() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("machine");
+    let run = |args: &[&str]| {
+        std::process::Command::new(workspace_bin::path("hotsheet-cli"))
+            .current_dir(root.path())
+            .env("HOTSHEET_HOME", &home)
+            .env_remove("HOTSHEET_STORE")
+            .env_remove("HOTSHEET_ACTOR_ID")
+            .env_remove("HOTSHEET_ACTOR_ROLE")
+            .arg("-C")
+            .arg(root.path().join("store"))
+            .args(["remote", "sessions"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let empty = run(&["update", "synthetic-device"]);
+    assert!(!empty.status.success());
+    assert!(empty.stdout.is_empty());
+    let message = String::from_utf8_lossy(&empty.stderr);
+    assert!(
+        message.contains("pass at least one of --role, --admin or --local"),
+        "{message}"
+    );
+    assert!(
+        !message.contains("no running Hot Sheet host found"),
+        "{message}"
+    );
+
+    let status = run(&["status"]);
+    assert!(!status.status.success());
+    let message = String::from_utf8_lossy(&status.stderr);
+    assert!(
+        message.contains("no running Hot Sheet host found"),
+        "{message}"
+    );
+
+    let explicit_false = run(&["update", "synthetic-device", "--admin", "false"]);
+    assert_eq!(explicit_false.status.code(), status.status.code());
+    assert_eq!(explicit_false.stderr, status.stderr);
+    assert!(explicit_false.stdout.is_empty());
+}
+
 /// HS2-VG3E8N: a project store with no per-store host reaches the machine host anchored on
 /// `<home>/server-bootstrap.hs2`; with no host at all the error names the machine host.
 /// Project reads through the machine host are covered by
