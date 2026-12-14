@@ -224,6 +224,71 @@ fn hs2_fyz5s9_serverless_mcp_writes_notify_and_defer_to_a_live_server() {
     assert!(empty.is_null(), "{empty}");
     assert_quiet(&received, "one notification for the chosen checkout source");
 
+    // HS2-SR4VEK: the same private MCP session delivers a Git-backed view only
+    // for a matching transition and still defers an eligible one to a live server.
+    let live_path = instances.join("live.json");
+    let live = std::fs::read(&live_path).unwrap();
+    std::fs::remove_file(&live_path).unwrap();
+    let with_commit = tool("hotsheet_create", json!({"title": "With code evidence"}));
+    let with_commit = with_commit["slug"].as_str().unwrap();
+    let without_commit = tool("hotsheet_create", json!({"title": "Without code evidence"}));
+    let without_commit = without_commit["slug"].as_str().unwrap();
+    hotsheet_ticketing::git::run_at(&project, &["init", "--quiet", "--template="]).unwrap();
+    hotsheet_ticketing::git::run_at(
+        &project,
+        &[
+            "-c",
+            "user.name=Synthetic Fixture",
+            "-c",
+            "user.email=fixture@example.test",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "Implement synthetic change",
+            "-m",
+            &format!("Refs: {with_commit}"),
+        ],
+    )
+    .unwrap();
+    hotsheet_ticketing::saved_views::replace(
+        &checkout.settings(),
+        &[hotsheet_ticketing::saved_views::SavedView {
+            id: "with-code".into(),
+            name: "With code".into(),
+            query: "has:commit".into(),
+        }],
+    )
+    .unwrap();
+    let config_path = home.join("notifications.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&config_path).unwrap()).unwrap();
+    config["rules"][0]["filter"] =
+        json!({"views": [{"checkout": checkout.id, "view": "with-code"}]});
+    std::fs::write(&config_path, config.to_string()).unwrap();
+    for ticket in [without_commit, with_commit] {
+        let started = tool(
+            "hotsheet_update",
+            json!({"id": ticket, "status": "started"}),
+        );
+        assert_eq!(started["status"], "started", "{started}");
+    }
+    let sent = received.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(sent.title, format!("{with_commit} is now Started"));
+    assert_quiet(
+        &received,
+        "only the ticket with checkout commit evidence matched",
+    );
+
+    std::fs::write(live_path, live).unwrap();
+    let done = tool(
+        "hotsheet_update",
+        json!({"id": with_commit, "status": "completed"}),
+    );
+    assert_eq!(done["status"], "completed", "{done}");
+    assert_quiet(&received, "the live server owns the Git-backed view too");
+
     drop(tool);
     child.wait().unwrap();
 }

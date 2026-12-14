@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::git::{self, GitError};
+use crate::git::{self, GitError, GitOutput};
 use crate::search_expression::{CommitReferences, commit_reference_texts};
 
 pub const LOG_LIMIT: usize = 2_000;
 const FIELD_SEPARATOR: char = '\u{1f}';
 const RECORD_SEPARATOR: char = '\u{1e}';
+type ReadGit = fn(&Path, &[&str]) -> Result<GitOutput, GitError>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HistoryError {
@@ -38,8 +39,46 @@ pub struct UnmergedLog {
 /// One bounded history snapshot for ticket commit search. Only the subject and explicit
 /// Refs lines establish an association.
 pub fn commit_references(root: &Path) -> Result<CommitReferences, HistoryError> {
-    let head = head_log(root)?;
-    let unmerged = unmerged_log(root);
+    commit_references_with(root, git::run_at)
+}
+
+/// Local evidence from exactly this checkout. A directory inside another repository
+/// does not confer authority to read the enclosing checkout's history.
+pub fn local_checkout_commit_references(root: &Path) -> Result<CommitReferences, HistoryError> {
+    use hotsheet_sync::paths::{canonicalize, from_git};
+
+    let root = canonicalize(root).map_err(|_| HistoryError::NotRepository)?;
+    // Both ordinary checkouts and linked worktrees own a .git marker.
+    if !root.join(".git").exists() {
+        return Err(HistoryError::NotRepository);
+    }
+    let top = read_git_locally(&root, &["rev-parse", "--show-toplevel"])
+        .map_err(|_| HistoryError::NotRepository)?
+        .stdout_lossy();
+    let top = canonicalize(from_git(top.trim_end_matches(['\n', '\r'])))
+        .map_err(|_| HistoryError::NotRepository)?;
+    if top != root {
+        return Err(HistoryError::NotRepository);
+    }
+    commit_references_with(&root, read_git_locally)
+}
+
+fn read_git_locally(root: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
+    // Disable lazy fetch on partial clones. An empty transport allowlist also
+    // prevents remote access on Git versions that ignore GIT_NO_LAZY_FETCH.
+    git::run(
+        git::command()
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", ""),
+    )
+}
+
+fn commit_references_with(root: &Path, read: ReadGit) -> Result<CommitReferences, HistoryError> {
+    let head = head_log_with(root, read)?;
+    let unmerged = unmerged_log_with(root, read);
     let texts = parse_log(&head)
         .chain(unmerged.iter().flat_map(|log| parse_log(&log.output)))
         .flat_map(|commit| commit_reference_texts(commit.subject, commit.body))
@@ -51,10 +90,14 @@ pub fn commit_references(root: &Path) -> Result<CommitReferences, HistoryError> 
 /// Read the commits reachable from this checkout's HEAD, newest first.
 /// An unborn HEAD has no history.
 pub fn head_log(root: &Path) -> Result<String, HistoryError> {
-    if !git::succeeds_at(root, &["rev-parse", "--git-dir"]) {
+    head_log_with(root, git::run_at)
+}
+
+fn head_log_with(root: &Path, read: ReadGit) -> Result<String, HistoryError> {
+    if read(root, &["rev-parse", "--git-dir"]).is_err() {
         return Err(HistoryError::NotRepository);
     }
-    match git::run_at(
+    match read(
         root,
         &[
             "log",
@@ -66,7 +109,7 @@ pub fn head_log(root: &Path) -> Result<String, HistoryError> {
         ],
     ) {
         Ok(output) => Ok(output.stdout_lossy()),
-        Err(_) if !git::succeeds_at(root, &["rev-parse", "--verify", "HEAD"]) => Ok(String::new()),
+        Err(_) if read(root, &["rev-parse", "--verify", "HEAD"]).is_err() => Ok(String::new()),
         Err(GitError::Spawn { source, .. }) => Err(HistoryError::Git(source.to_string())),
         Err(error) => Err(HistoryError::Git(error.stderr().trim().to_owned())),
     }
@@ -75,11 +118,15 @@ pub fn head_log(root: &Path) -> Result<String, HistoryError> {
 /// Read commits reachable from local branches or detached worktrees outside HEAD.
 /// A missing HEAD or failed unmerged scan contributes no evidence.
 pub fn unmerged_log(root: &Path) -> Option<UnmergedLog> {
-    if !git::succeeds_at(root, &["rev-parse", "--verify", "HEAD"]) {
+    unmerged_log_with(root, git::run_at)
+}
+
+fn unmerged_log_with(root: &Path, read: ReadGit) -> Option<UnmergedLog> {
+    if read(root, &["rev-parse", "--verify", "HEAD"]).is_err() {
         return None;
     }
-    let worktrees = git::stdout_at(root, &["worktree", "list", "--porcelain"])
-        .map(|output| parse_worktrees(&output))
+    let worktrees = read(root, &["worktree", "list", "--porcelain"])
+        .map(|output| parse_worktrees(&output.stdout_lossy()))
         .unwrap_or_default();
     let limit = LOG_LIMIT.to_string();
     let format = format!(
@@ -104,7 +151,7 @@ pub fn unmerged_log(root: &Path) -> Option<UnmergedLog> {
     );
     args.extend(["--not", "HEAD"]);
     Some(UnmergedLog {
-        output: git::stdout_at(root, &args)?,
+        output: read(root, &args).ok()?.stdout_lossy(),
         worktrees,
     })
 }
@@ -267,6 +314,58 @@ mod tests {
         std::fs::create_dir(&nested).unwrap();
         let inherited = commit_references(&nested).unwrap();
         assert_eq!(inherited.texts(), evidence.texts());
+
+        assert!(matches!(
+            local_checkout_commit_references(&nested),
+            Err(HistoryError::NotRepository)
+        ));
+        let local = local_checkout_commit_references(root).unwrap();
+        assert_eq!(local.texts(), evidence.texts());
+        assert!(
+            local_checkout_commit_references(&detached)
+                .unwrap()
+                .contains("HS-DETACHED")
+        );
+    }
+
+    #[test]
+    fn hs2_sr4vek_does_not_fetch_a_missing_promisor_commit() {
+        let fixture = tempfile::tempdir().unwrap();
+        let origin = fixture.path().join("origin");
+        let checkout = fixture.path().join("checkout");
+        std::fs::create_dir(&origin).unwrap();
+        git(
+            &origin,
+            &["init", "--quiet", "--template=", "--initial-branch=main"],
+        );
+        git(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "HS-PARENT Work"],
+        );
+        git(
+            &origin,
+            &["commit", "--quiet", "--allow-empty", "-m", "HS-HEAD Work"],
+        );
+        git(
+            fixture.path(),
+            &[
+                "clone",
+                "--quiet",
+                "--no-hardlinks",
+                origin.to_str().unwrap(),
+                checkout.to_str().unwrap(),
+            ],
+        );
+        git(&checkout, &["config", "remote.origin.promisor", "true"]);
+        git(&checkout, &["config", "protocol.file.allow", "always"]);
+        let parent = git(&origin, &["rev-parse", "HEAD^"]);
+        let (prefix, rest) = parent.trim().split_at(2);
+        let missing = checkout.join(".git/objects").join(prefix).join(rest);
+        std::fs::remove_file(&missing).unwrap();
+
+        assert!(local_checkout_commit_references(&checkout).is_err());
+        assert!(read_git_locally(&checkout, &["cat-file", "-e", parent.trim()]).is_err());
+        assert!(!missing.exists());
     }
 
     #[test]
