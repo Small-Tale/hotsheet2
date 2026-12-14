@@ -27,7 +27,7 @@ pub(crate) fn read(root: &Path, key: &str) -> Option<Vec<u8>> {
     let path = path(root, key);
     let bytes = fs::read(&path).ok()?;
     if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
-        let _ = file.set_modified(SystemTime::now());
+        let _ = file.set_modified(SystemTime::now()); // A failed refresh only leaves the old eviction timestamp.
     }
     Some(bytes)
 }
