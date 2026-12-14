@@ -35,7 +35,8 @@ async function installWorkspace(page: Page) {
     localStorage.setItem('hotsheet.open-projects', JSON.stringify([root]));
     localStorage.setItem('hotsheet.workspace.active-project-root.v1', root);
     localStorage.setItem('hotsheet.terminals.drawer-open', 'true');
-    localStorage.setItem('hotsheet.terminals.drawer-fit-high', '1');
+    const drawerFitKey = 'hotsheet.terminals.drawer-fit-high';
+    if (localStorage.getItem(drawerFitKey) === null) localStorage.setItem(drawerFitKey, '1');
     localStorage.setItem('hotsheet.project.a.terminal-drawer-selection', 'grid');
     class FakeSocket extends EventTarget {
       static CONNECTING = 0;
@@ -138,6 +139,62 @@ async function installWorkspace(page: Page) {
 const drawer = (page: Page) => page.locator('[data-component="terminal-drawer"]');
 const tile = (page: Page) => drawer(page).locator('[data-component="terminal-tile"]').first();
 const viewButton = (page: Page, label: string) => page.getByRole('button', { name: new RegExp(`^${label} View`) });
+
+test('keeps desktop, phone, and drawer terminal zoom preferences across reload (HS2-M7AGQC)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await installWorkspace(page);
+  await page.goto('/');
+
+  const drawerGrid = drawer(page).getByRole('region', { name: 'Workspace Grid' });
+  const workspaceGrid = page.locator('[data-component="terminal-dashboard"][data-layout-mode="responsive"]');
+  const showWorkspaceGrid = () => page.getByRole('button', { name: 'Workspace Grid', exact: true }).click();
+  const zoomIn = (grid: Locator) => grid.getByRole('button', { name: /^Zoom In, Fit Fewer Items/ });
+  const zoomOut = (grid: Locator) => grid.getByRole('button', { name: /^Zoom Out, Fit More Items/ });
+
+  await expect(drawerGrid).toHaveAttribute('data-fit', '1');
+  await zoomOut(drawerGrid).click();
+  await expect(drawerGrid).toHaveAttribute('data-fit', '2');
+  await zoomOut(drawerGrid).click();
+  await expect(drawerGrid).toHaveAttribute('data-fit', '3');
+
+  await showWorkspaceGrid();
+  await expect(workspaceGrid).toHaveAttribute('data-basis', 'across');
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '4');
+  await zoomOut(workspaceGrid).click();
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '5');
+
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await expect(workspaceGrid).toHaveAttribute('data-basis', 'high');
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '2');
+  await zoomIn(workspaceGrid).click();
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '1');
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(workspaceGrid).toHaveAttribute('data-basis', 'across');
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '1');
+  await zoomOut(workspaceGrid).click();
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '2');
+  expect(
+    await page.evaluate(() => [
+      localStorage.getItem('hotsheet.terminals.fit-across'),
+      localStorage.getItem('hotsheet.terminals.fit-high'),
+      localStorage.getItem('hotsheet.terminals.fit-phone'),
+      localStorage.getItem('hotsheet.terminals.drawer-fit-high'),
+    ]),
+  ).toEqual(['5', '1', '2', '3']);
+
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.reload();
+  await expect(drawerGrid).toHaveAttribute('data-fit', '3');
+  await showWorkspaceGrid();
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '5');
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '1');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '2');
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await expect(workspaceGrid).toHaveAttribute('data-fit', '5');
+});
 
 /** At drawer zoom level one, a tile fills the drawer grid's full content height (5:3 preview). */
 async function expectTileFillsDrawerHeight(page: Page) {

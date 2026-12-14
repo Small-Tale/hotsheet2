@@ -69,7 +69,7 @@ import { automationCommandChoices } from '../automation-rules';
 import { type BoardColumnPage, isPerColumnBoardView } from '../board-pagination';
 import { createBreakpointRailMotion } from '../breakpoint-rail-motion';
 import { browserOutboxId, browserRandomId } from '../browser-id';
-import { REMEMBERED_OPEN_PROJECTS_KEY } from '../browser-storage';
+import { REMEMBERED_OPEN_PROJECTS_KEY, TERMINAL_FIT_STORAGE_KEYS } from '../browser-storage';
 import { type BulkUpdateProgress, createBulkUpdateProgress } from '../bulk-update-progress';
 import { claimHolderName } from '../claim-holder';
 import { createClientNotifications } from '../client-notifications';
@@ -968,11 +968,13 @@ export async function startHotSheetWebClient() {
   });
   const terminalDashboardSize = signal({ width: 1200, height: 601 }),
     terminalFitAcross = signal(
-      Number(localStorage.getItem('hotsheet.terminals.fit-across')) || TERMINAL_GRID_DEFAULT_ACROSS,
+      Number(localStorage.getItem(TERMINAL_FIT_STORAGE_KEYS.across)) || TERMINAL_GRID_DEFAULT_ACROSS,
     ),
-    terminalFitHigh = signal(Number(localStorage.getItem('hotsheet.terminals.fit-high')) || TERMINAL_GRID_DEFAULT_HIGH),
+    terminalFitHigh = signal(
+      Number(localStorage.getItem(TERMINAL_FIT_STORAGE_KEYS.high)) || TERMINAL_GRID_DEFAULT_HIGH,
+    ),
     terminalFitPhone = signal(
-      Number(localStorage.getItem('hotsheet.terminals.fit-phone')) || TERMINAL_GRID_DEFAULT_PHONE,
+      Number(localStorage.getItem(TERMINAL_FIT_STORAGE_KEYS.phone)) || TERMINAL_GRID_DEFAULT_PHONE,
     );
   const rememberedRoots = [
       ...new Set(stringArray(tryParseJson(localStorage.getItem(REMEMBERED_OPEN_PROJECTS_KEY) || '[]'))),
@@ -1001,7 +1003,7 @@ export async function startHotSheetWebClient() {
     terminalDrawerMaximized = signal(false),
     terminalDrawerBounds = signal({ width: 900, height: 320 }),
     terminalDrawerFitAcross = signal(Number(localStorage.getItem('hotsheet.terminals.drawer-fit-across')) || 2),
-    terminalDrawerFitHigh = signal(Number(localStorage.getItem('hotsheet.terminals.drawer-fit-high')) || 2),
+    terminalDrawerFitHigh = signal(Number(localStorage.getItem(TERMINAL_FIT_STORAGE_KEYS.drawerHigh)) || 2),
     terminalDrawerSelected = signal('grid'),
     mobileTerminalFocus = signal(INACTIVE_MOBILE_TERMINAL_FOCUS),
     mobileTerminalColumns = signal(loadMobileTerminalColumns(localStorage)),

@@ -1,4 +1,10 @@
 export const REMEMBERED_OPEN_PROJECTS_KEY = 'hotsheet.open-projects';
+export const TERMINAL_FIT_STORAGE_KEYS = {
+  across: 'hotsheet.terminals.fit-across',
+  high: 'hotsheet.terminals.fit-high',
+  phone: 'hotsheet.terminals.fit-phone',
+  drawerHigh: 'hotsheet.terminals.drawer-fit-high',
+} as const;
 
 /** Keep the current page usable when browser storage denies a write or runs out of space. */
 export function trySetStorageItem(storage: Pick<Storage, 'setItem'>, key: string, value: string): void {
