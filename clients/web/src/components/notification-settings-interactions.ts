@@ -6,8 +6,9 @@ import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
 } from '../interaction-attrs/notifications-and-links';
-import type { Control } from '../interactions/types';
 import { CHANNEL_FIELD, OPTIONS_FIELD, RULE_FIELD } from '../notification-settings-model';
+
+type ValueControl = HTMLElement & Pick<HTMLInputElement, 'value'>;
 
 /**
  * Delegated handlers for App Settings → Notifications (HS2-DPBJJA): options save on change, rows and
@@ -27,7 +28,7 @@ export function wireNotificationSettings(root: HTMLElement, settings: Notificati
   function dialogValues(dialog: Element) {
     const values: Record<string, string | boolean> = {},
       checked: Record<string, string[]> = {};
-    for (const control of dialog.querySelectorAll<Control>('[name]')) {
+    for (const control of dialog.querySelectorAll<ValueControl>('[name]')) {
       const name = control.getAttribute('name') ?? '';
       // A Select's own inner controls belong to it; read the Select itself.
       if (control.parentElement?.closest('kui-select')) continue;
@@ -42,7 +43,7 @@ export function wireNotificationSettings(root: HTMLElement, settings: Notificati
   }
   lifetime.add(
     delegate(root, 'change', NOTIFICATIONS_AND_LINKS_ACTIONS.saveNotificationOption.selector, (event) => {
-      const control = event.target as Control | null,
+      const control = event.target as ValueControl | null,
         name = control?.getAttribute('name');
       const option =
         name === OPTIONS_FIELD.linkBase
@@ -68,7 +69,7 @@ export function wireNotificationSettings(root: HTMLElement, settings: Notificati
   );
   lifetime.add(
     delegate(root, 'change', NOTIFICATIONS_AND_LINKS_ACTIONS.chooseNotificationNotifier.selector, (_event, target) => {
-      const value = target.querySelector<Control>(`[name="${CHANNEL_FIELD.notifier}"]`)?.value;
+      const value = target.querySelector<ValueControl>(`[name="${CHANNEL_FIELD.notifier}"]`)?.value;
       if (value) settings.chooseNotifier(value);
     }),
   );
@@ -79,7 +80,7 @@ export function wireNotificationSettings(root: HTMLElement, settings: Notificati
       NOTIFICATIONS_AND_LINKS_ACTIONS.chooseNotificationChannelField.selector,
       (_event, target) => {
         const name = target.getAttribute('name'),
-          { value } = target as Control;
+          { value } = target as ValueControl;
         if (name && typeof value === 'string') settings.chooseChannelField(name, value);
       },
     ),
