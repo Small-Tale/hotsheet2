@@ -1,0 +1,130 @@
+//! Offline CLI coverage of checkout registry diagnosis and proposed registration writes.
+
+#[path = "../../test-support/workspace_bin.rs"]
+mod workspace_bin;
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use hotsheet_ticketing::{FsStore, StoreMetadata};
+use serde_json::{Value, json};
+
+// Give the registry matrix initialized plain stores, including their managed ignore files.
+fn initialize_store(path: &Path) -> [(std::path::PathBuf, Vec<u8>); 2] {
+    FsStore::init(path, &StoreMetadata::new("FIX")).unwrap();
+    ["hotsheet-store.json", ".gitignore"].map(|name| {
+        let file = path.join(name);
+        let bytes = std::fs::read(&file).unwrap();
+        (file, bytes)
+    })
+}
+
+fn registry_for(project: &Path, store: &Path) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "schemaVersion": 4,
+        "checkouts": [{
+            "id": "fixture-checkout",
+            "root": project,
+            "stores": [store],
+            "sources": [{"provider": "git", "locator": store, "connection_id": "fixture-git"}]
+        }]
+    }))
+    .unwrap()
+}
+
+fn diagnose(home: &Path, store: &Path, project: &Path, empty_path: &Path) -> Value {
+    let output = Command::new(workspace_bin::path("hotsheet-cli"))
+        .arg("-C")
+        .arg(store)
+        .args(["--actor-role", "ai", "--actor-id", "setup-diagnose-fixture"])
+        .args(["setup", "--diagnose", "--json", "--project"])
+        .arg(project)
+        .env_clear()
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("HOTSHEET_HOME", home)
+        .env("HOTSHEET_NATIVE_SECRETS", "deny")
+        .env("HOTSHEET_AI_TOOL_PROBES", "off")
+        .env("PATH", empty_path)
+        .current_dir(project)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn hs2_a119jd_setup_diagnosis_keeps_registry_state_and_write_plan_distinct() {
+    let root = tempfile::tempdir().unwrap();
+    let root_path = hotsheet_sync::paths::canonicalize(root.path()).unwrap();
+    let home = root_path.join("home");
+    let store = root_path.join("store");
+    let other_store = root_path.join("other-store");
+    let project = root_path.join("project");
+    let other_project = root_path.join("other-project");
+    let empty_path = root_path.join("empty-path");
+    for path in [&home, &project, &other_project, &empty_path] {
+        std::fs::create_dir(path).unwrap();
+    }
+    let store_files = [initialize_store(&store), initialize_store(&other_store)].concat();
+    let guidance = b"Synthetic checkout guidance\n";
+    std::fs::write(project.join("AGENTS.md"), guidance).unwrap();
+    let registry = home.join("checkouts.json");
+
+    let check = |status: &str, proposed_writes: usize| {
+        let report = diagnose(&home, &store, &project, &empty_path);
+        assert_eq!(report["registry"]["status"], status, "{report}");
+        assert_eq!(report["registry"]["path"], json!(registry));
+        assert_eq!(report["live"]["server"], "not_configured");
+        assert_eq!(report["tools"], json!([]));
+        let registry_write = json!({"path": registry, "action": "write"});
+        let registry_writes = report["would_change"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|change| **change == registry_write)
+            .count();
+        assert_eq!(registry_writes, proposed_writes, "{report}");
+        assert_eq!(std::fs::read_dir(&project).unwrap().count(), 1);
+        assert_eq!(
+            std::fs::read(project.join("AGENTS.md")).unwrap().as_slice(),
+            guidance
+        );
+        assert_eq!(std::fs::read_dir(&other_project).unwrap().count(), 0);
+        for (file, bytes) in &store_files {
+            assert_eq!(&std::fs::read(file).unwrap(), bytes);
+        }
+        for path in [&store, &other_store] {
+            assert_eq!(std::fs::read_dir(path).unwrap().count(), 3);
+            assert_eq!(std::fs::read_dir(path.join("tickets")).unwrap().count(), 0);
+        }
+        report
+    };
+
+    std::fs::create_dir(&registry).unwrap();
+    let unreadable = check("unreadable", 1);
+    assert!(
+        !unreadable["registry"]["detail"]
+            .as_str()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(std::fs::read_dir(&registry).unwrap().count(), 0);
+    std::fs::remove_dir(&registry).unwrap();
+
+    for (status, count, registered_project, registered_store) in [
+        ("missing_link", 1, &other_project, &store),
+        ("missing_link", 1, &project, &other_store),
+        ("registered", 0, &project, &store),
+    ] {
+        let bytes = registry_for(registered_project, registered_store);
+        std::fs::write(&registry, &bytes).unwrap();
+        check(status, count);
+        assert_eq!(std::fs::read(&registry).unwrap(), bytes);
+    }
+}
