@@ -575,11 +575,9 @@ jobs:
       # and Windows UI fonts the layout specs are calibrated against (HS2-6H4M85).
       - name: Pin the browsers' UI font to metric-compatible Liberation Sans
         timeout-minutes: 30
-        run: |
-          bash .github/scripts/apt-install-retry.sh fonts-liberation
-          mkdir -p ~/.config/fontconfig
-          cp .github/fontconfig/fonts.conf ~/.config/fontconfig/fonts.conf
-          fc-match system-ui | grep -q 'Liberation Sans'
+        uses: ./.github/actions/pin-linux-browser-font
+        with:
+          pipefail: 'false'
 
       # HS2-ZZ17V8: Playwright's own `--shard` splits by test count in file order, so slow specs
       # that sort together overloaded one shard. List the suite and assign tests by measured

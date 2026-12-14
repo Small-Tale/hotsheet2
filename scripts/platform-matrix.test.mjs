@@ -1020,12 +1020,11 @@ test('HS2-QXX81G reaps only apt processes and waits on every apt and dpkg lock',
   assert.match(text, /attempt_seconds=\$\{APT_RETRY_ATTEMPT_SECONDS:-480\}/u);
 });
 
-// HS2-RHH42B: the per-commit gate and the Platforms font step install through the same helper,
-// so a mid-publish mirror 404 is retried everywhere rather than failing a single-shot apt-get.
+// HS2-RHH42B: the per-commit gate and Platforms install through the same retry helper.
 test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.yml', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   // platforms.yml also installs native libraries for the ticket reporter (HS2-C6P32J).
-  const expected = { 'ci.yml': 6, 'platforms.yml': 6 };
+  const expected = { 'ci.yml': 5, 'platforms.yml': 4 };
   for (const [name, text] of [
     ['ci.yml', ci],
     ['platforms.yml', workflow],
@@ -1039,7 +1038,7 @@ test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.ym
     );
     assert.doesNotMatch(text, /^\s+[^#\n]*\bsudo apt(-get)? /mu, `${name}: no direct sudo apt command`);
     const steps = text.split(/\n(?= {6}- name: )/u).filter((step) => step.includes('apt-install-retry.sh'));
-    assert.equal(steps.length, expected[name], `${name}: every apt step uses the helper`);
+    assert.equal(steps.length, expected[name], `${name}: every direct apt step uses the helper`);
     for (const step of steps) {
       // The helper bounds each command; the step bound caps three attempts and the backoff.
       assert.match(step, /\n {8}timeout-minutes: 30\n/u, `${name}: ${step.split('\n')[0].trim()} has a step bound`);
@@ -1050,12 +1049,66 @@ test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.ym
   const check = ci.slice(ci.indexOf('\n  check:'), ci.indexOf('\n  windows-cfg:'));
   const install = check.indexOf('apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm zsh libsecret-tools');
   assert.ok(install > 0 && install < check.indexOf('cargo nextest run --all-features'));
-  for (const [job, text] of [
-    ['ci.yml browser-full', ci.slice(ci.indexOf('\n  browser-full:'))],
-    ['platforms.yml core', workflow],
-  ]) {
-    const font = text.indexOf('apt-install-retry.sh fonts-liberation');
-    assert.ok(font > 0, `${job}: installs fonts-liberation through the helper`);
-    assert.ok(font < text.indexOf('cp .github/fontconfig/fonts.conf'), `${job}: install the font before pinning it`);
+});
+
+test('HS2-TK1XRE shares the Linux font step and preserves each caller', ROOT_TEST_OPTIONS, () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const actionPath = '.github/actions/pin-linux-browser-font';
+  const action = readFileSync(new URL(`../${actionPath}/action.yml`, import.meta.url), 'utf8');
+  const uses = `        uses: ./${actionPath}`;
+  const platformStep = "Pin the browsers' UI font to Liberation Sans (Linux)";
+  const section = (text, from, to) => text.slice(text.indexOf(`\n  ${from}:`), text.indexOf(`\n  ${to}:`));
+  const callers = [
+    {
+      job: section(ci, 'browser-full', 'browser-full-report'),
+      name: "Pin the browsers' UI font to metric-compatible Liberation Sans",
+      before: 'Plan shard ',
+      options: ['        with:', "          pipefail: 'false'"],
+      condition: [],
+    },
+    {
+      job: section(workflow, 'core', 'browsers'),
+      name: platformStep,
+      before: 'Web client lint, typecheck, unit tests, and production build',
+      options: [],
+      condition: ["        if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.os == 'linux' }}"],
+    },
+    {
+      job: section(workflow, 'browsers', 'browser-report'),
+      name: platformStep,
+      before: 'Download the browser fixture binaries',
+      options: [],
+      condition: ["        if: matrix.os == 'linux'"],
+    },
+  ];
+  assert.match(action, /^ {2}using: composite$/mu);
+  assert.match(action, /^ {4}default: 'true'$/mu);
+  assert.ok(action.includes("shell: ${{ inputs.pipefail == 'false' && 'bash -e {0}' || 'bash' }}"));
+  assert.deepEqual(
+    action
+      .split('      run: |\n')[1]
+      ?.trim()
+      .split('\n')
+      .map((line) => line.trim()),
+    [
+      'bash .github/scripts/apt-install-retry.sh fonts-liberation',
+      'mkdir -p ~/.config/fontconfig',
+      'cp .github/fontconfig/fonts.conf ~/.config/fontconfig/fonts.conf',
+      "fc-match system-ui | grep -q 'Liberation Sans'",
+    ],
+  );
+  assert.doesNotMatch(ci + workflow, /apt-install-retry\.sh fonts-liberation/u);
+  for (const { job, name, before, options, condition } of callers) {
+    const header = `      - name: ${name}`;
+    const font = job.indexOf(header);
+    const checkout = job.indexOf('uses: actions/checkout@');
+    const installBrowsers = job.indexOf('npx playwright install --with-deps chromium webkit');
+    assert.ok(checkout >= 0 && checkout < installBrowsers && installBrowsers < font, name);
+    assert.ok(font < job.indexOf(`      - name: ${before}`), name);
+    const step = job
+      .slice(font)
+      .match(/^.*\n(?: {8,}[^\n]+\n)*/u)?.[0]
+      .trimEnd();
+    assert.equal(step, [header, ...condition, '        timeout-minutes: 30', uses, ...options].join('\n'));
   }
 });
