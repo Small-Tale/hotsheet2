@@ -35,17 +35,7 @@ impl Fixture {
             .unwrap();
     }
     async fn ready(&self) {
-        let live = self
-            .watch
-            .current
-            .lock_or_recover()
-            .as_ref()
-            .unwrap()
-            .live
-            .clone();
-        tokio::time::timeout(Duration::from_secs(30), live.notified())
-            .await
-            .unwrap();
+        self.watch.wait_until_live().await;
     }
     fn create(&self, checkout: &str) {
         JobStore::at(self.home.path())

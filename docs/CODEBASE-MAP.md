@@ -262,7 +262,7 @@ The numbered requirements docs (source of truth for behavior; status in
 - [34-glance-surfaces.md](34-glance-surfaces.md) — Glance surfaces: standby, sidebar live state, Stats Right now, away digest (design only, HS2-3AA1N7). The web client projects selected-host report availability in `clients/web/src/host-gauges.ts` and uses it to enable the Host Stats page in `clients/web/src/components/project-sidebar.tsx` (HS2-4F4EBG).
 - [35-ticket-groups.md](35-ticket-groups.md) — Ticket groups (HS2-3XNTSD)
 - [36-resource-claims.md](36-resource-claims.md) — Resource claims: leases with fencing and renewal tokens, backend contract, local machine backend, CLI/MCP/REST surfaces and the token-only route (HS2-H3WPPY, HS2-FMHH9Y)
-- [37-remote-change-notifications.md](37-remote-change-notifications.md) — Remote-change hints that a Git remote advanced, the adapter contract, connections and bindings, and the hub. `crates/hotsheet-server/src/remote_change_runtime.rs` owns the server lifecycle and the safe health snapshot (HS2-8X2S08, HS2-BWJWWX, HS2-6269XG).
+- [37-remote-change-notifications.md](37-remote-change-notifications.md) — Remote-change hints that a Git remote advanced, the adapter contract, connections and bindings, and the hub. `crates/hotsheet-server/src/remote_change_runtime.rs` owns the server lifecycle and the safe health snapshot. The credential workflow wakes the native watcher through an empty marker next to the registry (HS2-8X2S08, HS2-BWJWWX, HS2-6269XG, HS2-N16R1M).
 
 Versioned client HTTP and event contracts live in
 [`docs/contracts/v1/`](contracts/README.md). The OpenAPI route inventory is

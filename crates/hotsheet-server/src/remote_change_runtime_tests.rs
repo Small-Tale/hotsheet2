@@ -4,10 +4,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND;
+use hotsheet_notify::remote_change::workflow::Workflow;
 use hotsheet_notify::remote_change::{
     AdapterDescriptor, AdapterError, Binding, CONTRACT_VERSION, Connection, ConnectionContext,
     Event, RepoIdentity,
 };
+use hotsheet_ticketing::claim_backends::Change;
 use hotsheet_ticketing::secrets::SecretError;
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 use http_body_util::BodyExt;
@@ -18,6 +20,7 @@ use super::*;
 use crate::realtime::Topics;
 
 const CREDENTIAL: &str = "synthetic-remote-change-fixture-value";
+const REPLACEMENT: &str = "synthetic-remote-change-replacement";
 const CONNECTION: &str = "fixture";
 const SOURCE: &str = "checkout:synthetic-0123456789ab";
 
@@ -47,8 +50,10 @@ impl ChangeAdapter for Adapter {
         stop: &AtomicBool,
     ) -> Result<(), AdapterError> {
         self.starts.fetch_add(1, Ordering::SeqCst);
-        assert!(context.credential.is_some());
-        if channels == ["refused"] {
+        let credential = context.credential.as_ref().unwrap();
+        if channels == ["refused"]
+            || (channels == ["credential-wake"] && credential.expose() != REPLACEMENT)
+        {
             return Err(AdapterError::Auth(CREDENTIAL.to_owned()));
         }
         self.running.fetch_add(1, Ordering::SeqCst);
@@ -65,19 +70,23 @@ impl ChangeAdapter for Adapter {
     }
 }
 
-struct Secrets;
+#[derive(Default)]
+struct Secrets(Mutex<BTreeMap<String, String>>);
 
 impl SecretStore for Secrets {
-    fn get(&self, _account: &str) -> Result<Option<String>, SecretError> {
-        Ok(Some(CREDENTIAL.to_owned()))
+    fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+        Ok(self.0.lock_or_recover().get(account).cloned())
     }
 
-    fn set(&self, _account: &str, _secret: &str) -> Result<(), SecretError> {
-        panic!("the host must only read its credential");
+    fn set(&self, account: &str, secret: &str) -> Result<(), SecretError> {
+        self.0
+            .lock_or_recover()
+            .insert(account.into(), secret.into());
+        Ok(())
     }
 
-    fn delete(&self, _account: &str) -> Result<bool, SecretError> {
-        panic!("the host must only read its credential");
+    fn delete(&self, account: &str) -> Result<bool, SecretError> {
+        Ok(self.0.lock_or_recover().remove(account).is_some())
     }
 }
 
@@ -155,12 +164,16 @@ async fn hs2_6269xg_host_watches_registry_and_publishes_safe_health_until_shutdo
         .with_machine_home(&home);
     let adapter = Arc::new(Adapter::default());
     let listener = Arc::new(Listener::default());
+    let secrets = Arc::new(Secrets::default());
+    secrets
+        .set(&Connection::default_credential(CONNECTION), CREDENTIAL)
+        .unwrap();
     state.start_job_watcher().unwrap();
     let task = state.remote_changes.start_with(
         state.clone(),
         home.clone(),
         vec![adapter.clone()],
-        Arc::new(Secrets),
+        secrets,
         listener.clone(),
     );
     let idle = latest_health(&state, "idle").await;
@@ -258,6 +271,114 @@ async fn hs2_6269xg_host_watches_registry_and_publishes_safe_health_until_shutdo
     .unwrap();
     latest_health(&state, "connected").await;
     assert_eq!(adapter.starts.load(Ordering::SeqCst), 4);
+    state.begin_stopping();
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(adapter.running.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_n16r1m_credential_only_changes_wake_the_existing_host_watcher() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("home");
+    Registry::update(&home, |registry| {
+        for (id, channel) in [(CONNECTION, "credential-wake"), ("healthy", "ready")] {
+            let mut connection = Connection::new(id, "scripted")?;
+            connection.credential = Some(Connection::default_credential(id));
+            registry.upsert_connection(connection)?;
+            registry.bind(Binding {
+                source: format!("checkout:{id}-synthetic"),
+                connection: id.into(),
+                channel: channel.into(),
+                repository: RepoIdentity {
+                    id: Some(123),
+                    full_name: None,
+                },
+                refs: vec!["refs/heads/*".into()],
+            })?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let registry_path = registry::registry_path(&home);
+    let before = std::fs::read(&registry_path).unwrap();
+    let marker = registry_path.with_file_name(registry::CREDENTIAL_WAKE_FILE);
+    let store = FsStore::init(directory.path().join("store"), &StoreMetadata::new("TEST")).unwrap();
+    let state = AppState::new(store, "synthetic-server-secret".to_owned())
+        .unwrap()
+        .with_machine_home(&home);
+    let adapter = Arc::new(Adapter::default());
+    let adapters: Vec<Arc<dyn ChangeAdapter>> = vec![adapter.clone()];
+    let secrets = Arc::new(Secrets::default());
+    secrets
+        .set(&Connection::default_credential("healthy"), CREDENTIAL)
+        .unwrap();
+    let workflow = Workflow {
+        home: &home,
+        adapters: &adapters,
+        secrets: secrets.as_ref(),
+    };
+
+    state.start_job_watcher().unwrap();
+    state.job_watch.wait_until_live().await;
+    // Consume startup reconciliation before starting the hub. Its first credential wake
+    // must come from the marker written below while the real watcher is already live.
+    tokio::time::timeout(
+        REAL_STREAM_TEST_BOUND,
+        state.remote_changes.registry_changed.notified(),
+    )
+    .await
+    .unwrap();
+    let task = state.remote_changes.start_with(
+        state.clone(),
+        home.clone(),
+        adapters.clone(),
+        secrets.clone(),
+        Arc::new(Listener::default()),
+    );
+    let initial = latest_snapshot(
+        &state,
+        "one missing and one connected credential",
+        |snapshot| {
+            snapshot["connections"][CONNECTION]["state"] == "misconfigured"
+                && snapshot["connections"]["healthy"]["state"] == "connected"
+        },
+    )
+    .await;
+    assert_eq!(adapter.starts.load(Ordering::SeqCst), 1);
+    assert!(!marker.exists());
+
+    assert_eq!(
+        workflow.set_secret(CONNECTION, Some(CREDENTIAL)).unwrap(),
+        Change::Created
+    );
+    let refused = latest_health(&state, "auth_failed").await;
+    assert_eq!(
+        refused["connections"][CONNECTION],
+        json!({"state": "auth_failed"})
+    );
+    assert_eq!(adapter.starts.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        workflow.set_secret(CONNECTION, Some(CREDENTIAL)).unwrap(),
+        Change::Unchanged
+    );
+    assert_eq!(
+        workflow.set_secret(CONNECTION, Some(REPLACEMENT)).unwrap(),
+        Change::Updated
+    );
+    let repaired = latest_health(&state, "connected").await;
+    assert_eq!(
+        repaired["connections"]["healthy"],
+        initial["connections"]["healthy"]
+    );
+    assert_eq!(adapter.starts.load(Ordering::SeqCst), 3);
+    assert_eq!(adapter.running.load(Ordering::SeqCst), 2);
+    assert_eq!(read_health(&state, true).await, (StatusCode::OK, repaired));
+    assert!(std::fs::read(marker).unwrap().is_empty());
+    assert_eq!(std::fs::read(registry_path).unwrap(), before);
+
     state.begin_stopping();
     tokio::time::timeout(Duration::from_secs(5), task)
         .await

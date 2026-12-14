@@ -13,7 +13,9 @@ use hotsheet_ticketing::claim_backends::Change;
 use hotsheet_ticketing::secrets::SecretStore;
 
 use super::model::{AdapterDescriptor, ChangeAdapter, ConnectionContext, RepoIdentity};
-use super::registry::{Binding, Connection, DEFAULT_REF, Registry, RegistryError};
+use super::registry::{
+    Binding, Connection, DEFAULT_REF, Registry, RegistryError, wake_after_credential_change,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkflowError {
@@ -27,6 +29,10 @@ pub enum WorkflowError {
     Invalid(String),
     #[error("backend_unreachable: OS credential store: {0}")]
     Secret(String),
+    #[error(
+        "the credential operation succeeded, but the server could not be notified; retry the same command"
+    )]
+    CredentialWake(#[source] std::io::Error),
 }
 
 impl WorkflowError {
@@ -36,6 +42,7 @@ impl WorkflowError {
             Self::UnsupportedPlugin { .. } => "unsupported_plugin",
             Self::Invalid(_) => "invalid",
             Self::Secret(_) => "backend_unreachable",
+            Self::CredentialWake(_) => "storage",
         }
     }
 }
@@ -148,12 +155,14 @@ impl Workflow<'_> {
         })?;
         let secret_err =
             |e: hotsheet_ticketing::secrets::SecretError| WorkflowError::Secret(e.to_string());
-        match value {
-            None => Ok(if self.secrets.delete(&account).map_err(secret_err)? {
-                Change::Removed
-            } else {
-                Change::Absent
-            }),
+        let change = match value {
+            None => {
+                if self.secrets.delete(&account).map_err(secret_err)? {
+                    Change::Removed
+                } else {
+                    Change::Absent
+                }
+            }
             Some(value) => {
                 let value = value.trim_end_matches(['\r', '\n']);
                 if value.is_empty() || value.len() > 4096 || value.chars().any(char::is_control) {
@@ -164,16 +173,20 @@ impl Workflow<'_> {
                 }
                 let previous = self.secrets.get(&account).map_err(secret_err)?;
                 if previous.as_deref() == Some(value) {
-                    return Ok(Change::Unchanged);
-                }
-                self.secrets.set(&account, value).map_err(secret_err)?;
-                Ok(if previous.is_some() {
-                    Change::Updated
+                    Change::Unchanged
                 } else {
-                    Change::Created
-                })
+                    self.secrets.set(&account, value).map_err(secret_err)?;
+                    if previous.is_some() {
+                        Change::Updated
+                    } else {
+                        Change::Created
+                    }
+                }
             }
-        }
+        };
+        // A no-op can repair a missed wake after a previous successful credential write.
+        wake_after_credential_change(self.home).map_err(WorkflowError::CredentialWake)?;
+        Ok(change)
     }
 
     pub fn remove_connection(&self, id: &str) -> Result<Change, WorkflowError> {

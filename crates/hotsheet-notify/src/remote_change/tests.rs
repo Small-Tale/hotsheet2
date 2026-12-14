@@ -463,6 +463,11 @@ fn hs2_8x2s08_concurrent_updates_never_lose_each_others_changes() {
 enum End {
     Block,
     Fail(AdapterError),
+    FailAfterWake {
+        started: std::sync::mpsc::Sender<()>,
+        refuse: std::sync::mpsc::Receiver<()>,
+        error: AdapterError,
+    },
 }
 
 struct Session {
@@ -472,6 +477,7 @@ struct Session {
 
 #[derive(Default)]
 struct FakeAdapter {
+    credential_free: bool,
     sessions: Mutex<VecDeque<Session>>,
     runs: AtomicUsize,
     channels: Mutex<Vec<Vec<String>>>,
@@ -491,7 +497,7 @@ impl ChangeAdapter for FakeAdapter {
                 required: false,
                 help: "",
             }],
-            credential: true,
+            credential: !self.credential_free,
             credential_help: "a synthetic key",
         }
     }
@@ -522,6 +528,15 @@ impl ChangeAdapter for FakeAdapter {
         match session.end {
             End::Block => block(stop),
             End::Fail(error) => Err(error),
+            End::FailAfterWake {
+                started,
+                refuse,
+                error,
+            } => {
+                started.send(()).unwrap();
+                refuse.recv_timeout(Duration::from_secs(10)).unwrap();
+                Err(error)
+            }
         }
     }
 
@@ -598,8 +613,12 @@ struct Rig {
 }
 
 fn rig() -> Rig {
+    rig_with_adapter(FakeAdapter::default())
+}
+
+fn rig_with_adapter(adapter: FakeAdapter) -> Rig {
     let dir = home();
-    let adapter = Arc::new(FakeAdapter::default());
+    let adapter = Arc::new(adapter);
     let secrets = Arc::new(Memory::default());
     let recorder = Arc::new(Recorder::default());
     let hub = Hub::start(
@@ -1077,6 +1096,184 @@ fn hs2_01jygj_storing_or_replacing_the_credential_restarts_a_stopped_connection(
         2,
         "a running connection is not restarted by a credential change"
     );
+}
+
+#[test]
+fn hs2_n16r1m_a_reload_before_a_terminal_refusal_is_not_lost() {
+    let r = rig();
+    let (started, running) = std::sync::mpsc::channel();
+    let (send_refusal, refuse) = std::sync::mpsc::channel();
+    r.adapter.sessions.lock().unwrap().push_back(Session {
+        events: vec![],
+        end: End::FailAfterWake {
+            started,
+            refuse,
+            error: AdapterError::Auth("synthetic refusal".into()),
+        },
+    });
+    r.connect("c1", &[("checkout:code", "ch", "acme/app")]);
+    running.recv_timeout(Duration::from_secs(10)).unwrap();
+
+    r.wf()
+        .set_secret("c1", Some("synthetic-replacement"))
+        .unwrap();
+    r.hub.reload().unwrap();
+    assert_eq!(r.adapter.runs.load(Ordering::SeqCst), 1);
+    send_refusal.send(()).unwrap();
+
+    r.recorder.wait("connected with the replacement", |_| {
+        matches!(r.hub.health()["c1"], Health::Connected { .. })
+    });
+    r.hub.reload().unwrap();
+    assert_eq!(r.adapter.runs.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        *r.adapter.credentials.lock().unwrap(),
+        [
+            Some("synthetic-credential".to_owned()),
+            Some("synthetic-replacement".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn hs2_n16r1m_a_rollback_is_compared_to_the_credential_used_after_backoff() {
+    let r = rig();
+    let (first_started, first_running) = std::sync::mpsc::channel();
+    let (finish_first, first_failure) = std::sync::mpsc::channel();
+    let (second_started, second_running) = std::sync::mpsc::channel();
+    let (finish_second, second_failure) = std::sync::mpsc::channel();
+    r.adapter.sessions.lock().unwrap().extend([
+        Session {
+            events: vec![],
+            end: End::FailAfterWake {
+                started: first_started,
+                refuse: first_failure,
+                error: AdapterError::Transient("synthetic reset".into()),
+            },
+        },
+        Session {
+            events: vec![],
+            end: End::FailAfterWake {
+                started: second_started,
+                refuse: second_failure,
+                error: AdapterError::Auth("synthetic refusal".into()),
+            },
+        },
+    ]);
+    r.connect("c1", &[("checkout:code", "ch", "acme/app")]);
+    first_running.recv_timeout(Duration::from_secs(10)).unwrap();
+    r.secrets
+        .set(
+            &Connection::default_credential("c1"),
+            "synthetic-replacement",
+        )
+        .unwrap();
+    finish_first.send(()).unwrap();
+    second_running
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap();
+    assert_eq!(
+        r.adapter.credentials.lock().unwrap()[1].as_deref(),
+        Some("synthetic-replacement")
+    );
+
+    r.wf()
+        .set_secret("c1", Some("synthetic-credential"))
+        .unwrap();
+    r.hub.reload().unwrap();
+    finish_second.send(()).unwrap();
+
+    r.recorder
+        .wait("connected with the restored credential", |_| {
+            matches!(r.hub.health()["c1"], Health::Connected { .. })
+        });
+    assert_eq!(r.adapter.runs.load(Ordering::SeqCst), 3);
+    assert_eq!(
+        r.adapter.credentials.lock().unwrap()[2].as_deref(),
+        Some("synthetic-credential")
+    );
+}
+
+#[test]
+fn hs2_n16r1m_a_stored_key_does_not_retry_a_credential_free_adapter() {
+    let r = rig_with_adapter(FakeAdapter {
+        credential_free: true,
+        ..FakeAdapter::default()
+    });
+    let (started, running) = std::sync::mpsc::channel();
+    let (finish, failure) = std::sync::mpsc::channel();
+    r.adapter.sessions.lock().unwrap().push_back(Session {
+        events: vec![],
+        end: End::FailAfterWake {
+            started,
+            refuse: failure,
+            error: AdapterError::Config("synthetic configuration failure".into()),
+        },
+    });
+    r.wf()
+        .add_connection("c1", "fake", BTreeMap::new())
+        .unwrap();
+    r.secrets
+        .set(
+            &Connection::default_credential("c1"),
+            "synthetic-retained-key",
+        )
+        .unwrap();
+    r.wf()
+        .bind(
+            "checkout:code",
+            "c1",
+            "ch",
+            repo("acme/app"),
+            vec![MAIN.into()],
+        )
+        .unwrap();
+    r.hub.reload().unwrap();
+    running.recv_timeout(Duration::from_secs(10)).unwrap();
+    r.hub.reload().unwrap();
+    finish.send(()).unwrap();
+
+    r.recorder.wait("terminal configuration failure", |_| {
+        matches!(r.hub.health()["c1"], Health::Misconfigured { .. })
+    });
+    assert_eq!(r.adapter.runs.load(Ordering::SeqCst), 1);
+    assert_eq!(*r.adapter.credentials.lock().unwrap(), [None]);
+}
+
+#[test]
+fn hs2_n16r1m_repeating_a_stored_credential_recovers_a_failed_wake() {
+    let r = rig();
+    r.wf()
+        .add_connection("c1", "fake", BTreeMap::new())
+        .unwrap();
+    let path = registry_path(r.dir.path());
+    let before = std::fs::read(&path).unwrap();
+    let marker = path.with_file_name(CREDENTIAL_WAKE_FILE);
+    std::fs::create_dir(&marker).unwrap();
+
+    let error = r
+        .wf()
+        .set_secret("c1", Some("synthetic-replacement"))
+        .unwrap_err();
+    assert_eq!(error.code(), "storage");
+    assert!(error.to_string().contains("retry the same command"));
+    assert_eq!(
+        r.secrets
+            .get(&Connection::default_credential("c1"))
+            .unwrap()
+            .as_deref(),
+        Some("synthetic-replacement")
+    );
+
+    std::fs::remove_dir(&marker).unwrap();
+    assert_eq!(
+        r.wf()
+            .set_secret("c1", Some("synthetic-replacement"))
+            .unwrap(),
+        Change::Unchanged
+    );
+    assert!(std::fs::read(&marker).unwrap().is_empty());
+    assert_eq!(std::fs::read(path).unwrap(), before);
 }
 
 #[test]

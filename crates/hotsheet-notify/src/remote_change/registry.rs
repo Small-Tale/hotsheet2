@@ -16,6 +16,8 @@ use super::model::RepoIdentity;
 
 pub const REGISTRY_DIR: &str = "remote-change";
 pub const REGISTRY_FILE: &str = "connections.json";
+/// A content-free notification for the server's existing registry watcher (HS2-N16R1M).
+pub const CREDENTIAL_WAKE_FILE: &str = "credential-wake";
 pub const REGISTRY_SCHEMA: u32 = 1;
 /// The credential-store account prefix: `remote-change.<connection id>`.
 pub const CREDENTIAL_PREFIX: &str = "remote-change.";
@@ -249,6 +251,16 @@ impl Default for Registry {
 
 pub fn registry_path(home: &Path) -> PathBuf {
     home.join(REGISTRY_DIR).join(REGISTRY_FILE)
+}
+
+pub(super) fn wake_after_credential_change(home: &Path) -> std::io::Result<()> {
+    let dir = home.join(REGISTRY_DIR);
+    let staged = tempfile::Builder::new()
+        .prefix(".credential-wake-")
+        .tempfile_in(&dir)?;
+    staged.as_file().sync_all()?;
+    hotsheet_sync::files::persist(staged, dir.join(CREDENTIAL_WAKE_FILE))?;
+    Ok(())
 }
 
 impl Registry {

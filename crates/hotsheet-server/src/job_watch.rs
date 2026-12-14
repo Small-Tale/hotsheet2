@@ -428,6 +428,20 @@ impl JobWatch {
     }
 
     #[cfg(test)]
+    pub(crate) async fn wait_until_live(&self) {
+        let live = self
+            .current
+            .lock_or_recover()
+            .as_ref()
+            .unwrap()
+            .live
+            .clone();
+        tokio::time::timeout(std::time::Duration::from_secs(30), live.notified())
+            .await
+            .expect("the native jobs watcher did not become live");
+    }
+
+    #[cfg(test)]
     pub(crate) fn wake_deadlines(&self) {
         if let Some(watch) = self.current.lock_or_recover().as_ref() {
             let _deadline = watch.snapshot.deadline.lock_or_recover();
