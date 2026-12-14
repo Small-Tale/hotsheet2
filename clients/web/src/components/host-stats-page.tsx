@@ -398,12 +398,16 @@ export function HostStatsPage({
   return (
     <List gap="l" controlInsets="tb" rootAttributes={{ 'data-host-stats-page': '' }}>
       <List gap="xs" rootAttributes={{ 'data-host-header': hostIsRemote ? 'remote' : 'local' }}>
-        <ListHeader label={readings.hostName} headingLevel={2} size="m" />
-        <ListInsetText sides="rl">
-          <Text variant="span" size="compact" tone="quiet">
-            {hostIsRemote ? 'Remote server' : 'This computer'} · {hostReportFreshness(readings.report)}
+        <List gap="none" textInsets="trl">
+          <Text variant="h2" size="medium" color={uiColor('neutral-on-quiet')} flush>
+            {readings.hostName}
           </Text>
-        </ListInsetText>
+          <ListInsetText sides="">
+            <Text variant="span" size="compact" tone="quiet">
+              {hostIsRemote ? 'Remote server' : 'This computer'} · {hostReportFreshness(readings.report)}
+            </Text>
+          </ListInsetText>
+        </List>
         <HostCallouts callouts={callouts} />
       </List>
       <List gap="xs">

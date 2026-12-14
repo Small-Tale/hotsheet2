@@ -4783,6 +4783,10 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/components/project-live-section.test.ts # HS2-D1QK9S has no header bar and no compact/detail disclosure in either mode`; `clients/web/src/workspace-preferences.test.ts # HS2-D1QK9S drops the retired Live section detail choice from records saved before it`; `clients/web/src/project-live-summary.test.ts # runs only while the page shows and a run with a start is running`; `clients/web/src/interaction-wiring.test.ts` registration inventory.
 - End to end: `clients/web/tests/project-live-section.spec.ts # HS2-D3JJ49 shows each running CI run as its own chip @ci-webkit` asserts no Show live details button on the real Project page.
 
+### Host name and freshness spacing in the Host Stats sidebar (HS2-H2P7Q9)
+
+- End to end: `clients/web/tests/grid-sidebar-pages.spec.ts # HS2-0WVTWP keeps the Host Stats page fitted wide to medium to narrow to wide` checks the compact host name and freshness pair, aligned text edges, and independent callout spacing across both schemes and responsive transitions.
+
 ### Detailed host CPU in the Project sidebar (HS2-4X4GH8)
 
 - Behavior: Host Stats shows the selected host's per-core CPU samples or its recent history and keeps the aggregate. The Project page shows the compact aggregate.

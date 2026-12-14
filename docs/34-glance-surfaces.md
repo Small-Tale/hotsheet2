@@ -235,8 +235,9 @@ final annotation: the host/update metadata shares the Resources header's left ed
   and right-clicking the line still offers Clear CI Status, but there is no expand/collapse toggle and no
   expanded rows. Chips appear only when non-trivial; the queue runway chip was removed (HS2-5A83MR, TWD45K #6).
   Host callouts are not on the Project page; they head Host Stats.
-- **Host Stats page:** opens with a **host header** (HS2-NJE8DW): the host's name as the heading, a quiet
-  "This computer" or "Remote server" line stating the selected host report's real freshness (HS2-34KY0D):
+- **Host Stats page:** opens with a **host header** (HS2-NJE8DW). The host name and quiet freshness line sit
+  together as an inset heading group (HS2-H2P7Q9). "This computer" or "Remote server" identifies the host,
+  followed by its report's real freshness (HS2-34KY0D):
   "updated just now" (newest sample under a minute old and current), "updated 3m ago", "not updating · last
   report 12m ago" once every sample is past its freshness cutoff or a feed fails, or "no report yet" before any
   timed sample, then each likely-critical
