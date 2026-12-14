@@ -12,7 +12,8 @@ Start with the build root for the part of Hot Sheet you want to change.
 The browser and desktop client use the Rust server API. The CLI shares Rust
 workflows with that server. A ticket provider owns its records, and the index
 serves queries over them. See the [architecture](../docs/01-architecture.md) and
-[codebase map](../docs/CODEBASE-MAP.md) for the broader system.
+[codebase map](../docs/CODEBASE-MAP.md) for the broader system. For a Rust ticket
+lifecycle example, [trace startup chat claim recovery](../crates/hotsheet-ticketing/src/README.md#trace-startup-chat-claim-recovery).
 
 ## Trace a web terminal to its PTY
 
