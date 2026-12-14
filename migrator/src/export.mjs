@@ -524,8 +524,8 @@ async function tryBundled(work) {
 /**
  * Fallback for a datadir written by a PGLite newer than the bundle (e.g. PGLite
  * 0.5.x / PG18): let pglite-migrate fetch a pinned, hash-verified engine matching the
- * datadir on demand (opt-in; downloads ~9 MB, cached). Validated end-to-end against a
- * real PG18 datadir; the network fetch isn't exercised by the offline suite (HS2-1V0XZB).
+ * datadir on demand (opt-in; downloads ~9 MB, cached). The offline exporter suite
+ * serves that pinned archive over loopback and checks integrity on a real PG18 datadir (HS2-1V0XZB).
  */
 async function openViaPgliteMigrate(work) {
   const { openDataDir } = await import('pglite-migrate');
