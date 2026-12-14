@@ -10,6 +10,7 @@ import {
 } from './host-health-resource';
 import type { ProviderUsageSnapshot } from './provider-allowances';
 import { isRemoteProjectId } from './remote-projects/identity';
+import { trackReactiveRead } from './track-reactive-read';
 
 interface RemoteResource<T> {
   state: { readonly value: ChangeReadState<T> };
@@ -90,7 +91,7 @@ export function createRemoteReadings<T, R extends RemoteResource<T>, Transport>(
 
   /** The selected remote resource and its last read outcome, when its stream has opened. */
   function reading(projectId: string) {
-    void version.value;
+    trackReactiveRead(version.value);
     return byProject.get(projectId)?.state.value;
   }
 

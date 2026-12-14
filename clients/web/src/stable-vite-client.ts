@@ -11,8 +11,8 @@ interface StableHotContext {
 
 const styles = new Map<string, HTMLStyleElement>();
 
-export function createHotContext(ownerPath: string): StableHotContext {
-  void ownerPath;
+export function createHotContext(ownerPath: string): StableHotContext;
+export function createHotContext(): StableHotContext {
   return {
     accept() {
       /* Frozen snapshot: no updates arrive. */

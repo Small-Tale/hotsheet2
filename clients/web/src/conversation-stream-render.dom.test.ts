@@ -10,6 +10,7 @@ import {
 } from './ai-conversation';
 import { MarkdownPreview } from './components/markdown-preview';
 import { syncConversationStreams } from './conversation-stream-render';
+import { trackReactiveRead } from './track-reactive-read';
 
 const output = (content: string) => ({ type: 'output' as const, content, truncated: false });
 
@@ -22,7 +23,7 @@ function app(states: { value: Partial<Record<string, ConversationState>> }) {
     revision = signal(0);
   document.body.append(root);
   const dispose = mount(root, () => {
-    void revision.value;
+    trackReactiveRead(revision.value);
     const state = states.value.chat ?? EMPTY_CONVERSATION;
     return html`<section class="transcript">
       ${state.messages.map(

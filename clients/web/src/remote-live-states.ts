@@ -3,6 +3,7 @@ import { signal } from 'kerfjs';
 import type { LiveStoreState } from './api';
 import { createLiveStateStore, type LiveStateStore } from './live-state';
 import { parseRemoteProjectId } from './remote-projects/identity';
+import { trackReactiveRead } from './track-reactive-read';
 
 /**
  * Live state for cross-server (remote) project tabs (HS2-4R99XY). The local store keys snapshots by
@@ -30,7 +31,7 @@ export function createRemoteLiveStates() {
 
   /** The remote server's stores linked to this remote project's checkout; empty for any other id. */
   function forProject(projectId: string): LiveStoreState[] {
-    void version.value;
+    trackReactiveRead(version.value);
     const parsed = parseRemoteProjectId(projectId);
     if (!parsed) return [];
     return byProject.get(projectId)?.forProject(parsed.checkoutId) ?? [];
@@ -50,8 +51,8 @@ export function createRemoteLiveStates() {
 
   /** Read every remote store's snapshots, so a reactive caller re-runs when any of them changes. */
   function track() {
-    void version.value;
-    for (const store of byProject.values()) void store.states.value;
+    trackReactiveRead(version.value);
+    for (const store of byProject.values()) trackReactiveRead(store.states.value);
   }
 
   return { storeFor, forProject, track, drop, reset };

@@ -99,6 +99,7 @@ import {
   type TicketScrollMemory,
 } from '../ticket-scroll-state';
 import { type TicketView } from '../ticket-views';
+import { trackReactiveRead } from '../track-reactive-read';
 import type { TrackedSizeObserver } from '../tracked-size-observer';
 import type { TurnClockText } from '../turn-clock-text';
 import { syncVideoPosters } from '../video-posters';
@@ -451,7 +452,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
   } = dependencies;
   let renderedTicketCollectionKey = initialRenderedTicketCollectionKey;
   function HotSheetApp() {
-    void permissionRevision.value;
+    trackReactiveRead(permissionRevision.value);
     turnClockText.beginRender();
     // Capture before Kerf morphs the magnified terminal. Moving its live viewport or presenting its
     // top-layer popover can drop the xterm input's focus (HS2-PSV7BG).
@@ -471,7 +472,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
           ? captureTicketScrollState(ticketScrollRoot())
           : undefined;
     if (conversationOpen.value || terminalDrawerVisible.value || shellMode.value === 'terminals')
-      void conversationRenderRevision.value;
+      trackReactiveRead(conversationRenderRevision.value);
     const ticketScrollGeneration = ticketScrollMemory.beforeRender(ticketScrollScope(), ticketScrollRoot()),
       nextTicketCollectionKey = activeTicketCollectionKey(),
       progressiveRenderPass = consumeSkipNextTicketMotion(),

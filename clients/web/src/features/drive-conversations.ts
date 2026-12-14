@@ -66,6 +66,7 @@ import {
   sidebarDriveConnectionId,
 } from '../project-drive';
 import { responseDateMs, type ServerClocks, serverClocks } from '../server-clock';
+import { trackReactiveRead } from '../track-reactive-read';
 import { createTurnClock } from '../turn-clock';
 import { createTurnClockText } from '../turn-clock-text';
 import type { createAiConfigurationController } from './ai-configuration';
@@ -176,7 +177,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     },
   );
   effect(() => {
-    void driveConnectionsByProject.value;
+    trackReactiveRead(driveConnectionsByProject.value);
     turnClock.sync();
   });
   const conversationPersistence = createConversationPersistence((ids) => {
@@ -308,9 +309,8 @@ export function createDriveConversationsController(dependencies: DriveConversati
     replaceConversationStates(states, streamed, [connectionId]);
   }
   function conversationForActivity(current: Project, tool: string, session?: string) {
-    const conversations = conversationStates.peek(),
+    const conversations: Partial<Record<string, ConversationState>> = conversationStates.peek(),
       connections = (driveConnectionsByProject.value[current.id] ?? []).filter(
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         (item) => item.tool.toLowerCase() === tool.toLowerCase() && conversations[item.id],
       );
     return (

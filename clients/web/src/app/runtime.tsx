@@ -519,6 +519,7 @@ import { createBrowserToastClearance, findToastObstacle } from '../toast-clearan
 import { createToastLifetime } from '../toast-lifetime';
 import { createBrowserToastModalHost } from '../toast-modal-host';
 import { createToastPresentation } from '../toast-presentation';
+import { trackReactiveRead } from '../track-reactive-read';
 import { createTrackedSizeObserver } from '../tracked-size-observer';
 import { createTrailingTask } from '../trailing-task';
 import { createTurnClock } from '../turn-clock';
@@ -1769,7 +1770,7 @@ export async function startHotSheetWebClient() {
   });
   const limitBlockedChats = signal<ReadonlySet<string>>(new Set());
   const disposeLaunchAvailabilityRetain = effect(() => {
-    void conversationRenderRevision.value;
+    trackReactiveRead(conversationRenderRevision.value);
     const conversations = conversationStates.peek(),
       wanted = new Set<string>(),
       subjects: (ChatLimitSubject & { projectId: string })[] = [];
@@ -1817,7 +1818,7 @@ export async function startHotSheetWebClient() {
         )
         .map((project) => project.id),
     episodes: () => {
-      void conversationRenderRevision.value;
+      trackReactiveRead(conversationRenderRevision.value);
       return projectHaltedSessions(
         projects.value,
         terminalGroups.value,
@@ -4583,7 +4584,7 @@ export async function startHotSheetWebClient() {
    * Validation recovers from it after a reload; HS2-BPTQ5X: so does a drawer hand-back.
    */
   function pendingOrchestratorAsks() {
-    void permissionRevision.value;
+    trackReactiveRead(permissionRevision.value);
     return pendingPermissions().flatMap((item) =>
       item.orchestrator
         ? [
@@ -4599,7 +4600,7 @@ export async function startHotSheetWebClient() {
   // HS2-BPTQ5X: a drawer hand-back waiting on its permission request finishes once that is answered.
   effect(() => {
     const asks = pendingOrchestratorAsks();
-    void terminalGroups.value;
+    trackReactiveRead(terminalGroups.value);
     queueMicrotask(() => {
       terminalDrawer.continueHandBacks(asks);
     });
@@ -4850,7 +4851,7 @@ export async function startHotSheetWebClient() {
     for (const resource of Object.values(jobs.resources.peek())) resource?.select(undefined);
   });
   const ticketJobs = (projectId: string, ticket: WireTicketRow) => {
-    void jobsClock.value;
+    trackReactiveRead(jobsClock.value);
     const state = ticketJobsState(jobs.resources.value[projectId]?.state.value, ticket);
     // HS2-XNTFMT: a ticket's linked Jobs are static rows there; selecting one would replace the ticket.
     return state ? { projectId, state, now: serverClocks.now(projectId), selectable: false } : undefined;
@@ -6668,7 +6669,7 @@ export async function startHotSheetWebClient() {
         questions: haltedSessionsController.minimized,
         restoreQuestions: haltedSessionsController.restore,
         permissions: () => {
-          void permissionRevision.value;
+          trackReactiveRead(permissionRevision.value);
           return permissionInbox.minimized();
         },
         restorePermissions: (keys) => {
@@ -8172,7 +8173,7 @@ export async function startHotSheetWebClient() {
   // waits for the next frame so a warm project switch paints from cache first (HS2-8YHY6V).
   effect(() => {
     void project();
-    void tickets.value;
+    trackReactiveRead(tickets.value);
     requestAnimationFrame(() => {
       ticketGroups.syncGroups();
     });
@@ -8235,7 +8236,7 @@ export async function startHotSheetWebClient() {
     selectedTicketQualifiedId: () => selectedTicket.value?.qualified_id,
     milestoneFocus: milestoneFocusFor,
     systemJobs: () => {
-      void jobsClock.value;
+      trackReactiveRead(jobsClock.value);
       return systemJobColumns(
         projects.value,
         Object.fromEntries(Object.entries(jobs.resources.value).map(([id, resource]) => [id, resource?.state.value])),
@@ -8245,7 +8246,7 @@ export async function startHotSheetWebClient() {
     jobs: () => {
       const projectId = selectedProjectId.value;
       const resource = jobs.resources.value[projectId];
-      void jobsClock.value;
+      trackReactiveRead(jobsClock.value);
       const state = resource?.state.value;
       return state && collectionShowsJobs(state) ? { projectId, state, now: serverClocks.now(projectId) } : undefined;
     },
@@ -8350,7 +8351,7 @@ export async function startHotSheetWebClient() {
     jobInspector: () => {
       const current = selectedJob.value;
       if (!current) return;
-      void jobsClock.value;
+      trackReactiveRead(jobsClock.value);
       return jobInspectorPanel(current.group, {
         projectId: current.projectId,
         now: serverClocks.now(current.projectId),

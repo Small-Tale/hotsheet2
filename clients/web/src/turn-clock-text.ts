@@ -8,6 +8,8 @@
 
 import { computed, type ReadonlySignal, signal } from 'kerfjs';
 
+import { trackReactiveRead } from './track-reactive-read';
+
 export interface TurnClockText {
   /** Start a render pass: forget the plain values the previous pass recorded. */
   beginRender(): void;
@@ -33,7 +35,7 @@ export function createTurnClockText(): TurnClockText {
     },
     live(read) {
       return computed(() => {
-        void clock.value;
+        trackReactiveRead(clock.value);
         return read();
       });
     },

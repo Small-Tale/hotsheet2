@@ -1448,7 +1448,7 @@ test('HS2-0267SC keeps the phone list still when a render lands as the group men
               const main = document.querySelector<HTMLElement>('[data-workbench-main]'),
                 owner = document.querySelector<HTMLElement>('[data-ticket-scroll-owner="workspace"]');
               main?.removeAttribute('style');
-              void owner?.scrollHeight;
+              if (owner) Reflect.get(owner, 'scrollHeight');
             });
           },
           { capture: true, once: true },

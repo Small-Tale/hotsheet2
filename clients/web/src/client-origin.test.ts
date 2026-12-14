@@ -42,10 +42,10 @@ describe('HS2-3HC9HT stamped browser auth mode', () => {
   });
 
   it('reads only the two stamped modes', () => {
-    expect(stampedBrowserAuthMode(doc('remote') as Pick<Document, 'querySelector'>)).toBe('remote');
-    expect(stampedBrowserAuthMode(doc('local') as Pick<Document, 'querySelector'>)).toBe('local');
-    expect(stampedBrowserAuthMode(doc('other') as Pick<Document, 'querySelector'>)).toBeUndefined();
-    expect(stampedBrowserAuthMode(doc() as Pick<Document, 'querySelector'>)).toBeUndefined();
+    expect(stampedBrowserAuthMode(doc('remote'))).toBe('remote');
+    expect(stampedBrowserAuthMode(doc('local'))).toBe('local');
+    expect(stampedBrowserAuthMode(doc('other'))).toBeUndefined();
+    expect(stampedBrowserAuthMode(doc())).toBeUndefined();
   });
 
   it('opens projects locally when there is no document', () => {

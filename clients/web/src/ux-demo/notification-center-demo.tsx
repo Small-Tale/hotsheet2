@@ -2,6 +2,7 @@ import { Button } from '@kerfjs/ui/button';
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
 import { NotificationCenter } from '../components/notification-center';
+import { trackReactiveRead } from '../track-reactive-read';
 import { DemoEvent } from './components/demo-event';
 import type { DemoModule } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
@@ -12,7 +13,7 @@ import {
 } from './permission-components-demo';
 
 export function NotificationCenterDemo() {
-  void notificationCenterDemo.revision.value;
+  trackReactiveRead(notificationCenterDemo.revision.value);
   return (
     <CatalogExample
       label="Pending and History"

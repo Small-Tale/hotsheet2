@@ -5,6 +5,7 @@ import type { LiveStoreState } from './api';
 import { createLiveStateStore } from './live-state';
 import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from './remote-live-states';
 import { remoteProjectId } from './remote-projects/identity';
+import { trackReactiveRead } from './track-reactive-read';
 
 const BINDING = '01M7S5JGSGWFWB3A2WHJ0P2NTC';
 const OTHER_BINDING = '01M7S5JH74D4GDMHHFPTRD300Q';
@@ -143,7 +144,7 @@ describe('all open projects, local and remote (HS2-RVQ2J5)', () => {
     const all = allProjectLiveStates(local, remote, host);
     let runs = 0;
     const dispose = effect(() => {
-      void all.states.value;
+      trackReactiveRead(all.states.value);
       runs += 1;
     });
     local.apply(snapshot({ checkouts: ['demo-ab12'] }));

@@ -26,6 +26,7 @@ import {
   type PermissionItem,
   type PermissionScope,
 } from '../permission-notifications';
+import { trackReactiveRead } from '../track-reactive-read';
 import { DemoEvent } from './components/demo-event';
 import { selectedId } from './components/demo-state';
 import { DEMO_ACTIONS } from './demo-actions';
@@ -297,7 +298,7 @@ export function resetPermissionRequestDemo(root?: ParentNode): void {
 
 export function PermissionRequestDemo() {
   // The card's confirmation lives in its own preview store; the revision re-renders it.
-  void permissionRequestDemoState.revision.value;
+  trackReactiveRead(permissionRequestDemoState.revision.value);
   const item = demoItem();
   const variant = permissionRequestSettings.variant.value;
   const resolved = isResolvedVariant(variant);
