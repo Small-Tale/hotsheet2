@@ -207,7 +207,9 @@ final annotation: the host/update metadata shares the Resources header's left ed
 - **Project page:** the completion chart is a passive summary. A combined CPU, GPU, RAM, and AI
   resource card follows it. CPU and GPU are 0–100% gauges; RAM is a vertical level; AI is a real
   per-minute token trend and current tokens/min rate. Missing values read “N/A” in the compact four-column
-  card and “Unavailable” on Host Stats and in the accessible metric names (HS2-7TCXXW). The AI rate is
+  card and “Unavailable” on Host Stats and in the accessible metric names (HS2-7TCXXW). The compact
+  gauges, plots and unavailable placeholders share one visualization height so the four values stay on
+  the same baseline (HS2-M3BXRE). The AI rate is
   scaled with K, M, B and T suffixes at three significant digits (141075 reads “141K”), with its
   “tok/min” unit on its own line under the value; the accessible name keeps the exact rate (HS2-GM2JXQ).
   The AI trend is drawn on a continuous six-minute time axis that ends at the host gauges' tick, the sample

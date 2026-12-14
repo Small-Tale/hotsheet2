@@ -13,7 +13,7 @@ import type { ProjectLiveSummary } from '../project-live-summary';
 import { formatBytes } from '../stats-this-mac';
 import { CpuCoreMeter } from './cpu-core-meter';
 import { GlanceSparkline, glanceSparklinePoints } from './glance-sparkline';
-import { HostResourceDial } from './host-resource-dial';
+import { compactHostResourcePlotStyle, HostResourceDial } from './host-resource-dial';
 
 function livePercent(reading: HostGaugeReading | undefined): number | undefined {
   return reading?.status === 'live' ? reading.percent : undefined;
@@ -56,8 +56,17 @@ function MetricValue({ text }: { text: string }) {
   );
 }
 
-function Memory({ percent, totalBytes }: { percent: number | undefined; totalBytes?: number }) {
-  const style = percent === undefined ? undefined : `--host-memory-level:${Math.max(0, Math.min(100, percent))}%`;
+function Memory({
+  percent,
+  totalBytes,
+  compact,
+}: {
+  percent: number | undefined;
+  totalBytes?: number;
+  compact: boolean;
+}) {
+  const level = percent === undefined ? undefined : `--host-memory-level:${Math.max(0, Math.min(100, percent))}%`;
+  const style = [compact ? compactHostResourcePlotStyle : undefined, level].filter(Boolean).join(';') || undefined;
   return (
     <section class="host-resource-summary__metric" aria-label={`RAM: ${value(percent)}`}>
       {/* HS2-NX41K9: the Host Stats label names the host's total memory, "RAM (32 GB)". */}
@@ -88,7 +97,7 @@ export function compactRate(perMinute: number): string {
 
 const TOKEN_UNIT = 'tok/min';
 
-function AiUsage({ summary, nowMs }: { summary?: ProjectLiveSummary; nowMs?: number }) {
+function AiUsage({ summary, nowMs, compact }: { summary?: ProjectLiveSummary; nowMs?: number; compact: boolean }) {
   const values = summary?.tokenTrend ?? [],
     // On the gauges' tick, the line slides on a continuous six-minute axis (HS2-RV6YTR); without a
     // tick time (a static demo), it shows the whole minutes evenly spaced.
@@ -108,6 +117,7 @@ function AiUsage({ summary, nowMs }: { summary?: ProjectLiveSummary; nowMs?: num
         class="host-resource-summary__ai"
         viewBox="0 0 120 28"
         preserveAspectRatio="none"
+        style={compact ? compactHostResourcePlotStyle : undefined}
         role="img"
         aria-label={label}
       >
@@ -172,10 +182,15 @@ export function HostResourceSummary({
       />
       <HostResourceDial label="GPU" percent={gpuPercent(readings)} device={singleGpuName(readings)} scale={layout} />
       <Memory
+        compact={compact}
         percent={livePercent(readings.memory)}
         {...(compact || readings.memoryTotalBytes === undefined ? {} : { totalBytes: readings.memoryTotalBytes })}
       />
-      <AiUsage summary={summary} {...(readings.nowMs === undefined ? {} : { nowMs: readings.nowMs })} />
+      <AiUsage
+        compact={compact}
+        summary={summary}
+        {...(readings.nowMs === undefined ? {} : { nowMs: readings.nowMs })}
+      />
     </Grid>
   );
   return (

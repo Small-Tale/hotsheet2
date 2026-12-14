@@ -4782,6 +4782,8 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - Unit: `clients/web/src/components/host-resource-summary.test.ts # keeps the CPU aggregate and selects cores or history only on the Host Stats page (HS2-4X4GH8)`.
 - End to end: `clients/web/tests/project-live-section.spec.ts # HS2-H6CKF2 Host Stats shows selected remote CPU cores or history and keeps the aggregate reading` verifies 32 cores, aggregate fallback, and returning to the Project page through the shipped sidebar.
 
+`clients/web/tests/project-live-section.spec.ts # HS2-M3BXRE aligns the four compact resource plots and value baselines` checks matching visualization height and reading alignment in the compact card. The real sidebar case covers reporting and unavailable readings, light and dark, wide to medium to phone and back, and the separate Host Stats page.
+
 ### Remote sidebar host-health snapshots (HS2-5K3XFW)
 
 - Behavior: the visible remote sidebar gets the selected host's latest snapshot through its authenticated host channel. A valid snapshot takes precedence over event-driven reads, and changing host or hiding the sidebar releases its subscription.

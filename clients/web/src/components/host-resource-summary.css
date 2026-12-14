@@ -18,6 +18,12 @@
   margin-block: remify(2px);
 }
 
+[data-host-resource-summary='compact'] .host-resource-summary__memory,
+[data-host-resource-summary='compact'] .host-resource-summary__ai {
+  block-size: var(--host-compact-resource-plot-height);
+  margin-block: 0;
+}
+
 .host-resource-summary__memory {
   position: relative;
   display: block;
@@ -28,6 +34,10 @@
   position: absolute;
   inset: 0 4px auto;
   border-block-start: 2px solid var(--kui-color-neutral-border-normal);
+}
+
+[data-host-resource-summary='compact'] .host-resource-summary__memory-limit {
+  inset-block-start: remify(2px);
 }
 
 .host-resource-summary__memory-fill {
