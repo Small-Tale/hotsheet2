@@ -4,8 +4,8 @@ export type GalleryAnnotationTool = 'select' | 'rect' | 'freehand' | 'arrow' | '
 export type AnnotationPoint = { x: number; y: number };
 export type AnnotationHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
-const extent = 10_000;
-export const clampAnnotationCoordinate = (value: number) => Math.max(0, Math.min(extent, Math.round(value)));
+export const ANNOTATION_EXTENT = 10_000;
+export const clampAnnotationCoordinate = (value: number) => Math.max(0, Math.min(ANNOTATION_EXTENT, Math.round(value)));
 const point = (x: number, y: number): AnnotationPoint => ({
   x: clampAnnotationCoordinate(x),
   y: clampAnnotationCoordinate(y),
@@ -14,8 +14,8 @@ const point = (x: number, y: number): AnnotationPoint => ({
 export function annotationBounds(points: readonly AnnotationPoint[]) {
   const xs = points.map((item) => item.x),
     ys = points.map((item) => item.y),
-    left = Math.min(Math.min(...xs), extent - 1),
-    top = Math.min(Math.min(...ys), extent - 1);
+    left = Math.min(Math.min(...xs), ANNOTATION_EXTENT - 1),
+    top = Math.min(Math.min(...ys), ANNOTATION_EXTENT - 1);
   return { x: left, y: top, width: Math.max(1, Math.max(...xs) - left), height: Math.max(1, Math.max(...ys) - top) };
 }
 
@@ -26,8 +26,8 @@ export function smoothGalleryFreehand(
 ): AnnotationPoint[] {
   if (samples.length < 3 || screen.width <= 0 || screen.height <= 0) return [...samples];
   const pixel = (sample: AnnotationPoint) => ({
-      x: (sample.x * screen.width) / extent,
-      y: (sample.y * screen.height) / extent,
+      x: (sample.x * screen.width) / ANNOTATION_EXTENT,
+      y: (sample.y * screen.height) / ANNOTATION_EXTENT,
     }),
     distance = (a: AnnotationPoint, b: AnnotationPoint) => Math.hypot(a.x - b.x, a.y - b.y),
     raw = samples.map(pixel),
@@ -42,7 +42,9 @@ export function smoothGalleryFreehand(
   if (resampled.length > 1 && distance(resampled.at(-1)!, raw.at(-1)!) < 3) resampled.pop();
   resampled.push(raw.at(-1)!);
   if (resampled.length < 3)
-    return resampled.map((sample) => point((sample.x * extent) / screen.width, (sample.y * extent) / screen.height));
+    return resampled.map((sample) =>
+      point((sample.x * ANNOTATION_EXTENT) / screen.width, (sample.y * ANNOTATION_EXTENT) / screen.height),
+    );
 
   const corners = new Set<number>();
   for (let index = 1; index < resampled.length - 1; index++) {
@@ -106,7 +108,12 @@ export function smoothGalleryFreehand(
     simplify(protectedIndices[index - 1], protectedIndices[index]);
   return [...keep]
     .sort((a, b) => a - b)
-    .map((index) => point((smoothed[index].x * extent) / screen.width, (smoothed[index].y * extent) / screen.height));
+    .map((index) =>
+      point(
+        (smoothed[index].x * ANNOTATION_EXTENT) / screen.width,
+        (smoothed[index].y * ANNOTATION_EXTENT) / screen.height,
+      ),
+    );
 }
 
 export function drawGalleryAnnotation(
@@ -156,8 +163,8 @@ export function galleryGestureLargeEnough(
 }
 
 export function translateGalleryAnnotation(annotation: MediaAnnotation, dx: number, dy: number): MediaAnnotation {
-  const movedX = Math.max(-annotation.x, Math.min(extent - annotation.x - annotation.width, Math.round(dx))),
-    movedY = Math.max(-annotation.y, Math.min(extent - annotation.y - annotation.height, Math.round(dy))),
+  const movedX = Math.max(-annotation.x, Math.min(ANNOTATION_EXTENT - annotation.x - annotation.width, Math.round(dx))),
+    movedY = Math.max(-annotation.y, Math.min(ANNOTATION_EXTENT - annotation.y - annotation.height, Math.round(dy))),
     translate = (source: AnnotationPoint) => point(source.x + movedX, source.y + movedY),
     shape = annotation.shape;
   const result: MediaAnnotation = {
@@ -193,9 +200,10 @@ export function resizeGalleryAnnotation(
     newRight = right,
     newBottom = bottom;
   if (handle.includes('w')) left = Math.max(0, Math.min(right - minimumX, Math.round(old.x + dx)));
-  if (handle.includes('e')) newRight = Math.min(extent, Math.max(old.x + minimumX, Math.round(right + dx)));
+  if (handle.includes('e')) newRight = Math.min(ANNOTATION_EXTENT, Math.max(old.x + minimumX, Math.round(right + dx)));
   if (handle.includes('n')) top = Math.max(0, Math.min(bottom - minimumY, Math.round(old.y + dy)));
-  if (handle.includes('s')) newBottom = Math.min(extent, Math.max(old.y + minimumY, Math.round(bottom + dy)));
+  if (handle.includes('s'))
+    newBottom = Math.min(ANNOTATION_EXTENT, Math.max(old.y + minimumY, Math.round(bottom + dy)));
   return fitGalleryAnnotationToBox(old, { x: left, y: top, width: newRight - left, height: newBottom - top });
 }
 

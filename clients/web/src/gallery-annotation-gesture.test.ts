@@ -7,7 +7,11 @@ import {
   resizeGalleryAnnotation,
   translateGalleryAnnotation,
 } from './gallery-annotation-editor';
-import { type GalleryAnnotationGestureState, galleryGestureAnnotation } from './gallery-annotation-gesture';
+import {
+  type GalleryAnnotationGestureState,
+  galleryAnnotationNudgeDelta,
+  galleryGestureAnnotation,
+} from './gallery-annotation-gesture';
 import { NO_DRAG_MODIFIERS } from './gallery-drag-modifiers';
 
 // A 1000×500 px surface at (100, 50): one normalized unit is 0.1 px across and 0.05 px down.
@@ -30,6 +34,19 @@ const pixelAspect = (annotation: MediaAnnotation | undefined) =>
   ((annotation!.width / 10_000) * surface.width) / ((annotation!.height / 10_000) * surface.height);
 
 describe('HS2-58BJ0P gallery annotation gesture', () => {
+  it('keeps signed arrow nudges and rounding on a non-square surface (HS2-DMA8FE)', () => {
+    const nonSquareSurface = { width: 640, height: 320 };
+    for (const [key, distance, expectedX, expectedY] of [
+      ['arrowleft', 1, 1984, 2000],
+      ['arrowright', 1, 2016, 2000],
+      ['arrowup', 10, 2000, 1688],
+      ['arrowdown', 10, 2000, 2313],
+    ] as const) {
+      const { x, y } = galleryAnnotationNudgeDelta(key, distance, nonSquareSurface);
+      expect(translateGalleryAnnotation(base, x, y)).toEqual({ ...base, x: expectedX, y: expectedY });
+    }
+  });
+
   it('matches the plain draw, move, resize and vertex drag without modifiers', () => {
     expect(galleryGestureAnnotation(gesture({}), 400, 250, NO_DRAG_MODIFIERS)).toEqual(
       drawGalleryAnnotation(base, 'rect', { x: 2000, y: 2000 }, { x: 3000, y: 4000 }),

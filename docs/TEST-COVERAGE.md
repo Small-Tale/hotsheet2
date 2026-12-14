@@ -3085,6 +3085,8 @@ resizes clamped to the media), `gallery-annotation-gesture.test.ts` (unmodified
 parity and each modified gesture), the straight-arrow display box in
 `attachment-gallery.test.ts`, and the `providers.spec.ts` browser case that holds
 and releases the keys mid-drag, with wide and phone captures.
+HS2-DMA8FE pins signed arrow nudge axes and rounding on a non-square surface in
+`clients/web/src/gallery-annotation-gesture.test.ts # keeps signed arrow nudges and rounding on a non-square surface (HS2-DMA8FE)`.
 HS2-4PHSMG covers independent arrow start/end styles and the v6 file guard in
 model round trips and server writes, default-intent and SVG geometry unit tests,
 and gallery editing, persistence, and wide/phone captures in the browser. Multiple

@@ -5,6 +5,7 @@
  */
 import type { MediaAnnotation } from './api';
 import {
+  ANNOTATION_EXTENT,
   type AnnotationHandle,
   type AnnotationPoint,
   clampAnnotationCoordinate,
@@ -24,7 +25,6 @@ import {
   snapGalleryPoint,
 } from './gallery-drag-modifiers';
 
-const EXTENT = 10_000;
 /** The smallest box side a drag keeps, in rendered pixels. */
 const MINIMUM_SIDE = 6;
 
@@ -40,6 +40,27 @@ export interface GalleryAnnotationGestureState {
   startPoint: AnnotationPoint;
 }
 
+export function galleryAnnotationNudgeDelta(
+  key: string,
+  distance: number,
+  surface: Pick<GalleryAnnotationGestureState['surface'], 'width' | 'height'>,
+): AnnotationPoint {
+  return {
+    x:
+      key === 'arrowleft'
+        ? (-distance * ANNOTATION_EXTENT) / surface.width
+        : key === 'arrowright'
+          ? (distance * ANNOTATION_EXTENT) / surface.width
+          : 0,
+    y:
+      key === 'arrowup'
+        ? (-distance * ANNOTATION_EXTENT) / surface.height
+        : key === 'arrowdown'
+          ? (distance * ANNOTATION_EXTENT) / surface.height
+          : 0,
+  };
+}
+
 /**
  * The annotation after the pointer reached `clientX`/`clientY` with `modifiers` held, or undefined when
  * the gesture changes nothing (a select-tool draw).
@@ -53,12 +74,12 @@ export function galleryGestureAnnotation(
   const { surface, annotation: base } = gesture,
     bounds = { width: surface.width, height: surface.height },
     toPixel = (source: AnnotationPoint): PixelPoint => ({
-      x: (source.x * surface.width) / EXTENT,
-      y: (source.y * surface.height) / EXTENT,
+      x: (source.x * surface.width) / ANNOTATION_EXTENT,
+      y: (source.y * surface.height) / ANNOTATION_EXTENT,
     }),
     toNormalized = (source: PixelPoint): AnnotationPoint => ({
-      x: clampAnnotationCoordinate((source.x * EXTENT) / surface.width),
-      y: clampAnnotationCoordinate((source.y * EXTENT) / surface.height),
+      x: clampAnnotationCoordinate((source.x * ANNOTATION_EXTENT) / surface.width),
+      y: clampAnnotationCoordinate((source.y * ANNOTATION_EXTENT) / surface.height),
     }),
     pointer = { x: clientX - surface.left, y: clientY - surface.top },
     clamped = {
@@ -85,8 +106,8 @@ export function galleryGestureAnnotation(
     return drawGalleryAnnotation(base, gesture.tool, gesture.startPoint, end, gesture.samples, surface);
   }
   const [moveX, moveY] = constrainGalleryMove(clientX - gesture.startX, clientY - gesture.startY, modifiers),
-    dx = (moveX * EXTENT) / surface.width,
-    dy = (moveY * EXTENT) / surface.height;
+    dx = (moveX * ANNOTATION_EXTENT) / surface.width,
+    dy = (moveY * ANNOTATION_EXTENT) / surface.height;
   if (gesture.kind === 'move') return translateGalleryAnnotation(base, dx, dy);
   const handle = gesture.handle ?? '',
     vertex = handle.startsWith('point-') ? Number(handle.slice(6)) : -1;
@@ -107,8 +128,8 @@ export function galleryGestureAnnotation(
       boxHandle,
       dx,
       dy,
-      (MINIMUM_SIDE * EXTENT) / surface.width,
-      (MINIMUM_SIDE * EXTENT) / surface.height,
+      (MINIMUM_SIDE * ANNOTATION_EXTENT) / surface.width,
+      (MINIMUM_SIDE * ANNOTATION_EXTENT) / surface.height,
     );
   // The dragged handle starts on the box edge and moves with the pointer.
   const origin = toPixel({ x: base.x, y: base.y }),

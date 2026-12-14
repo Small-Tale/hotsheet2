@@ -717,16 +717,18 @@ pub enum AnnotationShape {
     },
 }
 
+const ANNOTATION_EXTENT: u32 = 10_000;
+
 fn point_box(points: &[AnnotationPoint]) -> Option<(u32, u32, u32, u32)> {
     let min_x = points.iter().map(|point| point.x).min()?;
     let min_y = points.iter().map(|point| point.y).min()?;
     let max_x = points.iter().map(|point| point.x).max()?;
     let max_y = points.iter().map(|point| point.y).max()?;
-    if max_x > 10_000 || max_y > 10_000 {
+    if max_x > ANNOTATION_EXTENT || max_y > ANNOTATION_EXTENT {
         return None;
     }
-    let x = min_x.min(9_999);
-    let y = min_y.min(9_999);
+    let x = min_x.min(ANNOTATION_EXTENT - 1);
+    let y = min_y.min(ANNOTATION_EXTENT - 1);
     Some((x, y, max_x.max(x + 1) - x, max_y.max(y + 1) - y))
 }
 
@@ -739,8 +741,8 @@ pub fn validate_media_annotations(annotations: &[MediaAnnotation]) -> Result<(),
     for annotation in annotations {
         let valid_rectangle = annotation.width > 0
             && annotation.height > 0
-            && annotation.x.saturating_add(annotation.width) <= 10_000
-            && annotation.y.saturating_add(annotation.height) <= 10_000;
+            && annotation.x.saturating_add(annotation.width) <= ANNOTATION_EXTENT
+            && annotation.y.saturating_add(annotation.height) <= ANNOTATION_EXTENT;
         let valid_time = match (annotation.start_ms, annotation.end_ms) {
             (Some(start), Some(end)) => start <= end,
             (None, None) => true,
