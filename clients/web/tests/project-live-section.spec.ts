@@ -2706,3 +2706,112 @@ test('HS2-TZBFQN HS2-YQBEC0 HS2-Y85WKB HS2-Z6M1W2 shows measured remote hardware
     await server.stop(page);
   }
 });
+
+test('HS2-M3BXRE aligns the four compact resource plots and value baselines', async ({ page }, testInfo) => {
+  const server = await realTicketServer();
+  try {
+    const now = Date.now();
+    const health = demoHostHealth('normal');
+    health.sampled_at = new Date(now).toISOString();
+    health.valid_until_ms = now + 60_000;
+    health.signals.cpu.busy_percent = 93;
+    health.signals.memory.total_bytes = 32 * 1024 ** 3;
+    health.signals.memory.available_bytes = 16 * 1024 ** 3;
+    const minute = Math.floor(now / 60_000) * 60_000;
+    const live = { ...demoLiveState('quiet'), store: server.store, checkouts: [server.checkoutId], claims: [] };
+    live.rates.tokens = {
+      window_minutes: 6,
+      minutes: [1000, 100000, 5000, 42000, 8000, 140000].map((tokens, index) => ({
+        start_ms: minute - (5 - index) * 60_000,
+        tokens,
+      })),
+      peak_per_minute: 140000,
+    };
+    const frame = demoHardwareFrame(now);
+    frame.readings!.gpu = {
+      status: 'ready',
+      summary_percent: 28,
+      devices: [{ id: 'gpu', name: 'Synthetic GPU', percent: 28 }],
+    };
+    await page.clock.setFixedTime(now);
+    await page.routeWebSocket(/.*/, (route) => void route.close());
+    const hardware = await mockHostChannel(page, hostSocketPath(server.checkoutId), { [HOST_HARDWARE_TOPIC]: frame });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openProject(page, server, async () => {
+      await page.route('**/host-health', (route) => route.fulfill({ json: health }));
+      await page.route('**/live-state', (route) =>
+        route.fulfill({ json: { epoch_ms: live.epoch_ms, stores: [live] } }),
+      );
+    });
+    const rail = page.locator('#app-left-rail');
+    const card = rail.locator('[data-host-resource-summary="compact"]');
+    const reading = (name: string) => card.getByRole('region', { name: new RegExp(`^${name}:`) });
+    const check = async (label: string, originalHeight?: number) => {
+      await expectProjectSidebarLayout(page, true);
+      await waitForSettledMotion(page);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const metrics = await card.evaluate((root) =>
+        Array.from(root.querySelectorAll('section[aria-label]')).map((metric) => {
+          const [caption, plot, value] = Array.from(metric.children);
+          const bounds = plot.getBoundingClientRect();
+          const valueRange = document.createRange();
+          valueRange.selectNodeContents(value.querySelector('[data-ai-rate-value]') ?? value);
+          return {
+            caption: caption.getBoundingClientRect().top,
+            plot: bounds.top,
+            height: bounds.height,
+            value: valueRange.getBoundingClientRect().top,
+          };
+        }),
+      );
+      expect(metrics).toHaveLength(4);
+      const first = metrics[0];
+      expect(first.height, label).toBeGreaterThan(0);
+      expect(Math.abs(first.height - (originalHeight ?? first.height)), label).toBeLessThan(1);
+      for (const metric of metrics.slice(1)) {
+        expect(Math.abs(metric.caption - first.caption), label).toBeLessThan(1);
+        expect(Math.abs(metric.plot - first.plot), label).toBeLessThan(1);
+        expect(Math.abs(metric.height - first.height), label).toBeLessThan(1);
+        expect(Math.abs(metric.value - first.value), label).toBeLessThan(1);
+      }
+      if (process.env.PROJECT_LIVE_VISUAL_CAPTURE) {
+        await page.screenshot({ path: testInfo.outputPath(`${label}.png`) });
+      }
+      return first.height;
+    };
+    await expect(reading('CPU')).toHaveAccessibleName('CPU: 93%');
+    await expect(reading('GPU')).toHaveAccessibleName('GPU: 28%');
+    await expect(reading('RAM')).toHaveAccessibleName('RAM: 50%');
+    await expect(reading('AI').locator('polyline')).toBeVisible();
+    let height: number | undefined;
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1440, 1100, 390, 1440].entries()) {
+        await showProjectSidebarAt(page, width);
+        const measured = await check(`available-${scheme}-${step}-${width}`, height);
+        height ??= measured;
+      }
+    }
+    health.signals.cpu.busy_percent = null;
+    delete health.signals.memory.available_bytes;
+    frame.readings!.gpu = { status: 'unsupported', summary_percent: null, devices: [] };
+    hardware.publish(HOST_HARDWARE_TOPIC, { ...frame, seq: 2 });
+    await page.reload();
+    await expect(reading('CPU')).toHaveAccessibleName('CPU: Unavailable');
+    await expect(reading('GPU')).toHaveAccessibleName('GPU: Unavailable');
+    await expect(reading('RAM')).toHaveAccessibleName('RAM: Unavailable');
+    for (const [step, width] of [1440, 1100, 390, 1440].entries()) {
+      await showProjectSidebarAt(page, width);
+      await check(`unavailable-dark-${step}-${width}`, height);
+    }
+    const detailed = await openHostStats(rail);
+    await expect(detailed.getByRole('heading', { name: 'Resources', exact: true })).toBeVisible();
+    await expect(
+      detailed.getByRole('region', { name: 'GPU: Unavailable', exact: true }).getByText('Unavailable'),
+    ).toBeVisible();
+  } finally {
+    await server.stop(page);
+  }
+});

@@ -4,6 +4,10 @@ import { px } from '@kerfjs/ui/css-values';
 import { Gauge } from '@kerfjs/ui/gauge';
 import { Text } from '@kerfjs/ui/text';
 
+// HS2-M3BXRE: the public 44 px bare Gauge renders a 33.44 px lane. App-owned compact plots and
+// unavailable placeholders share that lane so their values stay on the same baseline.
+export const compactHostResourcePlotStyle = `--host-compact-resource-plot-height:${px(33.44)}`;
+
 export interface HostResourceDialProps {
   /** The metric's name, which starts the section's accessible name ("CPU: 42%"). */
   label: string;
@@ -48,7 +52,11 @@ export function HostResourceDial({
         {caption}
       </Text>
       {percent === undefined ? (
-        <span class="host-resource-dial__placeholder" aria-hidden="true" />
+        <span
+          class="host-resource-dial__placeholder"
+          style={scale === 'compact' ? compactHostResourcePlotStyle : undefined}
+          aria-hidden="true"
+        />
       ) : (
         <Gauge
           variant="bare"
