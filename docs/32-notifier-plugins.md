@@ -468,7 +468,7 @@ Routed messages link to their project and ticket in the client's deep-link form 
 - **Placement.** Notifiers with a click field (ntfy `Click`, the Slack button, the Teams
   action, the webhook `url`) carry the link there; others append an Open in Hot Sheet link
   to the body. Spoken output drops it.
-- A native `hotsheet://` scheme waits for the native app (docs/06).
+- Desktop `hotsheet://` URL handling is pending (HS2-J181T9, docs/06).
 
 ### 32.8.3 Live state for glance surfaces (HS2-JTTQMY)
 

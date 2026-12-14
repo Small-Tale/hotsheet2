@@ -1089,7 +1089,7 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   `${HOTSHEET_HOME:-~/.hotsheet2}/client.json` as `url`, with `pid`, `started_at`, and `id`.
   Local tools should check that the PID is live and the URL responds before using the record;
   graceful host shutdown removes only its own record. The file does not contain the server
-  secret. A native `hotsheet://` scheme remains tied to a future native app.
+  secret. Desktop `hotsheet://` URL registration and dispatch remain pending (HS2-J181T9).
 
 - **Render budgets.** Development builds expose root render-pass and DOM-mutation
   counters to browser tests. Polling responses that do not change observable state
