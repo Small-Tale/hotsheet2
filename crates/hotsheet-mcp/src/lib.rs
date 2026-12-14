@@ -10,6 +10,7 @@
 //! - [`HttpBackend`] — proxies a running `hotsheet-server` over HTTP, for
 //!   index-backed reads + instant broadcast when a server is up.
 
+mod feature_tools;
 mod job_tools;
 mod orchestration_tools;
 pub mod presence;
@@ -168,6 +169,7 @@ fn base_tools_list() -> Value {
     let str_prop = |desc: &str| json!({ "type": "string", "description": desc });
     json!({ "tools": [
         remote_tools::definition(),
+        feature_tools::definition(),
         orchestration_tools::definition(),
         resource_claim_tools::definition(),
         {
@@ -685,9 +687,14 @@ fn call_tool(
         .get("arguments")
         .cloned()
         .unwrap_or_else(|| json!({}));
-    // HS2-1Y45MZ: machine-wide enrollment is independent of a project selector.
+    // Machine-wide operations are independent of a project selector.
     if let (Some(checkout), Some(object)) = (
-        checkout.filter(|_| !matches!(name, "hotsheet_remotes" | "hotsheet_provider_usage")),
+        checkout.filter(|_| {
+            !matches!(
+                name,
+                "hotsheet_remotes" | "hotsheet_provider_usage" | feature_tools::NAME
+            )
+        }),
         args.as_object_mut(),
     ) && !object.contains_key("checkout")
         && !object.contains_key("connection")
@@ -745,6 +752,7 @@ fn render_result(value: &Value) -> String {
 
 /// Tools that change state; each accepts `actor_role` / `actor_id` (HS2-RD4M29).
 const MUTATING_TOOLS: &[&str] = &[
+    feature_tools::NAME,
     "hotsheet_job_start",
     "hotsheet_job_step",
     "hotsheet_job_progress",
@@ -842,6 +850,11 @@ impl Backend for ActorBackend<'_> {
         self.inner.get(path, query)
     }
     fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, BackendError> {
+        // HS2-VSCVZQ: the machine settings route takes a flat map of registered feature IDs.
+        // The MCP actor was already validated; the existing route has no actor field.
+        if method == "PUT" && path == feature_tools::PATH {
+            return self.inner.send(method, path, body);
+        }
         let mut body = body.clone();
         if let Some(object) = body.as_object_mut() {
             object.entry("actor").or_insert_with(|| self.actor.clone());
@@ -871,6 +884,7 @@ fn dispatch(name: &str, args: &Value, backend: &dyn Backend) -> Result<Value, St
 
 fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Value, String> {
     match name {
+        feature_tools::NAME => feature_tools::dispatch(args, backend),
         name if name.starts_with("hotsheet_job_") => job_tools::dispatch(name, args, backend),
         "hotsheet_remotes" => remote_tools::dispatch(args, backend),
         "hotsheet_targets" => orchestration_tools::dispatch(args, backend),
@@ -1933,7 +1947,7 @@ fn tool_text(text: &str, is_error: bool) -> Value {
 
 mod core_backend {
     use super::{
-        Backend, BackendError, checkout_array_result, decode_checkout_reference,
+        Backend, BackendError, checkout_array_result, decode_checkout_reference, feature_tools,
         orchestration_tools, remote_tools, resource_claim_tools,
     };
     use base64::Engine;
@@ -2102,12 +2116,7 @@ mod core_backend {
             if claimed.blocked_by.is_empty() {
                 return answer;
             }
-            let home = self
-                .checkout_registry
-                .path()
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(hotsheet_ticketing::machine_home::hotsheet_home);
+            let home = self.machine_home();
             let context = match &self.checkout {
                 Some(checkout) => Some(ProvisionalContext::for_checkout(checkout, &home)),
                 None => ProvisionalContext::for_store(self.store.root(), &home),
@@ -2279,6 +2288,13 @@ mod core_backend {
                 .as_ref()
                 .map(hotsheet_ticketing::checkouts::Checkout::settings)
                 .unwrap_or_else(|| Settings::new(self.store.root()))
+        }
+
+        fn machine_home(&self) -> PathBuf {
+            self.checkout_registry
+                .path()
+                .parent()
+                .map_or_else(hotsheet_home, Path::to_path_buf)
         }
 
         /// HS2-AV80C4: serverless parity for `POST /checkouts/{reference}/claim-next`.
@@ -3229,6 +3245,10 @@ mod core_backend {
             hotsheet_launch::sync_kick::kick_after_writes(home, stores)
         }
         fn get(&self, path: &str, query: &[(String, String)]) -> Result<Value, BackendError> {
+            if path == feature_tools::PATH {
+                let settings = Settings::with_global_home(self.store.root(), self.machine_home());
+                return feature_tools::read(&settings);
+            }
             if let Some(result) = crate::job_tools::local_request(
                 &self.checkout_registry,
                 "GET",
@@ -3742,6 +3762,11 @@ mod core_backend {
         /// provider-qualified paths are re-dispatched through `send` on the store they
         /// resolve to, so only that final store call is watched and nothing is sent twice.
         fn send(&self, method: &str, path: &str, body: &Value) -> Result<Value, BackendError> {
+            if method == "PUT" && path == feature_tools::PATH {
+                let home = self.machine_home();
+                let settings = Settings::with_global_home(self.store.root(), &home);
+                return feature_tools::write(&settings, &home, body);
+            }
             let watch = (!path.starts_with("/checkouts/")
                 && provider_ticket_suffix(path).is_none())
             .then(|| Watch::before(&hotsheet_home(), self.store.root()))
@@ -9896,6 +9921,148 @@ mod tests {
             with_completion_phase_reminder(json!({ "error": "x" }), true),
             json!({ "error": "x" })
         );
+    }
+
+    #[test]
+    fn hs2_vscvzq_feature_settings_route_is_machine_wide_and_keeps_actor_out_of_put() {
+        let backend = FakeBackend::default();
+        let project_call = |arguments| {
+            let reply = handle_message_for_checkout(
+                &req(
+                    "tools/call",
+                    json!({ "name": feature_tools::NAME, "arguments": arguments }),
+                ),
+                &backend,
+                Some("synthetic-project"),
+            )
+            .unwrap();
+            reply["result"]["isError"].as_bool().unwrap()
+        };
+        assert!(!project_call(json!({ "action": "get" })));
+        for choice in ["on", "off", "default"] {
+            assert!(!project_call(json!({
+                "action": "set", "feature": "drive", "choice": choice,
+                "actor_role": "ai", "actor_id": "synthetic-agent"
+            })));
+        }
+        for invalid in [
+            json!({ "action": "get", "checkout": "other" }),
+            json!({ "action": "get", "feature": "drive" }),
+            json!({ "action": "set", "feature": "unknown", "choice": "on" }),
+            json!({ "action": "set", "feature": "drive", "choice": "maybe" }),
+            json!({ "action": "set", "feature": "drive" }),
+            json!({ "action": "set", "feature": "drive", "choice": "on", "actor_role": "unknown" }),
+        ] {
+            assert!(project_call(invalid));
+        }
+        assert_eq!(
+            *backend.calls.borrow(),
+            [
+                "GET /feature-settings []",
+                r#"PUT /feature-settings {"drive":true}"#,
+                r#"PUT /feature-settings {"drive":false}"#,
+                r#"PUT /feature-settings {"drive":null}"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn hs2_vscvzq_feature_settings_share_global_choices_across_serverless_stores() {
+        use hotsheet_ticketing::{Scope, Settings, checkouts::CheckoutRegistry};
+
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("machine");
+        let registry = CheckoutRegistry::new(home.join("checkouts.json"));
+        let store = |name| FsStore::init(dir.path().join(name), &StoreMetadata::new("HS")).unwrap();
+        let first = store("first");
+        let settings = Settings::with_global_home(first.root(), &home);
+        settings
+            .set("features.drive", json!(true), Scope::Local)
+            .unwrap();
+        let alpha = CoreBackend::new(first).with_checkout_registry(registry.clone());
+        let beta = CoreBackend::new(store("second")).with_checkout_registry(registry);
+        let get =
+            |backend: &CoreBackend| call(backend, feature_tools::NAME, json!({"action": "get"}));
+        let set = |backend: &CoreBackend, feature, choice| {
+            call(
+                backend,
+                feature_tools::NAME,
+                json!({"action": "set", "feature": feature, "choice": choice}),
+            )
+        };
+
+        let initial = get(&alpha);
+        assert_eq!(initial["defaults"]["drive"], false);
+        assert_eq!(initial["effective"]["drive"], false);
+        assert!(initial["configured"]["drive"].is_null());
+        assert_eq!(set(&alpha, "drive", "on")["configured"]["drive"], true);
+        let saved = set(&beta, "standby", "off");
+        assert_eq!(saved["effective"]["drive"], true);
+        assert_eq!(saved["effective"]["standby"], false);
+        assert_eq!(set(&beta, "standby", "off"), saved);
+        assert_eq!(get(&alpha), saved);
+        let cleared = set(&alpha, "drive", "default");
+        assert_eq!(cleared["effective"]["drive"], false);
+        assert_eq!(cleared["configured"]["standby"], false);
+        assert!(cleared["configured"]["drive"].is_null());
+        assert_eq!(get(&beta), cleared);
+        assert_eq!(settings.get("features.drive", Scope::Global).unwrap(), None);
+        assert_eq!(
+            settings.get("features.drive", Scope::Local).unwrap(),
+            Some(json!(true))
+        );
+        assert!(cleared.get("warnings").is_none());
+    }
+
+    #[test]
+    fn hs2_vscvzq_feature_settings_announce_to_the_host_after_saving() {
+        use hotsheet_launch::external_launch::instance_path;
+        use hotsheet_ticketing::checkouts::CheckoutRegistry;
+        use std::{io::Write, net::TcpListener};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = FsStore::init(dir.path().join("store"), &StoreMetadata::new("HS")).unwrap();
+        let home = dir.path().join("machine");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let instance = instance_path(&home, store.root());
+        std::fs::create_dir_all(instance.parent().unwrap()).unwrap();
+        std::fs::write(
+            instance,
+            json!({
+                "pid": std::process::id(), "store_path": store.root(),
+                "url": format!("http://{addr}"), "secret": "synthetic-feature-secret"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let path = home.join("settings.json");
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = String::from_utf8(read_whole_request(&mut stream)).unwrap();
+            assert!(request.starts_with("POST /feature-settings/changed HTTP/1.1\r\n"));
+            assert!(
+                request
+                    .to_ascii_lowercase()
+                    .contains("x-hotsheet-secret: synthetic-feature-secret\r\n")
+            );
+            let stored: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            assert_eq!(stored["features.drive"], true);
+            stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let backend = CoreBackend::new(store)
+            .with_checkout_registry(CheckoutRegistry::new(home.join("checkouts.json")));
+        let saved = call(
+            &backend,
+            feature_tools::NAME,
+            json!({"action": "set", "feature": "drive", "choice": "on"}),
+        );
+        assert_eq!(saved["effective"]["drive"], true);
+        assert_eq!(
+            saved["warnings"],
+            json!(["Saved the feature choice, but could not notify every running client."])
+        );
+        server.join().unwrap();
     }
 
     /// HS2-G7RTP4: `hotsheet_sync_health` returns the same JSON as the server's
