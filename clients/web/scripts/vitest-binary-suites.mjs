@@ -9,6 +9,7 @@ export const BINARY_SUITES = [
   'scripts/project-reopen-trace.e2e.test.mjs',
   'scripts/real-ticket-server-owner.e2e.test.mjs',
   'scripts/resource-claims-git-ref.e2e.test.mjs',
+  'scripts/shared-host-permission-hook.e2e.test.mjs',
   'scripts/stable-dev.e2e.test.mjs',
   'src/checkouts-server-integration.test.ts',
   'src/hs1-backup.test.ts',
