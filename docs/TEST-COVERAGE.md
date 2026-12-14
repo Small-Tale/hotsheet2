@@ -1589,7 +1589,7 @@ nested `target` source directories. Existing `scripts/stable-dev.e2e.test.mjs` r
 checks retain startup snapshots, shutdown, no-HMR and lazy dependency behavior.
 
 HS2-63ZK8W pins the shared isolated fixture build and required WebKit job's Rust/native
-prerequisites/build-before-test ordering in `scripts/test-fixture-capabilities.test.mjs`.
+prerequisites/build-before-test ordering in `scripts/platform-matrix.test.mjs # HS2-63ZK8W`.
 The unchanged `npm run test:ci:webkit` route covers all five selected cases, including
 the three real-server prompt replacements and both existing popup flows.
 HS2-FPRQFQ pins the failure-only, allowlisted evidence upload after that unchanged step in

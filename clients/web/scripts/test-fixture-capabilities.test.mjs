@@ -69,38 +69,6 @@ writeFileSync(process.env.HS2_CARGO_RESULT, JSON.stringify({
 });
 
 describe('HS2-SFVWN5 unattended credential boundary', () => {
-  it('HS2-63ZK8W builds the canonical isolated fixtures before the required WebKit cases', () => {
-    const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
-    const scripts = JSON.parse(read('../package.json')).scripts;
-    const build = scripts['test:fixtures'];
-    expect(build).toMatch(/^cd \.\.\/\.\. && cargo build /);
-    for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-terminals']) expect(build).toContain(`-p ${name}`);
-    expect(build).toContain('--bins --features hotsheet-aitools/test-permission-vault');
-    expect(scripts['test:e2e']).toBe('npm run test:fixtures && playwright test');
-    const workflow = read('../../../.github/workflows/ci.yml');
-    const job = workflow.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/)?.[0] ?? '';
-    expect(job).toContain('rustup show');
-    expect(job).toContain('actions/cache@v5');
-    expect(job).toContain("hashFiles('**/Cargo.lock')");
-    // HS2-CVTKX7: the named WebKit step delegates its package set to the HS2-MPS1DT action.
-    const avifAction = '.github/actions/install-linux-avif-build-dependencies';
-    const avifSteps = job.split(/\n {6}- /).filter((step) => step.includes(`uses: ./${avifAction}`));
-    expect(avifSteps).toHaveLength(1);
-    expect(avifSteps[0]).toMatch(
-      /^name: Install native fixture build dependencies\n {8}timeout-minutes: 30\n {8}uses: [^\n]+\n {8}with:\n {10}pipefail: 'false'\n/,
-    );
-    expect(job.indexOf('Install native fixture build dependencies')).toBeLessThan(
-      job.indexOf('run: npm run test:fixtures'),
-    );
-    const avif = read(`../../../${avifAction}/action.yml`);
-    expect(avif).toContain('using: composite');
-    expect(avif).toContain('bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm');
-    expect(job.match(/run: npm run test:fixtures/g)).toHaveLength(1);
-    expect(job.indexOf('run: npm run test:fixtures')).toBeLessThan(job.indexOf('run: npm run test:ci:webkit'));
-    // HS2-N0W6GX: the grown WebKit suite needs a 10-minute deadline.
-    expect(job).toMatch(/timeout-minutes: 10\n\s+run: npm run test:ci:webkit/);
-  });
-
   it('HS2-FPRQFQ retains bounded evidence only from failed required WebKit cases', () => {
     const workflow = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const job = workflow.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/)?.[0] ?? '';

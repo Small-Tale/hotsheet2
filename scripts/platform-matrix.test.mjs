@@ -1080,6 +1080,39 @@ test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.ym
   assert.match(check, /extra-packages: zsh libsecret-tools gnome-keyring dbus-user-session\n/u);
 });
 
+test('HS2-63ZK8W builds the canonical isolated fixtures before the required WebKit cases', ROOT_TEST_OPTIONS, () => {
+  const scripts = JSON.parse(readFileSync(new URL('../clients/web/package.json', import.meta.url), 'utf8')).scripts;
+  const build = scripts['test:fixtures'];
+  assert.match(build, /^cd \.\.\/\.\. && cargo build /u);
+  for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-terminals']) assert.ok(build.includes(`-p ${name}`));
+  assert.ok(build.includes('--bins --features hotsheet-aitools/test-permission-vault'));
+  assert.equal(scripts['test:e2e'], 'npm run test:fixtures && playwright test');
+
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const job = ci.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/u)?.[0] ?? '';
+  assert.ok(job.includes('rustup show'));
+  assert.ok(job.includes('actions/cache@v5'));
+  assert.ok(job.includes("hashFiles('**/Cargo.lock')"));
+  // HS2-CVTKX7: the named WebKit step delegates its package set to the HS2-MPS1DT action.
+  const avifSteps = job.split(/\n {6}- /u).filter((step) => step.includes(avifStep));
+  assert.equal(avifSteps.length, 1);
+  assert.match(
+    avifSteps[0],
+    /^name: Install native fixture build dependencies\n {8}timeout-minutes: 30\n {8}uses: [^\n]+\n {8}with:\n {10}pipefail: 'false'\n/u,
+  );
+  assert.equal(job.match(/run: npm run test:fixtures/gu)?.length ?? 0, 1, 'build isolated fixtures exactly once');
+  assert.ok(job.indexOf('Install native fixture build dependencies') < job.indexOf('run: npm run test:fixtures'));
+  const avif = readFileSync(new URL(`../${avifAction}/action.yml`, import.meta.url), 'utf8');
+  assert.ok(avif.includes('using: composite'));
+  assert.ok(avif.includes(`${aptRetry} libdav1d-dev meson ninja-build cmake nasm`));
+  assert.ok(
+    job.indexOf('run: npm run test:fixtures') < job.indexOf('run: npm run test:ci:webkit'),
+    'build isolated fixtures before required WebKit cases',
+  );
+  // HS2-N0W6GX: the grown WebKit suite needs a 10-minute deadline.
+  assert.match(job, /timeout-minutes: 10\n\s+run: npm run test:ci:webkit/u);
+});
+
 test(
   'HS2-MPS1DT shares Linux AVIF setup with each caller’s original package order and exit status',
   ROOT_TEST_OPTIONS,
