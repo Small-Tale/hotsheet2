@@ -287,6 +287,44 @@ test('two tabs share one long poll for the same project with client-scoped answe
   }
 });
 
+type SharedWorkerPageLifecycle = { heartbeats: number; replies: number; disposes: number; closes: number };
+
+/** HS2-H7YXY3: observe the shipped worker's real port and forward every native call. */
+async function observeSharedWorkerPagePort(page: Page) {
+  await page.addInitScript(() => {
+    const lifecycle: SharedWorkerPageLifecycle = { heartbeats: 0, replies: 0, disposes: 0, closes: 0 };
+    Object.assign(window, { __sharedWorkerPageLifecycle: lifecycle });
+    const NativeSharedWorker = window.SharedWorker;
+    window.SharedWorker = class extends NativeSharedWorker {
+      constructor(url: string | URL, options?: string | WorkerOptions) {
+        super(url, options);
+        if (typeof options !== 'object' || options.name !== 'hotsheet-change-stream') return;
+        const { port } = this,
+          nativePost = port.postMessage.bind(port),
+          nativeClose = port.close.bind(port);
+        port.postMessage = (message: unknown, ...args: unknown[]) => {
+          const type = (message as { type?: unknown } | null)?.type;
+          if (type === 'heartbeat') lifecycle.heartbeats += 1;
+          if (type === 'dispose') lifecycle.disposes += 1;
+          Reflect.apply(nativePost, port, [message, ...args]);
+        };
+        port.addEventListener('message', (event) => {
+          if ((event.data as { type?: unknown } | null)?.type === 'heartbeat') lifecycle.replies += 1;
+        });
+        port.close = () => {
+          lifecycle.closes += 1;
+          nativeClose();
+        };
+      }
+    };
+  });
+  return () =>
+    page.evaluate(
+      () =>
+        (window as Window & { __sharedWorkerPageLifecycle?: SharedWorkerPageLifecycle }).__sharedWorkerPageLifecycle!,
+    );
+}
+
 /**
  * HS2-H14QD4: the shipped app in two tabs streams through one SharedWorker, whose bridge socket
  * relays the host's client build to both tabs' newer-version notice, including a tab that connects
@@ -299,6 +337,7 @@ test('a SharedWorker bridge socket relays the host client build to every tab, in
 }) => {
   const upgrades: string[] = [];
   const subscribes: Array<{ client: string; project: string }> = [];
+  const unsubscribes: typeof subscribes = [];
   const connected = new Set<WebSocket>();
   let servedBuild = '';
   const host = createServer((request, response) => {
@@ -346,6 +385,7 @@ test('a SharedWorker bridge socket relays the host client build to every tab, in
         project: string;
         subscription: number;
       };
+      if (command.type === 'unsubscribe') unsubscribes.push({ client: command.client, project: command.project });
       if (command.type !== 'subscribe') return;
       subscribes.push({ client: command.client, project: command.project });
       // Only the socket's first answer names the build, so a later tab can learn it only from the
@@ -387,7 +427,7 @@ test('a SharedWorker bridge socket relays the host client build to every tab, in
       mainThreadBridgeSockets.push(socket.url());
       socket.connectToServer();
     });
-    await installProjects(tab);
+    if (tab !== page) await installProjects(tab);
     // Registered after the fixture, so it runs first: the projects advertise this test's bridge.
     await tab.route(appRequests, async (route) => {
       const request = route.request(),
@@ -411,6 +451,10 @@ test('a SharedWorker bridge socket relays the host client build to every tab, in
   const notice = (tab: Page) => tab.locator('[data-component="client-update-notice-banner"]');
   const second = await context.newPage();
   try {
+    await second.clock.install();
+    const lifecycle = await observeSharedWorkerPagePort(second);
+    // The first visit only reads the build stamp, but the full app still starts behind it.
+    await installProjects(page);
     await page.goto('/');
     const loaded = await page.locator('meta[name="hotsheet-client-build"]').getAttribute('content');
     expect(loaded).toBeTruthy();
@@ -435,6 +479,44 @@ test('a SharedWorker bridge socket relays the host client build to every tab, in
     expect(new Set(subscribes.map((item) => item.client)).size).toBe(2);
     expect(dedicatedWorkers).toEqual([]);
     expect(mainThreadBridgeSockets).toEqual([]);
+
+    // HS2-H7YXY3: the real app page owns heartbeat and disposal for its port.
+    const heartbeat = async () => {
+      await expect
+        .poll(async () => {
+          const state = await lifecycle();
+          return state.heartbeats - state.replies;
+        })
+        .toBe(0);
+      const before = await lifecycle();
+      await second.clock.fastForward(20_000);
+      await expect.poll(lifecycle).toEqual({
+        ...before,
+        heartbeats: before.heartbeats + 1,
+        replies: before.replies + 1,
+      });
+    };
+    const hide = (persisted: boolean) =>
+      second.evaluate(
+        (persisted) => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted })),
+        persisted,
+      );
+    await heartbeat();
+    await hide(true);
+    expect(await lifecycle()).toMatchObject({ disposes: 0, closes: 0 });
+    await heartbeat();
+    expect(unsubscribes).toEqual([]);
+
+    const beforeDispose = await lifecycle();
+    await hide(false);
+    const disposed = { ...beforeDispose, disposes: 1, closes: 1 };
+    await expect.poll(lifecycle).toEqual(disposed);
+    await expect
+      .poll(() => unsubscribes.slice().sort((a, b) => a.project.localeCompare(b.project)))
+      .toEqual(subscribes.slice(2).sort((a, b) => a.project.localeCompare(b.project)));
+    expect(connected.size).toBe(1);
+    await second.clock.fastForward(20_000);
+    expect(await lifecycle()).toEqual(disposed);
   } finally {
     await second.close();
     for (const socket of connected) socket.terminate();
