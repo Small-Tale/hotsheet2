@@ -14,6 +14,14 @@ pub enum Priority {
     Lowest,
 }
 
+impl std::str::FromStr for Priority {
+    type Err = serde::de::value::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::new(value))
+    }
+}
+
 /// Workflow status. HS1's set is kept unchanged, plus the `moved` tombstone
 /// (see `docs/02-ticket-storage.md` §2.13 and HS2-24).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -95,10 +103,19 @@ mod tests {
 
     #[test]
     fn priority_wire_values_are_lowercase() {
-        assert_eq!(
-            serde_json::to_string(&Priority::Highest).unwrap(),
-            "\"highest\""
-        );
+        for (value, priority) in [
+            ("highest", Priority::Highest),
+            ("high", Priority::High),
+            ("default", Priority::Default),
+            ("low", Priority::Low),
+            ("lowest", Priority::Lowest),
+        ] {
+            assert_eq!(serde_json::to_value(priority).unwrap(), value);
+            assert_eq!(value.parse::<Priority>().unwrap(), priority);
+        }
+        for invalid in ["High", " high", "high ", "urgent", ""] {
+            assert!(invalid.parse::<Priority>().is_err(), "{invalid:?}");
+        }
         assert_eq!(Priority::default(), Priority::Default);
     }
 

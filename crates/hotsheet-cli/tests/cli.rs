@@ -8221,6 +8221,21 @@ fn edit_rejects_an_invalid_status() {
 }
 
 #[test]
+fn hs2_gva261_edit_preserves_the_invalid_priority_diagnostic() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path();
+    hs(store).arg("init").assert().success();
+    let slug = new_ticket(store, "Synthetic priority ticket");
+    hs(store)
+        .args(["edit", &slug, "--priority", "High"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(
+            "invalid priority 'High' (highest|high|default|low|lowest)",
+        ));
+}
+
+#[test]
 fn close_duplicate_requires_a_target() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
