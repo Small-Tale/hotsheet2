@@ -139,6 +139,46 @@ describe('HS2-9AN4DN stats overnight timeline', () => {
     expect(test.controller.overnight()).toMatchObject({ status: 'error', message: 'offline', lanes: [] });
   });
 
+  it.each(['empty reply', 'failure'] as const)('keeps the newer 24h history after an older %s', async (outcome) => {
+    const test = setup();
+    const empty = { since_ms: NOW - 12 * HOUR, until_ms: NOW, stores: [] };
+    let acceptOlder!: (list: LiveHistoryList) => void;
+    let rejectOlder!: (reason: Error) => void;
+    const older = new Promise<LiveHistoryList>((resolve, reject) => {
+      acceptOlder = resolve;
+      rejectOlder = reject;
+    });
+    const admitted = new Promise<void>((resolve) => {
+      test.liveHistory.mockImplementationOnce(() => {
+        resolve();
+        return older;
+      });
+    });
+    try {
+      test.shellMode.value = 'stats';
+      await admitted;
+      expect(test.controller.overnight()?.status).toBe('loading');
+      test.controller.setOvernightWindow('24h');
+      expect(test.liveHistory.mock.calls).toEqual([[NOW - 12 * HOUR], [NOW - 24 * HOUR]]);
+      await test.liveHistory.mock.results[1].value;
+      const current = test.controller.overnight();
+      expect(current).toMatchObject({
+        window: '24h',
+        fromMs: NOW - 24 * HOUR,
+        status: 'ready',
+        lanes: [{ store: test.store.store, ticks: [{ slug: 'HS2-1' }] }],
+      });
+
+      if (outcome === 'empty reply') acceptOlder(empty);
+      else rejectOlder(new Error('superseded read failed'));
+      await older.catch(() => undefined);
+      expect(test.controller.overnight()).toEqual(current);
+    } finally {
+      acceptOlder(empty);
+      test.controller.dispose();
+    }
+  });
+
   it('is absent without a history transport', () => {
     const controller = createStatsGlanceController({
       projects: signal<Project[]>([]),
