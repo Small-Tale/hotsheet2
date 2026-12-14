@@ -1911,15 +1911,10 @@ fn parse_note_kind(s: &str) -> Result<NoteKind> {
 }
 
 fn parse_close_reason(s: &str) -> Result<CloseReason> {
-    Ok(match s {
-        "completed" => CloseReason::Completed,
-        "not_planned" => CloseReason::NotPlanned,
-        "duplicate" => CloseReason::Duplicate,
-        "obsolete" => CloseReason::Obsolete,
-        "works_as_designed" => CloseReason::WorksAsDesigned,
-        other => bail!(
-            "invalid close reason '{other}' (completed|not_planned|duplicate|obsolete|works_as_designed)"
-        ),
+    s.parse().map_err(|_| {
+        anyhow::anyhow!(
+            "invalid close reason '{s}' (completed|not_planned|duplicate|obsolete|works_as_designed)"
+        )
     })
 }
 

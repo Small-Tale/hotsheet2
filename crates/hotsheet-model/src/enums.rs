@@ -74,6 +74,14 @@ pub enum CloseReason {
     WorksAsDesigned,
 }
 
+impl std::str::FromStr for CloseReason {
+    type Err = serde::de::value::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::new(value))
+    }
+}
+
 /// The kind of a note (`docs/02` §2.6). `FeedbackDraft` is stored **locally**
 /// (per-user overlay), the others are shared in the ticket file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -133,15 +141,30 @@ mod tests {
 
     #[test]
     fn close_reason_round_trips() {
-        for r in [
-            CloseReason::Completed,
-            CloseReason::NotPlanned,
-            CloseReason::Duplicate,
-            CloseReason::Obsolete,
-            CloseReason::WorksAsDesigned,
+        for (wire, reason) in [
+            ("completed", CloseReason::Completed),
+            ("not_planned", CloseReason::NotPlanned),
+            ("duplicate", CloseReason::Duplicate),
+            ("obsolete", CloseReason::Obsolete),
+            ("works_as_designed", CloseReason::WorksAsDesigned),
         ] {
-            let s = serde_json::to_string(&r).unwrap();
-            assert_eq!(serde_json::from_str::<CloseReason>(&s).unwrap(), r);
+            let value = serde_json::to_value(reason).unwrap();
+            assert_eq!(value, wire);
+            assert_eq!(
+                serde_json::from_value::<CloseReason>(value).unwrap(),
+                reason
+            );
+            assert_eq!(wire.parse::<CloseReason>().unwrap(), reason);
+        }
+        for invalid in [
+            "Completed",
+            " completed",
+            "completed ",
+            "not-planned",
+            "working",
+            "",
+        ] {
+            assert!(invalid.parse::<CloseReason>().is_err(), "{invalid:?}");
         }
     }
 }
