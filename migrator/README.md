@@ -25,6 +25,21 @@ columns. It copies the datadir and opens it with the exporter's own database pro
 an old cluster lists its `template1` tables, and it removes the copy on every path
 (HS2-Q77A53).
 
+### Dependency install scripts
+
+The migrator records two exact dependency script decisions in its own
+`package.json` (HS2-D000KP). On npm 11.20, esbuild 0.28.2 keeps its existing
+postinstall validation of the platform binary. The optional Darwin
+fsevents 2.3.3 package ships its native addon and declares no install
+lifecycle in the tarball, although the lock records an install-script
+marker. Its exact-version denial leaves the addon available.
+
+The pinned Node 22.23.2 distribution bundles npm 10.9.8, which keeps its
+original lifecycle behavior with these entries. Review the resolved
+package and script again when either lock entry changes.
+[Node release archive](https://nodejs.org/en/download/archive/v22.23.2/).
+[npm 11.20 install-script implementation](https://github.com/npm/cli/blob/v11.20.0/workspaces/arborist/lib/arborist/rebuild.js).
+
 ## Supported Hot Sheet versions
 
 Targets the **5 most recent production releases + the current beta**. These use two
