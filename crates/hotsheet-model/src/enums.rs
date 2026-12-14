@@ -95,6 +95,14 @@ pub enum NoteKind {
     Activity,
 }
 
+impl std::str::FromStr for NoteKind {
+    type Err = serde::de::value::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::new(value))
+    }
+}
+
 /// The kind of a human review request (`docs/10` §10.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -165,6 +173,23 @@ mod tests {
             "",
         ] {
             assert!(invalid.parse::<CloseReason>().is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn hs2_crzdca_note_kind_parser_matches_wire_names() {
+        for (wire, kind) in [
+            ("regular", NoteKind::Regular),
+            ("feedback_needed", NoteKind::FeedbackNeeded),
+            ("feedback_draft", NoteKind::FeedbackDraft),
+            ("status", NoteKind::Status),
+            ("activity", NoteKind::Activity),
+        ] {
+            assert_eq!(serde_json::to_value(kind).unwrap(), wire);
+            assert_eq!(wire.parse::<NoteKind>().unwrap(), kind);
+        }
+        for invalid in ["FeedbackNeeded", "feedback-needed", " activity", ""] {
+            assert!(invalid.parse::<NoteKind>().is_err(), "{invalid:?}");
         }
     }
 }
