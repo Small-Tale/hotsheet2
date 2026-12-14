@@ -2030,7 +2030,22 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
         out
     }
 
+    fn assert_ignore_plan(diagnosis: &serde_json::Value, ignore: &Path) {
+        let canonical = hotsheet_sync::paths::canonicalize(ignore.parent().unwrap())
+            .unwrap()
+            .join(".gitignore");
+        let expected = serde_json::json!({"path": hotsheet_ticketing::slash_path(&canonical), "action": "write"});
+        let matching = diagnosis["would_change"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|change| change["path"] == expected["path"])
+            .collect::<Vec<_>>();
+        assert_eq!(matching, vec![&expected], "{diagnosis}");
+    }
+
     let root = tempfile::tempdir().unwrap();
+    let canonical_root = hotsheet_sync::paths::canonicalize(root.path()).unwrap();
     let store = root.path().join("store");
     let project = root.path().join("project");
     let home = root.path().join("home");
@@ -2077,13 +2092,19 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
             std::fs::write(&store_ignore, ignore).unwrap();
         }
         let before_diagnose = files(root.path());
-        command()
-            .args(["--diagnose", "--tool", "codex", "--json"])
-            .assert()
-            .success();
+        let diagnosis: serde_json::Value = serde_json::from_slice(
+            &command()
+                .args(["--diagnose", "--tool", "codex", "--json"])
+                .assert()
+                .success()
+                .get_output()
+                .stdout,
+        )
+        .unwrap();
+        assert_ignore_plan(&diagnosis, &store_ignore);
         assert_eq!(files(root.path()), before_diagnose);
     }
-    std::fs::write(&store_ignore, current_ignore).unwrap();
+    std::fs::remove_file(&store_ignore).unwrap();
     let before = files(root.path());
     let output = command()
         .args(["--diagnose", "--tool", "codex", "--json"])
@@ -2113,13 +2134,15 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
 
     command().arg("--refresh").assert().success();
     let after = files(root.path());
+    assert_eq!(std::fs::read(&store_ignore).unwrap(), current_ignore);
     let changed_files = after
         .iter()
         .filter(|(path, bytes)| {
             before.get(*path) != Some(*bytes)
                 && !root.path().join(path).is_dir()
                 && (path.starts_with("project")
-                    || path.as_path() == Path::new("home/checkouts.json"))
+                    || path.as_path() == Path::new("home/checkouts.json")
+                    || path.as_path() == Path::new("store/.gitignore"))
         })
         .map(|(path, _)| path.clone())
         .collect::<std::collections::BTreeSet<_>>();
@@ -2132,6 +2155,7 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
             if Path::new(path).is_absolute() {
                 Path::new(path)
                     .strip_prefix(root.path())
+                    .or_else(|_| Path::new(path).strip_prefix(&canonical_root))
                     .unwrap_or_else(|_| panic!("unexpected external change path: {path}"))
                     .to_path_buf()
             } else {
@@ -2208,6 +2232,36 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
         .arg(&project_two)
         .assert()
         .success();
+    let linked_store = root.path().join("linked-store");
+    hotsheet_ticketing::FsStore::init_git(
+        &linked_store,
+        &hotsheet_ticketing::StoreMetadata::new("LK"),
+    )
+    .unwrap();
+    hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
+        .register(
+            &project_two,
+            None,
+            None,
+            vec![store.clone(), linked_store.clone()],
+        )
+        .unwrap();
+
+    // HS2-WFZA0E: two checkouts share the main store, and the second also has its own source.
+    let shared_custom = b"# Local fixture rule without a final newline";
+    std::fs::write(&store_ignore, shared_custom).unwrap();
+    let linked_ignore = linked_store.join(".gitignore");
+    let linked_current = std::fs::read(&linked_ignore).unwrap();
+    let mut managed = linked_current.splitn(2, |byte| *byte == b'\n');
+    let first_managed_rule = managed.next().unwrap();
+    let missing_rules = managed.next().unwrap();
+    let linked_custom = [
+        b"# Local linked rule\r\n".as_slice(),
+        first_managed_rule,
+        b"\r\n",
+    ]
+    .concat();
+    std::fs::write(&linked_ignore, &linked_custom).unwrap();
     let other_worklist = project_two.join(".hotsheet2/worklist.md");
     std::fs::remove_file(&other_worklist).unwrap();
     let before_linked = files(root.path());
@@ -2235,9 +2289,19 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
         "linked checkout worklist missing from plan: {}",
         linked["would_change"]
     );
+    assert_ignore_plan(&linked, &store_ignore);
+    assert_ignore_plan(&linked, &linked_ignore);
     assert_eq!(files(root.path()), before_linked);
     command().arg("--refresh").assert().success();
     assert!(other_worklist.is_file());
+    assert_eq!(
+        std::fs::read(&store_ignore).unwrap(),
+        [shared_custom.as_slice(), b"\n", &current_ignore].concat()
+    );
+    assert_eq!(
+        std::fs::read(&linked_ignore).unwrap(),
+        [linked_custom.as_slice(), missing_rules].concat()
+    );
 
     std::fs::write(
         project.join(".hotsheet2/settings.json"),

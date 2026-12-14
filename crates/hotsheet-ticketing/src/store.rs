@@ -617,6 +617,15 @@ impl FsStore {
     /// filename patterns apply recursively, including inside legacy and current
     /// attachment layouts.
     pub(crate) fn ensure_managed_gitignore(&self) -> Result<(), StoreError> {
+        if let Some((path, content)) = self.plan_managed_gitignore() {
+            fs::write(path, content)?;
+        }
+        Ok(())
+    }
+
+    /// Read the proposed managed-ignore update without maintaining the store.
+    /// Callers previewing a normal open must check the store metadata first.
+    pub fn plan_managed_gitignore(&self) -> Option<(PathBuf, String)> {
         let path = self.root.join(".gitignore");
         let existing = fs::read_to_string(&path).unwrap_or_default();
         let mut content = existing.clone();
@@ -630,10 +639,7 @@ impl FsStore {
             content.push_str(managed);
             content.push('\n');
         }
-        if content != existing {
-            fs::write(path, content)?;
-        }
-        Ok(())
+        (content != existing).then_some((path, content))
     }
 
     /// Bring the managed `.gitignore` up to date and commit that one file when it differs
