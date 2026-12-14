@@ -130,6 +130,7 @@ import {
   type TicketScope,
   type TicketView,
 } from '../ticket-views';
+import { trackReactiveRead } from '../track-reactive-read';
 import { hs1CleanupPromptDismissed } from '../workspace-session';
 import type { AnnouncerPlacements } from './announcer-controller';
 import { attachmentRepairAvailable } from './attachment-repair';
@@ -465,7 +466,7 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
         current?.hs1DatabasePath &&
         !current.hs1CleanupEligible,
       );
-    void projectTabClaimClock.value;
+    trackReactiveRead(projectTabClaimClock.value);
     const projectTabs = projects.value.map((item) => {
         const counts = projectTicketCounts(item.id),
           job = migrationJobsByRoot.value[item.root],

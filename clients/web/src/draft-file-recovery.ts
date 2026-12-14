@@ -1,5 +1,6 @@
 import { signal } from 'kerfjs';
 
+import { trackReactiveRead } from './track-reactive-read';
 import {
   deleteDraftFiles,
   loadDraftFiles,
@@ -52,7 +53,7 @@ export function createDraftFileRecovery(
     /** Derived from all current references, never from a previous warning string (HS2-791W19). */
     state(scope: string, files: readonly StoredPendingAttachment[], unrestored: readonly StoredPendingAttachment[]) {
       // Reading the revision lets real parent compositions react to background retry completion.
-      void revision.value;
+      trackReactiveRead(revision.value);
       const pending = files.filter((item) => unsaved.has(key(scope, item.id))),
         failed = pending.filter((item) => unsaved.get(key(scope, item.id))?.failed);
       return {

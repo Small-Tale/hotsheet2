@@ -15,6 +15,7 @@ import {
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { terminalQuestionAnswers } from '../terminal-question-answer';
 import { TOP_LAYER_PRESENTED_EVENT } from '../top-layer-overlay';
+import { trackReactiveRead } from '../track-reactive-read';
 import { focusMinimizedControl, nextFrames } from './minimized-dialogs';
 
 /** The attention icon inside a project tab (HS2-BM4Y6J). */
@@ -221,7 +222,7 @@ export function createHaltedSessionsController(dependencies: {
     ),
   );
   function popup() {
-    void revision.value;
+    trackReactiveRead(revision.value);
     const episode = inbox.visible(dependencies.paused(), dependencies.permissionVisible());
     return episode ? <HaltedSessionPopup episode={episode} /> : undefined;
   }
@@ -230,7 +231,7 @@ export function createHaltedSessionsController(dependencies: {
     waiting: () => inbox.waiting(),
     /** HS2-Y1MACR: minimized questions for the Minimized control, and restoring them. */
     minimized: () => {
-      void revision.value;
+      trackReactiveRead(revision.value);
       return inbox.minimized();
     },
     restore: (keys: readonly string[]) => {

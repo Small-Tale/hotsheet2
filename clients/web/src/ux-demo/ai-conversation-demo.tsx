@@ -37,6 +37,7 @@ import {
 import { contextReadingView } from '../drive-context-reading';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import type { PermissionItem } from '../permission-notifications';
+import { trackReactiveRead } from '../track-reactive-read';
 import { DemoEvent } from './components/demo-event';
 import { type DemoDevice, DeviceSetting } from './components/device-setting';
 import { DEMO_ACTIONS } from './demo-actions';
@@ -600,8 +601,8 @@ function wireAiConversationDemo(root: HTMLElement): () => void {
   );
   demoListeners.add(
     effect(() => {
-      void aiConversationSelection.value;
-      void expandedActivityGroups.value;
+      trackReactiveRead(aiConversationSelection.value);
+      trackReactiveRead(expandedActivityGroups.value);
       queueMicrotask(() => {
         rowFocus.sync();
       });

@@ -5,8 +5,7 @@ import { createRenderMetrics, describeMutation, renderPassOrigin } from './rende
 class FakeMutationObserver {
   static latest?: FakeMutationObserver;
   records: MutationRecord[] = [];
-  constructor(callback: MutationCallback) {
-    void callback;
+  constructor() {
     FakeMutationObserver.latest = this;
   }
   disconnect = vi.fn();

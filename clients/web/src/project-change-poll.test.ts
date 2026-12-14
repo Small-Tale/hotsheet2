@@ -697,11 +697,7 @@ describe('project change WebSocket stream', () => {
         .mockResolvedValueOnce(response(9));
     const refresh = vi.fn().mockResolvedValue(undefined),
       onError = vi.fn(),
-      wait = vi.fn((milliseconds: number, signal: AbortSignal) => {
-        void milliseconds;
-        void signal;
-        return waiting.promise;
-      }),
+      wait = vi.fn<(milliseconds: number, signal: AbortSignal) => Promise<undefined>>(() => waiting.promise),
       sockets: FakeSocket[] = [];
     const stop = startProjectChangeStream({
       client: { pollEvents, changeWebSocketUrl: () => 'ws://localhost/project/ws/sync' },

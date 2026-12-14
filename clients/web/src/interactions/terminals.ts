@@ -95,6 +95,7 @@ import {
   toggleEffectiveTerminalTypeInGroup,
 } from '../terminal-visibility';
 import { wireTopLayerOverlays } from '../top-layer-overlay';
+import { trackReactiveRead } from '../track-reactive-read';
 import { data } from './dom';
 import { type Control, type Project } from './types';
 
@@ -662,11 +663,9 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
   document.addEventListener('toggle', restoreEditMenuFocus, { capture: true, signal: lifetime.signal });
   const appleClipboardPlatform = isAppleShortcutPlatform();
   const copyTerminalSelection = (text: string) => {
-    void writeClipboardText(text, navigator.clipboard as Clipboard | undefined, () => copyWithSelection(text)).then(
-      (copied) => {
-        showToast(copied ? terminalCopyMessage(text, true) : 'Could not copy the selection.');
-      },
-    );
+    void writeClipboardText(text, navigator.clipboard, () => copyWithSelection(text)).then((copied) => {
+      showToast(copied ? terminalCopyMessage(text, true) : 'Could not copy the selection.');
+    });
   };
   // Escape dismisses the open edit menu even while a focused terminal holds the keyboard: xterm's
   // helper textarea handles Escape and stops it, so the document-level dismiss never sees it. Capture
@@ -744,9 +743,9 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
     effect(() => {
       // Track the query, the field's open state, and the selected terminal; search once the render the
       // change caused has placed the selected terminal's viewport.
-      void terminalSearchModel.state.value.query;
-      void terminalSearchOpen.value;
-      void terminalDrawerSelected.value;
+      trackReactiveRead(terminalSearchModel.state.value.query);
+      trackReactiveRead(terminalSearchOpen.value);
+      trackReactiveRead(terminalDrawerSelected.value);
       queueMicrotask(() => {
         terminalSearch.sync();
       });
@@ -852,7 +851,7 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
         const viewport = clipboardTarget(target);
         if (!viewport) return;
         clipboardViewport = viewport;
-        void readClipboardText(navigator.clipboard as Clipboard | undefined).then((result) => {
+        void readClipboardText(navigator.clipboard).then((result) => {
           if (result.status === 'ok') {
             if (result.text) pasteIntoTerminalViewport(viewport, result.text);
             else showToast('The clipboard is empty');
@@ -876,7 +875,7 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
         const { text, selection } = terminalCopySelection(field.value, field.selectionStart, field.selectionEnd),
           start = selection ? field.selectionStart : 0,
           end = selection ? field.selectionEnd : field.value.length;
-        void writeClipboardText(text, navigator.clipboard as Clipboard | undefined, () => {
+        void writeClipboardText(text, navigator.clipboard, () => {
           field.focus({ preventScroll: true });
           field.setSelectionRange(start, end);
           // Compatibility boundary (as in copy-text.ts): plain-HTTP LAN origins have no async Clipboard

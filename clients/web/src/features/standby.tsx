@@ -27,6 +27,7 @@ import {
   type StandbyScope,
   type StandbySettingsView,
 } from '../standby';
+import { trackReactiveRead } from '../track-reactive-read';
 
 /**
  * The live states standby reads: every open project tab's stores, local and remote (HS2-RVQ2J5).
@@ -169,7 +170,7 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
   // A snapshot arriving is the freshness line's "updated" time.
   let firstStates = true;
   const disposeFreshness = effect(() => {
-    void dependencies.liveStates.states.value;
+    trackReactiveRead(dependencies.liveStates.states.value);
     if (firstStates) {
       firstStates = false;
       return;
@@ -180,7 +181,7 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
   // While standby shows, note what changes in the pushed live state and host health it already
   // receives (HS2-JJ9RYN). This reads nothing from the server.
   const disposeAway = effect(() => {
-    void dependencies.liveStates.states.value;
+    trackReactiveRead(dependencies.liveStates.states.value);
     const host = dependencies.hostHealth?.();
     const record = away;
     if (!record) return;

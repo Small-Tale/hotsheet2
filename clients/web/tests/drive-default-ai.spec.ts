@@ -104,8 +104,8 @@ async function mockTwoProjects(page: import('@playwright/test').Page) {
       path = url.pathname;
     if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path) && request.method() === 'POST') {
       const root = (request.postDataJSON() as { root: string }).root,
-        { defaultAi, ...project } = (projects as Record<string, MockProject>)[root] ?? projects['/work/alpha'];
-      void defaultAi;
+        project = { ...((projects as Record<string, MockProject>)[root] ?? projects['/work/alpha']) };
+      Reflect.deleteProperty(project, 'defaultAi');
       return route.fulfill({ status: 201, json: project });
     }
     const api = path.match(/\/__hotsheet\/project-api\/([^/]+)(\/.*)$/);
