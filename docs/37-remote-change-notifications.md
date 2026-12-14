@@ -94,15 +94,18 @@ supervised thread per connection, and reports a typed `Health` per connection: `
   a stop wakes it at once.
 - **Terminal failures.** A refused credential, a bad configuration, a missing credential or a
   plugin this build lacks stops the connection until it changes; it does not loop. Storing or
-  replacing its credential (`connection secret`) counts as a change: the next `reload()` starts
-  it again (HS2-01JYGJ).
+  replacing its credential (`connection secret`) wakes the server to reload and retry the stopped
+  connection. If the wake arrives while an attempt is finishing, that attempt can retry with the
+  replacement. An already healthy connection stays attached (HS2-01JYGJ, HS2-N16R1M).
 - **Reload.** `reload()` re-reads the registry: an unchanged connection is left alone, one whose
   definition or channel set changed restarts, one nothing is bound to stops and reads `idle`, and a
   source that lost its bindings has its held hints forgotten.
 
 The server owns the hub (HS2-6269XG). It reads the registry at startup and after a
 native file notification, including atomic replacement and removal. The existing
-machine watcher also covers changes made by the CLI. A valid registry with at least
+machine watcher also covers credential-only CLI changes through an empty `credential-wake`
+file in the remote-change directory. The credential command leaves `connections.json` alone.
+A valid registry with at least
 one binding creates the hub. Unbinding the last source or stopping the server shuts
 it down and joins its workers. Server shutdown waits within its configured drain
 limit when an adapter is still connecting. An unreadable or malformed registry leaves
@@ -132,6 +135,10 @@ the registry's change (`created`, `updated`, `unchanged`, `removed`, `absent`).
 | `connection show <id>`; `list` or its alias `connection list` (HS2-DZ6YRW)               | one connection, or every connection and binding (the same JSON); a credential reads `stored` or `missing`                                                                                            |
 | `connection remove <id>`                                                                 | refused while bound; deletes the credential with the connection                                                                                                                                      |
 | `bind <source> --connection --channel --repository [--repository-id] [--ref]` / `unbind` | add or remove a binding; `--store <path>` binds a Git store's shared identity                                                                                                                        |
+
+If the credential operation succeeds and the wake cannot be delivered, the command reports
+that result and asks for the same command again. A repeated command can deliver the wake
+without another credential change (HS2-N16R1M).
 
 ## 37.7 Limits and failure semantics
 

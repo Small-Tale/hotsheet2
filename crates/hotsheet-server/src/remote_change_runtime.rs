@@ -66,8 +66,7 @@ pub(crate) struct RemoteChanges {
 
 impl RemoteChanges {
     pub(crate) fn register(&self, home: &Path) -> std::io::Result<RegistryWatch> {
-        let path = registry::registry_path(home);
-        let directory = home.join(registry::REGISTRY_DIR);
+        let configured_directory = home.join(registry::REGISTRY_DIR);
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -75,11 +74,10 @@ impl RemoteChanges {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
         }
-        builder.create(&directory)?;
-        let directory = hotsheet_sync::paths::canonicalize(&directory)?;
+        builder.create(&configured_directory)?;
+        let directory = hotsheet_sync::paths::canonicalize(&configured_directory)?;
         Ok(RegistryWatch {
-            path,
-            canonical_path: directory.join(registry::REGISTRY_FILE),
+            configured_directory,
             directory,
             wake: Arc::clone(&self.registry_changed),
         })
@@ -174,8 +172,7 @@ impl RemoteChanges {
 
 /// A second path on the server's existing native machine watch, not a new watcher.
 pub(crate) struct RegistryWatch {
-    path: PathBuf,
-    canonical_path: PathBuf,
+    configured_directory: PathBuf,
     directory: PathBuf,
     wake: Arc<Notify>,
 }
@@ -193,7 +190,15 @@ impl RegistryWatch {
         delivery.as_ref().map_or(true, |event| {
             event.need_rescan()
                 || event.paths.iter().any(|path| {
-                    path == &self.path || path == &self.canonical_path || path == &self.directory
+                    path == &self.directory
+                        || path == &self.configured_directory
+                        || (matches!(
+                            path.file_name().and_then(|name| name.to_str()),
+                            Some(registry::REGISTRY_FILE | registry::CREDENTIAL_WAKE_FILE)
+                        ) && path.parent().is_some_and(|parent| {
+                            parent == self.directory.as_path()
+                                || parent == self.configured_directory.as_path()
+                        }))
                 })
         })
     }
@@ -204,10 +209,7 @@ impl RegistryWatch {
                 && !event.paths.is_empty()
                 && event.paths.iter().all(|path| {
                     path.starts_with(&self.directory)
-                        || self
-                            .path
-                            .parent()
-                            .is_some_and(|parent| path.starts_with(parent))
+                        || path.starts_with(&self.configured_directory)
                 })
         })
     }

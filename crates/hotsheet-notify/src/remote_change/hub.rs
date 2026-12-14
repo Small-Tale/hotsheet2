@@ -16,7 +16,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use hotsheet_sync::{CondvarExt, LockExt};
-use hotsheet_ticketing::secrets::SecretStore;
+use hotsheet_ticketing::secrets::{SecretError, SecretStore};
 
 use super::model::{AdapterError, ChangeAdapter, ChangeHint, ConnectionContext, Event, Health};
 use super::registry::{Binding, Connection, Registry};
@@ -284,25 +284,69 @@ impl Stop {
 
 struct Running {
     signature: (Connection, Vec<String>),
-    /// A digest of the credential when the thread started, so a reload can tell a stored or
-    /// replaced key (HS2-01JYGJ). Never the value itself.
-    credential: Option<[u8; 32]>,
+    credential: Arc<Mutex<CredentialAttempt>>,
     stop: Arc<Stop>,
     handle: JoinHandle<()>,
 }
 
-/// A digest of the credential a connection would use now, or `None` when none is stored or
-/// the store cannot be read (HS2-01JYGJ).
-fn credential_digest(secrets: &dyn SecretStore, connection: &Connection) -> Option<[u8; 32]> {
+type CredentialDigest = [u8; 32];
+
+/// A reload and the terminal result share one decision (HS2-N16R1M). A reload can notify
+/// a running attempt without disconnecting it, or restart an already stopped connection.
+/// Only fingerprints are retained.
+enum CredentialAttempt {
+    Active {
+        at_spawn: Option<CredentialDigest>,
+        // The outer Option distinguishes no observation from a successfully read absence.
+        observed: Option<Option<CredentialDigest>>,
+    },
+    Stopped(Option<CredentialDigest>),
+}
+
+impl CredentialAttempt {
+    fn begin(&mut self) {
+        if let Self::Active { observed, .. } = self {
+            // This attempt will read today's credential even without a pending wake.
+            *observed = None;
+        }
+    }
+
+    fn observe(&mut self, current: Option<CredentialDigest>, finished: bool) -> bool {
+        match self {
+            Self::Stopped(used) => *used != current,
+            Self::Active { at_spawn, .. } if finished => *at_spawn != current,
+            Self::Active { observed, .. } => {
+                *observed = Some(current);
+                false
+            }
+        }
+    }
+
+    fn retry_or_stop(&mut self, used: Option<CredentialDigest>) -> bool {
+        if matches!(self, Self::Active { observed: Some(current), .. } if *current != used) {
+            return true;
+        }
+        *self = Self::Stopped(used);
+        false
+    }
+}
+
+fn credential_digest(credential: &str) -> CredentialDigest {
     use sha2::{Digest, Sha256};
+    Sha256::digest(credential.as_bytes()).into()
+}
+
+fn read_credential(
+    secrets: &dyn SecretStore,
+    connection: &Connection,
+) -> Result<Option<String>, SecretError> {
     let account = connection
         .credential
         .clone()
         .unwrap_or_else(|| Connection::default_credential(&connection.id));
-    match secrets.get(&account) {
-        Ok(Some(value)) if !value.is_empty() => Some(Sha256::digest(value.as_bytes()).into()),
-        _ => None,
-    }
+    secrets
+        .get(&account)
+        .map(|value| value.filter(|value| !value.is_empty()))
 }
 
 struct State {
@@ -370,7 +414,13 @@ impl Shared {
         }
     }
 
-    fn supervise(self: &Arc<Self>, connection: Connection, channels: Vec<String>, stop: Arc<Stop>) {
+    fn supervise(
+        self: &Arc<Self>,
+        connection: Connection,
+        channels: Vec<String>,
+        stop: Arc<Stop>,
+        attempt: &Mutex<CredentialAttempt>,
+    ) {
         let Some(adapter) = self.adapters.get(&connection.plugin).cloned() else {
             self.publish(
                 &connection.id,
@@ -386,15 +436,20 @@ impl Shared {
         let mut failures = 0u32;
         let mut first = true;
         while !stop.is_set() {
+            attempt.lock_or_recover().begin();
             self.publish(&connection.id, Health::Connecting);
             let credential = match resolve_credential(self.secrets.as_ref(), &connection, &adapter)
             {
                 Ok(credential) => credential,
                 Err(error) => {
+                    if attempt.lock_or_recover().retry_or_stop(None) {
+                        continue;
+                    }
                     self.publish(&connection.id, Health::Misconfigured { error });
                     return;
                 }
             };
+            let used = credential.as_deref().map(credential_digest);
             let context = ConnectionContext {
                 connection: connection.id.clone(),
                 settings: connection.settings.clone(),
@@ -427,16 +482,13 @@ impl Shared {
                 return;
             }
             let _ = announced;
-            match result {
-                Ok(()) => return,
-                Err(AdapterError::Auth(error)) => {
-                    self.publish(&connection.id, Health::AuthFailed { error });
+            let terminal = match result {
+                Ok(()) => {
+                    *attempt.lock_or_recover() = CredentialAttempt::Stopped(used);
                     return;
                 }
-                Err(AdapterError::Config(error)) => {
-                    self.publish(&connection.id, Health::Misconfigured { error });
-                    return;
-                }
+                Err(AdapterError::Auth(error)) => Health::AuthFailed { error },
+                Err(AdapterError::Config(error)) => Health::Misconfigured { error },
                 Err(AdapterError::Transient(error)) => {
                     failures += 1;
                     let delay = self.backoff.delay(failures);
@@ -451,7 +503,12 @@ impl Shared {
                     if stop.sleep(delay) {
                         return;
                     }
+                    continue;
                 }
+            };
+            if !attempt.lock_or_recover().retry_or_stop(used) {
+                self.publish(&connection.id, terminal);
+                return;
             }
         }
     }
@@ -496,13 +553,9 @@ fn resolve_credential(
     if !adapter.descriptor().credential {
         return Ok(None);
     }
-    let account = connection
-        .credential
-        .clone()
-        .unwrap_or_else(|| Connection::default_credential(&connection.id));
-    match secrets.get(&account) {
-        Ok(Some(value)) if !value.is_empty() => Ok(Some(value)),
-        Ok(_) => Err(format!(
+    match read_credential(secrets, connection) {
+        Ok(Some(value)) => Ok(Some(value)),
+        Ok(None) => Err(format!(
             "no credential for connection '{0}'; run `hotsheet-cli remote-change connection secret {0}` and give it on standard input",
             connection.id
         )),
@@ -557,19 +610,25 @@ impl Hub {
     /// An unchanged connection keeps its connection, so a reload never drops a healthy one.
     /// A connection that stopped for good (a missing or refused credential, a bad
     /// configuration) restarts when its credential has since been stored or replaced
-    /// (HS2-01JYGJ), so `connection secret` is enough to bring it back.
+    /// (HS2-01JYGJ). If a reload happens during an attempt, that attempt can pick up the
+    /// change on terminal failure (HS2-N16R1M) without dropping a healthy connection.
     pub fn reload(&self) -> Result<(), super::registry::RegistryError> {
         let registry = Registry::load(&self.home)?;
         let desired = registry.subscriptions();
         // Read outside the state lock: the OS credential store may be slow.
-        let credentials: BTreeMap<String, Option<[u8; 32]>> = desired
+        let credentials: BTreeMap<String, Option<CredentialDigest>> = desired
             .keys()
             .filter_map(|name| registry.connection(name))
-            .map(|c| {
-                (
-                    c.id.clone(),
-                    credential_digest(self.shared.secrets.as_ref(), c),
-                )
+            .filter_map(|connection| {
+                let adapter = self.shared.adapters.get(&connection.plugin)?;
+                if !adapter.descriptor().credential {
+                    return None;
+                }
+                let credential = read_credential(self.shared.secrets.as_ref(), connection).ok()?;
+                Some((
+                    connection.id.clone(),
+                    credential.as_deref().map(credential_digest),
+                ))
             })
             .collect();
         let mut stopped = Vec::new();
@@ -594,11 +653,13 @@ impl Hub {
                 let keep = match (desired.get(&name), registry.connection(&name)) {
                     (Some(channels), Some(connection)) => {
                         let running = &state.running[&name];
-                        let stopped_for_good = running.handle.is_finished();
-                        let credential_changed =
-                            credentials.get(&name).copied().flatten() != running.credential;
                         running.signature == (connection.clone(), channels.clone())
-                            && !(stopped_for_good && credential_changed)
+                            && !credentials.get(&name).is_some_and(|&credential| {
+                                running
+                                    .credential
+                                    .lock_or_recover()
+                                    .observe(credential, running.handle.is_finished())
+                            })
                     }
                     _ => false,
                 };
@@ -634,11 +695,16 @@ impl Hub {
             let stop = Arc::new(Stop::default());
             let shared = Arc::clone(&self.shared);
             let signature = (connection.clone(), channels.clone());
-            let credential = credentials.get(&connection.id).copied().flatten();
+            let credential = Arc::new(Mutex::new(CredentialAttempt::Active {
+                at_spawn: credentials.get(&connection.id).copied().flatten(),
+                observed: None,
+            }));
             let name = connection.id.clone();
             let thread_stop = Arc::clone(&stop);
-            let handle =
-                std::thread::spawn(move || shared.supervise(connection, channels, thread_stop));
+            let thread_credential = Arc::clone(&credential);
+            let handle = std::thread::spawn(move || {
+                shared.supervise(connection, channels, thread_stop, &thread_credential)
+            });
             self.shared.state.lock_or_recover().running.insert(
                 name,
                 Running {
