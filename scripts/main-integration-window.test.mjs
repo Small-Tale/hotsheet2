@@ -177,16 +177,16 @@ function runAsync(program, args, cwd, env) {
 }
 
 /**
- * Wait for the held gate's started marker, or fail with the push's output if it exits first.
+ * Wait for the fixture marker, or fail with the push's output if it exits first.
  * The test's own timeout bounds the wait; a fixed attempt cap timed out under full-gate load (HS2-Z5NYGH).
  */
-async function waitForFile(path, running) {
+async function waitForFile(path, running, milestone = 'its gate started') {
   let closed;
   void running.completed.then((result) => {
     closed = result;
   });
   while (!existsSync(path)) {
-    if (closed) throw new Error(`push exited (${closed.code}) before its gate started:\n${closed.output}`);
+    if (closed) throw new Error(`push exited (${closed.code}) before ${milestone}:\n${closed.output}`);
     await new Promise((done) => setTimeout(done, 100));
   }
 }
@@ -1182,8 +1182,32 @@ test('HS2-BND42N two worktrees serialize the push and reject the superseded writ
     put(hold, 'hold');
     first = runAsync('bash', ['scripts/push.sh'], f.repo, { ...f.env, HS2_TEST_HOLD: hold });
     await waitForFile(f.env.HS2_TEST_STARTED, first);
-    second = runAsync('bash', ['scripts/push.sh', 'origin', 'HEAD:main'], other, f.env);
-    await new Promise((done) => setTimeout(done, 350));
+    const reservation = readWindow(f.repo);
+    assert.ok(reservation, 'the first push holds the window');
+    const observed = resolve(f.root, 'contender-observed-reservation');
+    const realGit = run('sh', ['-c', 'command -v git'], f.repo, f.env);
+    put(
+      resolve(f.root, 'bin/git'),
+      `#!/bin/sh
+if [ "$1" = cat-file ] && [ "$2" = blob ] && [ -n "\${HS2_TEST_CONTENDED_TOKEN:-}" ]; then
+  result=$("${realGit}" "$@") || exit "$?"
+  case "$result" in
+    *\\"token\\":\\""$HS2_TEST_CONTENDED_TOKEN"\\"*) : > "$HS2_TEST_CONTENDED_MARKER" ;;
+  esac
+  printf '%s\\n' "$result"
+  exit
+fi
+exec "${realGit}" "$@"
+`,
+      true,
+    );
+    second = runAsync('bash', ['scripts/push.sh', 'origin', 'HEAD:main'], other, {
+      ...f.env,
+      HS2_TEST_CONTENDED_TOKEN: reservation.value.token,
+      HS2_TEST_CONTENDED_MARKER: observed,
+    });
+    // HS2-PVYAFZ: the contender must observe the live reservation before we release it.
+    await waitForFile(observed, second, 'it read the first reservation');
     // The second push waits for the reservation; neither push runs a gate itself.
     assert.equal(readFileSync(f.env.HS2_TEST_GATE_LOG, 'utf8'), 'gate\ngate\ngate\n');
     rmSync(hold);
