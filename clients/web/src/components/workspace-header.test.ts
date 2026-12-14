@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -47,7 +47,7 @@ describe('WorkspaceHeader', () => {
     expect(guidance).toContain('data-workspace-overflow-action="open-guidance-updates"');
     expect(guidance).toContain('data-lucide="refresh-cw"');
     expect(String(WorkspaceControls({ mode: 'settings' }))).not.toContain('open-guidance-updates');
-    expect(readFileSync(resolve('src/components/workspace-header.css'), 'utf8')).toContain(
+    expect(readFileSync(resolve('src/components/workspace-controls.css'), 'utf8')).toContain(
       '--kui-toolbar-control-background: var(--wa-color-brand-fill-loud)',
     );
   });
@@ -337,19 +337,19 @@ describe('WorkspaceHeader', () => {
     expect(beforeOverflow).toContain(
       'data-component="search-field" data-search-field-id="workspace-search" data-disabled="true"',
     );
-    const headerCss = readFileSync(resolve(import.meta.dirname, 'workspace-header.css'), 'utf8'),
+    const controlsCss = readFileSync(resolve(import.meta.dirname, 'workspace-controls.css'), 'utf8'),
       shellCss = readFileSync(resolve(import.meta.dirname, 'app-shell.css'), 'utf8');
     // No wrapper element: the search field sizes itself inside whichever Toolbar zone holds it (HS2-EZ1N7Z).
-    expect(headerCss).not.toContain('workspace-header__actions');
-    expect(headerCss).not.toContain('.kui-toolbar-control-group');
+    expect(controlsCss).not.toContain('workspace-header__actions');
+    expect(controlsCss).not.toContain('.kui-toolbar-control-group');
     // The header uses Kerf's search sizing without restyling its group (HS2-NZK4KA).
-    expect(headerCss).not.toContain('ticket-search-field');
+    expect(controlsCss).not.toContain('ticket-search-field');
     expect(markup).toMatch(/class="kui-toolbar-control-group ticket-search-field"[^>]*data-content="search"/);
     // Token colors and the helper popovers belong to TicketSearchField, not the header (HS2-N5G6JS).
-    expect(headerCss).not.toContain('.kui-search-field {');
-    expect(headerCss).not.toContain('search-suggestions');
-    expect(headerCss).not.toContain('search-help');
-    expect(headerCss).not.toContain('.workspace-header__overflow-group {');
+    expect(controlsCss).not.toContain('.kui-search-field {');
+    expect(controlsCss).not.toContain('search-suggestions');
+    expect(controlsCss).not.toContain('search-help');
+    expect(controlsCss).not.toContain('.workspace-header__overflow-group {');
     // More stays beside expanded search and retains the Up Next action (HS2-NZK4KA).
     expect(String(WorkspaceControls({ mode: 'list', searchOpen: true }))).toMatch(
       /class="kui-toolbar-control-group workspace-header__overflow-group"[^>]*data-show-below="480px"/,
@@ -362,8 +362,8 @@ describe('WorkspaceHeader', () => {
     expect(emptyTrash).toContain('data-action="open-empty-trash"');
     expect(emptyTrash).toContain('data-lucide="trash-2"');
     expect(emptyTrash).toContain('Empty Trash</span>');
-    expect(headerCss).not.toContain('workspace-header__text-action');
-    expect(headerCss).not.toContain('.workspace-header__text-action-label');
+    expect(controlsCss).not.toContain('workspace-header__text-action');
+    expect(controlsCss).not.toContain('.workspace-header__text-action-label');
     expect(shellCss).not.toContain('.kui-toolbar:has(.ticket-search-field');
   });
 
@@ -463,11 +463,23 @@ describe('WorkspaceHeader', () => {
     expect(markup).not.toContain('data-workspace-search="true"');
   });
 
+  it('registers WorkspaceControls as the sole owner of its shared styles (HS2-3D5CCR)', () => {
+    const headerPath = resolve(import.meta.dirname, 'workspace-header.tsx');
+    const controlsPath = resolve(import.meta.dirname, 'workspace-controls.tsx');
+    expect(existsSync(resolve(import.meta.dirname, 'workspace-header.css'))).toBe(false);
+    expect(readFileSync(headerPath, 'utf8')).not.toMatch(/^import ['"].+\.css['"];/m);
+    expect(readFileSync(controlsPath, 'utf8')).toContain("import './workspace-controls.css';");
+    const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../kerf.components.json'), 'utf8')) as {
+      components: Array<{ id: string; selection?: { styleSources?: string[] } }>;
+    };
+    const owners = catalog.components.filter((entry) =>
+      entry.selection?.styleSources?.includes('src/components/workspace-controls.css'),
+    );
+    expect(owners.map((entry) => entry.id)).toEqual(['workspace-controls']);
+  });
+
   it('keeps the view-mode switcher styles with WorkspaceControls (HS2-XK6HJ3)', () => {
     const css = readFileSync(resolve(import.meta.dirname, 'workspace-controls.css'), 'utf8');
-    expect(readFileSync(resolve(import.meta.dirname, 'workspace-header.css'), 'utf8')).not.toContain(
-      '.view-mode-switcher__',
-    );
     expect(css).toMatch(/\.view-mode-switcher__content \{[^}]*position: relative;/);
     expect(css).toMatch(
       /\.view-mode-switcher__badge \{[^}]*min-width: remify\(14\.4px\);[^}]*padding: remify\(1px\) remify\(5px\);/,
@@ -480,7 +492,7 @@ describe('WorkspaceHeader', () => {
   });
 
   it("leaves the disabled utility buttons to Kerf's ToolbarControlGroup (KF-FTADQT, HS2-0MH5V1)", () => {
-    const css = readFileSync(resolve(import.meta.dirname, 'workspace-header.css'), 'utf8');
+    const css = readFileSync(resolve(import.meta.dirname, 'workspace-controls.css'), 'utf8');
     expect(css).not.toContain(':disabled');
     expect(css).not.toContain('.workspace-header__utility-action');
     const empty = String(WorkspaceHeader({ projectName: 'Hot Sheet 2', mode: 'list' }));
@@ -616,34 +628,34 @@ describe('WorkspaceHeader', () => {
     );
     expect(markup).toContain('data-view-mode="notifications"');
     expect(markup).toContain('Show Notifications (7 pending)');
-    const headerCss = readFileSync(resolve(import.meta.dirname, 'workspace-header.css'), 'utf8');
+    const controlsCss = readFileSync(resolve(import.meta.dirname, 'workspace-controls.css'), 'utf8');
     // Kerf's icon-only Select owns the trigger width and centers it in the single group (HS2-06GDW3,
     // KF-Y3YZBE fixed in 5.0.0-beta.51), so the app sets neither a width nor a centering workaround.
-    expect(headerCss).not.toContain('.workspace-header__sort {');
-    expect(headerCss).not.toContain('KF-Y3YZBE');
+    expect(controlsCss).not.toContain('.workspace-header__sort {');
+    expect(controlsCss).not.toContain('KF-Y3YZBE');
     // The single sort group owns the pill; the Select combobox stays transparent so it does not
     // draw a second, shorter pill that pokes out of the group's rounding (HS2-W3VD53).
     // Kerf's borderless toolbar presentation keeps the combobox transparent inside the pill group.
-    expect(headerCss).not.toContain('.workspace-header__sort::part(');
+    expect(controlsCss).not.toContain('.workspace-header__sort::part(');
     // The focus ring is a single pill on the group (following its radius), not a mismatched ring on
     // the smaller inner combobox (HS2-M1DF1D).
     // The group's own pill shape (`shape="pill"`) carries the ring radius; no app radius rule.
     expect(markup).toMatch(/workspace-header__sort-group[^>]*data-shape="pill"/);
-    expect(headerCss).not.toMatch(/\.workspace-header__sort-group \{[^}]*border-radius/);
+    expect(controlsCss).not.toMatch(/\.workspace-header__sort-group \{[^}]*border-radius/);
     // Kerf paints the pill ring (`focusRing="outline"`); the app draws no ring of its own.
     expect(markup).toMatch(/workspace-header__sort-group[^>]*data-focus-ring="outline"/);
-    expect(headerCss).not.toContain('.workspace-header__sort-group:focus-within');
+    expect(controlsCss).not.toContain('.workspace-header__sort-group:focus-within');
     // The Select hands its focus ring to the group (`focusRingOwner="group"`).
     expect(markup).toMatch(
       /<kui-select[^>]*data-presentation="toolbar-borderless"[^>]*data-caret="false"[^>]*data-selected-presentation="icon-only"[^>]*data-focus-ring-owner="group"[^>]*name="workspace-sort"/,
     );
-    expect(headerCss).toContainSource(
+    expect(controlsCss).toContainSource(
       '.workspace-header__sort-group { --kui-select-selected-color: var(--kui-toolbar-control-color); }',
     );
-    expect(headerCss).not.toContain('.kui-select__custom-selected');
+    expect(controlsCss).not.toContain('.kui-select__custom-selected');
     // Kerf applies strict Toolbar content-width thresholds; the rail's More menu starts hidden
     // and appears when measured open search needs other controls to yield (HS2-HH1F6P).
-    expect(headerCss).not.toContain('@container kui-toolbar');
+    expect(controlsCss).not.toContain('@container kui-toolbar');
     expect(markup).toMatch(/view-mode-switcher"[^>]*data-hide-below="176px"/);
     expect(markup).toMatch(/workspace-header__sort-group"[^>]*data-hide-below="416px"/);
     expect(markup).toMatch(/workspace-header__utility-group"[^>]*data-hide-below="480px"/);
@@ -689,14 +701,14 @@ describe('WorkspaceHeader', () => {
     expect(railOpen).not.toContain('yield-to-expanded-sibling');
     expect(railOpen).not.toContain('--yield');
     expect(railOpen).toMatch(/class="kui-toolbar-control-group ticket-search-field"[^>]*data-expanded="true"/);
-    expect(headerCss).not.toContainSource('.workspace-header__sort-group { display: none; }');
+    expect(controlsCss).not.toContainSource('.workspace-header__sort-group { display: none; }');
     // An open search hides its sibling groups through Kerf's yield visibility, never through app
     // modifiers, by reading the search field's rendered state, or by styling it from this stylesheet
     // (HS2-0SARDD, HS2-8FS5BJ, HS2-DAMHD1).
-    expect(headerCss).not.toContain('--yield');
-    expect(headerCss).not.toContain('view-mode-switcher--rail');
-    expect(headerCss).not.toContain('ticket-search-field');
-    expect(headerCss).not.toContain('.workspace-header__identity {');
+    expect(controlsCss).not.toContain('--yield');
+    expect(controlsCss).not.toContain('view-mode-switcher--rail');
+    expect(controlsCss).not.toContain('ticket-search-field');
+    expect(controlsCss).not.toContain('.workspace-header__identity {');
   });
 });
 

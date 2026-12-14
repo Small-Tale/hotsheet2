@@ -189,9 +189,9 @@ describe('TerminalTicketRail', () => {
     expect(css).not.toContain('quick-ticket-composer');
     expect(css).not.toContain('notification-center');
     expect(css).not.toContain('.kui-');
-    const headerCss = readFileSync(new URL('./workspace-header.css', import.meta.url), 'utf8'),
+    const controlsCss = readFileSync(new URL('./workspace-controls.css', import.meta.url), 'utf8'),
       searchCss = readFileSync(new URL('./ticket-search-field.css', import.meta.url), 'utf8');
-    expect(headerCss).not.toContain('view-mode-switcher--rail');
+    expect(controlsCss).not.toContain('view-mode-switcher--rail');
     expect(searchCss).not.toContain('ticket-search-field--row');
     expect(css).not.toMatch(/ticket-inspector__header > \.kui-toolbar \{[^}]*padding-left/);
     // Kerf beta.62 balances the toolbar tracks itself (`centerAlign="balanced"`).
