@@ -98,7 +98,7 @@ async fn waiting_for_a_backlink_index_does_not_block_a_detail_read() {
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(detail.0.ticket.title, "Fast detail");
+    assert_eq!(detail.0.resolved.ticket.title, "Fast detail");
     assert!(
         held.active.load(Ordering::SeqCst),
         "detail waited for the backlink/index scan"
@@ -152,7 +152,7 @@ args = []
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(detail.0.ticket.title, "Fast detail");
+    assert_eq!(detail.0.resolved.ticket.title, "Fast detail");
     assert!(
         held.active.load(Ordering::SeqCst),
         "model discovery blocked the async worker"

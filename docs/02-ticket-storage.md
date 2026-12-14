@@ -687,7 +687,7 @@ released; an exact claim remains available to record CI results and complete or 
 the ticket. A CI failure in the ticket's own change stays with that ticket. An
 independent failure gets a prioritized follow-up bug linked from its completion note.
 
-#### Testing-phase time-left estimate (HS2-YDGM04)
+#### Started-phase duration estimates (HS2-YDGM04, HS2-9AP3M3)
 
 Those phase activity notes are the only timing source; no new storage is added.
 `hotsheet_ticketing::phase_timing` walks a ticket's activity notes in time order into
@@ -698,16 +698,23 @@ spans; a span still open is never a duration sample.
 
 - **Since:** `started_phase_since` on list rows and ticket details is the start of the
   still-open span when it matches the ticket's current phase (absent otherwise).
-- **Estimate:** the index keeps each ticket's closed `initial_testing` and
-  `final_testing` span durations (`phase_spans` table, rebuilt with the ticket row and
+- **Estimate:** the index keeps each ticket's closed spans for all six Started phases
+  (`phase_spans` table, rebuilt with the ticket row and
   invalidated by the existing change stream). List and detail responses compute the
   per-store median per phase, separately, and serve it as `started_phase_estimate_ms`
-  on Started tickets in that testing phase — only once the store has at least three
+  on Started tickets in that phase once the store has at least three
   closed spans of that phase. Trashed and moved tickets do not contribute.
 - **Display:** list rows, column cards, and the detail status line show a Lucide timer
+  for Initial Testing and Final Testing,
   with the time left (`~6m left`) beside the phase chip, and `Soon` once the phase runs
   past its typical duration, matching claim ETA rows. A local render tick updates the
-  countdown; it never issues network requests. Other providers carry no estimate.
+  countdown without issuing network requests. Other providers carry no store estimate.
+- **Checkout timeline:** the live ticket detail carries `checkout_phase_estimate_ms`
+  from the checkout's linked Git stores. Each completed, verified, or archived ticket
+  with a valid completion contributes one sample per phase. Repeated closed spans in
+  that phase are summed before taking the median across tickets. A corrupt file does
+  not contribute once detected. The timeline falls back to the live claim's ETA
+  when it has no usable project estimate (HS2-ST6RN1, HS2-9AP3M3).
 
 #### Phase-duration report (HS2-JS7E61)
 

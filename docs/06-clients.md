@@ -6633,8 +6633,11 @@ backlog`, `Re-enqueued`) while retaining the full durable note text and using th
   a spinner replaces its rail dot and its gap label shows the time left, this project's median
   duration of the current phase minus the time already in it (`~12m left`, `Soon` once overrun;
   the title names the typical duration). Without phase history it shows the claim's ETA, and
-  with neither only the spinner. The client reads the checkout's `GET /phase-report` once per
-  project, the first time it shows an actively worked ticket (HS2-ST6RN1).
+  with neither only the spinner. The checkout ticket detail supplies
+  `checkout_phase_estimate_ms` from indexed project history across linked Git stores.
+  Each eligible completed ticket contributes its total time in the phase, including repeated
+  visits. The timeline displays the estimate from that detail response
+  (HS2-ST6RN1, HS2-9AP3M3).
   Beside each step title a thin bar shows that step's slice of the ticket's total time, placed
   after the earlier steps' slices on a neutral track. A closed ticket uses its actual total and
   its final step has no bar; an open ticket's last step runs until now, and while it is actively

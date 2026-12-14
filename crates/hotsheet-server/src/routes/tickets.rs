@@ -278,7 +278,11 @@ pub(crate) fn list_entry_tickets(
         let locked = started.elapsed();
         let rows = index.query(&query)?;
         let queried = started.elapsed();
-        Ok((rows, index.typical_phase_durations()?, locked, queried))
+        let phases = rows
+            .iter()
+            .filter_map(hotsheet_ticketing::phase_timing::row_estimate_phase);
+        let typical = index.typical_phase_durations(phases)?;
+        Ok((rows, typical, locked, queried))
     })?;
     let unlocked = started.elapsed();
     let truncated = bound.finish(&mut rows)?;
@@ -469,21 +473,17 @@ pub(crate) fn apply_detail_claim_standing(entry: &StoreEntry, api: &mut ApiTicke
     hotsheet_ticketing::claim_gate::ClaimStandings::read(&entry.store).apply_ticket(api);
 }
 
-/// Give a git ticket detail the same testing-phase estimate as its list row (HS2-YDGM04).
+/// Give a Git ticket detail the same Started-phase estimate as its list row (HS2-9AP3M3).
 pub(crate) fn apply_detail_phase_estimate(
     entry: &StoreEntry,
     ticket: &Ticket,
     api: &mut ApiTicket,
 ) -> Result<(), ApiError> {
     if api.started_phase_since.is_some()
-        && ticket
-            .started_phase
-            .is_some_and(hotsheet_ticketing::phase_timing::is_estimated_phase)
+        && let Some(phase) = ticket.started_phase
     {
-        let typical = entry.read_index(hotsheet_index::Index::typical_phase_durations)?;
-        api.started_phase_estimate_ms = ticket
-            .started_phase
-            .and_then(|phase| typical.get(&phase).copied());
+        let typical = entry.read_index(|index| index.typical_phase_durations([phase]))?;
+        api.started_phase_estimate_ms = typical.get(&phase).copied();
     }
     Ok(())
 }

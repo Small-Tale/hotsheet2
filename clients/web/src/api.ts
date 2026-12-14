@@ -133,7 +133,6 @@ import {
   parsePermissionDecision,
   parsePermissionRequest,
   parsePermissionRule,
-  parsePhaseReport,
   parsePollResponse,
   parseProjectedTicketRows,
   parseProjectTypeView,
@@ -986,6 +985,8 @@ export type FeedbackDelivery =
 
 export interface FullTicket extends TicketRow {
   details: string;
+  /** Checkout median of completed tickets' time in this Started phase (HS2-9AP3M3). */
+  checkout_phase_estimate_ms?: number;
   /** Target was created, but its source link needs an idempotent repair. */
   follow_up_link_error?: string;
   blocked_reason?: string;
@@ -1978,10 +1979,6 @@ export interface AiCommandRun {
   reason?: string;
   ticket: FullTicket;
   run: CommandRun;
-}
-/** The phase report fields the client reads: each phase's median wall time (HS2-ST6RN1). */
-export interface PhaseReport {
-  phases: { phase: string; wall: { median_ms: number } }[];
 }
 export interface ActivityEvent {
   id: string;
@@ -3428,9 +3425,6 @@ export class Api {
       parseDuplicateBacklinks,
       `/checkouts/${encodeURIComponent(checkout)}/tickets/${encodeURIComponent(id)}/duplicate-backlinks`,
     );
-  /** Each phase's median wall time over the checkout's completed tickets, for timeline estimates (HS2-ST6RN1). */
-  checkoutPhaseReport = (checkout: string) =>
-    this.parsed(parsePhaseReport, `/checkouts/${encodeURIComponent(checkout)}/phase-report`);
   checkoutTicketUsage = (checkout: string, id: string) =>
     this.parsed(parseTicketUsage, `/checkouts/${encodeURIComponent(checkout)}/tickets/${encodeURIComponent(id)}/usage`);
   checkoutLegacyPermissionPreview = (checkout: string, source: string) =>

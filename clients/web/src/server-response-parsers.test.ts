@@ -822,6 +822,7 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
       },
     ],
     [parseStoredTicket, { ...ticket, store: '/s' }],
+    [parseStoredTicket, { ...ticket, store: '/s', checkout_phase_estimate_ms: 60_000 }],
     [parseStoredTicket.list, [{ ...ticket, store: '/s' }]],
     [parseTicket, { qualified_id: 'git:01', native_id: '01', connection_id: 'git', title: 'One', status: 'x' }],
     [
@@ -892,6 +893,8 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
     [parseFullTicket, { ...ticket, notes: undefined }],
     [parseFullTicket, { ...ticket, notes: [{ id: 'n1' }] }],
     [parseStoredTicket, { ...ticket, store: 7 }],
+    [parseStoredTicket, { ...ticket, store: '/s', checkout_phase_estimate_ms: '60000' }],
+    [parseStoredTicket, { ...ticket, store: '/s', checkout_phase_estimate_ms: -1 }],
     [parseStoredTicket.list, { ...ticket, store: '/s' }],
     [parseTicketRow, { title: 'no slug' }],
     [parseTicketRow, { slug: 'HS2-ONE', tags: 'a' }],

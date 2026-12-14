@@ -88,6 +88,7 @@ describe('ticket detail cache (HS2-4Q04Z9)', () => {
     expect(sameTicketRevision(shown, { ...shown })).toBe(true);
     expect(sameTicketRevision(shown, { ...shown, concurrency_token: 't2' })).toBe(false);
     expect(sameTicketRevision(shown, { ...shown, updated_at: 'later' })).toBe(false);
+    expect(sameTicketRevision(shown, { ...shown, checkout_phase_estimate_ms: 60_000 })).toBe(false);
     expect(sameTicketRevision(shown, { ...shown, notes: [{} as never] })).toBe(false);
     expect(sameTicketRevision(shown, { ...shown, attachments: [{} as never] })).toBe(false);
     expect(sameTicketRevision(shown, full('B'))).toBe(false);

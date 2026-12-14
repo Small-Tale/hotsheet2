@@ -131,6 +131,11 @@ holds it**. The probe takes a non-blocking exclusive SQLite lock (`locking_mode=
 WAL connection holds a shared lock on it. The file is unlinked while that lock is still held.
 A held file is kept for a later prune. Newer generations (a newer build that may be running)
 are never touched.
+Generation 31 (HS2-9AP3M3) rebuilds the closed spans for all six Started phases.
+The checkout timeline reads the requested phase from each linked Git store's index.
+The index groups repeated spans by ticket and includes only eligible completions.
+When reconciliation keeps a searchable row for a corrupt ticket file, it clears that
+row's phase-report eligibility until it can parse the file again.
 Several processes (the server, the CLI, the app's setup refresh) may open one file at once:
 each connection waits up to 30 s on a busy lock, the schema check and creation run in one
 `BEGIN IMMEDIATE` transaction so a concurrent opener re-reads the version the winner committed,

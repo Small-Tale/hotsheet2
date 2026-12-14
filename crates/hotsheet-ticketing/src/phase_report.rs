@@ -241,18 +241,23 @@ pub struct PhaseReport {
 /// When a ticket was completed, if that falls in `[since, until)`. Completed work is usually
 /// archived later, so an archived ticket with a completion time counts; a reopened ticket
 /// (back to Not Started/Started) does not.
-fn completed_in(
-    ticket: &Ticket,
-    since: Option<OffsetDateTime>,
-    until: Option<OffsetDateTime>,
-) -> Option<OffsetDateTime> {
+/// A completion eligible for phase history, before applying optional report bounds.
+pub fn reportable_completion(ticket: &Ticket) -> Option<OffsetDateTime> {
     if !matches!(
         ticket.status,
         Status::Completed | Status::Verified | Status::Archive
     ) {
         return None;
     }
-    let at = ticket.completed_at.as_ref()?.instant()?;
+    ticket.completed_at.as_ref()?.instant()
+}
+
+fn completed_in(
+    ticket: &Ticket,
+    since: Option<OffsetDateTime>,
+    until: Option<OffsetDateTime>,
+) -> Option<OffsetDateTime> {
+    let at = reportable_completion(ticket)?;
     let after = since.is_none_or(|since| at >= since);
     let before = until.is_none_or(|until| at < until);
     (after && before).then_some(at)

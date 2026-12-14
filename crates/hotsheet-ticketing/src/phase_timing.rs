@@ -3,9 +3,9 @@
 //! Every `started_phase` change appends an `activity` note
 //! (`Started phase changed from X to Y`), and leaving Started appends
 //! `Status changed from Started to Z`. Walking those notes in time order yields each
-//! ticket's phase spans without any new storage. Closed spans of the testing phases feed a
-//! per-store median that clients render as "time left in this phase"; the still-open span
-//! supplies when the ticket's current phase began.
+//! ticket's phase spans without changing the store format. Closed spans feed per-store
+//! medians, including the testing badges, and the still-open span supplies when the
+//! ticket's current phase began.
 
 use std::collections::HashMap;
 
@@ -13,15 +13,6 @@ use hotsheet_model::{NoteKind, StartedPhase, Status, Ticket, Timestamp};
 
 /// Fewest closed spans of a phase before its typical duration is offered as an estimate.
 pub const MIN_PHASE_SPANS_FOR_ESTIMATE: usize = 3;
-
-/// The phases whose remaining time is estimated.
-pub const ESTIMATED_PHASES: [StartedPhase; 2] =
-    [StartedPhase::InitialTesting, StartedPhase::FinalTesting];
-
-/// Whether a phase is one whose remaining time is estimated.
-pub fn is_estimated_phase(phase: StartedPhase) -> bool {
-    ESTIMATED_PHASES.contains(&phase)
-}
 
 /// One continuous stay in a Started phase. `end` is `None` while the span is still open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,11 +116,10 @@ pub fn started_phase_since(ticket: &Ticket) -> Option<Timestamp> {
         .map(|span| span.start)
 }
 
-/// Closed span durations of the estimated phases, for indexing.
-pub fn estimated_phase_durations(ticket: &Ticket) -> Vec<(StartedPhase, u64)> {
+/// Closed span durations of every Started phase, for indexing.
+pub fn closed_phase_durations(ticket: &Ticket) -> Vec<(StartedPhase, u64)> {
     phase_spans(ticket)
         .into_iter()
-        .filter(|span| is_estimated_phase(span.phase))
         .filter_map(|span| Some((span.phase, span.duration_ms()?)))
         .collect()
 }
@@ -148,36 +138,29 @@ pub fn median_ms(mut values: Vec<u64>) -> Option<u64> {
     })
 }
 
-/// Typical duration per estimated phase from closed spans, omitting phases with fewer than
-/// [`MIN_PHASE_SPANS_FOR_ESTIMATE`] spans.
-pub fn typical_phase_durations(
-    spans: impl IntoIterator<Item = (StartedPhase, u64)>,
-) -> HashMap<StartedPhase, u64> {
-    let mut by_phase: HashMap<StartedPhase, Vec<u64>> = HashMap::new();
-    for (phase, duration) in spans {
-        if is_estimated_phase(phase) {
-            by_phase.entry(phase).or_default().push(duration);
-        }
+/// Per-store median of closed spans once enough timing history exists.
+pub fn typical_phase_duration(values: Vec<u64>) -> Option<u64> {
+    if values.len() < MIN_PHASE_SPANS_FOR_ESTIMATE {
+        return None;
     }
-    by_phase
+    median_ms(values)
+}
+
+/// The current phase whose estimate can be shown on a row.
+pub fn row_estimate_phase(row: &crate::TicketRow) -> Option<StartedPhase> {
+    if row.status.as_deref() != Some("started") || row.started_phase_since.is_none() {
+        return None;
+    }
+    let key = row.started_phase.as_deref()?;
+    crate::phase_report::PHASES
         .into_iter()
-        .filter(|(_, values)| values.len() >= MIN_PHASE_SPANS_FOR_ESTIMATE)
-        .filter_map(|(phase, values)| Some((phase, median_ms(values)?)))
-        .collect()
+        .find(|&phase| crate::phase_report::phase_key(phase) == key)
 }
 
 /// Fill a list row's typical-duration estimate from per-store typical durations.
 pub fn apply_phase_estimate(row: &mut crate::TicketRow, typical: &HashMap<StartedPhase, u64>) {
-    row.started_phase_estimate_ms = None;
-    if row.status.as_deref() != Some("started") || row.started_phase_since.is_none() {
-        return;
-    }
-    let phase = match row.started_phase.as_deref() {
-        Some("initial_testing") => StartedPhase::InitialTesting,
-        Some("final_testing") => StartedPhase::FinalTesting,
-        _ => return,
-    };
-    row.started_phase_estimate_ms = typical.get(&phase).copied();
+    row.started_phase_estimate_ms =
+        row_estimate_phase(row).and_then(|phase| typical.get(&phase).copied());
 }
 
 #[cfg(test)]
@@ -221,7 +204,15 @@ mod tests {
             ),
             (
                 "2026-10-01T00:00:00Z",
-                "Started phase changed from Unspecified to Working",
+                "Started phase changed from Unspecified to Analyzing",
+            ),
+            (
+                "2026-10-01T00:01:00Z",
+                "Started phase changed from Analyzing to Planning",
+            ),
+            (
+                "2026-10-01T00:02:00Z",
+                "Started phase changed from Planning to Working",
             ),
             (
                 "2026-10-01T00:10:00Z",
@@ -240,15 +231,19 @@ mod tests {
                 "Status changed from Started to Completed",
             ),
         ]);
-        let durations = estimated_phase_durations(&t);
+        let durations = closed_phase_durations(&t);
         assert_eq!(
             durations,
             vec![
+                (StartedPhase::Analyzing, MIN),
+                (StartedPhase::Planning, MIN),
+                (StartedPhase::Working, 8 * MIN),
                 (StartedPhase::InitialTesting, 6 * MIN),
+                (StartedPhase::Integrating, 2 * MIN),
                 (StartedPhase::FinalTesting, 12 * MIN)
             ]
         );
-        assert_eq!(phase_spans(&t).len(), 4);
+        assert_eq!(phase_spans(&t).len(), 6);
         assert!(phase_spans(&t).iter().all(|span| span.end.is_some()));
     }
 
@@ -277,9 +272,10 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            estimated_phase_durations(&t),
+            closed_phase_durations(&t),
             vec![
                 (StartedPhase::InitialTesting, 5 * MIN),
+                (StartedPhase::Working, 15 * MIN),
                 (StartedPhase::InitialTesting, 4 * MIN)
             ]
         );
@@ -320,7 +316,7 @@ mod tests {
         regular.text = "Status changed from Started to Completed".into();
         t.notes.push(regular);
         assert_eq!(
-            estimated_phase_durations(&t),
+            closed_phase_durations(&t),
             vec![(StartedPhase::FinalTesting, 9 * MIN)]
         );
     }
@@ -342,7 +338,7 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            estimated_phase_durations(&t),
+            closed_phase_durations(&t),
             vec![(StartedPhase::FinalTesting, 3 * MIN)]
         );
     }
@@ -355,27 +351,12 @@ mod tests {
         assert_eq!(median_ms(vec![1, 2, 3, 4]), Some(2));
         assert_eq!(median_ms(vec![3, 4]), Some(3));
         assert_eq!(median_ms(vec![u64::MAX, u64::MAX]), Some(u64::MAX));
-        let two = [
-            (StartedPhase::InitialTesting, 1),
-            (StartedPhase::InitialTesting, 3),
-        ];
-        assert!(typical_phase_durations(two).is_empty());
-        let typical = typical_phase_durations([
-            (StartedPhase::InitialTesting, 10),
-            (StartedPhase::InitialTesting, 30),
-            (StartedPhase::InitialTesting, 20),
-            (StartedPhase::FinalTesting, 7),
-            (StartedPhase::Working, 1),
-            (StartedPhase::Working, 1),
-            (StartedPhase::Working, 1),
-        ]);
-        assert_eq!(typical.get(&StartedPhase::InitialTesting), Some(&20));
-        assert_eq!(typical.get(&StartedPhase::FinalTesting), None);
-        assert_eq!(typical.get(&StartedPhase::Working), None);
+        assert_eq!(typical_phase_duration(vec![1, 3]), None);
+        assert_eq!(typical_phase_duration(vec![10, 30, 20]), Some(20));
     }
 
     #[test]
-    fn row_estimate_requires_started_testing_phase_with_since() {
+    fn row_estimate_requires_started_phase_with_since() {
         let mut typical = HashMap::new();
         typical.insert(StartedPhase::FinalTesting, 42);
         let mut t = ticket(&[(
@@ -391,6 +372,10 @@ mod tests {
         );
         apply_phase_estimate(&mut row, &typical);
         assert_eq!(row.started_phase_estimate_ms, Some(42));
+        typical.insert(StartedPhase::Working, 64);
+        row.started_phase = Some("working".into());
+        apply_phase_estimate(&mut row, &typical);
+        assert_eq!(row.started_phase_estimate_ms, Some(64));
         row.started_phase = Some("initial_testing".into());
         apply_phase_estimate(&mut row, &typical);
         assert_eq!(row.started_phase_estimate_ms, None);

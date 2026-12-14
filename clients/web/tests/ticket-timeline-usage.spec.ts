@@ -336,7 +336,7 @@ for (const width of [1280, 390])
   });
 
 /** Open the Timeline of a ticket a worker is actively on: Working for 10 minutes, a 25-minute
- * Working median in the phase report (HS2-ST6RN1, HS2-TE86WX). */
+ * checkout Working median in its detail (HS2-ST6RN1, HS2-TE86WX, HS2-9AP3M3). */
 async function openLiveTimeline(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 });
   await mockProject(page);
@@ -362,6 +362,8 @@ async function openLiveTimeline(page: Page, width: number) {
       json: {
         ...full,
         ...claimed,
+        started_phase_estimate_ms: 60 * 60_000,
+        checkout_phase_estimate_ms: 25 * 60_000,
         created_at: at(-45),
         notes: [
           activity('N1', at(-40), 'Status changed from Not Started to Started'),
@@ -371,25 +373,9 @@ async function openLiveTimeline(page: Page, width: number) {
       },
     }),
   );
-  // The project's phase medians come from the phase report: Working typically takes 25 minutes.
   await page.route('**/phase-report', (route) => {
     phaseReports.push(new URL(route.request().url()).pathname);
-    return route.fulfill({
-      json: {
-        completed_tickets: 4,
-        tickets_with_phases: 4,
-        phases: [
-          {
-            phase: 'working',
-            label: 'Working',
-            tickets: 4,
-            wall: { median_ms: 25 * 60_000, p75_ms: 0, p90_ms: 0, total_ms: 0 },
-            active: { median_ms: 0, p75_ms: 0, p90_ms: 0, total_ms: 0 },
-          },
-        ],
-        tickets: [],
-      },
-    });
+    return route.abort();
   });
   await page.goto('/');
   await openMockedProject(page);
@@ -410,8 +396,7 @@ for (const width of [1280, 390]) {
       'title',
       'This phase typically takes about 25m',
     );
-    // The report loads once for the project, through the checkout-scoped route.
-    expect(phaseReports).toEqual(['/__hotsheet/project-api/demo/checkouts/demo/phase-report']);
+    expect(phaseReports).toEqual([]);
     // The spinner sits on the rail where the dot was, inside the panel.
     const placement = await stage.evaluate((node) => {
       const spinner = node.querySelector('.ticket-timeline__progress')!.getBoundingClientRect(),

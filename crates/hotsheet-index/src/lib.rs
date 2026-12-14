@@ -8,10 +8,11 @@
 //! from the user-facing blocked reason, created/updated date-range filters, and keyset
 //! pagination through `TicketQuery::page_after` (HS2-89/HS2-T84F9F/HS2-TCDTCH).
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use hotsheet_model::timestamp::TimestampSortKey;
-use hotsheet_model::{Ticket, Timestamp, Ulid, parse_file};
+use hotsheet_model::{StartedPhase, Ticket, Timestamp, Ulid, parse_file};
 use hotsheet_ticketing::search_expression::{
     CheckoutSearchContext, CommitReferences, DueComparison, SearchDueBound,
 };
@@ -28,8 +29,9 @@ use sha2::{Digest, Sha256};
 /// creator column, HS2-9FPHWY; 23: group columns, HS2-PDSHNN; 24: `group_key` holds a group
 /// id or a legacy name key, HS2-9KZSD4; 25: the claim host column, HS2-DQJPW0; 26: notes
 /// infer feedback only from a line-start marker, HS2-RG6Z9H; 27: the milestone link and own
-/// due date columns, HS2-A820C1; 28: timestamp sort keys, HS2-6G4M4D).
-const SCHEMA_VERSION: i64 = 30;
+/// due date columns, HS2-A820C1; 28: timestamp sort keys, HS2-6G4M4D; 31: all
+/// Started-phase spans and report eligibility, HS2-9AP3M3).
+const SCHEMA_VERSION: i64 = 31;
 const COMPARE_TIMESTAMP_BOUND: &str = "hotsheet_compare_timestamp_bound";
 const CREATED_ORDER_SQL: &str = "t.created_sort_key";
 const UPDATED_ORDER_SQL: &str = "t.updated_sort_key";
@@ -137,6 +139,7 @@ CREATE TABLE tickets (
   attachment_names_json TEXT NOT NULL DEFAULT '[]',
   has_media_annotation INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT, updated_at TEXT, completed_at TEXT, verified_at TEXT,
+  phase_report_eligible INTEGER NOT NULL DEFAULT 0,
   created_sort_key BLOB NOT NULL, updated_sort_key BLOB NOT NULL,
   claimed_by      TEXT, claim_lease_expires_at TEXT, claim_eta_at TEXT, claim_started_at TEXT, worker_label TEXT, claim_host TEXT, claim_count INTEGER DEFAULT 0,
   latest_confidence INTEGER,
@@ -152,7 +155,7 @@ CREATE INDEX idx_tickets_milestone ON tickets(store_id, milestone_id)
 CREATE INDEX idx_tickets_duplicate_target ON tickets(store_id, duplicate_of)
   WHERE close_reason = 'duplicate';
 CREATE TABLE phase_spans (store_id TEXT NOT NULL, ticket_id TEXT NOT NULL, phase TEXT NOT NULL, duration_ms INTEGER NOT NULL);
-CREATE INDEX idx_phase_spans ON phase_spans(store_id, phase);
+CREATE INDEX idx_phase_spans ON phase_spans(store_id, phase, ticket_id);
 CREATE INDEX idx_phase_spans_ticket ON phase_spans(store_id, ticket_id);
 CREATE TABLE tags (store_id TEXT, ticket_id TEXT, tag TEXT);
 CREATE INDEX idx_tags ON tags(store_id, tag);
@@ -856,12 +859,12 @@ impl Index {
     }
 
     /// Record the bytes currently present for an already-indexed ticket without
-    /// replacing its last healthy searchable projection. This lets callers retain a
-    /// usable stale row for an unparseable file while still detecting a later repair,
-    /// even when the repair restores the exact previous healthy bytes.
+    /// replacing its last healthy searchable projection. The stale row remains
+    /// searchable, but cannot supply a phase-report sample while the source is
+    /// unparseable. Even a repair that restores the prior bytes triggers an upsert.
     pub fn record_source_hash(&self, id: &Ulid, content_hash: &str) -> Result<(), IndexError> {
         self.conn.execute(
-            "UPDATE tickets SET content_hash=?1 WHERE store_id=?2 AND id=?3",
+            "UPDATE tickets SET content_hash=?1,phase_report_eligible=0 WHERE store_id=?2 AND id=?3",
             params![content_hash, self.store_id, id.to_string()],
         )?;
         self.note_written(&id.to_string())
@@ -927,6 +930,8 @@ impl Index {
     ) -> Result<(), IndexError> {
         let id = t.id.to_string();
         let feedback_needed = t.feedback_needed() as i64;
+        let phase_report_eligible =
+            hotsheet_ticketing::phase_report::reportable_completion(t).is_some();
         let tags_json = serde_json::to_string(&t.tags).unwrap_or_else(|_| "[]".into());
         let blocked_json = serde_json::to_string(
             &t.blocked_by
@@ -947,8 +952,8 @@ impl Index {
             "INSERT INTO tickets(store_id,id,slug,title,details,category,priority,priority_rank,\
              status,status_rank,close_reason,duplicate_of,closed_at,up_next,tags_json,blocked_by_json,blocked_reason,\
              attachment_names_json,created_at,updated_at,completed_at,verified_at,claimed_by,claim_lease_expires_at,\
-             worker_label,claim_count,file_path,content_hash,feedback_needed,has_media_annotation,legacy_number,claim_eta_at,claim_started_at,latest_confidence,started_phase,started_phase_since,created_by_json,group_name,group_key,claim_host,milestone_id,due_on,created_sort_key,updated_sort_key) \
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44) \
+             worker_label,claim_count,file_path,content_hash,feedback_needed,has_media_annotation,legacy_number,claim_eta_at,claim_started_at,latest_confidence,started_phase,started_phase_since,created_by_json,group_name,group_key,claim_host,milestone_id,due_on,created_sort_key,updated_sort_key,phase_report_eligible) \
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42,?43,?44,?45) \
              ON CONFLICT(store_id,id) DO UPDATE SET \
              slug=excluded.slug,title=excluded.title,details=excluded.details,category=excluded.category,\
              priority=excluded.priority,priority_rank=excluded.priority_rank,status=excluded.status,\
@@ -964,7 +969,8 @@ impl Index {
              started_phase_since=excluded.started_phase_since,created_by_json=excluded.created_by_json,\
              group_name=excluded.group_name,group_key=excluded.group_key,claim_host=excluded.claim_host,\
              milestone_id=excluded.milestone_id,due_on=excluded.due_on,\
-             created_sort_key=excluded.created_sort_key,updated_sort_key=excluded.updated_sort_key",
+             created_sort_key=excluded.created_sort_key,updated_sort_key=excluded.updated_sort_key,\
+             phase_report_eligible=excluded.phase_report_eligible",
             params![
                 self.store_id, id, t.slug, t.title, t.details, t.category,
                 enum_str(&t.priority), priority_rank(t.priority) as i64,
@@ -986,15 +992,16 @@ impl Index {
                 t.milestone, t.due_on,
                 timestamp_sort_blob(t.created_at.sort_key()),
                 timestamp_sort_blob(t.updated_at.sort_key()),
+                phase_report_eligible,
             ],
         )?;
 
-        // Closed testing-phase spans feed the per-store typical durations (HS2-YDGM04).
+        // Closed spans feed per-store estimates and the checkout timeline (HS2-9AP3M3).
         self.conn.execute(
             "DELETE FROM phase_spans WHERE store_id=?1 AND ticket_id=?2",
             params![self.store_id, id],
         )?;
-        for (phase, duration_ms) in hotsheet_ticketing::phase_timing::estimated_phase_durations(t) {
+        for (phase, duration_ms) in hotsheet_ticketing::phase_timing::closed_phase_durations(t) {
             self.conn.execute(
                 "INSERT INTO phase_spans(store_id,ticket_id,phase,duration_ms) VALUES(?1,?2,?3,?4)",
                 params![self.store_id, id, enum_str(&phase), duration_ms as i64],
@@ -1163,28 +1170,57 @@ impl Index {
         self.note_written(&id)
     }
 
-    /// Typical (median) duration per estimated Started phase across this store's indexed
-    /// closed spans, omitting phases with too little history (HS2-YDGM04). Live tickets
-    /// only: trashed and moved tombstones do not contribute.
+    /// Typical duration of each requested phase in this store. Omits phases with too
+    /// little history and ignores trashed or moved tickets (HS2-YDGM04, HS2-9AP3M3).
     pub fn typical_phase_durations(
         &self,
-    ) -> Result<std::collections::HashMap<hotsheet_model::StartedPhase, u64>, IndexError> {
+        phases: impl IntoIterator<Item = StartedPhase>,
+    ) -> Result<HashMap<StartedPhase, u64>, IndexError> {
+        let phases: HashSet<_> = phases.into_iter().collect();
+        let mut typical = HashMap::new();
+        if phases.is_empty() {
+            return Ok(typical);
+        }
         let mut stmt = self.conn.prepare(
-            "SELECT p.phase, p.duration_ms FROM phase_spans p JOIN tickets t \
+            "SELECT p.duration_ms FROM phase_spans p CROSS JOIN tickets t \
              ON t.store_id=p.store_id AND t.id=p.ticket_id \
-             WHERE p.store_id=?1 AND t.status NOT IN ('deleted','moved')",
+             WHERE p.store_id=?1 AND p.phase=?2 AND p.duration_ms>=0 \
+             AND t.status NOT IN ('deleted','moved')",
         )?;
-        let spans = stmt
-            .query_map(params![self.store_id], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(hotsheet_ticketing::phase_timing::typical_phase_durations(
-            spans.into_iter().filter_map(|(phase, duration)| {
-                let phase = serde_json::from_value(serde_json::Value::String(phase)).ok()?;
-                Some((phase, u64::try_from(duration).ok()?))
-            }),
-        ))
+        for phase in phases {
+            let key = hotsheet_ticketing::phase_report::phase_key(phase);
+            let values = stmt
+                .query_map(params![self.store_id, key], |row| row.get::<_, u64>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            if let Some(duration) = hotsheet_ticketing::phase_timing::typical_phase_duration(values)
+            {
+                typical.insert(phase, duration);
+            }
+        }
+        Ok(typical)
+    }
+
+    /// Wall time in one phase, summed per ticket eligible for the unbounded phase
+    /// report. The checkout combines samples from its linked stores before finding
+    /// the median, so a store with one ticket contributes only one sample.
+    pub fn completed_phase_durations(&self, phase: StartedPhase) -> Result<Vec<u64>, IndexError> {
+        // Start with the requested phase's indexed range, in ticket order, even when
+        // statistics would favor scanning the ticket table and regrouping its matches.
+        let mut stmt = self.conn.prepare(
+            "SELECT SUM(p.duration_ms) FROM phase_spans p CROSS JOIN tickets t \
+             ON t.store_id=p.store_id AND t.id=p.ticket_id \
+             WHERE p.store_id=?1 AND p.phase=?2 AND t.phase_report_eligible=1 \
+             GROUP BY p.ticket_id",
+        )?;
+        Ok(stmt
+            .query_map(
+                params![
+                    self.store_id,
+                    hotsheet_ticketing::phase_report::phase_key(phase)
+                ],
+                |row| row.get::<_, u64>(0),
+            )?
+            .collect::<Result<Vec<_>, _>>()?)
     }
 
     /// Drop all rows and rebuild from a full store walk. Always safe (disposable).
