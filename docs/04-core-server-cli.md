@@ -2417,6 +2417,39 @@ The help output also lists `jobs` as an alias for `job`.
 The internal `merge-driver` command is hidden from help and reserved for
 [the store's Git merge drivers](02-ticket-storage.md#27-concurrency--automatic-conflict-resolution).
 
+### 4.4.2 Attach evidence to a Git-store ticket (HS2-T2824S)
+
+Group proof files under one durable batch ID and label their purpose separately
+from their filenames.
+
+```sh
+hotsheet-cli -C ./tickets.hs2 attach "$ticket" proof.png checks.txt \
+  --batch-label "Verification" --purpose correctness_evidence --json
+```
+
+This labels both attachments as `correctness_evidence` in the same batch. The
+other supported purposes are `problem_evidence`, `reference`, and `other`.
+Without `--batch-id`, the CLI assigns one for the invocation. Supply the same
+batch ID when adding more files to an existing batch. `--json` returns each
+file's stable `id` and `filename`. `hotsheet-cli -C ./tickets.hs2 show "$ticket"`
+displays the persisted attachment metadata.
+
+To reclassify an existing attachment, pass its returned ID and the complete
+replacement descriptor.
+
+```sh
+hotsheet-cli -C ./tickets.hs2 attachment-metadata "$ticket" \
+  --attachment "$attachment_id" --file metadata.json
+```
+
+`metadata.json` can contain `batch_id`, `batch_label`, `actor`, and `purpose`.
+Preserve the current batch and actor fields in the object when changing only its
+purpose. The command replaces all four optional fields on the selected
+attachments, so an omitted field is cleared and `{}` clears them all. A
+`batch_label` requires a `batch_id`. Repeat `--attachment` for multiple IDs or
+use `--file -` to read JSON from standard input. The metadata edit keeps the
+attachment IDs, filenames, and file contents.
+
 ## 4.5 How the three stay consistent
 
 The versioned shared development policy (HS2-BF79YX) is described in
