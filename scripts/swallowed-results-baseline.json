@@ -85,7 +85,6 @@
     "crates/hotsheet-server/src/routes/terminals/launch.rs": 3,
     "crates/hotsheet-server/src/routes/ticket_terminals.rs": 2,
     "crates/hotsheet-server/src/tls.rs": 4,
-    "crates/hotsheet-server/src/watcher.rs": 4,
     "crates/hotsheet-sync/src/wake.rs": 1,
     "crates/hotsheet-terminals/src/broker.rs": 2,
     "crates/hotsheet-terminals/src/terminal.rs": 1,

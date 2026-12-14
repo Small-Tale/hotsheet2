@@ -744,6 +744,7 @@ fn spawn_watcher_in_scope_with_startup_hooks(
                 // answered by the startup proof's reconcile.
                 let verify_tx = std::sync::Mutex::new(signal_tx.clone());
                 let verifier: hotsheet_index::FreshnessVerifier = Arc::new(move || {
+                    // The supervisor can exit before a retained verifier asks for another scan.
                     let _ = verify_tx.lock_or_recover().send(SupervisorSignal::Verify);
                 });
                 {
@@ -789,6 +790,7 @@ fn spawn_watcher_in_scope_with_startup_hooks(
                         hotsheet_jobs::watch::RootWatch::start(&store_root, move || {
                             root_deliveries.fetch_add(1, Ordering::SeqCst);
                             root_invalidation.invalidate();
+                            // Invalidation already happened. Only the live supervisor rearms this watch.
                             let _ = root_rearm.send(SupervisorSignal::Root(WatchRootSignal {
                                 root_removed: true,
                                 tickets_removed: false,
@@ -820,6 +822,7 @@ fn spawn_watcher_in_scope_with_startup_hooks(
                             if signal.root_removed || signal.tickets_removed {
                                 removal.invalidate();
                             }
+                            // This rearm wake is useful only while the supervisor is receiving.
                             let _ = rearm_tx.send(SupervisorSignal::Root(signal));
                         }
                         // A probe proves the stream; it is never a store change (HS2-190GDZ).
@@ -2243,6 +2246,7 @@ pub(crate) fn run_native_repository_monitor_with(
                         {
                             let tx = tx.clone();
                             move |result| {
+                                // The repository monitor may stop while the in-process stream delivers.
                                 let _ = tx.send(result);
                             }
                         },
