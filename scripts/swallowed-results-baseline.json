@@ -67,8 +67,6 @@
     "crates/hotsheet-server/src/automation.rs": 1,
     "crates/hotsheet-server/src/ci_follow.rs": 1,
     "crates/hotsheet-server/src/dist_work_loop.rs": 1,
-    "crates/hotsheet-server/src/host_health/live_cpu.rs": 1,
-    "crates/hotsheet-server/src/host_health/live_hardware.rs": 1,
     "crates/hotsheet-server/src/host_health/source.rs": 1,
     "crates/hotsheet-server/src/lib.rs": 1,
     "crates/hotsheet-server/src/main.rs": 4,

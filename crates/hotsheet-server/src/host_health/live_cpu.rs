@@ -382,6 +382,7 @@ pub(crate) async fn get_live_cpu(
     );
     let mut receiver = live.frame.subscribe();
     let newer = receiver.wait_for(|frame| frame.seq > after);
+    // HS2-7FRKK0: a new frame, timeout or closed watch all lead to the current frame.
     let _ = tokio::time::timeout(timeout, newer).await;
     let frame = live.frame.borrow().clone();
     axum::Json(frame)
