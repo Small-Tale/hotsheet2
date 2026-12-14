@@ -295,6 +295,16 @@ export function webPolicyTestStage(changes, tests, binary = []) {
   };
 }
 
+const GIT_SPAWN_POLICY = 'crates/hotsheet-ticketing/tests/no_bare_git_spawn.rs';
+// HS2-1KB0SX: the existing Rust launch assertion scans these source trees, including its
+// fake-agent fixture in the terminals tree.
+const LAUNCHING_RUST_SOURCES = [
+  'crates/hotsheet-aitools/src/',
+  'crates/hotsheet-cli/src/',
+  'crates/hotsheet-server/src/',
+  'crates/hotsheet-terminals/src/',
+];
+
 /**
  * HS2-VDYCMQ: these Rust tests read source inventories instead of linking a crate.
  * The local floor runs the existing exact assertions via rustc, even on a cold Cargo cache.
@@ -311,7 +321,7 @@ export function rustSourcePolicyStage(changes) {
   if (
     sources.some(
       (path) =>
-        path === 'crates/hotsheet-ticketing/tests/no_bare_git_spawn.rs' ||
+        path === GIT_SPAWN_POLICY ||
         (path.startsWith('crates/hotsheet-ticketing/src/') &&
           path !== 'crates/hotsheet-ticketing/src/git.rs' &&
           !/(?:\/tests|_tests)\.rs$/u.test(path)),
@@ -319,6 +329,12 @@ export function rustSourcePolicyStage(changes) {
   ) {
     policies.push('ticketing-git-execution');
     reasons.push('HS2-VDYCMQ: the ticketing production Git execution inventory changed');
+  }
+  if (
+    sources.some((path) => path === GIT_SPAWN_POLICY || LAUNCHING_RUST_SOURCES.some((root) => path.startsWith(root)))
+  ) {
+    policies.push('scrubbed-process-launch');
+    reasons.push('HS2-1KB0SX: the scrubbed process-launch source inventory changed');
   }
   return {
     cwd: '.',
