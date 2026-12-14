@@ -67,16 +67,17 @@ integrate serially and bound host-only test load.
 
 ## Ticket verification and push policy
 
-Push policy: `push-per-ticket`. The maintainer has authorized routine
-fast-forward pushes of verified ticket commits to `origin/main`; do not ask
-again. Preserve local edits in a clean worktree. Use `scripts/check.sh --plan`
-to inspect affected checks and `scripts/check.sh` at the ticket/integration
-boundary. `scripts/push.sh` requires an exact-tree receipt outside the explicit
-deviations below. When CI is available, read covering `main` CI with
+Push policy: `push-per-batch` (HS2-353K21). Before throttling, main CI ran
+83–93 times daily at about 251 runner-minutes each. The maintainer authorizes
+verified fast-forward pushes to `origin/main`. Hold gated commits until queue
+drain or 60 minutes after the last main push. Use a clean worktree.
+Plan with `scripts/check.sh --plan` and gate each ticket with `scripts/check.sh`.
+`scripts/push.sh` requires an exact-tree receipt outside the deviations below.
+When CI is available, read covering `main` CI with
 `node scripts/ci-gate.mjs status --covers <full-sha>` and name deferred
 checks and the green covering main CI run in the completion note. A Platforms
-run is never a ticket's CI gate. The workflow skill and
-`docs/29-affected-local-verification.md` own command details and risk selection.
+run is never a ticket's CI gate. See the workflow skill and
+`docs/29-affected-local-verification.md`.
 
 **CI outage fallback (HS2-8C276F).** When the maintainer or provider reports
 that CI is unavailable, or required runs cannot be started or checked because

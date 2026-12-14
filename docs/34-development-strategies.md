@@ -105,6 +105,34 @@ can dispatch the run. The covering check reads the newest green run. The
 `integration` branch and pull requests get one group per commit, so every
 staged SHA still has its own run.
 
+## Main push timing (HS2-353K21)
+
+The Hot Sheet 2 shared `push_policy` is `push-per-batch`. Before the December 9
+cadence change, main triggered 83–93 full runs a day at about 251 runner-minutes
+per run. From December 13 at 02:38:05 UTC to December 14 at 02:38:05 UTC, the
+project recorded 10 full runs and 122 push-triggered `CI quick` runs. Of those
+quick runs, 84 were cancelled. Fewer main updates reduce that per-push churn.
+
+Gate each ticket under its effective strategy and record its local commit in
+the ticket before holding the clean series. Flush it at queue drain and before
+ending the session. While
+the queue remains active, wait at least 60 minutes from the last main push
+before flushing another series. This is queue guidance because the operator
+knows when the queue drains.
+
+Use the regular protected `scripts/push.sh` to publish the clean series and
+verify the remote. CI First still selects serial integration. An active serial
+coordinator's single-assignment fence still applies. Publishing a held series
+through the ordinary main path requires authority for that checkout and no
+conflicting integration fence. The separate `batch` and `ci-staged` integration
+modes retain their own commands and gate requirements.
+
+After verifying each ticket's commit on remote main, set that ticket to
+`final_testing`, record its own `CI gate commit: <full-sha>`, and release it.
+A full green main CI run may cover every published ticket in the series by
+ancestry. Confirm coverage separately for each recorded commit. Existing
+receipt rules and red-CI attribution continue to apply.
+
 ## Cooperative publication ownership (HS2-BZ36JS)
 
 This opt-in protects managed publication to this repository's `origin` branches `main` and `integration`. Install the current tracked Git hooks in every participating clone and set `git config --local hotsheet.managedPublication true` in each. Linked worktrees share that clone's setting and identity. Ordinary publication in clones with the opt-in unset follows the existing strategy. Other staging branch names and remote aliases are outside this pilot.

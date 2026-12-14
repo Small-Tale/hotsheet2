@@ -57,7 +57,8 @@
     ],
     "default": "ci-staged"
   },
-  "push_policy": "push-per-ticket",
+  "push_policy": "push-per-batch",
+  "push_policy_reason": "Before full-CI throttling, main triggered 83–93 daily full CI runs at about 251 runner-minutes each (HS2-353K21).",
   "terminals": [
     {
       "command": "{{aiCommand}}",
