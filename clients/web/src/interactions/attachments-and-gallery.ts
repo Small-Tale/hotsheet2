@@ -50,6 +50,7 @@ import { listenForDesktopRecovery } from '../desktop-recovery-flush';
 import { flushDraftInputs } from '../draft-input-coalescing';
 import { featureOn } from '../feature-areas';
 import {
+  ANNOTATION_EXTENT,
   clampAnnotationCoordinate,
   drawGalleryAnnotation,
   type GalleryAnnotationTool,
@@ -57,7 +58,7 @@ import {
   pickGalleryAnnotation,
   translateGalleryAnnotation,
 } from '../gallery-annotation-editor';
-import { galleryGestureAnnotation } from '../gallery-annotation-gesture';
+import { galleryAnnotationNudgeDelta, galleryGestureAnnotation } from '../gallery-annotation-gesture';
 import { galleryCropFromDrag } from '../gallery-crop';
 import { galleryDragModifiers } from '../gallery-drag-modifiers';
 import {
@@ -732,8 +733,8 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
   }
   function annotationPoint(event: PointerEvent, surface: DOMRect) {
     return {
-      x: clampAnnotationCoordinate(((event.clientX - surface.left) * 10_000) / surface.width),
-      y: clampAnnotationCoordinate(((event.clientY - surface.top) * 10_000) / surface.height),
+      x: clampAnnotationCoordinate(((event.clientX - surface.left) * ANNOTATION_EXTENT) / surface.width),
+      y: clampAnnotationCoordinate(((event.clientY - surface.top) * ANNOTATION_EXTENT) / surface.height),
     };
   }
   lifetime.add(
@@ -1009,8 +1010,8 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
                   ),
                 ),
                 point,
-                (7 * 10_000) / surface.width,
-                (7 * 10_000) / surface.height,
+                (7 * ANNOTATION_EXTENT) / surface.width,
+                (7 * ANNOTATION_EXTENT) / surface.height,
               );
         if (annotation && attachmentGalleryTool.value === 'select') {
           event.preventDefault();
@@ -1116,8 +1117,8 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
           !galleryGestureLargeEnough(
             gesture.tool,
             points,
-            gesture.surface.width / 10_000,
-            gesture.surface.height / 10_000,
+            gesture.surface.width / ANNOTATION_EXTENT,
+            gesture.surface.height / ANNOTATION_EXTENT,
           )
         ) {
           attachmentGalleryAnnotations.value = gesture.before;
@@ -1162,8 +1163,8 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
           )
         : rect.top + rect.height / 2,
       center = {
-        x: clampAnnotationCoordinate(((centerX - rect.left) * 10_000) / rect.width),
-        y: clampAnnotationCoordinate(((centerY - rect.top) * 10_000) / rect.height),
+        x: clampAnnotationCoordinate(((centerX - rect.left) * ANNOTATION_EXTENT) / rect.width),
+        y: clampAnnotationCoordinate(((centerY - rect.top) * ANNOTATION_EXTENT) / rect.height),
       },
       size = Math.min(rect.width, rect.height) / 5,
       radiusX = (size * 5_000) / rect.width,
@@ -1311,18 +1312,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
             .querySelector<HTMLElement>('[data-gallery-annotation-surface="true"]')
             ?.getBoundingClientRect();
         if (surface) {
-          const dx =
-              key === 'arrowleft'
-                ? (-distance * 10_000) / surface.width
-                : key === 'arrowright'
-                  ? (distance * 10_000) / surface.width
-                  : 0,
-            dy =
-              key === 'arrowup'
-                ? (-distance * 10_000) / surface.height
-                : key === 'arrowdown'
-                  ? (distance * 10_000) / surface.height
-                  : 0,
+          const { x: dx, y: dy } = galleryAnnotationNudgeDelta(key, distance, surface),
             before = snapshotAnnotations();
           attachmentGalleryAnnotations.value = attachmentGalleryAnnotations.value.map((item) =>
             item.id === selected.id ? translateGalleryAnnotation(item, dx, dy) : item,
