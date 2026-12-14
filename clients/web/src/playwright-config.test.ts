@@ -36,7 +36,7 @@ it('HS2-J0T5TF prevents new fixed Playwright waits', () => {
     'ux-demo.spec.ts': 1,
     'webkit-memory.spec.ts': 3,
     'worker-availability.spec.ts': 1,
-    'worker-native-lifecycle.spec.ts': 3,
+    'worker-native-lifecycle.spec.ts': 1,
   };
   const tests = new URL('../tests/', import.meta.url);
   for (const name of readdirSync(tests, { recursive: true, encoding: 'utf8' })) {
