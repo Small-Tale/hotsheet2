@@ -1782,16 +1782,14 @@ fn parse_status_str(s: &str) -> Result<Status> {
 }
 
 fn parse_note_kind(s: &str) -> Result<NoteKind> {
-    Ok(match s {
-        "regular" => NoteKind::Regular,
-        "activity" => NoteKind::Activity,
-        "feedback_needed" => NoteKind::FeedbackNeeded,
-        "status" => NoteKind::Status,
-        other => bail!(
-            "invalid note kind '{other}' \
+    match s.parse() {
+        // Feedback drafts only exist in the per-user overlay.
+        Ok(NoteKind::FeedbackDraft) | Err(_) => bail!(
+            "invalid note kind '{s}' \
              (regular|activity|feedback_needed|status)"
         ),
-    })
+        Ok(kind) => Ok(kind),
+    }
 }
 
 fn parse_close_reason(s: &str) -> Result<CloseReason> {
