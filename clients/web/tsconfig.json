@@ -12,5 +12,14 @@
     "allowImportingTsExtensions": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "tests", "vite.config.ts", "vite.saver.config.ts", "vitest.config.ts", "playwright.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "scripts/playwright-fixtures",
+    "vite.config.ts",
+    "vite.saver.config.ts",
+    "vitest.config.ts",
+    "playwright.config.ts",
+    "playwright.bridge-home.config.ts"
+  ]
 }
