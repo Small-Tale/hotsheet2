@@ -1,7 +1,7 @@
 //! Read-only setup diagnosis. The shared setup planner supplies the exact artifact diff.
 
-use std::path::Path;
-use std::{collections::BTreeMap, path::PathBuf};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use hotsheet_model::{Status, Ticket, Ulid};
@@ -258,10 +258,20 @@ fn worklist_refresh_changes(store: &Path, project: &Path) -> Result<Vec<Value>> 
         checkouts.push((project_abs, vec![source]));
     }
     let mut changes = Vec::new();
+    let mut considered_stores = BTreeSet::new();
     for (root, stores) in checkouts {
         let mut tickets: BTreeMap<Ulid, Ticket> = BTreeMap::new();
         for source in &stores {
-            for ticket in FsStore::open_without_maintenance(source)?.list_tickets()? {
+            let canonical =
+                hotsheet_sync::paths::canonicalize(source).unwrap_or_else(|_| source.clone());
+            let source = FsStore::open_without_maintenance(&canonical)?;
+            if considered_stores.insert(canonical)
+                && source.metadata().is_ok()
+                && let Some((ignore, _)) = source.plan_managed_gitignore()
+            {
+                changes.push(json!({"path": path_label(project, &ignore), "action": "write"}));
+            }
+            for ticket in source.list_tickets()? {
                 match tickets.get(&ticket.id) {
                     Some(existing) if existing.status != Status::Moved => {}
                     _ => {
