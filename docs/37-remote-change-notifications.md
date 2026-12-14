@@ -173,8 +173,9 @@ is exactly `localhost`, `127.0.0.1` or `[::1]`, so `ws://localhost.example.net` 
 HS2-69T19N) overrides `wss://main.realtime.ably.net`. The webhook's _publish_ URL and key belong
 to GitHub and Ably only: Hot Sheet never stores them, and the subscribe key never reaches a browser.
 
-**The connection.** Blocking `tungstenite` over `wss` (TLS built with the ring provider and the
-bundled web PKI roots), JSON protocol version 2 with heartbeats. The key goes in the connect URL's
+**The connection.** Blocking `tungstenite` over `wss` uses the shared `aws-lc-rs` TLS provider
+from `hotsheet_http::crypto_provider()` (HS2-C51KNF) and the bundled web PKI roots.
+The connection uses JSON protocol version 2 with heartbeats. The key goes in the connect URL's
 `key` parameter once, over TLS, and every error message has it stripped. The adapter waits for
 `CONNECTED`, sends `ATTACH` for each channel, announces the connection (`resumed: false`, so each
 reconnect asks every bound source for a check) once every channel is `ATTACHED`, then reads

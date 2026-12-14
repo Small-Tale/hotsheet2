@@ -361,9 +361,10 @@ authority; capability negotiation honestly handles tracker differences. Detail:
 ## 9.16 Notifier delivery libraries: **`lettre` + `pulldown-cmark`, existing `ureq`** — **Decided** (HS2-R5HTZN, 2026-10-29)
 
 The `email` notifier needs SMTP with STARTTLS, implicit TLS, authentication, multipart
-alternative bodies and attachments; `lettre` 0.11 (blocking `SmtpTransport`, rustls with
-`ring` and `webpki-roots`, no OpenSSL or native-tls) provides exactly that and matches the
-workspace's existing rustls/ring choice. Hand-rolling SMTP and MIME would be a larger,
+alternative bodies and attachments. `lettre` 0.11 provides these through its blocking
+`SmtpTransport` with rustls and `webpki-roots`, without OpenSSL or native-tls. The original
+choice used `ring` to match the workspace. HS2-C51KNF switched SMTP to `aws-lc-rs` along
+with the outgoing TLS stack (§9.17). Hand-rolling SMTP and MIME would be a larger,
 riskier surface. Channels without Markdown need an HTML or plain-text rendering of the
 CommonMark body; `pulldown-cmark` (default features off, `html` on) is the small,
 widely used parser for that, and the renderer turns raw HTML events into text so ticket
