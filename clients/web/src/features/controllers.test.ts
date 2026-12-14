@@ -443,7 +443,13 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     await owner.resolvePermission(item, 'deny', 'once');
     expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('/api/a/permissions/1');
     expect(owner.pendingPermissions()).toEqual([]);
-    expect(owner.projectPermissionHistory('a')[0]).toMatchObject({ decision: 'deny' });
+    const history = owner.projectPermissionHistory('a');
+    expect(history[0]).toMatchObject({ decision: 'deny' });
+    expect(localStorage.getItem('hotsheet.permission-history')).toBe(JSON.stringify(history));
+    const reopened = createPermissionsController({ projects, selectedProjectId });
+    expect(reopened.projectPermissionHistory('a')).toEqual(history);
+    expect(reopened.projectPermissionHistory('b')).toEqual([]);
+    reopened.dispose();
     owner.permissionInbox.reconcile(projects.value[0], [{ id: 2, connection: 'c', tool: 'Bash', action: 'again' }], []);
     expect(owner.permissionCount('a')).toBe(1);
     expect(owner.permissionCount('b')).toBe(0);

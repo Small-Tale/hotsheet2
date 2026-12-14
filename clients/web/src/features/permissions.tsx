@@ -51,6 +51,7 @@ export type PermissionRulesLoad = { status: 'loaded' | 'skipped' | 'locked' } | 
 
 const PERMISSION_RULES_LOCKED_MESSAGE =
   'Remembered answers are locked. Restore the host credential store and encrypted rule file, then reload this page to retry.';
+const PERMISSION_HISTORY_STORAGE_KEY = 'hotsheet.permission-history';
 
 export interface PermissionsDependencies {
   projects: Signal<Project[]>;
@@ -62,7 +63,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
   const { projects, selectedProjectId, showToast } = dependencies;
   function loadPermissionHistory() {
     try {
-      return parsePermissionHistory(JSON.parse(localStorage.getItem('hotsheet.permission-history') || '[]'));
+      return parsePermissionHistory(JSON.parse(localStorage.getItem(PERMISSION_HISTORY_STORAGE_KEY) || '[]'));
     } catch {
       return [];
     }
@@ -243,7 +244,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
   const permissionAutomation = (projectId: string) =>
     permissionAutomationByProject.value[projectId] ?? DEFAULT_PERMISSION_AUTOMATION;
   const persistPermissionHistory = () => {
-    localStorage.setItem('hotsheet.permission-history', JSON.stringify(permissionInbox.history()));
+    localStorage.setItem(PERMISSION_HISTORY_STORAGE_KEY, JSON.stringify(permissionInbox.history()));
   };
   const decisionWorkflow = createPermissionDecisionWorkflow({
     projects,
