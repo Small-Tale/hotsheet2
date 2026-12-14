@@ -131,6 +131,7 @@ export const PATH_RULES = [
   [/^clients\/web\//, ['web', 'web_lint'], 'web client source, tests or configuration'],
   [/^migrator\//, ['migrator', 'rust', 'web'], 'migrator; the Rust CLI runs migrator/src and web tests read it'],
   [/^spikes\/kerf-webawesome\//, ['spike', 'web'], 'Kerf/Web Awesome spike; web tests read it'],
+  [/^src\/README\.md$/, [], 'developer entry guide uses the repository-wide documentation checks'],
   [/^docs\/ux-components\.md$/, ['web', 'web_lint'], 'web component catalog links this documentation'],
   [/^docs\//, ['web'], 'documentation; web tests read docs/contracts and other docs'],
 ];

@@ -15,6 +15,10 @@ select their dependent packages. Unknown paths, missing baseline, configuration,
 lockfiles, toolchain, gate scripts, or ambiguous stages select the full package gate.
 High-risk changes retain full affected suites.
 
+The root developer entry (`src/README.md`) selects the repository-wide checks and
+any tooling tests registered as readers of that file (HS2-TSP3J8). Other paths
+in the same change independently select their affected checks.
+
 HS2-PDNJA0 makes a Rust server router edit or an OpenAPI source edit select the
 real-server `contracts.spec.ts` browser check and its fixture as mandatory local
 work. A router-only or OpenAPI-only edit does not pull in shell composition. This
