@@ -282,12 +282,10 @@ mod tests {
 
     #[test]
     fn hs2_pn848f_new_file_and_new_project_get_claude_defaults() {
-        let root = changed(apply(None, &edit(Some(hotsheet("/bin/hotsheet-mcp")))));
+        let command = "/fixture-tools/hotsheet-mcp";
+        let root = changed(apply(None, &edit(Some(hotsheet(command)))));
         let project = &root["projects"]["/work/app"];
-        assert_eq!(
-            project["mcpServers"]["hotsheet"],
-            hotsheet("/bin/hotsheet-mcp")
-        );
+        assert_eq!(project["mcpServers"]["hotsheet"], hotsheet(command));
         assert_eq!(project["allowedTools"], serde_json::json!([]));
         assert_eq!(project["hasTrustDialogAccepted"], false);
     }
