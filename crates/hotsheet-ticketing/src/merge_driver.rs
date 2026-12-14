@@ -11,6 +11,7 @@
 //! before every sync integration and when a store is created, linked, opened by the
 //! server, or checked by `doctor`.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -123,41 +124,46 @@ impl MergeDriverStatus {
     }
 }
 
-struct Layout {
-    attributes: PathBuf,
+pub(crate) struct StoreAttributes {
+    pub(crate) attributes: PathBuf,
     /// The repository-relative prefix of the store (empty for an owned store).
-    prefix: String,
+    pub(crate) prefix: String,
+    /// The Git-admin directory of this specific checkout, even when rules are shared.
+    pub(crate) worktree_git_dir: PathBuf,
 }
 
-impl Layout {
+impl StoreAttributes {
     fn line(&self, driver: &Driver) -> String {
         format!("{}{}", self.prefix, driver.line)
     }
 }
 
-/// The store's `info/attributes` path and the store's prefix within its repository (empty
-/// for an owned store; `tickets/` lives under it for a designated root). Shared with
-/// [`crate::line_endings`], which pins the store's line endings in the same file.
-pub(crate) fn info_attributes(store: &Path) -> Option<(PathBuf, String)> {
-    let text = crate::git::stdout_at(store, &["rev-parse", "--absolute-git-dir", "--show-prefix"])?;
+/// The store's Git-resolved `info/attributes` path and repository-relative prefix.
+/// Linked worktrees share this file (HS2-5XEKZ8). [`crate::line_endings`] uses it too.
+pub(crate) fn info_attributes(store: &Path) -> Option<StoreAttributes> {
+    let text = crate::git::stdout_at(
+        store,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "info/attributes",
+            "--show-prefix",
+            "--absolute-git-dir",
+        ],
+    )?;
     let mut lines = text.lines();
-    let git_dir = PathBuf::from(lines.next()?.trim_end_matches('\r'));
-    let prefix = lines
-        .next()
-        .unwrap_or("")
-        .trim_end_matches('\r')
-        .to_string();
-    Some((git_dir.join("info").join("attributes"), prefix))
+    let attributes = hotsheet_sync::paths::from_git(lines.next()?.trim_end_matches('\r'));
+    let prefix = lines.next()?.trim_end_matches('\r').to_string();
+    let worktree_git_dir = hotsheet_sync::paths::from_git(lines.next()?.trim_end_matches('\r'));
+    (attributes.is_absolute() && worktree_git_dir.is_absolute()).then_some(StoreAttributes {
+        attributes,
+        prefix,
+        worktree_git_dir,
+    })
 }
 
-/// The store's `info/attributes` path and the attribute line relative to the repository
-/// root (a designated root's tickets live under its prefix).
-fn layout(store: &Path) -> Option<Layout> {
-    let (attributes, prefix) = info_attributes(store)?;
-    Some(Layout { attributes, prefix })
-}
-
-fn has_attribute(layout: &Layout, driver: &Driver) -> bool {
+fn has_attribute(layout: &StoreAttributes, driver: &Driver) -> bool {
     let wanted = layout.line(driver);
     std::fs::read_to_string(&layout.attributes)
         .is_ok_and(|text| text.lines().any(|line| line.trim() == wanted))
@@ -209,7 +215,7 @@ fn runnable(command: &str) -> bool {
 /// command.
 #[must_use]
 pub fn status(store: &Path) -> MergeDriverStatus {
-    let Some(layout) = layout(store) else {
+    let Some(layout) = info_attributes(store) else {
         return MergeDriverStatus::Missing;
     };
     if DRIVERS
@@ -227,7 +233,7 @@ pub fn status(store: &Path) -> MergeDriverStatus {
 /// is idempotent and leaves the repository history alone. A store registered before a
 /// driver existed (HS2-WWH6Q3's roster driver) gets it here.
 pub fn ensure_registered(store: &Path, program_override: Option<&Path>) -> MergeDriverStatus {
-    let Some(layout) = layout(store) else {
+    let Some(layout) = info_attributes(store) else {
         return MergeDriverStatus::Missing;
     };
     let program = program_override.map(Path::to_path_buf).or_else(program);
@@ -248,7 +254,12 @@ pub fn ensure_registered(store: &Path, program_override: Option<&Path>) -> Merge
             });
         // The attribute is harmless without a driver command (Git then text-merges), so
         // it is written either way and the driver applies once a command is configured.
-        if !has_attribute(&layout, driver) && append_attribute(&layout, driver) {
+        if !has_attribute(&layout, driver)
+            && matches!(
+                append_info_attribute(&layout.attributes, driver.comment, &layout.line(driver)),
+                Ok(true)
+            )
+        {
             repaired = true;
         }
         applies &= config_ok && has_attribute(&layout, driver);
@@ -264,21 +275,39 @@ fn git_config(store: &Path, key: &str, value: &str) -> bool {
     crate::git::succeeds_at(store, &["config", key, value])
 }
 
-fn append_attribute(layout: &Layout, driver: &Driver) -> bool {
-    if let Some(dir) = layout.attributes.parent()
-        && std::fs::create_dir_all(dir).is_err()
-    {
-        return false;
+/// Add a local rule if absent, preserving concurrent registrations at the common path.
+/// The lock is only held during the read and atomic replacement of the attributes file.
+pub(crate) fn append_info_attribute(
+    attributes: &Path,
+    comment: &str,
+    line: &str,
+) -> io::Result<bool> {
+    if let Some(dir) = attributes.parent() {
+        std::fs::create_dir_all(dir)?;
     }
-    let mut text = std::fs::read_to_string(&layout.attributes).unwrap_or_default();
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(attributes.with_extension("hotsheet.lock"))?;
+    let _lock = crate::FileLock::acquire(lock)?;
+    let mut text = match std::fs::read_to_string(attributes) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error),
+    };
+    if text.lines().any(|existing| existing.trim() == line) {
+        return Ok(false);
+    }
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
     }
-    text.push_str(driver.comment);
+    text.push_str(comment);
     text.push('\n');
-    text.push_str(&layout.line(driver));
+    text.push_str(line);
     text.push('\n');
-    crate::store::write_file_atomically(&layout.attributes, text.as_bytes()).is_ok()
+    crate::store::write_file_atomically(attributes, text.as_bytes())?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -487,6 +516,142 @@ mod tests {
             "{attributes}"
         );
         assert_eq!(status(&store), MergeDriverStatus::Registered);
+    }
+
+    #[test]
+    fn hs2_5xekz8_linked_store_uses_common_attributes_without_touching_private_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("code");
+        let linked = dir.path().join("linked checkout");
+        std::fs::create_dir(&repo).unwrap();
+        assert!(git(&repo, &["init", "--quiet"]));
+        assert!(git(
+            &repo,
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "seed",
+            ],
+        ));
+        assert!(git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                linked.to_str().unwrap(),
+                "HEAD",
+            ],
+        ));
+        let ordinary_store = repo.join("ordinary");
+        let linked_store = linked.join("tracking");
+        std::fs::create_dir(&ordinary_store).unwrap();
+        std::fs::create_dir(&linked_store).unwrap();
+
+        let common = repo.join(".git/info/attributes");
+        let private_git_dir = crate::git::stdout_at(&linked, &["rev-parse", "--absolute-git-dir"])
+            .expect("linked Git directory");
+        let private_attributes =
+            hotsheet_sync::paths::from_git(private_git_dir.trim_end()).join("info/attributes");
+        std::fs::create_dir_all(private_attributes.parent().unwrap()).unwrap();
+        let private_rules = "private.txt diff=private-rule\n";
+        std::fs::write(&private_attributes, private_rules).unwrap();
+        std::fs::write(&common, "user.txt diff=user-rule\n").unwrap();
+
+        let program = fake_program(dir.path());
+        assert_eq!(
+            ensure_registered(&ordinary_store, Some(&program)),
+            MergeDriverStatus::Repaired
+        );
+        assert_eq!(
+            ensure_registered(&linked_store, Some(&program)),
+            MergeDriverStatus::Repaired
+        );
+        assert!(crate::line_endings::ensure_pinned(&linked_store).applies());
+        let actual = crate::git::stdout_at(
+            &linked,
+            &[
+                "check-attr",
+                "merge",
+                "text",
+                "--",
+                "tracking/tickets/sample.md",
+                "tracking/people.json",
+                "ordinary/tickets/sample.md",
+                "outside/tickets/sample.md",
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            actual.lines().collect::<Vec<_>>(),
+            [
+                "tracking/tickets/sample.md: merge: hotsheet-ticket",
+                "tracking/tickets/sample.md: text: unset",
+                "tracking/people.json: merge: hotsheet-roster",
+                "tracking/people.json: text: unset",
+                "ordinary/tickets/sample.md: merge: hotsheet-ticket",
+                "ordinary/tickets/sample.md: text: unspecified",
+                "outside/tickets/sample.md: merge: unspecified",
+                "outside/tickets/sample.md: text: unspecified",
+            ]
+        );
+        let contents = std::fs::read_to_string(&common).unwrap();
+        assert!(contents.starts_with("user.txt diff=user-rule\n"));
+        assert_eq!(
+            ensure_registered(&linked_store, Some(&program)),
+            MergeDriverStatus::Registered
+        );
+        assert_eq!(
+            crate::line_endings::ensure_pinned(&linked_store),
+            crate::line_endings::LineEndingStatus::Pinned
+        );
+        assert_eq!(std::fs::read_to_string(common).unwrap(), contents);
+        assert_eq!(
+            std::fs::read_to_string(private_attributes).unwrap(),
+            private_rules
+        );
+    }
+
+    #[test]
+    fn hs2_5xekz8_concurrent_attribute_registration_keeps_every_prefix_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let attributes = dir.path().join("attributes");
+        let user_rule = "user.txt diff=user-rule";
+        std::fs::write(&attributes, user_rule).unwrap();
+        let prefixes = ["a", "b", "c", "d", "e", "f"];
+        let start = std::sync::Barrier::new(prefixes.len());
+        std::thread::scope(|scope| {
+            for prefix in prefixes {
+                let attributes = &attributes;
+                let start = &start;
+                scope.spawn(move || {
+                    start.wait();
+                    let line = format!("{prefix}/** -text");
+                    assert!(append_info_attribute(attributes, "# fixture", &line).unwrap());
+                    // Each thread also attempts a common rule. The locked recheck
+                    // must leave one copy regardless of which thread added it.
+                    append_info_attribute(attributes, "# fixture", "common/** -text").unwrap();
+                });
+            }
+        });
+        let content = std::fs::read_to_string(attributes).unwrap();
+        assert_eq!(content.lines().next(), Some(user_rule));
+        for prefix in prefixes.into_iter().chain(["common"]) {
+            let line = format!("{prefix}/** -text");
+            assert_eq!(
+                content.lines().filter(|existing| *existing == line).count(),
+                1
+            );
+        }
     }
 
     #[test]

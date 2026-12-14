@@ -784,11 +784,12 @@ tickets/**/*.md merge=hotsheet-ticket
 `.gitattributes` line is not enough on its own. A rebase or a `git merge-tree` replay
 reads attributes from the trees it merges, so an upstream without `.gitattributes`
 leaves every replayed ticket to Git's text merge. And Git never copies the driver
-command in `.git/config` with a clone. So each checkout also carries the attribute in
-`<git-dir>/info/attributes` (with the store's prefix for a designated root), which Git
-always reads, and `merge.hotsheet-ticket.driver` pointing at the installed
-`hotsheet-cli`. Neither is committed, so every machine that shares the remote registers
-them for itself. A sync cycle registers them before it replays or continues anything
+command in `.git/config` with a clone. Hot Sheet adds the attribute to the
+`info/attributes` file that Git resolves for the repository and sets
+`merge.hotsheet-ticket.driver` to the installed `hotsheet-cli`. Linked worktrees
+share the resolved file. Each designated root keeps its own path prefix
+(HS2-5XEKZ8). Neither setting is committed, so each clone registers them locally.
+A sync cycle registers them before it replays or continues anything
 and records that in its health (`merge_driver_repaired_at`). `init`, linking a store,
 creating a standalone store, importing, and the server hosting a store register them
 too. `hotsheet-cli doctor` repairs a missing or stale registration (for example a
@@ -820,7 +821,7 @@ say. Git for Windows sets `core.autocrlf=true` system-wide, and without a pin ev
 replay, abort, or recovery checkout on Windows rewrote ticket files as CRLF, so a
 Windows site and a macOS or Linux site read different bytes for one ticket. Each
 checkout therefore carries `* -text` (or `<prefix>** -text` for a designated root, so
-the enclosing code repository keeps its own rules) in `<git-dir>/info/attributes`.
+the enclosing code repository keeps its own rules) in Git's resolved `info/attributes`.
 That file outranks the committed `.gitattributes`, `core.attributesFile`,
 `core.autocrlf`, and `core.eol`, and `-text` turns off every end-of-line conversion while
 leaving merges and diffs alone. It is pinned wherever the merge driver is registered,
@@ -830,7 +831,10 @@ registration also commit `* -text` in the store's `.gitattributes`, so a plain
 `eol=lf` or `text=auto` because it never rewrites attachment bytes or binary files.
 
 A checkout made before the pin, or by plain Git on Windows, can hold CRLF copies of
-files committed with LF. The first pin repairs them. Every tracked file whose index blob
+files committed with LF. Hot Sheet checks each checkout and store prefix once,
+even when another worktree installed the shared pin. It records successful
+repair in the checkout's private Git directory and retries an interrupted check
+(HS2-5XEKZ8). Every tracked file whose index blob
 has only LF endings and whose working copy has CRLF endings (all or some) gets its CRLF
 pairs turned back into LF, which is exactly the conversion the old `autocrlf` commit
 applied, so pending edits keep their content. Files committed with CRLF, binary files,

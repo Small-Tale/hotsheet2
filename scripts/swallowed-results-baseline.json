@@ -106,7 +106,6 @@
     "crates/hotsheet-ticketing/src/file_lock.rs": 1,
     "crates/hotsheet-ticketing/src/git.rs": 1,
     "crates/hotsheet-ticketing/src/gitref_cas.rs": 1,
-    "crates/hotsheet-ticketing/src/line_endings.rs": 1,
     "crates/hotsheet-ticketing/src/merge_driver.rs": 1,
     "crates/hotsheet-ticketing/src/orchestration/capacity.rs": 9,
     "crates/hotsheet-ticketing/src/orchestration/line_observations.rs": 1,

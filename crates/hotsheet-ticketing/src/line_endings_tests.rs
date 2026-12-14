@@ -176,6 +176,107 @@ fn hs2_wnpx98_the_repair_keeps_a_pending_edit_and_normalizes_mixed_endings() {
     );
 }
 
+#[test]
+fn hs2_5xekz8_each_checkout_repairs_its_copies_after_the_shared_pin() {
+    for linked_first in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        git(repo, &["init", "--quiet"]);
+        identity(repo);
+        git(repo, &["config", "core.autocrlf", "true"]);
+        std::fs::create_dir(repo.join("tracking")).unwrap();
+        for file in ["tracking/clean.md", "tracking/dirty.md", "outside.txt"] {
+            std::fs::write(repo.join(file), "original\n").unwrap();
+        }
+        git(repo, &["add", "--", "tracking", "outside.txt"]);
+        git(
+            repo,
+            &[
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--quiet",
+                "-m",
+                "seed",
+            ],
+        );
+        for file in ["tracking/clean.md", "tracking/dirty.md", "outside.txt"] {
+            std::fs::remove_file(repo.join(file)).unwrap();
+        }
+        git(
+            repo,
+            &["checkout", "--quiet", "--", "tracking", "outside.txt"],
+        );
+        let linked_dir = tempfile::tempdir().unwrap();
+        let linked = linked_dir.path().join("checkout");
+        git(
+            repo,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                linked.to_str().unwrap(),
+                "HEAD",
+            ],
+        );
+        for checkout in [repo, &linked] {
+            assert_eq!(read(checkout, "tracking/clean.md"), b"original\r\n");
+            std::fs::write(checkout.join("tracking/dirty.md"), "original\r\nedit\n").unwrap();
+        }
+
+        let (first, second) = if linked_first {
+            (linked.as_path(), repo)
+        } else {
+            (repo, linked.as_path())
+        };
+        assert_eq!(
+            ensure_pinned(&first.join("tracking")),
+            LineEndingStatus::Repaired { repaired: 2 }
+        );
+        let other_store = second.join("tracking");
+        assert!(status(&other_store).applies());
+        assert_eq!(read(second, "tracking/clean.md"), b"original\r\n");
+        assert_eq!(
+            ensure_pinned(&other_store),
+            LineEndingStatus::Repaired { repaired: 2 }
+        );
+        for checkout in [first, second] {
+            assert_eq!(read(checkout, "tracking/clean.md"), b"original\n");
+            assert_eq!(read(checkout, "tracking/dirty.md"), b"original\nedit\n");
+            assert_eq!(read(checkout, "outside.txt"), b"original\r\n");
+            assert_eq!(
+                git(checkout, &["status", "--porcelain", "--", "tracking"]),
+                " M tracking/dirty.md\n",
+            );
+            assert!(git(checkout, &["diff", "--cached", "--name-only"]).is_empty());
+            assert_eq!(
+                ensure_pinned(&checkout.join("tracking")),
+                LineEndingStatus::Pinned
+            );
+        }
+    }
+}
+
+#[test]
+fn hs2_5xekz8_failed_scan_leaves_checkout_eligible_for_repair() {
+    let (_dir, store) = windows_clone();
+    let index = store.join(".git/index");
+    let saved = std::fs::read(&index).unwrap();
+    std::fs::write(&index, "synthetic bad index").unwrap();
+    assert_eq!(ensure_pinned(&store), LineEndingStatus::RepairPending);
+    assert!(status(&store).applies());
+    assert!(!repair_marker(&layout(&store).unwrap().0).exists());
+
+    std::fs::write(index, saved).unwrap();
+    assert_eq!(
+        ensure_pinned(&store),
+        LineEndingStatus::Repaired { repaired: 3 }
+    );
+    assert!(repair_marker(&layout(&store).unwrap().0).is_file());
+    assert_eq!(ensure_pinned(&store), LineEndingStatus::Pinned);
+}
+
 /// After the pin, Git's checkouts in this clone write LF even with `core.autocrlf=true`:
 /// a branch switch and a hard reset reproduce the committed bytes.
 #[test]
