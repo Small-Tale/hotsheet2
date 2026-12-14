@@ -153,6 +153,13 @@ the peer's server ID when connecting. A review also refuses a bundle for a
 different server. Closing the form discards its pending UI response. If a
 registration finishes on the host, it appears on a subsequent server refresh.
 
+**Desktop session pairing (HS2-TY4B90).** The local bridge holds at most 64
+pending or starting pairings per process. It drops expired handles when starting
+another pairing or when a person tries to redeem an expired handle. A failed
+start frees its slot. If all slots are occupied, the bridge asks the person to
+try again after one finishes or expires and keeps all existing approvals and
+handles. A pending approval remains retryable until its peer's challenge expires.
+
 **Headless session pairing (HS2-GQNA1G).** With a host serving a paired
 session listener over HTTP or HTTPS, run:
 
