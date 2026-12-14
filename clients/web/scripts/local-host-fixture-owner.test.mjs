@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -15,7 +15,7 @@ const childProgram = 'process.on("SIGTERM", () => {}); console.log("ready"); set
 const fixtureWorker = `
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 const [module, buildParent, mode] = process.argv.slice(1);
 const { startLocalHostFixture } = await import(module);
@@ -32,6 +32,10 @@ for (const path of [
 if (mode === 'normal') {
   await fixture.finish();
   console.log(JSON.stringify({data:fixture.data, build:fixture.build}));
+} else if (mode === 'redirect') {
+  await symlink(join(buildParent, 'unrelated'), join(fixture.data, 'owner', 'pinned-bin'), 'junction');
+  const refusal = await fixture.finish().then(() => null, (error) => error.message);
+  console.log(JSON.stringify({data:fixture.data, refusal}));
 } else {
   const cases = await Promise.all(['home', 'owner'].map(async (name) => {
     const child = spawn(process.execPath, ['-e', ${JSON.stringify(childProgram)}, name], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -177,5 +181,28 @@ test('HS2-NDAWVQ normal cleanup preserves diagnostic data and removes generated 
     if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL');
     await done;
     if (cleaned) await rm(root, { recursive: true, force: true });
+  }
+}, 45_000);
+
+test('HS2-RRVHJE refuses the whole cleanup when a generated directory redirects elsewhere', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hs2-rrvhje-redirect-'));
+  const outside = join(root, 'unrelated');
+  await mkdir(outside);
+  await writeFile(join(outside, 'sentinel'), 'outside the generated roots');
+  const { worker, ready, done } = startWorker(root, 'redirect');
+  try {
+    const { data, refusal } = await ready;
+    expect(await done).toBe(0);
+    expect(refusal).toBe('Fixture cleanup failed; see its private cleanup report');
+    expect(await readFile(join(data, 'cleanup-failed.txt'), 'utf8')).toBe(
+      'A generated fixture path was replaced or redirected\n',
+    );
+    expect((await lstat(join(data, 'owner', 'pinned-bin'))).isSymbolicLink()).toBe(true);
+    expect(await readFile(join(data, 'home', 'candidate-bin', 'first'))).toEqual(Buffer.alloc(65536, 7));
+    expect(await readFile(join(outside, 'sentinel'), 'utf8')).toBe('outside the generated roots');
+  } finally {
+    if (worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL');
+    await done;
+    await rm(root, { recursive: true, force: true });
   }
 }, 45_000);
