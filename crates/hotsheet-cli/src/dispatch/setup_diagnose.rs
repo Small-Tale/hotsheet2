@@ -261,7 +261,7 @@ fn worklist_refresh_changes(store: &Path, project: &Path) -> Result<Vec<Value>> 
     for (root, stores) in checkouts {
         let mut tickets: BTreeMap<Ulid, Ticket> = BTreeMap::new();
         for source in &stores {
-            for ticket in FsStore::open(source)?.list_tickets()? {
+            for ticket in FsStore::open_without_maintenance(source)?.list_tickets()? {
                 match tickets.get(&ticket.id) {
                     Some(existing) if existing.status != Status::Moved => {}
                     _ => {

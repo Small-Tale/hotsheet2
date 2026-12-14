@@ -2068,6 +2068,22 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
             .arg(&project);
         command
     };
+    // Diagnosis must leave absent and stale source-store maintenance files alone (HS2-Q939Y2).
+    let store_ignore = store.join(".gitignore");
+    let current_ignore = std::fs::read(&store_ignore).unwrap();
+    std::fs::remove_file(&store_ignore).unwrap();
+    for ignore in [None, Some(b"# Local fixture rule\n".as_slice())] {
+        if let Some(ignore) = ignore {
+            std::fs::write(&store_ignore, ignore).unwrap();
+        }
+        let before_diagnose = files(root.path());
+        command()
+            .args(["--diagnose", "--tool", "codex", "--json"])
+            .assert()
+            .success();
+        assert_eq!(files(root.path()), before_diagnose);
+    }
+    std::fs::write(&store_ignore, current_ignore).unwrap();
     let before = files(root.path());
     let output = command()
         .args(["--diagnose", "--tool", "codex", "--json"])
