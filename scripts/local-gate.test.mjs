@@ -3013,7 +3013,7 @@ test('HS2-B5GH05 runs after the CI First clock expires and isolates host-only re
   assert.throws(() => runGate({ ...ordinary, verify: true }), /No valid exact-input local gate receipt/);
 });
 
-test('HS2-VDYCMQ runs changed source inventories after budget exhaustion', ROOT_TEST_OPTIONS, (t) => {
+test('HS2-VDYCMQ / HS2-RVDN7V runs changed source inventories after budget exhaustion', ROOT_TEST_OPTIONS, (t) => {
   const cases = [
     {
       changes: ['clients/web/src/components/new-row.tsx'],
@@ -3022,12 +3022,12 @@ test('HS2-VDYCMQ runs changed source inventories after budget exhaustion', ROOT_
     },
     {
       changes: ['crates/hotsheet-ticketing/src/new/git_call.rs'],
-      policy: ['node scripts/rust-source-policy.mjs one-path-spelling ticketing-git-execution'],
+      policy: ['node scripts/rust-source-policy.mjs one-path-spelling workspace-bin-snapshot ticketing-git-execution'],
       broad: 'cargo nextest run --all-features --status-level leak',
     },
     {
-      changes: ['crates/hotsheet-cli/tests/cli.rs'],
-      policy: ['node scripts/rust-source-policy.mjs one-path-spelling'],
+      changes: ['crates/hotsheet-server/tests/opencode_v2_terminal.rs'],
+      policy: ['node scripts/rust-source-policy.mjs one-path-spelling workspace-bin-snapshot'],
       broad: 'cargo nextest run --all-features --status-level leak',
     },
     { changes: ['clients/web/src/components/unrelated.spec.tsx', 'docs/README.md'], policy: [] },

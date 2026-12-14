@@ -579,8 +579,10 @@ path spelling policy. A production Rust change under `crates/hotsheet-ticketing/
 selects the error-preserving Git execution inventory, subject to that test's excluded
 files. The scrubbed process-launch assertion also runs when Rust under the AI tools, CLI,
 server, or terminals `src/` trees changes, including the checked fake-agent fixture, or
-when its own policy file changes (HS2-1KB0SX). Changed paths include deleted files and
-both sides of moves. The Rust floor compiles the existing standard-library-only policy
+when its own policy file changes (HS2-1KB0SX). The stable workspace-binary assertion
+also runs for changed Rust under any `crates/` subdirectory except `target` descendants.
+This includes Rust integration tests and shared fixture code (HS2-RVDN7V). Changed paths
+include deleted files and both sides of moves. The Rust floor compiles the existing standard-library-only policy
 tests with the pinned compiler into a temporary directory and runs only the named
 assertions. This keeps the floor cheap on a cold Cargo cache. The full web unit and
 Nextest suites retain their usual budget and CI coverage.
