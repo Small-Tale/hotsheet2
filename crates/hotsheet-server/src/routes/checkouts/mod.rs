@@ -928,8 +928,8 @@ fn default_compaction_threshold() -> u64 {
     10_000_000
 }
 
-/// Read-only compaction preview. The irreversible rewrite is deliberately a CLI action
-/// with exact confirmation and a caller-selected backup destination.
+/// Read-only compaction preview. The host-authorized POST and the headless CLI both
+/// execute the reviewed rewrite with exact confirmation and a new mirror backup.
 pub(crate) async fn checkout_repository_compaction(
     State(state): State<AppState>,
     Path(reference): Path<String>,
