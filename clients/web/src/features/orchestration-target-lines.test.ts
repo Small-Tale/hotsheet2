@@ -1,6 +1,7 @@
 import { signal } from 'kerfjs';
 import { describe, expect, it } from 'vitest';
 
+import type { TicketRowContextLine } from '../components/ticket-row';
 import type { Project } from '../interactions/types';
 import type { OrchestrationTargetLines } from '../orchestration-timeline';
 import { findTimelineItem, machineLabel } from '../orchestration-timeline-board';
@@ -29,8 +30,16 @@ const now = (run: () => void) => {
   return () => undefined;
 };
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+}
+
 /** A server double: answers queue in order; a read with nothing queued stays open until stopped. */
-function server(answers: Array<OrchestrationTargetLines | Error>) {
+function server(answers: Array<OrchestrationTargetLines | Error>, onRead?: (after?: string) => void) {
   const asked: Array<{ checkout: string; after?: string }> = [];
   const open: AbortSignal[] = [];
   return {
@@ -39,6 +48,7 @@ function server(answers: Array<OrchestrationTargetLines | Error>) {
     client: () => ({
       orchestrationTargetLines: (checkout: string, after?: string, abort?: AbortSignal) => {
         asked.push({ checkout, after });
+        onRead?.(after);
         const next = answers.shift();
         if (next === undefined) {
           if (abort) open.push(abort);
@@ -80,13 +90,18 @@ describe('a target project’s orchestration lines (HS2-S3FKJ7)', () => {
   });
 
   it('switches projects, keeps lines through a failure, and refills after empty', async () => {
-    const fake = server([
-      lines('a1'),
-      new Error('offline'),
-      lines('a2'),
-      { version: 'a3', orchestrated: true, lines: [] },
-      lines('a4'),
-    ]);
+    const retryStarted = deferred<undefined>();
+    const retryAllowed = deferred<undefined>();
+    const refillApplied = deferred<undefined>();
+    const emptySnapshot = deferred<TicketRowContextLine | undefined>();
+    const fake = server(
+      [lines('a1'), new Error('offline'), lines('a2'), { version: 'a3', orchestrated: true, lines: [] }, lines('a4')],
+      (after) => {
+        // The next cursor is requested only after the previous snapshot was applied.
+        if (after === 'a3') emptySnapshot.resolve(controller.lineFor('api', ticket));
+        if (after === 'a4') refillApplied.resolve(undefined);
+      },
+    );
     const delays: number[] = [];
     const shown = signal<Project | undefined>(project('api'));
     const controller = createOrchestrationTargetLines({
@@ -95,19 +110,30 @@ describe('a target project’s orchestration lines (HS2-S3FKJ7)', () => {
       afterPaint: now,
       delay: (ms) => {
         delays.push(ms);
-        return Promise.resolve();
+        retryStarted.resolve(undefined);
+        return retryAllowed.promise;
       },
     });
-    for (let turn = 0; turn < 8; turn += 1) await settle();
-    expect(delays).toEqual([1_000]);
-    expect(fake.asked.map((read) => read.after)).toEqual([undefined, 'a1', 'a1', 'a2', 'a3', 'a4']);
-    expect(controller.lineFor('api', ticket)?.state).toBe('Waits for permission');
-    shown.value = project('web');
-    expect(fake.asked.at(-1)).toEqual({ checkout: 'web', after: undefined });
-    // The other project's lines stay cached for switching back; they never show for this one.
-    expect(controller.lineFor('api', ticket)?.state).toBe('Waits for permission');
-    expect(controller.lineFor('web', ticket)).toBeUndefined();
-    controller.dispose();
+    try {
+      await retryStarted.promise;
+      expect(fake.asked.map((read) => read.after)).toEqual([undefined, 'a1']);
+      expect(controller.lineFor('api', ticket)?.state).toBe('Waits for permission');
+      retryAllowed.resolve(undefined);
+
+      expect(await emptySnapshot.promise).toBeUndefined();
+      await refillApplied.promise;
+      expect(delays).toEqual([1_000]);
+      expect(fake.asked.map((read) => read.after)).toEqual([undefined, 'a1', 'a1', 'a2', 'a3', 'a4']);
+      expect(controller.lineFor('api', ticket)?.state).toBe('Waits for permission');
+      shown.value = project('web');
+      expect(fake.asked.at(-1)).toEqual({ checkout: 'web', after: undefined });
+      // The other project's lines stay cached for switching back; they never show for this one.
+      expect(controller.lineFor('api', ticket)?.state).toBe('Waits for permission');
+      expect(controller.lineFor('web', ticket)).toBeUndefined();
+    } finally {
+      controller.dispose();
+      retryAllowed.resolve(undefined);
+    }
     expect(fake.open.every((abort) => abort.aborted)).toBe(true);
   });
 
