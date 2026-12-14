@@ -2,7 +2,7 @@ import { batch, effect, type Signal } from 'kerfjs';
 
 import { type AiLaunchSelection, Api, ApiHttpError, type CommandDefinition, type ToolConnection } from '../api';
 import { browserRandomId } from '../browser-id';
-import { trySetStorageItem } from '../browser-storage';
+import { TERMINAL_DRAWER_OPEN_STORAGE_KEY, trySetStorageItem } from '../browser-storage';
 import type { AppTabMenuState } from '../components/project-tab-context-menu';
 import type { TerminalDashboardGroup, TerminalDashboardSession } from '../components/terminal-dashboard';
 import {
@@ -371,7 +371,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
     // Storage can be full or blocked (a private window). Remembering the choice is a convenience: a
     // refused write must not leave the drawer transitioning, unrefreshed and unobserved (HS2-N7QZJ4).
     try {
-      localStorage.setItem('hotsheet.terminals.drawer-open', String(visible));
+      localStorage.setItem(TERMINAL_DRAWER_OPEN_STORAGE_KEY, String(visible));
     } catch {
       // The drawer still opens and closes; it is just not remembered across reloads.
     }

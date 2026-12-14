@@ -72,7 +72,9 @@ import { browserOutboxId, browserRandomId } from '../browser-id';
 import {
   REMEMBERED_OPEN_PROJECTS_KEY,
   SHOW_LOADING_ACTIVITY_STORAGE_KEY,
+  TERMINAL_DRAWER_OPEN_STORAGE_KEY,
   TERMINAL_FIT_STORAGE_KEYS,
+  TERMINAL_NAMES_STORAGE_KEY,
 } from '../browser-storage';
 import { type BulkUpdateProgress, createBulkUpdateProgress } from '../bulk-update-progress';
 import { claimHolderName } from '../claim-holder';
@@ -997,7 +999,7 @@ export async function startHotSheetWebClient() {
       rank: projectTabRank(root, rememberedRoots.indexOf(root)),
       item: item(root),
     }));
-  const initialTerminalDrawerVisible = localStorage.getItem('hotsheet.terminals.drawer-open') === 'true';
+  const initialTerminalDrawerVisible = localStorage.getItem(TERMINAL_DRAWER_OPEN_STORAGE_KEY) === 'true';
   const terminalDrawerVisible = signal(initialTerminalDrawerVisible),
     terminalDrawerMounted = signal(initialTerminalDrawerVisible),
     terminalDrawerTransitioning = signal(false),
@@ -1006,7 +1008,7 @@ export async function startHotSheetWebClient() {
     terminalDrawerMin = signal(terminalDrawerMinimum()),
     terminalDrawerMaximized = signal(false),
     terminalDrawerBounds = signal({ width: 900, height: 320 }),
-    terminalDrawerFitAcross = signal(Number(localStorage.getItem('hotsheet.terminals.drawer-fit-across')) || 2),
+    terminalDrawerFitAcross = signal(Number(localStorage.getItem(TERMINAL_FIT_STORAGE_KEYS.drawerAcross)) || 2),
     terminalDrawerFitHigh = signal(Number(localStorage.getItem(TERMINAL_FIT_STORAGE_KEYS.drawerHigh)) || 2),
     terminalDrawerSelected = signal('grid'),
     mobileTerminalFocus = signal(INACTIVE_MOBILE_TERMINAL_FOCUS),
@@ -1055,7 +1057,7 @@ export async function startHotSheetWebClient() {
     terminalVisibilityDialogScope = signal<string | undefined>(undefined),
     terminalVisibilityContextMenu = signal<TerminalVisibilityMenuState | undefined>(undefined),
     terminalVisibilityNamePrompt = signal<TerminalVisibilityNamePrompt | undefined>(undefined);
-  const terminalNames = signal(parseTerminalNames(localStorage.getItem('hotsheet.terminals.names'))),
+  const terminalNames = signal(parseTerminalNames(localStorage.getItem(TERMINAL_NAMES_STORAGE_KEY))),
     terminalContextMenu = signal<{ key: string; x: number; y: number } | undefined>(undefined),
     terminalRename = signal<TerminalRenameTarget | undefined>(undefined),
     terminalBulkInput = signal<TerminalBulkInputState | undefined>(undefined),
