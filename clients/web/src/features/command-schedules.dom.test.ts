@@ -45,41 +45,49 @@ const saved: ScheduleView = {
   history: [],
 };
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 afterEach(() => {
   server.reads.length = 0;
   server.previews = 0;
 });
 
 describe('command schedule controller open (HS2-D81J9F)', () => {
-  it('waits for the first schedule read before choosing between the saved schedule and a new one', async () => {
-    const current = { id: 'p1', apiPath: '/api/p1' } as Project;
-    const controller = createCommandSchedulesController(() => current);
-    // The project's activation read is still in flight when Schedule is chosen.
-    void controller.refresh(current, true);
-    const opening = controller.open('review');
-    await settle();
-    expect(controller.draft.value).toBeUndefined();
-    expect(controller.openCommandId.value).toBeUndefined();
-    // Only the newest read counts; the activation read answering late changes nothing.
-    expect(server.reads).toHaveLength(2);
-    server.reads[1].answer([saved]);
-    await opening;
-    expect(controller.openCommandId.value).toBe('review');
-    expect(controller.currentView()).toEqual(saved);
-    expect(controller.draft.value).toMatchObject({
-      scheduleType: 'repeating',
-      repeats: 'selected_dates',
-      selectedDates: '2027-03-10, 2027-03-01 - 2027-03-03',
-    });
-    expect(controller.preview.value).toEqual(saved.next_runs);
-    // A saved schedule shows its stored runs; no new-schedule preview is requested.
-    expect(server.previews).toBe(0);
-    server.reads[0].answer([]);
-    await settle();
-    expect(controller.currentView()).toEqual(saved);
-  });
+  it.each(['before', 'after'] as const)(
+    'opens the saved schedule when the activation read answers %s the selected read',
+    async (order) => {
+      const current = { id: 'p1', apiPath: '/api/p1' } as Project;
+      const controller = createCommandSchedulesController(() => current);
+      // The project's activation read is still in flight when Schedule is chosen.
+      const activation = controller.refresh(current, true);
+      const opening = controller.open('review');
+      expect(server.reads.map((read) => read.checkout)).toEqual(['p1', 'p1']);
+      const [activationRead, selectedRead] = server.reads;
+      if (order === 'before') {
+        activationRead.answer([]);
+        await activation;
+      }
+      expect(controller.viewsByProject.value.p1).toBeUndefined();
+      expect(controller.draft.value).toBeUndefined();
+      expect(controller.openCommandId.value).toBeUndefined();
+
+      selectedRead.answer([saved]);
+      await opening;
+      expect(controller.openCommandId.value).toBe('review');
+      expect(controller.currentView()).toEqual(saved);
+      expect(controller.draft.value).toMatchObject({
+        scheduleType: 'repeating',
+        repeats: 'selected_dates',
+        selectedDates: '2027-03-10, 2027-03-01 - 2027-03-03',
+      });
+      expect(controller.preview.value).toEqual(saved.next_runs);
+      // A saved schedule shows its stored runs; no new-schedule preview is requested.
+      expect(server.previews).toBe(0);
+      if (order === 'after') {
+        activationRead.answer([]);
+        await activation;
+      }
+      expect(controller.currentView()).toEqual(saved);
+    },
+  );
 
   it('opens at once from loaded schedules, then again for a new command after close', async () => {
     const current = { id: 'p1', apiPath: '/api/p1' } as Project;
