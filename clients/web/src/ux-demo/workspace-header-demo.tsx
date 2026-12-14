@@ -82,6 +82,7 @@ export function WorkspaceHeaderDemo() {
           sort={workspaceSort.value}
           sortDirection={workspaceSortDirection.value}
           notificationCount={workspaceDemoNotifications.value.pending.length}
+          workers={{ live: 2, progressAgeMs: 120_000 }}
         />
         <Toolbar
           dividerSides=""
