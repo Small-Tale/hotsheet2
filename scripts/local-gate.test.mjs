@@ -806,14 +806,24 @@ test('HS2-GN06JT invalid checked-in budget config fails closed', ROOT_TEST_OPTIO
 
 test('HS2-TCCKRZ completed stage samples exclude receipt reuse', ROOT_TEST_OPTIONS, (t) => {
   const f = fixture(t);
+  const stageDurationMs = 7;
+  let now = Date.now();
+  let stagesRun = 0;
+  t.mock.method(Date, 'now', () => now);
   const runner = () => {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+    now += stageDurationMs;
+    stagesRun += 1;
     return { status: 0 };
   };
   assert.equal(runGate({ ...f.options, runner }), 0);
   const first = inspectTimings(f.repo);
-  assert.ok(first.stages.some((entry) => entry.samples === 1 && entry.ms > 0));
-  assert.equal(runGate({ ...f.options, runner }), 0);
+  assert.ok(stagesRun > 0);
+  assert.equal(first.stages.length, stagesRun);
+  for (const stage of first.stages) {
+    assert.equal(stage.samples, 1, stage.key);
+    assert.equal(stage.ms, stageDurationMs, stage.key);
+  }
+  assert.equal(runGate({ ...f.options, runner: () => assert.fail('exact receipt should reuse') }), 0);
   assert.deepEqual(inspectTimings(f.repo), first);
 });
 
