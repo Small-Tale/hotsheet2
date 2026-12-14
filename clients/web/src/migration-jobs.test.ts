@@ -38,6 +38,29 @@ function memoryLocks() {
     },
   };
 }
+
+// HS2-FB7S5A: a migration owner releases its locks after its final checkpoint write.
+function trackedMemoryLocks() {
+  const { lock } = memoryLocks();
+  const releases: Promise<void>[] = [];
+  return {
+    lock: async (paths: string[]) => {
+      const release = await lock(paths);
+      let markReleased = () => {};
+      releases.push(
+        new Promise<void>((done) => {
+          markReleased = done;
+        }),
+      );
+      return async () => {
+        await release();
+        markReleased();
+      };
+    },
+    waitForReleases: () => Promise.all(releases),
+  };
+}
+
 /** Matches the Rust `hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND` for real-stream tests. */
 const REAL_WATCHER_TEST_BOUND_MS = 300_000;
 const owner: MigrationOwner = {
@@ -131,7 +154,7 @@ describe('durable migration owner transitions', () => {
       });
       return undefined;
     });
-    const locks = memoryLocks(),
+    const locks = trackedMemoryLocks(),
       jobs = new MigrationJobs(directory, runner, undefined, locks.lock);
     try {
       const first = await jobs.start(owner),
@@ -166,7 +189,7 @@ describe('durable migration owner transitions', () => {
       expect(migrationPercent({ version: 1, phase: 'unknown' })).toBeUndefined();
     } finally {
       finish();
-      await new Promise((resolveDone) => setTimeout(resolveDone, 20));
+      await locks.waitForReleases();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -194,7 +217,8 @@ describe('durable migration owner transitions', () => {
       });
       return undefined;
     });
-    const jobs = new MigrationJobs(directory, runner, undefined, memoryLocks().lock);
+    const locks = trackedMemoryLocks();
+    const jobs = new MigrationJobs(directory, runner, undefined, locks.lock);
     try {
       const first = await jobs.start(owner);
       expect(first.actionableWarnings).toEqual([]);
@@ -207,7 +231,7 @@ describe('durable migration owner transitions', () => {
       const durable = JSON.parse(await readFile(resolve(directory, `${first.id}.json`), 'utf8')) as MigrationJob;
       expect(durable.actionableWarnings).toEqual(['AI-tool setup needs attention: synthetic']);
     } finally {
-      await new Promise((resolveDone) => setTimeout(resolveDone, 20));
+      await locks.waitForReleases();
       await rm(directory, { recursive: true, force: true });
     }
   });
