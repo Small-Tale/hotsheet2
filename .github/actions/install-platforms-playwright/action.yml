@@ -1,0 +1,18 @@
+name: Install Platforms Playwright browsers
+description: Install Chromium and WebKit with the Platforms retry policy.
+runs:
+  using: composite
+  steps:
+    - name: Install Chromium and WebKit
+      shell: bash
+      working-directory: clients/web
+      run: |
+        for attempt in 1 2 3; do
+          if npx playwright install --with-deps chromium webkit; then
+            exit 0
+          fi
+          echo "::warning::Playwright install attempt $attempt failed"
+          sleep $((attempt * 15))
+        done
+        echo "::error::Playwright install failed after three bounded attempts"
+        exit 1

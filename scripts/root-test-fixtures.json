@@ -12,6 +12,7 @@
     ".githooks/reference-transaction": ["git-hooks"],
     ".github/actions/install-git-filter-repo/action.yml": ["platform-matrix"],
     ".github/actions/install-linux-avif-build-dependencies/action.yml": ["platform-matrix"],
+    ".github/actions/install-platforms-playwright/action.yml": ["platform-matrix"],
     ".github/actions/pin-linux-browser-font/action.yml": ["platform-matrix"],
     ".github/msvc/has-include-next-fallback.h": ["platform-matrix"],
     ".github/scripts/apt-install-retry.sh": ["platform-matrix"],

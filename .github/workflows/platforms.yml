@@ -333,18 +333,8 @@ jobs:
       - name: Install Playwright Chromium, WebKit, and their dependencies
         id: browsers
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        working-directory: clients/web
         timeout-minutes: 30
-        run: |
-          for attempt in 1 2 3; do
-            if npx playwright install --with-deps chromium webkit; then
-              exit 0
-            fi
-            echo "::warning::Playwright install attempt $attempt failed"
-            sleep $((attempt * 15))
-          done
-          echo "::error::Playwright install failed after three bounded attempts"
-          exit 1
+        uses: ./.github/actions/install-platforms-playwright
 
       # The layout specs are calibrated against metric-compatible UI fonts (HS2-6H4M85).
       - name: Pin the browsers' UI font to Liberation Sans (Linux)
@@ -481,18 +471,8 @@ jobs:
         run: bash .github/scripts/prefer-ubuntu-archive.sh
 
       - name: Install Playwright Chromium, WebKit, and their dependencies
-        working-directory: clients/web
         timeout-minutes: 30
-        run: |
-          for attempt in 1 2 3; do
-            if npx playwright install --with-deps chromium webkit; then
-              exit 0
-            fi
-            echo "::warning::Playwright install attempt $attempt failed"
-            sleep $((attempt * 15))
-          done
-          echo "::error::Playwright install failed after three bounded attempts"
-          exit 1
+        uses: ./.github/actions/install-platforms-playwright
 
       # The layout specs are calibrated against metric-compatible UI fonts (HS2-6H4M85).
       - name: Pin the browsers' UI font to Liberation Sans (Linux)
