@@ -231,7 +231,7 @@ pub(super) fn admission(arguments: AdmissionArgs, context: &Ctx) -> Result<Plann
             let view = store
                 .update(|config| {
                     for field in &cleared {
-                        let _ = clear(config, field);
+                        let _ = clear(config, field); // Same names passed validation above.
                     }
                     config.max_sessions = max_sessions.or(config.max_sessions);
                     config.min_free_ram_mb = min_free_ram_mb.or(config.min_free_ram_mb);

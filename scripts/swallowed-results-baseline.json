@@ -14,7 +14,6 @@
     "crates/hotsheet-cli/src/dispatch/claude_status_line.rs": 2,
     "crates/hotsheet-cli/src/dispatch/job_github.rs": 1,
     "crates/hotsheet-cli/src/dispatch/job_run.rs": 1,
-    "crates/hotsheet-cli/src/dispatch/orchestration_capacity.rs": 1,
     "crates/hotsheet-cli/src/dispatch/providers.rs": 1,
     "crates/hotsheet-cli/src/dispatch/setup.rs": 4,
     "crates/hotsheet-cli/src/dispatch/store.rs": 1,
