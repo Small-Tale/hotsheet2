@@ -10,23 +10,23 @@
 mod workspace_bin;
 
 use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
 
 const TOKEN: &str = "synthetic-glab-token";
+const API_URL: &str = "https://gitlab.example.test/api/v4";
 
-fn status(home: &std::path::Path, path: &str, environment: Option<&str>) -> (Value, String) {
+fn status(home: &Path, path: &Path, api: &str, environment: Option<&str>) -> (Value, String) {
     let mut command = Command::new(workspace_bin::path("hotsheet-cli"));
     command
         .args(["job", "watch", "status"])
+        .env_clear()
+        .env("HOME", home)
         .env("HOTSHEET_HOME", home)
         .env("PATH", path)
-        .env(
-            "HOTSHEET_GITLAB_API_URL",
-            "https://gitlab.example.test/api/v4",
-        )
-        .env_remove("GITLAB_TOKEN");
+        .env("HOTSHEET_GITLAB_API_URL", api);
     if let Some(token) = environment {
         command.env("GITLAB_TOKEN", token);
     }
@@ -37,29 +37,37 @@ fn status(home: &std::path::Path, path: &str, environment: Option<&str>) -> (Val
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8(output.stdout).unwrap();
-    (serde_json::from_str(&stdout).unwrap(), stdout)
+    let result = serde_json::from_str(&stdout).unwrap();
+    (
+        result,
+        format!("{stdout}\n{}", String::from_utf8_lossy(&output.stderr)),
+    )
+}
+
+fn fake_glab(bin: &Path, answer: &str) -> PathBuf {
+    let glab = bin.join("glab");
+    std::fs::write(
+        &glab,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"${{0%/*}}/asked\"\n{answer}\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&glab, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin.join("asked")
 }
 
 #[test]
 fn hs2_rteq7r_a_glab_sign_in_supplies_the_gitlab_token() {
     let home = tempfile::tempdir().unwrap();
     let bin = tempfile::tempdir().unwrap();
-    let asked = bin.path().join("asked");
     // `glab config get token --host <host>` answers for the API root's host only.
-    let glab = bin.path().join("glab");
-    std::fs::write(
-        &glab,
-        format!(
-            "#!/bin/sh\necho \"$*\" >> '{}'\n\
-             if [ \"$*\" = 'config get token --host gitlab.example.test' ]; then echo {TOKEN}; else exit 1; fi\n",
-            asked.display()
+    let asked = fake_glab(
+        bin.path(),
+        &format!(
+            "if [ \"$*\" = 'config get token --host gitlab.example.test' ]; then echo {TOKEN}; else exit 1; fi"
         ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&glab, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let with_glab = format!("{}:/usr/bin:/bin", bin.path().display());
+    );
 
-    let (from_glab, text) = status(home.path(), &with_glab, None);
+    let (from_glab, text) = status(home.path(), bin.path(), API_URL, None);
     assert_eq!(from_glab["gitlab_token"], "glab");
     assert!(!text.contains(TOKEN), "the token is never printed");
     assert_eq!(
@@ -67,17 +75,19 @@ fn hs2_rteq7r_a_glab_sign_in_supplies_the_gitlab_token() {
         "config get token --host gitlab.example.test"
     );
     // The variable wins, and glab is not asked.
-    let (from_environment, _) = status(home.path(), &with_glab, Some("synthetic-env-token"));
+    let (from_environment, text) = status(
+        home.path(),
+        bin.path(),
+        API_URL,
+        Some("synthetic-env-token"),
+    );
     assert_eq!(from_environment["gitlab_token"], "GITLAB_TOKEN");
+    assert!(!text.contains("synthetic-env-token"));
     assert_eq!(std::fs::read_to_string(&asked).unwrap().lines().count(), 1);
     // Neither: no source, said plainly.
     let empty = tempfile::tempdir().unwrap();
-    let (none, _) = status(
-        home.path(),
-        &format!("{}:/usr/bin:/bin", empty.path().display()),
-        None,
-    );
-    assert!(none["gitlab_token"].is_null());
+    let (none, _) = status(home.path(), empty.path(), API_URL, None);
+    assert_eq!(none.get("gitlab_token"), Some(&Value::Null));
     // Nothing the machine keeps holds the token.
     for entry in walkdir(home.path()) {
         let bytes = std::fs::read(&entry).unwrap_or_default();
@@ -87,6 +97,58 @@ fn hs2_rteq7r_a_glab_sign_in_supplies_the_gitlab_token() {
             entry.display()
         );
     }
+}
+
+#[test]
+fn hs2_skva3c_invalid_glab_output_never_supplies_a_gitlab_token() {
+    for (case, answer, payload) in [
+        ("whitespace", "printf ' \\t\\n'", None),
+        (
+            "multiple words",
+            "echo 'synthetic-multiword token'",
+            Some("synthetic-multiword"),
+        ),
+        (
+            "nonzero exit",
+            "echo synthetic-nonzero-token\nexit 2",
+            Some("synthetic-nonzero-token"),
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let asked = fake_glab(bin.path(), answer);
+        let (result, text) = status(home.path(), bin.path(), API_URL, None);
+
+        assert_eq!(result.get("gitlab_token"), Some(&Value::Null), "{case}");
+        assert_eq!(
+            std::fs::read_to_string(&asked).unwrap().trim(),
+            "config get token --host gitlab.example.test",
+            "{case}"
+        );
+        if let Some(payload) = payload {
+            assert!(
+                !text.contains(payload),
+                "{case} printed the synthetic payload"
+            );
+        }
+    }
+}
+
+#[test]
+fn hs2_skva3c_a_non_loopback_http_gitlab_root_does_not_invoke_glab() {
+    let home = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let asked = fake_glab(bin.path(), &format!("echo {TOKEN}"));
+    let (result, text) = status(
+        home.path(),
+        bin.path(),
+        "http://gitlab.example.test/api/v4",
+        None,
+    );
+
+    assert_eq!(result.get("gitlab_token"), Some(&Value::Null));
+    assert!(!asked.exists(), "an unsupported API root invoked glab");
+    assert!(!text.contains(TOKEN));
 }
 
 fn walkdir(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

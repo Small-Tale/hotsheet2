@@ -180,7 +180,12 @@ with a synthetic token: `job watch ci` to a green gate, `job watch gate
 --wait-seconds`, idempotent repeats, the credential and media type on every
 request, no token in any machine-local file, and refused targets. No test
 contacts GitHub; a live check against the internal testing repositories was not
-run.
+run. `crates/hotsheet-cli/tests/job_gitlab_token.rs` exercises the built CLI's
+`job watch status` with an isolated fake Glab and no provider calls. It checks
+environment precedence and confirms that whitespace, multiple words, a failed
+command, or a non-loopback HTTP API root leave `gitlab_token` null. The refusal
+cases keep synthetic token text out of the output, and the HTTP case never
+invokes Glab (HS2-SKVA3C).
 
 HS2-5TC1GQ: `hotsheet-jobs/tests/monitor.rs` steps the watch monitor against the
 real store with a manual clock and a scripted source: attach, kinds it does not
