@@ -11,7 +11,6 @@ import { projectTab } from '../tests/open-mocked-project';
 it('HS2-J0T5TF prevents new fixed Playwright waits', () => {
   // HS2-35MB8R owns converting the remaining fixed waits. Lower the ceiling as they are removed.
   const legacyWaits: Record<string, number> = {
-    'announcer.spec.ts': 1,
     'bulk-status-sequencing.spec.ts': 2,
     'change-poll-mux.spec.ts': 2,
     'change-stream-worker.spec.ts': 4,
