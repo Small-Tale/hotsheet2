@@ -259,7 +259,7 @@ it('HS2-Z1R5GP keeps unchanged PIDs and separate captures out of restart results
   expect(events[0]).not.toHaveProperty('windowServerPidGap');
 });
 
-it('HS2-V5AJV9 runs the offline CLI with optional progress files and a clean recording', () => {
+it('HS2-V5AJV9 and HS2-5NJVQM document and accept one progress flag per offline timeline', () => {
   const directory = mkdtempSync(join(tmpdir(), 'hotsheet-offline-incident-report-'));
   try {
     const fixture = join(directory, 'synthetic.jsonl');
@@ -274,6 +274,21 @@ it('HS2-V5AJV9 runs the offline CLI with optional progress files and a clean rec
       timelines: [],
       events: [],
     });
+
+    const first = join(directory, 'first progress.jsonl');
+    const second = join(directory, 'second progress.jsonl');
+    writeFileSync(first, lines(start(0)));
+    writeFileSync(second, lines(start(1), start(2, 'tests/second.spec.ts', 'another-attempt')));
+    const withProgress = JSON.parse(
+      execFileSync(process.execPath, [...args, '--progress', first, '--progress', second], { encoding: 'utf8' }),
+    );
+    expect(withProgress.timelines).toEqual([
+      { timeline: 1, attempts: 1, skippedLines: 0 },
+      { timeline: 2, attempts: 2, skippedLines: 0 },
+    ]);
+    const help = execFileSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
+    expect(help).toContain('[--progress FILE]...');
+    expect(help).toContain('Repeat --progress for each Playwright progress file.');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

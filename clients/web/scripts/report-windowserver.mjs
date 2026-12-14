@@ -6,7 +6,8 @@ import { parseArgs } from 'node:util';
 
 import { browserProcessLimit, normalizeDisplayState, normalizeWebKitRole } from './record-windowserver.mjs';
 
-const usage = 'node scripts/report-windowserver.mjs --recording FILE [--progress FILE ...] [--min-release COUNT]';
+const usage = `node scripts/report-windowserver.mjs --recording FILE [--progress FILE]... [--min-release COUNT]
+Repeat --progress for each Playwright progress file.`;
 const defaultMinRelease = 2_500;
 const engines = ['chromium', 'firefox', 'webkit'];
 const statuses = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
