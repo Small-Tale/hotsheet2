@@ -3,6 +3,7 @@ import { delegate, type Signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
 import { type CorruptTicket, type FullTicket } from '../api';
+import { REMEMBERED_OPEN_PROJECTS_KEY } from '../browser-storage';
 import { corruptTicketKey } from '../components/corrupt-ticket-row';
 import { PROJECT_TAB_BAR_ID, type ProjectTabBarMode } from '../components/project-tab-bar';
 import { TERMINAL_DRAWER_TAB_BAR_ID } from '../components/terminal-drawer';
@@ -112,7 +113,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
       onReorder: ({ barId, sourceId, targetId, position }) => {
         if (barId === PROJECT_TAB_BAR_ID) {
           if (!reorderProjectTabs(sourceId, targetId, position)) return;
-          localStorage.setItem('hotsheet.open-projects', JSON.stringify(currentRememberedProjectRoots()));
+          localStorage.setItem(REMEMBERED_OPEN_PROJECTS_KEY, JSON.stringify(currentRememberedProjectRoots()));
           // Remote tabs are not in that list; keep the mixed order across reloads (HS2-NRBWGF).
           saveProjectTabOrder(localStorage, currentProjectTabOrder());
           return;
