@@ -12398,6 +12398,7 @@
         "composition": "src/components/workspace-controls.tsx"
       },
       "selection": {
+        "styleSources": ["src/components/workspace-controls.css"],
         "useWhen": [
           "Hot Sheet needs workspace view-mode, sort, selection, ticket search, and overflow control groups rendered as Toolbar zone content with no wrapper element."
         ],

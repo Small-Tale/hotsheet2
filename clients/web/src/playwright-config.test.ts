@@ -340,7 +340,7 @@ describe('Playwright specs load in Node (HS2-YCYXQ3)', () => {
 
   it('detects a stylesheet behind a pure module', () => {
     const chain = stylesheetChain(resolve(new URL('./components/workspace-controls.tsx', import.meta.url).pathname));
-    expect(chain?.[0]).toMatch(/workspace-header\.css$/u);
+    expect(chain?.[0]).toMatch(/workspace-controls\.css$/u);
   });
 });
 
