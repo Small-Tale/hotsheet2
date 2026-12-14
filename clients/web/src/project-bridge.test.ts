@@ -212,6 +212,77 @@ describe('projectSessionRegistry', () => {
   });
 });
 
+describe('local project bridge transport recovery (HS2-ZNHM85)', () => {
+  it.each(['GET', 'PATCH'] as const)(
+    'recovers the server after a failed %s without replaying writes',
+    async (method) => {
+      const root = await realpath(await mkdtemp(resolve(tmpdir(), 'project-bridge-recovery-')));
+      const store = resolve(root, 'store.hs2'),
+        instances = resolve(root, 'instances'),
+        storeId = createHash('sha256').update(store).digest('hex').slice(0, 16),
+        registry = projectSessionRegistry(),
+        projectId = 'transport-recovery',
+        oldServer = 'http://127.0.0.1:19001',
+        replacement = 'http://127.0.0.1:19002',
+        secret = 'fixture-secret',
+        read = method === 'GET',
+        path = read ? '/tickets?fields=slug&limit=1' : '/tickets/HS2-FIXTURE',
+        body = read ? undefined : JSON.stringify({ title: 'Synthetic edit' });
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockRejectedValue(new Error('Unexpected upstream request'))
+        .mockRejectedValueOnce(new TypeError('Synthetic transport disconnected'))
+        .mockResolvedValueOnce(Response.json({ status: 'ok' }))
+        .mockResolvedValueOnce(Response.json([]));
+      try {
+        vi.stubEnv('HOTSHEET_HOME', root);
+        vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'local');
+        vi.stubEnv('HOTSHEET_SERVER_BIN', resolve(root, 'no-server-binary'));
+        await mkdir(store);
+        await mkdir(instances);
+        await writeFile(
+          resolve(instances, `${storeId}.json`),
+          JSON.stringify({ pid: process.pid, url: replacement, secret }),
+        );
+        registry.set(projectId, { url: oldServer, secret, serverStore: store });
+
+        const response = await createDevApp(true).request(`/__hotsheet/project-api/${projectId}${path}`, {
+          method,
+          body,
+        });
+
+        const upstreamCalls = fetchMock.mock.calls.map(([input, init]) => [
+          input instanceof Request ? input.url : input instanceof URL ? input.href : input,
+          init?.method ?? 'GET',
+        ]);
+        expect(upstreamCalls).toEqual([
+          [`${oldServer}${path}`, method],
+          [`${replacement}/health`, 'GET'],
+          ...(read ? [[`${replacement}${path}`, 'GET']] : []),
+        ]);
+        expect(registry.get(projectId)?.url).toBe(replacement);
+        if (read) {
+          expect(response.status).toBe(200);
+          expect(await response.json()).toEqual([]);
+        } else {
+          expect(fetchMock.mock.calls[0]?.[1]?.body).toEqual(new TextEncoder().encode(body).buffer);
+          expect(response.status).toBe(503);
+          expect(await response.json()).toEqual({
+            error:
+              'The server restarted while this write was in flight. Its completion is unknown; refresh before retrying.',
+          });
+        }
+      } finally {
+        forgetVerifiedServer(store);
+        registry.delete(projectId);
+        fetchMock.mockRestore();
+        vi.unstubAllEnvs();
+        await rm(root, { force: true, recursive: true });
+      }
+    },
+  );
+});
+
 describe('developmentRepositoryRoot', () => {
   it('uses the explicit original repository root inside a stable snapshot', () => {
     expect(
