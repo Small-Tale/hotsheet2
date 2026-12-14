@@ -5862,6 +5862,78 @@ fn hs2_vzt5a4_setup_refuses_future_and_malformed_stores_before_writes() {
 }
 
 #[test]
+fn hs2_3xh76f_0jbgat_cli_refuses_store_reads_and_reinit_without_writes() {
+    fn snapshot(root: &Path) -> std::collections::BTreeMap<std::path::PathBuf, Option<Vec<u8>>> {
+        fn visit(
+            root: &Path,
+            directory: &Path,
+            out: &mut std::collections::BTreeMap<std::path::PathBuf, Option<Vec<u8>>>,
+        ) {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                let relative = path.strip_prefix(root).unwrap().to_path_buf();
+                if path.is_dir() {
+                    out.insert(relative, None);
+                    visit(root, &path, out);
+                } else {
+                    out.insert(relative, Some(std::fs::read(&path).unwrap()));
+                }
+            }
+        }
+        let mut out = std::collections::BTreeMap::new();
+        visit(root, root, &mut out);
+        out
+    }
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("store");
+    hs(&store)
+        .args(["init", "--prefix", "HS"])
+        .assert()
+        .success();
+    let path = store.join("hotsheet-store.json");
+    let mut future: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    future["schemaVersion"] = (hotsheet_ticketing::STORE_SCHEMA_VERSION + 1).into();
+    future["syntheticFutureField"] = serde_json::json!({"preserve": [1, 2, 3]});
+    let mut named = future.clone();
+    named["schemaVersion"] = "hotsheet/v999-synthetic-future".into();
+    for (bytes, upgrade) in [
+        (serde_json::to_vec(&future).unwrap(), true),
+        (serde_json::to_vec(&named).unwrap(), true),
+        (b"{invalid".to_vec(), false),
+    ] {
+        std::fs::write(&path, &bytes).unwrap();
+        std::fs::write(store.join(".gitignore"), "# synthetic prior rules\n").unwrap();
+        let before = snapshot(&store);
+        for args in [vec!["ls"], vec!["doctor"], vec!["init", "--prefix", "HS"]] {
+            let assertion = hs(&store).args(args).assert().failure();
+            if upgrade {
+                assertion.stderr(predicate::str::contains("newer version of Hot Sheet 2"));
+            }
+            assert_eq!(snapshot(&store), before);
+        }
+    }
+    std::fs::write(&path, serde_json::to_vec(&future).unwrap()).unwrap();
+    let before = snapshot(&store);
+    let output = hs(&store)
+        .args(["compatibility", "--json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let reported: serde_json::Value = serde_json::from_slice(&output).unwrap();
+    assert_eq!(
+        reported["selected_store_schema"],
+        hotsheet_ticketing::STORE_SCHEMA_VERSION + 1
+    );
+    assert_eq!(snapshot(&store), before);
+    let absent = root.path().join("absent");
+    hs(&absent).arg("ls").assert().failure();
+    assert!(!absent.exists());
+}
+
+#[test]
 fn compatibility_reports_created_and_selected_store_schemas_headlessly() {
     let store = tempfile::tempdir().unwrap();
     hs(store.path())

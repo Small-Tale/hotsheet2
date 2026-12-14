@@ -2930,6 +2930,15 @@ with JSON/text output, current/future schemas, and malformed metadata in
 HS2-VZT5A4 covers actual setup refresh, tool installation and guidance-owner refusal on
 future/malformed metadata before store locks or project writes, retaining the existing
 supported-store refresh and source-free setup controls in the same CLI suite.
+HS2-3XH76F and HS2-0JBGAT add constructor matrices in
+`crates/hotsheet-ticketing/src/store.rs` and a real CLI file-snapshot regression in
+`crates/hotsheet-cli/tests/cli.rs`. They cover ordinary open and reinitialization refusal
+for future numeric/named and malformed metadata, preservation of synthetic future fields,
+legacy/current maintenance, stable identity/completion policy, missing stores, and the
+explicit read-only compatibility/diagnostic boundary.
+The existing real-router refusal test in `crates/hotsheet-server/tests/http.rs`
+also preserves HTTP 409 for future/malformed store metadata at both hosting routes,
+HTTP 400 for a missing store, and unchanged metadata/ignore paths after rejection.
 HS2-NRYAXT checks native Windows `.exe` selection and current-checkout identity in
 `clients/web/scripts/vitest-build-binaries.test.mjs`, `clients/web/src/local-host.test.ts`,
 `clients/web/src/migration-lock.test.ts`, and `clients/web/src/project-bridge.test.ts`. The real-checkout

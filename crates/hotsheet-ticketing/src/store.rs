@@ -213,6 +213,22 @@ fn deserialize_store_schema<'de, D: Deserializer<'de>>(deserializer: D) -> Resul
     }
 }
 
+fn validate_store_schema(version: &serde_json::Value) -> Result<(), StoreError> {
+    let known = version
+        .as_u64()
+        .is_some_and(|version| (1..=u64::from(STORE_SCHEMA_VERSION)).contains(&version))
+        || version.as_str() == Some(GUARDED_STORE_SCHEMA_V2)
+        || version.as_str() == Some(GUARDED_STORE_SCHEMA_V3);
+    if !known {
+        return Err(StoreError::UpgradeRequired {
+            format: "ticket store",
+            found: version.to_string(),
+            supported: GUARDED_STORE_SCHEMA_V3.to_string(),
+        });
+    }
+    Ok(())
+}
+
 /// Validate and upcase a ticket display prefix (HS2-8QJ6W3): 2 to 16 ASCII letters or
 /// digits starting with a letter, the shape the clients link as a slug
 /// (`[A-Z][A-Z0-9]{1,15}-…`). Surrounding whitespace is ignored.
@@ -241,6 +257,11 @@ impl StoreMetadata {
             instance_id: Some(Ulid::new().to_string()),
             managed_completion: None,
         }
+    }
+
+    pub(crate) fn validate_for_initialization(&self) -> Result<(), StoreError> {
+        validate_store_schema(&serde_json::Value::from(self.schema_version))?;
+        self.validate_instance_id()
     }
 
     fn validate_instance_id(&self) -> Result<(), StoreError> {
@@ -491,12 +512,13 @@ impl FsStore {
     /// Idempotent on the directory; updates settings but preserves its durable identity.
     pub fn init(root: impl Into<PathBuf>, meta: &StoreMetadata) -> Result<Self, StoreError> {
         let root = root.into();
-        fs::create_dir_all(root.join("tickets"))?;
         let path = root.join(STORE_METADATA_FILE);
         let mut meta = meta.clone();
+        // HS2-0JBGAT: init is not permission to downgrade an unknown persisted format.
+        // Validate both inputs before even creating the ticket directory.
+        meta.validate_for_initialization()?;
         if path.is_file() {
-            let existing: StoreMetadata = serde_json::from_slice(&fs::read(&path)?)?;
-            existing.validate_instance_id()?;
+            let existing = Self::open_without_maintenance(&root)?.metadata()?;
             if existing.instance_id.is_some() {
                 meta.instance_id = existing.instance_id;
             }
@@ -508,6 +530,7 @@ impl FsStore {
             .get_or_insert_with(|| Ulid::new().to_string());
         meta.validate_instance_id()?;
         let json = serde_json::to_string_pretty(&meta)?;
+        fs::create_dir_all(root.join("tickets"))?;
         write_file_atomically(&path, format!("{json}\n").as_bytes())?;
         let store = Self {
             root,
@@ -521,16 +544,19 @@ impl FsStore {
         Ok(store)
     }
 
-    /// Open an existing store, erroring if `root` is not a Hot Sheet store.
+    /// Open a supported store, validating metadata before maintaining managed Git files.
     pub fn open(root: impl Into<PathBuf>) -> Result<Self, StoreError> {
         let store = Self::open_without_maintenance(root)?;
+        // HS2-3XH76F: even an ordinary read must not maintain a newer or malformed store.
+        store.metadata()?;
         if let Err(error) = store.ensure_managed_gitignore() {
             eprintln!("warning: could not maintain store .gitignore: {error}");
         }
         Ok(store)
     }
 
-    /// Open for diagnostics without maintaining Git files or writing store state.
+    /// Open for diagnostics without validating metadata, maintaining Git files or writing state.
+    /// Call [`Self::metadata`] when the operation requires a supported store format.
     /// Mutation methods remain available; callers of this constructor own their use.
     pub fn open_without_maintenance(root: impl Into<PathBuf>) -> Result<Self, StoreError> {
         let root = root.into();
@@ -705,19 +731,7 @@ impl FsStore {
         })?;
         let value: serde_json::Value = serde_json::from_str(&text)?;
         if let Some(version) = value.get("schemaVersion") {
-            let supported = GUARDED_STORE_SCHEMA_V3.to_string();
-            let known = version
-                .as_u64()
-                .is_some_and(|version| (1..=u64::from(STORE_SCHEMA_VERSION)).contains(&version))
-                || version.as_str() == Some(GUARDED_STORE_SCHEMA_V2)
-                || version.as_str() == Some(GUARDED_STORE_SCHEMA_V3);
-            if !known {
-                return Err(StoreError::UpgradeRequired {
-                    format: "ticket store",
-                    found: version.to_string(),
-                    supported,
-                });
-            }
+            validate_store_schema(version)?;
         }
         let metadata: StoreMetadata = serde_json::from_value(value)?;
         metadata.validate_instance_id()?;
@@ -3834,6 +3848,136 @@ mod tests {
             assert_eq!(reparsed.notes.len(), 1);
             assert_eq!(reparsed.notes[0].text, format!("original note {index}"));
         }
+    }
+
+    #[test]
+    fn hs2_3xh76f_open_and_diagnostics_preserve_unsupported_metadata() {
+        for bytes in unsupported_store_metadata() {
+            let dir = tempfile::tempdir().unwrap();
+            fs::write(dir.path().join(STORE_METADATA_FILE), &bytes).unwrap();
+            fs::write(dir.path().join(".gitignore"), "# synthetic prior rules\n").unwrap();
+            fs::write(
+                dir.path().join("future-state.bin"),
+                b"synthetic future state",
+            )
+            .unwrap();
+            let before = constructor_files(dir.path());
+            assert!(FsStore::open(dir.path()).is_err());
+            assert_eq!(constructor_files(dir.path()), before);
+            let diagnostic = FsStore::open_without_maintenance(dir.path()).unwrap();
+            assert!(diagnostic.metadata().is_err());
+            assert_eq!(constructor_files(dir.path()), before);
+        }
+    }
+
+    #[test]
+    fn hs2_3xh76f_supported_open_maintains_ignores_without_migrating_metadata() {
+        for version in [
+            serde_json::json!(1),
+            serde_json::json!(2),
+            serde_json::json!(3),
+            serde_json::json!(GUARDED_STORE_SCHEMA_V2),
+            serde_json::json!(GUARDED_STORE_SCHEMA_V3),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut metadata = serde_json::to_value(StoreMetadata::new("HS")).unwrap();
+            metadata["schemaVersion"] = version;
+            metadata.as_object_mut().unwrap().remove("instanceId");
+            let bytes = serde_json::to_vec(&metadata).unwrap();
+            fs::write(dir.path().join(STORE_METADATA_FILE), &bytes).unwrap();
+            fs::write(dir.path().join(".gitignore"), "# synthetic prior rules\n").unwrap();
+            FsStore::open(dir.path()).unwrap();
+            assert_eq!(
+                fs::read(dir.path().join(STORE_METADATA_FILE)).unwrap(),
+                bytes
+            );
+            let ignore = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+            assert!(ignore.starts_with("# synthetic prior rules\n"));
+            for pattern in MANAGED_IGNORES {
+                assert!(ignore.lines().any(|line| line == pattern));
+            }
+        }
+    }
+
+    #[test]
+    fn hs2_0jbgat_init_preserves_unknown_existing_formats_and_future_fields() {
+        for bytes in unsupported_store_metadata() {
+            let dir = tempfile::tempdir().unwrap();
+            fs::write(dir.path().join(STORE_METADATA_FILE), &bytes).unwrap();
+            fs::write(dir.path().join(".gitignore"), "# synthetic prior rules\n").unwrap();
+            let before = constructor_files(dir.path());
+            assert!(FsStore::init(dir.path(), &StoreMetadata::new("HS")).is_err());
+            assert_eq!(constructor_files(dir.path()), before);
+            assert!(!dir.path().join("tickets").exists());
+        }
+    }
+
+    #[test]
+    fn hs2_0jbgat_init_refuses_unsupported_requested_versions_before_creating_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        for version in [0, STORE_SCHEMA_VERSION + 1] {
+            let root = dir.path().join(format!("schema-{version}"));
+            let mut metadata = StoreMetadata::new("HS");
+            metadata.schema_version = version;
+            assert!(matches!(
+                FsStore::init(&root, &metadata),
+                Err(StoreError::UpgradeRequired { .. })
+            ));
+            assert!(!root.exists());
+            assert!(matches!(
+                FsStore::init_git(&root, &metadata),
+                Err(StoreError::UpgradeRequired { .. })
+            ));
+            assert!(!root.exists());
+        }
+        let root = dir.path().join("supported");
+        let mut requested = StoreMetadata::new("HS");
+        requested.managed_completion = Some(ManagedCompletionMode::CooperativeGit);
+        let first = FsStore::init(&root, &requested)
+            .unwrap()
+            .metadata()
+            .unwrap();
+        let second = FsStore::init(&root, &StoreMetadata::new("HS"))
+            .unwrap()
+            .metadata()
+            .unwrap();
+        assert_eq!(first, second);
+    }
+
+    fn unsupported_store_metadata() -> Vec<Vec<u8>> {
+        let mut future = serde_json::to_value(StoreMetadata::new("HS")).unwrap();
+        future["schemaVersion"] = serde_json::json!(STORE_SCHEMA_VERSION + 1);
+        future["syntheticFutureField"] = serde_json::json!({"preserve": [1, 2, 3]});
+        let mut named = future.clone();
+        named["schemaVersion"] = serde_json::json!("hotsheet/v999-synthetic-future");
+        vec![
+            serde_json::to_vec(&future).unwrap(),
+            serde_json::to_vec(&named).unwrap(),
+            b"{invalid".to_vec(),
+            br#"{"schemaVersion":3}"#.to_vec(),
+        ]
+    }
+
+    fn constructor_files(root: &Path) -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+        fn visit(
+            root: &Path,
+            directory: &Path,
+            files: &mut std::collections::BTreeMap<PathBuf, Option<Vec<u8>>>,
+        ) {
+            for entry in fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                let relative = path.strip_prefix(root).unwrap().to_path_buf();
+                if path.is_dir() {
+                    files.insert(relative, None);
+                    visit(root, &path, files);
+                } else {
+                    files.insert(relative, Some(fs::read(&path).unwrap()));
+                }
+            }
+        }
+        let mut files = std::collections::BTreeMap::new();
+        visit(root, root, &mut files);
+        files
     }
 
     #[test]

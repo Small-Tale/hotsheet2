@@ -39,8 +39,7 @@ pub(crate) async fn add_store(
     Json(body): Json<AddStoreBody>,
 ) -> Result<(StatusCode, Json<StoreInfo>), ApiError> {
     let (newly, info) = tokio::task::spawn_blocking(move || {
-        let store = FsStore::open(&body.path)
-            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
+        let store = FsStore::open(&body.path).map_err(crate::hosting::store_open_error)?;
         let id = multistore::store_url_id(&store);
         let newly = state.host_store(store)?;
         let info = state

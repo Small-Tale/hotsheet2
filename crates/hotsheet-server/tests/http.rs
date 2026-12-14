@@ -10443,32 +10443,55 @@ async fn adding_a_newer_store_is_rejected_before_the_checkout_or_host_changes() 
     .await;
     let checkout_id = opened["checkout"]["id"].as_str().unwrap();
     std::fs::create_dir_all(future_store.join("tickets")).unwrap();
-    std::fs::write(
-        future_store.join("hotsheet-store.json"),
-        r#"{"schemaVersion":"hotsheet/v99-future","ticketPrefix":"APP","idStrategy":"ulid","shard":"id-suffix-2"}"#,
-    )
-    .unwrap();
     let source = hotsheet_ticketing::checkouts::TicketSource::git(&future_store);
-
+    // HS2-3XH76F: the earlier constructor guard retains both hosting routes' 409
+    // contract and refuses maintenance writes for future and malformed metadata.
+    for bytes in [
+        r#"{"schemaVersion":"hotsheet/v99-future","ticketPrefix":"APP","idStrategy":"ulid","shard":"id-suffix-2"}"#,
+        "{invalid",
+    ] {
+        std::fs::write(future_store.join("hotsheet-store.json"), bytes).unwrap();
+        for (method, uri, body) in [
+            (
+                "POST",
+                "/stores".to_string(),
+                serde_json::json!({"path": future_store}),
+            ),
+            (
+                "PUT",
+                format!("/checkouts/{checkout_id}/sources/{}", source.connection_id),
+                serde_json::json!({"provider": "git", "locator": future_store, "make_default": true}),
+            ),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(authed(method, &uri, Some(&body.to_string())))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::CONFLICT);
+            let error = body_json(response).await;
+            if bytes != "{invalid" {
+                assert!(error["error"].as_str().unwrap().contains("newer version"));
+            }
+            assert_eq!(
+                std::fs::read_to_string(future_store.join("hotsheet-store.json")).unwrap(),
+                bytes
+            );
+            assert!(!future_store.join(".gitignore").exists());
+        }
+    }
+    let missing = workspace.path().join("missing");
     let response = app
         .clone()
         .oneshot(authed(
-            "PUT",
-            &format!("/checkouts/{checkout_id}/sources/{}", source.connection_id),
-            Some(
-                &serde_json::json!({
-                    "provider": "git",
-                    "locator": future_store,
-                    "make_default": true
-                })
-                .to_string(),
-            ),
+            "POST",
+            "/stores",
+            Some(&serde_json::json!({"path": missing}).to_string()),
         ))
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::CONFLICT);
-    let error = body_json(response).await;
-    assert!(error["error"].as_str().unwrap().contains("newer version"));
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(!missing.exists());
     let checkout = body_json(
         app.oneshot(authed("GET", &format!("/checkouts/{checkout_id}"), None))
             .await

@@ -78,6 +78,11 @@ worklist and Git exclusions, even when reporting a newer numeric schema (HS2-K1M
 Setup validates existing store metadata before admission locks, guidance changes or
 checkout registration; malformed and newer schemas are refused without those writes.
 Projects without store metadata retain source-free setup (HS2-VZT5A4).
+Ordinary store opening validates metadata before managed Git-file maintenance
+(HS2-3XH76F). Initialization validates both the requested format and any existing
+metadata before creating directories or replacing files; it cannot downgrade an
+unsupported store (HS2-0JBGAT). Explicit maintenance-free diagnostic readers may
+inspect metadata and report its incompatibility without opening it for ordinary use.
 Graphical bootstrap compares it with the active project's authenticated server range before writing
 the new repository. If an older detached server cannot host it, creation is refused with
 project-scoped restart guidance and no partially usable store is left behind.

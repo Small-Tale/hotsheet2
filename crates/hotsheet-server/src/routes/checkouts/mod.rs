@@ -432,8 +432,7 @@ pub(crate) async fn open_project(
             }) {
                 continue;
             }
-            let store = FsStore::open(&source.locator)
-                .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
+            let store = FsStore::open(&source.locator).map_err(crate::hosting::store_open_error)?;
             hosting_state.host_project_store(store)?;
         }
         Ok::<_, ApiError>(())
@@ -575,8 +574,7 @@ pub(crate) async fn add_checkout_source(
         let hosting_state = state.clone();
         let locator = body.locator;
         let (store, added) = tokio::task::spawn_blocking(move || {
-            let store = FsStore::open(&locator)
-                .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
+            let store = FsStore::open(&locator).map_err(crate::hosting::store_open_error)?;
             let added = hosting_state.host_project_store(store.clone())?;
             Ok::<_, ApiError>((store, added))
         })

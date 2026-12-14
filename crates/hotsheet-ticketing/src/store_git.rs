@@ -509,6 +509,8 @@ impl FsStore {
         metadata: &crate::StoreMetadata,
     ) -> Result<(Self, StoreGitOwner), StoreError> {
         let root = root.into();
+        // HS2-0JBGAT: refuse unsupported requested metadata before creating a root.
+        metadata.validate_for_initialization()?;
         std::fs::create_dir_all(&root)?;
         let owner = Self::git_owner_at(&root);
         if let StoreGitOwner::Unavailable { .. } = owner {

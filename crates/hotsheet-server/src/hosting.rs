@@ -17,6 +17,18 @@ use std::path::Path as FsPath;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Preserve hosting's metadata-conflict response when validation happens during open.
+pub(crate) fn store_open_error(error: hotsheet_ticketing::StoreError) -> ApiError {
+    // HS2-3XH76F: missing stores are bad requests; unsupported or invalid metadata
+    // previously reached host_store's 409 guard and must keep that contract.
+    let status = if matches!(error, hotsheet_ticketing::StoreError::NotAStore(_)) {
+        StatusCode::BAD_REQUEST
+    } else {
+        StatusCode::CONFLICT
+    };
+    ApiError::new(status, error.to_string())
+}
+
 impl AppState {
     /// Attach an authenticated rule vault only to a registered checkout identity.
     /// A ticket store may be shared by several checkouts, so store paths must never
