@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 mod dispatch;
+mod root_help;
 
 use dispatch::coordination::CoordinationArgs;
 use dispatch::jobs::JobCmd;
@@ -24,7 +25,7 @@ use dispatch::store::CheckoutCmd;
 use dispatch::tickets::{AttachArgs, LsFilters, NewArgs, PeopleCmd, TicketEditArgs};
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use hotsheet_cli::default_index_path;
 use hotsheet_cli::notify_watch;
 use hotsheet_model::{
@@ -83,16 +84,22 @@ impl Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Register, review and discover explicitly paired remote Hot Sheet servers.
+    #[command(display_order = root_help::HOST)]
     Remote(RemoteArgs),
     /// Declare and explicitly bind project targets without creating ticket sources.
+    #[command(display_order = root_help::COORDINATION)]
     Orchestration(OrchestrationArgs),
     /// Coordinate independent local integrator/worker sessions with durable exact assignments.
+    #[command(display_order = root_help::COORDINATION)]
     Coordination(CoordinationArgs),
     /// Finalize one verified managed Git completion, or recover its existing receipt.
+    #[command(display_order = root_help::COORDINATION)]
     ManagedComplete(ManagedCompletionArgs),
     /// Transfer a paired managed Git owner through its exact Pending epoch.
+    #[command(display_order = root_help::COORDINATION)]
     ManagedHandover(ManagedHandoverArgs),
     /// Initialize a git-backed store here, or create and link a standalone one.
+    #[command(display_order = root_help::STORES)]
     Init {
         /// Display prefix for ticket slugs (e.g. HS → HS-7F3K9Q).
         #[arg(long, default_value = hotsheet_ticketing::DEFAULT_TICKET_PREFIX)]
@@ -108,6 +115,7 @@ enum Cmd {
         remote: Option<String>,
     },
     /// Idempotently prepare a code project and standalone Hot Sheet store for headless AI work.
+    #[command(display_order = root_help::STORES)]
     Bootstrap {
         /// Code project to prepare (defaults to the current directory).
         #[arg(long, default_value = ".")]
@@ -128,11 +136,13 @@ enum Cmd {
     /// Link this directory (a code repo) to its **standalone** ticket store, so later
     /// `hotsheet-cli` calls here find it without `-C` (docs/02 §2.8, HS2-5CXKZ0). Writes a
     /// gitignored `.hotsheet2/store` pointing at the store's absolute path.
+    #[command(display_order = root_help::STORES)]
     Link {
         /// Path to the existing standalone ticket store.
         store: PathBuf,
     },
     /// Explicitly activate the current pre-release store/ticket format.
+    #[command(display_order = root_help::STORES)]
     ActivateFormat {
         /// Confirm that older pre-release HS2 processes have been stopped and the
         /// compatibility break has been announced.
@@ -141,6 +151,7 @@ enum Cmd {
     },
     /// Show this store's ticket prefix, or change the prefix new tickets use (HS2-8QJ6W3).
     /// Existing tickets keep their slugs. Repeating the current prefix changes nothing.
+    #[command(display_order = root_help::STORES)]
     Prefix {
         /// New prefix: 2 to 16 letters or digits, starting with a letter (upcased).
         prefix: Option<String>,
@@ -149,21 +160,26 @@ enum Cmd {
         json: bool,
     },
     /// Report the formats this CLI creates and can open (for headless compatibility checks).
+    #[command(display_order = root_help::STORES)]
     Compatibility {
         /// Emit machine-readable JSON.
         #[arg(long)]
         json: bool,
     },
     /// Create a new ticket.
+    #[command(display_order = root_help::TICKETS)]
     New(NewArgs),
     /// Idempotently repair a source ticket's link to an existing follow-up.
+    #[command(display_order = root_help::TICKETS)]
     LinkFollowUp { source: String, target: String },
     /// List / query tickets with optional filters and sort.
+    #[command(display_order = root_help::TICKETS)]
     Ls {
         #[command(flatten)]
         filters: LsFilters,
     },
     /// List ticket-provider connections and their capabilities.
+    #[command(display_order = root_help::PROVIDERS)]
     Providers {
         /// List only sources linked to the registered checkout containing the current directory.
         #[arg(long)]
@@ -173,16 +189,20 @@ enum Cmd {
         json: bool,
     },
     /// Sign in with the Hot Sheet GitHub App using GitHub's device code flow.
+    #[command(display_order = root_help::PROVIDERS)]
     GithubSignIn {
         /// GitHub.com or the web origin of a configured GitHub Enterprise instance.
         #[arg(long, default_value = "https://github.com")]
         web_base: String,
     },
     /// Create or update a GitHub Issues connection in this ticket store, safely repeatable.
+    #[command(display_order = root_help::PROVIDERS)]
     GithubConnect(GithubConnectArgs),
     /// Resume or conditionally compensate a saved GitHub source awaiting its checkout link.
+    #[command(display_order = root_help::PROVIDERS)]
     GithubRecover(GithubRecoverArgs),
     /// Configure a GitHub webhook key and print exact external callback steps.
+    #[command(display_order = root_help::PROVIDERS)]
     GithubWebhookSetup {
         connection: String,
         /// Existing machine key reference created with `key set`.
@@ -191,11 +211,14 @@ enum Cmd {
     },
     /// Create or update a GitLab or Jira ticket source, safely repeatable: the same validated
     /// workflow as the client form, optionally reusing a signed-in `--account`.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderConnect(ProviderConnectArgs),
     /// Attach an explicitly approved machine-installed ticket source to a checkout.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderAttachPlugin(InstalledProviderAttachArgs),
     /// Attach files to a provider-native ticket through its connection (for GitHub, its
     /// configured assets repository). Fails explicitly when the provider cannot.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderAttach {
         connection: String,
         id: String,
@@ -203,8 +226,10 @@ enum Cmd {
         files: Vec<PathBuf>,
     },
     /// List tickets from one configured provider connection.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderLs { connection: String },
     /// Get one provider-native ticket.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderGet {
         connection: String,
         id: String,
@@ -213,18 +238,22 @@ enum Cmd {
         checkout: Option<String>,
     },
     /// Prepare a private AI feedback draft or mark one human-reviewed; never publishes guidance.
+    #[command(display_order = root_help::AI_TOOLS)]
     FeedbackSynthesis {
         #[command(subcommand)]
         command: FeedbackSynthesisCmd,
     },
     /// Temporarily disable an external provider connection: Hot Sheet stops reading from and
     /// writing to it, and its tickets are hidden until it is enabled again.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderDisable { connection: String },
     /// Re-enable a disabled provider connection.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderEnable { connection: String },
     /// Permanently remove an external provider connection and every local reference to it:
     /// checkout links and defaults, its `providers.json` entry, and a credential Hot Sheet
     /// minted for it (user-managed keys are kept). Safe to repeat.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderRemove {
         connection: String,
         /// Emit the removal report as JSON.
@@ -232,6 +261,7 @@ enum Cmd {
         json: bool,
     },
     /// Create a ticket directly in a configured provider.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderNew {
         connection: String,
         title: String,
@@ -249,6 +279,7 @@ enum Cmd {
         on_behalf_of: Option<String>,
     },
     /// Update a provider-native ticket with optional optimistic concurrency.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderEdit {
         connection: String,
         id: String,
@@ -305,6 +336,7 @@ enum Cmd {
         no_commit: bool,
     },
     /// Close a provider-native ticket.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderClose {
         connection: String,
         id: String,
@@ -319,6 +351,7 @@ enum Cmd {
         no_commit: bool,
     },
     /// Replace provider assignees and/or request reviews when supported.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderAssign {
         connection: String,
         id: String,
@@ -336,6 +369,7 @@ enum Cmd {
         remove_reviews: Vec<String>,
     },
     /// Inspect or write a Jira advisory process claim for a linked checkout source.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderAdvisoryClaim {
         checkout: String,
         connection: String,
@@ -354,8 +388,10 @@ enum Cmd {
         provisional: bool,
     },
     /// Restore a Trash ticket in a git-backed provider, GitHub Issues, GitLab, or Jira (GH-5).
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderRestore { connection: String, id: String },
     /// Atomically reopen a Not Working ticket with a note and/or evidence files.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderReportNotWorking {
         connection: String,
         id: String,
@@ -369,13 +405,16 @@ enum Cmd {
         expected_token: Option<String>,
     },
     /// Print a ticket's file by slug or ULID.
+    #[command(display_order = root_help::TICKETS)]
     Show { id: String },
     /// Inspect ticket notes for deterministic repair suggestions.
+    #[command(display_order = root_help::TICKETS)]
     Note {
         #[command(subcommand)]
         command: NoteCmd,
     },
     /// Apply one update independently to several git-backed tickets.
+    #[command(display_order = root_help::TICKETS)]
     Batch {
         /// Ticket slugs or ULIDs; failures are reported per ticket.
         #[arg(required = true)]
@@ -384,24 +423,30 @@ enum Cmd {
         update: TicketEditArgs,
     },
     /// Delete one note from a git-backed ticket.
+    #[command(display_order = root_help::TICKETS)]
     DeleteNote { id: String, note_id: String },
     /// Delete a provider-native note when that connection supports note deletion.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderDeleteNote {
         connection: String,
         id: String,
         note_id: String,
     },
     /// Attach one or more files as a single durable batch.
+    #[command(display_order = root_help::TICKETS)]
     Attach(AttachArgs),
     /// Rename a git-backed attachment by stable ULID.
+    #[command(display_order = root_help::TICKETS)]
     AttachmentRename {
         id: String,
         attachment: String,
         filename: String,
     },
     /// Delete a git-backed attachment and its payload by stable ULID.
+    #[command(display_order = root_help::TICKETS)]
     AttachmentDelete { id: String, attachment: String },
     /// Replace batch, actor, and purpose metadata for one or more attachment ULIDs.
+    #[command(display_order = root_help::TICKETS)]
     AttachmentMetadata {
         id: String,
         #[arg(long = "attachment", required = true)]
@@ -411,6 +456,7 @@ enum Cmd {
         file: PathBuf,
     },
     /// Replace one attachment's media annotations from JSON (object or bare array).
+    #[command(display_order = root_help::TICKETS)]
     Annotate {
         id: String,
         attachment: String,
@@ -422,6 +468,7 @@ enum Cmd {
         json: bool,
     },
     /// Correct the actor provenance of one or more existing attachments.
+    #[command(display_order = root_help::TICKETS)]
     AttachmentActor {
         id: String,
         #[arg(required = true)]
@@ -434,12 +481,14 @@ enum Cmd {
         actor_name: Option<String>,
     },
     /// Edit a ticket's fields (by slug or ULID).
+    #[command(display_order = root_help::TICKETS)]
     Edit {
         id: String,
         #[command(flatten)]
         update: TicketEditArgs,
     },
     /// Record why a ticket was closed (close outcome; orthogonal to status).
+    #[command(display_order = root_help::TICKETS)]
     Close {
         id: String,
         /// completed | not_planned | duplicate | obsolete | works_as_designed.
@@ -457,9 +506,11 @@ enum Cmd {
         no_commit: bool,
     },
     /// Restore a ticket from Trash to the status it held before it was deleted.
+    #[command(display_order = root_help::TICKETS)]
     Restore { id: String },
     /// Permanently remove Trash tickets deleted at least this many days ago (the server
     /// runs the same sweep automatically). Git history keeps every purged file.
+    #[command(display_order = root_help::TICKETS)]
     PurgeTrash {
         /// Override the project's shared trash_cleanup_days setting for this run.
         #[arg(long)]
@@ -471,6 +522,7 @@ enum Cmd {
     },
     /// Set up an AI tool to work with this project, headless (writes its instruction
     /// section, worklist skill, and MCP config). No server or client required.
+    #[command(display_order = root_help::STORES)]
     Setup {
         /// The tool to set up (e.g. `claude`). Omit together with --detect.
         tool: Option<String>,
@@ -497,6 +549,7 @@ enum Cmd {
         json: bool,
     },
     /// Register pinned rule/skill sources and choose project guidance, headlessly.
+    #[command(display_order = root_help::STORES)]
     Guidance {
         /// Code project root; independent of its ticket providers.
         #[arg(long)]
@@ -505,11 +558,13 @@ enum Cmd {
         cmd: GuidanceCmd,
     },
     /// Manage AI-tool plugins (list built-in + installed; install/remove external ones).
+    #[command(display_order = root_help::STORES)]
     Plugin {
         #[command(subcommand)]
         cmd: PluginCmd,
     },
     /// List detected, drivable AI tools and their plugin-declared model choices.
+    #[command(display_order = root_help::AI_TOOLS)]
     AiTools {
         #[arg(long)]
         json: bool,
@@ -521,17 +576,20 @@ enum Cmd {
         catalog_diagnostics: bool,
     },
     /// Read or update the project's default AI tool/model/effort (HS2-SW5S13).
+    #[command(display_order = root_help::AI_TOOLS)]
     AiSettings {
         #[command(subcommand)]
         cmd: AiSettingsCmd,
     },
     /// Read/write core-owned project settings (shared = committed, local = gitignored).
+    #[command(display_order = root_help::STORES)]
     Settings {
         #[command(subcommand)]
         cmd: SettingsCmd,
     },
     /// Choose which disks host health monitors on this machine (HS2-KBVZV1): the headless twin of
     /// App Settings → General → Host health disks. A running server applies it on its next sample.
+    #[command(display_order = root_help::HOST)]
     HostDisks {
         #[command(subcommand)]
         cmd: HostDisksCmd,
@@ -539,49 +597,59 @@ enum Cmd {
     /// Install, inspect, or remove the macOS terminal launch relay (HS2-HYF56Y): a per-user
     /// LaunchAgent that starts terminal brokers in the desktop session, so terminals keep a
     /// working macOS bootstrap namespace even when the server's own launch context died.
+    #[command(display_order = root_help::AI_TOOLS)]
     TerminalRelay {
         #[command(subcommand)]
         cmd: dispatch::terminal_relay::TerminalRelayCmd,
     },
     /// Maintain the per-user detached terminal broker directory (HS2-RHJ221): `prune` removes
     /// stale socket and lock files that no live broker owns. Brokers run the same prune on start.
+    #[command(display_order = root_help::AI_TOOLS)]
     TerminalBrokers {
         #[command(subcommand)]
         cmd: dispatch::terminal_brokers::TerminalBrokersCmd,
     },
     /// Install, inspect, or remove the macOS screen saver (HS2-MZM988): a real screen saver that
     /// shows the standby screen, so macOS asks for the account password when it ends.
+    #[command(display_order = root_help::HOST)]
     Screensaver {
         #[command(subcommand)]
         cmd: dispatch::screensaver::ScreensaverCmd,
     },
     /// Inspect and run saved commands in a registered checkout through the local server.
+    #[command(display_order = root_help::AI_TOOLS)]
     Commands {
         #[command(subcommand)]
         cmd: CommandsCmd,
     },
     /// Send a message to a live terminal AI session through the local server.
+    #[command(display_order = root_help::AI_TOOLS)]
     Terminal {
         #[command(subcommand)]
         cmd: TerminalCmd,
     },
     /// Inspect or request a safe restart of the store's running local server.
+    #[command(display_order = root_help::HOST)]
     Lifecycle {
         #[command(subcommand)]
         cmd: LifecycleCmd,
     },
     /// Read the selected store's current ticket-flow summary from the local server.
+    #[command(display_order = root_help::COORDINATION)]
     TicketFlow,
     /// Read the running host's provider allowance snapshots without making a provider request.
+    #[command(display_order = root_help::REPORTS)]
     ProviderUsage {
         #[command(subcommand)]
         cmd: Option<dispatch::provider_usage::ProviderUsageCmd>,
     },
     /// Read OpenAI API billing with an explicitly selected, existing machine Admin credential.
+    #[command(display_order = root_help::REPORTS)]
     ProviderBilling(dispatch::provider_billing::Args),
     /// Read the selected store's live state (state word, claims, waiting on you, rates,
     /// and 24-hour peaks) from the local server, as glance surfaces see it
     /// (HS2-JTTQMY). `--all` prints every store the server hosts.
+    #[command(display_order = root_help::REPORTS)]
     LiveState {
         #[arg(long)]
         all: bool,
@@ -589,6 +657,7 @@ enum Cmd {
     /// Report a CI run to the local server, which pushes it as `main` CI in the live state of
     /// the checkout's linked stores (HS2-M8HHEA). Meant for the tool already watching CI.
     /// `ci clear` forgets a stored run (HS2-7PSBHQ).
+    #[command(display_order = root_help::REPORTS)]
     Ci {
         #[command(subcommand)]
         cmd: CiCmd,
@@ -596,11 +665,13 @@ enum Cmd {
     /// Print the selected store's recorded live state transitions as segments, plus the
     /// tickets completed in the window (HS2-9AN4DN), read from the store itself: no server is
     /// needed. The window is the last `--hours` (default 12, at most 168).
+    #[command(display_order = root_help::REPORTS)]
     LiveHistory {
         #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u32).range(1..=168))]
         hours: u32,
     },
     /// Read the local server's recent activity timeline.
+    #[command(display_order = root_help::REPORTS)]
     Activity {
         #[arg(long)]
         ticket: Option<String>,
@@ -612,18 +683,21 @@ enum Cmd {
         limit: Option<usize>,
     },
     /// Inspect and acknowledge the local server's notification feed.
+    #[command(display_order = root_help::HOST)]
     Notifications {
         #[command(subcommand)]
         cmd: NotificationsCmd,
     },
     /// Notifier plugins: deliver Hot Sheet events to speech, ntfy, email, or external
     /// channels (machine-wide; no server needed). See docs/32-notifier-plugins.md.
+    #[command(display_order = root_help::HOST)]
     Notify {
         #[command(subcommand)]
         cmd: NotifyCmd,
     },
     /// Claim a named resource for a duration, renew it, and release it (machine-wide; no
     /// server needed). See docs/36-resource-claims.md.
+    #[command(display_order = root_help::COORDINATION)]
     Resource {
         #[command(subcommand)]
         cmd: dispatch::resources::ResourceCmd,
@@ -631,6 +705,7 @@ enum Cmd {
     /// Reusable connections to external event services that hint a Git remote advanced, and
     /// the sources bound to them (machine-wide; no server needed). See
     /// docs/37-remote-change-notifications.md.
+    #[command(display_order = root_help::HOST)]
     RemoteChange {
         #[command(subcommand)]
         cmd: dispatch::remote_change::RemoteChangeCmd,
@@ -639,32 +714,38 @@ enum Cmd {
     /// (docs/33-jobs.md). Reads the local Job store and runs the watch monitor; no
     /// server or ticket store is needed.
     #[command(visible_alias = "jobs")]
+    #[command(display_order = root_help::COORDINATION)]
     Job {
         #[command(subcommand)]
         cmd: JobCmd,
     },
     /// Manage encrypted machine-local provider keys backed by one OS credential-store master.
+    #[command(display_order = root_help::PROVIDERS)]
     Key {
         #[command(subcommand)]
         cmd: KeyCmd,
     },
     /// Register and discover code checkouts independently of ticket stores.
+    #[command(display_order = root_help::STORES)]
     Checkout {
         #[command(subcommand)]
         cmd: CheckoutCmd,
     },
     /// Machine-wide provider sign-ins (GitHub, GitLab, Jira) and the projects using each.
     /// Ticket sources themselves belong to projects; see `checkout` (HS2-SM9PM8).
+    #[command(display_order = root_help::PROVIDERS)]
     Account {
         #[command(subcommand)]
         cmd: AccountCmd,
     },
     /// Manage machine-local aliases for existing native Codex and Claude profile directories.
+    #[command(display_order = root_help::PROVIDERS)]
     NativeAuthProfile {
         #[command(subcommand)]
         cmd: dispatch::native_auth_profile::NativeAuthProfileCmd,
     },
     /// Import an HS1 `hotsheet-export.json` into the store (creates it if needed).
+    #[command(display_order = root_help::STORES)]
     Import {
         file: PathBuf,
         /// Prefix used if the store must be created first.
@@ -681,6 +762,7 @@ enum Cmd {
         confirm_omission: Vec<String>,
     },
     /// Copy a ticket into another store as a new ticket (new ULID; original untouched).
+    #[command(display_order = root_help::TICKETS)]
     Copy {
         /// Ticket to copy (slug or ULID) from the `-C` store.
         id: String,
@@ -689,6 +771,7 @@ enum Cmd {
         to: PathBuf,
     },
     /// Idempotently copy a ticket between provider connections (git stores initially).
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderCopy {
         id: String,
         #[arg(long = "to")]
@@ -699,6 +782,7 @@ enum Cmd {
     },
     /// Move a ticket to another store, keeping its ULID (leaves a tombstone in the source).
     /// git never forgets — this does NOT purge it from the source's history/remote.
+    #[command(display_order = root_help::TICKETS)]
     Move {
         /// Ticket to move (slug or ULID) from the `-C` store.
         id: String,
@@ -710,6 +794,7 @@ enum Cmd {
         yes: bool,
     },
     /// Idempotently copy then close a ticket across provider connections.
+    #[command(display_order = root_help::PROVIDERS)]
     ProviderMove {
         id: String,
         #[arg(long = "to")]
@@ -721,6 +806,7 @@ enum Cmd {
     },
     /// Assign people to a ticket and/or request their involvement (docs/10 §10.2). Person
     /// identity is the git email; `hotsheet people` maps it to a name.
+    #[command(display_order = root_help::TICKETS)]
     Assign {
         id: String,
         /// A person expected to do the work (git email), repeatable — replaces the set.
@@ -739,15 +825,18 @@ enum Cmd {
         remove_review: Vec<String>,
     },
     /// Manage the committed `people.json` roster (git email → friendly name).
+    #[command(display_order = root_help::TICKETS)]
     People {
         #[command(subcommand)]
         cmd: PeopleCmd,
     },
     /// Mark a ticket read on this machine (per-user local state; never committed).
+    #[command(display_order = root_help::TICKETS)]
     Read { id: String },
     /// List the ticket groups in use, with how many tickets each holds (HS2-PDSHNN). A
     /// group is listed while at least one ticket outside Trash names it; names come from
     /// the project's group registry (HS2-9KZSD4).
+    #[command(display_order = root_help::TICKETS)]
     Groups {
         /// Print `{"registry":…,"groups":[{"id","name","count","named","legacy","duplicate"}]}`
         /// instead of the table.
@@ -760,6 +849,7 @@ enum Cmd {
     /// Create, rename, ungroup, merge, delete, or migrate ticket groups (HS2-8CDFKR,
     /// HS2-9KZSD4, HS2-GXKX1Q).
     #[command(name = "group")]
+    #[command(display_order = root_help::TICKETS)]
     TicketGroup {
         #[command(subcommand)]
         cmd: dispatch::groups::GroupCmd,
@@ -767,6 +857,7 @@ enum Cmd {
     /// List the project's milestones (HS2-9PYNCN, docs/38): open and conflicted ones, with
     /// `--all` closed ones too. Milestones live in the code checkout's registry
     /// (`.hotsheet2/milestones/`), so run this inside a checkout linked to the store.
+    #[command(display_order = root_help::TICKETS)]
     Milestones {
         /// Print `{"registry":…,"milestones":[{"id","title","description","due_on","state",
         /// "closed_reason","closed_at","duplicate","conflict"}],"registry_sync":…}`.
@@ -778,17 +869,20 @@ enum Cmd {
     },
     /// Create, show, edit, close, or reopen a milestone in the project's registry
     /// (HS2-9PYNCN, docs/38 §38.6). Each change is committed in the checkout.
+    #[command(display_order = root_help::TICKETS)]
     Milestone {
         #[command(subcommand)]
         cmd: dispatch::milestones::MilestoneCmd,
     },
     /// Back up a Git ticket store to a remote and verify a completed HS1 import.
+    #[command(display_order = root_help::STORES)]
     BackupRemote { url: String },
     /// Sync the store with its git remote now: fetch, integrate incoming changes through
     /// the semantic merge driver (rebase), and push local commits. Normally automatic — this
     /// is the explicit "sync now" (docs/02 §2.12). Every cycle records the store's durable
     /// sync health (HS2-ADHFKZ), which `--status` prints without contacting the remote.
     #[command(group(clap::ArgGroup::new("sync_json_mode").args(["status", "repair_attachments"])))]
+    #[command(display_order = root_help::STORES)]
     Sync {
         /// Print the store's sync health (last attempt/success, unpublished commits,
         /// failure state, reason, next step) instead of syncing. Read-only and local.
@@ -861,6 +955,7 @@ enum Cmd {
     },
     /// Check store health and print read-only first-run/setup/migration guidance.
     #[command(args_conflicts_with_subcommands = true)]
+    #[command(display_order = root_help::STORES)]
     Doctor {
         #[command(subcommand)]
         target: Option<dispatch::host_doctor::DoctorTarget>,
@@ -878,11 +973,13 @@ enum Cmd {
         create_repair_ticket: Option<String>,
     },
     /// List bounded machine-local child-process provenance for orphan investigation.
+    #[command(display_order = root_help::HOST)]
     Processes,
     /// Rebuild the on-disk index (SQLite/FTS) from a full store walk. The index is a
     /// disposable cache, so this is always safe — use it after an external edit or if the
     /// index looks stale. Writes to the same path the server reads (docs/03 §3.4), then
     /// prunes index files older schema generations left that no running process holds.
+    #[command(display_order = root_help::STORES)]
     Reindex {
         /// Index database file (default: ${HOTSHEET_HOME}/index/<store-hash>.v<schema>.sqlite).
         #[arg(long)]
@@ -890,6 +987,7 @@ enum Cmd {
     },
     /// Compare reported completion confidence with later outcomes (reopened vs. verified)
     /// per rubric band, to calibrate the bands over time (HS2-RD4M29).
+    #[command(display_order = root_help::REPORTS)]
     ConfidenceReport {
         /// Print the full report (bands and every completion event) as JSON.
         #[arg(long)]
@@ -897,6 +995,7 @@ enum Cmd {
     },
     /// Time per started_phase over completed tickets: per-ticket wall time and active
     /// (live-claim) time, with medians and percentiles per phase (HS2-JS7E61).
+    #[command(display_order = root_help::REPORTS)]
     PhaseReport {
         /// Only tickets completed at or after this day (YYYY-MM-DD, UTC) or RFC 3339 instant.
         #[arg(long)]
@@ -910,6 +1009,7 @@ enum Cmd {
     },
     /// Show the usage/cost metrics rollup for this store (docs/14) — total cost + tokens,
     /// by model, and by day. DB-free: settled rollup files + a live scan of the raw tail.
+    #[command(display_order = root_help::REPORTS)]
     Metrics {
         #[command(subcommand)]
         action: Option<dispatch::usage_reroute::MetricsCmd>,
@@ -930,6 +1030,7 @@ enum Cmd {
         team: bool,
     },
     /// Preview or apply verifiable Claude usage price corrections without changing raw events.
+    #[command(display_order = root_help::REPORTS)]
     Reprice {
         /// Atomically apply the previewed corrections to the local ledger.
         #[arg(long)]
@@ -942,6 +1043,7 @@ enum Cmd {
         json: bool,
     },
     /// Review or explicitly discard old Git-source permission answers; fresh approval is required.
+    #[command(display_order = root_help::AI_TOOLS)]
     PermissionDiscard {
         /// Registered checkout id, alias, or root path.
         #[arg(long)]
@@ -957,24 +1059,28 @@ enum Cmd {
     /// from Claude or Codex, finds the current project server (falling back to
     /// $HOTSHEET_SERVER/$HOTSHEET_SECRET), and writes the provider-native decision. With no
     /// server or on transport failure it emits nothing, preserving the tool's normal prompt.
+    #[command(display_order = root_help::AI_TOOLS)]
     PermissionHook {
         /// Provider that installed this hook; identifies the asking agent in the popup.
         #[arg(long)]
         agent: Option<String>,
     },
     /// Forward Claude Code's status line and optionally report session usage to its local terminal.
+    #[command(display_order = root_help::AI_TOOLS)]
     ClaudeStatusLine {
         /// Existing status-line executable and arguments after `--`. Omit for a silent status line.
         #[arg(last = true)]
         command: Vec<std::ffi::OsString>,
     },
     /// Diagnose the terminal hook route separately from MCP, without changing connection state.
+    #[command(display_order = root_help::AI_TOOLS)]
     HookDiagnose {
         #[arg(long)]
         json: bool,
     },
     /// Launch an interactive AI tool for a code project, opening every configured ticket
     /// source and routing permission requests through the machine-local project server.
+    #[command(display_order = root_help::AI_TOOLS)]
     Launch {
         /// The hook-capable tool to launch (currently `claude` or `codex`). A named tool is
         /// used as given and never falls back. Omit it to launch the first available
@@ -999,9 +1105,11 @@ enum Cmd {
     ///
     /// An unregistered checkout uses the selected store. AI tools can read the worklist
     /// without the API. The server also regenerates it when tickets change.
+    #[command(display_order = root_help::COORDINATION)]
     Worklist,
     /// Run the installed Hot Sheet server for this store as a child and wait for it to exit.
     /// Detached and supervised starts are client-owned (HS2-4072GM).
+    #[command(display_order = root_help::HOST)]
     Serve {
         /// Address to bind. Loopback defaults to HTTP; off-loopback defaults to mTLS.
         /// An explicit remote transport may override either default (HS2-W4JJJE).
@@ -1036,6 +1144,7 @@ enum Cmd {
     },
     /// Manage this project's Tier-1 mTLS material — a per-project CA + per-device client
     /// certs — so the server can bind off-loopback securely (HS2-VT3JMF).
+    #[command(display_order = root_help::HOST)]
     Cert {
         #[command(subcommand)]
         cmd: CertCmd,
@@ -1054,6 +1163,7 @@ enum Cmd {
         theirs: PathBuf,
     },
     /// Claim the next available ticket for a worker (local lease).
+    #[command(display_order = root_help::COORDINATION)]
     ClaimNext {
         /// Worker id recorded on the claim; falls back to `HOTSHEET_WORKER_ID` and is
         /// required (HS2-1D5NM4).
@@ -1084,6 +1194,7 @@ enum Cmd {
     },
     /// Claim one exact open ticket by slug or ULID (local lease), even a blocked one:
     /// the output prints its blocked reason to re-evaluate (HS2-BAK4BC).
+    #[command(display_order = root_help::COORDINATION)]
     Claim {
         id: String,
         /// Worker id recorded on the claim; falls back to `HOTSHEET_WORKER_ID` and is
@@ -1111,6 +1222,7 @@ enum Cmd {
     },
     /// Release a claim (only the holding worker, unless --force), or with `--all` every claim
     /// the worker holds.
+    #[command(display_order = root_help::COORDINATION)]
     Release {
         #[arg(required_unless_present = "all")]
         id: Option<String>,
@@ -1125,6 +1237,7 @@ enum Cmd {
         all: bool,
     },
     /// Renew a claim's lease (must be the holding worker).
+    #[command(display_order = root_help::COORDINATION)]
     Renew {
         id: String,
         /// The worker's own id; falls back to `HOTSHEET_WORKER_ID` and is required
@@ -1140,6 +1253,7 @@ enum Cmd {
         eta: Option<String>,
     },
     /// Run a local command while renewing one exact live ticket claim (HS2-MFYYJ9).
+    #[command(display_order = root_help::COORDINATION)]
     ClaimRun {
         id: String,
         #[arg(long)]
@@ -1160,9 +1274,11 @@ enum Cmd {
     },
     /// Drive a real AI tool for this project (the headless "play"): launch/inject a turn
     /// and stream it. Applies HS2-103 launch safety. No server or client required.
+    #[command(display_order = root_help::AI_TOOLS)]
     Trigger(TriggerArgs),
     /// Work the Up Next queue headlessly: drive the tool one turn at a time until Up Next
     /// is drained (or `--max` turns / a thrash stall). Applies HS2-103 launch safety.
+    #[command(display_order = root_help::AI_TOOLS)]
     Work(WorkArgs),
 }
 
@@ -1435,7 +1551,22 @@ fn parse_cli() -> Result<Cli> {
     let parser = std::thread::Builder::new()
         .name("hotsheet-cli-parser".into())
         .stack_size(8 * 1024 * 1024)
-        .spawn(Cli::parse)
+        .spawn(|| {
+            let mut command = Cli::command();
+            let matches = command.try_get_matches_from_mut(std::env::args_os());
+            let show_grouped = matches
+                .as_ref()
+                .err()
+                .is_some_and(|error| root_help::is_root_help(&mut command, error));
+            drop(command);
+            let mut matches = if show_grouped {
+                root_help::grouped(Cli::command()).get_matches()
+            } else {
+                matches.unwrap_or_else(|error| error.exit())
+            };
+            Cli::from_arg_matches_mut(&mut matches)
+                .unwrap_or_else(|error| error.format(&mut Cli::command()).exit())
+        })
         .context("start CLI parser thread")?;
     match parser.join() {
         Ok(cli) => Ok(cli),
@@ -2102,6 +2233,39 @@ mod server_wrapper_tests {
                 documented, visible,
                 "docs/04 §4.4.1 must list each visible primary subcommand exactly once"
             );
+        });
+    }
+
+    #[test]
+    fn hs2_8g46mj_root_help_groups_the_same_visible_commands() {
+        on_cli_test_stack(|| {
+            let stock = Cli::command().render_help().to_string();
+            let grouped = root_help::grouped(Cli::command()).render_help().to_string();
+            let (stock_commands, stock_options) = stock.split_once("\nOptions:\n").unwrap();
+            let (grouped_commands, grouped_options) = grouped.split_once("\nOptions:\n").unwrap();
+            let command_names = |text: &str| {
+                let mut names: Vec<_> = text
+                    .lines()
+                    .filter_map(|line| {
+                        let row = line.strip_prefix("  ")?;
+                        if row.starts_with(' ') {
+                            return None;
+                        }
+                        row.split_whitespace().next().map(str::to_owned)
+                    })
+                    .collect();
+                names.sort_unstable();
+                names
+            };
+            assert_eq!(
+                command_names(stock_commands),
+                command_names(grouped_commands)
+            );
+            assert_eq!(stock_options, grouped_options);
+            assert!(grouped_commands.contains("\nProjects and ticket stores:\n"));
+            assert!(grouped_commands.contains("\nTickets and planning:\n"));
+            assert!(grouped_commands.contains("\nHelp and other commands:\n"));
+            assert!(!grouped_commands.contains("\nCommands:\n"));
         });
     }
 

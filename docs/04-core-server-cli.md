@@ -2371,9 +2371,9 @@ is unsupported because the public Admin API has no balance read, and throughput 
 
 ### 4.4.1 Subcommand index
 
-Every top-level `hotsheet-cli` subcommand (as printed by `hotsheet-cli --help`), grouped
-by area with the doc that owns its behavior. `hotsheet-cli <command> --help` is the
-authoritative flag reference. Full-text search is `ls --text`; there is no separate
+`hotsheet-cli --help` lists top-level subcommands under area headings. The index below
+links each subcommand to the document that owns its behavior.
+`hotsheet-cli <command> --help` is the authoritative flag reference. Full-text search is `ls --text`; there is no separate
 `search` subcommand.
 
 | Area                                    | Subcommands                                                                                                                                                                                                                                                                      | Owning docs                                                                                                               |
