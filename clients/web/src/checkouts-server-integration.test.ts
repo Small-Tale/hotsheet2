@@ -81,6 +81,65 @@ it('HS2-5E5AG9 refuses to open a tracked file still listed as deleted', async ()
   }
 });
 
+it('HS2-E9R6SS pages unmerged repository files only in the conflicted view', async () => {
+  const conflicts = ['alpha-conflict.txt', 'beta-conflict.txt'];
+  const staged = 'ordinary-staged.txt';
+  const unstaged = 'ordinary-unstaged.txt';
+  const server = await realTicketServer({
+    features: 'defaults',
+    seed: async ({ root, env }) => {
+      const fixtureEnv = { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(root, 'unused.gitconfig') };
+      const git = (...args: string[]) =>
+        execFileAsync('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: root, env: fixtureEnv });
+      const writeConflicts = (text: string) => Promise.all(conflicts.map((name) => writeFile(join(root, name), text)));
+      await git('init', '-q', '--initial-branch=main', '--template=');
+      await writeConflicts('Synthetic original.\n');
+      await writeFile(join(root, unstaged), 'Synthetic unchanged baseline.\n');
+      await git('add', '--', ...conflicts, unstaged);
+      await git('commit', '-qm', 'Synthetic baseline');
+
+      await git('checkout', '-qb', 'side');
+      await writeConflicts('Synthetic side branch.\n');
+      await git('commit', '-qam', 'Synthetic side change');
+      await git('checkout', '-q', 'main');
+      await writeConflicts('Synthetic main branch.\n');
+      await git('commit', '-qam', 'Synthetic main change');
+      await expect(git('merge', '--no-edit', 'side')).rejects.toHaveProperty('code', 1);
+
+      await writeFile(join(root, staged), 'Synthetic staged addition.\n');
+      await git('add', '--', staged);
+      await writeFile(join(root, unstaged), 'Synthetic unstaged edit.\n');
+    },
+  });
+  try {
+    const route = `/checkouts/${encodeURIComponent(server.checkoutId)}/repository/files`;
+    const first = await server.request<RepositoryPage<RepositoryFile>>(`${route}?view=conflicted&limit=1`);
+    expect(first.items).toHaveLength(1);
+    expect(first.next_cursor).toBe(1);
+    const second = await server.request<RepositoryPage<RepositoryFile>>(
+      `${route}?view=conflicted&limit=1&cursor=${first.next_cursor}`,
+    );
+    expect(second.items).toHaveLength(1);
+    expect(second.next_cursor).toBeNull();
+    expect([...first.items, ...second.items].sort((a, b) => a.path.localeCompare(b.path))).toEqual(
+      conflicts.map((path) => ({ path, staged: 'unmerged', unstaged: 'unmerged', untracked: false, conflicted: true })),
+    );
+
+    const stagedPage = await server.request<RepositoryPage<RepositoryFile>>(`${route}?view=staged`);
+    expect(stagedPage).toEqual({
+      items: [{ path: staged, staged: 'added', untracked: false, conflicted: false }],
+      next_cursor: null,
+    });
+    const unstagedPage = await server.request<RepositoryPage<RepositoryFile>>(`${route}?view=unstaged`);
+    expect(unstagedPage).toEqual({
+      items: [{ path: unstaged, unstaged: 'modified', untracked: false, conflicted: false }],
+      next_cursor: null,
+    });
+  } finally {
+    await server.stop();
+  }
+});
+
 describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)', () => {
   let home = '';
   let workspace = '';
