@@ -1028,6 +1028,55 @@ async fn outbox(server: &axum::Router) -> Vec<(String, String, i64)> {
 }
 
 #[tokio::test]
+async fn hs2_te1pam_rejects_queue_fields_before_outbox_or_jira_access() {
+    let dir = tempfile::tempdir().unwrap();
+    FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let fake = Arc::new(FakeJira::default());
+    let server = app(outbox_state(dir.path(), &fake));
+
+    for (operation, error) in [
+        (
+            edit("   ", "Title with a blank identity"),
+            "operation_id and native_id are required",
+        ),
+        (
+            json!({
+                "operation_id": "mixed-fields",
+                "native_id": NATIVE_ID,
+                "patch": {"title": "Eligible title", "status": "started"},
+            }),
+            "queued edits support only Jira title, details, category, priority, and tags",
+        ),
+        (
+            json!({"operation_id": "no-fields", "native_id": NATIVE_ID, "patch": {}}),
+            "queued edit has no supported field change",
+        ),
+    ] {
+        let (status, body) = queue(&server, json!([operation])).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body, json!({"error": error}));
+        assert!(outbox(&server).await.is_empty());
+        assert!(fake.requests.lock().unwrap().is_empty());
+    }
+
+    let title = "Valid queued title";
+    let (status, body) = queue(&server, json!([edit("valid-title", title)])).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    assert_eq!(body[0]["ticket"]["title"], title);
+    assert_eq!(
+        outbox(&server).await,
+        [("valid-title".to_owned(), "queued".to_owned(), 0)]
+    );
+    let requests = fake.requests.lock().unwrap();
+    assert!(
+        requests
+            .iter()
+            .any(|(_, url)| url.ends_with("/issue/ENG-9"))
+    );
+    assert!(requests.iter().all(|(method, _)| method == "GET"));
+}
+
+#[tokio::test]
 async fn same_operation_id_retried_across_every_dispatch_state_is_one_remote_write() {
     let dir = tempfile::tempdir().unwrap();
     FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
