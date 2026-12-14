@@ -929,7 +929,7 @@ test('HS2-5PSQJQ plays a retained cross-project digest in the real shell across 
     });
     await expect.poll(() => page.evaluate(() => window.scrollX)).toBe(0);
     // Workbench slides the left rail across the desktop/mobile boundary; capture after the motion ends.
-    await page.waitForTimeout(500);
+    await waitForSettledMotion(page);
   };
   await page.addInitScript(() => {
     const spoken: string[] = [];
