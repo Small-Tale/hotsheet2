@@ -577,11 +577,13 @@ modifier in a WebKit spec (HS2-5YZBPA), and a moved pinned literal reached main.
 test never names the file. A Rust source change under `crates/` selects the cross-crate
 path spelling policy. A production Rust change under `crates/hotsheet-ticketing/src/` also
 selects the error-preserving Git execution inventory, subject to that test's excluded
-files. Changed paths include deleted files and both sides of moves. The Rust floor
-compiles the existing standard-library-only policy tests with the pinned compiler into
-a temporary directory and runs only the named assertions. This keeps the floor cheap
-on a cold Cargo cache. The full web unit and Nextest suites retain their usual budget
-and CI coverage.
+files. The scrubbed process-launch assertion also runs when Rust under the AI tools, CLI,
+server, or terminals `src/` trees changes, including the checked fake-agent fixture, or
+when its own policy file changes (HS2-1KB0SX). Changed paths include deleted files and
+both sides of moves. The Rust floor compiles the existing standard-library-only policy
+tests with the pinned compiler into a temporary directory and runs only the named
+assertions. This keeps the floor cheap on a cold Cargo cache. The full web unit and
+Nextest suites retain their usual budget and CI coverage.
 
 A rerun on the same inputs reuses passed stage receipts and spends a fresh budget on the
 deferred stages. Under CI First `scripts/push.sh` does not require the receipt at all;

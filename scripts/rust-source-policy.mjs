@@ -19,6 +19,14 @@ const policies = new Map([
       'hs2_bzd7q4_git_runners_go_through_the_one_error_preserving_helper',
     ],
   ],
+  [
+    'scrubbed-process-launch',
+    [
+      'hotsheet-ticketing',
+      'no_bare_git_spawn',
+      'launching_crates_start_processes_through_the_scrubbed_launch_constructor',
+    ],
+  ],
 ]);
 const names = process.argv.slice(2);
 if (!names.length || names.some((name) => !policies.has(name))) {

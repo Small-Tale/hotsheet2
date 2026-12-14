@@ -572,7 +572,7 @@ test('HS2-VDYCMQ source inventories match new, moved and unrelated inputs', ROOT
 
   const spelling = 'node scripts/rust-source-policy.mjs one-path-spelling';
   const git = `${spelling} ticketing-git-execution`;
-  assert.equal(rustSourcePolicyStage(['crates/hotsheet-cli/src/path.rs']).command, spelling);
+  assert.equal(rustSourcePolicyStage(['crates/hotsheet-sync/src/path.rs']).command, spelling);
   assert.equal(
     rustSourcePolicyStage(['crates/hotsheet-ticketing/src/old.rs', 'crates/hotsheet-sync/src/new/renamed.rs']).command,
     git,
@@ -587,5 +587,55 @@ test('HS2-VDYCMQ source inventories match new, moved and unrelated inputs', ROOT
     assert.equal(rustSourcePolicyStage([unrelated]).command, spelling, unrelated);
   }
   assert.equal(rustSourcePolicyStage(['docs/sample.rs', 'crates/.cache/example.rs', 'crates/target/example.rs']), null);
-  assert.equal(rustSourcePolicyStage(['crates/hotsheet-ticketing/tests/no_bare_git_spawn.rs']).command, git);
+});
+
+test('HS2-1KB0SX keeps the launch source policy mandatory for the actual scanned roots', ROOT_TEST_OPTIONS, () => {
+  const spelling = 'node scripts/rust-source-policy.mjs one-path-spelling';
+  const launch = `${spelling} scrubbed-process-launch`;
+  for (const path of [
+    'crates/hotsheet-aitools/src/lib.rs',
+    'crates/hotsheet-cli/src/root_help.rs',
+    'crates/hotsheet-server/src/routes/terminals/attach.rs',
+    'crates/hotsheet-terminals/src/broker.rs',
+    'crates/hotsheet-terminals/src/bin/fake_agent.rs',
+  ]) {
+    assert.equal(rustSourcePolicyStage([path]).command, launch, path);
+  }
+  assert.equal(
+    rustSourcePolicyStage(['crates/hotsheet-ticketing/tests/no_bare_git_spawn.rs']).command,
+    `${spelling} ticketing-git-execution scrubbed-process-launch`,
+  );
+  for (const path of ['crates/hotsheet-cli/tests/cli.rs', 'crates/hotsheet-notify/src/lib.rs']) {
+    assert.equal(rustSourcePolicyStage([path]).command, spelling, path);
+  }
+  for (const path of [
+    'docs/29-affected-local-verification.md',
+    'crates/hotsheet-cli/src/target/generated.rs',
+    'crates/hotsheet-cli/src/.cache/ignored.rs',
+  ]) {
+    assert.equal(rustSourcePolicyStage([path]), null, path);
+  }
+
+  const changes = ['crates/hotsheet-cli/src/root_help.rs'];
+  const scoped = rustSourcePolicyStage(changes);
+  assert.ok(staticCheckStage(scoped));
+  const budgeted = selectBudget({
+    stages: [scoped],
+    changes,
+    history: { stages: { [`.: ${launch}`]: [{ ms: 100, host: 'local' }] } },
+    bestEffort: true,
+    budgetMs: 1,
+  });
+  assert.equal(budgeted.selected[0]?.command, launch);
+  assert.equal(budgeted.selected[0]?.budgetReason, 'mandatory floor');
+  assert.equal(budgeted.floorOverBudget, true);
+});
+
+test('HS2-1KB0SX moving a source out of a launching crate keeps the policy selected', ROOT_TEST_OPTIONS, (t) => {
+  const { repo, git } = repository(t);
+  mkdirSync(join(repo, 'docs'));
+  git('mv', 'crates/hotsheet-cli/src/lib.rs', 'docs/displaced.rs');
+  const { changes } = collect(repo);
+  assert.deepEqual(changes, ['crates/hotsheet-cli/src/lib.rs', 'docs/displaced.rs']);
+  assert.match(rustSourcePolicyStage(changes).command, /scrubbed-process-launch$/);
 });
