@@ -20,7 +20,6 @@ it('HS2-J0T5TF prevents new fixed Playwright waits', () => {
     'host-restart-session-recovery.spec.ts': 1,
     'idle-cost.spec.ts': 1,
     'markdown-click-edit.spec.ts': 3,
-    'milestones.spec.ts': 2,
     'mobile-layout.spec.ts': 3,
     'project-startup.spec.ts': 1,
     'project-tab-warm-cache.spec.ts': 5,
