@@ -105,9 +105,10 @@ policy changes at a safe ticket/integration boundary, never during active work.
    (HS2-49PC8Z). Keep a reviewed guidance-only commit separate from ticket files.
 
    <!-- hotsheet:push-policy:begin -->
-   Push policy: `push-per-ticket`. The maintainer authorizes routine fast-forward
-   pushes of verified ticket commits to the shipping branch. Push each ticket
-   commit immediately, confirm it succeeded, then begin the next ticket.
+   Push policy: `push-per-batch`. The maintainer authorizes routine fast-forward
+   pushes of verified ticket commits to the shipping branch. Hold verified commits
+   locally until the queue drain or an earlier CI need, then push and confirm before
+   ending the session. Record the measured reason beside the project declaration.
    <!-- hotsheet:push-policy:end -->
    A final remote CI run may continue after a locally green, integrated commit has been
    pushed. Set the Started phase to `final_testing`, note the commit and CI run, release

@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 import { readBatchJournal, requireJournalMain } from './batch-publication-journal.mjs';
+import { isCovered, latestGreenRun } from './ci-gate.mjs';
 import { reconcilePublished } from './integration-batch.mjs';
 import { integrationRecordPath } from './integration-record.mjs';
 import {
@@ -2525,7 +2526,7 @@ test('HS2-QP2AM2 a stalled Git launch is transient and the heartbeat skips it wh
 });
 
 /** HS2-ZGS7JP: a configured project whose CLI resolver reports the given effective strategy. */
-function strategyFixture(selection) {
+function strategyFixture(selection, settings = {}) {
   const f = fixture();
   for (const path of [
     'scripts/browser-engines.mjs',
@@ -2540,7 +2541,7 @@ function strategyFixture(selection) {
     copyFileSync(resolve(source, path), resolve(f.repo, path));
   put(
     resolve(f.repo, '.hotsheet2/settings.json'),
-    `${JSON.stringify({ development_strategy: { version: 1, default: selection?.preset ?? 'ticket-assured' } })}\n`,
+    `${JSON.stringify({ ...settings, development_strategy: { version: 1, default: selection?.preset ?? 'ticket-assured' } })}\n`,
   );
   run('git', ['add', '--all'], f.repo, f.env);
   run('git', ['commit', '-m', 'Synthetic strategy'], f.repo, f.env);
@@ -2589,6 +2590,63 @@ test('HS2-ZGS7JP CI First pushes main without a full-gate receipt, keeping the r
     commit(f.repo, 'diverged', f.env);
     assert.notEqual(spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' }).status, 0);
     assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), head, 'a non-fast-forward never lands');
+  } finally {
+    f.dispose();
+  }
+});
+
+test('HS2-353K21 CI First publishes two held ticket commits in one protected update', ROOT_TEST_OPTIONS, () => {
+  const f = strategyFixture(selectionFor('ci-first'), { push_policy: 'push-per-batch' });
+  try {
+    managed(f.repo, f.env);
+    publication(f.repo, f.env, 'claim', 'unowned');
+    const acquisition = remoteRef(f, ownerRef);
+    const push = () => spawnSync('bash', ['scripts/push.sh', '--standalone'], {
+      cwd: f.repo, env: f.env, encoding: 'utf8',
+    });
+    const base = run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+    const seeded = push();
+    assert.equal(seeded.status, 0, seeded.stderr);
+    const owner = remoteRef(f, ownerRef);
+    const held = [];
+    for (const path of ['ticket-one', 'ticket-two']) {
+      commit(f.repo, path, f.env);
+      run('bash', ['scripts/check.sh'], f.repo, f.env);
+      held.push(run('git', ['rev-parse', 'HEAD'], f.repo, f.env));
+      assert.equal(remoteRef(f, 'refs/heads/main'), base);
+      assert.equal(remoteRef(f, ownerRef), owner);
+    }
+
+    const gitAt = (cwd) =>
+      (program, args) => spawnSync(program, args, { cwd, env: f.env, encoding: 'utf8' });
+    for (const sha of held) assert.equal(isCovered(sha, base, gitAt(f.repo)), 'uncovered');
+
+    const raw = gitAt(f.repo)('git', ['push', 'origin', 'HEAD:refs/heads/main']);
+    assert.notEqual(raw.status, 0);
+    assert.match(raw.stderr, /Managed main and integration updates require scripts\/push.sh/);
+    assert.equal(remoteRef(f, 'refs/heads/main'), base);
+
+    put(f.env.HS2_TEST_FAIL, 'fail if publication tries to repeat the local gate\n');
+    const published = push();
+    assert.equal(published.status, 0, published.stderr);
+    assert.match(published.stderr, /CI First \(HS2-ZGS7JP\): pushing main without a full-gate receipt/);
+    const tip = remoteRef(f, 'refs/heads/main');
+    assert.equal(tip, held[1]);
+    assert.deepEqual(run('git', ['rev-list', '--reverse', `${base}..${tip}`], f.remote, f.env).split('\n'), held);
+    const marker = remoteRef(f, ownerRef);
+    assert.equal(run('git', ['rev-parse', `${marker}^`], f.remote, f.env), owner);
+    assert.deepEqual(JSON.parse(run('git', ['show', '-s', '--format=%B', marker], f.remote, f.env)).publication, {
+      target: 'refs/heads/main', head: tip, acquisition,
+    });
+    assert.equal(readWindow(f.repo), null, 'the main-writer reservation was released');
+
+    const green = latestGreenRun([{
+      status: 'completed', conclusion: 'success', headBranch: 'main', event: 'workflow_dispatch',
+      workflowName: 'CI', headSha: tip, databaseId: 1, createdAt: '2026-12-14T03:00:00Z',
+    }]);
+    for (const sha of held) assert.equal(isCovered(sha, green.headSha, gitAt(f.remote)), 'covered');
+    assert.equal(readFileSync(f.env.HS2_TEST_GATE_LOG, 'utf8'), 'gate\ngate\n');
+    assert.equal(existsSync(f.env.HS2_TEST_VERIFY_LOG), false);
   } finally {
     f.dispose();
   }

@@ -2604,6 +2604,12 @@ lands without a receipt under `ci-first` and is refused under every other preset
 unresolvable strategy (`scripts/main-integration-window.test.mjs`), and the response
 parser, selector and draft (`server-response-parsers.test.ts`,
 `development-strategy-settings*.test.ts`, `development-strategy-tags.test.ts`).
+HS2-353K21 pins the project's push timing and rendered worklist policies
+(`scripts/instruction-policy.test.mjs`). A real bare remote keeps two locally
+gated commits unpublished, refuses a raw push, and accepts one protected
+CI First fast-forward with both commits and the paired owner update. The
+covering-CI reader checks both exact commits against the same synthetic full
+run on the published tip (`scripts/main-integration-window.test.mjs`).
 HS2-2MAA9Q covers the whole-file Chromium timing cohort, per-spec engine overrides,
 legacy and imported history, filtered and retried reports, and the bounded AppShell witness when the
 Provider file is deferred (`scripts/gate-timings.test.mjs`, `scripts/gate-budget.test.mjs`).

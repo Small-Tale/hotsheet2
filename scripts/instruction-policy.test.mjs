@@ -94,7 +94,7 @@ test('HS2-A47SCQ keeps one generated instruction owner and the local rule', ROOT
   }
   // HS2-JQAWX6: the selected shared workflow rule carries exactly one instructions-version marker.
   assert.equal((agents.match(/<!-- hotsheet-instructions-version: \d+ -->/g) ?? []).length, 1);
-  assert.match(agents, /Push policy: `push-per-ticket`/);
+  assert.match(agents, /Push policy: `push-per-batch`/);
   assert.match(agents, /\.agents\/skills\/hotsheet\/SKILL\.md/);
 });
 
@@ -139,7 +139,7 @@ test('HS2-JQAWX6 selects the essential shared rules inside a measured instructio
   assert.match(agents, /docs\/29-affected-local-verification\.md/);
   assert.match(agents, /docs\/ui-design-philosophy\.md/);
   assert.match(agents, /docs\/34-development-strategies\.md/);
-  assert.match(agents, /Push policy: `push-per-ticket`/);
+  assert.match(agents, /Push policy: `push-per-batch`/);
 });
 
 test('HS2-5BNWVN keeps the shared provisional gate and local assignment rules', ROOT_TEST_OPTIONS, () => {
@@ -193,6 +193,36 @@ test('HS2-EJ8JTG pins authoritative tier tags and analyzed T2 testing', ROOT_TES
   assert.match(worker, /normal gate without profile flags/);
   assert.match(integrator, /verify\s+the worker's analyzed selection for uncapped high-risk work/);
   assert.match(integrator, /Record deferred\s+checks and the covering main CI run in the completion note/);
+});
+
+test('HS2-353K21 keeps project push timing and generated guidance aligned', ROOT_TEST_OPTIONS, () => {
+  const settings = JSON.parse(read('.hotsheet2/settings.json'));
+  assert.equal(settings.push_policy, 'push-per-batch');
+  assert.match(settings.push_policy_reason, /83–93 daily full CI runs.*251 runner-minutes/);
+  assert.equal(settings.development_strategy.default, 'ci-first');
+
+  for (const file of ['.rulesync/rules/project-local.md', 'AGENTS.md']) {
+    const source = read(file);
+    const declarations = source.match(/^Push policy: .+$/gm);
+    assert.equal(declarations?.length, 1, file);
+    assert.match(declarations[0], /^Push policy: `push-per-batch` \(HS2-353K21\)/, file);
+    assert.match(source, /Hold gated commits until queue\s+drain or 60 minutes after the last main push/);
+  }
+
+  for (const [tool, target] of [
+    ['claude', '.claude/skills/hotsheet/SKILL.md'],
+    ['codex', '.agents/skills/hotsheet/SKILL.md'],
+  ]) {
+    const template = read(`plugins/${tool}/SKILL.md`);
+    const installed = read(target);
+    const slot = /(<!-- hotsheet:push-policy:begin -->\n)[\s\S]*?(\n {3}<!-- hotsheet:push-policy:end -->)/g;
+    assert.equal(template.match(slot)?.length, 1, tool);
+    assert.equal(installed.match(slot)?.length, 1, tool);
+    assert.match(installed.match(slot)[0], /Push policy: `push-per-batch`/);
+    const normalize = (source) =>
+      source.trimEnd().replace(slot, '$1   {{HOTSHEET_PUSH_POLICY}}$2');
+    assert.equal(normalize(installed), normalize(template), tool);
+  }
 });
 
 test('HS2-ZGS7JP the CI First deviation keeps the push protections and attributes red CI', ROOT_TEST_OPTIONS, () => {
