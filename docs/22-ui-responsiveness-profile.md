@@ -383,8 +383,16 @@ Untraced gate runs, nine samples each, gave these medians:
 
 Both fall within the noise of a host load average of 7–20. The saving is about 17 ms of
 main-thread work after the paint, and it grows with the list. The app makes no CSS override.
-`KF-7R7XJ9` (Kerf store) asks Kerf to key the selector and to extend its `css-has-cost` guard
-into `:not()` arguments. `HS2-1EFT6X` adopts that fix with a Kerf upgrade.
+`KF-7R7XJ9` keyed the selector and extended its `css-has-cost` guard into `:not()` arguments.
+
+**Shipped beta.159 verification (HS2-1EFT6X, 2026-12-14).** HS2-5F2DF7 adopted all four
+Kerf beta.159 packages. The installed CollapsiblePanel stylesheet includes the keyed selector.
+On the published Hot Sheet tree `c14a5be6f`, one native Chromium run of the same synthetic
+138-ticket gate passed with one worker and retries disabled, including its 100 ms median paint
+assertions. After the untraced warm-up, `devtools.timeline` recorded each of the three Up Next
+removals separately. The largest renderer `UpdateLayoutTree` after the first post-click `Paint`
+took 4.794, 4.759, and 4.973 ms and affected 684 elements in each round. The beta.157 stock,
+keyed rewrite, and control measurements above came from separate historical runs.
 
 ## Worker boundaries
 
