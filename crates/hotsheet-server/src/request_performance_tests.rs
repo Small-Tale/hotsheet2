@@ -131,7 +131,7 @@ server_name = "hotsheet"
 command = "hotsheet-mcp"
 args = ["--path", "{store}"]
 [launch]
-program = "/bin/cat"
+program = "unlaunched-fixture"
 args = []
 "#,
     )
@@ -159,10 +159,11 @@ args = []
     );
     assert!(!launch.is_finished());
     drop(held);
-    assert!(
-        launch.await.unwrap().is_err(),
-        "unavailable model must still be validated"
-    );
+    let Err(error) = launch.await.unwrap() else {
+        panic!("launch-only plugin unexpectedly passed AI tool validation");
+    };
+    assert_eq!(error.status, StatusCode::BAD_REQUEST);
+    assert_eq!(error.message, "AI tool 'fake' is not installed or drivable");
 }
 
 /// A linked Git source with one ticket closed as a duplicate of `target`.
