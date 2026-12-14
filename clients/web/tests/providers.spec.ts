@@ -16566,13 +16566,13 @@ test('omits separators below every right-sidebar toolbar state', async ({ page }
   await page.goto('/');
   await openMockedProject(page);
   await expect(page.locator('[data-project-dialog]')).toBeHidden();
-  await page.waitForTimeout(500);
   // Every right-rail surface's toolbar is the Workbench-composed panel toolbar (HS2-QQW6CT).
   const placeholder = page.locator('.ticket-inspector-placeholder'),
     toolbar = page.locator('#app-right-rail [data-component="toolbar"][aria-label="Ticket Inspector Toolbar"]');
   await expect(placeholder).toContainText('Select a ticket to see and edit its details');
   await expect(toolbar).not.toHaveAttribute('divider-sides');
   await expect(toolbar).toHaveCSS('box-shadow', /^(rgba\(0, 0, 0, 0\) [^,]+)(, rgba\(0, 0, 0, 0\) [^,]+){3}$/);
+  await waitForSettledMotion(page);
   await page.screenshot({ path: 'target/visual-captures/hs2-gvk7zy-empty-inspector-wide.png', fullPage: true });
   await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-DEMO01"]').click();
   await expect(
