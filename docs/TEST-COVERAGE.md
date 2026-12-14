@@ -2907,6 +2907,13 @@ different server build still does. The browser flow in
 `clients/web/tests/compatibility.spec.ts` keeps project data visible without a
 false build-mismatch banner; the local production-host
 integration flow remains in `clients/web/scripts/local-host.e2e.test.mjs`.
+HS2-GBNYX0 extends that real-host flow with a separately compiled, explicitly different
+dev revision. It checks dev-to-pinned adoption, repeated dev opens with the pinned-owner
+notice, refused stop and dev binary replacement, preserving the pinned server revision,
+PID and broker identity while the pinned browser opens without a notice. The alternate
+fixture's Cargo target is separate and reused across runs; its helper tests reject failed,
+stale and non-isolated artifacts. The newer-schema incompatibility/error path remains a
+separate real-host verification gap tracked by HS2-A7FX4X.
 HS2-NRYAXT checks native Windows `.exe` selection and current-checkout identity in
 `clients/web/scripts/vitest-build-binaries.test.mjs`, `clients/web/src/local-host.test.ts`,
 `clients/web/src/migration-lock.test.ts`, and `clients/web/src/project-bridge.test.ts`. The real-checkout

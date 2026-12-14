@@ -142,6 +142,8 @@ describe('HS2-VDQTJ8 every test-started server refuses host launchers', () => {
     'clients/web/src/local-host.ts': 'the host itself; each test launcher marks the environment it inherits',
     'clients/web/src/project-bridge.ts': 'the bridge itself; each test launcher marks the environment it inherits',
     'clients/web/scripts/vitest-build-binaries.mjs': 'builds the binaries and runs only the capability probe',
+    'clients/web/scripts/alternate-revision-fixture.mjs':
+      'HS2-GBNYX0: builds binaries and runs only capability/revision probes; its unit test pins the probe arguments',
   };
   // Vitest suites and Playwright specs and fixtures run under a runner config pinned above.
   const runnerCovered = (path) =>

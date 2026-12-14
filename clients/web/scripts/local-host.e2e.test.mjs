@@ -23,6 +23,7 @@ import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { afterAll, beforeAll, it } from 'vitest';
 
+import { alternateRevisionFixture } from './alternate-revision-fixture.mjs';
 import { cargoDebugBinary } from './cargo-debug-binary.mjs';
 import { launchOnce } from './first-launch.mjs';
 import { fixtureBrowserMarker, fixtureProjectId, startLocalHostFixture } from './local-host-fixture-owner.mjs';
@@ -264,11 +265,11 @@ async function placeBinary(source, destination, { fresh = false } = {}) {
   await chmod(destination, (await stat(source)).mode & 0o777);
 }
 
-async function copyBinaries(directory, { fresh = false } = {}) {
+async function copyBinaries(directory, { fresh = false, binaries = workingTreeBinaries } = {}) {
   await mkdir(directory, { recursive: true });
   return Object.fromEntries(
     await Promise.all(
-      Object.entries(workingTreeBinaries).map(async ([variable, source]) => {
+      Object.entries(binaries).map(async ([variable, source]) => {
         const destination = resolve(directory, `${variable.toLowerCase()}${exe}`);
         // A server started from an earlier copy may still be executing `destination`; Linux
         // refuses to overwrite a running executable (ETXTBSY) but allows replacing it by rename.
@@ -292,7 +293,14 @@ async function openThrough(origin, root, ticketStore) {
   return { status: response.status, body: await response.json() };
 }
 
-let fixture, buildRoot, ownershipBuildRoot;
+let fixture, buildRoot, ownershipBuildRoot, alternateBuild;
+beforeAll(async () => {
+  assertFixtureServer(workingTreeBinaries.HOTSHEET_SERVER_BIN);
+  const revision = JSON.parse(
+    (await run(workingTreeBinaries.HOTSHEET_SERVER_BIN, ['--revision-status'])).stdout,
+  ).build_revision;
+  alternateBuild = await alternateRevisionFixture(repoRoot, revision);
+}, 10 * 60_000);
 beforeAll(async () => {
   assertFixtureServer(workingTreeBinaries.HOTSHEET_SERVER_BIN);
   assertFixtureCli(workingTreeBinaries.HOTSHEET_CLI_BIN);
@@ -730,7 +738,7 @@ it(
 // opens the project without an error or a server-build notice.
 // Runs after the production-client test, not beside it (HS2-KK3YYS).
 it(
-  'keeps the pinned host on its own machine server across dev hosts and rebuild stops',
+  'keeps the pinned host on its own machine server across different-revision dev hosts and rebuild stops',
   async ({ expect, signal }) => {
     const home = resolve(fixture.data, 'owner'),
       runtimeTemp = resolve(fixture.data, 'stable-dev'),
@@ -753,10 +761,11 @@ it(
       await mkdir(project);
       await run(workingTreeBinaries.HOTSHEET_CLI_BIN, ['-C', ticketStore, 'init', '--prefix', 'OW'], { env });
       const pinnedBinaries = await copyBinaries(resolve(home, 'pinned-bin')),
-        devBinaries = await copyBinaries(resolve(home, 'dev-bin')),
+        devBinaries = await copyBinaries(resolve(home, 'dev-bin'), { binaries: alternateBuild.binaries }),
         revision = JSON.parse(
           (await run(workingTreeBinaries.HOTSHEET_SERVER_BIN, ['--revision-status'])).stdout,
         ).build_revision;
+      expect(alternateBuild.revision).not.toBe(revision);
       browser = await chromium.launch({
         args: [fixtureBrowserMarker(fixture.data, 'browser-owner')],
       });
@@ -792,8 +801,8 @@ it(
         HOTSHEET_TEST_SERVER_OWNER_PID: 'host',
         HOTSHEET_WEB_STABLE_TEMP_ROOT: runtimeTemp,
         HOTSHEET_STABLE_DEV_OWNED_STDIN: '1',
+        HOT_SHEET_BUILD_REVISION: alternateBuild.revision,
       };
-      delete devEnvironment.HOT_SHEET_BUILD_REVISION;
       delete devEnvironment.HOTSHEET_LOCAL_HOST_SNAPSHOT;
       dev = spawn(
         process.execPath,
@@ -816,6 +825,7 @@ it(
       expect(devFirst.status, JSON.stringify(devFirst.body)).toBe(201);
       const devLaunched = await machineServer(home);
       expect(devLaunched?.launcher).toBe('stable-dev');
+      expect(devLaunched?.build_revision).toBe(alternateBuild.revision);
       const devBroker = await expectFixtureBroker(home, devLaunched, expect);
       // HS2-ZY7YZH: the open scheduled a setup refresh in the server. The pinned host restarts only
       // an idle server and otherwise defers silently for the same build (HS2-46BKH7), keeping the
@@ -850,6 +860,7 @@ it(
       expect(adopted.body.serverBuildNotice).toBeUndefined();
       const owned = await machineServer(home);
       expect(owned?.launcher).toBe('local-host-snapshot');
+      expect(owned?.build_revision).toBe(revision);
       expect(owned?.pid).not.toBe(devLaunched.pid);
       // HS2-MBKXWY: the pinned host runs from its snapshot of the pinned-bin input.
       const pinnedBroker = await expectFixtureBroker(home, owned, expect);
@@ -862,6 +873,7 @@ it(
       // The dev host reopens through the pinned server and never restarts or replaces it.
       const devAgain = await openThrough(devOrigin, project, ticketStore);
       expect(devAgain.status, JSON.stringify(devAgain.body)).toBe(201);
+      expect(devAgain.body.serverBuildNotice).toContain('belongs to the pinned production host');
       expect((await machineServer(home))?.pid).toBe(owned.pid);
       await freshOpenOnPinnedHost('after the dev host reopened');
 
@@ -879,18 +891,24 @@ it(
       expect(String(refused.stderr)).toMatch(/refusing to stop[\s\S]*launcher=local-host-snapshot/);
       expect(String(refused.stderr)).toContain('--force');
       expect((await machineServer(home))?.pid).toBe(owned.pid);
-      expect((await openThrough(devOrigin, project, ticketStore)).status).toBe(201);
+      const afterRefusedStop = await openThrough(devOrigin, project, ticketStore);
+      expect(afterRefusedStop.status).toBe(201);
+      expect(afterRefusedStop.body.serverBuildNotice).toContain('belongs to the pinned production host');
       expect((await machineServer(home))?.pid).toBe(owned.pid);
       await freshOpenOnPinnedHost('after the refused server:rebuild stop');
 
       // (c) Rebuilding the dev host's binaries (here: replacing them in place) does not touch the
       // running pinned server; both hosts keep opening through it.
-      await copyBinaries(resolve(home, 'dev-bin'), { fresh: true });
-      expect((await openThrough(devOrigin, project, ticketStore)).status).toBe(201);
+      await copyBinaries(resolve(home, 'dev-bin'), { fresh: true, binaries: alternateBuild.binaries });
+      const afterRebuild = await openThrough(devOrigin, project, ticketStore);
+      expect(afterRebuild.status).toBe(201);
+      expect(afterRebuild.body.serverBuildNotice).toContain('belongs to the pinned production host');
       const pinnedAgain = await openThrough(pinnedOrigin, project, ticketStore);
       expect(pinnedAgain.status).toBe(201);
       expect(pinnedAgain.body.serverBuildNotice).toBeUndefined();
       expect((await machineServer(home))?.pid).toBe(owned.pid);
+      expect((await machineServer(home))?.build_revision).toBe(revision);
+      expect(await expectFixtureBroker(home, owned, expect)).toEqual(pinnedBroker);
       await freshOpenOnPinnedHost('after a dev rebuild', 'hs2-9awex5-pinned-after-dev-rebuild');
     } finally {
       await browser?.close();
