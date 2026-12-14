@@ -373,8 +373,8 @@ final annotation: the host/update metadata shares the Resources header's left ed
   The Workers button is a choice of the toolbar `SegmentedControl` view switcher, which Kerf prescribes
   for an exclusive view switch, so the `ToolbarButton` badge from `KF-HDQTVV` does not apply. The
   accessible name (`Workers View, 2 live`) and title (`2 workers live · last progress 2m ago`) shipped
-  with HS2-6B9S7P; the visible badge waits on the Kerf gap `KF-170258` (a badge on a `SegmentedControl`
-  choice), and no app CSS positions one (§34.10).
+  with HS2-6B9S7P. The blue decorative count uses Kerf’s public choice badge (KF-170258, HS2-FV0TC8).
+  It caps the displayed count at `99+` and retains the exact count in the accessible name and title.
 
 ## 34.7 Workspace grid sidebar pages (HS2-E1AQE8, HS2-EZSQDF, HS2-0WVTWP, shipped)
 
@@ -650,10 +650,10 @@ HS2-GAJSX9:
 
 - `KF-0QJ2K3`: PagedView, swipeable panes with bottom-floating page dots (HS2-EZSQDF). A styled
   `wa-carousel` is not a substitute; it also sits behind the Web Awesome license decision.
-- `KF-HDQTVV`: a count badge on `ToolbarControlGroup` buttons. The Workers view button turned out to be a
-  `SegmentedControl` choice, so HS2-6B9S7P needs `KF-170258` (open): the same badge on a
-  `SegmentedControl` choice. It would also retire the hand-positioned Notifications count
-  (`view-mode-switcher__badge`, HS2-X9EMBF).
+- `KF-HDQTVV`: a count badge on `ToolbarControlGroup` buttons. `KF-170258` adds the same public badge
+  to a `SegmentedControl` choice and HS2-FV0TC8 uses it on Workers. The Notifications and Settings
+  choices keep their existing paired colors. HS2-ZV6P0D tracks adopting the public badge for Notifications
+  and retiring the shared hand-positioned count styling once its uses can migrate.
 
 ## 34.11 Ticket map
 

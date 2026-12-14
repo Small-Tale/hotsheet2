@@ -204,20 +204,26 @@ describe('WorkspaceHeader', () => {
     );
   });
 
-  it('names the live worker count and last progress on the Workers choice, and nothing at 0 (HS2-6B9S7P)', () => {
-    const workersButton = (markup: string) => /<button[^>]*data-segment-value="workers"[^>]*>/.exec(markup)?.[0] ?? '';
-    const live = workersButton(
-      String(WorkspaceControls({ mode: 'list', workers: { live: 2, progressAgeMs: 120_000 } })),
-    );
+  it('shows the Kerf Workers count and keeps its exact accessible text (HS2-FV0TC8)', () => {
+    const workersButton = (workers?: { live: number; progressAgeMs?: number }) =>
+      /<button[^>]*data-segment-value="workers"[^>]*>[\s\S]*?<\/button>/.exec(
+        String(WorkspaceControls({ mode: 'list', workers })),
+      )?.[0] ?? '';
+    const live = workersButton({ live: 2, progressAgeMs: 120_000 });
     expect(live).toContain('aria-label="Workers View, 2 live"');
     expect(live).toContain('title="2 workers live · last progress 2m ago"');
-    const idle = workersButton(String(WorkspaceControls({ mode: 'list' })));
+    expect(live).toMatch(
+      /data-component="badge"[^>]*data-tone="info"[^>]*data-placement="corner" aria-hidden="true">2</,
+    );
+    const busy = workersButton({ live: 128 });
+    expect(busy).toContain('aria-label="Workers View, 128 live"');
+    expect(busy).toContain('title="128 workers live · no progress yet"');
+    expect(busy).toContain('data-placement="corner" aria-hidden="true">99+</span>');
+    expect(workersButton({ live: 0 })).not.toContain('data-placement="corner"');
+    const idle = workersButton();
     expect(idle).toContain('aria-label="Workers View"');
     expect(idle).toContain('title="Workers view"');
-    // No hand-positioned badge: the visible count waits on Kerf KF-170258.
-    expect(String(WorkspaceControls({ mode: 'list', workers: { live: 3 } }))).not.toMatch(
-      /data-segment-value="workers"[\s\S]*?view-mode-switcher__badge[\s\S]*?<\/button>/,
-    );
+    expect(idle).not.toContain('data-placement="corner"');
   });
 
   it('offers equal-width List, Columns, and Notifications in the explicit rounded rail presentation', () => {

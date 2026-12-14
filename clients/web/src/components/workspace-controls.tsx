@@ -132,10 +132,7 @@ export interface WorkspaceHeaderProps {
   notificationCount?: number;
   /** Pairing requests waiting for this host's approval, counted on the Settings choice (HS2-BZHMEV). */
   settingsCount?: number;
-  /**
-   * Live AI workers for the Workers view choice's accessible name and title (HS2-6B9S7P); the
-   * visible count badge waits on Kerf KF-170258.
-   */
+  /** Live AI workers for the Workers choice's badge, accessible name and progress title (HS2-FV0TC8). */
   workers?: WorkersLive;
   /** HS2-J89JC7: the project is an orchestration project, so the switcher offers Orchestration after Workers. */
   orchestration?: boolean;
@@ -184,7 +181,7 @@ function workspaceModeChoices(
       .filter(({ value }) => value !== 'orchestration' || (orchestration && presentation !== 'rail'))
       // A view that belongs to a feature area that is off is not offered (HS2-3GJZGG).
       .filter(({ value }) => viewModeShown(value))
-      .map(({ value, label, icon, iconName }) => {
+      .map(({ value, label, icon, iconName }): SegmentedControlChoice<WorkspaceViewMode> => {
         const badge = value === 'notifications' ? count : value === 'settings' ? settingsCount : 0,
           live = value === 'workers' ? workers : undefined,
           // Settings counts pairing requests waiting for approval (HS2-BZHMEV).
@@ -193,6 +190,7 @@ function workspaceModeChoices(
           value,
           label: `${label} View${pending}${live ? `, ${live.live} live` : ''}`,
           title: live ? workersLiveTitle(live) : `${label} view`,
+          ...(live ? { badge: live.live, badgeTone: 'info' } : {}),
           content: (
             <span class="view-mode-switcher__content">
               <LucideIcon icon={icon} name={iconName} />

@@ -1732,8 +1732,8 @@ test('a remote project tab shows its own server host warnings, not the local mac
   }
 });
 
-// HS2-6B9S7P: the Workers view choice names the live worker count and the time since last progress;
-// with nobody working it keeps its plain name. The visible badge waits on Kerf KF-170258.
+// The Workers choice names the live count and time since last progress (HS2-6B9S7P).
+// With nobody working it keeps its plain name and hides the Kerf badge (HS2-FV0TC8).
 test('Workers view choice names live workers and last progress (HS2-6B9S7P)', async ({ page }) => {
   test.setTimeout(120_000);
   const server = await realTicketServer();
@@ -1744,8 +1744,10 @@ test('Workers view choice names live workers and last progress (HS2-6B9S7P)', as
     await page.setViewportSize({ width: 1280, height: 900 });
     await openProject(page, server);
     const workers = page.locator('[data-segment-value="workers"]').first();
+    const badge = workers.locator('[data-component="badge"][data-placement="corner"]');
     await expect(workers).toHaveAccessibleName('Workers View', { timeout: 30_000 });
     await expect(workers).toHaveAttribute('title', 'Workers view');
+    await expect(badge).toHaveCount(0);
 
     const ticket = await server.request<{ id: string }>('/tickets', 'POST', {
       title: 'Claimed work',
@@ -1754,11 +1756,13 @@ test('Workers view choice names live workers and last progress (HS2-6B9S7P)', as
     await server.request(`/tickets/${ticket.id}/claim`, 'POST', { worker: 'worker-a', lease_minutes: 30 });
     await expect(workers).toHaveAccessibleName('Workers View, 1 live', { timeout: 30_000 });
     await expect(workers).toHaveAttribute('title', /^1 worker live · (last progress \S+ ago|no progress yet)$/);
-    // No hand-positioned badge joins the choice.
-    await expect(workers.locator('.view-mode-switcher__badge')).toHaveCount(0);
+    await expect(badge).toHaveText('1');
+    await expect(badge).toHaveAttribute('data-tone', 'info');
+    await expect(badge).toHaveAttribute('aria-hidden', 'true');
 
     await server.request(`/tickets/${ticket.id}/release`, 'POST', { worker: 'worker-a' });
     await expect(workers).toHaveAccessibleName('Workers View', { timeout: 30_000 });
+    await expect(badge).toHaveCount(0);
   } finally {
     await server.stop(page);
   }
