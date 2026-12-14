@@ -37,8 +37,9 @@ export function splitLog(raw) {
 // cargo-nextest: `FAIL [   0.012s] (  3/120) hotsheet-cli::cli some::test` (the counter is optional).
 const NEXTEST =
   /^\s*(?:TRY (\d+) )?(FAIL|TIMEOUT|SIGSEGV|SIGABRT|SIGKILL|ABORT|LEAK-FAIL|PASS|FLAKY(?: \d+\/\d+)?) \[\s*[\d.]+m?s\]\s+(?:\(\s*\d+\/\s*\d+\)\s+)?(\S+)\s+(\S+)\s*$/;
-// vitest: ` FAIL  src/a.test.ts > suite > name` or ` FAIL  |project| src/a.test.ts [ src/a.test.ts ]`.
-const VITEST = /^\s*FAIL\s+(?:\|[^|]+\|\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.+?))?(?:\s+\[[^\]]*\])?\s*$/;
+// Vitest also prints unwrapped project badges: ` FAIL  unit  src/a.test.ts > suite > name`
+// (HS2-VQTY1N). A plain badge is one non-path token; pipe-wrapped badges retain their grammar.
+const VITEST = /^\s*FAIL\s+(?:(?:\|[^|]+\||[^\s|/\\]+)\s+)?(\S+\.(?:test|spec)\.[cm]?[jt]sx?)(?:\s+>\s+(.+?))?(?:\s+\[[^\]]*\])?\s*$/;
 // Playwright: default projects omit the `[project] ›` prefix in numbered headers and summary rows.
 const PLAYWRIGHT =
   /^\s*(?:(\d+)\)\s+)?(?:\[([\w .-]+)\]\s+[›>]\s+)?(\S+?\.(?:spec|test)\.[cm]?[jt]sx?):(\d+):(\d+)\s+[›>]\s+(.+?)\s*$/;

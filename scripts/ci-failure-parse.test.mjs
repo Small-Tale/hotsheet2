@@ -66,6 +66,52 @@ test('HS2-HAHX20 vitest: test and file-level failures, with and without a projec
   assert.equal(parsed.failures.find((failure) => failure.test === 'src/broken.test.ts').file, 'src/broken.test.ts');
 });
 
+test('HS2-VQTY1N Vitest labels preserve the exact test identity through ANSI and gh framing', ROOT_TEST_OPTIONS, () => {
+  const file = 'scripts/test-fixture-capabilities.test.mjs';
+  const title = 'HS2-SFVWN5 unattended credential boundary > HS2-63ZK8W builds the canonical isolated fixtures before the required WebKit cases';
+  for (const label of ['', 'unit  ', '|unit| ', 'unit-node.22 ']) {
+    for (const framed of [false, true]) {
+      const headline = ` FAIL   \u001b[31m${label}\u001b[0m${file} > ${title}`;
+      const lines = [headline, 'SYNTHETIC_PRIVATE_DIAGNOSTIC', '##[error]Process completed with exit code 1.'];
+      const parsed = parseLog(framed ? gh('web', 'unit', lines) : lines.join('\n'));
+      assert.deepEqual(ids(parsed.failures), [`vitest:${file} > ${title}`], `${label}, framed=${framed}`);
+      const [failure] = parsed.failures;
+      assert.equal(failure.file, file);
+      assert.equal(failure.job, framed ? 'web' : '');
+      assert.equal(failure.step, framed ? 'unit' : '');
+      assert.doesNotMatch(JSON.stringify(parsed), /SYNTHETIC_PRIVATE_DIAGNOSTIC|\u001b/);
+    }
+  }
+});
+
+test('HS2-VQTY1N Vitest file failures and repeated reporter forms keep one identity', ROOT_TEST_OPTIONS, () => {
+  const parsed = parseLog(gh('web', 'unit', [
+    ' FAIL unit src/broken.test.ts [ src/broken.test.ts ]',
+    ' FAIL |unit| src/broken.test.ts [ src/broken.test.ts ]',
+    ' FAIL src/broken.test.ts [ src/broken.test.ts ]',
+    ' FAIL unit.test.ts > unit > preserves |title| text',
+    '##[error]Process completed with exit code 1.',
+  ]));
+  assert.deepEqual(ids(parsed.failures), [
+    'vitest:src/broken.test.ts',
+    'vitest:unit.test.ts > unit > preserves |title| text',
+  ]);
+});
+
+test('HS2-VQTY1N malformed Vitest labels retain failed-step fallback', ROOT_TEST_OPTIONS, () => {
+  for (const headline of [
+    ' FAIL unit extra src/widget.test.ts > case',
+    ' FAIL |unit src/widget.test.ts > case',
+    ' FAIL src/other.test.ts src/widget.test.ts > case',
+    ' FAIL unit src/widget.ts > case',
+    ' PASS unit src/widget.test.ts > case',
+  ]) {
+    const parsed = parseLog(gh('web', 'unit', [headline, '##[error]Process completed with exit code 1.']));
+    assert.deepEqual(ids(parsed.failures), ['step:web / unit'], headline);
+    assert.equal(parsed.failures[0].file, null);
+  }
+});
+
 test('HS2-HAHX20 Playwright: the summary sections decide failed and flaky; one failure covers every browser', ROOT_TEST_OPTIONS, () => {
   const parsed = parseLog(gh('browser (shard 1/4)', 'Run', [
     '  1) [chromium] › tests/board.spec.ts:10:3 › board › opens a card ────────────',

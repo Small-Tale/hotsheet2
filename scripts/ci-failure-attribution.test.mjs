@@ -1118,8 +1118,14 @@ test(
       assert.deepEqual(failures.map((proposal) => proposal.identity).sort(), [
         'nextest:demo-core parser::tests::parses_header',
         'playwright:tests/board.spec.ts › board › opens a card',
+        'vitest:src/widget.test.ts > widget > renders the label',
       ]);
       assert.equal(first.proposals.filter((proposal) => proposal.kind === 'flaky').length, 3);
+      // HS2-VQTY1N: the real command preserves an unwrapped project label's file/import signal.
+      const vitest = failures.find((proposal) => proposal.identity.startsWith('vitest:'));
+      assert.equal(vitest.suspects[0].slug, suspects[0].slug);
+      assert.equal(vitest.suspects[0].signal, 'imports_changed');
+      assert.doesNotMatch(vitest.details, /SYNTHETIC_PRIVATE_DIAGNOSTIC/);
       // The real exercise index ties the browser failure to the ticket that changed its component.
       const browser = failures.find((proposal) => proposal.identity.startsWith('playwright:'));
       assert.equal(browser.suspects[0].slug, suspects[1].slug);
@@ -1134,7 +1140,7 @@ test(
       assert.match(followUp, new RegExp(`${MARKER} ${first.filed[0].key}`));
       const suspectB = hs('show', suspects[1].slug);
       const namingB = first.filed.filter((outcome) => outcome.links.includes(suspects[1].slug));
-      assert.equal(namingB.length, 2);
+      assert.equal(namingB.length, 3);
       for (const outcome of namingB) assert.match(suspectB, new RegExp(`${MARKER} ${outcome.key}`));
       assert.equal((suspectB.match(/^ {2}connection_id: /gm) ?? []).length, namingB.length);
 

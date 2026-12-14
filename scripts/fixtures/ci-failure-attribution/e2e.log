@@ -6,6 +6,9 @@ fmt · clippy · test	Test	2026-11-05T06:10:00.0000000Z   TRY 2 PASS [   0.200s]
 fmt · clippy · test	Test	2026-11-05T06:11:00.0000000Z      Summary [  12.000s] 40 tests run: 39 passed (1 flaky), 1 failed, 0 skipped
 fmt · clippy · test	Test	2026-11-05T06:12:00.0000000Z         FAIL [   0.120s] demo-core parser::tests::parses_header
 fmt · clippy · test	Test	2026-11-05T06:13:00.0000000Z ##[error]Process completed with exit code 100.
+fmt · clippy · test	Web client unit tests	2026-11-05T06:20:00.0000000Z  FAIL   unit  src/widget.test.ts > widget > renders the label
+fmt · clippy · test	Web client unit tests	2026-11-05T06:21:00.0000000Z SYNTHETIC_PRIVATE_DIAGNOSTIC
+fmt · clippy · test	Web client unit tests	2026-11-05T06:22:00.0000000Z ##[error]Process completed with exit code 1.
 Full Playwright suite (shard 2/4)	Run shard 2 of the full suite	2026-11-05T06:24:00.0000000Z   1) [chromium] › tests/board.spec.ts:10:3 › board › opens a card ─────────────────
 Full Playwright suite (shard 2/4)	Run shard 2 of the full suite	2026-11-05T06:25:00.0000000Z     Error: expect(locator).toBeVisible() failed
 Full Playwright suite (shard 2/4)	Run shard 2 of the full suite	2026-11-05T06:26:00.0000000Z   2) [webkit] › tests/board.spec.ts:10:3 › board › opens a card ─────────────────

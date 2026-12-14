@@ -134,6 +134,8 @@ and CI scheduling continue to use their configured strategy.
 
 A test is the same failure whichever job or shard ran it. Only identifiers, file paths and one short excerpt (the identifier line itself, at most 160 characters) leave the parser; no other log text reaches a ticket.
 
+Vitest text headers accept a bare test path, a pipe-wrapped project badge, or a single-token unwrapped badge such as `unit`. The badge does not become part of the test identity. ANSI colors and GitHub job/step framing preserve the same file and test name; malformed headers retain the failed-step fallback (HS2-VQTY1N).
+
 Playwright numbered failures and final summary rows support both named projects and the unnamed default project. Project names are recorded when the reporter prints them (HS2-TF0FE2).
 
 Each Playwright job step classifies its own numbered failures using the summary it emitted. A shard that ends before its summary retains its numbered failures. When the same test appears across steps, a permanent failure takes precedence over a cleared retry and the merged result retains every explicitly reported project name. A failed step with no permanent case gets a step-level failure (HS2-JA68D9).
