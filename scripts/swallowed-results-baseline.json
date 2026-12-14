@@ -2,7 +2,6 @@
   "comment": "HS2-536K1P: per-file cap on unreasoned `let _ =` / `.ok();` discards in production Rust. Counts only decrease; regenerate with `node scripts/swallowed-results.mjs --write`.",
   "files": {
     "crates/hotsheet-aitools/src/acp.rs": 2,
-    "crates/hotsheet-aitools/src/codex_rollout_watch.rs": 1,
     "crates/hotsheet-aitools/src/codex.rs": 5,
     "crates/hotsheet-aitools/src/launch_safety.rs": 1,
     "crates/hotsheet-aitools/src/permission_vault.rs": 4,
@@ -21,7 +20,6 @@
     "crates/hotsheet-cli/src/dispatch/store.rs": 1,
     "crates/hotsheet-cli/src/main.rs": 1,
     "crates/hotsheet-coordination/src/coordination/wait.rs": 1,
-    "crates/hotsheet-coordination/src/coordination/worker_view.rs": 1,
     "crates/hotsheet-extsync/src/github_device.rs": 1,
     "crates/hotsheet-extsync/src/github.rs": 1,
     "crates/hotsheet-extsync/src/gitlab.rs": 1,
