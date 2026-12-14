@@ -1,6 +1,5 @@
 import './announcer-overlay.css';
 
-import { Button } from '@kerfjs/ui/button';
 import { remify } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu } from '@kerfjs/ui/popup-menu';
@@ -252,25 +251,23 @@ export function AnnouncerOverlay({
         headerActions={
           <>
             <ToolbarText text={count} size="small" />
-            {/* Icon-only Kerf Buttons: the composition rule keeps ToolbarControlGroup inside a Toolbar
-                (KUI-L201), though Kerf's persistent-panel example puts one here (KF-SMTCPZ). */}
-            <Button
-              emphasis="plain"
-              size="compact"
-              ariaLabel={expanded ? 'Shrink Announcer' : 'Expand Announcer'}
-              icon={
+            <ToolbarControlGroup appearance="borderless" size="compact" label="Announcer Window Actions">
+              <button
+                type="button"
+                aria-label={expanded ? 'Shrink Announcer' : 'Expand Announcer'}
+                {...action('expand')}
+              >
                 <LucideIcon icon={expanded ? Minimize2 : Maximize2} name={expanded ? 'minimize-2' : 'maximize-2'} />
-              }
-              rootAttributes={action('expand')}
-            />
-            <Button
-              emphasis="plain"
-              size="compact"
-              ariaLabel="Reattach Announcer"
-              title="Reattach to the sidebar"
-              icon={<LucideIcon icon={PictureInPicture} name="picture-in-picture" />}
-              rootAttributes={action('reattach')}
-            />
+              </button>
+              <button
+                type="button"
+                aria-label="Reattach Announcer"
+                title="Reattach to the sidebar"
+                {...action('reattach')}
+              >
+                <LucideIcon icon={PictureInPicture} name="picture-in-picture" />
+              </button>
+            </ToolbarControlGroup>
           </>
         }
       >

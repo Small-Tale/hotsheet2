@@ -1331,8 +1331,11 @@ test('HS2-51X25Z pops the announcer out to a floating dialog and reattaches it t
   await expect(surface).toHaveJSProperty('popover', 'manual');
   await expect.poll(() => surface.evaluate((node) => node.matches(':popover-open'))).toBe(true);
   await expect(page.getByRole('region', { name: 'Announcer Dock' })).toHaveCount(0);
-  await expect(surface.getByRole('button', { name: 'Reattach Announcer' })).toBeVisible();
-  await expect(surface.getByRole('button', { name: 'Expand Announcer' })).toBeVisible();
+  const windowActions = surface.getByRole('group', { name: 'Announcer Window Actions' });
+  await expect(windowActions.locator(':scope > button[type="button"]')).toHaveCount(2);
+  await expect(windowActions.getByRole('button', { name: 'Reattach Announcer' })).toBeVisible();
+  await expect(windowActions.getByRole('button', { name: 'Expand Announcer' })).toBeVisible();
+  await expect(windowActions.getByText('1 / 2')).toHaveCount(0);
   await expect(surface.getByRole('button', { name: 'Pop Out Announcer' })).toHaveCount(0);
   await expect(surface.getByRole('button', { name: /^(Pin|Close)$/ })).toHaveCount(0);
   await expect(surface).toContainText('synthetic choice one');
@@ -1376,7 +1379,7 @@ test('HS2-51X25Z pops the announcer out to a floating dialog and reattaches it t
 
   // Expand and shrink apply only here, and keep the position.
   const compact = await surface.boundingBox();
-  await surface.getByRole('button', { name: 'Expand Announcer' }).click();
+  await windowActions.getByRole('button', { name: 'Expand Announcer' }).press('Enter');
   await expect(overlay).toHaveAttribute('data-expanded', 'true');
   await expect.poll(async () => (await surface.boundingBox())?.width ?? 0).toBeGreaterThan((compact?.width ?? 0) + 200);
   // The larger preset stays inside the window from where the person put it.
@@ -1389,7 +1392,7 @@ test('HS2-51X25Z pops the announcer out to a floating dialog and reattaches it t
     )
     .toBe(true);
   await page.screenshot({ path: `${captureDir}/hs2-51x25z-floating-expanded-1440.png` });
-  await surface.getByRole('button', { name: 'Shrink Announcer' }).click();
+  await windowActions.getByRole('button', { name: 'Shrink Announcer' }).click();
   await expect(overlay).toHaveAttribute('data-expanded', 'false');
   await expect
     .poll(async () => Math.round((await surface.boundingBox())?.width ?? 0))
@@ -1418,11 +1421,19 @@ test('HS2-51X25Z pops the announcer out to a floating dialog and reattaches it t
       .toBe(true);
     // Captures wait for the Workbench's rail motion across the desktop/phone boundary to settle.
     await waitForSettledMotion(page);
+    await expect(windowActions.getByRole('button')).toHaveCount(2);
     await page.screenshot({ path: `${captureDir}/hs2-51x25z-floating-after-${width}.png` });
+    const visualCapture = process.env.ANNOUNCER_VISUAL_CAPTURE;
+    if (visualCapture) {
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await waitForSettledMotion(page);
+      await page.screenshot({ path: `${visualCapture}/hs2-bp6ent-floating-dark-${width}.png` });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
   }
 
   // Reattach returns it to the sidebar footer, and that also survives a reload.
-  await surface.getByRole('button', { name: 'Reattach Announcer' }).click();
+  await windowActions.getByRole('button', { name: 'Reattach Announcer' }).click();
   await expect(overlay).toHaveAttribute('data-presentation', 'docked');
   await expect(surface).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Announcer Dock' })).toBeVisible();
