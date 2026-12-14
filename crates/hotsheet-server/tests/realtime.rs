@@ -983,6 +983,116 @@ async fn hs2_ma5vqa_change_events_are_mirrored_onto_their_channels() {
     assert_eq!(announced["seq"], 1);
 }
 
+/// HS2-QERXR8: the native turn and activity producers share one ordered Host resend stream.
+#[tokio::test]
+async fn hs2_qerxr8_host_replays_conversation_in_native_publish_order() {
+    use hotsheet_server::turn_stream::ClientTurnEvent;
+    use hotsheet_ticketing::{ActivityEvent, ActivityKind};
+
+    let (dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let store = FsStore::open(dir.path().join("store")).unwrap();
+    let topic = format!(
+        "store:{}",
+        hotsheet_server::multistore::store_url_id(&store)
+    );
+    let turn =
+        |event| state.emit_turn_event(&store, "worker-1", None, Some("turn-1"), "fake", event);
+    let output = |content: &str| ClientTurnEvent::Output {
+        content: content.into(),
+        truncated: false,
+    };
+    let mut native = state.subscribe();
+
+    let mut socket = connect(addr, "host").await;
+    let welcome = hello(&mut socket, None, &[&topic]).await;
+    let epoch = welcome["epoch"].as_str().unwrap();
+    turn(output("before"));
+    let first = next(&mut socket).await.unwrap();
+    let before = first["seq"].as_u64().unwrap();
+    assert_eq!(first["data"]["turn"]["event"]["content"], "before");
+    assert_eq!(
+        first,
+        json!({"type": "event", "seq": before, "topic": topic,
+               "data": native.try_recv().unwrap()})
+    );
+    socket.close(None).await.unwrap();
+    drop(socket);
+
+    let mut activity = ActivityEvent::new(
+        hotsheet_model::Ulid::new().to_string(),
+        "2026-01-01T00:00:00Z",
+        "fake",
+        ActivityKind::Plan,
+        json!({"text": "synthetic plan"}),
+    );
+    activity.session = Some("worker-1".into());
+    state.record_activity(&store, activity).unwrap();
+    turn(output("after"));
+    let expected = [
+        json!({"seq": before + 1, "topic": topic, "data": native.try_recv().unwrap()}),
+        json!({"seq": before + 2, "topic": topic, "data": native.try_recv().unwrap()}),
+    ];
+    assert_eq!(expected[0]["data"]["kind"], "activity");
+    assert_eq!(expected[1]["data"]["turn"]["event"]["content"], "after");
+    assert!(
+        first["data"]["cursor"].as_u64().unwrap() < expected[0]["data"]["cursor"].as_u64().unwrap()
+    );
+    assert!(
+        expected[0]["data"]["cursor"].as_u64().unwrap()
+            < expected[1]["data"]["cursor"].as_u64().unwrap()
+    );
+
+    let mut resumed = connect(addr, "host").await;
+    let welcome = hello(&mut resumed, Some((epoch, before)), &[&topic]).await;
+    assert_eq!(welcome["epoch"], epoch);
+    assert_eq!(welcome["seq"], before + 2);
+    for mut event in expected.clone() {
+        event["type"] = json!("event");
+        assert_eq!(next(&mut resumed).await.unwrap(), event);
+    }
+    resumed.close(None).await.unwrap();
+
+    let replay = format!("protocol=1&epoch={epoch}&after={before}&topic={topic}");
+    let (status, reply) = poll(addr, &replay).await;
+    assert_eq!(status, 200);
+    assert_eq!(reply["reset"], false);
+    assert_eq!(reply["seq"], before + 2);
+    assert_eq!(reply["events"], json!(expected));
+
+    // The unique topic is a handshake witness that this particular poll reached the server.
+    let waiting = format!(
+        "protocol=1&epoch={epoch}&after={}&topic={topic}&topic=poll-ready&wait_ms=10000",
+        before + 2
+    );
+    let pending = tokio::spawn(async move { poll(addr, &waiting).await });
+    let realtime = state.realtime();
+    eventually(|| realtime.wanted(ChannelName::Host, "poll-ready")).await;
+    assert!(
+        !pending.is_finished(),
+        "the caught-up poll must wait for done"
+    );
+
+    turn(ClientTurnEvent::Done {
+        reason: "completed".into(),
+        exit_code: None,
+        message: None,
+        provider_limit: None,
+    });
+    let done = native.try_recv().unwrap();
+    assert!(done.cursor.unwrap() > expected[1]["data"]["cursor"].as_u64().unwrap());
+    let (status, reply) = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .expect("publishing done wakes a caught-up poll")
+        .unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(reply["reset"], false);
+    assert_eq!(reply["seq"], before + 3);
+    assert_eq!(
+        reply["events"],
+        json!([{"seq": before + 3, "topic": topic, "data": done}])
+    );
+}
+
 /// HS2-5K3XFW: a socket keeps its topics wanted while it follows them and releases them when it
 /// unsubscribes or closes; a long poll keeps its topics wanted for its wait plus a linger.
 #[tokio::test]
