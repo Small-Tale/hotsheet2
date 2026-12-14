@@ -33,6 +33,13 @@ fn registry_for(project: &Path, store: &Path) -> Vec<u8> {
 }
 
 fn diagnose(home: &Path, store: &Path, project: &Path, empty_path: &Path) -> Value {
+    // Keep the coverage runtime's output out of the checkout we are proving read-only.
+    let coverage_profile = std::env::var_os("LLVM_PROFILE_FILE")
+        .filter(|value| !value.is_empty())
+        .map_or_else(
+            || home.join("setup-diagnose-%p.profraw"),
+            |path| std::path::absolute(path).expect("resolve the test runner's profile path"),
+        );
     let output = Command::new(workspace_bin::path("hotsheet-cli"))
         .arg("-C")
         .arg(store)
@@ -45,6 +52,7 @@ fn diagnose(home: &Path, store: &Path, project: &Path, empty_path: &Path) -> Val
         .env("HOTSHEET_HOME", home)
         .env("HOTSHEET_NATIVE_SECRETS", "deny")
         .env("HOTSHEET_AI_TOOL_PROBES", "off")
+        .env("LLVM_PROFILE_FILE", coverage_profile)
         .env("PATH", empty_path)
         .current_dir(project)
         .stdin(Stdio::null())
@@ -90,7 +98,15 @@ fn hs2_a119jd_setup_diagnosis_keeps_registry_state_and_write_plan_distinct() {
             .filter(|change| **change == registry_write)
             .count();
         assert_eq!(registry_writes, proposed_writes, "{report}");
-        assert_eq!(std::fs::read_dir(&project).unwrap().count(), 1);
+        let project_entries = std::fs::read_dir(&project)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            project_entries.len(),
+            1,
+            "unexpected project entries: {project_entries:?}"
+        );
         assert_eq!(
             std::fs::read(project.join("AGENTS.md")).unwrap().as_slice(),
             guidance
