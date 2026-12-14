@@ -157,7 +157,7 @@ impl Coordinator {
                 let _ = sender.send(event); // the receiver may be gone; nothing to tell
             },
             move |_| {
-                let _ = status.send(Ok(rescan_event()));
+                let _ = status.send(Ok(rescan_event())); // a finished wait has dropped its receiver
             },
         );
         // HS2-6YGPF9: a pool writer also wakes this wait directly, so a stream that falls
