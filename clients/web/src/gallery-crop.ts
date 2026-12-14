@@ -1,4 +1,5 @@
 import type { Attachment, MediaAnnotation } from './api';
+import { ANNOTATION_EXTENT } from './gallery-annotation-editor';
 
 export type ImageCrop = NonNullable<Attachment['crop']>;
 
@@ -76,14 +77,17 @@ export function projectGalleryAnnotations(
   originalHeight: number,
 ): MediaAnnotation[] {
   if (!crop || !originalWidth || !originalHeight) return annotations.map((item) => structuredClone(item));
-  const x0 = (crop.x * 10_000) / originalWidth,
-    y0 = (crop.y * 10_000) / originalHeight,
+  const x0 = (crop.x * ANNOTATION_EXTENT) / originalWidth,
+    y0 = (crop.y * ANNOTATION_EXTENT) / originalHeight,
     sx = originalWidth / crop.width,
     sy = originalHeight / crop.height;
   return annotations
     .filter(
       (item) =>
-        item.x < x0 + 10_000 / sx && item.x + item.width > x0 && item.y < y0 + 10_000 / sy && item.y + item.height > y0,
+        item.x < x0 + ANNOTATION_EXTENT / sx &&
+        item.x + item.width > x0 &&
+        item.y < y0 + ANNOTATION_EXTENT / sy &&
+        item.y + item.height > y0,
     )
     .map((item) => mapAnnotation(item, (point) => ({ x: (point.x - x0) * sx, y: (point.y - y0) * sy }), sx, sy, true));
 }
@@ -101,8 +105,8 @@ export function restoreGalleryAnnotations(
     visibleById = new Map(visible.map((item) => [item.id, item])),
     displayedById = new Map(displayed.map((item) => [item.id, item])),
     originalIds = new Set(original.map((item) => item.id)),
-    x0 = (crop.x * 10_000) / originalWidth,
-    y0 = (crop.y * 10_000) / originalHeight,
+    x0 = (crop.x * ANNOTATION_EXTENT) / originalWidth,
+    y0 = (crop.y * ANNOTATION_EXTENT) / originalHeight,
     sx = crop.width / originalWidth,
     sy = crop.height / originalHeight;
   const inverse = (item: MediaAnnotation) =>
@@ -129,7 +133,7 @@ function mapAnnotation(
   sy: number,
   clip: boolean,
 ): MediaAnnotation {
-  const clamp = (value: number) => Math.max(0, Math.min(10_000, Math.round(value))),
+  const clamp = (value: number) => Math.max(0, Math.min(ANNOTATION_EXTENT, Math.round(value))),
     mapped = (value: { x: number; y: number }) => {
       const result = point(value);
       return { x: clamp(result.x), y: clamp(result.y) };
@@ -160,17 +164,17 @@ function mapAnnotation(
             minY = Math.min(...points.map((value) => value.y)),
             maxX = Math.max(...points.map((value) => value.x)),
             maxY = Math.max(...points.map((value) => value.y)),
-            px = Math.min(minX, 9999),
-            py = Math.min(minY, 9999);
+            px = Math.min(minX, ANNOTATION_EXTENT - 1),
+            py = Math.min(minY, ANNOTATION_EXTENT - 1);
           return { x: px, y: py, width: Math.max(maxX, px + 1) - px, height: Math.max(maxY, py + 1) - py };
         })()
       : undefined;
   return {
     ...structuredClone(item),
-    x: pointBounds?.x ?? Math.min(x, 9999),
-    y: pointBounds?.y ?? Math.min(y, 9999),
-    width: pointBounds?.width ?? Math.min(width, 10000 - Math.min(x, 9999)),
-    height: pointBounds?.height ?? Math.min(height, 10000 - Math.min(y, 9999)),
+    x: pointBounds?.x ?? Math.min(x, ANNOTATION_EXTENT - 1),
+    y: pointBounds?.y ?? Math.min(y, ANNOTATION_EXTENT - 1),
+    width: pointBounds?.width ?? Math.min(width, ANNOTATION_EXTENT - Math.min(x, ANNOTATION_EXTENT - 1)),
+    height: pointBounds?.height ?? Math.min(height, ANNOTATION_EXTENT - Math.min(y, ANNOTATION_EXTENT - 1)),
     shape: mappedShape,
   };
 }
@@ -182,9 +186,9 @@ export function galleryCropFromDrag(
   height: number,
 ): ImageCrop | undefined {
   if (!width || !height) return;
-  const x = Math.round((Math.min(start.x, end.x) * width) / 10_000),
-    y = Math.round((Math.min(start.y, end.y) * height) / 10_000),
-    right = Math.round((Math.max(start.x, end.x) * width) / 10_000),
-    bottom = Math.round((Math.max(start.y, end.y) * height) / 10_000);
+  const x = Math.round((Math.min(start.x, end.x) * width) / ANNOTATION_EXTENT),
+    y = Math.round((Math.min(start.y, end.y) * height) / ANNOTATION_EXTENT),
+    right = Math.round((Math.max(start.x, end.x) * width) / ANNOTATION_EXTENT),
+    bottom = Math.round((Math.max(start.y, end.y) * height) / ANNOTATION_EXTENT);
   return right - x >= 8 && bottom - y >= 8 ? { x, y, width: right - x, height: bottom - y } : undefined;
 }

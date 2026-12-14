@@ -42,7 +42,7 @@ import { ANNOTATION_INTENT_ORDER, annotationDefaultIntent, annotationIntentColor
 import type { AnnotationArrowHead, Attachment, MediaAnnotation } from '../api';
 import { isVideoAttachment } from '../attachment-references';
 import { featureOn } from '../feature-areas';
-import type { GalleryAnnotationTool } from '../gallery-annotation-editor';
+import { ANNOTATION_EXTENT, type GalleryAnnotationTool } from '../gallery-annotation-editor';
 import {
   ATTACHMENTS_AND_GALLERY_ACTIONS,
   ATTACHMENTS_AND_GALLERY_TARGETS,
@@ -373,12 +373,12 @@ export function attachmentGalleryArrowEnds(
       [annotation.shape.startHead ?? 'none', points[0], points[1]],
       [annotation.shape.endHead ?? 'closed', points[points.length - 1], points[points.length - 2]],
     ],
-    localX = (pixels: number) => (pixels * 10_000 * 1000) / (mediaWidth * annotation.width),
-    localY = (pixels: number) => (pixels * 10_000 * 1000) / (mediaHeight * annotation.height);
+    localX = (pixels: number) => (pixels * ANNOTATION_EXTENT * 1000) / (mediaWidth * annotation.width),
+    localY = (pixels: number) => (pixels * ANNOTATION_EXTENT * 1000) / (mediaHeight * annotation.height);
   return ends.flatMap<ArrowEndGeometry>(([style, tip, from]) => {
     if (style === 'none') return [];
-    const dx = ((tip.x - from.x) * mediaWidth) / 10_000,
-      dy = ((tip.y - from.y) * mediaHeight) / 10_000,
+    const dx = ((tip.x - from.x) * mediaWidth) / ANNOTATION_EXTENT,
+      dy = ((tip.y - from.y) * mediaHeight) / ANNOTATION_EXTENT,
       length = Math.hypot(dx, dy);
     if (!length) return [];
     const ux = dx / length,
@@ -401,12 +401,12 @@ function attachmentGalleryArrowLine(annotation: MediaAnnotation, mediaWidth: num
   const inset = (index: number, neighbor: number) => {
     const tip = points[index],
       from = points[neighbor],
-      dx = ((from.x - tip.x) * mediaWidth) / 10_000,
-      dy = ((from.y - tip.y) * mediaHeight) / 10_000,
+      dx = ((from.x - tip.x) * mediaWidth) / ANNOTATION_EXTENT,
+      dy = ((from.y - tip.y) * mediaHeight) / ANNOTATION_EXTENT,
       length = Math.hypot(dx, dy);
     if (!length) return;
-    tip.x += ((dx / length) * Math.min(6, length) * 10_000) / mediaWidth;
-    tip.y += ((dy / length) * Math.min(6, length) * 10_000) / mediaHeight;
+    tip.x += ((dx / length) * Math.min(6, length) * ANNOTATION_EXTENT) / mediaWidth;
+    tip.y += ((dy / length) * Math.min(6, length) * ANNOTATION_EXTENT) / mediaHeight;
   };
   if (annotation.shape.startHead === 'openCircle') inset(0, 1);
   if (annotation.shape.endHead === 'openCircle') inset(points.length - 1, points.length - 2);
@@ -717,11 +717,11 @@ export function AttachmentGallery({
                             shape !== 'arrow' &&
                             ((annotation.width *
                               (geometry.naturalWidth * zoom.scale || geometry.availableWidth || 1000)) /
-                              10_000 <
+                              ANNOTATION_EXTENT <
                               36 ||
                             (annotation.height *
                               (geometry.naturalHeight * zoom.scale || geometry.availableHeight || 1000)) /
-                              10_000 <
+                              ANNOTATION_EXTENT <
                               36
                               ? ['nw', 'ne', 'se', 'sw']
                               : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
