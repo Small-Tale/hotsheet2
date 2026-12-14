@@ -1,0 +1,16 @@
+name: Pin the Linux browser UI font
+description: Install Liberation Sans and use it for the browser's system UI font.
+inputs:
+  pipefail:
+    description: Use the explicit Bash shell with pipefail. CI uses the Linux runner's default Bash instead.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Install and verify Liberation Sans
+      shell: ${{ inputs.pipefail == 'false' && 'bash -e {0}' || 'bash' }}
+      run: |
+        bash .github/scripts/apt-install-retry.sh fonts-liberation
+        mkdir -p ~/.config/fontconfig
+        cp .github/fontconfig/fonts.conf ~/.config/fontconfig/fonts.conf
+        fc-match system-ui | grep -q 'Liberation Sans'

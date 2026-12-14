@@ -349,11 +349,7 @@ jobs:
       - name: Pin the browsers' UI font to Liberation Sans (Linux)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' && matrix.os == 'linux' }}
         timeout-minutes: 30
-        run: |
-          bash .github/scripts/apt-install-retry.sh fonts-liberation
-          mkdir -p ~/.config/fontconfig
-          cp .github/fontconfig/fonts.conf ~/.config/fontconfig/fonts.conf
-          fc-match system-ui | grep -q 'Liberation Sans'
+        uses: ./.github/actions/pin-linux-browser-font
 
       # HS2-63ZK8W: build the isolated real-server fixtures once, before any browser case.
       - name: Web client lint, typecheck, unit tests, and production build
@@ -501,11 +497,7 @@ jobs:
       - name: Pin the browsers' UI font to Liberation Sans (Linux)
         if: matrix.os == 'linux'
         timeout-minutes: 30
-        run: |
-          bash .github/scripts/apt-install-retry.sh fonts-liberation
-          mkdir -p ~/.config/fontconfig
-          cp .github/fontconfig/fonts.conf ~/.config/fontconfig/fonts.conf
-          fc-match system-ui | grep -q 'Liberation Sans'
+        uses: ./.github/actions/pin-linux-browser-font
 
       - name: Download the browser fixture binaries
         uses: actions/download-artifact@v7
