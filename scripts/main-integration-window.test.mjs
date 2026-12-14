@@ -1342,9 +1342,7 @@ exec "${realGit}" "$@"
     });
     await waitForFile(f.env.HS2_TEST_STARTED, running);
     put(glitch, 'fail the next ref read');
-    const deadline = Date.now() + 10_000;
-    while (!existsSync(seen) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 100));
-    assert.equal(existsSync(seen), true, 'heartbeat encountered the injected Git read failure');
+    await waitForFile(seen, running, 'the heartbeat encountered the injected Git read failure');
     rmSync(hold);
     const result = await running.completed;
     assert.equal(result.code, 0, result.output);
