@@ -24,6 +24,8 @@ const ids = (entries) => entries.map(({ target }) => target);
 const avifAction = '.github/actions/install-linux-avif-build-dependencies';
 const avifStep = `uses: ./${avifAction}`;
 const aptRetry = 'bash .github/scripts/apt-install-retry.sh';
+const platformsPlaywrightAction = '.github/actions/install-platforms-playwright';
+const platformsPlaywrightStep = `uses: ./${platformsPlaywrightAction}`;
 
 test('HS2-31RGRK covers the maintainer platform set with stable target ids and runners', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(
@@ -1227,6 +1229,7 @@ test('HS2-TK1XRE shares the Linux font step and preserves each caller', ROOT_TES
       job: section(ci, 'browser-full', 'browser-full-report'),
       name: "Pin the browsers' UI font to metric-compatible Liberation Sans",
       before: 'Plan shard ',
+      install: 'npx playwright install --with-deps chromium webkit',
       options: ['        with:', "          pipefail: 'false'"],
       condition: [],
     },
@@ -1262,11 +1265,11 @@ test('HS2-TK1XRE shares the Linux font step and preserves each caller', ROOT_TES
     ],
   );
   assert.doesNotMatch(ci + workflow, /apt-install-retry\.sh fonts-liberation/u);
-  for (const { job, name, before, options, condition } of callers) {
+  for (const { job, name, before, install = platformsPlaywrightStep, options, condition } of callers) {
     const header = `      - name: ${name}`;
     const font = job.indexOf(header);
     const checkout = job.indexOf('uses: actions/checkout@');
-    const installBrowsers = job.indexOf('npx playwright install --with-deps chromium webkit');
+    const installBrowsers = job.indexOf(install);
     assert.ok(checkout >= 0 && checkout < installBrowsers && installBrowsers < font, name);
     assert.ok(font < job.indexOf(`      - name: ${before}`), name);
     const step = job
@@ -1437,3 +1440,123 @@ exit "$HOTSHEET_PIP_STATUS"
     }
   }
 });
+
+test(
+  'HS2-SWNXDX preserves the two Platforms Playwright install steps and their Bash retry outcomes',
+  ROOT_TEST_OPTIONS,
+  (t) => {
+    const action = readFileSync(new URL(`../${platformsPlaywrightAction}/action.yml`, import.meta.url), 'utf8');
+    const script = action.split('      run: |\n')[1];
+    assert.ok(script, 'the action runs the Platforms installer');
+    assert.match(action, /^ {2}using: composite$/mu);
+    assert.match(action, /\n {6}shell: bash\n {6}working-directory: clients\/web\n/u);
+    assert.doesNotMatch(action, /^inputs:/mu);
+    assert.equal(workflow.split(platformsPlaywrightStep).length - 1, 2);
+    for (const job of ['core', 'browsers']) {
+      const section = workflow.split(/\n(?= {2}[a-z][a-z0-9-]*:\n)/u).find((part) => part.startsWith(`  ${job}:\n`));
+      assert.ok(section, job);
+      const header = '      - name: Install Playwright Chromium, WebKit, and their dependencies\n';
+      const start = section.indexOf(header);
+      const checkout = section.indexOf('uses: actions/checkout@');
+      const archive = section.indexOf('      - name: Prefer the Ubuntu archive for Playwright dependencies\n');
+      const font = section.indexOf("      - name: Pin the browsers' UI font to Liberation Sans (Linux)\n");
+      assert.ok(checkout >= 0 && checkout < archive && archive < start && start < font, job);
+      const step = section
+        .slice(start)
+        .match(/^.*\n(?: {8,}[^\n]+\n)*/u)?.[0]
+        .trimEnd();
+      assert.equal(
+        step,
+        [
+          header.trimEnd(),
+          ...(job === 'core'
+            ? ['        id: browsers', "        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}"]
+            : []),
+          '        timeout-minutes: 30',
+          `        ${platformsPlaywrightStep}`,
+        ].join('\n'),
+        job,
+      );
+    }
+    if (process.platform === 'win32') return;
+
+    const sandbox = mkdtempSync(join(tmpdir(), 'hotsheet-platform-playwright-'));
+    t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+    const fakeBin = join(sandbox, 'owned tools');
+    const web = join(sandbox, 'clients/web');
+    mkdirSync(fakeBin);
+    mkdirSync(web, { recursive: true });
+    writeFileSync(join(web, 'owned-web-fixture'), '');
+    writeFileSync(
+      join(fakeBin, 'npx'),
+      `#!/bin/bash
+[ -f owned-web-fixture ] || exit 98
+{ printf 'npx'; printf ' <%s>' "$@"; printf '\\n'; } >> "$HOTSHEET_INSTALL_LOG"
+attempt=0
+if [ -f "$HOTSHEET_INSTALL_COUNT" ]; then read -r attempt < "$HOTSHEET_INSTALL_COUNT"; fi
+printf '%s\\n' "$((attempt + 1))" > "$HOTSHEET_INSTALL_COUNT"
+read -r -a codes <<< "$HOTSHEET_NPX_STATUSES"
+exit "\${codes[$attempt]:-99}"
+`,
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(fakeBin, 'sleep'),
+      `#!/bin/bash
+{ printf 'sleep'; printf ' <%s>' "$@"; printf '\\n'; } >> "$HOTSHEET_INSTALL_LOG"
+exit "$HOTSHEET_SLEEP_STATUS"
+`,
+      { mode: 0o755 },
+    );
+    const install = 'npx <playwright> <install> <--with-deps> <chromium> <webkit>';
+    const cases = [
+      { name: 'immediate success', codes: '0', events: [install], warnings: 0, status: 0 },
+      { name: 'transient failure', codes: '20 0', events: [install, 'sleep <15>', install], warnings: 1, status: 0 },
+      {
+        name: 'Platforms retries timeout-like statuses',
+        codes: '124 137 0',
+        events: [install, 'sleep <15>', install, 'sleep <30>', install],
+        warnings: 2,
+        status: 0,
+      },
+      {
+        name: 'exhausted attempts keep the final delay',
+        codes: '2 3 7',
+        events: [install, 'sleep <15>', install, 'sleep <30>', install, 'sleep <45>'],
+        warnings: 3,
+        status: 1,
+      },
+      {
+        name: 'sleep failure keeps Bash exit behavior',
+        codes: '2 0',
+        events: [install, 'sleep <15>'],
+        warnings: 1,
+        sleepStatus: 29,
+        status: 29,
+      },
+    ];
+    for (const { name, codes, events, warnings, sleepStatus = 0, status } of cases) {
+      const attempt = mkdtempSync(join(sandbox, 'case-'));
+      const log = join(attempt, 'calls');
+      const outcome = spawnSync('/bin/bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
+        cwd: web,
+        encoding: 'utf8',
+        env: {
+          PATH: fakeBin,
+          HOTSHEET_INSTALL_LOG: log,
+          HOTSHEET_INSTALL_COUNT: join(attempt, 'attempts'),
+          HOTSHEET_NPX_STATUSES: codes,
+          HOTSHEET_SLEEP_STATUS: String(sleepStatus),
+        },
+      });
+      assert.equal(outcome.status, status, `${name}: ${outcome.stderr}`);
+      assert.deepEqual(readFileSync(log, 'utf8').trimEnd().split('\n'), events, name);
+      const messages = Array.from(
+        { length: warnings },
+        (_, index) => `::warning::Playwright install attempt ${index + 1} failed`,
+      );
+      if (warnings === 3) messages.push('::error::Playwright install failed after three bounded attempts');
+      assert.equal(outcome.stdout, messages.length ? `${messages.join('\n')}\n` : '', name);
+    }
+  },
+);
