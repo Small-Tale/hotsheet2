@@ -1,6 +1,7 @@
 import { signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CommandDefinition, CommandRun } from '../api';
 import type { Project } from '../interactions/types';
 import { createProjectTeardown, nextProjectAfterClose, pruneProjectRecords } from './project-teardown';
 
@@ -46,6 +47,8 @@ describe('nextProjectAfterClose (HS2-DCTS07)', () => {
 
 describe('createProjectTeardown (HS2-BSSWGV)', () => {
   const tab = (id: string) => ({ id, apiPath: `/api/${id}` }) as Project;
+  const command: CommandDefinition = { id: 'check', title: 'Synthetic check' };
+  const run: CommandRun = { id: 'run', command_id: command.id, state: 'running', output: [] };
   const cancelable = () => ({ cancel: vi.fn() });
   const persistedCalls = () => (localStorage.setItem as unknown as { mock: { calls: unknown[][] } }).mock.calls;
 
@@ -75,18 +78,21 @@ describe('createProjectTeardown (HS2-BSSWGV)', () => {
         resetTicketComposer: vi.fn(),
         forgetAiConfiguration: vi.fn(),
       };
+    const commandState = {
+      commandDialogId: signal<string | undefined>(command.id),
+      commandSettingsEditingId: signal<string | undefined>(command.id),
+      commandDefinitions: signal([command]),
+      commandRuns: signal([run]),
+    };
     const owner = createProjectTeardown({
       ...calls,
+      ...commandState,
       projects,
       selectedProjectId,
       statsProjectId: signal<string | undefined>('b'),
       projectRestoreFailures,
       selectedProjectRestoreRoot,
       terminalDrawerVisible: signal(false),
-      commandDialogId: signal<string | undefined>('cmd'),
-      commandSettingsEditingId: signal<string | undefined>(undefined),
-      commandDefinitions: signal([]),
-      commandRuns: signal([]),
       readerOpen,
       linkedReaderStack: signal([]),
       projectRecords: [rows],
@@ -119,6 +125,7 @@ describe('createProjectTeardown (HS2-BSSWGV)', () => {
       providers,
       readerOpen,
       readerDetailsAutosave,
+      commandState,
       calls,
       activation,
     };
@@ -144,6 +151,7 @@ describe('createProjectTeardown (HS2-BSSWGV)', () => {
       providers,
       readerOpen,
       readerDetailsAutosave,
+      commandState,
       calls,
       activation,
     } = teardown('b');
@@ -158,17 +166,37 @@ describe('createProjectTeardown (HS2-BSSWGV)', () => {
     expect(selectedProjectId.value).toBe('c');
     expect(calls.refreshActivatedProject).toHaveBeenCalledWith(activation, false);
     expect(calls.refreshProject).not.toHaveBeenCalled();
+    expect(commandState.commandDefinitions.value).toEqual([command]);
+    expect(commandState.commandRuns.value).toEqual([run]);
     expect(calls.syncProjectChangeStreams).toHaveBeenCalled();
   });
 
   it('closing a background tab keeps the selection and refreshes the selected project', () => {
-    const { owner, selectedProjectId, readerOpen, calls } = teardown('a');
+    const { owner, selectedProjectId, readerOpen, commandState, calls } = teardown('a');
     owner.closeProjectIds(['b']);
     expect(selectedProjectId.value).toBe('a');
     expect(readerOpen.value).toBe(true);
     expect(calls.activateOpenProject).not.toHaveBeenCalled();
     expect(calls.refreshProject).toHaveBeenCalled();
     expect(calls.refreshCommands).toHaveBeenCalled();
+    expect(commandState.commandDefinitions.value).toEqual([command]);
+    expect(commandState.commandRuns.value).toEqual([run]);
+  });
+
+  it('HS2-1K4ASS clears the command signals when the last live project closes', () => {
+    const { owner, projects, selectedProjectId, commandState, calls } = teardown('b');
+    projects.value = [tab('b')];
+
+    owner.closeProjectIds(['b']);
+
+    expect(projects.value).toEqual([]);
+    expect(selectedProjectId.value).toBe('');
+    expect(commandState.commandDialogId.value).toBeUndefined();
+    expect(commandState.commandSettingsEditingId.value).toBeUndefined();
+    expect(commandState.commandDefinitions.value).toEqual([]);
+    expect(commandState.commandRuns.value).toEqual([]);
+    expect(calls.activateOpenProject).not.toHaveBeenCalled();
+    expect(calls.refreshCommands).not.toHaveBeenCalled();
   });
 
   it('HS2-7V2EEV forgets a selected failed root without tearing down a healthy project', () => {
