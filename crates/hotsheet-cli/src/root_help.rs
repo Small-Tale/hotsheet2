@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use clap::{Command, Error, builder::StyledStr, error::ErrorKind};
+use clap::{Command as CommandDefinition, Error, builder::StyledStr, error::ErrorKind};
 
 // Commands with the same area sort by name in that area's help section.
 pub const STORES: usize = 1_000;
@@ -23,7 +23,7 @@ const AREAS: [(usize, &str); 7] = [
     (REPORTS, "Activity and reports"),
 ];
 
-pub fn is_root_help(root: &mut Command, error: &Error) -> bool {
+pub fn is_root_help(root: &mut CommandDefinition, error: &Error) -> bool {
     if !matches!(
         error.kind(),
         ErrorKind::DisplayHelp | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
@@ -36,7 +36,7 @@ pub fn is_root_help(root: &mut Command, error: &Error) -> bool {
     rendered == root.render_help() || rendered == root.render_long_help()
 }
 
-pub fn grouped(root: Command) -> Command {
+pub fn grouped(root: CommandDefinition) -> CommandDefinition {
     // Build only the presentation copy, so Clap still sees raw argv before it assigns the
     // real command tree's binary name. Building also supplies Clap's generated help command.
     let mut catalog = root.clone();
@@ -73,15 +73,15 @@ pub fn grouped(root: Command) -> Command {
 
 fn append_section<'a>(
     sections: &mut StyledStr,
-    catalog: &Command,
+    catalog: &CommandDefinition,
     heading: &'static str,
-    commands: impl Iterator<Item = &'a Command>,
+    commands: impl Iterator<Item = &'a CommandDefinition>,
 ) {
     let mut commands = commands.peekable();
     if commands.peek().is_none() {
         return;
     }
-    let mut view = Command::new("help-section")
+    let mut view = CommandDefinition::new("help-section")
         .disable_help_flag(true)
         .disable_help_subcommand(true)
         .styles(catalog.get_styles().clone())
