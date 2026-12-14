@@ -1122,14 +1122,16 @@ confirm the edit is still there.
 
 ### New ticket survives an eventually-consistent index (HS2-Y5PDHW)
 
-The retention logic (`clients/web/src/pending-created-tickets.ts`) is unit-tested with
-transition-matrix coverage, but the end-to-end race needs a real server whose ticket-list
-index lags a moment behind the just-created file plus a concurrent background refresh, which
-is not reliably reproducible in a mocked browser test. Verify manually against a running
-server: create several tickets in quick succession (and while an AI worker is renewing
-claims, so background poll refreshes fire), and confirm every created ticket stays visible
-and selected in the list — it must never briefly vanish and reappear. The optimistic row is
-retained until a fetched page actually contains it or ~30s elapse.
+The [retention unit tests](../clients/web/src/pending-created-tickets.test.ts) cover
+stale pages, authoritative catch-up, deduplication and the 30-second retention limit.
+HS2-FRZCYE tracks the missing real-server test that forces the delayed index.
+
+In an isolated project, create several synthetic tickets while a second client edits
+an unrelated ticket in the same project to trigger a change-stream refresh. Leave
+the latest created ticket selected. If a fetched page omits it before the retention
+limit, confirm the new rows stay visible and the latest stays selected. When a later
+page includes it, confirm that the authoritative row replaces the temporary row
+without a duplicate. Record a delayed-index result only when both pages are observed.
 
 ### OpenCode ACP live compatibility
 
