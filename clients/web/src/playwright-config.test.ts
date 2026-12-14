@@ -23,7 +23,7 @@ it('HS2-J0T5TF prevents new fixed Playwright waits', () => {
     'mobile-layout.spec.ts': 3,
     'project-startup.spec.ts': 1,
     'project-tab-warm-cache.spec.ts': 5,
-    'providers.spec.ts': 86,
+    'providers.spec.ts': 85,
     'systems.spec.ts': 2,
     'terminal-clipboard.spec.ts': 3,
     'terminal-feedback.spec.ts': 3,
