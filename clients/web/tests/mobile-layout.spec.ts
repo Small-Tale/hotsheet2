@@ -4,6 +4,7 @@ import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
 import { isRecord, tryParseJson } from '../src/json-value';
 import { REALTIME_PROTOCOL } from '../src/realtime-protocol';
+import { TERMINAL_DRAWER_RESIZE_END_EVENT } from '../src/terminal-viewport';
 import { appRequests } from './app-requests';
 import { activateKeepingFocus, appCommandModifier, focusTabKey } from './engine-input';
 import { routeAllFeaturesOn } from './feature-areas-route';
@@ -1353,6 +1354,17 @@ test('resizing the phone drawer never focuses its terminal, only a tap does (HS2
   const handle = page.locator('#app-bottom-drawer [data-kui-resize-handle]').first(),
     before = (await drawer.boundingBox())!.height;
   for (const delta of [-120, 80]) {
+    const resize = await page.evaluateHandle((eventType) => {
+      const state = { settled: false };
+      window.addEventListener(
+        eventType,
+        () => {
+          state.settled = true;
+        },
+        { once: true },
+      );
+      return state;
+    }, TERMINAL_DRAWER_RESIZE_END_EVENT);
     const box = (await handle.boundingBox())!,
       x = box.x + box.width / 2,
       y = box.y + box.height / 2;
@@ -1361,8 +1373,11 @@ test('resizing the phone drawer never focuses its terminal, only a tap does (HS2
     await page.mouse.move(x, y + delta / 2);
     await page.mouse.move(x, y + delta);
     await page.mouse.up();
-    // Let the settled refit and the drawer-resize-end focus path run.
-    await page.waitForTimeout(400);
+    // The refit and automatic-focus guard run synchronously on the settled drawer event.
+    await expect
+      .poll(() => resize.evaluate(({ settled }) => settled), { message: 'terminal drawer resize settled' })
+      .toBe(true);
+    await resize.dispose();
     await expect(terminalInput).not.toBeFocused();
     await expect(shell).toHaveAttribute('data-terminal-focus-mode', 'false');
     await expect(drawer.locator('.terminal-drawer__rail')).toBeVisible();
