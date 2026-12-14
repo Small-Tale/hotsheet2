@@ -1061,11 +1061,13 @@ attached; Playwright remains appropriate for automated interaction assertions.
 
 ### Settings view persists across projects
 
-`settingsCategory`/`setSettingsCategory` are module-internal to `clients/web/src/main.tsx`
-with no isolated unit surface, and the behavior needs two open projects, so verify
-manually: open two projects, enter Settings and select a non-default view (e.g. AI tools)
-in one, switch to the other project, and confirm it shows the same Settings view rather
-than resetting to Ticket sources (HS2-4J50K3).
+The browser regression for HS2-4J50K3 and HS2-G9FMQJ uses two projects with mocked
+routes. It verifies that Commands stays selected when switching projects and that
+each command draft stays with its own checkout. The `web-project-settings-state` row
+lists the browser and unit checks. [Test coverage](TEST-COVERAGE.md)
+
+For the live AI Tools check, open two projects in the app. Select AI Tools in one
+project's Settings, switch to the other, and confirm the same view stays selected.
 
 ### Scheduled AI command handoff with a live provider (HS2-MB3BQE)
 
