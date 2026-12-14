@@ -1,0 +1,27 @@
+name: Install git-filter-repo
+description: Install the pinned tool into a runner-local virtual environment.
+inputs:
+  python3-bin:
+    description: Use the Linux CI python3 and bin/pip layout with the runner's default Bash.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Install pinned git-filter-repo
+      shell: ${{ inputs.python3-bin == 'true' && 'bash -e {0}' || 'bash' }}
+      env:
+        HOTSHEET_FILTER_REPO_PYTHON3_BIN: ${{ inputs.python3-bin }}
+      run: |
+        venv="$RUNNER_TEMP/git-filter-repo"
+        bin="$venv/bin"
+        package=git-filter-repo==2.47.0
+        if [ "$HOTSHEET_FILTER_REPO_PYTHON3_BIN" = 'true' ]; then
+          python3 -m venv "$venv"
+          "$bin/pip" install "$package"
+        else
+          python=$(command -v python || command -v python3)
+          "$python" -m venv "$venv"
+          [ -d "$bin" ] || bin="$venv/Scripts"
+          "$bin/python" -m pip install "$package"
+        fi
+        echo "$bin" >> "$GITHUB_PATH"
