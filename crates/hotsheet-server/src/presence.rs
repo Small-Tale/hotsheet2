@@ -22,6 +22,8 @@ const UNTAGGED: &str = "*";
 
 #[derive(Debug, Default)]
 struct Lease {
+    /// Identifies this entry across a close and reopen using the same key.
+    generation: Arc<()>,
     sockets: u32,
     polls: u32,
     last_seen: Option<Instant>,
@@ -87,7 +89,7 @@ impl Presence {
         now: Instant,
     ) -> PresenceGuard {
         let key = Self::key(checkout, client);
-        {
+        let generation = {
             let mut leases = self.leases.lock_or_recover();
             let lease = leases.entry(key.clone()).or_default();
             match channel {
@@ -95,16 +97,20 @@ impl Presence {
                 Channel::Poll => lease.polls += 1,
             }
             lease.last_seen = Some(now);
-        }
+            lease.generation.clone()
+        };
         PresenceGuard {
             presence: self.clone(),
             key,
+            generation,
             channel,
         }
     }
 
-    fn end_at(&self, key: &(String, String), channel: Channel, now: Instant) {
-        if let Some(lease) = self.leases.lock_or_recover().get_mut(key) {
+    fn end_at(&self, key: &(String, String), generation: &Arc<()>, channel: Channel, now: Instant) {
+        if let Some(lease) = self.leases.lock_or_recover().get_mut(key)
+            && Arc::ptr_eq(&lease.generation, generation)
+        {
             match channel {
                 Channel::Socket => lease.sockets = lease.sockets.saturating_sub(1),
                 Channel::Poll => lease.polls = lease.polls.saturating_sub(1),
@@ -147,13 +153,14 @@ impl Presence {
 pub struct PresenceGuard {
     presence: Presence,
     key: (String, String),
+    generation: Arc<()>,
     channel: Channel,
 }
 
 impl Drop for PresenceGuard {
     fn drop(&mut self) {
         self.presence
-            .end_at(&self.key, self.channel, Instant::now());
+            .end_at(&self.key, &self.generation, self.channel, Instant::now());
     }
 }
 
@@ -193,9 +200,7 @@ mod tests {
         let start = Instant::now();
         let guard = presence.begin_at(Some("app"), Some("tab-1"), Channel::Poll, start);
         assert!(presence.live_at(at(start, 3_600)).checkouts.contains("app"));
-        let key = guard.key.clone();
-        std::mem::forget(guard);
-        presence.end_at(&key, Channel::Poll, at(start, 25));
+        presence.end_at(&guard.key, &guard.generation, Channel::Poll, at(start, 25));
         assert!(presence.live_at(at(start, 80)).checkouts.contains("app"));
         assert!(presence.live_at(at(start, 86)).checkouts.is_empty());
     }
@@ -228,6 +233,41 @@ mod tests {
         // Reopening after a close starts a fresh lease.
         let _again = presence.begin(Some("app"), Some("tab-1"), Channel::Poll);
         assert!(presence.live().checkouts.contains("app"));
+    }
+
+    fn assert_reopened_lease_survives_stale_drop(channel: Channel) {
+        let presence = Presence::default();
+        let old = presence.begin(Some("app"), Some("tab-1"), channel);
+        presence.close("app", Some("tab-1"));
+        assert!(presence.live().checkouts.is_empty());
+        let replacement = presence.begin(Some("app"), Some("tab-1"), channel);
+        drop(old);
+
+        assert!(
+            presence
+                .live_at(Instant::now() + POLL_RECONNECT_GAP)
+                .checkouts
+                .contains("app"),
+            "the replacement {channel:?} must keep the checkout live"
+        );
+        drop(replacement);
+        assert!(presence.live().checkouts.contains("app"));
+        assert!(
+            presence
+                .live_at(Instant::now() + POLL_RECONNECT_GAP)
+                .checkouts
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn hs2_zrc3vs_stale_socket_guard_cannot_expire_a_reopened_checkout() {
+        assert_reopened_lease_survives_stale_drop(Channel::Socket);
+    }
+
+    #[test]
+    fn hs2_zrc3vs_stale_poll_guard_cannot_expire_a_reopened_checkout() {
+        assert_reopened_lease_survives_stale_drop(Channel::Poll);
     }
 
     #[test]
