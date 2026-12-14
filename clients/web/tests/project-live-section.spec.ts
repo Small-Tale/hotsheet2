@@ -486,17 +486,39 @@ test('HS2-GM2JXQ scales the AI rate with suffixes and keeps it and its unit insi
       const ai = resources.getByRole('region', { name, exact: true });
       await expect(ai).toBeVisible({ timeout: 30_000 });
       await expect(ai.locator('[data-ai-rate-value]')).toHaveText(value);
-      const geometry = await resources.evaluate(async (card) => {
+      // HS2-010N02: let fonts settle before resolving a card that can be replaced during the wait.
+      await page.evaluate(async () => {
         await document.fonts.ready;
-        const box = card.getBoundingClientRect();
-        const rate = card.querySelector('.host-resource-summary__rate')!;
-        const [number, unit] = Array.from(rate.children).map((node) => {
-          const range = document.createRange();
-          range.selectNodeContents(node);
-          return range.getBoundingClientRect();
-        });
-        return { box, number, unit };
       });
+      const measure = () =>
+        ai.evaluate((metric, expectedValue) => {
+          const card = metric.closest('[data-host-resource-summary="compact"]'),
+            valueElement = metric.querySelector('[data-ai-rate-value]'),
+            unitElement = valueElement?.nextElementSibling;
+          if (!card?.isConnected || !valueElement || !unitElement || valueElement.textContent.trim() !== expectedValue)
+            return null;
+          const bounds = (element: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            return range.getBoundingClientRect();
+          };
+          const box = card.getBoundingClientRect(),
+            number = bounds(valueElement),
+            unit = bounds(unitElement);
+          if (box.width <= 0 || box.height <= 0 || number.width <= 0 || unit.width <= 0) return null;
+          return { box, number, unit };
+        }, value);
+      const sample: { value: Awaited<ReturnType<typeof measure>> } = { value: null };
+      await expect
+        .poll(
+          async () => {
+            sample.value = await measure();
+            return sample.value !== null;
+          },
+          { message: `${name} has rendered text geometry in one mounted card` },
+        )
+        .toBe(true);
+      const geometry = sample.value!;
       for (const line of [geometry.number, geometry.unit]) {
         expect(line.left).toBeGreaterThan(geometry.box.left + 2);
         expect(line.right).toBeLessThan(geometry.box.right - 2);
