@@ -6791,11 +6791,12 @@ the type changes to Software while it shows.
   opens its project's group again so the new site shows beside the toast. The tree's
   keyboard is Kerf's (Up, Down, Home, End, Left, Right, type-ahead; Enter or Space chooses
   a row). Choosing a row opens its detail in the inspector; the group stands for its home
-  site. TreeList rows hold no "…" button, so a row's actions are in its context menu
-  (right-click, or the context-menu key or Shift+F10 on the focused row; a group's are its
-  home site's) and in the same _Actions for <name>_ menu in the detail's toolbar: Show
-  Project Tab (enabled while that project's tab is open) and Stop Orchestrating…, plus the
-  site actions below. For an orchestration project
+  site. Each row has a Kerf overflow menu (HS2-FBX9H8). The button, right-click,
+  Context Menu key and Shift+F10 open the same actions. Escape returns focus to
+  the focused row after a keyboard opening. Opening a menu preserves selection.
+  A group offers its home site's actions, which also appear in the detail
+  toolbar: Show Project Tab (enabled while that project's tab is open),
+  Stop Orchestrating…, and the site actions below. For an orchestration project
   open from another server, a project local to that server is its remote tab here (same
   server registration); a project remote to that server names one of its registrations,
   not this computer's, so no tab is matched and Show Project Tab stays disabled

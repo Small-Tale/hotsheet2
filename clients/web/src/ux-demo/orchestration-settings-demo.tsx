@@ -286,19 +286,25 @@ export function OrchestrationSettingsDemo() {
   );
 }
 
+async function resetProjectActionsDemo() {
+  await demo.reset();
+  // HS2-FBX9H8: the selected row exposes the same overflow button as the real settings tree.
+  demo.settings.openDetail(DEMO_OWNER, DEMO_TARGETS.api);
+}
+
 export const demoModule: DemoModule = {
   entries: {
     'orchestration-settings': {
       catalogExamples: true,
       Demo: OrchestrationSettingsDemo,
       reset: () => {
-        void demo.reset();
+        void resetProjectActionsDemo();
         void templateDemo.reset();
       },
     },
   },
   wire: (root) => {
-    void demo.reset();
+    void resetProjectActionsDemo();
     void templateDemo.reset();
     const settings = wireOrchestrationSettings(root, demo.settings, {
       projectId: () => DEMO_OWNER,

@@ -12,6 +12,25 @@ afterEach(() => {
 const render = (change: Partial<OrchestrationSettingsProps> = {}) =>
   String(OrchestrationSettings({ rows: DEMO_SITE_ROWS, ownerId: 'demo-sites', ...change }));
 
+describe('HS2-FBX9H8 Projects tree row actions', () => {
+  it('renders the group home actions and site actions in their own rows', () => {
+    const host = document.createElement('main');
+    host.innerHTML = render();
+    document.body.append(host);
+
+    const group = host.querySelector('[data-orchestration-project-group="demo-api"]');
+    const site = host.querySelector('[data-orchestration-project="demo-api-build"]');
+    const groupMenu = group?.querySelector('[role="menu"]');
+    const siteMenu = site?.querySelector('[role="menu"]');
+    expect(group?.querySelector('button[aria-haspopup="menu"]')).toBeInstanceOf(HTMLButtonElement);
+    expect(site?.querySelector('button[aria-haspopup="menu"]')).toBeInstanceOf(HTMLButtonElement);
+    expect(groupMenu?.textContent).toContain('Stop Orchestrating');
+    expect(groupMenu?.textContent).not.toContain('Make Build Host');
+    expect(siteMenu?.textContent).toContain('Make Build Host · API the Home Site');
+    expect(host.querySelector('[data-orchestration-project-menu]')).toBeNull();
+  });
+});
+
 describe('HS2-Y2H7BP project settings messages', () => {
   it('keeps the project rows in place while a read failure message appears and goes, repeatedly', () => {
     const host = document.createElement('main');

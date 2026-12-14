@@ -14,7 +14,6 @@ import { FolderOpen, House, Layers, MoreHorizontal, Plus, Workflow } from 'lucid
 import { ORCHESTRATION_SETTINGS_ACTIONS as ACTIONS } from '../interaction-attrs/orchestration-settings';
 import {
   expandedProjectGroups,
-  flattenProjectTree,
   projectTree,
   type ProjectTreeNode,
   selectedProjectNode,
@@ -151,35 +150,47 @@ const nodeIcon = (node: ProjectTreeNode) =>
   );
 
 /**
- * HS2-M1T6KN (Design v1 Concept A): the projects as a Kerf `TreeList`. A project with several sites is a top-level
- * node with its home site first and then its other sites; a project with one site is a leaf. Every group is open
- * until a person closes it. TreeList rows hold no "…" menu, so each project and site has a context-mode
- * `PopupMenu` beside the tree, opened at the pointer by a right-click or at the row by the context-menu key, and
- * the same actions in its detail's actions menu in the inspector; a group opens its home site's menu.
+ * HS2-M1T6KN: a group contains its home site first and then its other sites.
+ * HS2-FBX9H8: Kerf owns each row's secondary menu. A group uses its home site's actions.
  */
 function projectsTree(input: ProjectsTreeInput) {
   const tree = projectTree(input.rows),
     busyOf = (targetId: string) => input.busy.includes(targetId);
-  const toNode = (node: ProjectTreeNode): TreeListNode => ({
-    id: node.id,
-    label: node.label,
-    description: node.description,
-    icon: nodeIcon(node),
-    trailing:
-      node.kind !== 'project' && busyOf(node.row.targetId) ? (
-        <LoadingSpinner label={`Changing ${node.label}`} />
-      ) : node.status ? (
-        <Badge tone={node.status.tone} appearance="quiet" size="compact">
-          {node.status.label}
-        </Badge>
-      ) : undefined,
-    rootAttributes:
-      node.kind === 'project'
-        ? { 'data-orchestration-project-group': node.row.targetId }
-        : { 'data-orchestration-project': node.row.targetId },
-    ...(node.children ? { children: node.children.map(toNode) } : {}),
-  });
-  const actionRows = flattenProjectTree(tree).filter((node) => node.kind !== 'project');
+  const toNode = (node: ProjectTreeNode): TreeListNode => {
+    const { row } = node;
+    return {
+      id: node.id,
+      label: node.label,
+      description: node.description,
+      icon: nodeIcon(node),
+      trailing:
+        node.kind !== 'project' && busyOf(row.targetId) ? (
+          <LoadingSpinner label={`Changing ${node.label}`} />
+        ) : node.status ? (
+          <Badge tone={node.status.tone} appearance="quiet" size="compact">
+            {node.status.label}
+          </Badge>
+        ) : undefined,
+      trailingMenu: {
+        label: `Actions for ${row.label}`,
+        icon: menuIcon,
+        items: projectActionItems(row, {
+          tabOpen: Boolean(row.tabProjectId && input.openTabs.includes(row.tabProjectId)),
+          busy: busyOf(row.targetId),
+          projectLabel: row.siteOf ? input.labels.get(row.siteOf) : undefined,
+          siteChoices: input.siteChoices ? (input.siteChoices[row.targetId] ?? []) : undefined,
+          showAllSites: input.showAllSites,
+          adding: input.adding,
+          hostedSites: input.hostedSites,
+        }),
+      },
+      rootAttributes:
+        node.kind === 'project'
+          ? { 'data-orchestration-project-group': row.targetId }
+          : { 'data-orchestration-project': row.targetId },
+      ...(node.children ? { children: node.children.map(toNode) } : {}),
+    };
+  };
   return (
     <div data-orchestration-project-tree>
       <TreeList
@@ -191,25 +202,6 @@ function projectsTree(input: ProjectsTreeInput) {
         action={ACTIONS.openProjectDetail.value}
         toggleAction={ACTIONS.toggleProjectGroup.value}
       />
-      {actionRows.map(({ row }) => {
-        const tabOpen = Boolean(row.tabProjectId && input.openTabs.includes(row.tabProjectId));
-        return (
-          <PopupMenu
-            context
-            label={`Actions for ${row.label}`}
-            rootAttributes={{ 'data-orchestration-project-menu': row.targetId }}
-            items={projectActionItems(row, {
-              tabOpen,
-              busy: busyOf(row.targetId),
-              projectLabel: row.siteOf ? input.labels.get(row.siteOf) : undefined,
-              siteChoices: input.siteChoices ? (input.siteChoices[row.targetId] ?? []) : undefined,
-              showAllSites: input.showAllSites,
-              adding: input.adding,
-              hostedSites: input.hostedSites,
-            })}
-          />
-        );
-      })}
     </div>
   );
 }

@@ -1393,11 +1393,11 @@ test('HS2-SHH7WW Settings lists a project with its other sites after it', async 
 /**
  * HS2-M1T6KN (Design v1 Concept A): Settings → Orchestration → Projects is a tree. Widgets has two sites, so it
  * is a group of its home site and its other site; Writer has one site and stays a leaf. Every group opens by
- * default, a person's close or open is remembered across a reload, the rows' actions open from a right-click,
- * from the context-menu key and from the inspector's actions menu, and the keyboard walks the tree. Through the
+ * default, and its state survives a reload. HS2-FBX9H8 puts the secondary actions in Kerf's row menus.
+ * The button and the context-menu gestures open the same commands, and the inspector keeps its own menu. Through the
  * real shell and the real orchestration routes; captured wide, medium, narrow and wide again in both schemes.
  */
-test('HS2-M1T6KN Projects is a tree of each project and its sites, remembered and keyboard driven', async ({
+test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, remembered and keyboard driven', async ({
   page,
   browserName,
 }) => {
@@ -1451,8 +1451,7 @@ test('HS2-M1T6KN Projects is a tree of each project and its sites, remembered an
     await expect(items.nth(3)).toHaveAttribute('aria-level', '1');
     await expect(items.nth(3)).not.toHaveAttribute('aria-expanded', /.*/);
     for (const index of [1, 2, 3]) await expect(items.nth(index)).toContainText('Bound');
-    // No row carries a "…" button: the actions are in each row's context menu and the inspector.
-    await expect(tree.getByRole('button', { name: /^Actions for / })).toHaveCount(0);
+    await expect(tree.getByRole('button', { name: /^Actions for /, includeHidden: true })).toHaveCount(4);
 
     // Closed with its arrow, then remembered across a reload, in this browser.
     await group.locator('[data-action="toggle-orchestration-project-group"]').click();
@@ -1486,6 +1485,23 @@ test('HS2-M1T6KN Projects is a tree of each project and its sites, remembered an
     await page.keyboard.press('Escape');
     await expect(docsMenu).toBeHidden();
     await expect(row('Docs')).toBeFocused();
+
+    await page.keyboard.press('ContextMenu');
+    await expect(docsMenu.getByRole('menuitem', { name: 'Separate from Widgets' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(docsMenu).toBeHidden();
+    await expect(row('Docs')).toBeFocused();
+
+    const docsActions = row('Docs').getByRole('button', { name: 'Actions for Docs' });
+    await docsActions.click();
+    await expect(docsMenu.getByRole('menuitem', { name: 'Make Docs the Home Site' })).toBeVisible();
+    await expect(group).toHaveAttribute('aria-selected', 'true');
+    await expect(detail).toHaveAttribute('data-target-id', targets.Widgets);
+    await page.keyboard.press('Escape');
+    await expect(docsMenu).toBeHidden();
+    await expect(docsActions).toBeFocused();
+
+    await row('Docs').focus();
     await page.keyboard.press('ArrowLeft');
     await expect(group).toBeFocused();
     await page.keyboard.press('Shift+F10');
@@ -1503,7 +1519,7 @@ test('HS2-M1T6KN Projects is a tree of each project and its sites, remembered an
     await showProjectSettings(page, 'Orchestration');
     await expect(group).toHaveAttribute('aria-expanded', 'true');
 
-    const directory = join('target', 'visual-captures', 'hs2-m1t6kn');
+    const directory = join('target', 'visual-captures', 'hs2-fbx9h8');
     await mkdir(directory, { recursive: true });
     const hideRails = async (names: string[]) => {
       for (const name of names) {
@@ -1519,13 +1535,21 @@ test('HS2-M1T6KN Projects is a tree of each project and its sites, remembered an
           if (size.width === 390) await hideRails(['Hide Settings Sidebar', 'Hide Ticket Inspector']);
           await expect(group).toBeVisible();
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+          const captureSuffix = `${String(size.width)}${index === 3 ? '-again' : ''}-${scheme}-${browserName}`;
           await page.screenshot({
-            path: join(
-              directory,
-              `hs2-m1t6kn-${state}-${String(size.width)}${index === 3 ? '-again' : ''}-${scheme}-${browserName}.png`,
-            ),
+            path: join(directory, `hs2-fbx9h8-${state}-${captureSuffix}.png`),
             animations: 'disabled',
           });
+          if (state === 'expanded') {
+            await group.press('Shift+F10');
+            await expect(widgetsMenu.getByRole('menuitem', { name: 'Add a Site' })).toBeVisible();
+            await page.screenshot({
+              path: join(directory, `hs2-fbx9h8-menu-${captureSuffix}.png`),
+              animations: 'disabled',
+            });
+            await page.keyboard.press('Escape');
+            await expect(widgetsMenu).toBeHidden();
+          }
         }
       }
       await page.emulateMedia({ colorScheme: 'light' });
@@ -1559,7 +1583,11 @@ test('HS2-M1T6KN Projects is a tree of each project and its sites, remembered an
     // The inspector's actions menu: Make Docs the Home Site moves the home, and the group follows it.
     await row('Docs').click();
     await expect(detail).toHaveAttribute('data-target-id', targets.Docs);
-    await page.getByRole('button', { name: 'Actions for Docs' }).click();
+    const inspectorActions = page
+      .getByRole('group', { name: 'Project Actions', exact: true })
+      .getByRole('button', { name: 'Actions for Docs', exact: true });
+    await expect(inspectorActions).toBeVisible();
+    await inspectorActions.click();
     await page
       .getByRole('menu', { name: 'Actions for Docs' })
       .getByRole('menuitem', { name: 'Make Docs the Home Site' })
@@ -2155,6 +2183,12 @@ test('HS2-W27N1D catalog demos render the production components and run their co
     .getByRole('region', { name: 'OrchestrationSettings Examples' })
     .getByRole('region', { name: 'Interactive' });
   await expect(interactive.locator('[data-orchestration-project]')).toHaveCount(3);
+  const apiRow = interactive.getByRole('treeitem').filter({ hasText: 'API' });
+  await expect(apiRow).toHaveAttribute('aria-selected', 'true');
+  await apiRow.getByRole('button', { name: 'Actions for API' }).click();
+  await expect(page.getByRole('menu', { name: 'Actions for API' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu', { name: 'Actions for API' })).toBeHidden();
   await interactive.getByRole('button', { name: 'Add Project' }).click();
   await page.getByRole('menu').getByText('Mobile').click();
   await expect(interactive.locator('[data-orchestration-project]')).toHaveCount(4);
