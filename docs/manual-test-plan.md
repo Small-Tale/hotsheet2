@@ -1357,14 +1357,6 @@ identity. In each project's live remembered-answer confirmation, verify that the
 owner path, AI-session reach, and lifetime name separate facts. Repeat at desktop
 and phone widths.
 
-### Removed terminal message action (HS2-JVSFES)
-
-Select a capable AI terminal in the bottom drawer. At 2048×1128, medium, phone,
-and returned-wide sizes, confirm the Message AI Session button is absent and no
-browser-native prompt opens. Drawer tab selection, creation, clipboard controls,
-and terminal output continue to work. CLI `terminal message` and the authenticated
-connection-message operation remain supported.
-
 ### Native credential smoke (HS2-SFVWN5)
 
 Unattended isolation, artifact mismatch refusal, and cross-process synthetic
@@ -2749,6 +2741,9 @@ identity to confirm it appears once. Review 1440, 1024, 390 and returned 1440 wi
 
 ## Automated Coverage Summary
 
+- The terminal drawer omits **Message AI Session** and never opens its browser-native prompt (HS2-JVSFES).
+  The [terminal AI session messaging coverage](TEST-COVERAGE.md#terminal-ai-session-messaging-hs2-nn6exp)
+  records the responsive browser case, separate drawer behavior checks, and supported CLI and authenticated API delivery.
 - Terminal sizing policy transitions and disconnect healing are automated in Rust and
   server WebSocket tests; only the real multi-device presentation remains manual.
 - mTLS certificate/ACL behavior is automated; only physical-device enrollment UX remains.
