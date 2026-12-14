@@ -828,8 +828,10 @@ before the failure is reported (HS2-Q9HWQC, §36.5).
 - **Tokens.** Hot Sheet mints the renewal token (§36.4) and sends only its SHA-256 digest. The
   plugin stores the digest with the claim and compares it on `renew` and `release`; the token
   itself never crosses.
-- **Waiting.** `wait = "none"` means only try-now acquire works: a wait with a timeout is
-  `unsupported`. `wait = "blocking"` means the plugin implements `wait`: one invocation parks on
+- **Waiting.** The host first makes a try-now acquire. A held reply with a zero timeout returns
+  `wait_timeout` with the holder. A held reply with a positive timeout and `wait = "none"` is
+  `unsupported`, including when the initial acquire consumed that timeout (HS2-4P3RH8).
+  `wait = "blocking"` means the plugin implements `wait`: one invocation parks on
   the plugin's own push signal until the resource is free or `timeout_ms` passes, and Hot Sheet
   allows that process the wait plus one operation's timeout. Hot Sheet never loops on a timer.
   A wait another thread cancels (HS2-P234BH, §36.6) stops the `wait` process exactly as a timeout
