@@ -10102,6 +10102,27 @@ fn provider_lifecycle_assign_restore_and_atomic_not_working_report() {
         .unwrap()
         .updated_at
         .to_string();
+    // HS2-NWM163: empty reports leave the completed ticket and its token untouched.
+    let ticket_path = store.ticket_path(&ticket.id);
+    let completed = std::fs::read(&ticket_path).unwrap();
+    let report = [
+        "provider-report-not-working",
+        &connection,
+        &id,
+        "--expected-token",
+        &token,
+    ];
+    for note in [&[][..], &["--note", " \t\n"][..]] {
+        hs(path)
+            .args(report)
+            .args(note)
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains(
+                "a Not Working report requires a note or at least one evidence attachment",
+            ));
+        assert_eq!(std::fs::read(&ticket_path).unwrap(), completed);
+    }
     let evidence = path.join("proof.txt");
     std::fs::write(&evidence, b"proof bytes").unwrap();
     hs(path)
