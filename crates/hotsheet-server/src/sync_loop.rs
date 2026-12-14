@@ -91,8 +91,8 @@ impl PassScope {
     }
 }
 
-/// Keeps the sync-loop thread alive; dropping it lets the thread wind down after its next
-/// wake. Holds nothing the caller needs to touch.
+/// Start marker for the background sync loop. The thread outlives this marker, and
+/// server state owns the wake sender.
 pub struct SyncHandle {
     _kick_marker: (),
 }
@@ -380,8 +380,8 @@ fn tell_losing_sessions(state: &AppState, store_root: &std::path::Path) {
     });
 }
 
-/// Spawn the background sync loop. The returned handle keeps it running; a write on the
-/// server sends a "kick" (via [`AppState`]) to wake the loop early for a prompt push.
+/// Spawn the background sync loop and return a start marker. A server write sends a
+/// kick via [`AppState`] to wake the loop early for a prompt push.
 pub fn spawn_sync_loop(state: AppState, base: Duration) -> SyncHandle {
     let (tx, rx) = std::sync::mpsc::channel::<SyncKick>();
     state.set_sync_kicker(tx);

@@ -701,8 +701,8 @@ impl RemoteAuth {
             .collect()
     }
 
-    /// Called only after the route authorized a trusted host owner or an admin session, and
-    /// granted `local` only for a host-trusted caller.
+    /// Called after the route authorizes the trusted host or an administrator session.
+    /// Either can grant `local` when approving a device.
     pub fn approve(
         &self,
         id: &str,

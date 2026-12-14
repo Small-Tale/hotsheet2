@@ -1,6 +1,6 @@
 //! Notifier plugins (`docs/32-notifier-plugins.md`, HS2-R5HTZN): a provider-neutral
 //! notification [`Message`], per-notifier [`Capabilities`] the renderer degrades to,
-//! built-in `speak`, `ntfy`, and `email` notifiers, external subprocess notifiers, the
+//! built-in notifiers from [`registry`], external subprocess notifiers, the
 //! machine-local channel and rule configuration, and the dispatcher that routes events.
 //!
 //! Both the server and the headless CLI drive this crate, so every channel can be set up,
