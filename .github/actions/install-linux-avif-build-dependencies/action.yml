@@ -1,0 +1,19 @@
+name: Install Linux AVIF build dependencies
+description: Install the shared native AVIF package set and the caller's extra Ubuntu packages.
+inputs:
+  extra-packages:
+    description: Optional space-separated packages to append in caller order.
+    default: ''
+  pipefail:
+    description: Use explicit Bash with pipefail. Some callers use the Linux runner's default Bash instead.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Install native AVIF packages
+      shell: ${{ inputs.pipefail == 'false' && 'bash -e {0}' || 'bash' }}
+      env:
+        HOTSHEET_AVIF_EXTRA_PACKAGES: ${{ inputs.extra-packages }}
+      run: |
+        read -r -a extra_packages <<< "$HOTSHEET_AVIF_EXTRA_PACKAGES"
+        bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm "${extra_packages[@]}"

@@ -21,6 +21,9 @@ const gasPreprocessor = readFileSync(new URL('./install-windows-arm64-gas-prepro
 const awsLcCompiler = readFileSync(new URL('./configure-windows-arm64-aws-lc.ps1', import.meta.url), 'utf8');
 const dav1dPort = (file) => readFileSync(new URL(`../.github/vcpkg-ports/dav1d/${file}`, import.meta.url), 'utf8');
 const ids = (entries) => entries.map(({ target }) => target);
+const avifAction = '.github/actions/install-linux-avif-build-dependencies';
+const avifStep = `uses: ./${avifAction}`;
+const aptRetry = 'bash .github/scripts/apt-install-retry.sh';
 
 test('HS2-31RGRK covers the maintainer platform set with stable target ids and runners', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(
@@ -498,7 +501,7 @@ test('HS2-VK3FC7 configures the Ubuntu archive before both browser shard install
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const shard = ci.slice(ci.indexOf('\n  browser-full:'), ci.indexOf('\n  browser-full-report:'));
   const archive = shard.indexOf('run: bash .github/scripts/prefer-ubuntu-archive.sh');
-  const native = shard.indexOf('run: bash .github/scripts/apt-install-retry.sh libdav1d-dev');
+  const native = shard.indexOf(avifStep);
   const browser = shard.indexOf('npx playwright install --with-deps chromium webkit');
   assert.ok(native > archive && archive >= 0, 'configure APT before fetching native build dependencies');
   assert.ok(browser > native, 'install browser dependencies after native build dependencies');
@@ -810,14 +813,19 @@ test(
 test('HS2-G172SG installs Linux native dependency sets through the bounded retry helper', ROOT_TEST_OPTIONS, () => {
   const steps = workflow
     .split(/\n(?= {6}- name: )/u)
-    .filter((step) => step.includes('apt-install-retry.sh libdav1d-dev'));
+    .filter((step) => step.includes(avifStep) || step.includes(`${aptRetry} libdav1d-dev`));
   assert.equal(steps.length, 4, 'the Linux core, browser, Tauri, and failure reporter use the helper');
   assert.equal(steps.filter((step) => /if: matrix\.os == 'linux'/u.test(step)).length, 3);
   assert.equal(steps.filter((step) => /if: steps\.access\.outputs\.ready == 'true'/u.test(step)).length, 1);
   for (const step of steps) {
     assert.match(step, /timeout-minutes: 30\n/u);
-    assert.match(step, /run: bash \.github\/scripts\/apt-install-retry\.sh libdav1d-dev /u);
   }
+  assert.equal(steps.filter((step) => step.includes(avifStep)).length, 3);
+  assert.equal(
+    steps.filter((step) => step.includes(`${aptRetry} libdav1d-dev libsecret-tools gnome-keyring dbus-user-session`))
+      .length,
+    1,
+  );
 });
 
 test(
@@ -1049,19 +1057,175 @@ test('HS2-RHH42B leaves no single-shot apt-get install in ci.yml or platforms.ym
       `${name}: install apt packages through .github/scripts/apt-install-retry.sh`,
     );
     assert.doesNotMatch(text, /^\s+[^#\n]*\bsudo apt(-get)? /mu, `${name}: no direct sudo apt command`);
-    const steps = text.split(/\n(?= {6}- name: )/u).filter((step) => step.includes('apt-install-retry.sh'));
-    assert.equal(steps.length, expected[name], `${name}: every direct apt step uses the helper`);
+    const steps = text
+      .split(/\n(?= {6}- name: )/u)
+      .filter((step) => step.includes(aptRetry) || step.includes(avifStep));
+    assert.equal(
+      steps.length,
+      expected[name],
+      `${name}: every apt step uses the retry helper directly or through the action`,
+    );
     for (const step of steps) {
       // The helper bounds each command; the step bound caps three attempts and the backoff.
       assert.match(step, /\n {8}timeout-minutes: 30\n/u, `${name}: ${step.split('\n')[0].trim()} has a step bound`);
-      assert.match(step, /bash \.github\/scripts\/apt-install-retry\.sh [a-z0-9]/u);
+      if (!step.includes(avifStep)) assert.match(step, /bash \.github\/scripts\/apt-install-retry\.sh [a-z0-9]/u);
     }
   }
   // The check job's Secret Service packages install with its native step, before the tests.
   const check = ci.slice(ci.indexOf('\n  check:'), ci.indexOf('\n  windows-cfg:'));
-  const install = check.indexOf('apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm zsh libsecret-tools');
+  const install = check.indexOf(avifStep);
   assert.ok(install > 0 && install < check.indexOf('cargo nextest run --all-features'));
+  assert.match(check, /extra-packages: zsh libsecret-tools gnome-keyring dbus-user-session\n/u);
 });
+
+test(
+  'HS2-MPS1DT shares Linux AVIF setup with each caller’s original package order and exit status',
+  ROOT_TEST_OPTIONS,
+  (t) => {
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const action = readFileSync(new URL(`../${avifAction}/action.yml`, import.meta.url), 'utf8');
+    const base = ['libdav1d-dev', 'meson', 'ninja-build', 'cmake', 'nasm'];
+    const secretService = 'libsecret-tools gnome-keyring dbus-user-session';
+    const webkit = 'libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf';
+    const archive = 'Prefer the Ubuntu archive for Playwright dependencies';
+    const decoder = 'Install the AVIF decoder';
+    const fixture = 'Install native fixture build dependencies';
+    const linux = "matrix.os == 'linux'";
+    const callers = [
+      {
+        source: ci,
+        job: 'webkit-popup',
+        name: fixture,
+        after: archive,
+        before: 'Install Playwright WebKit and Linux dependencies',
+      },
+      {
+        source: ci,
+        job: 'check',
+        name: decoder,
+        after: 'Install cargo-nextest',
+        before: 'Format',
+        extras: `zsh ${secretService}`,
+      },
+      {
+        source: ci,
+        job: 'coverage',
+        name: decoder,
+        after: 'Install cargo-llvm-cov + nextest',
+        before: 'Install git-filter-repo for compaction tests',
+        extras: secretService,
+      },
+      {
+        source: ci,
+        job: 'browser-full',
+        name: decoder,
+        after: archive,
+        before: 'Build the CLI and server that the real-server flows spawn',
+        extras: secretService,
+      },
+      {
+        source: ci,
+        job: 'live-server-suites',
+        name: decoder,
+        after: archive,
+        before: 'Build the CLI, server and migrate binaries the suites spawn',
+      },
+      {
+        source: workflow,
+        job: 'core',
+        name: 'Install native build and Secret Service dependencies (Linux)',
+        after: 'Install cargo-nextest',
+        before: 'Install native build dependencies (macOS)',
+        condition: linux,
+        extras: secretService,
+        pipefail: true,
+      },
+      {
+        source: workflow,
+        job: 'tauri',
+        name: 'Install native build and WebKitGTK dependencies (Linux)',
+        after: 'Install cargo-nextest',
+        before: 'Install native build dependencies (macOS)',
+        condition: linux,
+        extras: webkit,
+        pipefail: true,
+      },
+      {
+        source: workflow,
+        job: 'failure-tickets',
+        name: fixture,
+        after: 'Prepare identifier-only ticket updates',
+        before: 'Build the headless Hot Sheet CLI',
+        condition: "steps.access.outputs.ready == 'true'",
+      },
+    ];
+    assert.match(action, /^ {2}using: composite$/mu);
+    assert.ok(action.includes("shell: ${{ inputs.pipefail == 'false' && 'bash -e {0}' || 'bash' }}"));
+    assert.ok(action.includes('HOTSHEET_AVIF_EXTRA_PACKAGES: ${{ inputs.extra-packages }}'));
+    assert.match(action, /extra-packages:\n {4}description: [^\n]+\n {4}default: ''\n/u);
+    assert.match(action, /pipefail:\n {4}description: [^\n]+\n {4}default: 'true'\n/u);
+    const script = action.split('      run: |\n')[1];
+    assert.ok(script, 'the action runs the apt retry helper');
+
+    const sandbox = process.platform === 'win32' ? null : mkdtempSync(join(tmpdir(), 'hotsheet-avif-action-'));
+    if (sandbox) {
+      t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+      const stub = join(sandbox, '.github/scripts/apt-install-retry.sh');
+      mkdirSync(dirname(stub), { recursive: true });
+      writeFileSync(stub, 'printf "%s\\n" "$@"\nexit "$HOTSHEET_FAKE_APT_STATUS"\n');
+    }
+
+    for (const { source, job, name, after, before, condition, extras = '', pipefail = false } of callers) {
+      const section = source.split(/\n(?= {2}[a-z][a-z0-9-]*:\n)/u).find((part) => part.startsWith(`  ${job}:\n`));
+      assert.ok(section, job);
+      const start = section.indexOf(`      - name: ${name}\n`);
+      const checkout = section.indexOf('uses: actions/checkout@');
+      const previous = section.indexOf(`      - name: ${after}\n`);
+      assert.ok(checkout >= 0 && checkout < start, `${job}: checkout precedes the local action`);
+      assert.ok(previous >= 0 && previous < start, job);
+      assert.ok(start < section.indexOf(`      - name: ${before}\n`), job);
+      const step = section
+        .slice(start)
+        .match(/^.*\n(?: {8,}[^\n]+\n)*/u)?.[0]
+        .trimEnd()
+        .split('\n')
+        .filter((line) => !line.trimStart().startsWith('#'))
+        .join('\n');
+      const options = [
+        ...(extras ? [`          extra-packages: ${extras}`] : []),
+        ...(pipefail ? [] : ["          pipefail: 'false'"]),
+      ];
+      assert.equal(
+        step,
+        [
+          `      - name: ${name}`,
+          ...(condition ? [`        if: ${condition}`] : []),
+          '        timeout-minutes: 30',
+          `        ${avifStep}`,
+          ...(options.length ? ['        with:', ...options] : []),
+        ].join('\n'),
+        job,
+      );
+      if (!sandbox) continue;
+
+      const callerPackages = step.match(/^ {10}extra-packages: (.*)$/mu)?.[1] ?? '';
+      const flags = step.includes("pipefail: 'false'") ? ['-e'] : ['--noprofile', '--norc', '-eo', 'pipefail'];
+      for (const status of [0, 100]) {
+        const result = spawnSync('bash', [...flags, '-c', script], {
+          cwd: sandbox,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            HOTSHEET_AVIF_EXTRA_PACKAGES: callerPackages,
+            HOTSHEET_FAKE_APT_STATUS: String(status),
+          },
+        });
+        assert.equal(result.status, status, `${job}: ${result.stderr}`);
+        assert.deepEqual(result.stdout.trimEnd().split('\n'), [...base, ...(extras ? extras.split(' ') : [])], job);
+      }
+    }
+  },
+);
 
 test('HS2-TK1XRE shares the Linux font step and preserves each caller', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');

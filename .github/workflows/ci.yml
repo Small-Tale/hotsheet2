@@ -76,7 +76,9 @@ jobs:
       # mid-publish Ubuntu mirror can answer 404 for a package its fresh index lists.
       - name: Install native fixture build dependencies
         timeout-minutes: 30
-        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm
+        uses: ./.github/actions/install-linux-avif-build-dependencies
+        with:
+          pipefail: 'false'
 
       - name: Install Playwright WebKit and Linux dependencies
         working-directory: clients/web
@@ -156,7 +158,10 @@ jobs:
         # The local gate isolation regression starts an interactive Zsh (HS2-XM6M6M). The Test
         # step's Secret Service packages install here too, so every apt fetch retries (HS2-RHH42B).
         timeout-minutes: 30
-        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm zsh libsecret-tools gnome-keyring dbus-user-session
+        uses: ./.github/actions/install-linux-avif-build-dependencies
+        with:
+          extra-packages: zsh libsecret-tools gnome-keyring dbus-user-session
+          pipefail: 'false'
 
       - name: Format
         run: cargo fmt --all --check
@@ -404,7 +409,10 @@ jobs:
       - name: Install the AVIF decoder
         # These are Ubuntu packages; unrelated runner-image sources can fail independently.
         timeout-minutes: 30
-        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm libsecret-tools gnome-keyring dbus-user-session
+        uses: ./.github/actions/install-linux-avif-build-dependencies
+        with:
+          extra-packages: libsecret-tools gnome-keyring dbus-user-session
+          pipefail: 'false'
 
       - name: Install git-filter-repo for compaction tests
         run: |
@@ -520,7 +528,10 @@ jobs:
       - name: Install the AVIF decoder
         # These are Ubuntu packages; unrelated runner-image sources can fail independently.
         timeout-minutes: 30
-        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm libsecret-tools gnome-keyring dbus-user-session
+        uses: ./.github/actions/install-linux-avif-build-dependencies
+        with:
+          extra-packages: libsecret-tools gnome-keyring dbus-user-session
+          pipefail: 'false'
 
       - name: Build the CLI and server that the real-server flows spawn
         run: cargo build -p hotsheet-cli -p hotsheet-server --bins --features hotsheet-aitools/test-permission-vault
@@ -749,7 +760,9 @@ jobs:
 
       - name: Install the AVIF decoder
         timeout-minutes: 30
-        run: bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm
+        uses: ./.github/actions/install-linux-avif-build-dependencies
+        with:
+          pipefail: 'false'
 
       # hotsheet-cli's bins include hotsheet-migrate, which the migration suite runs.
       - name: Build the CLI, server and migrate binaries the suites spawn
