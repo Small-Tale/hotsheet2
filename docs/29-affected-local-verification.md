@@ -36,6 +36,12 @@ field name them as deferred. The completion note must then cite the green Linux 
 Rust job rather than claim they ran locally. The maintainer chose this over an opt-in
 Docker probe on 2026-11-25.
 
+HS2-CWP7G0 selects `bash clients/macos-screensaver/check.sh --build-web` on
+macOS when the native saver or a shared standby page input changes. It builds
+the bundled page in a temporary directory, verifies the universal bundle, and
+runs the real AppKit and WebKit hosting harness. The macOS ARM64 Platforms Core
+job runs that same command after installing Node dependencies.
+
 HS2-12K3FN lets a push whose updates all delete non-main branches skip the gate in
 `.githooks/pre-push`, because such a push sends no commits or tree. Deleting
 integrated `merge-pending/<SLUG>` branches with `coordination merge-pending-prune

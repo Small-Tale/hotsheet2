@@ -643,6 +643,48 @@ export function linuxWatcherCoverage(changes, platform = process.platform) {
   };
 }
 
+const MACOS_SAVER_COMMAND = 'bash clients/macos-screensaver/check.sh --build-web';
+const MACOS_SAVER_INPUTS = new Set([
+  'clients/web/package.json',
+  'clients/web/package-lock.json',
+  'clients/web/scripts/remify-css.mjs',
+  'clients/web/scripts/write-standby-saver-fixture.mts',
+  'clients/web/src/components/glance-gauge.css',
+  'clients/web/src/components/glance-gauge.tsx',
+  'clients/web/src/components/standby-screen.css',
+  'clients/web/src/components/standby-screen.tsx',
+  'clients/web/src/hot-sheet-tokens.css',
+  'clients/web/src/json-value.ts',
+  'clients/web/src/live-state-icons.ts',
+  'clients/web/src/live-state.ts',
+  'clients/web/src/server-response-parsers.ts',
+  'clients/web/src/standby.ts',
+  'clients/web/src/top-layer-overlay.ts',
+  'clients/web/vite.saver.config.ts',
+]);
+
+/** HS2-CWP7G0: the saver needs the native AppKit and WebKit harness. */
+export function macosSaverStages(changes, platform = process.platform) {
+  if (platform !== 'darwin') return [];
+  const affected = changes.some(
+    (path) =>
+      path.startsWith('clients/macos-screensaver/') ||
+      path.startsWith('clients/web/src/standby-saver/') ||
+      MACOS_SAVER_INPUTS.has(path),
+  );
+  if (!affected) return [];
+  return [
+    {
+      cwd: '.',
+      group: 'macos',
+      selected: true,
+      force: true,
+      command: MACOS_SAVER_COMMAND,
+      reasons: ['HS2-CWP7G0: native screen saver or standby page inputs changed'],
+    },
+  ];
+}
+
 export function performanceStages(changes) {
   const stages = [];
   if (changes.some((path) => /^crates\/|^Cargo\.(toml|lock)$|^scripts\/perf-ticketing\.mjs$/.test(path)))
@@ -985,6 +1027,7 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
   const rustSourcePolicy = rustSourcePolicyStage(state.changes);
   let affected = [
     ...watcherStages(state.changes),
+    ...macosSaverStages(state.changes),
     ...(rootTestReads ? [rootTestReads] : []),
     ...(webPolicy ? [webPolicy] : []),
     ...(rustSourcePolicy ? [rustSourcePolicy] : []),

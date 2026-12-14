@@ -12,6 +12,7 @@ import {
   importCiTimings,
   inspectTimings,
   instrumentedCommand,
+  macosSaverStages,
   parseToolVersion,
   performanceStages,
   prepare,
@@ -449,6 +450,41 @@ test('HS2-K1WG2E watcher source edits run the HTTP watcher contract first, retri
     assert.ok(fullRust === -1 || index < fullRust, `${changed}: contract must precede the full Rust suite`);
     assert.ok(!p.deferred.some((check) => check.command === WATCHER_CONTRACT_COMMAND), changed);
   }
+});
+
+test('HS2-CWP7G0 selects a forced native hosting check for saver and standby inputs only on macOS', ROOT_TEST_OPTIONS, (t) => {
+  const nativePath = 'clients/macos-screensaver/Sources/HotSheetSaverView.swift';
+  const sharedPaths = [
+    'clients/web/src/standby-saver/main.tsx',
+    'clients/web/src/components/standby-screen.css',
+    'clients/web/src/components/glance-gauge.tsx',
+    'clients/web/vite.saver.config.ts',
+  ];
+  const command = 'bash clients/macos-screensaver/check.sh --build-web';
+  for (const changed of [nativePath, ...sharedPaths]) {
+    const stages = macosSaverStages([changed], 'darwin');
+    assert.equal(stages.length, 1, changed);
+    assert.equal(stages[0].command, command, changed);
+    assert.equal(stages[0].force, true, changed);
+  }
+  for (const platform of ['linux', 'win32'])
+    assert.deepEqual(macosSaverStages([nativePath, ...sharedPaths], platform), []);
+  assert.deepEqual(macosSaverStages(['clients/web/src/theme.ts'], 'darwin'), []);
+
+  const f = fixture(t);
+  f.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  f.put(nativePath, 'synthetic native change\n');
+  f.git('add', nativePath);
+  f.git('commit', '--quiet', '-m', 'synthetic native change');
+  const plan = prepare(f.repo, undefined, false, f.options.versions, {
+    profile: ciFirstProfile(10),
+    cargoOutputs: null,
+  });
+  assert.equal(plan.mode, 'selected');
+  const selected = plan.checks.filter((stage) => stage.command === command);
+  assert.equal(selected.length, process.platform === 'darwin' ? 1 : 0);
+  if (process.platform === 'darwin') assert.equal(selected[0].floor, true);
+  assert.ok(!plan.checks.some((stage) => stage.command.startsWith('cargo nextest run')));
 });
 
 test('HS2-E13GV2 Linux-only watcher cases run on Linux and are named as deferred elsewhere', ROOT_TEST_OPTIONS, (t) => {

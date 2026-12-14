@@ -123,6 +123,7 @@ export const PATH_RULES = [
   ],
   [/^(AGENTS\.md|CLAUDE\.md|\.rulesync\/|guidance\/)/, 'full', 'shared guidance and its generators'],
   [/^clients\/web\/src-tauri\//, 'full', 'desktop shell outside the Cargo workspace; not classified'],
+  [/^clients\/macos-screensaver\//, [], 'native screen saver hosting is selected separately on macOS'],
   [/^clients\/web\/scripts\/format-sources\.mjs$/, 'full', 'shared formatter and gate input'],
   [/^crates\//, ['rust', 'web', 'migrator'], 'Rust source; web and migrator tests spawn the built binaries'],
   [/^(plugins|\.claude|\.agents)\//, ['rust'], 'embedded in or read by the Rust build and tests'],

@@ -252,6 +252,11 @@ jobs:
           npm ci --prefix clients/web
           npm ci --prefix migrator
 
+      - name: Check native screen saver hosting (macOS)
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.target == 'macos-arm64' }}
+        timeout-minutes: 5
+        run: bash clients/macos-screensaver/check.sh --build-web
+
       - name: Format
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: cargo fmt --all --check

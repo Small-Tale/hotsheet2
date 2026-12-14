@@ -2,6 +2,7 @@
 # Verify the screen saver bundle and its hosting (HS2-MZM988): bundle structure, the principal class
 # loads from the built bundle, and the saver view renders the page, takes snapshots, and resizes.
 #   check.sh [--headless] [work-dir] [web-dist-dir]
+#   check.sh [--headless] --build-web
 set -euo pipefail
 headless=false
 if [[ "${1:-}" == --headless ]]; then
@@ -9,8 +10,16 @@ if [[ "${1:-}" == --headless ]]; then
   shift
 fi
 root="$(cd "$(dirname "$0")" && pwd)"
-work="${1:-$(mktemp -d)}"
-web="${2:-$root/../web/dist-saver}"
+if [[ "${1:-}" == --build-web ]]; then
+  # HS2-CWP7G0: build once in an isolated directory for the local and Platforms gates.
+  work="$(mktemp -d)"
+  trap 'rm -rf -- "$work"' EXIT
+  web="$work/web"
+  npm --prefix "$root/../web" run build:saver -- --outDir "$web"
+else
+  work="${1:-$(mktemp -d)}"
+  web="${2:-$root/../web/dist-saver}"
+fi
 bundle="$("$root/build.sh" "$work/bundle" "$web" | tail -1)"
 
 test -x "$bundle/Contents/MacOS/HotSheetSaver"

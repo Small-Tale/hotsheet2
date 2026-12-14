@@ -93,6 +93,18 @@ test('HS2-6CVSWX plans duration-balanced browser shards for every selected core 
   assert.ok(planOutputs('tauri').includes(`browsers=${JSON.stringify({ include: [] })}`));
 });
 
+test('HS2-CWP7G0 runs real screen saver hosting only on macOS ARM64 Core', ROOT_TEST_OPTIONS, () => {
+  const name = 'Check native screen saver hosting (macOS)';
+  const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  browsers:'));
+  const dependencies = core.indexOf('npm ci --prefix clients/web');
+  const begin = core.indexOf(`\n      - name: ${name}\n`);
+  assert.ok(dependencies >= 0 && begin > dependencies);
+  const step = core.slice(begin, core.indexOf('\n      - name:', begin + 1));
+  assert.match(step, /!cancelled\(\) && steps\.ready\.outcome == 'success' && matrix\.target == 'macos-arm64'/);
+  assert.match(step, /run: bash clients\/macos-screensaver\/check\.sh --build-web\s*$/);
+  assert.equal(workflow.split(name).length, 2);
+});
+
 test('HS2-6CVSWX runs the platform browser suite in shards and merges one report per target', ROOT_TEST_OPTIONS, () => {
   const section = (from, to) => workflow.slice(workflow.indexOf(`\n  ${from}:`), workflow.indexOf(`\n  ${to}:`));
   const core = section('core', 'browsers'),
