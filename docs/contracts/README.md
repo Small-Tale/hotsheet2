@@ -46,6 +46,26 @@ collection, selection, history, stale-response, and replay transitions in
 versioned JSON. The web runner executes them against shipped client modules;
 SwiftUI and Android can use the same inputs and expected outputs.
 
+## Checkout and store identifiers
+
+Use `store_id` for a local Git store’s path-derived routing ID and `checkout_id`
+for the registered checkout’s path identity (HS2-P44XGX). Clients continue to use
+the field names in each v1 schema.
+
+| Canonical term | Identity                                                                                      | Current v1 spellings                                                                                                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `store_id`     | The first 16 hex characters of the Git store root’s path hash.                                | `/stores/{store_id}` uses this value. For a Git ticket, `ResolvedTicket.store` and `ResolvedTicket.connection_id` carry it. A linked Git source exposes it as `TicketSource.connection_id`.     |
+| `checkout_id`  | One registered canonical checkout path, identified by its folder name and a 12-hex path hash. | A checkout record exposes `Checkout.id`. In a checkout-qualified ticket reference, `ProjectTicketRef.project_id` names that checkout and forms the first part of `@checkout/connection:native`. |
+
+A checkout can link multiple sources and a Git store can serve multiple checkouts.
+Use the selected checkout’s `connection_id` and the provider’s `native_id` to
+route a ticket. For a hosted issue provider, `connection_id` identifies that
+provider connection. The v1 change-event field `store` can also carry it.
+
+`Checkout.store_instance_ids` maps Git source connection IDs to their separate
+persistent store identities. In coordination worker-pool state, `source_id` is the
+full SHA-256 of the Git store’s canonical root and keys the pool’s source match.
+
 ## GET reads that reconcile state
 
 The OpenAPI descriptions identify the live state, live history, permission rules,
