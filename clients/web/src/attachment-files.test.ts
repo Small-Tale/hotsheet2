@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { describeUnreadableAttachments, screenAttachmentFiles } from './attachment-files';
 
@@ -34,6 +34,25 @@ describe('attachment file ingestion', () => {
     ]);
     expect(result.readable.map((file) => file.name)).toEqual(['saved.png']);
     expect(result.unreadable).toEqual(['empty.png', 'floating-capture.png', 'partial.png']);
+  });
+
+  it('probes one byte of large files without materializing the whole file', async () => {
+    const recording = new File(['x'], 'screen-recording.mov', { type: 'video/quicktime', lastModified: 42 });
+    const missing = new File([], 'pending-recording.mov');
+    const readers = [recording, missing].map((file) => {
+      // Report a size above the cutoff without allocating a large Blob to test the first byte.
+      vi.spyOn(file, 'size', 'get').mockReturnValue(64 * 1024 * 1024 + 1);
+      return { probe: vi.spyOn(file, 'slice'), fullRead: vi.spyOn(file, 'arrayBuffer') };
+    });
+
+    const result = await screenAttachmentFiles([recording, missing]);
+    expect(result.readable).toHaveLength(1);
+    expect(result.readable[0]).toBe(recording);
+    expect(result.unreadable).toEqual(['pending-recording.mov']);
+    for (const { probe, fullRead } of readers) {
+      expect(probe).toHaveBeenCalledExactlyOnceWith(0, 1);
+      expect(fullRead).not.toHaveBeenCalled();
+    }
   });
 
   it('gives actionable macOS guidance instead of exposing a fetch TypeError', () => {
