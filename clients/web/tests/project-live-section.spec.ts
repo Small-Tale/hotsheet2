@@ -225,28 +225,42 @@ test('project sidebar shows resource and persistent Host Stats pages (HS2-NJE8DW
     await expect(hostStats).toBeVisible();
     // The host header names this machine above Resources (HS2-NJE8DW). Test servers run with
     // HOTSHEET_HOST_HEALTH_SAMPLER=off, so no sample ever arrives and the header says so (HS2-34KY0D).
-    await expect(hostStats.locator('[data-host-header="local"]')).toContainText('This computer · no report yet');
+    const header = hostStats.locator('[data-host-header="local"]');
+    const expectHeaderAlignment = async () => {
+      await expectProjectSidebarLayout(page, true);
+      await expect(header.getByRole('heading', { level: 2 })).toBeVisible();
+      await expect(header.getByText('This computer · no report yet', { exact: true })).toBeVisible();
+      // HS2-BG8M3G: the first ListHeader now belongs to Resources. Measure the two local text lines.
+      const alignment = await header.evaluate((root) => {
+        const textLeft = (selector: string) => {
+          const text = document.createRange();
+          text.selectNodeContents(root.querySelector(selector)!);
+          return text.getBoundingClientRect().left;
+        };
+        return Math.abs(textLeft('h2') - textLeft('[data-component="list-inset-text"]'));
+      });
+      expect(alignment).toBeLessThanOrEqual(1);
+    };
+    await expectHeaderAlignment();
     await expect(hostStats).toContainText('Resources');
     await expect(hostStats).toContainText('Storage');
     await expect(hostStats).toContainText('Network');
-    const alignment = await hostStats.evaluate((root) => {
-      const header = root.querySelector('[data-component="list-header"]')!.getBoundingClientRect();
-      const metadata = root.querySelector('[data-component="list-inset-text"]')!.getBoundingClientRect();
-      return Math.abs(header.left - metadata.left);
-    });
-    expect(alignment).toBeLessThanOrEqual(1);
     await sidebar.screenshot({ path: 'target/visual-captures/hs2-nje8dw-host-stats-wide-light.png' });
 
     await page.reload();
     await expect(pager).toHaveAttribute('data-page', 'host-stats', { timeout: 30_000 });
+    await showProjectSidebarAt(page, 760);
     await expect.poll(selectedPageOffset).toBeLessThanOrEqual(1);
+    await expectHeaderAlignment();
     await showProjectSidebarAt(page, 390);
     await expect.poll(selectedPageOffset).toBeLessThanOrEqual(1);
     await expect(hostStats).toBeVisible();
+    await expectHeaderAlignment();
     await sidebar.screenshot({ path: 'target/visual-captures/hs2-nje8dw-host-stats-narrow-light.png' });
     await showProjectSidebarAt(page, 1280);
     await expect.poll(selectedPageOffset).toBeLessThanOrEqual(1);
     await page.emulateMedia({ colorScheme: 'dark' });
+    await expectHeaderAlignment();
     await sidebar.screenshot({ path: 'target/visual-captures/hs2-nje8dw-host-stats-wide-dark.png' });
 
     await pager.getByRole('tab', { name: 'Page 1 of 2: Project' }).click();
