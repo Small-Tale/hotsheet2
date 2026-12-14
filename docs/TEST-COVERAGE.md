@@ -1814,6 +1814,11 @@ runs the real generator.
 HS2-SZA1KH checks the v1.8.0 snapshot and Rulesync lock against the published
 commit, then exercises v65 workflow migration and preservation of customized
 guidance in `crates/hotsheet-plugins/src/setup.rs` and the CLI setup tests.
+HS2-FBHJ95 exercises real isolated setup refresh with the literal v64 workflow
+and the exact v7 ticket-driven-work body from ai-playbook v1.7.0. Both stock
+bodies upgrade and both customized bodies are preserved. Project specifics and
+surrounding local text survive repeated refreshes. The embedded-assets check
+covers the v7 legacy file.
 HS2-8HCBA1 moves the snapshot to v1.9.0 (workflow v67 with the
 `merge-pending/<SLUG>` completion rule) and checks that both exact v65 workflow
 bodies upgrade while a customized v65 body is preserved
