@@ -86,6 +86,36 @@ loopback, reuses the acquired engine, and refuses a modified archive before inst
 it (HS2-1V0XZB). Keep the same npm cache between dependency installation and testing.
 The PG18 fixture alias does not ship with the exporter.
 
+## Trace a migration progress failure
+
+Start with the last phase from `hotsheet-migrate --progress-json`. The
+[progress protocol](../docs/07-migration.md#background-ownership-and-progress-protocol)
+describes what the app observes. For a stalled or failed migration, follow the
+owner of that phase:
+
+1. **Export.** [`src/export.mjs`](src/export.mjs) owns `copy_database`,
+   `open_database` and `write_export`. `exportDatadir` opens a temporary
+   copy, reads the source rows and stages referenced attachments before writing
+   JSON. If the wrapper reports `migrator export failed`, use the exporter’s
+   stderr to identify the failed stage. [`test/cli.test.mjs`](test/cli.test.mjs) checks the `failed`
+   progress record and stderr when a synthetic source has no database.
+2. **Handoff.** [`run_migrate_with_progress`](../crates/hotsheet-cli/src/lib.rs)
+   reads the exporter's stdout as it runs. [`parse_migrator_progress`](../crates/hotsheet-cli/src/migration_progress.rs)
+   accepts only the current event version. Other lines go to stderr, and a
+   nonzero exporter exit stops before import. When changing a progress field or
+   version, use `hs2_q77a53_accepts_only_the_current_progress_version` and
+   `hs2_q77a53_progress_version_matches_the_migrator` in that module.
+3. **Import and completion.** [`import_with_progress`](../crates/hotsheet-cli/src/import.rs)
+   validates the export and store before emitting `import_tickets`, so an early
+   failure can also come from the Rust import. A successful import goes through
+   [`verify_export` and `record`](../crates/hotsheet-cli/src/import_completion.rs)
+   for the on-disk verification and committed completion proof. Follow
+   [`hotsheet-migrate.rs`](../crates/hotsheet-cli/src/bin/hotsheet-migrate.rs)
+   for the resulting `import_complete` or `failed` record. The focused native
+   test [`machine_progress_keeps_hook_output_on_stderr_and_returns_typed_results`](../crates/hotsheet-cli/tests/migrate.rs)
+   exercises a successful typed result and verifies that a hook's ordinary
+   output stays on stderr.
+
 ## Tests
 
 ```bash
