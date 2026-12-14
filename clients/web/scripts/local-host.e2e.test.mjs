@@ -9,6 +9,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   stat,
@@ -137,6 +138,21 @@ async function processesUsing(home) {
           (line.includes('--terminal-broker-process') || line.includes('hotsheet-terminal-broker'))),
     )
     .map((line) => line.trim());
+}
+
+async function fixtureBrokers(home) {
+  const brokers = (await processesUsing(home)).filter((line) =>
+    /--terminal-broker-process|hotsheet-terminal-broker/u.test(line),
+  );
+  return Promise.all(
+    brokers.map(async (line) => {
+      // These hosts stage only the server, so the broker uses its executable with this flag.
+      // Windows quotes the executable when its path contains spaces.
+      const match = /^(\d+)\s+(.+?)\s+--terminal-broker-process(?:\s|$)/u.exec(line);
+      if (!match) throw new Error(`Unexpected fixture broker launch: ${line}`);
+      return { pid: Number(match[1]), executable: await realpath(match[2].replace(/^"|"$/gu, '')) };
+    }),
+  );
 }
 
 function signalTestProcess(pid, signal) {
@@ -783,6 +799,15 @@ it(
       expect(devFirst.status, JSON.stringify(devFirst.body)).toBe(201);
       const devLaunched = await machineServer(home);
       expect(devLaunched?.launcher).toBe('stable-dev');
+      const devExecutable = await realpath(devLaunched.executable);
+      let devBrokers;
+      await expect
+        .poll(async () => {
+          devBrokers = await fixtureBrokers(home);
+          return devBrokers.map(({ executable }) => executable);
+        })
+        .toEqual([devExecutable]);
+      const [devBroker] = devBrokers;
       // HS2-ZY7YZH: the open scheduled a setup refresh in the server. The pinned host restarts only
       // an idle server and otherwise defers silently for the same build (HS2-46BKH7), keeping the
       // dev launcher until a later open. Under CI load that refresh outlived the pinned host's
@@ -817,6 +842,17 @@ it(
       const owned = await machineServer(home);
       expect(owned?.launcher).toBe('local-host-snapshot');
       expect(owned?.pid).not.toBe(devLaunched.pid);
+      // HS2-MBKXWY: the pinned host runs from its snapshot of the pinned-bin input.
+      const pinnedExecutable = await realpath(owned.executable);
+      expect(pinnedExecutable).not.toBe(devExecutable);
+      let pinnedBrokers;
+      await expect
+        .poll(async () => {
+          pinnedBrokers = await fixtureBrokers(home);
+          return pinnedBrokers.map(({ executable }) => executable);
+        })
+        .toEqual([pinnedExecutable]);
+      expect(pinnedBrokers[0].pid).not.toBe(devBroker.pid);
       await freshOpenOnPinnedHost('after the pinned host adopted the dev-launched server');
 
       // The dev host reopens through the pinned server and never restarts or replaces it.
