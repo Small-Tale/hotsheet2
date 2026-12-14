@@ -4,6 +4,7 @@ import { HOST_NOTIFICATIONS_TOPIC, SYSTEMS_CAPACITY_TOPIC } from '../src/realtim
 import { appRequests } from './app-requests';
 import { mockHostChannel } from './host-channel-fixture';
 import { openMockedProject } from './open-mocked-project';
+import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { proxyFetch } from './real-ticket-server';
 import { ticketsJson } from './ticket-page-fixture';
 
@@ -315,9 +316,9 @@ test('dismissal holds through same-build reconnects and idle or visibility chang
   // HS2-EQFKM2: close the CPU gauge surface before measuring requests from the notice.
   await page.getByRole('button', { name: 'Hide Project Sidebar' }).click();
   await expect(page.getByRole('button', { name: 'Show Project Sidebar' })).toBeVisible();
+  await expectProjectSidebarLayout(page, false);
   await expect.poll(() => host.hostChannel.followers(HOST_NOTIFICATIONS_TOPIC)).toBe(1);
   // Idle, and across hide/show, the notice issues no bridge requests and opens no new socket.
-  await page.waitForTimeout(500);
   const before = host.requests.length,
     sockets = host.sockets,
     hostSockets = host.hostChannel.opened();

@@ -14,7 +14,7 @@ it('HS2-J0T5TF prevents new fixed Playwright waits', () => {
     'bulk-status-sequencing.spec.ts': 2,
     'change-poll-mux.spec.ts': 2,
     'change-stream-worker.spec.ts': 4,
-    'client-update-notice.spec.ts': 2,
+    'client-update-notice.spec.ts': 1,
     'dev-latency.spec.ts': 1,
     'host-restart-session-recovery.spec.ts': 1,
     'idle-cost.spec.ts': 1,
