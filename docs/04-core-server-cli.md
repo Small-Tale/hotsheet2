@@ -2035,7 +2035,9 @@ hotsheet terminal-relay uninstall [--json]
 hotsheet terminal-brokers prune [--min-age-hours <n>] [--json]
                        # remove stale detached-broker socket/lock files no live broker owns
                        # (default: untouched 24 h; brokers also prune on start; HS2-RHJ221)
-hotsheet screensaver install|status|uninstall [--bundle <HotSheet.saver>] [--json]
+hotsheet screensaver install [--bundle <HotSheet.saver>] [--json]
+hotsheet screensaver status [--json]
+hotsheet screensaver uninstall [--json]
                        # macOS: the screen saver that shows the standby screen, so macOS asks
                        # for the account password when it ends (HS2-MZM988, 34-glance-surfaces.md §34.12)
 hotsheet serve --stop --force  # also stop a server owned by the pinned production host
