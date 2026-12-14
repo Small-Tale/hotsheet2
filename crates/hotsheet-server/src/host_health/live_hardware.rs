@@ -312,6 +312,7 @@ pub(crate) async fn get_live_hardware(
                 .unwrap_or(POLL_DEFAULT_MS)
                 .min(POLL_MAX_MS),
         );
+        // HS2-7FRKK0: a new frame, timeout or closed watch all lead to the current frame.
         let _ = tokio::time::timeout(timeout, receiver.wait_for(|frame| frame.seq > after)).await;
     }
     let frame = receiver.borrow().clone();
