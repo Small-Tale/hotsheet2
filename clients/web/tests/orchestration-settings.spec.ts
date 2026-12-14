@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
-import { phoneTopView } from './phone-stack';
+import { assertPhoneInspectorRoundTrips, expectPhoneLayoutSettled, phoneTopView } from './phone-stack';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -364,6 +364,42 @@ test('HS2-W27N1D captures Project Type, Orchestration, the Add Project menu and 
       await fits();
       await capture(`orchestration-settings-1440-after-390-${scheme}`);
     }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-G9R4WG the phone Settings project opens and pops its Orchestration inspector', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { server, projects } = await openProjects(page);
+  try {
+    const [owner, web] = projects;
+    const base = `/checkouts/${owner.id}/orchestration`;
+    await server.request(`${base}/project-type`, 'PUT', { project_type: 'orchestration', actor: { role: 'human' } });
+    await server.request(`${base}/projects`, 'POST', {
+      destination: { kind: 'local', checkout_id: web.id },
+      label: 'Web',
+      actor: { role: 'human' },
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openOrchestrationProject(page);
+    await showProjectSettings(page, 'Orchestration');
+    const settings = page.locator('[data-component="orchestration-settings"]');
+    const row = settings.locator('[data-orchestration-project]').filter({ hasText: 'Web' });
+    const inspector = phoneTopView(page).locator('[data-component="orchestration-project-detail"]');
+    for (const width of [768, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectPhoneLayoutSettled(page);
+      await hideIfShown(page.getByRole('button', { name: 'Hide Settings Sidebar', exact: true }));
+      await assertPhoneInspectorRoundTrips(page, {
+        open: () => row.click(),
+        content: inspector.getByRole('region', { name: 'Binding' }).getByText('Connected'),
+        parent: row,
+        capture: `orchestration-settings-${width}`,
+      });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(settings).toBeVisible();
   } finally {
     await server.stop(page);
   }

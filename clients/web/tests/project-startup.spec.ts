@@ -4,6 +4,7 @@ import type { Capabilities } from '../src/api';
 import type { Project } from '../src/interactions/types';
 import { remoteProjectId } from '../src/remote-projects/identity';
 import { projectTab } from './open-mocked-project';
+import { expectDroppedPhoneInspector } from './phone-stack';
 import { waitForSettledMotion } from './settled-motion';
 
 const capabilities: Capabilities = {
@@ -598,7 +599,7 @@ test('keeps each failed root and recovery identity, then recovers the selected t
   await page.screenshot({ path: 'target/visual-captures/hs2-v9zvw0-partial-recovery-wide.png', fullPage: true });
 });
 
-test('HS2-H0QGK7 keeps the sidebars, toolbar, and drawer for an unavailable tab, with project controls disabled', async ({
+test('HS2-H0QGK7 HS2-G9R4WG keeps the sidebars, toolbar, and drawer for an unavailable tab, with project controls disabled', async ({
   page,
 }) => {
   const fixture = await startupFixture(page, ['alpha', 'beta'], 'alpha', false);
@@ -664,12 +665,14 @@ test('HS2-H0QGK7 keeps the sidebars, toolbar, and drawer for an unavailable tab,
     for (const [name, width, height] of [
       ['wide', 1440, 900],
       ['medium', 940, 800],
+      ['phone-medium', 768, 844],
       ['narrow', 390, 844],
       ['returned-wide', 1440, 900],
     ] as const) {
       await page.setViewportSize({ width, height });
       await expect(failure).toBeVisible();
       await expect(toolbar).toBeVisible();
+      if (width === 390 || width === 768) await expectDroppedPhoneInspector(page);
       if (captureDir) {
         // The shell changes layout at the phone breakpoint; capture after its finite transition settles.
         await waitForSettledMotion(page);

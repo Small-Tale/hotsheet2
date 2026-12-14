@@ -9,6 +9,7 @@ import { activateKeepingFocus, appCommandModifier, focusTabKey } from './engine-
 import { routeAllFeaturesOn } from './feature-areas-route';
 import { mockHostChannel } from './host-channel-fixture';
 import { capabilities, DEFAULT_TERMINALS, openDemoProject, project, ticket } from './mobile-project-fixture';
+import { expectDroppedPhoneInspector } from './phone-stack';
 import { expectProjectSidebarLayout, showProjectSidebarAt } from './project-sidebar-layout';
 import { waitForSettledMotion } from './settled-motion';
 
@@ -1972,7 +1973,7 @@ test('the Project sidebar footer and page dots fit the 600px desktop floor and a
   }
 });
 
-test('opening project statistics on a phone leaves the UI interactive, with no stranded scrim (HS2-S2XQP8)', async ({
+test('opening project statistics on a phone leaves the UI interactive, with no stranded scrim (HS2-S2XQP8, HS2-G9R4WG)', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -2129,12 +2130,18 @@ test('opening project statistics on a phone leaves the UI interactive, with no s
   // The Pane remains the sole scroll owner while the phone stats page stays interactive.
   await expect(page.locator('.app-shell__workspace')).toHaveJSProperty('scrollTop', 0);
   await expect(scrim).toHaveCount(0);
+  for (const width of [390, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.getByRole('region', { name: 'demo Project Statistics' })).toBeVisible();
+    await expectDroppedPhoneInspector(page);
+  }
   // The project Select returns to the project, where the scrim follows the remembered rail again.
   const strip = page.locator('.project-tab-bar');
   await strip.getByRole('button', { name: 'Cross-Project Stats' }).click();
   const crossProjectStats = page.getByRole('region', { name: 'Cross-Project Stats' });
   await expect(crossProjectStats).toBeVisible();
   await expect(crossProjectStats.locator('[data-component="stats-dashboard"]')).toContainText('12');
+  await expectDroppedPhoneInspector(page);
   await expect(scrim).toHaveCount(0);
   // Back to project stats at a wide viewport, with the same loaded report and no scrim.
   await page.setViewportSize({ width: 1280, height: 800 });

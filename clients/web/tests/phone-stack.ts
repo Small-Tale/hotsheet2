@@ -1,4 +1,6 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+
+import { waitForSettledMotion } from './settled-motion';
 
 /**
  * The phone navigation stack (HS2-AZTESX, HS2-ZR6F77). Below the 1024px phone breakpoint the work area
@@ -74,6 +76,53 @@ export async function backOnPhone(page: Page, remaining = 0): Promise<void> {
   await expect(
     phoneStack(page).locator(`:is([data-nav-key^="reader:"], [data-nav-key="inspector"])${settled}`),
   ).toHaveCount(remaining);
+}
+
+/** An inspector uses the same compact history for toolbar Back, browser Back, and unhandled Escape. */
+export async function assertPhoneInspectorRoundTrips(
+  page: Page,
+  { open, content, parent, capture }: { open: () => Promise<void>; content: Locator; parent: Locator; capture: string },
+) {
+  await expectPhoneLayoutSettled(page);
+  await expect(parent).toBeVisible();
+  const top = phoneTopView(page),
+    rootKey = await top.getAttribute('data-nav-key');
+  expect(rootKey).toBeTruthy();
+  expect(rootKey).not.toBe('inspector');
+  const url = page.url();
+  const goBack = () => page.goBack();
+  const escape = () => phoneBack(page).press('Escape');
+  for (const [scheme, back] of [
+    ['light', () => backOnPhone(page)],
+    ['dark', goBack],
+    ['light', escape],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await open();
+    await expect(top).toHaveAttribute('data-nav-key', 'inspector');
+    await expect(content).toBeVisible();
+    await expect(page.locator('#app-right-rail')).toHaveCount(0);
+    if (back !== escape) {
+      await waitForSettledMotion(page);
+      await page.screenshot({
+        path: test.info().outputPath(`hs2-g9r4wg-${capture}-${scheme}.png`),
+        animations: 'disabled',
+      });
+    }
+    await back();
+    await expect(top).toHaveAttribute('data-nav-key', rootKey!);
+    await expect(parent).toBeVisible();
+    await expect(phoneBack(page)).toHaveCount(0);
+    expect(page.url()).toBe(url);
+  }
+}
+
+/** A dropped rail leaves the current compact work area on its root view. */
+export async function expectDroppedPhoneInspector(page: Page) {
+  await expectPhoneLayoutSettled(page);
+  await expect(phoneStack(page).locator('[data-nav-key="inspector"]')).toHaveCount(0);
+  await expect(phoneBack(page)).toHaveCount(0);
+  await expect(page.locator('#app-right-rail')).toHaveCount(0);
 }
 
 /** Check the real reader transition before Kerf hides the workspace (HS2-68QAKM). */
