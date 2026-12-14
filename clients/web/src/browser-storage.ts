@@ -1,3 +1,4 @@
+export const READER_LARGE_TEXT_STORAGE_KEY = 'hotsheet.reader.large-text';
 export const REMEMBERED_OPEN_PROJECTS_KEY = 'hotsheet.open-projects';
 export const SHOW_LOADING_ACTIVITY_STORAGE_KEY = 'hotsheet.show-loading-activity';
 export const TERMINAL_DRAWER_OPEN_STORAGE_KEY = 'hotsheet.terminals.drawer-open';

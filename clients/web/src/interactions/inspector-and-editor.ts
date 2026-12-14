@@ -5,6 +5,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { Api, type CodeReview, type FullTicket } from '../api';
 import { boardColumnStatus, isPerColumnBoardView } from '../board-pagination';
+import { READER_LARGE_TEXT_STORAGE_KEY } from '../browser-storage';
 import { wireMinimizedTicketsControl } from '../components/minimized-tickets-control';
 import type { NoteMetadataMode } from '../components/note-metadata-dialog';
 import { codeReviewTarget } from '../components/ticket-code-review';
@@ -1713,7 +1714,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   lifetime.add(
     delegate(document.body, 'click', INSPECTOR_AND_EDITOR_ACTIONS.toggleReaderTextSize.selector, () => {
       readerLargeText.value = !readerLargeText.value;
-      localStorage.setItem('hotsheet.reader.large-text', String(readerLargeText.value));
+      localStorage.setItem(READER_LARGE_TEXT_STORAGE_KEY, String(readerLargeText.value));
     }),
   );
   // Minimized ticket readers (HS2-Q8WF64): Minimize in a reader, and the floating control's commands.
