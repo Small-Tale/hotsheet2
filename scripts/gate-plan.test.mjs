@@ -95,6 +95,29 @@ test('HS2-FCCRCK selects each package and its dependents from source-derived edg
   assert.deepEqual(selectedGroups(['docs/ux-components.md']).groups, ['always', 'web', 'web_lint']);
 });
 
+test('HS2-TSP3J8 classifies the exact developer guide and preserves its declared readers', ROOT_TEST_OPTIONS, () => {
+  const entry = 'src/README.md';
+  const webGuide = 'clients/web/src/README.md';
+  assert.deepEqual(selectedGroups([entry]), { mode: 'selected', groups: ['always'] });
+  assert.deepEqual(selectedGroups([entry, webGuide], ROOT_TEST_FIXTURES), {
+    mode: 'selected',
+    groups: ['always', 'tooling', 'web', 'web_lint'],
+  });
+
+  const fixtures = { directories: {}, fixtures: { [entry]: ['local-gate'] } };
+  assert.deepEqual(selectedGroups([entry], fixtures), { mode: 'selected', groups: ['always', 'tooling'] });
+  const readerCheck = rootTestReadStage([entry], fixtures);
+  assert.equal(readerCheck?.force, true);
+  assert.equal(
+    readerCheck?.command,
+    'node --test --import ./scripts/root-test-reads-preload.mjs scripts/local-gate.test.mjs',
+  );
+
+  const unknown = plan({ stages, changes: ['src/runner.ts'] });
+  assert.equal(unknown.mode, 'full');
+  assert.deepEqual(unknown.fallback, ['src/runner.ts: unclassified path']);
+});
+
 test('HS2-FCCRCK falls back to the full gate for gate, config, lock, toolchain, guidance and unknown paths', ROOT_TEST_OPTIONS, () => {
   for (const path of [
     'scripts/check.sh',
