@@ -2,7 +2,7 @@
 // hotsheet-cli and its local resource-claim backend in an isolated machine home. Each holder is a
 // disposable Node process that stands in for a browser; no browser starts. Synthetic data only.
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { BROWSER_SLOT_NAMESPACE } from './browser-slots.mjs';
 import { cargoDebugBinary } from './cargo-debug-binary.mjs';
 
 const cli = cargoDebugBinary(fileURLToPath(new URL('../../../', import.meta.url)), 'hotsheet-cli');
@@ -70,13 +71,39 @@ process.stdin.once('data', async () => { await slot.release(); console.log('rele
   return { child, line, has: (prefix) => lines.some((entry) => entry.startsWith(prefix)) };
 }
 
+// HS2-SCFX6P: the local backend stages a dotfile, then publishes the waiter atomically.
+async function waitForPublishedWaiter(directory, signal) {
+  let watcher;
+  let abort;
+  try {
+    await new Promise((resolve, reject) => {
+      signal.throwIfAborted();
+      abort = () => reject(signal.reason);
+      watcher = watch(directory, () => {
+        try {
+          if (readdirSync(directory).some((name) => !name.startsWith('.'))) resolve();
+        } catch (error) {
+          reject(error);
+        }
+      });
+      watcher.on('error', reject);
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  } finally {
+    watcher?.close();
+    if (abort) signal.removeEventListener('abort', abort);
+  }
+}
+
 describe.skipIf(!existsSync(cli) || process.platform === 'win32')('browser slots across processes (HS2-M6TZB5)', () => {
-  it('lets one holder at a time take a one-slot pool and hands it over on release', async () => {
+  it('lets one holder at a time take a one-slot pool and hands it over on release', async ({ signal }) => {
     const first = holder();
     const firstAt = await first.line('acquired webkit-1');
+    const waiters = join(home, 'resource-claims', 'namespaces', BROWSER_SLOT_NAMESPACE, 'waiters');
+    expect(readdirSync(waiters)).toEqual([]);
+    const registered = waitForPublishedWaiter(waiters, signal);
     const second = holder();
-    // The second process waits on the claim service while the first holds the only slot.
-    await new Promise((done) => setTimeout(done, 1_500));
+    await registered;
     expect(second.has('acquired')).toBe(false);
     first.child.stdin.write('release\n');
     const releasedAt = await first.line('released');
