@@ -1032,8 +1032,12 @@ mid-write by another process, is skipped rather than aborting every other releas
   `<tool>-<connection id>`. The session spans turns, so the claims are released when the
   drive is closed: at once for an idle drive, or when the interrupted turn finishes for a
   busy one. Drives live only in server memory, so the server records open drives in its
-  session catalog (`live_drives`). On startup it releases the claims of any drive the
-  previous run left open, opening each drive's store directly (HS2-VFXEF4).
+  session catalog (`live_drives`). The next startup starts claim recovery in the background
+  so the listener and unrelated drives can proceed. It opens each affected store directly,
+  scans it once, and releases only the exact old attempts it finds. Reattaching the same
+  drive waits until its recovery attempt finishes. A failed or interrupted recovery leaves
+  its catalog record available for the next startup. The server logs store open, ticket
+  scan, claim release and remote claim backend time (HS2-VFXEF4, HS2-P03SZJ).
 - **External launches:** `hotsheet-cli launch <tool>` now spawns the tool and waits, instead
   of replacing itself. It ignores the terminal's interrupt, quit and hang-up signals, which
   belong to the tool, so it can release the session's claims even when the terminal window

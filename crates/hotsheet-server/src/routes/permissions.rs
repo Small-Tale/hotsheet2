@@ -1312,6 +1312,13 @@ async fn create_drive_connection_inner(
         env.push(format!("HOTSHEET_SERVER={url}"));
         env.push(format!("HOTSHEET_SECRET={}", state.secret.expose()));
     }
+    tokio::select! {
+        biased;
+        () = state.stopping() => {
+            return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "server is stopping"));
+        }
+        () = state.client_drives.wait_for_orphaned_drive(&request.tool, request.connection_id.as_deref()) => {}
+    }
     let (info, created) = state
         .client_drives
         .create_or_attach_with_disposition(
