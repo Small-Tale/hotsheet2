@@ -181,10 +181,17 @@ binary version is shown separately from each source's current, outdated, or
 unlocked lock state. Hot Sheet-managed pins remain a separate update channel.
 Use outdated followed by update to advance the committed lock, then review the
 resolved commit, source changes, and generated diffs before committing them.
-The validated Rulesync 38 Git transport rejects a raw SHA as an initial ref and
-mishandles annotated release tags. The example therefore pins through its committed
-lock and uses `--frozen` for reproduction. Do not replace its ref with a release tag
-until the transport limitation has been revalidated.
+The committed example uses Rulesync 38.0.0 with `ref: "main"` and a frozen lock.
+That version's Git transport rejects a raw SHA on the first install and mishandles
+annotated release tags.
+
+Projects that run Rulesync 47.0.0 directly can use an annotated release tag as the
+Git source `ref` (HS2-1RDS2F). Run `rulesync install` once and verify the lock's
+`resolvedRef` is the peeled commit you reviewed. Generate the instructions and
+commit them with the configuration and lock. In a fresh checkout, use
+`rulesync install --frozen` and `rulesync generate --check` to reproduce and verify
+the locked guidance. A raw commit SHA still fails as the initial Git `ref` in
+47.0.0. See the [Rulesync Git source lockfile guide](https://rulesync.dyoshikawa.com/guide/declarative-sources.html#lockfile).
 
 For an override, copy a curated rule to the same filename directly under
 `.rulesync/rules/` and edit that local source. Local same-name rules take precedence
