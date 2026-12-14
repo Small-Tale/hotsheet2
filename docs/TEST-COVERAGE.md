@@ -1098,7 +1098,9 @@ persistent surface with Expand and Reattach but no Pin or Close while detached;
 `announcer.spec.ts` pops out from the dock, steps the reel, drags and arrow-keys the
 surface, hides and reshows it from the toggle, expands and shrinks inside the window,
 reloads into the same place, clamps at 1024 and 390 px and back, and reattaches across a
-reload.
+reload. HS2-BP6ENT pins the independently named native Expand/Shrink and Reattach buttons
+in a Kerf toolbar group in the floating header. Keyboard activation expands the surface,
+and the reel count remains outside the action group.
 HS2-F880FN: `announcer.spec.ts` moves the open floating surface's node in place and
 checks that it reopens and still expands, since moving a node closes an open popover.
 HS2-EYW4H8 and HS2-YF8P38 are covered in `announcer-overlay.test.ts` (group order and

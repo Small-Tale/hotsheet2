@@ -117,6 +117,13 @@ describe('AnnouncerOverlay pop-out and reattach (HS2-51X25Z)', () => {
     expect(html).toContain('data-closable="false"');
     expect(html).not.toMatch(/aria-label="(?:Pin|Close)"/);
     expect(html).not.toContain('data-announcer-action="detach"');
+    // HS2-BP6ENT: the two floating actions belong to Kerf's named header group.
+    const groupStart = html.indexOf('aria-label="Announcer Window Actions"');
+    const expand = html.indexOf('data-announcer-action="expand"');
+    const reattach = html.indexOf('data-announcer-action="reattach"');
+    expect(groupStart).toBeGreaterThan(html.indexOf('1 / 2'));
+    expect(expand).toBeGreaterThan(groupStart);
+    expect(reattach).toBeGreaterThan(expand);
     expect(toggle(html, 'reattach').label).toBe('Reattach Announcer');
     expect(toggle(html, 'reattach').icon).toBe('picture-in-picture');
     expect(toggle(html, 'expand')).toMatchObject({ label: 'Expand Announcer', icon: 'maximize-2' });
