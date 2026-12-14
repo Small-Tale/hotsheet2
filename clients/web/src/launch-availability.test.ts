@@ -19,7 +19,7 @@ const recovered: LaunchAvailability = {
   ],
 };
 
-function harness(answers: LaunchAvailability[]) {
+function harness(answers: LaunchAvailability[], afterAnswers = () => Promise.resolve(recovered)) {
   let time = NOW;
   const reads: string[] = [];
   const timers: { run: () => void; ms: number }[] = [];
@@ -27,7 +27,8 @@ function harness(answers: LaunchAvailability[]) {
   const resource = createLaunchAvailability(
     (projectId) => {
       reads.push(projectId);
-      return Promise.resolve(answers.shift() ?? recovered);
+      const answer = answers.shift();
+      return answer ? Promise.resolve(answer) : afterAnswers();
     },
     {
       now: () => time,
@@ -110,12 +111,32 @@ describe('launch availability readings (HS2-NAR3Y0)', () => {
   });
 
   it('clears its timer on dispose and ignores reads that settle afterwards', async () => {
-    const { resource, timers, cleared } = harness([limited(NOW + 60_000)]);
+    let markRefreshStarted = () => {};
+    let deliverRefresh!: (value: LaunchAvailability) => void;
+    const refreshStarted = new Promise<void>((done) => {
+      markRefreshStarted = done;
+    });
+    const heldReply = new Promise<LaunchAvailability>((done) => {
+      deliverRefresh = done;
+    });
+    const initial = limited(NOW + 60_000);
+    const { resource, reads, timers, cleared } = harness([initial], () => {
+      markRefreshStarted();
+      return heldReply;
+    });
     resource.retain(['p1']);
-    await settle();
+    const refresh = resource.resync('p1');
+    expect(refresh).toBeDefined();
+    await refreshStarted;
+    expect(resource.reading('p1')).toEqual(initial);
+    expect(timers.map((timer) => timer.ms)).toEqual([60_000]);
     resource.dispose();
-    expect(cleared).toContain(timers[0]);
+    deliverRefresh(limited(NOW + 120_000));
+    await refresh;
     expect(resource.reading('p1')).toBeUndefined();
+    expect(cleared).toEqual([timers[0]]);
+    expect(timers).toHaveLength(1);
+    expect(reads).toEqual(['p1', 'p1']);
   });
 
   it('keeps the last reading when a read fails', async () => {
