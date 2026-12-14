@@ -5174,7 +5174,7 @@ discard flow remains covered by its existing real-router test.
 
 - Browser: the existing HS2-JNHAYB remembered-permission parent in `clients/web/tests/providers.spec.ts` waits for the current collapsed phone rail's finite transition and painted content to clear its clipping edge before capturing Settings.
 - Assertions: the actual title, automation controls and remembered row must fit horizontally and have no positive-area intersection with the rail, before and after the original row scroll. Existing grouping, review, clipboard, answer and revoke assertions remain intact.
-- Scope: fixture readiness only; no application layout change or animation suppression. Complete Chromium clipboard proof is retained. Faithful full-parent WebKit clipboard coverage remains tracked by HS2-K46X8W.
+- Scope: fixture readiness only; no application layout change or animation suppression. The full parent passed on native Chromium and WebKit with retries disabled under HS2-JT66F9. WebKit grants only clipboard read permission and uses the real Copy Exact Action menu click for the write. Both engines read back the exact action from the system clipboard.
 
 ### Checkout path routing in MCP (HS2-VHWWA6)
 
