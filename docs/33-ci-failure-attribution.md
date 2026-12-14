@@ -83,10 +83,10 @@ select a particular Hot Sheet CLI binary.
 
 ## On-demand bisect (HS2-9PHHHS)
 
-Invoke `hotsheet-ci-bisect` for an individual attributed test that still needs a
-cause. Give the same version-1 manifest to the headless command. Bisect needs
-`shipping_sha`, each ticket's shipping commits, and the locally available
-predecessor. The shipping commits must be consecutive and merge-free.
+Choose a specific attributed test that still needs a cause, then invoke
+`hotsheet-ci-bisect`. Give the same version-1 manifest to the headless command.
+Bisect needs `shipping_sha`, each ticket's shipping commits, and the locally
+available predecessor. The shipping commits must be consecutive and merge-free.
 
 ```sh
 node scripts/ci-bisect.mjs --manifest <batch.json> --project <checkout> \
@@ -182,8 +182,6 @@ Writes are idempotent by run and failure identity. The bug's body ends with a `c
 
 A failure that appears in an earlier attempt but not in the latest, a run whose latest attempt is green, a nextest retry that passed, and a Playwright `flaky` entry are recorded as flaky. They get no attributed follow-up. As [test-quarantine.md](test-quarantine.md) requires for a test that needed a retry, each one gets a flake bug tagged `ci-failure-attribution` and `flaky-test`, with no suspect links. Its key is the failure identity alone, so a later run reuses the ticket and adds one occurrence note per run.
 
-## Not yet built
-
-- Optional bisect of suspect commits on a scratch branch, in the background, updating the follow-up with the result: HS2-9PHHHS.
+## Batch completion
 
 Batch mode supplies the manifest and invokes the command after a red covering run (HS2-9G0M3V). Its completion rule, that a ticket completes only once each failure its batch caused has a linked follow-up, reads the `filed` output.
