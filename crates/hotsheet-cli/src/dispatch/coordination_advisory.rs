@@ -865,3 +865,80 @@ pub(super) fn inspect(
         ],
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{AttachmentActorRole, Note, NoteActor, NoteKind, Timestamp, Ulid, ticket_digest};
+    use hotsheet_model::Ticket;
+
+    #[test]
+    fn hs2_v36knz_advisory_bookkeeping_preserves_the_frozen_instructions() {
+        let now = Timestamp::from("2026-01-01T00:00:00Z");
+        let mut ticket = Ticket::new(
+            Ulid::nil(),
+            "TEST-ADVISORY",
+            "Review a synthetic handoff",
+            "task",
+            now.clone(),
+            now.clone(),
+        );
+        let note = |id, kind, role: Option<AttachmentActorRole>, human_edited, text: &str| Note {
+            id: Ulid::from(id),
+            kind,
+            kind_explicit: true,
+            created_at: now.clone(),
+            edited_at: now.clone(),
+            summary: None,
+            confidence: None,
+            feedback_for: None,
+            feedback_request: false,
+            response_to: None,
+            ai_feedback: None,
+            human_edited,
+            actor: role.map(|role| NoteActor::new(role, Some("fixture-actor".to_owned()))),
+            text: text.to_owned(),
+        };
+
+        let frozen = ticket_digest(&ticket).unwrap();
+        let ai = Some(AttachmentActorRole::Ai);
+        for (index, (kind, text)) in [
+            (NoteKind::Activity, "Review requested"),
+            (NoteKind::Regular, "## Advisory review request\nRequested"),
+            (NoteKind::Regular, "## Advisory review\nReviewed"),
+            (
+                NoteKind::Regular,
+                "## Advisory review cancellation\nCancelled",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            ticket
+                .notes
+                .push(note(index as u128 + 1, kind, ai, false, text));
+            assert_eq!(ticket_digest(&ticket).unwrap(), frozen, "{text}");
+        }
+
+        let request = "## Advisory review request\nRequested";
+        for (role, edited, text) in [
+            (Some(AttachmentActorRole::Human), false, request),
+            (ai, true, request),
+            (None, false, request),
+            (ai, false, "Check the cancellation boundary again"),
+        ] {
+            ticket
+                .notes
+                .push(note(5u128, NoteKind::Regular, role, edited, text));
+            let original = ticket_digest(&ticket).unwrap();
+            assert_ne!(original, frozen, "{role:?}, human-edited: {edited}");
+            ticket
+                .notes
+                .last_mut()
+                .unwrap()
+                .text
+                .push_str(" before publishing");
+            assert_ne!(ticket_digest(&ticket).unwrap(), original);
+            ticket.notes.pop();
+        }
+    }
+}
