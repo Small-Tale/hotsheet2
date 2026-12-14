@@ -517,9 +517,11 @@ pub fn render_text(report: &RepositorySizeReport) -> String {
             RepositoryKind::Code => "code",
             RepositoryKind::TicketStore => "tickets",
         };
+        // Formatting into the local String is infallible.
         let _ = write!(out, "{kind:<8} {:<24} ", entry.label);
         match (entry.status, entry.git) {
             (MeasurementStatus::Measured, Some(git)) => {
+                // Formatting into the local String is infallible.
                 let _ = write!(out, "git {:>9}", format_bytes(git.total_bytes));
             }
             (MeasurementStatus::NotRepository, _) => out.push_str("not a git repository"),
@@ -527,6 +529,7 @@ pub fn render_text(report: &RepositorySizeReport) -> String {
             _ => out.push_str("unavailable"),
         }
         if let Some(attachments) = entry.attachments {
+            // Formatting into the local String is infallible.
             let _ = write!(
                 out,
                 "  attachments {}{} in {} files",
@@ -546,6 +549,7 @@ pub fn render_text(report: &RepositorySizeReport) -> String {
         if let Some(detail) = &entry.detail
             && entry.status != MeasurementStatus::Measured
         {
+            // Formatting into the local String is infallible.
             let _ = write!(out, "  ({detail})");
         }
         out.push('\n');

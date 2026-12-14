@@ -108,7 +108,6 @@
     "crates/hotsheet-ticketing/src/orchestration/line_observations.rs": 1,
     "crates/hotsheet-ticketing/src/orchestration/shared_plan.rs": 1,
     "crates/hotsheet-ticketing/src/orchestration/verdict_observations.rs": 1,
-    "crates/hotsheet-ticketing/src/repository_size.rs": 4,
     "crates/hotsheet-ticketing/src/secrets/machine_secrets.rs": 2,
     "crates/hotsheet-ticketing/src/sync_ai.rs": 2,
     "crates/hotsheet-ticketing/src/sync.rs": 1
