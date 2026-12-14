@@ -439,12 +439,8 @@ test('opens tickets activated in the milestone inspector (HS2-Q4BW16)', async ({
         await page.setViewportSize({ width, height });
         if (width === 390) await card.click();
         const reader = await open(blocked, false);
-        // Let the reader finish presenting before the capture.
-        await expect(async () => {
-          const before = await reader.boundingBox();
-          await page.waitForTimeout(150);
-          expect(await reader.boundingBox()).toEqual(before);
-        }).toPass({ timeout: 5_000 });
+        await waitForSettledMotion(page);
+        await expect(reader).toBeInViewport();
         await page.screenshot({ path: testInfo.outputPath(`milestone-inspector-open-${label}.png`) });
         await close();
         // Another ticket, by keyboard, then close again.
@@ -574,11 +570,8 @@ test('shows inspector signal tickets as the shared ticket cards and opens them (
           await expect(card).toBeVisible();
           // Let the shell finish its responsive transition (the rail slides back in) before the capture.
           if (!phone) await expect.poll(async () => (await page.locator('#app-left-rail').boundingBox())?.x).toBe(0);
-          await expect(async () => {
-            const before = await card.boundingBox();
-            await page.waitForTimeout(150);
-            expect(await card.boundingBox()).toEqual(before);
-          }).toPass();
+          await waitForSettledMotion(page);
+          await expect(card).toBeInViewport();
           await expect(card.locator('[data-context-line-part="state"]')).toHaveText('Waiting on 1 unfinished ticket');
           await expect(card).toHaveAttribute('data-status', 'not_started');
           await expect(card).toContainText(blocked.slug);
