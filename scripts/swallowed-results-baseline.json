@@ -93,7 +93,7 @@
     "crates/hotsheet-server/src/tls.rs": 4,
     "crates/hotsheet-server/src/watcher.rs": 4,
     "crates/hotsheet-sync/src/wake.rs": 1,
-    "crates/hotsheet-terminals/src/broker.rs": 4,
+    "crates/hotsheet-terminals/src/broker.rs": 2,
     "crates/hotsheet-terminals/src/terminal.rs": 1,
     "crates/hotsheet-ticketing/src/claim_backends.rs": 2,
     "crates/hotsheet-ticketing/src/claim_codec.rs": 1,

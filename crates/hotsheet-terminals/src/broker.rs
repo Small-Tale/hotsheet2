@@ -558,12 +558,12 @@ pub async fn serve_broker_with_idle(
                 let (terminals, connected) = (manager.count(), clients.load(Ordering::SeqCst));
                 if terminals == 0 && connected <= 1 {
                     retiring = Some(tokio::time::Instant::now() + Duration::from_secs(2));
-                    let _ = reply.send(Response::Retired);
+                    let _ = reply.send(Response::Retired); // the requester may have dropped the receiver
                 } else {
                     let _ = reply.send(Response::Busy {
                         terminals,
                         clients: connected.saturating_sub(1),
-                    });
+                    }); // the requester may have dropped the receiver
                 }
             }
             _ = housekeeping.tick(), if idle_grace.is_some() => {
