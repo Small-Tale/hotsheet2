@@ -3,13 +3,21 @@
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const policies = new Map([
   [
     'one-path-spelling',
     ['hotsheet-sync', 'one_path_spelling', 'hs2_ecj188_no_canonicalize_outside_the_shared_path_helper'],
+  ],
+  [
+    'workspace-bin-snapshot',
+    [
+      'hotsheet-cli',
+      'workspace_bin_policy/stable_snapshot',
+      'hs2_4tctew_tests_spawn_workspace_binaries_only_through_the_stable_snapshot',
+    ],
   ],
   [
     'ticketing-git-execution',
@@ -39,7 +47,8 @@ if (!names.length || names.some((name) => !policies.has(name))) {
     for (const name of names) {
       const [crate, target, test] = policies.get(name);
       const manifestDir = join(repo, 'crates', crate);
-      const binary = join(scratch, process.platform === 'win32' ? `${target}.exe` : target);
+      const executable = basename(target);
+      const binary = join(scratch, process.platform === 'win32' ? `${executable}.exe` : executable);
       const build = spawnSync(
         'rustc',
         ['--edition=2024', '--test', join(manifestDir, 'tests', `${target}.rs`), '-o', binary],

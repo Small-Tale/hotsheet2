@@ -315,9 +315,22 @@ export function rustSourcePolicyStage(changes) {
       /^crates\/.+\.rs$/u.test(path) &&
       path.split('/').slice(1, -1).every((part) => part !== 'target' && !part.startsWith('.')),
   );
-  if (!sources.length) return null;
-  const policies = ['one-path-spelling'];
-  const reasons = ['HS2-VDYCMQ: the workspace Rust path spelling inventory changed'];
+  // HS2-RVDN7V: the snapshot policy walks Rust files below every crates/ directory,
+  // including integration tests and hidden folders, and excludes target descendants.
+  const snapshot = changes.some(
+    (path) => /^crates\/[^/]+\/.+\.rs$/u.test(path) && !path.split('/').slice(1, -1).includes('target'),
+  );
+  if (!sources.length && !snapshot) return null;
+  const policies = [];
+  const reasons = [];
+  if (sources.length) {
+    policies.push('one-path-spelling');
+    reasons.push('HS2-VDYCMQ: the workspace Rust path spelling inventory changed');
+  }
+  if (snapshot) {
+    policies.push('workspace-bin-snapshot');
+    reasons.push('HS2-RVDN7V: the stable workspace-binary source inventory changed');
+  }
   if (
     sources.some(
       (path) =>
