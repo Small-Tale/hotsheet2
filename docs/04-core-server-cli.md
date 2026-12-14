@@ -6,12 +6,10 @@
 
 ## 4.1 The shared core
 
-`hotsheet-core` is a single library holding **all** domain logic, written once and
-used by the **two Rust binaries** — the server and the CLI. Clients do **not**
-link it; they are API consumers (§4.1 "Why a library"). This still avoids HS1's
-problem of logic re-implemented per surface: there is exactly one implementation
-of every operation, and the server (the only thing GUIs talk to) is the single
-authority over it. The CLI shares it directly for its direct-to-disk path.
+The shared core is a logical domain layer implemented in the Rust workspace
+crates. The server, CLI, and serverless MCP shim call those crates. Graphical
+clients use the server API. See the [workspace layout](12-code-organization-and-testing.md#122-workspace-layout-full-monorepo)
+for the crate boundaries.
 
 The core is **I/O-capable but policy-free**: it performs file and process I/O
 through injected adapters, so hosts inject real implementations and tests inject
@@ -25,22 +23,20 @@ implementation), `index` (SQLite/FTS5), `watch`, `query`, `plugins` (AI-tool
 MCP writers, terminal manager, permission bridge — [05](05-ai-tool-plugins.md) §5.1a,
 §5.11), `settings` (shared/local project settings — §4.9), `coord` (claim/lease).
 
-Because `plugins` and `settings` are in the core, **both binaries** drive them: the
-CLI runs the one-shot half headless (`hotsheet setup`, `hotsheet plugin …`,
-`hotsheet settings …`) with no server, and the server runs the same code for
-client-driven flows and hosts the persistent half (terminals, drive, busy). This is
+The CLI and server share setup and settings code. The CLI runs one-shot operations
+headlessly (`hotsheet-cli setup`, `hotsheet-cli plugin …`, `hotsheet-cli settings …`).
+The server uses the same code for client-driven flows and hosts persistent
+work such as terminals, Drive, and busy-state tracking. This is
 the §4.5 no-duplication rule applied to setup + settings, not just ticket ops — and
 it's the reversal of HS1, where the _app layer_ owned tool setup and project config.
 
 ### Why a library, not just a server
 
-So the **CLI can operate directly on disk with no server running** (a chartered
-requirement — "a cli for direct reading/manipulation of tickets on disk"), running
-the exact same tested engine the server runs. The server and CLI are two thin Rust
-binaries over one core; a `hotsheet new …` from the terminal and a create from the
-GUI go through identical logic, and a running server's watcher reconciles whatever
-the CLI wrote. The library boundary is what guarantees those two paths can't
-drift.
+The shared libraries let the CLI operate directly on disk with no server running,
+as required for headless ticket access. A local `hotsheet-cli new …`, a server
+request from the graphical client, and a ticket created through serverless MCP
+all use the shared ticketing operations. A running server's watcher reconciles
+local writes.
 
 > **Clients do not embed the core** (maintainer decision, 2026-08-19). Earlier
 > drafts had Tauri/SwiftUI run the core in-process for local projects; that is
@@ -2432,12 +2428,10 @@ strict and fast examples and bounded AI-proposed additional checks.
 New integrator generations may explicitly choose `register --development-strategy`
 or `next --development-strategy`; a live generation keeps its recorded strategy.
 
-There is exactly one implementation of every operation (in the core). The server
-and CLI are its only two adapters, and both call the same functions; clients call
-those operations _through the server's API_, never a re-implementation. This is
-enforceable the way HS1 enforces its structural rules (an ESLint-style lint / a
-Rust crate boundary): **domain logic may not live outside `hotsheet-core`.** A
-"client mirror" of core logic is a bug, not a pattern.
+Keep each domain operation in the shared Rust crate that owns it. The server,
+CLI, and serverless MCP shim reuse those operations and own their respective
+transport and invocation behavior. Clients use the server API for domain
+operations.
 
 ## 4.6 Auth & trust tiers (carried from HS1, simplified)
 
