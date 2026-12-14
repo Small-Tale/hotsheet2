@@ -58,3 +58,9 @@ sequenceDiagram
     P-->>A: Deliver the queued grid through the bridge
     P-->>B: Deliver the queued grid through the bridge
 ```
+
+## Trace a remote Jobs action and refresh
+
+[Web client source](../clients/web/src/README.md#remote-jobs) follows Cancel from
+its inspector control to the hosting server. It also shows where to diagnose a
+stale Jobs list after the remote host updates a Job.
