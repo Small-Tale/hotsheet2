@@ -82,7 +82,6 @@ pub fn verify(plugin: &Plugin) -> Vec<String> {
 /// A human-readable disclosure of what a plugin declares it will **write** and
 /// **launch** — shown before installing (the trust gate) and by `plugin info`.
 pub fn describe(plugin: &Plugin) -> String {
-    use std::fmt::Write;
     let m = &plugin.manifest;
     let provenance = if plugin.is_builtin() {
         "first-party (built-in)"
@@ -94,19 +93,24 @@ pub fn describe(plugin: &Plugin) -> String {
     } else {
         m.detection.binaries.join(", ")
     };
-    let mut s = String::new();
-    let _ = writeln!(s, "  id:         {}", m.id);
-    let _ = writeln!(s, "  product:    {} ({})", m.product_name, m.tier);
-    let _ = writeln!(s, "  provenance: {provenance}");
-    let _ = writeln!(s, "  detects:    {detects}");
-    let _ = writeln!(s, "  writes:     {}", plugin.target_paths().join(", "));
-    let _ = write!(
-        s,
-        "  launches:   {} {}",
+    format!(
+        concat!(
+            "  id:         {}\n",
+            "  product:    {} ({})\n",
+            "  provenance: {}\n",
+            "  detects:    {}\n",
+            "  writes:     {}\n",
+            "  launches:   {} {}"
+        ),
+        m.id,
+        m.product_name,
+        m.tier,
+        provenance,
+        detects,
+        plugin.target_paths().join(", "),
         m.mcp.command,
         m.mcp.args.join(" ")
-    );
-    s
+    )
 }
 
 /// Remove an installed external plugin by id from `dest_root`. Returns whether it was
