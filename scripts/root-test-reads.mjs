@@ -1,10 +1,10 @@
-// HS2-WC74CR: root `scripts/*.test.mjs` files that read repository files outside scripts/ as fixtures.
+// HS2-WC74CR: root `scripts/*.test.mjs` files that read repository fixtures.
 //
 // The gate routes a changed path by package (scripts/gate-plan.mjs), so a root tooling test that reads,
 // say, a Rust source as a live fixture was not selected when only that source changed (HS2-3RTF0G).
 // The tooling stage preloads it (`node --test --import ./scripts/root-test-reads-preload.mjs …`). In
-// each test file's process it records every tracked repository file outside scripts/ that the test,
-// or a Node process it starts, reads. At exit the test file fails if it read a file that
+// each test file's process it records every tracked repository fixture that the test, or a Node
+// process it starts, reads. At exit the test file fails if it read a file that
 // scripts/root-test-fixtures.json does not declare for it; the planner selects the tooling group for
 // every declared file. `node scripts/root-test-fixtures.mjs --write` regenerates the file entries from a
 // recorded run, so the dependency is derived from what the tests read, never guessed; reviewed
@@ -46,10 +46,25 @@ export function repositoryPath(root, target, cwd = process.cwd()) {
   return rel.split(sep).join('/');
 }
 
-/** Reads that can carry a fixture dependency: outside scripts/ (any change there runs the full gate),
- * Git metadata, installed packages and build output. */
+// HS2-21E0KN: only these reviewed attribution paths can bypass the root-script full fallback.
+// Keep the planner and read recorder on the same inventory so a newly observed reader is checked.
+const ISOLATED_ATTRIBUTION_INPUTS = new Set([
+  'scripts/ci-failure-attribution.mjs',
+  'scripts/ci-failure-attribution.test.mjs',
+  'scripts/ci-failure-parse.mjs',
+  'scripts/ci-failure-parse.test.mjs',
+  'scripts/fixtures/ci-failure-attribution/attempt-1.log',
+  'scripts/fixtures/ci-failure-attribution/attempt-2.log',
+  'scripts/fixtures/ci-failure-attribution/e2e.log',
+]);
+
+export function isolatedAttributionInput(path) {
+  return ISOLATED_ATTRIBUTION_INPUTS.has(path);
+}
+
+/** Outside scripts/, Git metadata and build output, or an exact reviewed script input. */
 export function fixtureCandidate(path) {
-  return !/^(scripts|\.git)\//.test(path) && !/(^|\/)(node_modules|target)\//.test(path);
+  return isolatedAttributionInput(path) || (!/^(scripts|\.git)\//.test(path) && !/(^|\/)(node_modules|target)\//.test(path));
 }
 
 /** The test name for a test file path inside `root`, or null when `file` is not a root script test. */

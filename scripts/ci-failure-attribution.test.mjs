@@ -476,6 +476,25 @@ test('HS2-HAHX20 arguments: run or saved logs, a run id for idempotency, and a s
   assert.equal(options['dry-run'], true);
 });
 
+test('HS2-21E0KN the checked-in filing log yields permanent and recovered identities without a native CLI', ROOT_TEST_OPTIONS, () => {
+  const result = attribute({
+    manifest: manifestFor([A, B, C]),
+    parsed: parseLog(readFileSync(join(fixtures, 'e2e.log'), 'utf8')),
+    run: { id: '9001', url: 'https://ci.invalid/runs/9001', attempt: 2, headSha: SHA('f') },
+    repo: memoryRepo(),
+  });
+  assert.deepEqual(result.proposals.filter((proposal) => proposal.kind === 'failure').map((proposal) => proposal.identity).sort(), [
+    'nextest:demo-core parser::tests::parses_header',
+    'playwright:tests/board.spec.ts › board › opens a card',
+    'vitest:src/widget.test.ts > widget > renders the label',
+  ]);
+  assert.deepEqual(result.proposals.filter((proposal) => proposal.kind === 'flaky').map((proposal) => proposal.identity).sort(), [
+    'nextest:demo-cli::cli retries_lock',
+    'playwright:tests/menu.spec.ts › menu closes on escape',
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC_PRIVATE_DIAGNOSTIC/);
+});
+
 test('HS2-HAHX20 fetchRun reads every attempt through gh and refuses a run still in progress', ROOT_TEST_OPTIONS, () => {
   const logs = {
     1: readFileSync(join(fixtures, 'attempt-1.log'), 'utf8'),

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -193,6 +193,26 @@ test('HS2-WC74CR fails a root test that reads an undeclared repository file, dir
   );
   const passed = run();
   assert.equal(passed.status, 0, `${passed.stdout}${passed.stderr}`);
+});
+
+test('HS2-21E0KN records undeclared reads of a narrowly selected attribution script fixture', ROOT_TEST_OPTIONS, (t) => {
+  const { repo, env, run } = repository(t);
+  const admitted = 'scripts/fixtures/ci-failure-attribution/e2e.log';
+  const file = join(repo, admitted);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, 'synthetic attribution log\n');
+  const reader = join(repo, 'scripts/reader.test.mjs');
+  writeFileSync(reader, `${readFileSync(reader, 'utf8')}readFileSync(new URL('../${admitted}', import.meta.url), 'utf8');\n`);
+  assert.equal(spawnSync('git', ['-C', repo, 'add', admitted], { env }).status, 0);
+  const manifest = join(repo, 'scripts/root-test-fixtures.json');
+  const reads = ['crates/a/src/lib.rs', 'docs/guide.md', 'lib/imported.mjs'];
+  writeFileSync(manifest, formatManifest(buildManifest({ reader: reads })));
+  const failed = run();
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr + failed.stdout, /scripts\/fixtures\/ci-failure-attribution\/e2e\.log/);
+  writeFileSync(manifest, formatManifest(buildManifest({ reader: [...reads, admitted] })));
+  const passed = run();
+  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
 });
 
 test('HS2-WC74CR record mode writes each test file reads for the generator instead of failing', ROOT_TEST_OPTIONS, (t) => {

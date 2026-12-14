@@ -118,6 +118,46 @@ test('HS2-TSP3J8 classifies the exact developer guide and preserves its declared
   assert.deepEqual(unknown.fallback, ['src/runner.ts: unclassified path']);
 });
 
+test('HS2-21E0KN narrows only exact attribution input changes and keeps their real readers mandatory', ROOT_TEST_OPTIONS, () => {
+  const parser = 'scripts/ci-failure-parse.mjs';
+  const attribution = 'scripts/ci-failure-attribution.mjs';
+  const e2eLog = 'scripts/fixtures/ci-failure-attribution/e2e.log';
+  const preload = 'node --test --import ./scripts/root-test-reads-preload.mjs';
+  for (const [path, tests] of [
+    [parser, ['ci-failure-parse', 'ci-failure-attribution', 'platform-failure-report']],
+    [attribution, ['ci-failure-attribution']],
+    ['scripts/ci-failure-parse.test.mjs', ['ci-failure-parse']],
+    ['scripts/ci-failure-attribution.test.mjs', ['ci-failure-attribution']],
+    [e2eLog, ['ci-failure-attribution']],
+    ['scripts/fixtures/ci-failure-attribution/attempt-1.log', ['ci-failure-parse', 'ci-failure-attribution']],
+    ['scripts/fixtures/ci-failure-attribution/attempt-2.log', ['ci-failure-parse', 'ci-failure-attribution']],
+  ]) {
+    assert.deepEqual(selectedGroups([path], ROOT_TEST_FIXTURES), { mode: 'selected', groups: ['always', 'tooling'] });
+    const floor = rootTestReadStage([path]);
+    assert.ok(staticCheckStage(floor), path);
+    const command = `${preload} ${tests.map((name) => `scripts/${name}.test.mjs`).join(' ')}`;
+    assert.equal(floor.command, command, path);
+    const selected = plan({ stages, changes: [path] });
+    assert.equal(selected.stages.find((stage) => stage.group === 'tooling').command, command, path);
+    assert.ok(selected.stages.filter((stage) => stage.group === 'always').every((stage) => stage.selected), path);
+  }
+  for (const unrelated of [
+    'scripts/ci-first-attribution.mjs',
+    'scripts/ci-bisect.mjs',
+    'scripts/root-test-fixtures.json',
+    'scripts/fixtures/ci-failure-attribution/new.log',
+    '.github/workflows/ci.yml',
+  ])
+    assert.equal(plan({ stages, changes: [parser, unrelated] }).mode, 'full', unrelated);
+  assert.equal(plan({ stages, changes: [parser], fixtures: noFixtures }).mode, 'full');
+  const unknownReader = { directories: {}, fixtures: { [parser]: ['missing-root-test'] } };
+  assert.equal(plan({ stages, changes: [parser], fixtures: unknownReader }).mode, 'full');
+  assert.equal(plan({ stages, changes: [parser], fallback: ['explicit full local gate'] }).mode, 'full');
+  assert.deepEqual(selectedGroups([parser, 'docs/TEST-COVERAGE.md'], ROOT_TEST_FIXTURES), {
+    mode: 'selected', groups: ['always', 'tooling', 'web'],
+  });
+});
+
 test('HS2-FCCRCK falls back to the full gate for gate, config, lock, toolchain, guidance and unknown paths', ROOT_TEST_OPTIONS, () => {
   for (const path of [
     'scripts/check.sh',
@@ -334,6 +374,29 @@ test('HS2-FCCRCK collects committed, staged, unstaged, deleted and untracked cha
     report.stages.find((stage) => stage.command === 'cargo lint').selected,
     'the deleted Rust file selects Rust',
   );
+});
+
+test('HS2-21E0KN keeps renamed and deleted attribution inputs on full fallback', ROOT_TEST_OPTIONS, (t) => {
+  const { repo, git, write } = repository(t);
+  const parser = 'scripts/ci-failure-parse.mjs';
+  const moved = 'scripts/parser-moved.mjs';
+  write(parser, 'export const original = 1;\n');
+  git('add', parser);
+  git('commit', '--quiet', '-m', 'add known attribution input');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  write(parser, 'export const original = 2;\n');
+  const existing = collect(repo);
+  assert.deepEqual(existing.changes, [parser]);
+  assert.equal(plan({ stages, ...existing }).mode, 'selected');
+  git('mv', parser, moved);
+  const renamed = collect(repo);
+  assert.deepEqual(renamed.changes, [parser, moved]);
+  assert.equal(plan({ stages, ...renamed }).mode, 'full');
+  git('rm', '--quiet', '-f', moved);
+  const deleted = collect(repo);
+  assert.deepEqual(deleted.changes, [parser]);
+  assert.equal(plan({ stages, ...deleted }).mode, 'full');
+  assert.ok(deleted.fallback.some((reason) => reason.startsWith(`${parser}:`)), 'the missing known input fails closed');
 });
 
 test('HS2-FCCRCK uses the merge base, and an unknown or unrelated base forces the full gate', ROOT_TEST_OPTIONS, (t) => {
