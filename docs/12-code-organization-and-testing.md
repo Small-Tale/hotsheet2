@@ -302,6 +302,16 @@ paths. Hot Sheet's server and CLI build scripts deliberately embed the worktree'
 `HOT_SHEET_LOCAL_SOURCE_ROOT`; a reused artifact carrying another checkout's root
 would defeat the source-revision safeguards. See the HS2-ZJXAXY findings in §12.7.9.
 
+On 2026-12-14 UTC, the sccache 0.21.0 Darwin arm64 release shared Rust cache
+entries between two same-commit synthetic worktrees. The opt-in
+`SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS` preserved checkout-specific cache keys for the
+listed Rust environment literals. With those protections enabled, an absolute
+`file!()` and a host procedural-macro consumer still returned the first worktree’s
+path in the second worktree’s executable. The second worktree’s dependency file
+correctly named its own source. HS2-29RAR3 tracks an artifact-safe release and a
+paired Hot Sheet worktree check. [sccache 0.21.0](https://github.com/mozilla/sccache/releases/tag/v0.21.0) ·
+[Upstream artifact safeguards](https://github.com/mozilla/sccache/pull/2794)
+
 Three other local environment effects look like regressions but are not:
 
 - A shell that inherits the local host's `HOT_SHEET_BUILD_REVISION` pin builds an
