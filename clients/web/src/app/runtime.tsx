@@ -70,6 +70,7 @@ import { type BoardColumnPage, isPerColumnBoardView } from '../board-pagination'
 import { createBreakpointRailMotion } from '../breakpoint-rail-motion';
 import { browserOutboxId, browserRandomId } from '../browser-id';
 import {
+  READER_LARGE_TEXT_STORAGE_KEY,
   REMEMBERED_OPEN_PROJECTS_KEY,
   SHOW_LOADING_ACTIVITY_STORAGE_KEY,
   TERMINAL_FIT_STORAGE_KEYS,
@@ -1395,7 +1396,7 @@ export async function startHotSheetWebClient() {
     minimizedReaders = signal<MinimizedReader[]>(loadMinimizedReaders(localStorage)),
     // A minimized new-ticket composer per project tab; its draft stays in the project session (HS2-3JR0ZH).
     minimizedComposers = signal<MinimizedComposer[]>(loadMinimizedComposers(localStorage)),
-    readerLargeText = signal(localStorage.getItem('hotsheet.reader.large-text') === 'true');
+    readerLargeText = signal(localStorage.getItem(READER_LARGE_TEXT_STORAGE_KEY) === 'true');
   const readerReturnFocus = new Map<string, TicketReaderFocusOpener>();
   const readerClosing = new Set<string>(),
     readerApprovedClose = new Set<string>();
