@@ -4576,9 +4576,15 @@ identity and real-store persistence assertions still run in full.
 | Deliver text only to a capable session in the selected project, and explain unsupported or unreachable delivery | `clients/web/src/api.test.ts`, `clients/web/src/components/terminal-drawer.test.ts`, `clients/web/src/features/terminal-drawer.test.ts` | `crates/hotsheet-cli/tests/cli.rs # terminal_message_cli_uses_authenticated_session_push_route`; `clients/web/tests/providers.spec.ts` HS2-JVSFES removed drawer message action absent through the running app with capable mocked connections and wide/medium/narrow/wide transitions; `crates/hotsheet-server/tests/session_messages.rs` for the real server route | Live Claude validation: HS2-FBR3NB; live Codex/OpenCode validation: HS2-STK5GP |
 
 HS2-NB1BJW adds real-server checks that a terminal launched from a checkout advertises its
-checkout/source project both immediately and after broker restart; the existing wide and phone
-browser HS2-JVSFES test covers the filtered drawer composition without a message action. Its live visual repro is
-attached to the bug ticket, with the after-state review recorded there.
+checkout/source project immediately and after broker restart.
+
+The [HS2-JVSFES browser regression](../clients/web/tests/providers.spec.ts) selects a message-capable
+session using synthetic connections and checks 2048×1128, 1024×1128, 390×844, and returned-wide layouts.
+The drawer stays visible with the capable tab selected and its creation control available. There is no
+**Message AI Session** action, native dialog, or message request. HS2-JVSFES retains the four reviewed
+captures. Related checks are tracked under `web-terminal-drawer`, `mobile-terminal-clipboard`,
+`tablet-terminal-clipboard`, and `terminal-hosting`. The CLI `terminal message` command and
+authenticated connection-message route have the separate delivery coverage above.
 
 HS2-W42KWS covers OpenCode v2's authenticated `/api/session` creation, host-assigned session ID,
 selected model and directory, `/api/session/{id}/prompt` delivery, unsupported TUI commands, and
