@@ -82,7 +82,19 @@ describe('HS2-SFVWN5 unattended credential boundary', () => {
     expect(job).toContain('rustup show');
     expect(job).toContain('actions/cache@v5');
     expect(job).toContain("hashFiles('**/Cargo.lock')");
-    expect(job).toContain('libdav1d-dev meson ninja-build cmake nasm');
+    // HS2-CVTKX7: the named WebKit step delegates its package set to the HS2-MPS1DT action.
+    const avifAction = '.github/actions/install-linux-avif-build-dependencies';
+    const avifSteps = job.split(/\n {6}- /).filter((step) => step.includes(`uses: ./${avifAction}`));
+    expect(avifSteps).toHaveLength(1);
+    expect(avifSteps[0]).toMatch(
+      /^name: Install native fixture build dependencies\n {8}timeout-minutes: 30\n {8}uses: [^\n]+\n {8}with:\n {10}pipefail: 'false'\n/,
+    );
+    expect(job.indexOf('Install native fixture build dependencies')).toBeLessThan(
+      job.indexOf('run: npm run test:fixtures'),
+    );
+    const avif = read(`../../../${avifAction}/action.yml`);
+    expect(avif).toContain('using: composite');
+    expect(avif).toContain('bash .github/scripts/apt-install-retry.sh libdav1d-dev meson ninja-build cmake nasm');
     expect(job.match(/run: npm run test:fixtures/g)).toHaveLength(1);
     expect(job.indexOf('run: npm run test:fixtures')).toBeLessThan(job.indexOf('run: npm run test:ci:webkit'));
     // HS2-N0W6GX: the grown WebKit suite needs a 10-minute deadline.
