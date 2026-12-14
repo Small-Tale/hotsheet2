@@ -2031,7 +2031,9 @@ hotsheet bootstrap [--project <path>] [--store <path>] [--remote <url>] [--tool 
 hotsheet serve         # run the server
 hotsheet serve --stop  # stop the server; preserve detached terminals
 hotsheet serve --stop --kill-all-terminals  # stop it and explicitly clear project terminals
-hotsheet terminal-relay install|status|uninstall [--server <path>] [--json]
+hotsheet terminal-relay install [--server <path>] [--json]
+hotsheet terminal-relay status [--server <path>] [--json]
+hotsheet terminal-relay uninstall [--json]
                        # macOS: per-user LaunchAgent that starts terminal brokers in the
                        # desktop session (HS2-HYF56Y, 05-ai-tool-plugins.md)
 hotsheet terminal-brokers prune [--min-age-hours <n>] [--json]
