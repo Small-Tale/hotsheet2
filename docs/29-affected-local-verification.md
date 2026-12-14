@@ -440,10 +440,10 @@ applies, and when a repository file it reads as a fixture changes. Its tests rea
 `scripts/`, configuration inputs already classified as full-fallback paths, and the
 files `scripts/root-test-fixtures.json` records (HS2-WC74CR); a new or changed test
 list is unclassified until reviewed.
-The fixture list is derived, not guessed. The tooling stage preloads
-`scripts/root-test-reads-preload.mjs`, which records every tracked file outside
-`scripts/` that a test file, or a Node process it starts, opens for reading or
-imports. At exit a test file fails, naming the files, when it read one the manifest
+The fixture list comes from reads recorded by `scripts/root-test-reads-preload.mjs`.
+It records tracked files outside `scripts/`, plus the exact CI failure attribution
+inputs reviewed under HS2-21E0KN, when a test file or its Node child reads or imports
+them. At exit a test file fails, naming the files, when it read one the manifest
 does not declare for it. `node scripts/root-test-fixtures.mjs --write` reruns the tooling tests in
 record mode and rewrites the file entries. For a read-only stale-entry report,
 run `node scripts/root-test-fixtures.mjs --check` (HS2-E61ZDD). It compares each
@@ -464,8 +464,9 @@ Git or another non-Node child is not recorded.
 CI's root test steps hand-list the same files, and `scripts/gate-plan.test.mjs`
 fails when a file in either list is missing from `.github/workflows/ci.yml` or CI
 runs a root test that neither list classifies (HS2-E6NFF6).
-`scripts/`, hooks, CI, package manifests and locks, toolchains, formatter code,
-shared guidance generators, and unknown paths still select every stage. The
+Root scripts outside the reviewed attribution inputs, hooks, CI, package manifests
+and locks, toolchains, formatter code, shared guidance generators, and unknown
+paths still select every stage. The
 planner tests mutate positive and negative paths, and exact-input receipt tests
 check that a docs edit invalidates global formatting but not web-only lint.
 Full CI keeps its existing package and browser coverage.
@@ -558,12 +559,22 @@ the workflow and local gate commands (HS2-WGY9E1).
 `scripts/root-test-fixtures.json` declares for a changed file, also run in their own
 stage: `node --test --import ./scripts/root-test-reads-preload.mjs <those files>`. The
 stage belongs to the `always` floor, so it runs with the static checks and the CI First
-clock never defers it. A root script change selects the full gate, and the whole tooling
+clock never defers it. A general root script change selects the full gate, and the whole tooling
 stage runs after every suite, so on 2026-12-10 CI First deferred it twice
 (HS2-947AVT, HS2-QXX81G). Both times a changed `platform-matrix.test.mjs` read an
 undeclared repository file, and main CI went red. The floor runs only the tests the change
 reaches. When fixture reads alone select the tooling group, it replaces the narrowed
 tooling stage rather than repeating it.
+
+**CI failure attribution inputs have explicit readers (HS2-21E0KN).** The two
+attribution source modules, their two Node tests and the three checked-in synthetic
+logs use the same seven-path inventory in the planner and read recorder. The
+observed readers run in the mandatory floor, including the Platforms failure report
+when the common parser changes. A deleted or moved input, a nonregular replacement,
+no reader declaration, an unknown reader, an unlisted script, or a shared manifest
+change still forces the full gate. General documentation and cross-package inputs
+retain their usual selection. CI First keeps its configured budget and the full
+covering main workflow.
 
 **Web policy tests run before any suite (HS2-FR24AC).** The web counterpart: a changed
 Playwright spec under `clients/web/tests/` runs `src/playwright-config.test.ts` and the

@@ -5,8 +5,8 @@
 //   node scripts/root-test-fixtures.mjs --check   # report unobserved file readers without writing
 //
 // It runs every root tooling test once with the read recorder (scripts/root-test-reads.mjs) in record
-// mode and writes each tracked repository file outside scripts/ that a test read, with its readers,
-// except files a reviewed `directories` entry already declares for that reader.
+// mode and writes each tracked fixture a test read, with its readers. This includes the exact
+// isolated attribution inputs under scripts/. It omits file-reader pairs covered by directories.
 // The tooling stage reports missing declarations. The separate check reports unobserved readers.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

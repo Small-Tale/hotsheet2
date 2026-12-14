@@ -9,11 +9,11 @@
 //
 // The default base is the merge base of HEAD and origin/main, the last tree the full gate guarded.
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
-import { fixtureReaders, readManifest } from './root-test-reads.mjs';
+import { fixtureReaders, isolatedAttributionInput, readManifest } from './root-test-reads.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -98,7 +98,7 @@ export const ROOT_TOOLING_TESTS = [
 export const ROOT_TEST_READS_PRELOAD = './scripts/root-test-reads-preload.mjs';
 const rootTestCommand = (names, preload) =>
   `node --test ${preload ? `--import ${preload} ` : ''}${names.map((name) => `scripts/${name}.test.mjs`).join(' ')}`;
-/** Repository files and directories outside scripts/ that root tooling tests read (HS2-WC74CR). */
+/** Declared repository inputs that root tooling tests read (HS2-WC74CR, HS2-21E0KN). */
 export const ROOT_TEST_FIXTURES = readManifest(root);
 
 /** Why the cross-cutting floor runs even when a changed path does not select its package group. */
@@ -137,10 +137,17 @@ export const PATH_RULES = [
 ];
 
 export function classifyPath(path, fixtures = ROOT_TEST_FIXTURES) {
+  const readers = fixtureReaders(fixtures, path);
+  if (isolatedAttributionInput(path) && readers.length && readers.every((name) => ROOT_TOOLING_TESTS.includes(name))) {
+    return {
+      groups: ['tooling'],
+      reason: `reviewed attribution input; ${readers.map((name) => `scripts/${name}.test.mjs`).join(', ')} read it (scripts/root-test-fixtures.json)`,
+      readers,
+    };
+  }
   const rule = PATH_RULES.find(([pattern]) => pattern.test(path));
   const match = rule ? { groups: rule[1], reason: rule[2] } : { groups: 'full', reason: 'unclassified path' };
   // HS2-WC74CR: a root tooling test reads this file as a fixture, so a change to it reaches that test.
-  const readers = fixtureReaders(fixtures, path);
   if (!readers.length || match.groups === 'full' || match.groups.includes('tooling')) return match;
   return {
     groups: [...match.groups, 'tooling'],
@@ -191,7 +198,7 @@ export function stageGroup(stage) {
  * mandatory static floor stage. Those are a changed `scripts/<name>.test.mjs` and every test that
  * scripts/root-test-fixtures.json declares for a changed file.
  *
- * A changed root script selects the full gate, and the tooling stage runs after every suite, so under
+ * A general root script change selects the full gate, and the tooling stage runs after every suite, so under
  * CI First the budget's clock deferred it to CI. Twice a changed test with an undeclared repository
  * read then turned main red. This stage runs with the static checks, before any suite, and the clock
  * never defers it (`staticCheckStage`). Only the tests the change reaches run, so it stays cheap.
@@ -406,6 +413,14 @@ function git(args, cwd) {
   return { ok: result.status === 0, out: (result.stdout ?? '').trim() };
 }
 
+function isRegularFile(path) {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Changed paths between the base and the working tree: committed, staged, unstaged, deleted and
  * untracked. Renames list both sides. Any Git failure becomes a full-gate fallback reason.
@@ -422,6 +437,10 @@ export function collect(repo, baseRef = 'origin/main') {
   if (!untracked.ok) fallback.push('untracked files cannot be listed');
   const dirtyTracked = git(['status', '--porcelain', '--untracked-files=no'], repo);
   const changes = [...new Set([...diff.out.split('\n'), ...untracked.out.split('\n')].filter(Boolean))].sort();
+  // HS2-21E0KN: deleting or moving an admitted file cannot narrow its former readers.
+  for (const path of changes)
+    if (isolatedAttributionInput(path) && !isRegularFile(join(repo, path)))
+      fallback.push(`${path}: an isolated attribution input is missing or is no longer a regular file`);
   return {
     base: base.ok ? base.out : null,
     head: head.ok ? head.out : null,
