@@ -2538,7 +2538,9 @@ surfaces. Native runners remain future client work.
 HS2-WSW9PB adds development-only request-stage tracing. Unit tests in
 `dev-request-timing.test.ts`, `dev-latency.test.ts`, and
 `dev-latency-log.test.ts` check bridge stage headers, random correlation IDs,
-privacy, and parsed durations. `tests/dev-latency.spec.ts` exercises headers,
+privacy, and parsed durations. `request-observer.test.ts` checks observer replacement,
+stale disposal, and completion of an in-flight request after removal (HS2-PTM6FW).
+`tests/dev-latency.spec.ts` exercises headers,
 body, and next-paint timings through the running browser at wide and phone
 sizes. A live three-project profile captured idle reads, a 24-request burst,
 and browser connection saturation under six long polls. The ordinary burst
