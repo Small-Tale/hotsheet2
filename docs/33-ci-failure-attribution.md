@@ -138,6 +138,8 @@ Vitest text headers accept a bare test path, a pipe-wrapped project badge, or a 
 
 Playwright numbered failures and final summary rows support both named projects and the unnamed default project. Project names are recorded when the reporter prints them (HS2-TF0FE2).
 
+Saved Playwright JSON reports from the web test directory may name a spec relative to `clients/web/tests`. Offline attribution checks the report root and the checkout's tracked files before giving that spec the `tests/…` spelling from the job log. Both inputs then share the test identity and repository path for ranking. Existing qualified paths stay intact. Reports with an absent or unfamiliar root keep their original filenames (HS2-Y2EAB2).
+
 Each Playwright job step classifies its own numbered failures using the summary it emitted. A shard that ends before its summary retains its numbered failures. When the same test appears across steps, a permanent failure takes precedence over a cleared retry and the merged result retains every explicitly reported project name. A failed step with no permanent case gets a step-level failure (HS2-JA68D9).
 
 ## Ranking
