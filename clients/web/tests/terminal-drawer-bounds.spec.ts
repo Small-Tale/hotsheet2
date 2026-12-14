@@ -178,6 +178,50 @@ async function switchViewAndBack(page: Page, away: string, back: string) {
   await expect(tile(page)).toBeVisible();
 }
 
+test('settles and refreshes the terminal drawer when the open preference cannot be saved (HS2-N7QZJ4)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installWorkspace(page);
+  await page.goto('/');
+  await expect(tile(page)).toBeVisible();
+  await expectTileFillsDrawerHeight(page);
+
+  const key = 'hotsheet.terminals.drawer-open';
+  const attempts = await page.evaluateHandle((preferenceKey) => {
+    const original = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
+    if (!original) throw new Error('Storage.setItem is missing');
+    const setItem = original.value as Storage['setItem'];
+    const refused: string[] = [];
+    Storage.prototype.setItem = function (this: Storage, name, value) {
+      if (this === localStorage && name === preferenceKey) {
+        refused.push(value);
+        throw new DOMException('Synthetic drawer preference refusal', 'QuotaExceededError');
+      }
+      setItem.call(this, name, value);
+    };
+    return refused;
+  }, key);
+
+  const shell = page.locator('[data-component="app-shell"]');
+  for (let cycle = 0; cycle < 2; cycle += 1) {
+    await page.getByRole('button', { name: 'Hide Terminal Drawer' }).click();
+    await expect(shell).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+    await expect(drawer(page)).toHaveCount(0);
+
+    const refresh = page.waitForRequest(
+      (request) => request.method() === 'GET' && new URL(request.url()).pathname === `${project.apiPath}/terminals`,
+    );
+    await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+    await refresh;
+    await expect(shell).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
+    await expect(tile(page)).toBeVisible();
+    await expectTileFillsDrawerHeight(page);
+  }
+  expect(await attempts.jsonValue()).toEqual(['false', 'true', 'false', 'true']);
+  expect(await page.evaluate((preferenceKey) => localStorage.getItem(preferenceKey), key)).toBe('true');
+});
+
 for (const [width, height] of [
   [1440, 1000],
   [1100, 760],
