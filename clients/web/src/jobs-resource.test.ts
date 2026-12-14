@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent, JobFeedPage, JobsPage } from './api';
 import { collectionShowsJobs, createJobsResource } from './jobs-resource';
+import { remoteProjectId } from './remote-projects/identity';
 import { demoJob } from './ux-demo/jobs-fixtures';
 
 const job = demoJob();
@@ -23,7 +24,7 @@ const output: JobFeedPage = {
   cursor: 1,
   entries: [{ seq: 1, at_ms: job.created_ms, stream: 'out', text: 'Synthetic output' }],
 };
-function setup() {
+function setup(route?: string) {
   const transport = {
     jobs: vi.fn().mockResolvedValue(snapshot()),
     jobFeed: vi.fn().mockResolvedValue(output),
@@ -31,7 +32,7 @@ function setup() {
     stopWatchingJob: vi.fn(),
     dismissJob: vi.fn().mockResolvedValue(undefined),
   };
-  const resource = createJobsResource('browser-project', job.checkout_id, transport);
+  const resource = createJobsResource(route ?? 'browser-project', job.checkout_id, transport, undefined, route);
   return { transport, resource };
 }
 function deferred<T>() {
@@ -59,6 +60,38 @@ describe('HS2-JR20NM Jobs resource', () => {
       resource.dispose();
     } finally {
       vi.useRealTimers();
+    }
+  });
+  it('uses the browser route and accepts only the native Jobs identity (HS2-DAQW7J)', async () => {
+    const route = remoteProjectId('01M6FXNGCHPJB35XDTCDS5VSN5', job.checkout_id);
+    const { transport, resource } = setup(route);
+    try {
+      await resource.refresh();
+      expect(transport.jobs).toHaveBeenLastCalledWith(route, expect.any(Function));
+      expect(resource.state.value.page?.checkout_id).toBe(job.checkout_id);
+
+      expect(resource.applyEvents([event(3, route)])).toBeUndefined();
+      expect(transport.jobs).toHaveBeenCalledTimes(1);
+      await resource.applyEvents([event(3)]);
+      expect(transport.jobs).toHaveBeenCalledTimes(2);
+
+      const lastValidPage = resource.state.value.page;
+      transport.jobs.mockResolvedValueOnce({ ...snapshot([]), checkout_id: route });
+      await resource.applyEvents([event(4)]);
+      expect(resource.state.value.error).toMatch(/another checkout/u);
+      expect(resource.state.value.page).toBe(lastValidPage);
+
+      resource.select(job.id);
+      resource.output(job.id, true);
+      expect(transport.jobFeed).toHaveBeenCalledExactlyOnceWith(route, job.id, 0);
+      resource.output(job.id, false);
+      await resource.act(job.id, 'cancel');
+      expect(transport.cancelJob).toHaveBeenCalledExactlyOnceWith(route, job.id);
+      expect(transport.jobs).toHaveBeenCalledTimes(4);
+      expect(transport.jobs).toHaveBeenLastCalledWith(route, expect.any(Function));
+      expect(resource.state.value.error).toBeUndefined();
+    } finally {
+      resource.dispose();
     }
   });
   it('coalesces bursts during a snapshot into one follow-up', async () => {
