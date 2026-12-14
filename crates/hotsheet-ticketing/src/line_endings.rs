@@ -29,7 +29,12 @@
 //! lose the line endings Git added. Files committed with CRLF, binary files, and
 //! untracked files are left as they are.
 
+use std::io;
 use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+
+use crate::merge_driver::StoreAttributes;
 
 /// The attribute that turns off Git's end-of-line conversion for store files.
 pub const ATTRIBUTE: &str = "-text";
@@ -44,11 +49,12 @@ pub const COMMITTED_LINE: &str = "* -text";
 /// Whether a checkout's line endings are pinned, as found or after [`ensure_pinned`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineEndingStatus {
-    /// The attribute was already present.
+    /// The attribute was already present. After `ensure_pinned`, the first repair is complete.
     Pinned,
-    /// This call added the attribute and converted `repaired` CRLF working copies back
-    /// to the committed LF bytes.
+    /// This call added the attribute, repaired local CRLF copies, or both.
     Repaired { repaired: usize },
+    /// The pin applies, but this checkout's first repair could not finish.
+    RepairPending,
     /// The store is not inside a Git repository, or its attribute file could not be
     /// written; Git's own configuration still decides line endings.
     Missing,
@@ -63,15 +69,15 @@ impl LineEndingStatus {
 }
 
 /// The `info/attributes` path and the line that covers every path under the store.
-fn layout(root: &Path) -> Option<(PathBuf, String)> {
-    let (attributes, prefix) = crate::merge_driver::info_attributes(root)?;
-    let line = if prefix.is_empty() {
+fn layout(root: &Path) -> Option<(StoreAttributes, String)> {
+    let layout = crate::merge_driver::info_attributes(root)?;
+    let line = if layout.prefix.is_empty() {
         format!("* {ATTRIBUTE}")
     } else {
         // A designated root inside a code repository pins only its own directory.
-        format!("{prefix}** {ATTRIBUTE}")
+        format!("{}** {ATTRIBUTE}", layout.prefix)
     };
-    Some((attributes, line))
+    Some((layout, line))
 }
 
 fn has_line(attributes: &Path, line: &str) -> bool {
@@ -82,7 +88,7 @@ fn has_line(attributes: &Path, line: &str) -> bool {
 #[must_use]
 pub fn status(root: &Path) -> LineEndingStatus {
     match layout(root) {
-        Some((attributes, line)) if has_line(&attributes, &line) => LineEndingStatus::Pinned,
+        Some((layout, line)) if has_line(&layout.attributes, &line) => LineEndingStatus::Pinned,
         _ => LineEndingStatus::Missing,
     }
 }
@@ -90,44 +96,72 @@ pub fn status(root: &Path) -> LineEndingStatus {
 /// Pin the store's line endings in this checkout, repairing CRLF working copies the
 /// first time (see the module documentation). Idempotent; never commits anything.
 pub fn ensure_pinned(root: &Path) -> LineEndingStatus {
-    let Some((attributes, line)) = layout(root) else {
+    let Some((layout, line)) = layout(root) else {
         return LineEndingStatus::Missing;
     };
-    if has_line(&attributes, &line) {
+    let marker = repair_marker(&layout);
+    if marker.is_file() && has_line(&layout.attributes, &line) {
         return LineEndingStatus::Pinned;
     }
-    if !append_line(&attributes, &line) {
-        return LineEndingStatus::Missing;
-    }
-    LineEndingStatus::Repaired {
-        repaired: repair_working_tree(root),
+    match pin_and_repair(root, &layout.attributes, &line, &marker) {
+        Ok(status) => status,
+        Err(_) if has_line(&layout.attributes, &line) => LineEndingStatus::RepairPending,
+        Err(_) => LineEndingStatus::Missing,
     }
 }
 
-fn append_line(attributes: &Path, line: &str) -> bool {
-    if let Some(dir) = attributes.parent()
-        && std::fs::create_dir_all(dir).is_err()
-    {
-        return false;
+/// HS2-5XEKZ8: registration is common, but preexisting CRLF copies belong to one
+/// checkout. Key the completion record by the store prefix within that checkout.
+fn repair_marker(layout: &StoreAttributes) -> PathBuf {
+    let digest = Sha256::digest(layout.prefix.as_bytes());
+    layout
+        .worktree_git_dir
+        .join("hotsheet-line-endings-v1")
+        .join(format!("{digest:x}"))
+}
+
+fn pin_and_repair(
+    root: &Path,
+    attributes: &Path,
+    line: &str,
+    marker: &Path,
+) -> io::Result<LineEndingStatus> {
+    std::fs::create_dir_all(marker.parent().expect("marker has a Git-admin directory"))?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(marker.with_extension("lock"))?;
+    let _checkout_lock = crate::FileLock::acquire(lock)?;
+    let added = if has_line(attributes, line) {
+        if marker.is_file() {
+            return Ok(LineEndingStatus::Pinned);
+        }
+        false
+    } else {
+        match std::fs::remove_file(marker) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        // This releases the common attributes lock before scanning the checkout.
+        crate::merge_driver::append_info_attribute(attributes, COMMENT, line)?
+    };
+    let repaired = repair_working_tree(root)?;
+    crate::store::write_file_atomically(marker, b"")?;
+    if added || repaired > 0 {
+        Ok(LineEndingStatus::Repaired { repaired })
+    } else {
+        Ok(LineEndingStatus::Pinned)
     }
-    let mut text = std::fs::read_to_string(attributes).unwrap_or_default();
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(COMMENT);
-    text.push('\n');
-    text.push_str(line);
-    text.push('\n');
-    crate::store::write_file_atomically(attributes, text.as_bytes()).is_ok()
 }
 
 /// Tracked files under `root` whose index blob has only LF endings and whose working
 /// copy has some CRLF endings, relative to `root`.
-fn converted_copies(root: &Path) -> Vec<PathBuf> {
-    let Ok(out) = crate::git::run_at(root, &["ls-files", "--eol", "-z"]) else {
-        return Vec::new();
-    };
-    out.stdout
+fn converted_copies(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let out = crate::git::run_at(root, &["ls-files", "--eol", "-z"]).map_err(io::Error::other)?;
+    Ok(out
+        .stdout
         .split(|byte| *byte == 0)
         .filter_map(|entry| {
             let entry = std::str::from_utf8(entry).ok()?;
@@ -138,7 +172,7 @@ fn converted_copies(root: &Path) -> Vec<PathBuf> {
             (index == "i/lf" && matches!(worktree, "w/crlf" | "w/mixed"))
                 .then(|| PathBuf::from(path))
         })
-        .collect()
+        .collect())
 }
 
 /// Turn every CRLF pair back into LF in each [`converted_copies`] file; returns how many
@@ -151,37 +185,41 @@ fn converted_copies(root: &Path) -> Vec<PathBuf> {
 /// a file with a pending edit is left unstaged, as it was. Best-effort: an add that
 /// loses `index.lock` to a concurrent commit leaves only stat-dirty entries, which the
 /// next `git add` clears without changing any blob.
-fn repair_working_tree(root: &Path) -> usize {
-    let repaired = normalize_copies(root);
+fn repair_working_tree(root: &Path) -> io::Result<usize> {
+    let mut repaired = Vec::new();
+    let mut failure = None;
+    for relative in converted_copies(root)? {
+        match normalize_copy(&root.join(&relative)) {
+            Ok(true) => repaired.push(relative),
+            Ok(false) => {}
+            Err(error) => failure = Some(error),
+        }
+    }
     if repaired.is_empty() {
-        return 0;
+        return failure.map_or(Ok(0), Err);
     }
     // `git diff` compares content, so it lists only the files that really differ.
     let edited: Vec<PathBuf> = crate::git::run_at(
         root,
         &["diff", "--name-only", "--relative", "-z", "--", "."],
     )
-    .ok()
-    .map(|out| {
-        out.stdout
-            .split(|byte| *byte == 0)
-            .filter(|path| !path.is_empty())
-            .map(|path| PathBuf::from(String::from_utf8_lossy(path).into_owned()))
-            .collect()
-    })
-    .unwrap_or_default();
+    .map_err(io::Error::other)?
+    .stdout
+    .split(|byte| *byte == 0)
+    .filter(|path| !path.is_empty())
+    .map(|path| PathBuf::from(String::from_utf8_lossy(path).into_owned()))
+    .collect();
     let mut pathspecs = Vec::new();
     for path in repaired.iter().filter(|path| !edited.contains(path)) {
         pathspecs.extend_from_slice(path.to_string_lossy().as_bytes());
         pathspecs.push(0);
     }
     if !pathspecs.is_empty() {
-        let _ = add_pathspecs(root, &pathspecs);
+        add_pathspecs(root, &pathspecs).map_err(io::Error::other)?;
     }
-    repaired.len()
+    failure.map_or(Ok(repaired.len()), Err)
 }
 
-/// Best-effort: the caller ignores the result, whose output is captured, never shown.
 fn add_pathspecs(
     root: &Path,
     pathspecs: &[u8],
@@ -197,20 +235,14 @@ fn add_pathspecs(
     )
 }
 
-/// The [`converted_copies`] files whose CRLF pairs were turned into LF, relative to
-/// `root`.
-fn normalize_copies(root: &Path) -> Vec<PathBuf> {
-    converted_copies(root)
-        .into_iter()
-        .filter(|relative| {
-            let path = root.join(relative);
-            let Ok(bytes) = std::fs::read(&path) else {
-                return false;
-            };
-            let normalized = crlf_to_lf(&bytes);
-            normalized != bytes && crate::store::write_file_atomically(&path, &normalized).is_ok()
-        })
-        .collect()
+fn normalize_copy(path: &Path) -> io::Result<bool> {
+    let bytes = std::fs::read(path)?;
+    let normalized = crlf_to_lf(&bytes);
+    if normalized == bytes {
+        return Ok(false);
+    }
+    crate::store::write_file_atomically(path, &normalized)?;
+    Ok(true)
 }
 
 /// `bytes` with each CRLF pair replaced by LF; a lone CR is kept, as Git's own

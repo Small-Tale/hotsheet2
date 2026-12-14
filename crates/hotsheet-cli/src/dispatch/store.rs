@@ -1073,25 +1073,25 @@ pub(crate) fn cmd_doctor(path: &PathBuf, project: &Path) -> Result<()> {
     }
 
     // HS2-WNPX98: Git must carry store files byte for byte, or a Windows checkout with
-    // `core.autocrlf` rewrites them as CRLF. A missing pin is added here, which also
-    // turns CRLF copies back into the committed LF bytes. Checked before the merge
-    // driver, whose registration pins line endings too, without reporting it.
-    if !hotsheet_ticketing::line_endings::status(path).applies() {
-        match hotsheet_ticketing::line_endings::ensure_pinned(path) {
-            hotsheet_ticketing::line_endings::LineEndingStatus::Repaired { repaired } => {
-                println!(
-                    "  - pinned the store's line endings in this checkout (they were \
-                     missing); restored LF in {repaired} file(s)"
-                );
-            }
-            hotsheet_ticketing::line_endings::LineEndingStatus::Pinned => {}
-            hotsheet_ticketing::line_endings::LineEndingStatus::Missing => {
-                println!(
-                    "  ! could not pin the store's line endings here — Git's own \
-                     `core.autocrlf` decides them"
-                );
-                issues += 1;
-            }
+    // `core.autocrlf` rewrites them as CRLF. Check the checkout's first repair even when
+    // another worktree registered the shared pin. The merge driver runs this too, silently.
+    match hotsheet_ticketing::line_endings::ensure_pinned(path) {
+        hotsheet_ticketing::line_endings::LineEndingStatus::Repaired { repaired } => {
+            println!(
+                "  - pinned the store's line endings in this checkout; restored LF in {repaired} file(s)"
+            );
+        }
+        hotsheet_ticketing::line_endings::LineEndingStatus::Pinned => {}
+        hotsheet_ticketing::line_endings::LineEndingStatus::RepairPending => {
+            println!("  ! the store's line endings are pinned; local LF repair could not finish");
+            issues += 1;
+        }
+        hotsheet_ticketing::line_endings::LineEndingStatus::Missing => {
+            println!(
+                "  ! could not pin the store's line endings here — Git's own \
+                 `core.autocrlf` decides them"
+            );
+            issues += 1;
         }
     }
 
