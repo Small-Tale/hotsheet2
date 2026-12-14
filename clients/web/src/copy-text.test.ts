@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { copyText, copyWithSelection } from './copy-text';
 
 /** A minimal document whose legacy copy command reports `copies` and records what was selected. */
-function fakeDocument(copies: boolean | 'throws') {
+function fakeDocument(copies: boolean | 'throws', originalRanges = ['user-range']) {
   const copied: string[] = [],
     focused: string[] = [],
-    ranges = ['user-range'],
+    ranges = [...originalRanges],
+    removeTextarea = vi.fn(),
     selection = {
       get rangeCount() {
         return ranges.length;
@@ -33,7 +34,7 @@ function fakeDocument(copies: boolean | 'throws') {
         selected = this.value;
         ranges.splice(0, ranges.length, 'textarea-range');
       },
-      remove: vi.fn(),
+      remove: removeTextarea,
     }),
     body: { append: vi.fn() },
     execCommand: vi.fn(() => {
@@ -44,7 +45,7 @@ function fakeDocument(copies: boolean | 'throws') {
   };
   vi.stubGlobal('HTMLElement', FakeElement);
   vi.stubGlobal('document', document);
-  return { copied, focused, ranges, document };
+  return { copied, focused, ranges, removeTextarea, document };
 }
 
 describe('copyText (HS2-1A2BQR)', () => {
@@ -81,6 +82,21 @@ describe('copyText (HS2-1A2BQR)', () => {
     await expect(copyText('HS2-0TXM8S')).rejects.toBe(refused);
     writeText.mockImplementation(() => Promise.resolve() as Promise<never>);
     await expect(copyText('HS2-0TXM8S')).resolves.toBeUndefined();
+  });
+
+  it.each([false, 'throws'] as const)('restores the selection after a failed legacy copy (%s)', async (outcome) => {
+    const originalRanges = ['start-range', 'end-range'];
+    const page = fakeDocument(outcome, originalRanges);
+    const refused = new DOMException('refused', 'NotAllowedError');
+    const writeText = vi.fn(() => Promise.reject(refused));
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+
+    await expect(copyText('HS2-0TXM8S')).rejects.toBe(refused);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('HS2-0TXM8S');
+    expect(page.document.execCommand).toHaveBeenCalledExactlyOnceWith('copy');
+    expect(page.removeTextarea).toHaveBeenCalledExactlyOnceWith();
+    expect(page.ranges).toEqual(originalRanges);
+    expect(page.focused).toEqual(['previous']);
   });
 
   it('uses the selection copy when the Clipboard API is missing', async () => {
