@@ -629,7 +629,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test(`HS2-0WVTWP keeps the Host Stats page fitted wide to medium to narrow to wide in ${colorScheme}`, async ({
     page,
     browserName,
-  }) => {
+  }, testInfo) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 1440, height: 900 });
     const snapshot = hostHealthFixture('crossed');
@@ -641,16 +641,57 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await mockHostChannel(page, hostSocketPath('demo-checkout'), { [HOST_CPU_TOPIC]: unsupportedCpu });
     });
     const hostStats = pager.getByRole('tab', { name: /: Host Stats$/ });
+    const captureTitle = process.env.HOTSHEET_HOST_TITLE_CAPTURE;
     const fitted = async (label: string) => {
       await expect(pager).toHaveAttribute('data-page', 'host-stats');
       await expect(currentPanel(pager).locator('[data-host-stats-page]')).toBeVisible();
       await expect.poll(() => pageOffset(pager)).toBeLessThan(1);
+      // HS2-H2P7Q9: the machine name and its freshness label read as one heading group.
+      const header = currentPanel(pager).locator('[data-host-header="local"]');
+      await expect(header.getByRole('heading', { name: 'Grid Studio', level: 2 })).toBeVisible();
+      await expect(header.getByText('This computer · updated just now', { exact: true })).toBeVisible();
+      const heading = await header.evaluate((root) => {
+        const name = root.querySelector('h2')!;
+        const status = Array.from(root.querySelectorAll('[data-component="text"]')).find((text) =>
+          text.textContent.startsWith('This computer ·'),
+        )!;
+        const callout = root.querySelector('[data-host-callout]')!;
+        const range = document.createRange();
+        range.selectNodeContents(name);
+        const nameBox = range.getBoundingClientRect();
+        range.selectNodeContents(status);
+        const statusBox = range.getBoundingClientRect();
+        return {
+          gap: statusBox.top - nameBox.bottom,
+          leftDelta: statusBox.left - nameBox.left,
+          leftInset: nameBox.left - root.getBoundingClientRect().left,
+          calloutGap: callout.getBoundingClientRect().top - statusBox.bottom,
+          nameSize: getComputedStyle(name).fontSize,
+          nameWeight: getComputedStyle(name).fontWeight,
+          nameColor: getComputedStyle(name).color,
+        };
+      });
+      if (captureTitle) {
+        console.log(`H2_METRICS ${browserName} ${colorScheme} ${label} ${JSON.stringify(heading)}`);
+        await header.screenshot({ path: testInfo.outputPath(`host-title-${label}-${colorScheme}.png`) });
+      }
       // No horizontal overflow inside the page; the host callout and cards wrap within it.
       expect(await currentPanel(pager).evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({
         path: `target/visual-captures/hs2-0wvtwp-host-stats-${label}-${colorScheme}-${browserName}.png`,
       });
+      expect(heading.gap, 'space between host name and freshness').toBeGreaterThanOrEqual(0);
+      expect(heading.gap, 'space between host name and freshness').toBeLessThanOrEqual(10);
+      expect(Math.abs(heading.leftDelta)).toBeLessThan(1);
+      expect(heading.leftInset).toBeGreaterThan(0);
+      expect(heading.calloutGap).toBeGreaterThanOrEqual(10);
+      expect(heading.nameSize).toBe('16px');
     };
+    if (captureTitle) {
+      await page.setViewportSize({ width: 2048, height: 1128 });
+      await hostStats.click();
+      await fitted('reference-wide');
+    }
     for (const [width, label] of [
       [1440, 'wide'],
       [1024, 'medium'],
