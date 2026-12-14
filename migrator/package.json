@@ -21,6 +21,10 @@
     "@electric-sql/pglite": "^0.4.6",
     "pglite-migrate": "^2.1.0"
   },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": false
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@vitest/coverage-v8": "4.1.12",
