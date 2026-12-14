@@ -1997,54 +1997,11 @@ pub(crate) fn cmd_settings(store: &Path, cwd: &Path, cmd: SettingsCmd) -> Result
     Ok(())
 }
 
-/// `POST` to `path` on every running server on this machine, so a headless write to the shared
-/// machine settings file takes effect there (terminal limits, HS2-Y5DYC0; standby, HS2-A5BTTK).
 fn notify_running_servers(path: &str) -> Result<()> {
-    let home = hotsheet_plugins::hotsheet_home();
-    let instances = home.join("instances");
-    if !instances.exists() {
-        return Ok(());
-    }
-    let mut failures = Vec::new();
-    for entry in std::fs::read_dir(instances)? {
-        let entry = entry?;
-        if entry
-            .path()
-            .extension()
-            .is_none_or(|extension| extension != "json")
-        {
-            continue;
-        }
-        let Ok(record) = std::fs::read(entry.path()) else {
-            continue;
-        };
-        let Ok(record) =
-            serde_json::from_slice::<hotsheet_cli::external_launch::ServerInstance>(&record)
-        else {
-            continue;
-        };
-        let Ok(server) = hotsheet_cli::external_launch::discover_running_server(
-            Path::new(&record.store_path),
-            &home,
-        ) else {
-            continue;
-        };
-        let endpoint = format!("{}/{path}", server.url.trim_end_matches('/'));
-        if let Err(error) = hotsheet_http::agent()
-            .post(&endpoint)
-            .header("X-Hotsheet-Secret", server.secret.expose())
-            .config()
-            .timeout_global(Some(std::time::Duration::from_secs(10)))
-            .build()
-            .send_empty()
-        {
-            failures.push(format!("{endpoint}: {error}"));
-        }
-    }
-    if !failures.is_empty() {
-        bail!("{}", failures.join("; "));
-    }
-    Ok(())
+    hotsheet_launch::external_launch::notify_running_servers(
+        &hotsheet_plugins::hotsheet_home(),
+        path,
+    )
 }
 
 #[derive(Args)]

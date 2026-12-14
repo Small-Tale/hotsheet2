@@ -107,6 +107,50 @@ pub fn ensure_running_server(store: &Path, home: &Path) -> Result<ServerInstance
     bail!("Hot Sheet project server did not become ready within 10 seconds")
 }
 
+/// Announce a headless machine-settings write to each verified running server.
+/// The CLI and serverless MCP pass an internal route such as `feature-settings/changed`.
+pub fn notify_running_servers(home: &Path, path: &str) -> Result<()> {
+    let instances = home.join("instances");
+    if !instances.exists() {
+        return Ok(());
+    }
+    let mut failures = Vec::new();
+    for entry in std::fs::read_dir(instances)? {
+        let entry = entry?;
+        if entry
+            .path()
+            .extension()
+            .is_none_or(|extension| extension != "json")
+        {
+            continue;
+        }
+        let Ok(record) = std::fs::read(entry.path()) else {
+            continue;
+        };
+        let Ok(record) = serde_json::from_slice::<ServerInstance>(&record) else {
+            continue;
+        };
+        let Ok(server) = discover_running_server(Path::new(&record.store_path), home) else {
+            continue;
+        };
+        let endpoint = format!("{}/{path}", server.url.trim_end_matches('/'));
+        if let Err(error) = hotsheet_http::agent()
+            .post(&endpoint)
+            .header("X-Hotsheet-Secret", server.secret.expose())
+            .config()
+            .timeout_global(Some(Duration::from_secs(10)))
+            .build()
+            .send_empty()
+        {
+            failures.push(format!("{endpoint}: {error}"));
+        }
+    }
+    if !failures.is_empty() {
+        bail!("{}", failures.join("; "));
+    }
+    Ok(())
+}
+
 /// Resolve a capability-aware launch. Only tools declaring a native permission hook may use
 /// this external-terminal path: injecting environment variables into an unrelated prompt
 /// would otherwise misleadingly claim Hot Sheet is governing it.
