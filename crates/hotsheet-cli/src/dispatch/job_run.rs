@@ -57,7 +57,7 @@ fn capture(
                 Ok(0) => break,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(_) => {
-                    let _ = sender.send(OutputEvent::Failed);
+                    let _ = sender.send(OutputEvent::Failed); // The receiver may have closed.
                     break;
                 }
                 Ok(count) => {
@@ -84,7 +84,7 @@ fn capture(
             let _ = sender.send(OutputEvent::Line(FeedLine {
                 stream,
                 text: String::from_utf8_lossy(&line).into_owned(),
-            }));
+            })); // A closed receiver cannot collect the final line.
         }
         let _ = sender.send(OutputEvent::End); // the receiver may be gone; nothing to tell
     });
