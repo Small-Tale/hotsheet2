@@ -4595,6 +4595,11 @@ version selection in focused Rust tests (`opencode_v2_terminal.rs`, `opencode_v2
 verifies that the supervised server and attached TUI start and that the private server exits with
 the TUI; this check sends no model request.
 
+HS2-YY8S7K exercises the real server binary's wrapper entry in
+`crates/hotsheet-server/tests/opencode_v2_terminal.rs`. It checks invalid startup arguments and a
+missing password before launch. The Unix case verifies the `serve` arguments for an owned loopback
+port and checks the diagnostic when the child exits before attach.
+
 ### Custom command backup providers (HS2-3WZT3W)
 
 `clients/web/src/custom-ai-command.test.ts` covers preferred and backup ordering,
