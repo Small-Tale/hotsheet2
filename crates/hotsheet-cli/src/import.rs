@@ -298,7 +298,7 @@ pub fn import_with_progress(
             .tickets
             .iter()
             .filter_map(|ticket| ticket.priority.as_deref())
-            .filter(|value| parse_priority(value).is_none()),
+            .filter(|value| value.parse::<Priority>().is_err()),
         observe,
     );
     let total = export.tickets.len() as u64;
@@ -1011,7 +1011,7 @@ fn build_ticket(
     t.priority = src
         .priority
         .as_deref()
-        .and_then(parse_priority)
+        .and_then(|value| value.parse().ok())
         .unwrap_or(Priority::Default);
     t.status = src
         .status
@@ -1103,17 +1103,6 @@ fn build_ticket(
         .collect();
 
     (t, times.warnings)
-}
-
-fn parse_priority(s: &str) -> Option<Priority> {
-    match s {
-        "highest" => Some(Priority::Highest),
-        "high" => Some(Priority::High),
-        "default" => Some(Priority::Default),
-        "low" => Some(Priority::Low),
-        "lowest" => Some(Priority::Lowest),
-        _ => None,
-    }
 }
 
 fn parse_status(s: &str) -> Option<Status> {

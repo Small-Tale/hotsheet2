@@ -2149,14 +2149,8 @@ fn resolve(store: &FsStore, needle: &str) -> Result<Ticket> {
 }
 
 fn parse_priority(s: &str) -> Result<Priority> {
-    Ok(match s {
-        "highest" => Priority::Highest,
-        "high" => Priority::High,
-        "default" => Priority::Default,
-        "low" => Priority::Low,
-        "lowest" => Priority::Lowest,
-        other => bail!("invalid priority '{other}' (highest|high|default|low|lowest)"),
-    })
+    s.parse()
+        .map_err(|_| anyhow::anyhow!("invalid priority '{s}' (highest|high|default|low|lowest)"))
 }
 
 fn now_ts() -> Timestamp {
