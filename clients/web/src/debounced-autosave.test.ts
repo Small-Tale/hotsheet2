@@ -308,6 +308,7 @@ describe('createFocusLossAutosave (HS2-RE1PS6)', () => {
   });
 
   it('HS2-7D3MPP leaves text typed behind an in-flight save for the next flush, in either order', async () => {
+    vi.useFakeTimers();
     let release: (value: boolean) => void = () => {};
     const saved: string[] = [];
     const autosave = createFocusLossAutosave(
@@ -336,7 +337,7 @@ describe('createFocusLossAutosave (HS2-RE1PS6)', () => {
     await expect(next).resolves.toBe(true);
     // After the save answered, an edit is likewise held until the next flush.
     autosave.schedule('first second third');
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await vi.advanceTimersByTimeAsync(30);
     expect(saved).toEqual(['first', 'first second']);
     const last = autosave.flush();
     release(true);
