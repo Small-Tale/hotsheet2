@@ -407,7 +407,7 @@ export function HostStatsPage({
         <HostCallouts callouts={callouts} />
       </List>
       <List gap="xs">
-        <ListHeader label="Resources" headingLevel={2} size="m" />
+        <ListHeader label="Resources" headingLevel={2} />
         <HostResourceSummary readings={readings} summary={summary} layout="page" />
         {/* HS2-Y4ZTZ3: one GPU (or none) is already the Resources GPU gauge; list devices only when there are several. */}
         {gpu && gpu.devices.length > 1 && <GpuDevices row={gpu} />}
@@ -420,7 +420,7 @@ export function HostStatsPage({
         </List>
       )}
       <List gap="xs" rootAttributes={{ 'data-host-hardware': 'disk', 'data-reading-status': disk?.status }}>
-        <ListHeader label="Storage" headingLevel={2} size="m" />
+        <ListHeader label="Storage" headingLevel={2} />
         {disk && disk.status !== 'ready' ? (
           <ListInsetText sides="rl">{`Storage activity: ${HOST_HARDWARE_STATUS_LABELS[disk.status]}`}</ListInsetText>
         ) : (
@@ -429,7 +429,7 @@ export function HostStatsPage({
         {storage}
       </List>
       <List gap="xs" rootAttributes={{ 'data-host-hardware': 'network', 'data-reading-status': network?.status }}>
-        <ListHeader label="Network" headingLevel={2} size="m" />
+        <ListHeader label="Network" headingLevel={2} />
         {network?.status === 'ready' ? (
           <NetworkCard row={network} />
         ) : (

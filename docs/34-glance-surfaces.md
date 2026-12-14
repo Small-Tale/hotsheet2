@@ -240,7 +240,8 @@ final annotation: the host/update metadata shares the Resources header's left ed
   "updated just now" (newest sample under a minute old and current), "updated 3m ago", "not updating · last
   report 12m ago" once every sample is past its freshness cutoff or a feed fails, or "no report yet" before any
   timed sample, then each likely-critical
-  callout (for example disk, §34.8) at full width, 8px apart (HS2-0EQMZZ). Resources follows: the resource
+  callout (for example disk, §34.8) at full width, 8px apart (HS2-0EQMZZ). Resources, Storage and
+  Network use the standard sidebar ListHeader size as level-two headings (HS2-JTN08X). Resources follows: the resource
   card at a roomier scale, whose CPU label names the logical core count of the per-core meter above
   it, "CPU (10 core)" (HS2-D2TY03), and whose RAM label names the host's total memory, "RAM (32 GB)"
   (HS2-NX41K9); the Project page's quarter-width card keeps "CPU" and "RAM". Then GPU device activity only when the host reports two or more GPUs; with

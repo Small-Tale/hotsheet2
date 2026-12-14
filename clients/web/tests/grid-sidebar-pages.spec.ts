@@ -671,3 +671,75 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await fitted('wide-again');
   });
 }
+
+test('HS2-JTN08X uses standard heading typography for the three marked Host Stats sections', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 2048, height: 1128 });
+  const snapshot = hostHealthFixture('crossed');
+  snapshot.host.name = 'Workshop Mac';
+  snapshot.sampled_at = new Date(FIXTURE_NOW).toISOString();
+  snapshot.valid_until_ms = FIXTURE_NOW + MINUTE;
+  await openMockedProjects(page, async () => {
+    await page.route('**/host-health', (route) => route.fulfill({ json: snapshot }));
+    await mockHostChannel(page, hostSocketPath('demo-checkout'), { [HOST_CPU_TOPIC]: unsupportedCpu });
+  });
+  const sidebar = page.getByRole('region', { name: 'Project sidebar' }).first();
+  const pager = sidebar.locator('#project-sidebar-pages');
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const standardFontSize = await sidebar
+    .getByText('Views', { exact: true })
+    .evaluate((text) => getComputedStyle(text).fontSize);
+  await pager.getByRole('tab', { name: 'Page 2 of 2: Host Stats' }).click();
+  await expect(pager).toHaveAttribute('data-page', 'host-stats');
+  const host = currentPanel(pager).locator('[data-host-stats-page]');
+  const headingNames = ['Resources', 'Storage', 'Network'];
+  const capture = process.env.HOTSHEET_HOST_HEADINGS_CAPTURE;
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const [step, width] of [2048, 1100, 390, 2048].entries()) {
+      await showProjectSidebarAt(page, width, width === 2048 ? 1128 : 900);
+      await expect(host).toBeVisible();
+      await expect.poll(() => pageOffset(pager)).toBeLessThan(1);
+      const heading = (name: string) => host.getByRole('heading', { name, exact: true, level: 2 });
+      for (const name of headingNames) await expect(heading(name)).toBeVisible();
+      const metrics = await host.evaluate((root, names) => {
+        const box = root.getBoundingClientRect();
+        const labels = Array.from(root.querySelectorAll('h2'));
+        const range = document.createRange();
+        return {
+          width: box.width,
+          overflow: root.scrollWidth - root.clientWidth,
+          headings: names.map((label) => {
+            const heading = labels.find((element) => element.textContent.trim() === label)!;
+            const text = heading.querySelector('[data-component="text"]') ?? heading;
+            range.selectNodeContents(text);
+            const bounds = range.getBoundingClientRect();
+            return {
+              label,
+              size: getComputedStyle(text).fontSize,
+              left: bounds.left - box.left,
+              right: bounds.right - box.left,
+            };
+          }),
+        };
+      }, headingNames);
+      if (capture) {
+        const key = `${scheme}-${step}-${width}`;
+        console.log(`JTN_METRICS ${key} ${JSON.stringify({ standardFontSize, ...metrics })}`);
+        await heading('Resources').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath(`host-headings-resources-${key}.png`) });
+        await heading('Network').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: testInfo.outputPath(`host-headings-network-${key}.png`) });
+      }
+      expect(metrics.overflow).toBeLessThanOrEqual(1);
+      for (const reading of metrics.headings) {
+        expect(reading.size, reading.label).toBe(standardFontSize);
+        expect(reading.left).toBeGreaterThanOrEqual(0);
+        expect(reading.right).toBeLessThanOrEqual(metrics.width);
+      }
+    }
+  }
+});
