@@ -170,10 +170,9 @@ jobs:
         run: cargo lint
 
       - name: Install git-filter-repo for compaction tests
-        run: |
-          python3 -m venv "$RUNNER_TEMP/git-filter-repo"
-          "$RUNNER_TEMP/git-filter-repo/bin/pip" install git-filter-repo==2.47.0
-          echo "$RUNNER_TEMP/git-filter-repo/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-git-filter-repo
+        with:
+          python3-bin: 'true'
 
       - name: Test
         run: |
@@ -415,10 +414,9 @@ jobs:
           pipefail: 'false'
 
       - name: Install git-filter-repo for compaction tests
-        run: |
-          python3 -m venv "$RUNNER_TEMP/git-filter-repo"
-          "$RUNNER_TEMP/git-filter-repo/bin/pip" install git-filter-repo==2.47.0
-          echo "$RUNNER_TEMP/git-filter-repo/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-git-filter-repo
+        with:
+          python3-bin: 'true'
 
       - name: Collect Rust coverage
         id: collect

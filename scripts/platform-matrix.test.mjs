@@ -1276,3 +1276,164 @@ test('HS2-TK1XRE shares the Linux font step and preserves each caller', ROOT_TES
     assert.equal(step, [header, ...condition, '        timeout-minutes: 30', uses, ...options].join('\n'));
   }
 });
+
+test('HS2-RM28SF preserves Git-filter-repo callers and virtual environment behavior', ROOT_TEST_OPTIONS, (t) => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const actionPath = '.github/actions/install-git-filter-repo';
+  const action = readFileSync(new URL(`../${actionPath}/action.yml`, import.meta.url), 'utf8');
+  const callers = [
+    { source: ci, job: 'check', after: 'Clippy', before: 'Test', nativePython3: true },
+    {
+      source: ci,
+      job: 'coverage',
+      after: 'Install the AVIF decoder',
+      before: 'Collect Rust coverage',
+      nativePython3: true,
+    },
+    {
+      source: workflow,
+      job: 'core',
+      after: 'Select clang-cl for aws-lc-sys assembly (Windows arm64)',
+      before: 'Set up Node',
+      nativePython3: false,
+    },
+  ];
+  assert.match(action, /^ {2}using: composite$/mu);
+  assert.match(action, /python3-bin:\n {4}description: [^\n]+\n {4}default: 'false'\n/u);
+  assert.ok(action.includes("shell: ${{ inputs.python3-bin == 'true' && 'bash -e {0}' || 'bash' }}"));
+  assert.ok(action.includes('HOTSHEET_FILTER_REPO_PYTHON3_BIN: ${{ inputs.python3-bin }}'));
+  const script = action.split('      run: |\n')[1];
+  assert.ok(script, 'the action runs the pinned installer');
+  assert.equal((ci + workflow).split(`uses: ./${actionPath}`).length - 1, callers.length);
+  for (const { source, job, after, before, nativePython3 } of callers) {
+    const section = source.split(/\n(?= {2}[a-z][a-z0-9-]*:\n)/u).find((part) => part.startsWith(`  ${job}:\n`));
+    assert.ok(section, job);
+    const header = '      - name: Install git-filter-repo for compaction tests\n';
+    const start = section.indexOf(header);
+    const previous = section.indexOf(`      - name: ${after}\n`);
+    const checkout = section.indexOf('uses: actions/checkout@');
+    assert.ok(checkout >= 0 && checkout < previous && previous < start, job);
+    assert.ok(start < section.indexOf(`      - name: ${before}\n`), job);
+    const step = section
+      .slice(start)
+      .match(/^.*\n(?: {8,}[^\n]+\n)*/u)?.[0]
+      .trimEnd();
+    assert.equal(
+      step,
+      [
+        header.trimEnd(),
+        `        uses: ./${actionPath}`,
+        ...(nativePython3 ? ['        with:', "          python3-bin: 'true'"] : []),
+      ].join('\n'),
+      job,
+    );
+  }
+  if (process.platform === 'win32') return;
+
+  const sandbox = mkdtempSync(join(tmpdir(), 'hotsheet-filter-repo-action-'));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const fakePip = join(sandbox, 'fake pip');
+  const fakePython = `#!/bin/bash
+printf '%s\\n' "$0" "$@" >> "$HOTSHEET_INSTALL_LOG"
+if [ "$HOTSHEET_VENV_STATUS" -ne 0 ]; then exit "$HOTSHEET_VENV_STATUS"; fi
+bin="$3/$HOTSHEET_VENV_LAYOUT"
+/bin/mkdir -p "$bin"
+/bin/cp "$HOTSHEET_FAKE_PIP" "$bin/pip"
+/bin/cp "$HOTSHEET_FAKE_PIP" "$bin/python"
+`;
+  writeFileSync(
+    fakePip,
+    `#!/bin/bash
+printf '%s\\n' "$0" "$@" >> "$HOTSHEET_INSTALL_LOG"
+/bin/cat "$GITHUB_PATH" >> "$HOTSHEET_INSTALL_LOG"
+exit "$HOTSHEET_PIP_STATUS"
+`,
+    { mode: 0o755 },
+  );
+  const cases = [
+    {
+      name: 'CI prefers its explicit python3',
+      nativePython3: true,
+      commands: ['python', 'python3'],
+      selected: 'python3',
+      layout: 'bin',
+    },
+    {
+      name: 'Platforms prefers python',
+      nativePython3: false,
+      commands: ['python', 'python3'],
+      selected: 'python',
+      layout: 'bin',
+    },
+    {
+      name: 'Platforms falls back to python3',
+      nativePython3: false,
+      commands: ['python3'],
+      selected: 'python3',
+      layout: 'bin',
+    },
+    {
+      name: 'Platforms supports the Windows venv layout',
+      nativePython3: false,
+      commands: ['python'],
+      selected: 'python',
+      layout: 'Scripts',
+    },
+  ];
+  for (const { name, nativePython3, commands, selected, layout } of cases) {
+    for (const [venvStatus, pipStatus] of [
+      [0, 0],
+      [37, 0],
+      [0, 63],
+    ]) {
+      const fixture = mkdtempSync(join(sandbox, 'caller-'));
+      const tools = join(fixture, 'owned tools');
+      mkdirSync(tools);
+      for (const command of commands) writeFileSync(join(tools, command), fakePython, { mode: 0o755 });
+      const runner = join(fixture, 'runner temp');
+      const venv = join(runner, 'git-filter-repo');
+      const bin = join(venv, layout);
+      const githubPath = join(fixture, 'github path');
+      const log = join(fixture, 'calls');
+      writeFileSync(githubPath, 'existing path\n');
+      const flags = nativePython3 ? ['-e'] : ['--noprofile', '--norc', '-eo', 'pipefail'];
+      const result = spawnSync('/bin/bash', [...flags, '-c', script], {
+        cwd: fixture,
+        encoding: 'utf8',
+        env: {
+          PATH: tools,
+          RUNNER_TEMP: runner,
+          GITHUB_PATH: githubPath,
+          HOTSHEET_FILTER_REPO_PYTHON3_BIN: String(nativePython3),
+          HOTSHEET_INSTALL_LOG: log,
+          HOTSHEET_FAKE_PIP: fakePip,
+          HOTSHEET_VENV_LAYOUT: layout,
+          HOTSHEET_VENV_STATUS: String(venvStatus),
+          HOTSHEET_PIP_STATUS: String(pipStatus),
+        },
+      });
+      const status = venvStatus || pipStatus;
+      assert.equal(result.status, status, `${name}: ${result.stderr}`);
+      assert.deepEqual(
+        readFileSync(log, 'utf8').trimEnd().split('\n'),
+        [
+          join(tools, selected),
+          '-m',
+          'venv',
+          venv,
+          ...(venvStatus
+            ? []
+            : [
+                join(bin, nativePython3 ? 'pip' : 'python'),
+                ...(nativePython3 ? [] : ['-m', 'pip']),
+                'install',
+                'git-filter-repo==2.47.0',
+                'existing path',
+              ]),
+        ],
+        name,
+      );
+      assert.equal(readFileSync(githubPath, 'utf8'), status ? 'existing path\n' : `existing path\n${bin}\n`, name);
+    }
+  }
+});

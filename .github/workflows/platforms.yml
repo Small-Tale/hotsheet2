@@ -227,13 +227,7 @@ jobs:
         run: ./scripts/configure-windows-arm64-aws-lc.ps1
 
       - name: Install git-filter-repo for compaction tests
-        run: |
-          python=$(command -v python || command -v python3)
-          "$python" -m venv "$RUNNER_TEMP/git-filter-repo"
-          bin="$RUNNER_TEMP/git-filter-repo/bin"
-          [ -d "$bin" ] || bin="$RUNNER_TEMP/git-filter-repo/Scripts"
-          "$bin/python" -m pip install git-filter-repo==2.47.0
-          echo "$bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-git-filter-repo
 
       - name: Set up Node
         uses: actions/setup-node@v5
