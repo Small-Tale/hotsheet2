@@ -129,6 +129,7 @@ impl Inner {
             .is_ok()
     }
     fn reply(&self, id: &Value, result: Value) {
+        // Only the peer waits for this reply; the reader handles peer EOF.
         let _ = self
             .writer
             .lock_or_recover()
@@ -555,6 +556,7 @@ impl AcpTurn {
                 continue;
             }
             let guard = self.inner.notes.lock_or_recover();
+            // Release the reacquired guard and recheck turn state after either wake or timeout.
             let _ = self
                 .inner
                 .cvar
