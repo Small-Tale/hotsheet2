@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { Checkout, ProviderConnection, SourceDetach } from './api';
+import { realTicketServer } from '../tests/real-ticket-server';
+import type { Checkout, ProviderConnection, RepositoryFile, RepositoryPage, SourceDetach } from './api';
 import { execFileAsync } from './child-process';
 import { createDevApp } from './dev-server';
 import { parseGitSetup } from './local-bridge-client';
@@ -45,6 +46,40 @@ async function waitForExit(pid: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
+
+it('HS2-5E5AG9 refuses to open a tracked file still listed as deleted', async () => {
+  const name = 'removed.txt';
+  const server = await realTicketServer({
+    features: 'defaults',
+    seed: async ({ root, env }) => {
+      const fixtureEnv = { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(root, 'unused.gitconfig') };
+      const git = (...args: string[]) => execFileAsync('git', args, { cwd: root, env: fixtureEnv });
+      const file = join(root, name);
+      await git('init', '-q', '--template=');
+      await writeFile(file, 'Synthetic tracked file.\n');
+      await git('add', '--', name);
+      await git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'Synthetic tracked baseline');
+      await rm(file);
+    },
+  });
+  try {
+    const route = `/checkouts/${encodeURIComponent(server.checkoutId)}/repository/files`;
+    const list = () => server.request<RepositoryPage<RepositoryFile>>(`${route}?view=unstaged`);
+    const before = await list();
+    expect(before.items).toContainEqual(expect.objectContaining({ path: name, unstaged: 'deleted' }));
+
+    const response = await fetch(`${server.url}${route}/action`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-Hotsheet-Secret': server.secret },
+      body: JSON.stringify({ path: name, action: 'open' }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'the selected file no longer exists' });
+    expect(await list()).toEqual(before);
+  } finally {
+    await server.stop();
+  }
+});
 
 describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)', () => {
   let home = '';
