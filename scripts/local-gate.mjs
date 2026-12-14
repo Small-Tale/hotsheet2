@@ -14,6 +14,7 @@ import {
   plan,
   rootTestReadStage,
   webPolicyTestStage,
+  rustSourcePolicyStage,
 } from './gate-plan.mjs';
 import { readManifest } from './root-test-reads.mjs';
 import { exerciseIndexForRepo, withSpecimenInventory } from './gate-browser-exercise.mjs';
@@ -981,10 +982,12 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
   // HS2-FR24AC: the web policy tests a changed spec or a changed file they read reaches, with the static
   // checks, so the CI First clock never defers them with `npm run test:unit`.
   const webPolicy = webPolicyTestStage(state.changes, ...webTestSources(repo));
+  const rustSourcePolicy = rustSourcePolicyStage(state.changes);
   let affected = [
     ...watcherStages(state.changes),
     ...(rootTestReads ? [rootTestReads] : []),
     ...(webPolicy ? [webPolicy] : []),
+    ...(rustSourcePolicy ? [rustSourcePolicy] : []),
     ...browser.filter((stage) => stage.earlyBrowser),
     ...selected.stages.filter(
       (stage) => stage.selected && !(rootTestReads && stage.group === 'tooling' && stage.command === rootTestReads.command),
