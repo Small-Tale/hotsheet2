@@ -13,6 +13,7 @@ import {
 // driven by a synthetic Node helper so they run on every platform.
 const FAKE = `
 const mode = process.argv[1];
+const releaseHeldReply = mode === 'held' ? new Promise((release) => process.once('message', release)) : undefined;
 let queries = 0;
 if (mode === 'mute') process.stderr.write('synthetic startup failure\\n');
 else process.stdout.write('#ready\\r\\n');
@@ -26,7 +27,7 @@ process.stdin.on('data', (chunk) => {
     queries += 1;
     if (mode === 'silent' || mode === 'mute') continue;
     const reply = () => process.stdout.write('4\\t0\\t0\\tSystem\\t\\r\\n' + (100 + queries) + '\\t4\\t132000000000000000\\tsynthetic tool.exe\\t"C:\\\\synthetic tool.exe" --home C:\\\\home\\r\\nnot a row\\r\\n.\\r\\n');
-    if (mode === 'slow' && queries > 1) setTimeout(reply, 1000);
+    if (releaseHeldReply && queries > 1) void releaseHeldReply.then(reply);
     else reply();
     if (mode === 'exit-after-answer') process.exit(0);
   }
@@ -69,27 +70,34 @@ describe('Windows process table (HS2-S5BQRD)', () => {
   });
 
   it('keeps a slow helper working and gives its late answer to the next caller', async () => {
-    let started = 0;
+    const children = [];
     const table = createProcessTable({
-      command: fake('slow'),
+      command: fake('held'),
       timeoutMs: 700,
       spawnImpl: (command, args, options) => {
-        started += 1;
-        return spawn(command, args, options);
+        const child = spawn(command, args, { ...options, stdio: [...options.stdio, 'ipc'] });
+        children.push(child);
+        return child;
       },
     });
     try {
-      // The first answer comes at once; every later one takes 1 s, longer than a caller waits.
+      // The first answer comes at once; the second remains held even after the caller times out.
       expect((await table.snapshot()).has(101)).toBe(true);
       // The caller's bound expires first, and the error names the stage: started, query running.
       await expect(table.snapshot()).rejects.toThrow(
         /did not answer within 700 ms: PowerShell started after \d+ ms; the query has run \d+ ms with 0 rows so far\./,
       );
-      // The same helper is still answering that query; the next caller shares it instead of asking again.
-      expect((await table.snapshot()).has(102)).toBe(true);
-      expect(started).toBe(1);
+      // HS2-F68X2D: attach the next caller before releasing the same helper's pending reply.
+      const late = table.snapshot();
+      children[0].send('release');
+      expect((await late).has(102)).toBe(true);
+      expect(children).toHaveLength(1);
     } finally {
       table.close();
+      for (const child of children) {
+        if (!child.stdin.writableEnded) child.stdin.end();
+        if (child.connected) child.disconnect();
+      }
     }
   });
 
