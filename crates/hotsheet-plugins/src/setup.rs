@@ -9429,11 +9429,13 @@ args = []
         let canonical_claude = include_str!("../../../.claude/skills/hotsheet/SKILL.md");
         let canonical_codex = include_str!("../../../.agents/skills/hotsheet/SKILL.md");
 
+        let settings: serde_json::Value =
+            serde_json::from_str(include_str!("../../../.hotsheet2/settings.json"))
+                .expect("valid repository settings");
+        let push_policy = PushPolicy::parse(&settings[PUSH_POLICY_SETTING])
+            .expect("the repository declares a supported push policy");
         let rendered = |template: &str| {
-            template.replace(
-                "{{HOTSHEET_PUSH_POLICY}}",
-                &PushPolicy::PerTicket.skill_wording(),
-            )
+            template.replace("{{HOTSHEET_PUSH_POLICY}}", &push_policy.skill_wording())
         };
         assert_eq!(rendered(bundled_claude), canonical_claude);
         assert_eq!(rendered(bundled_codex), canonical_codex);

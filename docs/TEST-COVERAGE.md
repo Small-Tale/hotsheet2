@@ -2604,6 +2604,10 @@ lands without a receipt under `ci-first` and is refused under every other preset
 unresolvable strategy (`scripts/main-integration-window.test.mjs`), and the response
 parser, selector and draft (`server-response-parsers.test.ts`,
 `development-strategy-settings*.test.ts`, `development-strategy-tags.test.ts`).
+HS2-HS2CZ5 checks both base skill mirrors byte-for-byte against their
+templates rendered with the committed project push policy. The separate
+fresh-setup fixture still checks the per-ticket default.
+
 HS2-353K21 pins the project's push timing and rendered worklist policies
 (`scripts/instruction-policy.test.mjs`). A real bare remote keeps two locally
 gated commits unpublished, refuses a raw push, and accepts one protected
