@@ -4539,6 +4539,8 @@ identity and real-store persistence assertions still run in full.
 
 ### Read-only AI setup diagnosis (HS2-9N8KVR)
 
+HS2-Q939Y2 extends `setup_diagnose_is_read_only_and_predicts_refresh_paths` to check byte-identical checkout and store trees when the source store has a missing or incomplete managed `.gitignore`.
+
 | Behavior                                                                                                                    | Unit coverage                                     | End-to-end coverage                                                                                                                              | Manual follow-up                                                                                                                    |
 | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
 | Plan setup artifact changes and distinguish current, missing, outdated, preserved, and disabled integrations without writes | `crates/hotsheet-plugins/src/setup.rs` plan tests | `crates/hotsheet-cli/tests/cli.rs # setup_diagnose_is_read_only_and_predicts_refresh_paths` checks a byte-identical tree and refresh path parity | In a live Codex session, review `/hooks` after changed hook bytes and confirm its connection report; offline trust cannot be proven |
