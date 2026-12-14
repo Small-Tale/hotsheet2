@@ -470,8 +470,8 @@ pub struct AppState {
     /// read/kill terminals. Lazy — a terminal spawns on first `POST /terminals`. Used unless
     /// the detached broker is enabled.
     terminals: Arc<hotsheet_terminals::TerminalManager>,
-    /// When set (opt-in), terminals live in a **detached broker** process so they survive a
-    /// server restart (HS2-ERT00F); the `/terminals` request/response ops route through it.
+    /// The server enables the **detached broker** by default on Unix. It keeps PTYs alive
+    /// across restarts and handles `/terminals` requests when enabled (HS2-ERT00F).
     terminal_broker: Option<terminal_broker::TerminalBroker>,
     /// Search roots for third-party plugins; embedded first-party plugins are always present.
     plugin_dirs: Arc<Vec<std::path::PathBuf>>,

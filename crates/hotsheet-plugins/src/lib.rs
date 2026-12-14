@@ -9,7 +9,7 @@
 //! behavioral subprocess/WASM boundary + the trust gate are HS2-93.
 //!
 //! Search path (later entries add to earlier, first-party ids win a collision):
-//!   1. bundled built-ins (Claude, Codex) — first-party.
+//!   1. bundled first-party tools from [`builtin_plugins`].
 //!   2. `${HOTSHEET_HOME:-~/.hotsheet2}/plugins/<id>/` — machine.
 //!
 //! (Project-scoped dirs land with the multi-store project model.)

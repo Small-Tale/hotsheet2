@@ -135,7 +135,7 @@ struct Cli {
     /// unless asked, like the live-tool test tier).
     #[arg(long, value_name = "TOOL")]
     drive_tool: Option<String>,
-    /// Max tickets the driving loop runs concurrently across hosted stores (default 1).
+    /// Max tickets the driving loop runs sequentially per pass across hosted stores (default 1).
     #[arg(long, default_value_t = 1)]
     drive_workers: usize,
     /// Claim lease length for driven tickets, in minutes (default 30).
