@@ -5,6 +5,8 @@ export function shouldUseSystemNotification(visible: boolean, focused: boolean):
   return !visible || !focused;
 }
 
+// HS2-6TR64K: one attempt per page across projects, including while Tauri's prompt is pending.
+// An external grant still takes effect on the next permission read.
 let permissionRequested = false;
 
 /** Present a background notice through Tauri, or a browser origin that already has permission. */
