@@ -321,25 +321,27 @@ export function SettingsWorkspace({
             </List>
           )}
           {category === 'project-general' && (
-            // Project Type, Time Zone and the switches are like groups, 16px apart (HS2-SZF152).
-            <List gap="m">
+            // Project Type is its own section. The remaining groups keep their 16px gap (HS2-72DW74).
+            <List gap="l">
               <ProjectGeneralSettings {...projectGeneral} />
-              {/* Each scope chip sits just under its control's hint (HS2-KGAA88). */}
-              <List gap="xs">
-                <ProjectTimeZoneSetting {...projectTimeZone} />
-                {scopeLine(scopes, 'time_zone', 'Time Zone')}
-              </List>
-              {/* Group new tickets moved to Automation as its built-in rule (HS2-Q60S9A). */}
-              {/* The switch takes the 8px control inset so its track lines up with the text (HS2-9DY7Q8). */}
-              <List controlInsets="l" gap="xs">
-                <Switch
-                  labelPlacement="start"
-                  action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleVerifiedColumn.value}
-                  checked={columns.hideVerified}
-                  hint="Verified tickets appear in Completed."
-                  label="Hide Verified column"
-                />
-                {scopes && <SettingScopeControl label="Hide Verified column" browser />}
+              <List gap="m">
+                {/* Each scope chip sits just under its control's hint (HS2-KGAA88). */}
+                <List gap="xs">
+                  <ProjectTimeZoneSetting {...projectTimeZone} />
+                  {scopeLine(scopes, 'time_zone', 'Time Zone')}
+                </List>
+                {/* Group new tickets moved to Automation as its built-in rule (HS2-Q60S9A). */}
+                {/* The switch takes the 8px control inset so its track lines up with the text (HS2-9DY7Q8). */}
+                <List controlInsets="l" gap="xs">
+                  <Switch
+                    labelPlacement="start"
+                    action={NOTIFICATIONS_AND_LINKS_ACTIONS.toggleVerifiedColumn.value}
+                    checked={columns.hideVerified}
+                    hint="Verified tickets appear in Completed."
+                    label="Hide Verified column"
+                  />
+                  {scopes && <SettingScopeControl label="Hide Verified column" browser />}
+                </List>
               </List>
             </List>
           )}

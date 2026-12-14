@@ -22018,6 +22018,102 @@ test('switches settings categories from the project sidebar', async ({ page }) =
   await expect(selected).toHaveAttribute('data-selected', 'true');
 });
 
+for (const scheme of ['light', 'dark'] as const)
+  test(`HS2-72DW74 separates Project Type from the other General settings (${scheme})`, async ({ page }, testInfo) => {
+    await mockProject(page);
+    await page.route('**/checkouts/demo-checkout/orchestration/project-type', (route) =>
+      route.fulfill({ json: { project_type: 'software', declared: false, active_projects: 0, changed: false } }),
+    );
+    await page.route('**/checkouts/demo-checkout/time-zone-settings', (route) =>
+      route.fulfill({ json: { time_zone: 'UTC' } }),
+    );
+    await page.route('**/checkouts/demo-checkout/settings?*', (route) =>
+      route.fulfill({
+        json: {
+          settings: [
+            {
+              key: 'time_zone',
+              scopes: ['shared'],
+              default_scope: 'shared',
+              effective: null,
+              source: null,
+              layers: { global: null, shared: null, local: null },
+              built_in: 'UTC',
+            },
+          ],
+        },
+      }),
+    );
+    await page.route('**/__hotsheet/remote-auth/owner', (route) =>
+      route.fulfill({
+        json: {
+          server_id: 'synthetic-server',
+          revision: 1,
+          pair_ttl_seconds: 900,
+          manager: { local: true },
+          devices: [],
+          pending: [],
+        },
+      }),
+    );
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'General', exact: true })
+      .click();
+
+    const general = page.getByRole('region', { name: 'General Settings' }),
+      type = general.getByRole('combobox', { name: 'Project Type' }),
+      zone = general.getByRole('combobox', { name: 'Time Zone' }),
+      hideVerified = general.getByRole('switch', { name: 'Hide Verified column' });
+    await expect(type).toContainText('Software');
+    await expect(zone).toContainText('UTC');
+    await expect(general.getByText('A project with its own code and tickets.', { exact: true })).toBeVisible();
+    await expect(general.getByRole('button', { name: 'Time Zone Storage: Built-in default' })).toBeVisible();
+
+    for (const [step, width] of [
+      ['wide', 1440],
+      ['medium', 1100],
+      ['phone', 390],
+      ['restored', 1440],
+    ] as const) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      if (width === 390) await setLeftRail(page, false, 'Settings Sidebar');
+      await waitForSettledMotion(page);
+      await expect(type).toBeInViewport();
+      await expect(zone).toBeInViewport();
+      await expect(hideVerified).toBeInViewport();
+      await zone.focus();
+      await expect(zone).toBeFocused();
+      await expect(hideVerified).toBeEnabled();
+
+      const bounds = await general.evaluate((region) => {
+        const type = region.querySelector('[data-component="project-general-settings"]')!,
+          zone = region.querySelector('[data-component="project-time-zone-setting"]')!,
+          zoneGroup = zone.parentElement!,
+          switchGroup = zoneGroup.nextElementSibling!;
+        return {
+          firstGap: zone.getBoundingClientRect().top - type.getBoundingClientRect().bottom,
+          lowerGap: switchGroup.getBoundingClientRect().top - zoneGroup.getBoundingClientRect().bottom,
+          overflow: region.scrollWidth - region.clientWidth,
+        };
+      });
+      expect(bounds.lowerGap, `${step}: gap within the following settings`).toBeCloseTo(16, 0);
+      expect(bounds.overflow, `${step}: horizontal overflow`).toBeLessThanOrEqual(1);
+      await general.screenshot({ path: testInfo.outputPath(`hs2-72dw74-${scheme}-${step}.png`) });
+      expect.soft(bounds.firstGap, `${step}: gap after the Project Type hint`).toBeCloseTo(24, 0);
+    }
+
+    const before = await hideVerified.isChecked();
+    await hideVerified.setChecked(!before);
+    await expect(hideVerified).toBeChecked({ checked: !before });
+    await hideVerified.setChecked(before);
+  });
+
 for (const width of [1280, 390])
   test(`discards legacy permission answers with confirmation at ${width}px (HS2-AFSF4X)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
