@@ -4791,6 +4791,8 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 
 `clients/web/tests/project-live-section.spec.ts # HS2-M3BXRE aligns the four compact resource plots and value baselines` checks matching visualization height and reading alignment in the compact card. The real sidebar case covers reporting and unavailable readings, light and dark, wide to medium to phone and back, and the separate Host Stats page.
 
+`clients/web/tests/grid-sidebar-pages.spec.ts # HS2-JTN08X uses standard heading typography for the three marked Host Stats sections` compares the actual sidebar headings for Resources, Storage and Network to the standard Views ListHeader, checks heading semantics and fit, and exercises wide, medium, phone and restored-wide layouts in both color schemes.
+
 ### Remote sidebar host-health snapshots (HS2-5K3XFW)
 
 - Behavior: the visible remote sidebar gets the selected host's latest snapshot through its authenticated host channel. A valid snapshot takes precedence over event-driven reads, and changing host or hiding the sidebar releases its subscription.
