@@ -1729,7 +1729,10 @@ test('HS2-HPP3GV clears the group warning after a group-only publish over unpubl
       name: 'Recovered online',
     });
     await expect(banner).toHaveCount(0, { timeout: 30_000 });
-    expect(await registrySyncState(server)).toBe('synced');
+    // HS2-X6QMF4: the cleared warning can precede the background publication.
+    await expect
+      .poll(() => registrySyncState(server), { timeout: 30_000, message: 'the group registry finished publishing' })
+      .toBe('synced');
     expect(git('rev-parse', 'HEAD')).toBe(localHead);
     expect(git('diff', '--cached')).toBe(staged);
     expect(git('--git-dir', remote, 'show', 'refs/heads/main:README.md')).toBe('Published fixture');
