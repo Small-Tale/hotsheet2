@@ -1773,8 +1773,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   due date ends in ([38](38-milestones.md) §38.3). A choice saves at once; a refused zone restores
   the saved one with the server's reason under the control, and a hand-edited unknown name shows
   as UTC with its diagnostic. An open General view follows effective time-zone changes from other clients,
-  the standalone CLI, or Git through the checkout change feed (HS2-S39PG2). Then the former Column view settings: **Group new tickets
-  automatically** (HS2-FN018Q) and **Hide Verified column**. For an Orchestration project, **Orchestration** follows it
+  the standalone CLI, or Git through the checkout change feed (HS2-S39PG2). **Hide Verified column**
+  remains in General. For an Orchestration project, **Orchestration** follows it
   with the projects it orchestrates (a tree: a project with several sites is a group of its
   home site and other sites, open until a person closes it, remembered per browser;
   HS2-M1T6KN), + Add Project, each project's detail in the inspector
@@ -1919,8 +1919,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
 
   **In the settings views.** Chips appear in these views:
 
-  - **Project › General:** Time Zone (Shared only) shows its chip.
-  - **Project › Automation:** the built-in Group new tickets rule shows its chip (HS2-Q60S9A). Hide Verified column shows This browser (HS2-KGAA88).
+  - **Project › General:** Time Zone shows Shared only. Hide Verified column shows This browser (HS2-KGAA88).
+  - **Project › Automation:** the built-in Group new tickets rule shows its chip (HS2-Q60S9A).
   - **Project › Lifecycle:** Trash retention shows its chip (HS2-KGAA88).
   - **Project › Terminals (HS2-BDW1BN):** Use my global shell history shows its chip under the
     switch. It offers Only on `<machine>` (the default) and All projects on `<machine>`, never
