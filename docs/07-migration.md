@@ -532,6 +532,12 @@ Like the background job, verification first commits Hot Sheet's own store `.giti
 and the readiness check, naming any other uncommitted file, so it is safe to run before
 a manual push.
 
+For a designated ticket-store root inside a code repository, the enclosing
+repository owns the branch and its `origin` (HS2-GEYY7H). The import commit
+contains only ticket-store paths, and backup verification requires that commit
+to be reachable from the enclosing branch published by the repository owner.
+Unrelated staged code remains staged throughout the import and verification.
+
 The headless path also does the whole backup step: `hotsheet-migrate -C <ticket-store>
 --backup-remote <url>` saves the URL as `origin` under the same rules as the app, commits
 Hot Sheet's ignore rules, checks readiness, pushes with `-u origin HEAD`, and records the
