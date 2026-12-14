@@ -128,6 +128,12 @@ describe('measured export progress and complete attachment evidence', () => {
         .map((line) => JSON.parse(line));
       expect(events.some((event) => event.phase === 'copy_database' && event.total > 0)).toBe(true);
       expect(events.some((event) => event.result)).toBe(false);
+      // The exporter can report an earlier failed phase before the standalone CLI's final error.
+      expect(events.at(-1)).toEqual({
+        version: 1,
+        phase: 'failed',
+        error: expect.stringContaining('migrator export failed'),
+      });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
