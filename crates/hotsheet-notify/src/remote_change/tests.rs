@@ -673,6 +673,106 @@ fn push(channel: &str, name: &str, tip: &str, event: &str) -> Event {
 // ---- the workflow -------------------------------------------------------------------
 
 #[test]
+fn hs2_n16r1m_credential_wake_is_empty_and_retry_repairs_failed_publication() {
+    let dir = home();
+    let secrets = Memory::default();
+    let wf = Workflow {
+        home: dir.path(),
+        adapters: &[fake_adapter()],
+        secrets: &secrets,
+    };
+    wf.add_connection("c1", "fake", BTreeMap::new()).unwrap();
+    let registry = std::fs::read(registry_path(dir.path())).unwrap();
+    let marker = dir
+        .path()
+        .join(super::registry::REGISTRY_DIR)
+        .join(super::registry::CREDENTIAL_WAKE_FILE);
+    std::fs::create_dir(&marker).unwrap();
+    let error = wf.set_secret("c1", Some("synthetic-repaired")).unwrap_err();
+    assert_eq!(error.code(), "storage");
+    assert!(error.to_string().contains("credential operation succeeded"));
+    assert!(!error.to_string().contains("synthetic-repaired"));
+    assert_eq!(
+        secrets.get("remote-change.c1").unwrap().as_deref(),
+        Some("synthetic-repaired")
+    );
+    std::fs::remove_dir(&marker).unwrap();
+    assert_eq!(
+        wf.set_secret("c1", Some("synthetic-repaired")).unwrap(),
+        Change::Unchanged
+    );
+    assert!(std::fs::read(&marker).unwrap().is_empty());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&marker).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    assert_eq!(wf.set_secret("c1", None).unwrap(), Change::Removed);
+    std::fs::remove_file(&marker).unwrap();
+    assert_eq!(wf.set_secret("c1", None).unwrap(), Change::Absent);
+    assert!(std::fs::read(&marker).unwrap().is_empty());
+    assert_eq!(std::fs::read(registry_path(dir.path())).unwrap(), registry);
+}
+
+#[test]
+fn hs2_n16r1m_invalid_credentials_do_not_publish_a_wake() {
+    let dir = home();
+    let secrets = Memory::default();
+    let wf = Workflow {
+        home: dir.path(),
+        adapters: &[fake_adapter()],
+        secrets: &secrets,
+    };
+    wf.add_connection("c1", "fake", BTreeMap::new()).unwrap();
+    let marker = dir
+        .path()
+        .join(super::registry::REGISTRY_DIR)
+        .join(super::registry::CREDENTIAL_WAKE_FILE);
+    for value in ["", "synthetic\tinvalid"] {
+        assert_eq!(
+            wf.set_secret("c1", Some(value)).unwrap_err().code(),
+            "invalid"
+        );
+        assert!(!marker.exists());
+    }
+    assert!(secrets.get("remote-change.c1").unwrap().is_none());
+}
+
+#[test]
+fn hs2_n16r1m_refused_store_writes_do_not_publish_a_wake() {
+    struct Refused;
+    impl SecretStore for Refused {
+        fn get(&self, _account: &str) -> Result<Option<String>, SecretError> {
+            Ok(None)
+        }
+        fn set(&self, _account: &str, _value: &str) -> Result<(), SecretError> {
+            Err(SecretError::Unavailable("synthetic refusal".into()))
+        }
+        fn delete(&self, _account: &str) -> Result<bool, SecretError> {
+            Err(SecretError::Unavailable("synthetic refusal".into()))
+        }
+    }
+    let dir = home();
+    let wf = Workflow {
+        home: dir.path(),
+        adapters: &[fake_adapter()],
+        secrets: &Refused,
+    };
+    wf.add_connection("c1", "fake", BTreeMap::new()).unwrap();
+    let marker = dir.path().join(REGISTRY_DIR).join(CREDENTIAL_WAKE_FILE);
+    for value in [Some("synthetic-value"), None] {
+        assert_eq!(
+            wf.set_secret("c1", value).unwrap_err().code(),
+            "backend_unreachable"
+        );
+        assert!(!marker.exists());
+    }
+}
+
+#[test]
 fn hs2_8x2s08_the_workflow_is_idempotent_secret_free_and_names_the_next_step() {
     let dir = home();
     let secrets = Memory::default();

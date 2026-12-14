@@ -594,7 +594,13 @@ impl Hub {
                 let keep = match (desired.get(&name), registry.connection(&name)) {
                     (Some(channels), Some(connection)) => {
                         let running = &state.running[&name];
-                        let stopped_for_good = running.handle.is_finished();
+                        // Terminal health is published before the thread exits. A wake in
+                        // that interval must still recover the connection (HS2-N16R1M).
+                        let stopped_for_good = running.handle.is_finished()
+                            || matches!(
+                                state.health.get(&name),
+                                Some(Health::AuthFailed { .. } | Health::Misconfigured { .. })
+                            );
                         let credential_changed =
                             credentials.get(&name).copied().flatten() != running.credential;
                         running.signature == (connection.clone(), channels.clone())

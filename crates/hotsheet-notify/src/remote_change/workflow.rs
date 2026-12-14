@@ -27,6 +27,10 @@ pub enum WorkflowError {
     Invalid(String),
     #[error("backend_unreachable: OS credential store: {0}")]
     Secret(String),
+    #[error(
+        "credential operation succeeded but its local wake failed; retry the same command: {0}"
+    )]
+    CredentialWake(std::io::Error),
 }
 
 impl WorkflowError {
@@ -36,6 +40,7 @@ impl WorkflowError {
             Self::UnsupportedPlugin { .. } => "unsupported_plugin",
             Self::Invalid(_) => "invalid",
             Self::Secret(_) => "backend_unreachable",
+            Self::CredentialWake(_) => "storage",
         }
     }
 }
@@ -148,12 +153,14 @@ impl Workflow<'_> {
         })?;
         let secret_err =
             |e: hotsheet_ticketing::secrets::SecretError| WorkflowError::Secret(e.to_string());
-        match value {
-            None => Ok(if self.secrets.delete(&account).map_err(secret_err)? {
-                Change::Removed
-            } else {
-                Change::Absent
-            }),
+        let change = match value {
+            None => {
+                if self.secrets.delete(&account).map_err(secret_err)? {
+                    Change::Removed
+                } else {
+                    Change::Absent
+                }
+            }
             Some(value) => {
                 let value = value.trim_end_matches(['\r', '\n']);
                 if value.is_empty() || value.len() > 4096 || value.chars().any(char::is_control) {
@@ -164,16 +171,19 @@ impl Workflow<'_> {
                 }
                 let previous = self.secrets.get(&account).map_err(secret_err)?;
                 if previous.as_deref() == Some(value) {
-                    return Ok(Change::Unchanged);
-                }
-                self.secrets.set(&account, value).map_err(secret_err)?;
-                Ok(if previous.is_some() {
-                    Change::Updated
+                    Change::Unchanged
                 } else {
-                    Change::Created
-                })
+                    self.secrets.set(&account, value).map_err(secret_err)?;
+                    if previous.is_some() {
+                        Change::Updated
+                    } else {
+                        Change::Created
+                    }
+                }
             }
-        }
+        };
+        super::registry::wake_credentials(self.home).map_err(WorkflowError::CredentialWake)?;
+        Ok(change)
     }
 
     pub fn remove_connection(&self, id: &str) -> Result<Change, WorkflowError> {

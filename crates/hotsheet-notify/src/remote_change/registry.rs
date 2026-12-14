@@ -16,6 +16,8 @@ use super::model::RepoIdentity;
 
 pub const REGISTRY_DIR: &str = "remote-change";
 pub const REGISTRY_FILE: &str = "connections.json";
+/// Content-free credential wake for the existing machine watcher (HS2-N16R1M).
+pub const CREDENTIAL_WAKE_FILE: &str = "credentials-changed";
 pub const REGISTRY_SCHEMA: u32 = 1;
 /// The credential-store account prefix: `remote-change.<connection id>`.
 pub const CREDENTIAL_PREFIX: &str = "remote-change.";
@@ -249,6 +251,17 @@ impl Default for Registry {
 
 pub fn registry_path(home: &Path) -> PathBuf {
     home.join(REGISTRY_DIR).join(REGISTRY_FILE)
+}
+
+/// Replace even on an idempotent retry: the preceding credential write may have succeeded
+/// while its notification failed. No account, value or digest belongs in this marker.
+pub(super) fn wake_credentials(home: &Path) -> std::io::Result<()> {
+    let directory = home.join(REGISTRY_DIR);
+    let staged = tempfile::Builder::new()
+        .prefix(".credential-wake-")
+        .tempfile_in(&directory)?;
+    staged.as_file().sync_all()?;
+    hotsheet_sync::files::persist(staged, directory.join(CREDENTIAL_WAKE_FILE)).map(|_| ())
 }
 
 impl Registry {

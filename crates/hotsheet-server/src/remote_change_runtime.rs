@@ -140,7 +140,16 @@ impl RemoteChanges {
                             owner.reconcile(registry);
                         }
                     }
-                    () = listener.health_changed.notified() => {}
+                    () = listener.health_changed.notified() => {
+                        // HS2-N16R1M: a credential wake can precede terminal refusal.
+                        // Reconcile on the terminal event too, without polling or retrying
+                        // unchanged credentials. Hub::reload preserves healthy workers.
+                        if owner.hub.as_ref().is_some_and(|hub| hub.health().values().any(|health| {
+                            matches!(health, Health::AuthFailed { .. } | Health::Misconfigured { .. })
+                        })) {
+                            status.registry_changed.notify_one();
+                        }
+                    }
                 }
                 status.publish(state.realtime(), owner.snapshot());
             }
@@ -193,7 +202,13 @@ impl RegistryWatch {
         delivery.as_ref().map_or(true, |event| {
             event.need_rescan()
                 || event.paths.iter().any(|path| {
-                    path == &self.path || path == &self.canonical_path || path == &self.directory
+                    path == &self.path
+                        || path == &self.canonical_path
+                        || path == &self.directory
+                        || path == &self.directory.join(registry::CREDENTIAL_WAKE_FILE)
+                        || self.path.parent().is_some_and(|parent| {
+                            path == &parent.join(registry::CREDENTIAL_WAKE_FILE)
+                        })
                 })
         })
     }

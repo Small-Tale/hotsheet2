@@ -95,7 +95,12 @@ supervised thread per connection, and reports a typed `Health` per connection: `
 - **Terminal failures.** A refused credential, a bad configuration, a missing credential or a
   plugin this build lacks stops the connection until it changes; it does not loop. Storing or
   replacing its credential (`connection secret`) counts as a change: the next `reload()` starts
-  it again (HS2-01JYGJ).
+  it again (HS2-01JYGJ). The credential workflow wakes the existing native watcher with an
+  atomically replaced, empty `remote-change/credentials-changed` marker (HS2-N16R1M).
+  It leaves the registry bytes unchanged and carries no credential, account or digest.
+  A terminal health event also reconciles credentials, covering a rotation that arrives
+  before the old connection reports refusal. Duplicate wakes and unchanged credentials
+  do not retry a failed connection; healthy connections remain running.
 - **Reload.** `reload()` re-reads the registry: an unchanged connection is left alone, one whose
   definition or channel set changed restarts, one nothing is bound to stops and reads `idle`, and a
   source that lost its bindings has its held hints forgotten.
@@ -138,6 +143,11 @@ the registry's change (`created`, `updated`, `unchanged`, `removed`, `absent`).
 At most 256 bindings and 16 refs per binding; a setting value is at most 1024 printable characters;
 a credential at most 4096. A damaged registry stops every command that would write it. A service
 outage never affects Git sync, which keeps its own schedule.
+
+If a credential operation succeeds but publishing its local wake fails, the command reports
+the partial success and asks the caller to repeat the same operation. An unchanged retry
+still publishes the empty marker. Invalid input or a refused credential-store operation
+publishes no marker. No credential value is included in the notification failure.
 
 ## 37.8 Status
 

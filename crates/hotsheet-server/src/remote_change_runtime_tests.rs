@@ -48,7 +48,12 @@ impl ChangeAdapter for Adapter {
     ) -> Result<(), AdapterError> {
         self.starts.fetch_add(1, Ordering::SeqCst);
         assert!(context.credential.is_some());
-        if channels == ["refused"] {
+        if channels == ["refused"]
+            || context
+                .credential
+                .as_ref()
+                .is_some_and(|value| value.expose() == "synthetic-refused")
+        {
             return Err(AdapterError::Auth(CREDENTIAL.to_owned()));
         }
         self.running.fetch_add(1, Ordering::SeqCst);
@@ -63,6 +68,254 @@ impl ChangeAdapter for Adapter {
     fn test(&self, _context: &ConnectionContext) -> Result<(), AdapterError> {
         Ok(())
     }
+}
+
+#[derive(Default)]
+struct MutableSecrets(Mutex<BTreeMap<String, String>>);
+
+impl SecretStore for MutableSecrets {
+    fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+        Ok(self.0.lock_or_recover().get(account).cloned())
+    }
+    fn set(&self, account: &str, value: &str) -> Result<(), SecretError> {
+        self.0
+            .lock_or_recover()
+            .insert(account.to_owned(), value.to_owned());
+        Ok(())
+    }
+    fn delete(&self, account: &str) -> Result<bool, SecretError> {
+        Ok(self.0.lock_or_recover().remove(account).is_some())
+    }
+}
+
+#[derive(Default)]
+struct DelayedRefusal {
+    adapter: Adapter,
+    entered: Notify,
+    release: (Mutex<bool>, std::sync::Condvar),
+}
+
+impl ChangeAdapter for DelayedRefusal {
+    fn descriptor(&self) -> AdapterDescriptor {
+        self.adapter.descriptor()
+    }
+    fn test(&self, context: &ConnectionContext) -> Result<(), AdapterError> {
+        self.adapter.test(context)
+    }
+    fn run(
+        &self,
+        context: &ConnectionContext,
+        channels: &[String],
+        emit: &mut dyn FnMut(Event),
+        stop: &AtomicBool,
+    ) -> Result<(), AdapterError> {
+        if context
+            .credential
+            .as_ref()
+            .is_some_and(|value| value.expose() == "synthetic-refused")
+        {
+            self.entered.notify_one();
+            let (released, timeout) = self
+                .release
+                .1
+                .wait_timeout_while(
+                    self.release.0.lock().unwrap(),
+                    REAL_STREAM_TEST_BOUND,
+                    |released| !*released,
+                )
+                .unwrap();
+            assert!(
+                *released && !timeout.timed_out(),
+                "test must release the held refusal"
+            );
+        }
+        self.adapter.run(context, channels, emit, stop)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_n16r1m_rotation_before_terminal_refusal_recovers_without_another_write() {
+    use hotsheet_notify::remote_change::workflow::Workflow;
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("home");
+    let secrets = Arc::new(MutableSecrets::default());
+    let adapter = Arc::new(DelayedRefusal::default());
+    let adapters: Vec<Arc<dyn ChangeAdapter>> = vec![adapter.clone()];
+    let workflow = Workflow {
+        home: &home,
+        adapters: &adapters,
+        secrets: secrets.as_ref(),
+    };
+    workflow
+        .add_connection(CONNECTION, "scripted", BTreeMap::new())
+        .unwrap();
+    workflow
+        .set_secret(CONNECTION, Some("synthetic-refused"))
+        .unwrap();
+    workflow
+        .bind(
+            SOURCE,
+            CONNECTION,
+            "ready",
+            RepoIdentity {
+                id: Some(123),
+                full_name: None,
+            },
+            vec![],
+        )
+        .unwrap();
+    let store = FsStore::init(directory.path().join("store"), &StoreMetadata::new("TEST")).unwrap();
+    let state = AppState::new(store, "synthetic-server-secret".to_owned())
+        .unwrap()
+        .with_machine_home(&home);
+    let task = state.remote_changes.start_with(
+        state.clone(),
+        home.clone(),
+        adapters.clone(),
+        secrets.clone(),
+        Arc::default(),
+    );
+    tokio::time::timeout(REAL_STREAM_TEST_BOUND, adapter.entered.notified())
+        .await
+        .unwrap();
+    workflow.set_secret(CONNECTION, Some(CREDENTIAL)).unwrap();
+    workflow
+        .add_connection("barrier", "scripted", BTreeMap::new())
+        .unwrap();
+    // Deliver exactly one wake before refusal. The separate native-watch case covers
+    // OS delivery; no delayed duplicate filesystem event can rescue this ordering.
+    state.remote_changes.registry_changed.notify_one();
+    latest_snapshot(
+        &state,
+        "credential reload before terminal refusal",
+        |snapshot| {
+            snapshot["connections"]["barrier"]["state"] == "idle"
+                && snapshot["connections"][CONNECTION]["state"] == "connecting"
+        },
+    )
+    .await;
+    *adapter.release.0.lock().unwrap() = true;
+    adapter.release.1.notify_all();
+    latest_health(&state, "connected").await;
+    assert_eq!(adapter.adapter.starts.load(Ordering::SeqCst), 2);
+    state.begin_stopping();
+    tokio::time::timeout(REAL_STREAM_TEST_BOUND, task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(adapter.adapter.running.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_n16r1m_credential_workflow_wakes_native_watch_and_preserves_healthy_connection() {
+    use hotsheet_notify::remote_change::workflow::Workflow;
+    use hotsheet_ticketing::claim_backends::Change;
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("home");
+    let secrets = Arc::new(MutableSecrets::default());
+    let adapter = Arc::new(Adapter::default());
+    let adapters: Vec<Arc<dyn ChangeAdapter>> = vec![adapter.clone()];
+    let workflow = Workflow {
+        home: &home,
+        adapters: &adapters,
+        secrets: secrets.as_ref(),
+    };
+    for id in [CONNECTION, "healthy"] {
+        workflow
+            .add_connection(id, "scripted", BTreeMap::new())
+            .unwrap();
+        workflow
+            .bind(
+                SOURCE,
+                id,
+                "ready",
+                RepoIdentity {
+                    id: Some(123),
+                    full_name: None,
+                },
+                vec![],
+            )
+            .unwrap();
+    }
+    workflow.set_secret("healthy", Some(CREDENTIAL)).unwrap();
+    let registry_bytes = std::fs::read(registry::registry_path(&home)).unwrap();
+    let store = FsStore::init(directory.path().join("store"), &StoreMetadata::new("TEST")).unwrap();
+    let state = AppState::new(store, "synthetic-server-secret".to_owned())
+        .unwrap()
+        .with_machine_home(&home);
+    state.start_job_watcher().unwrap();
+    let task = state.remote_changes.start_with(
+        state.clone(),
+        home.clone(),
+        adapters.clone(),
+        secrets.clone(),
+        Arc::default(),
+    );
+    latest_snapshot(
+        &state,
+        "missing credential and healthy control",
+        |snapshot| {
+            snapshot["connections"][CONNECTION]["state"] == "misconfigured"
+                && snapshot["connections"]["healthy"]["state"] == "connected"
+        },
+    )
+    .await;
+    assert_eq!(adapter.starts.load(Ordering::SeqCst), 1);
+
+    assert_eq!(
+        workflow
+            .set_secret(CONNECTION, Some("synthetic-refused"))
+            .unwrap(),
+        Change::Created
+    );
+    latest_health(&state, "auth_failed").await;
+    assert_eq!(adapter.starts.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        workflow
+            .set_secret(CONNECTION, Some("synthetic-refused"))
+            .unwrap(),
+        Change::Unchanged
+    );
+    assert_eq!(
+        workflow.set_secret(CONNECTION, Some(CREDENTIAL)).unwrap(),
+        Change::Updated
+    );
+    let recovered = latest_health(&state, "connected").await;
+    assert_eq!(adapter.starts.load(Ordering::SeqCst), 3);
+    assert_eq!(adapter.running.load(Ordering::SeqCst), 2);
+    assert!(!recovered.to_string().contains(CREDENTIAL));
+    assert!(
+        std::fs::read(
+            home.join(registry::REGISTRY_DIR)
+                .join(registry::CREDENTIAL_WAKE_FILE)
+        )
+        .unwrap()
+        .is_empty()
+    );
+    assert_eq!(
+        std::fs::read(registry::registry_path(&home)).unwrap(),
+        registry_bytes
+    );
+
+    workflow
+        .set_secret("healthy", Some("synthetic-healthy-rotation"))
+        .unwrap();
+    // A registry observation is a causal barrier after the healthy rotation. It must
+    // preserve both live connections through the same reconciliation path.
+    workflow
+        .add_connection("unbound", "scripted", BTreeMap::new())
+        .unwrap();
+    latest_snapshot(&state, "post-rotation reconciliation", |snapshot| {
+        snapshot["connections"]["unbound"]["state"] == "idle"
+    })
+    .await;
+    assert_eq!(adapter.starts.load(Ordering::SeqCst), 3);
+    state.begin_stopping();
+    tokio::time::timeout(REAL_STREAM_TEST_BOUND, task)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(adapter.running.load(Ordering::SeqCst), 0);
 }
 
 struct Secrets;
