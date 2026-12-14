@@ -19,7 +19,6 @@
     "crates/hotsheet-cli/src/dispatch/setup.rs": 4,
     "crates/hotsheet-cli/src/dispatch/store.rs": 1,
     "crates/hotsheet-cli/src/main.rs": 1,
-    "crates/hotsheet-coordination/src/coordination/wait.rs": 1,
     "crates/hotsheet-extsync/src/github_device.rs": 1,
     "crates/hotsheet-extsync/src/github.rs": 1,
     "crates/hotsheet-extsync/src/gitlab.rs": 1,
