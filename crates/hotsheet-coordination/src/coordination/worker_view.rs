@@ -588,7 +588,7 @@ impl Coordinator {
         let watcher = self.proven_watcher(
             &watched,
             move |event: Delivery| {
-                let _ = sender.send(Wake::Event(event));
+                let _ = sender.send(Wake::Event(event)); // the receiver may be gone; nothing to tell
             },
             move |_| {
                 let _ = status.send(Wake::Status); // the receiver may be gone; nothing to tell

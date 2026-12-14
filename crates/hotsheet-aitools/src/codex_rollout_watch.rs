@@ -685,7 +685,7 @@ pub fn watch_rollout(
                             let wake = append_wake.clone();
                             // Without it the FSEvents subscription still reports closes.
                             _appends = crate::vnode_watch::VnodeWatch::start(path, move || {
-                                let _ = wake.send(Wake::Changed);
+                                let _ = wake.send(Wake::Changed); // the receiver may be gone; nothing to tell
                             })
                             .ok();
                         }
