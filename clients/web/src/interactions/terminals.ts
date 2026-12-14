@@ -6,6 +6,7 @@ import { createScope } from 'kerfjs/scope';
 
 import { type AiLaunchSelection, Api } from '../api';
 import { browserRandomId } from '../browser-id';
+import { TERMINAL_FIT_STORAGE_KEYS } from '../browser-storage';
 import { type ProjectCloseDialogState } from '../components/project-close-dialog';
 import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/project-restore-error';
 import { type AppTabKind, type AppTabMenuState } from '../components/project-tab-context-menu';
@@ -361,19 +362,19 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
         direction = data(target).zoomDirection as 'in' | 'out';
       if (drawer) {
         terminalDrawerFitHigh.value = adjustTerminalFit(terminalDrawerFitHigh.value, basis, direction);
-        localStorage.setItem('hotsheet.terminals.drawer-fit-high', String(terminalDrawerFitHigh.value));
+        localStorage.setItem(TERMINAL_FIT_STORAGE_KEYS.drawerHigh, String(terminalDrawerFitHigh.value));
       } else if (phone) {
         terminalFitPhone.value = Math.min(
           TERMINAL_GRID_MAX_PHONE,
           adjustTerminalFit(terminalFitPhone.value, 'across', direction),
         );
-        localStorage.setItem('hotsheet.terminals.fit-phone', String(terminalFitPhone.value));
+        localStorage.setItem(TERMINAL_FIT_STORAGE_KEYS.phone, String(terminalFitPhone.value));
       } else if (basis === 'across') {
         terminalFitAcross.value = adjustTerminalFit(terminalFitAcross.value, basis, direction);
-        localStorage.setItem('hotsheet.terminals.fit-across', String(terminalFitAcross.value));
+        localStorage.setItem(TERMINAL_FIT_STORAGE_KEYS.across, String(terminalFitAcross.value));
       } else {
         terminalFitHigh.value = adjustTerminalFit(terminalFitHigh.value, basis, direction);
-        localStorage.setItem('hotsheet.terminals.fit-high', String(terminalFitHigh.value));
+        localStorage.setItem(TERMINAL_FIT_STORAGE_KEYS.high, String(terminalFitHigh.value));
       }
     }),
   );
