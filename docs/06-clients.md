@@ -7382,8 +7382,11 @@ A selected machine that disappears falls back to This Computer.
 
 ### Layout
 
-Both rails stay, like the other dashboards. On a phone, the rails are overlays opened from the
-toolbar.
+Wide layouts keep both Systems rails. On a phone, the toolbar opens the Machines sidebar as an
+overlay. Activating a machine row selects that machine, closes the sidebar, and pushes Machine
+Details onto the compact Workbench stack (HS2-AZTESX, HS2-R3J2E7). The toolbar keeps the selected
+machine’s name and kind. Toolbar Back, browser Back, or Escape when no other control owns it
+returns to the selected machine’s Systems workspace.
 
 - **Left rail (`SystemsSidebar`).** Two sections:
   - **Machines:** one Kerf `ListItem` per machine, with its kind and running AI sessions. A

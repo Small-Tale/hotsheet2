@@ -8,6 +8,13 @@ import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
 import { isRecord, stringArray, tryParseJson } from '../src/json-value';
 import { SYSTEMS_CAPACITY_TOPIC } from '../src/realtime-protocol';
 import { hostHealthFixture, LONG_PROCESS_NAME } from '../src/ux-demo/host-health-fixtures';
+import {
+  assertPhoneInspectorRoundTrips,
+  expectPhoneLayoutSettled,
+  phoneBack,
+  phoneStack,
+  phoneTopView,
+} from './phone-stack';
 import { setLeftRail } from './project-sidebar-layout';
 import { openUpstreamSocket, proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -713,6 +720,93 @@ test('HS2-DR0ZSQ Systems keeps both rails and its layout from wide to phone and 
       await page.emulateMedia({ colorScheme: scheme });
       await capture(page, `hs2-cmxkk2-unreachable-1440-${scheme}`);
     }
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-R3J2E7 a phone machine row opens and pops its Systems details', async ({ page }) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    const { apiPath } = await openMachines(page, server);
+    // Test a long display name while keeping host names and disk paths synthetic in the captures.
+    const health = hostHealthFixture();
+    const localName = 'Synthetic development machine for compact navigation and very long display names';
+    await page.route(
+      (url) => url.pathname === `${apiPath}/host-health`,
+      (route) => route.fulfill({ json: { ...health, host: { ...health.host, name: localName } } }),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('[data-tab-kind="project"][data-location="remote"]')).toHaveCount(1);
+    const dashboards = page.locator('[aria-label="Global Dashboards"]').first();
+    await dashboards.getByRole('button', { name: 'Systems', exact: true }).click();
+    const view = page.locator('[data-component="systems-view"]');
+    const rail = page.locator('#app-right-rail');
+    const wideInspector = rail.locator('[data-component="systems-inspector"]');
+    const wideTitle = rail.locator('[data-toolbar-text-title]');
+    const paired = `remote:${BINDING}`;
+    await expect(wideInspector).toHaveAttribute('data-machine-id', 'local');
+    await machineRow(page, paired).click();
+    await expect(wideInspector).toHaveAttribute('data-machine-id', paired);
+    await expect(wideTitle).toHaveText('Build Host');
+    await machineRow(page, 'local').click();
+    await expect(wideInspector).toHaveAttribute('data-machine-id', 'local');
+    await expect(wideTitle).toHaveText(localName);
+    await capture(page, 'hs2-r3j2e7-wide-before');
+
+    const showSidebar = page.getByRole('button', { name: 'Show Systems Sidebar', exact: true });
+    const top = phoneTopView(page);
+    const toolbar = phoneStack(page).locator('[data-nav-stack-chrome]:not([data-nav-chrome-copy])');
+    const back = phoneBack(page);
+    for (const [width, machine, name, kind] of [
+      [768, paired, 'Build Host', 'Paired Remote'],
+      [390, 'local', localName, 'This Computer'],
+    ] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await expectPhoneLayoutSettled(page);
+      const title = toolbar.locator('[data-toolbar-text-title]').and(toolbar.getByText(name, { exact: true }));
+      await assertPhoneInspectorRoundTrips(page, {
+        open: async () => {
+          await showSidebar.click();
+          await machineRow(page, machine).click();
+          await expect(view).toHaveAttribute('data-machine-id', machine);
+          await expect(top).toHaveAttribute('data-nav-key', 'inspector', { timeout: 8_000 });
+          await expect(page.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'true');
+          await expect(page.locator('.app-shell__scrim')).toHaveCount(0);
+          await expect(title).toHaveText(name);
+          await expect(toolbar.getByText(kind, { exact: true })).toBeVisible();
+          await expect(back).toHaveAccessibleName('Back to Systems');
+          await expect
+            .poll(
+              async () => {
+                const [backBounds, titleBounds] = await Promise.all([back.boundingBox(), title.boundingBox()]);
+                if (!backBounds || !titleBounds) return Infinity;
+                return Math.max(
+                  backBounds.x + backBounds.width - titleBounds.x,
+                  titleBounds.x + titleBounds.width - width,
+                );
+              },
+              { timeout: 8_000 },
+            )
+            .toBeLessThanOrEqual(1);
+        },
+        content: top
+          .locator(`[data-component="systems-inspector"][data-machine-id="${machine}"]`)
+          .getByRole('region', { name: 'Admission by Project' }),
+        parent: showSidebar,
+        capture: `systems-machine-${width}`,
+      });
+      await expect(view).toHaveAttribute('data-machine-id', machine);
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(wideInspector).toHaveAttribute('data-machine-id', 'local');
+    await expect(machineRow(page, 'local')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#app-left-rail')).toHaveAttribute('data-collapsed', 'false');
+    await expect(wideTitle).toHaveText(localName);
+    await capture(page, 'hs2-r3j2e7-wide-return');
   } finally {
     await server.stop(page);
   }
