@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { REGISTERED_PROJECTS_PATH, type RegisteredProject } from '../registered-projects-model';
 import { createRegisteredProjects } from './registered-projects';
@@ -122,6 +122,40 @@ describe('HS2-R806FZ registered projects controller', () => {
     expect(projects.state.value).toBe('ready');
     expect(projects.message.value).toBe('');
     expect(notices).toEqual([]);
+  });
+
+  it.each([200, 502])('ignores a pre-close %i response after a newer list is shown on reopen', async (status) => {
+    vi.useFakeTimers();
+    try {
+      const replies: Array<(response: Response) => void> = [];
+      const request = vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => replies.push(resolve)));
+      const notify = vi.fn();
+      const projects = createRegisteredProjects({ request, notify });
+      projects.start();
+      projects.stop();
+      projects.start();
+      expect(projects.state.value).toBe('loading');
+      expect(replies).toHaveLength(2);
+      const [old, reopened] = replies;
+      reopened(Response.json(sample()));
+      await vi.advanceTimersByTimeAsync(0);
+      const fresh = projects.list.value;
+      expect(fresh?.map((row) => row.id)).toEqual(['api-1', 'web-2']);
+      expect(projects.state.value).toBe('ready');
+
+      old(Response.json(status === 200 ? [] : { error: 'superseded host read' }, { status }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(projects.list.value).toBe(fresh);
+      expect(projects.state.value).toBe('ready');
+      expect(projects.message.value).toBe('');
+      expect(notify).not.toHaveBeenCalled();
+      expect(request.mock.calls).toEqual([
+        [REGISTERED_PROJECTS_PATH, { credentials: 'same-origin' }],
+        [REGISTERED_PROJECTS_PATH, { credentials: 'same-origin' }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('ignores a load that finishes after the category closed, and a repeated removal while busy', async () => {
