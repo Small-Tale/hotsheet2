@@ -39,7 +39,15 @@ fn hs2_h0mf53_real_cli_parsing_and_coordination_fit_a_small_entry_stack() {
         "{}",
         String::from_utf8_lossy(&help.stderr)
     );
-    assert!(String::from_utf8_lossy(&help.stdout).contains("coordination"));
+    let help = String::from_utf8_lossy(&help.stdout);
+    assert!(help.contains("coordination"));
+    // HS2-8G46MJ: only the root gets the grouped help presentation.
+    assert!(help.contains("\nClaims and coordination:\n"));
+    let nested = run(&["coordination", "--help"]);
+    assert!(nested.status.success());
+    let nested = String::from_utf8_lossy(&nested.stdout);
+    assert!(nested.contains("\nCommands:\n"));
+    assert!(!nested.contains("\nClaims and coordination:\n"));
     let invalid = run(&["--not-a-real-option"]);
     assert_eq!(invalid.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("unexpected argument"));
