@@ -66,17 +66,118 @@ describe('HS2-H4REBS remote server address', () => {
     expect(calls[0]?.[2]).toEqual({ ca_pem: undefined, client_certificate_pem: undefined, client_key_pem: undefined });
   });
 
-  it('refuses a pairing answer without a valid server id or challenge', async () => {
+  it('refuses a pairing answer without a valid server id, challenge, or expiry', async () => {
     for (const answer of [
       { id: 'ABCD1234', challenge: 'c', server_id: 'not-a-ulid', expires_at: 9e9 },
       { id: 'ABCD1234', challenge: '', server_id: SERVER_ID, expires_at: 9e9 },
       { id: '', challenge: 'c', server_id: SERVER_ID, expires_at: 9e9 },
+      { id: 'ABCD1234', challenge: 'c', server_id: SERVER_ID, expires_at: 'not-a-timestamp' },
+      { id: 'ABCD1234', challenge: 'c', server_id: SERVER_ID, expires_at: 0 },
     ]) {
       vi.mocked(remoteRequest).mockResolvedValueOnce(Response.json(answer));
       await expect(
         beginRemotePairing('https://peer.example.ts.net', 'Synthetic', 'http://127.0.0.1:4174'),
       ).rejects.toThrow('This server is not a compatible Hot Sheet 2 peer.');
     }
+  });
+});
+
+describe('HS2-TY4B90 desktop pairing admission', () => {
+  const now = 1_800_000_000_000;
+  const address = 'https://peer.example.test';
+  const browserOrigin = 'http://127.0.0.1:4174';
+  const full = 'Too many pairings are waiting. Try again after one finishes or expires.';
+  const answer = (expiresAt: number) =>
+    Response.json({
+      id: 'synthetic-approval',
+      challenge: 'synthetic-challenge',
+      server_id: SERVER_ID,
+      expires_at: expiresAt,
+    });
+
+  const isolatedPairing = async () => {
+    vi.resetModules();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    return import('./host');
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it('reserves the in-flight slots, refuses before contacting a peer, and releases a failed start', async () => {
+    const { beginRemotePairing } = await isolatedPairing();
+    const start = () => beginRemotePairing(address, 'Synthetic', browserOrigin);
+    let releasePeerReplies!: () => void;
+    const peerRepliesReady = new Promise<void>((resolve) => {
+      releasePeerReplies = resolve;
+    });
+    const request = vi.mocked(remoteRequest);
+    request
+      .mockImplementationOnce(async () => {
+        await peerRepliesReady;
+        return new Response(null, { status: 503 });
+      })
+      .mockImplementation(async () => {
+        await peerRepliesReady;
+        return answer(now / 1_000 + 900);
+      });
+
+    const failed = expect(start()).rejects.toThrow('Remote server returned 503');
+    const waiting = Promise.all(Array.from({ length: 63 }, start));
+    const overflow = start().then(
+      () => undefined,
+      (error: unknown) => (error instanceof Error ? error.message : undefined),
+    );
+    releasePeerReplies();
+    await failed;
+    await waiting;
+    expect(await overflow).toBe(full);
+    expect(request).toHaveBeenCalledTimes(64);
+    await start();
+    expect(request).toHaveBeenCalledTimes(65);
+    await expect(start()).rejects.toThrow(full);
+    expect(request).toHaveBeenCalledTimes(65);
+  });
+
+  it('prunes an expired handle at admission and leaves a live approval retryable', async () => {
+    const { beginRemotePairing, finishRemotePairing } = await isolatedPairing();
+    const start = () => beginRemotePairing(address, 'Synthetic', browserOrigin);
+    const request = vi.mocked(remoteRequest);
+    request.mockResolvedValueOnce(answer(now / 1_000 + 1)).mockImplementation(async () => answer(now / 1_000 + 900));
+
+    const expired = await start();
+    const [live] = await Promise.all(Array.from({ length: 63 }, start));
+    vi.setSystemTime(now + 1_000);
+    await start();
+    expect(request).toHaveBeenCalledTimes(65);
+    vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'local');
+    const { createDevApp } = await import('../dev-server');
+    const bridge = createDevApp('local-host');
+    const fullResponse = await bridge.request(`${browserOrigin}/__hotsheet/remotes/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ address, label: 'Synthetic' }),
+    });
+    expect(fullResponse.status).toBe(400);
+    expect(await fullResponse.json()).toEqual({ error: full });
+    const expiredResponse = await bridge.request(`${browserOrigin}/__hotsheet/remotes/pair/${expired.handle}/redeem`, {
+      method: 'POST',
+    });
+    expect(expiredResponse.status).toBe(409);
+    expect(await expiredResponse.json()).toEqual({ error: 'Pairing expired. Start again.' });
+    expect(request).toHaveBeenCalledTimes(65);
+
+    request.mockImplementation(async () => new Response(null, { status: 409 }));
+    await expect(finishRemotePairing(live.handle)).rejects.toThrow('Approval is pending or expired on the host Mac.');
+    await expect(finishRemotePairing(live.handle)).rejects.toThrow('Approval is pending or expired on the host Mac.');
+    expect(request).toHaveBeenCalledTimes(67);
+    expect(request.mock.calls.slice(-2).map(([url]) => url.toString())).toEqual([
+      `${address}/remote-auth/redeem`,
+      `${address}/remote-auth/redeem`,
+    ]);
   });
 });
 

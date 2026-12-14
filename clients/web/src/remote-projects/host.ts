@@ -72,7 +72,9 @@ export interface RemoteTlsFiles {
   keyFile?: string;
 }
 
-const pendingPairs = new Map<string, PendingPair>();
+// A reserved entry counts toward the limit before a peer has issued a challenge (HS2-TY4B90).
+const pendingPairs = new Map<string, PendingPair | undefined>();
+const MAX_PENDING_PAIRINGS = 64;
 const MAX_CLI_OUTPUT = 2 * 1024 * 1024;
 
 /** `HOTSHEET_CLI_BIN`, else the checkout's debug CLI; a blank override counts as unset (HS2-GVSJ5Y). */
@@ -303,6 +305,19 @@ async function remoteJson<T>(origin: string, path: string, options: RequestInit 
   return JSON.parse(body) as T;
 }
 
+function reservePendingPair(): string {
+  const now = Date.now();
+  for (const [handle, pending] of pendingPairs) {
+    if (pending && pending.expiresAt * 1_000 <= now) pendingPairs.delete(handle);
+  }
+  if (pendingPairs.size >= MAX_PENDING_PAIRINGS) {
+    throw new Error('Too many pairings are waiting. Try again after one finishes or expires.');
+  }
+  const handle = randomUUID();
+  pendingPairs.set(handle, undefined);
+  return handle;
+}
+
 export async function beginRemotePairing(
   address: string,
   label: string,
@@ -311,51 +326,61 @@ export async function beginRemotePairing(
   reviewId?: string,
 ) {
   const origin = normalizeRemoteAddress(address);
-  const review = reviewId
-    ? (await listRemoteServers()).find((server) => server.id === reviewId && !server.revoked)
-    : undefined;
-  if (reviewId && !review) throw new Error('The server binding is no longer approved.');
-  const tls = await readTlsFiles(tlsFiles);
-  // Without a CA path the peer must present a publicly trusted certificate, such as a Tailscale
-  // Serve name; a CA path pins its private authority instead (HS2-H4REBS).
-  // The pairing answer names the server it came from. `/remote-identity` stays behind
-  // authentication (docs/08 §8.2.1): the CLI's registration reads it with the approved session and
-  // refuses a peer whose authenticated id differs from this one (HS2-H4REBS).
-  const pairing = await remoteJson<{ id: string; challenge: string; server_id: string; expires_at: number }>(
-    origin,
-    '/remote-auth/pair',
-    {
-      method: 'POST',
-      headers: { origin: browserOrigin, 'content-type': 'application/json' },
-      body: JSON.stringify({ label }),
-    },
-    tls,
-  );
-  if (
-    typeof pairing.server_id !== 'string' ||
-    !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(pairing.server_id) ||
-    !pairing.id ||
-    !pairing.challenge
-  )
-    throw new Error('This server is not a compatible Hot Sheet 2 peer.');
-  const handle = randomUUID();
-  pendingPairs.set(handle, {
-    origin,
-    browserOrigin,
-    label,
-    id: pairing.id,
-    expectedServerId: pairing.server_id,
-    challenge: pairing.challenge,
-    expiresAt: pairing.expires_at,
-    tls,
-    review,
-  });
-  return { handle, approvalId: pairing.id, serverId: pairing.server_id, origin, label };
+  const handle = reservePendingPair();
+  try {
+    const review = reviewId
+      ? (await listRemoteServers()).find((server) => server.id === reviewId && !server.revoked)
+      : undefined;
+    if (reviewId && !review) throw new Error('The server binding is no longer approved.');
+    const tls = await readTlsFiles(tlsFiles);
+    // Without a CA path the peer must present a publicly trusted certificate, such as a Tailscale
+    // Serve name; a CA path pins its private authority instead (HS2-H4REBS).
+    // The pairing answer names the server it came from. `/remote-identity` stays behind
+    // authentication (docs/08 §8.2.1): the CLI's registration reads it with the approved session and
+    // refuses a peer whose authenticated id differs from this one (HS2-H4REBS).
+    const pairing = await remoteJson<{ id: string; challenge: string; server_id: string; expires_at: number }>(
+      origin,
+      '/remote-auth/pair',
+      {
+        method: 'POST',
+        headers: { origin: browserOrigin, 'content-type': 'application/json' },
+        body: JSON.stringify({ label }),
+      },
+      tls,
+    );
+    if (
+      typeof pairing.server_id !== 'string' ||
+      !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(pairing.server_id) ||
+      !pairing.id ||
+      !pairing.challenge ||
+      !Number.isSafeInteger(pairing.expires_at) ||
+      pairing.expires_at * 1_000 <= Date.now()
+    )
+      throw new Error('This server is not a compatible Hot Sheet 2 peer.');
+    pendingPairs.set(handle, {
+      origin,
+      browserOrigin,
+      label,
+      id: pairing.id,
+      expectedServerId: pairing.server_id,
+      challenge: pairing.challenge,
+      expiresAt: pairing.expires_at,
+      tls,
+      review,
+    });
+    return { handle, approvalId: pairing.id, serverId: pairing.server_id, origin, label };
+  } catch (error) {
+    pendingPairs.delete(handle);
+    throw error;
+  }
 }
 
 export async function finishRemotePairing(handle: string) {
   const pending = pendingPairs.get(handle);
-  if (!pending || pending.expiresAt * 1_000 <= Date.now()) throw new Error('Pairing expired. Start again.');
+  if (!pending || pending.expiresAt * 1_000 <= Date.now()) {
+    if (pending) pendingPairs.delete(handle);
+    throw new Error('Pairing expired. Start again.');
+  }
   const response = await remoteRequest(
     new URL('/remote-auth/redeem', pending.origin),
     {
