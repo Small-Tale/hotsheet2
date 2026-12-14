@@ -1054,6 +1054,72 @@ fn hs2_g8nxnc_saved_view_rules_forward_only_tickets_in_the_view() {
             .is_err(),
         "only the docs ticket's start is in the view"
     );
+
+    // HS2-SR4VEK: only history from the checkout named by the view is evidence.
+    let other_project = root.join("other-project");
+    std::fs::create_dir(&other_project).unwrap();
+    hotsheet_ticketing::checkouts::CheckoutRegistry::new(env.home.join("checkouts.json"))
+        .register(&other_project, None, None, vec![store.clone()])
+        .unwrap();
+    let create = |title| {
+        slug(
+            tickets()
+                .args(["new", title])
+                .assert()
+                .success()
+                .get_output()
+                .stdout
+                .clone(),
+        )
+    };
+    let referenced = create("Has a commit in the saved view checkout");
+    let unrelated = create("Has a commit only in another checkout");
+    for (repository, ticket) in [(&project, &referenced), (&other_project, &unrelated)] {
+        hotsheet_ticketing::git::run_at(repository, &["init", "--quiet", "--template="]).unwrap();
+        hotsheet_ticketing::git::run_at(
+            repository,
+            &[
+                "-c",
+                "user.name=Synthetic Fixture",
+                "-c",
+                "user.email=fixture@example.test",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                &format!("{ticket} code change"),
+            ],
+        )
+        .unwrap();
+    }
+    hotsheet_ticketing::saved_views::replace(
+        &checkout.settings(),
+        &[hotsheet_ticketing::saved_views::SavedView {
+            id: "started-docs".into(),
+            name: "Started docs".into(),
+            query: "is:started AND has:commit".into(),
+        }],
+    )
+    .unwrap();
+    for ticket in [&unrelated, &referenced] {
+        tickets()
+            .args(["edit", ticket, "--status", "started"])
+            .assert()
+            .success();
+    }
+    let request = received
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .unwrap();
+    let body: Value = serde_json::from_str(&request.body).unwrap();
+    assert_eq!(body["title"], format!("{referenced} is now Started"));
+    assert!(
+        received
+            .recv_timeout(std::time::Duration::from_millis(800))
+            .is_err(),
+        "the second checkout may not supply evidence for the selected saved view"
+    );
 }
 
 #[test]

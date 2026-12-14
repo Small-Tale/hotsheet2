@@ -6,6 +6,7 @@
 //! from the same `crate::transitions` the server uses. A notification problem never
 //! fails the write: it is reported on stderr and in the delivery log.
 
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,6 +15,8 @@ use crate::transitions::{Origin, TicketFlags, TicketState, transition_messages};
 use crate::{Dispatcher, EventKind, NotificationConfig, Outcome, Registry};
 use hotsheet_index::{Index, IndexError, default_index_path};
 use hotsheet_process_journal::process_liveness::pid_alive;
+use hotsheet_ticketing::git_history::local_checkout_commit_references;
+use hotsheet_ticketing::search_expression::CommitReferences;
 use hotsheet_ticketing::{FsStore, KeyRegistry, OsKeychain, TicketRow};
 
 /// The index rows a transition compares, captured before a ticket write runs.
@@ -84,6 +87,22 @@ fn flags(row: &TicketRow) -> TicketFlags {
 fn rows(store: &FsStore, index_path: &Path) -> Result<Vec<TicketRow>, IndexError> {
     Index::open_reconciled(index_path, store)?
         .query(&hotsheet_ticketing::ops::TicketQuery::default())
+}
+
+#[derive(Default)]
+struct CheckoutCommitEvidence {
+    by_root: RefCell<HashMap<PathBuf, Option<CommitReferences>>>,
+}
+
+impl CheckoutCommitEvidence {
+    fn contains(&self, root: &Path, slug: &str) -> bool {
+        self.by_root
+            .borrow_mut()
+            .entry(root.to_path_buf())
+            .or_insert_with(|| local_checkout_commit_references(root).ok())
+            .as_ref()
+            .is_some_and(|references| references.contains(slug))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -171,6 +190,7 @@ impl Watch {
             Arc::new(KeyRegistry::new(&self.home, OsKeychain)),
             Some(&self.home),
         );
+        let commit_evidence = CheckoutCommitEvidence::default();
         let mut failed = Vec::new();
         for row in &after {
             let previous = self.before.get(&row.id);
@@ -188,11 +208,11 @@ impl Watch {
             if previous == Some(&current.flags) {
                 continue;
             }
-            // HS2-G8NXNC: the full ticket is read only when a rule names a saved view. Without
-            // the server's repository scan, `has:commit` does not match here (HS2-VPG8XA).
-            let ticket = std::cell::OnceCell::new();
+            // Read the full ticket only for a named saved view (HS2-G8NXNC). A Git scan
+            // is shared for this checkout if evaluation reaches `has:commit` (HS2-SR4VEK).
+            let ticket = OnceCell::new();
             let now = time::OffsetDateTime::now_utc();
-            current.views = crate::views::memberships(&config, &linked, |_, query| {
+            current.views = crate::views::memberships(&config, &linked, |checkout, query| {
                 ticket
                     .get_or_init(|| {
                         ulid::Ulid::from_string(&row.id)
@@ -200,7 +220,11 @@ impl Watch {
                             .and_then(|id| self.store.read_ticket(&id).ok())
                     })
                     .as_ref()
-                    .is_some_and(|t| query.matches(t, now))
+                    .is_some_and(|t| {
+                        query.matches_with_commits(t, now, &|| {
+                            commit_evidence.contains(Path::new(&checkout.root), &t.slug)
+                        })
+                    })
             });
             for mut message in transition_messages(previous, &current, previous.is_none(), &origin)
             {

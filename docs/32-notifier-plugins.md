@@ -147,10 +147,14 @@ The delivery record notes `truncated` and `omitted_attachments`.
     locale-ordered dates are text. `has:`, `attachment:`, and date terms inside a Boolean
     expression are read structurally here, where the client still reads them as text
     (HS2-DE9CMP).
-  - `has:commit` (HS2-VPG8XA): the server router answers it with the same repository scan
-    as the checkout listing (the checkout's code repository has a commit whose subject or
-    `Refs:` line names the ticket), run only when the term is evaluated. Serverless CLI and
-    MCP writes have no repository scan, so for them `has:commit` never matches.
+  - `has:commit` (HS2-VPG8XA, HS2-SR4VEK) matches when a commit subject or `Refs:` line names
+    the ticket. The server router uses the checkout listing's history scan. When no live
+    server owns the store, CLI and MCP writes use the same bounded matcher at the exact
+    worktree root of the linked checkout named by the rule. They reuse one local history
+    snapshot per needed checkout in a delivery, only if Boolean evaluation reaches the term.
+    The scan reads up to 2,000 HEAD commits and 2,000 unmerged local branch and detached
+    worktree commits. A missing, non-Git or unreadable checkout supplies no evidence. The
+    serverless scan never fetches missing Git objects.
 - A channel may set `quiet_hours` (`start` and `end` as `HH:MM`, a `time_zone`, and
   `allow_errors`, default true) and `max_per_hour`. `time_zone` is an IANA name such as
   `America/New_York`, so daylight saving changes apply automatically (HS2-9T27WQ); an
