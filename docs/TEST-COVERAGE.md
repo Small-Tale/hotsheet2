@@ -4757,6 +4757,10 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
 - End to end: `clients/web/tests/instant-apply-switches.spec.ts` (real server, Chromium and WebKit, light and dark: each toggle is a switch and saves at once, across 1440, 1100, 390 and back to 1440; at every width each track starts within 2px of the text column, HS2-9DY7Q8); `clients/web/tests/providers.spec.ts` (project General, Verified column, shell history, host disks), `clients/web/tests/standby.spec.ts` (standby settings), `clients/web/tests/ux-demo.spec.ts` (settings captures) address the controls by role `switch`.
 - Manual: Inspect the Chromium and WebKit, light and dark, 1440 → 1100 → 390 → 1440 captures attached to HS2-1MSTXP and, for the aligned tracks, HS2-9DY7Q8.
 
+### Project Type spacing in Project Settings › General (HS2-72DW74)
+
+- End to end: `clients/web/tests/providers.spec.ts # HS2-72DW74` uses the production Settings view with a synthetic project in Chromium and WebKit. It measures the 24 px gap after Project Type and the 16 px gap between the remaining groups at 1440, 1100, 390, then 1440 px, in both schemes. It checks the visible Time Zone focus and the working Hide Verified switch.
+
 ### Failed instant-apply Settings saves (HS2-Q9PNG0)
 
 - Behavior: Terminal History and Automatic Grouping announce a refused write through the app toast, restore the last confirmed value, and keep the reason beside the switch. A failed read is reported in place. Writes for each switch and project are ordered, and an older read cannot overwrite a pending choice.

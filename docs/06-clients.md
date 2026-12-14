@@ -1768,7 +1768,9 @@ commands`, and the server's command saves). Switching between Archive and Delete
   General, Ticket sources, Ticket groups, Commands, Lifecycle, Permissions, and Development strategy each
   render as a separate workspace so unrelated controls do not become one long settings page.
   The project-scoped **General** category comes first and holds **Project Type**
-  (Software or Orchestration), then **Time Zone** (HS2-SZF152): a select of `UTC` and every
+  (Software or Orchestration) with its hint in a separate section. A 24 px gap precedes
+  the remaining General settings, whose groups stay 16 px apart (HS2-72DW74).
+  **Time Zone** (HS2-SZF152) is a select of `UTC` and every
   zone, labeled with the zone name and its current offset, holding the shared `time_zone` every
   due date ends in ([38](38-milestones.md) §38.3). A choice saves at once; a refused zone restores
   the saved one with the server's reason under the control, and a hand-edited unknown name shows
