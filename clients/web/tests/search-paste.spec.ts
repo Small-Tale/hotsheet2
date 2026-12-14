@@ -94,6 +94,55 @@ test('HS2-PQWZRG workspace search pastes plain text with the caret after it and 
   await page.screenshot({ path: test.info().outputPath(`hs2-pqwzrg-workspace-${browserName}-1280.png`) });
 });
 
+test('HS2-KM14VB workspace search pastes over a backward selection and can undo the paste', async ({
+  page,
+  browserName,
+}) => {
+  await openDemoProject(page);
+  await page.getByRole('button', { name: 'Search tickets' }).click();
+  const search = page.getByRole('searchbox', { name: 'Search tickets' });
+  await expect(search).toBeFocused();
+  await page.keyboard.type('abcd');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect
+    .poll(() =>
+      search.evaluate((node) => {
+        const selection = node.ownerDocument.getSelection();
+        const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+        return {
+          text: selection?.toString(),
+          backward:
+            range &&
+            !range.collapsed &&
+            selection?.focusNode === range.startContainer &&
+            selection.focusOffset === range.startOffset,
+        };
+      }),
+    )
+    .toEqual({ text: 'bc', backward: true });
+
+  await pasteRich(search, 'X');
+  await expectPlainEditor(search, 'aXd');
+  await page.keyboard.type('!');
+  await expectPlainEditor(search, 'aX!d');
+  await page.keyboard.press('ControlOrMeta+z');
+  if (browserName === 'webkit') {
+    // The native shortcut can undo back to an empty editor, which Kerf collapses.
+    const trigger = page.getByRole('button', { name: 'Search tickets' });
+    await expect(trigger).toBeVisible();
+    await expect(search).toHaveCount(0);
+    await trigger.click();
+    await expect(search).toBeFocused();
+    await expectPlainEditor(search, '');
+  } else {
+    await expectPlainEditor(search, 'aXd');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expectPlainEditor(search, 'abcd');
+  }
+});
+
 test('HS2-PQWZRG the saved view query pastes plain text that reaches its query value', async ({
   page,
   browserName,

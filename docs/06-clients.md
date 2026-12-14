@@ -4980,11 +4980,10 @@ search field keeps its single-line 1.5428125rem corner radius as content wraps o
 lines, instead of changing to a different radius. A paste into any Kerf search field (workspace
 search, the saved-view query, guidance search, and terminal search) inserts the clipboard's
 plain text only, with line breaks folded to spaces, at the caret and at the field's own type
-size; the caret ends after the pasted text, and Undo removes the paste as one step. Kerf's
-SearchField pastes plain text (KF-BACCQE); until its paste joins the browser's undo history
-(KF-TBH48Z), Hot Sheet inserts it first through the browser's text-insertion command
-(HS2-PQWZRG). Both workspace and global
-ticket search also accept case-insensitive
+size. The paste replaces a selection in either direction and leaves the caret after the inserted
+text. Kerf’s SearchField keeps the paste in its own native Undo step (KF-BACCQE, KF-TBH48Z,
+KF-F8GY3Z). Hot Sheet uses that public wiring in HS2-KM14VB. Both workspace and global ticket
+search also accept case-insensitive
 `AND`, `OR`, and `NOT`, with parentheses and the conventional `NOT` → `AND` → `OR`
 precedence. `is:` predicates cover Up Next, an unexpired active claim, open (`not_started` or
 `started`), closed (`completed`, `verified`, or `archive`, or any recorded close outcome, so a
