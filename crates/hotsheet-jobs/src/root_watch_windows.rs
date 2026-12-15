@@ -170,8 +170,8 @@ impl Drop for Dir {
     }
 }
 
-/// The directory object a handle holds.
-fn handle_identity(handle: HANDLE) -> Option<Identity> {
+/// The filesystem object a live handle holds.
+pub(crate) fn handle_identity(handle: HANDLE) -> Option<Identity> {
     // SAFETY: plain data, filled by the call below.
     let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: `handle` is open and `info` is a valid destination.

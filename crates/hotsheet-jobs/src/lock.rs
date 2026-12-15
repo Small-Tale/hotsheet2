@@ -38,7 +38,7 @@ impl DirLock {
     }
 
     /// The locked file, for checking that its path still names it.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub(crate) fn file(&self) -> &File {
         &self.file
     }
