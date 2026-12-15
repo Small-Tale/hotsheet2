@@ -52,6 +52,14 @@ pub enum StartedPhase {
     FinalTesting,
 }
 
+impl std::str::FromStr for StartedPhase {
+    type Err = serde::de::value::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::new(value))
+    }
+}
+
 impl Status {
     /// Whether the ticket is in an **active** state — the only states where being on the
     /// Up Next queue makes sense (`not_started` / `started`). Moving to any other state
@@ -196,6 +204,31 @@ mod tests {
             "",
         ] {
             assert!(invalid.parse::<CloseReason>().is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn hs2_3rx5x4_started_phase_parser_matches_wire_names() {
+        for (wire, phase) in [
+            ("analyzing", StartedPhase::Analyzing),
+            ("planning", StartedPhase::Planning),
+            ("working", StartedPhase::Working),
+            ("initial_testing", StartedPhase::InitialTesting),
+            ("integrating", StartedPhase::Integrating),
+            ("final_testing", StartedPhase::FinalTesting),
+        ] {
+            assert_eq!(serde_json::to_value(phase).unwrap(), wire);
+            assert_eq!(wire.parse::<StartedPhase>().unwrap(), phase);
+        }
+        for invalid in [
+            "Working",
+            "initial-testing",
+            " working",
+            "working ",
+            "started",
+            "",
+        ] {
+            assert!(invalid.parse::<StartedPhase>().is_err(), "{invalid:?}");
         }
     }
 
