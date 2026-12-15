@@ -2734,7 +2734,13 @@ focus after clearing the filter, theme switching and entry reload. The display p
 unit test covers persistence.
 
 Individual demos declare specimen dimensions through `CatalogExample` and report mock
-actions through `DemoEvent` where useful. HS2-89692E tracks broader review tooling,
+actions through `DemoEvent` where useful. Stats This Mac accepts a scenario in its entry link,
+such as `/ux-demo?component=stats-this-mac&scenario=failed` (HS2-XF6W6M). Opening or
+reloading that link seeds the existing Scenario control and specimen. Unknown, missing,
+or ambiguous selections use All Normal. Changing Scenario or choosing Reset updates
+the current specimen without writing browser history. Reloading reapplies the linked value.
+
+HS2-89692E tracks broader review tooling,
 including consistent viewport presets for desktop web, Tauri/macOS and narrow inspector
 states, keyboard and focus demonstrations, URL-addressable deterministic scenarios within
 entries, and visible event/action reporting for mocked interactions.

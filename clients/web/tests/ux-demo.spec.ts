@@ -608,6 +608,46 @@ test('presents catalog navigation, controls, and responsive stage (HS2-9TZ9AF, H
   await page.screenshot({ path: 'target/visual-captures/hs2-armax3-catalog-narrow.png', fullPage: true });
 });
 
+test('seeds the Stats This Mac catalog scenario from a deep link (HS2-XF6W6M)', async ({ page }, testInfo) => {
+  const link = '/ux-demo?component=stats-this-mac&scenario=failed';
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(link);
+  const specimen = page.getByRole('region', { name: 'This Mac', exact: true });
+  const failure = specimen.getByText('The server did not answer.', { exact: true });
+  await expect(failure).toBeVisible();
+
+  for (const [phase, width] of [
+    ['wide', 1280],
+    ['medium', 760],
+    ['phone', 390],
+    ['restored', 1280],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(failure).toBeVisible();
+    await specimen.screenshot({ path: testInfo.outputPath(`stats-deep-link-${phase}.png`), animations: 'disabled' });
+  }
+  await page.getByRole('button', { name: 'Use Dark Theme' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(failure).toBeVisible();
+  await specimen.screenshot({ path: testInfo.outputPath('stats-deep-link-phone-dark.png'), animations: 'disabled' });
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.reload();
+  await expect(failure).toBeVisible();
+  await setDemoSettingsOpen(page, true);
+  const settings = page.locator('[data-settings="stats-this-mac"]');
+  const scenario = settings.locator('kui-select[name="scenario"]');
+  await expect(scenario).toHaveJSProperty('value', 'failed');
+  const historyLength = await page.evaluate(() => history.length);
+  await settings.getByRole('button', { name: 'Reset' }).click();
+  await expect(scenario).toHaveJSProperty('value', 'normal');
+  await expect(specimen.locator('[data-component="stats-this-mac"]')).toHaveAttribute('data-state', 'ready');
+  await expect(page).toHaveURL(link);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  await page.reload();
+  await expect(failure).toBeVisible();
+});
+
 test('reveals deep-linked and newly selected catalog entries without moving focus', async ({ page }) => {
   await page.addInitScript(() => {
     (window as Window & { catalogReveals?: string[] }).catalogReveals = [];
