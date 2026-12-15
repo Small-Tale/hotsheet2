@@ -106,6 +106,25 @@ fn headless_feedback_review_is_private_opt_in_and_idempotent() {
     assert!(!draft.contains("Jane Doe"));
     assert!(!draft.contains("shh-123456"));
     assert!(draft.contains("below the independent-example threshold"));
+
+    let review_dir = std::path::Path::new(path).parent().unwrap();
+    let pending = review_dir.join("pending.json");
+    let reviewed = review_dir.join("reviewed.json");
+    let pending_before = std::fs::read(&pending).unwrap();
+    assert!(!reviewed.exists());
+
+    // HS2-A679CP: a human still needs to acknowledge the draft explicitly.
+    let unreviewed = run(&["feedback-synthesis", "accept", "--actor-role", "human"]);
+    assert!(!unreviewed.status.success());
+    assert!(unreviewed.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&unreviewed.stderr)
+            .contains("review the draft, then pass --reviewed to accept its source cursor")
+    );
+    assert_eq!(std::fs::read(path).unwrap(), draft.as_bytes());
+    assert_eq!(std::fs::read(&pending).unwrap(), pending_before);
+    assert!(!reviewed.exists());
+
     assert!(
         run(&[
             "feedback-synthesis",
