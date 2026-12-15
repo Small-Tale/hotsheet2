@@ -260,10 +260,13 @@ gap, not a second stream, is what made the old macOS registered-store test fail 
 permanent 250ms polling fallback it replaces re-walked each registered store four times a second and
 kept an idle server busy. Steady-state detection takes tens of milliseconds plus the 150ms debounce.
 A ticket write the server did not make is announced with its ticket id even when its bytes already
-match the index: the CLI and the serverless MCP backend update the shared index right after their
-own write, so without this a CLI note or status change reached clients and ticket-level subscribers
-(notifications, Announcer Highlights) only by chance. The server's own writes are recognized as
-local echoes and stay silent: an echo is bytes the server both wrote and indexed, so the index row
+match the index, so clients and ticket-level subscribers still see an external write that another
+process has already indexed. An ordinary CLI edit reconciles the index during its worklist refresh.
+A direct serverless MCP edit without an active notification watch can leave the SQLite row at its
+previous value until a later indexed read reconciles it. When an eligible ticket-event notification
+rule activates the watch, it reconciles the index even if the edit sends no notification
+(HS2-1SBCW0). The server's own writes are recognized as local echoes and stay silent: an echo is
+bytes the server both wrote and indexed, so the index row
 must still hold that hash. A file reverted to those bytes within the echo window after another
 write moved the row on is applied as a change (HS2-5WD1NP). One write usually arrives as several file events, so each distinct content of a ticket is announced once within 5 s (HS2-G3HJZH).
 
