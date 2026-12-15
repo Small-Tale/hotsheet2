@@ -1584,13 +1584,8 @@ fn parse_cli() -> Result<Cli> {
 }
 
 fn parse_review_kind(s: &str) -> Result<ReviewKind> {
-    Ok(match s {
-        "work" => ReviewKind::Work,
-        "feedback" => ReviewKind::Feedback,
-        "review" => ReviewKind::Review,
-        "fyi" => ReviewKind::Fyi,
-        other => bail!("invalid review kind '{other}' (work|feedback|review|fyi)"),
-    })
+    s.parse()
+        .map_err(|_| anyhow::anyhow!("invalid review kind '{s}' (work|feedback|review|fyi)"))
 }
 
 /// Percent-encode a terminal id for one URL path segment.

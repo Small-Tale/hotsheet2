@@ -14257,6 +14257,33 @@ fn assign_and_people_roster() {
         .stdout(predicate::str::contains("dana@example.com").and(predicate::str::contains("Dana")));
     assert!(p.join("people.json").is_file());
 
+    // HS2-Q369J5: a malformed review rejects the pending assignment as well.
+    let snapshot = || {
+        hs(p)
+            .args(["show", &slug])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone()
+    };
+    let before = snapshot();
+    hs(p)
+        .args([
+            "assign",
+            &slug,
+            "--to",
+            "dana@example.com",
+            "--review",
+            "sam@example.com:Review",
+        ])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(
+            "invalid review kind 'Review' (work|feedback|review|fyi)",
+        ));
+    assert_eq!(snapshot(), before);
+
     // Assign a doer + a soft review request.
     hs(p)
         .args([
