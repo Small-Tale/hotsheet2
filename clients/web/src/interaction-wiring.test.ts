@@ -411,6 +411,42 @@ describe('workspace pagination reset owners (HS2-1ETZ3R, HS2-K40115)', () => {
     return declaration.initializer;
   }
 
+  it('HS2-HZ8RV3 resets the Automation Rules controller when the app is disposed', () => {
+    const creation = initializer(boot, 'automationRules');
+    if (!ts.isCallExpression(creation)) throw new Error('Missing Automation Rules controller construction');
+    expect(expressionText(creation.expression)).toBe('createAutomationRulesSettings');
+
+    const returned = boot.statements.find(ts.isReturnStatement)?.expression;
+    if (!returned || !ts.isObjectLiteralExpression(returned)) throw new Error('Missing runtime return value');
+    const dispose = returned.properties
+      .filter(ts.isPropertyAssignment)
+      .find(({ name }) => ts.isIdentifier(name) && name.text === 'disposeInteractions')?.initializer;
+    if (!dispose || !ts.isArrowFunction(dispose) || !ts.isBlock(dispose.body))
+      throw new Error('Missing runtime interactions disposer');
+    expect(directExpressions(dispose.body).map(expressionText)).toContain('automationRules.reset()');
+
+    const settings = ts.createSourceFile(
+      'automation-rules-settings.ts',
+      read('./features/automation-rules-settings.ts'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const factory = functionBody(settings.statements, 'createAutomationRulesSettings');
+    const signals = factory.statements
+      .filter(ts.isVariableStatement)
+      .flatMap(({ declarationList }) => [...declarationList.declarations])
+      .filter(
+        ({ initializer }) =>
+          initializer && ts.isCallExpression(initializer) && initializer.expression.getText(settings) === 'signal',
+      )
+      .map(({ name }) => name.getText(settings));
+    expect(signals.sort()).toEqual(['dialog', 'views']);
+    const reset = functionBody(factory.statements, 'reset');
+    const resets = directExpressions(reset).map((node) => sourceTokens(node.getText(settings)));
+    expect(resets).toContain('views.value={}');
+    expect(resets).toContain('dialog.value=undefined');
+  });
+
   it('HS2-7WVGTF evicts all resident projections outside the active project', () => {
     const { body: activation } = batchBody(bodyOf('activateOpenProject'));
     expect(directExpressions(activation).map(expressionText)).toContain('markProjectWarm(next)');
