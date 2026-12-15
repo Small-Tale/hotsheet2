@@ -55,6 +55,7 @@ describe('createProjectTeardown (HS2-BSSWGV)', () => {
   function teardown(selected: string, failedRoots: string[] = [], selectedFailedRoot = '') {
     const projects = signal([tab('a'), tab('b'), tab('c')]),
       selectedProjectId = signal(selected),
+      statsProjectId = signal<string | undefined>('b'),
       projectRestoreFailures = signal(
         failedRoots.map((root) => ({ root, name: root.split('/').at(-1)!, error: 'Synthetic missing folder' })),
       ),
@@ -89,7 +90,7 @@ describe('createProjectTeardown (HS2-BSSWGV)', () => {
       ...commandState,
       projects,
       selectedProjectId,
-      statsProjectId: signal<string | undefined>('b'),
+      statsProjectId,
       projectRestoreFailures,
       selectedProjectRestoreRoot,
       terminalDrawerVisible: signal(false),
@@ -119,6 +120,7 @@ describe('createProjectTeardown (HS2-BSSWGV)', () => {
       owner,
       projects,
       selectedProjectId,
+      statsProjectId,
       projectRestoreFailures,
       selectedProjectRestoreRoot,
       rows,
@@ -181,6 +183,24 @@ describe('createProjectTeardown (HS2-BSSWGV)', () => {
     expect(calls.refreshCommands).toHaveBeenCalled();
     expect(commandState.commandDefinitions.value).toEqual([command]);
     expect(commandState.commandRuns.value).toEqual([run]);
+  });
+
+  it('HS2-1DMCY6 clears project Stats when its background tab closes', () => {
+    const { owner, selectedProjectId, statsProjectId } = teardown('a');
+
+    owner.closeProjectIds(['b']);
+
+    expect(statsProjectId.value).toBeUndefined();
+    expect(selectedProjectId.value).toBe('a');
+  });
+
+  it('HS2-1DMCY6 retains project Stats when another background tab closes', () => {
+    const { owner, selectedProjectId, statsProjectId } = teardown('a');
+
+    owner.closeProjectIds(['c']);
+
+    expect(statsProjectId.value).toBe('b');
+    expect(selectedProjectId.value).toBe('a');
   });
 
   it('HS2-1K4ASS clears the command signals when the last live project closes', () => {

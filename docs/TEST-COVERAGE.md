@@ -2718,6 +2718,9 @@ and `project-sidebar-components.test.ts` check selected project and summary stat
 separately from the global Stats switch. `clients/web/tests/providers.spec.ts` walks
 two projects through Stats, phone project selection, return to the last ticket view,
 and the separate all-project destination with wide and phone captures.
+`clients/web/src/features/project-teardown.test.ts` checks that closing the
+Stats-owning background tab clears its scope and closing another tab retains it
+(HS2-1DMCY6).
 
 HS2-JPXM6R covers portable MCP entries in shared user-owned AI-tool configs.
 `crates/hotsheet-plugins/src/setup.rs` tests all three config formats and checks
