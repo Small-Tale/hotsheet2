@@ -622,6 +622,8 @@ approves and redeems through the real gateway, then reads the authenticated iden
 it stops before CLI registration, which uses the OS keychain. Manual: pair with a second
 machine behind Tailscale Serve.
 
+HS2-PGFE7R: `clients/web/src/peer-gateway.test.ts # cancels a held peer upgrade after disconnect and opens a fresh stream (HS2-PGFE7R)` holds the machine-side handshake while the peer gateway queues a caller frame. The caller disconnect closes that exact pending socket, and a fresh stream forwards only its own frame.
+
 HS2-HBM3JN: `clients/web/src/remote-auth-bridge.test.ts` admits a local-grant session to
 the remote-mode `/__hotsheet/remotes` registry. Plain, admin-only, cookieless, and rejected
 sessions get 404, and a missing or foreign Origin gets 403.
