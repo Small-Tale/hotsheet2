@@ -1480,7 +1480,7 @@ pub(crate) fn cmd_confidence_report(path: &Path, json: bool) -> Result<()> {
 
 /// A `--since`/`--until` bound: a `YYYY-MM-DD` day (midnight UTC) or an RFC 3339 instant.
 fn report_bound(flag: &str, raw: &str) -> Result<hotsheet_model::Timestamp> {
-    hotsheet_ticketing::phase_report::parse_report_bound(flag, raw).map_err(anyhow::Error::msg)
+    hotsheet_ticketing::phase_report::parse_report_bound(flag, raw).map_err(anyhow::Error::from)
 }
 
 pub(crate) fn cmd_phase_report(
