@@ -866,7 +866,7 @@ fn hs2_5jbypv_requests_are_validated_and_a_damaged_file_is_never_evaluated() {
     }
     let ci_gate = fixture.link(ci(10, &a)).unwrap().gate.gate_id;
     for script in [
-        "/usr/local/bin/deploy",
+        "/synthetic/deploy.sh",
         "../deploy.sh",
         "scripts/../../deploy.sh",
         "scripts//deploy.sh",
