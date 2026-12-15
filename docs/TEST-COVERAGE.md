@@ -8215,3 +8215,9 @@ place of the local registry HTTP seam; it never uses the OS credential store.
 app and covers wide → medium → narrow → wide in both color schemes. Existing
 native `remote_servers::tests::transitions` controls preserve stale-observation,
 re-review, credential obligation and revocation semantics.
+
+## Public beta release preparation (HS2-7MGYJQ, HS2-5PEWKJ, HS2-Y17V12)
+
+The `scripts/release*.test.mjs` suites cover version/lock preservation, numeric native metadata, reviewed changelog drafting, exact platform attempts and pagination, resumable clean-main preparation, final-byte manifests and isolated GPG signature verification. Real temporary Git repositories and a bare remote exercise annotated beta tagging and interrupted draft upload; a real command subprocess checks non-shipping refusal. The actual inline publisher executes against synthetic API/download fixtures, including changed drafts, incomplete assets and wrong signers. Packaging tests create and inspect a real archive from synthetic executable headers and leave native acceptance pending. `clients/web/scripts/bundle-desktop.test.mjs` pins explicit installer selection and provider-signing order.
+
+These controls do not establish signed native installer, clean-account, upgrade, Linux-baseline or hosted all-platform acceptance. Those witnesses remain in [the manual release plan](manual-test-plan.md#public-beta-package-acceptance-hs2-y17v12) and the exact candidate's build records. No live release or private signing material is used by these tests.

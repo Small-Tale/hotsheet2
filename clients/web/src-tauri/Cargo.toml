@@ -1,6 +1,6 @@
 [package]
 name = "hotsheet-desktop"
-version = "0.1.0"
+version = "2.0.0"
 description = "Hot Sheet 2 desktop client"
 authors = ["Small Tale Inc."]
 license = "MIT"

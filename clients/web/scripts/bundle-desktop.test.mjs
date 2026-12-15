@@ -6,6 +6,15 @@ import { bundleDesktop } from './bundle-desktop.mjs';
 
 const identity = 'Developer ID Application: Synthetic Publisher';
 
+it.each([['--bundles', 'dmg'], ['--bundles=nsis'], ['-b', 'appimage']])(
+  'HS2-Y17V12 preserves an explicit native installer selection %j',
+  async (...args) => {
+    const bundle = vi.fn();
+    await bundleDesktop(args, { platform: 'linux', bundle });
+    expect(bundle).toHaveBeenCalledExactlyOnceWith(['bundle', ...args], 'npm run desktop:build');
+  },
+);
+
 it('HS2-SM36RV signs only staged provider executables before the app bundle', async () => {
   const sign = vi.fn();
   const bundle = vi.fn();

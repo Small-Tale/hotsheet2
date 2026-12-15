@@ -1,5 +1,7 @@
 # Codebase Map
 
+Release preparation (HS2-7MGYJQ, HS2-5PEWKJ, HS2-Y17V12) starts at `scripts/release.mjs`; `release.json` and `release-version.mjs` own lockstep metadata. `release-platform-gate.mjs` validates exact hosted attempts. `release-artifacts.mjs`, `release-native.mjs` and `release-licenses.mjs` build native packages and headless layouts; `release-assemble.mjs` and `release-artifact-manifest.mjs` bind reviewed acceptance to signed final bytes. `.github/workflows/release.yml` calls the full platform workflow and publishes through a separate no-checkout job. See [release requirements and commands](releasing.md).
+
 Hosted workflow implementation lives in three shared libraries (HS2-JK8Z75).
 `crates/hotsheet-orchestration/src/orchestration.rs` composes the hosted runtime.
 `crates/hotsheet-coordination/src/coordination/mod.rs` owns the assignment and

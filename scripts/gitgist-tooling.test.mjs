@@ -58,10 +58,8 @@ test('HS2-VA97HW pins gitgist exactly and declares the commit drafting entry poi
   // Rulesync is the pinned instruction generator checked by check-rulesync-generation.mjs.
   assert.deepEqual(manifest.devDependencies, { gitgist: VERSION, rulesync: '38.0.0' });
   assert.equal(manifest.dependencies, undefined);
-  assert.deepEqual(manifest.scripts, {
-    'commit:msg': 'gitgist --staged --commit-message',
-    'commit:msg:offline': 'gitgist --staged --no-ai',
-  });
+  assert.equal(manifest.scripts['commit:msg'], 'gitgist --staged --commit-message');
+  assert.equal(manifest.scripts['commit:msg:offline'], 'gitgist --staged --no-ai');
   assert.equal(manifest.gitgist, undefined, 'settings live only in gitgist.config.json');
 
   const lock = json('package-lock.json');

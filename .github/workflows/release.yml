@@ -1,0 +1,131 @@
+# HS2-7MGYJQ / HS2-5PEWKJ / HS2-Y17V12: signed bytes are prepared locally;
+# only this tag-triggered, all-platform-gated job makes the draft public.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  platforms:
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/platforms.yml
+    with:
+      targets: all
+    secrets:
+      HOTSHEET_PLATFORM_TICKET_STORE_SSH_KEY: ${{ secrets.HOTSHEET_PLATFORM_TICKET_STORE_SSH_KEY }}
+
+  publish:
+    needs: platforms
+    if: needs.platforms.result == 'success' && github.repository == 'Small-Tale/hotsheet2' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      # Deliberately no checkout, build, package manager or downloaded executable.
+      # The only executed code is this reviewed workflow and the runner's GPG verifier.
+      - name: Verify the prepared bytes and publish the immutable candidate
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const crypto = require('node:crypto');
+            const fs = require('node:fs');
+            const os = require('node:os');
+            const path = require('node:path');
+            const cp = require('node:child_process');
+            const repo = { owner: 'Small-Tale', repo: 'hotsheet2' };
+            const fail = (message) => { throw new Error(message); };
+            const tag = context.ref.replace(/^refs\/tags\//, '');
+            const match = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-beta\.([1-9][0-9]*))?$/.exec(tag);
+            if (!match || !/^[a-f0-9]{40}$/.test(context.sha)) fail('Invalid release tag or candidate SHA');
+            const version = tag.slice(1);
+            const prerelease = Boolean(match[4]);
+            const ref = (await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` })).data;
+            if (ref.object.type !== 'tag') fail('Release tag must be annotated');
+            const annotated = (await github.rest.git.getTag({ ...repo, tag_sha: ref.object.sha })).data;
+            if (annotated.object.type !== 'commit' || annotated.object.sha !== context.sha || !annotated.message.trim()) fail('Annotated candidate mismatch');
+            const ancestry = (await github.rest.repos.compareCommitsWithBasehead({ ...repo, basehead: `${context.sha}...main` })).data;
+            if (!['ahead', 'identical'].includes(ancestry.status)) fail('Release candidate is not on published main');
+            const configFile = (await github.rest.repos.getContent({ ...repo, path: 'release.json', ref: context.sha })).data;
+            if (Array.isArray(configFile) || configFile.encoding !== 'base64') fail('Missing candidate release configuration');
+            const config = JSON.parse(Buffer.from(configFile.content, 'base64').toString('utf8'));
+            const fingerprint = config.checksumSigningFingerprint?.toUpperCase();
+            if (config.repository !== 'Small-Tale/hotsheet2' || config.branch !== 'main' || !/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(fingerprint ?? '')) fail('Approved checksum signer is not configured');
+            const targets = ['linux-x86_64', 'linux-arm64', 'windows-x86_64', 'windows-arm64', 'macos-arm64'];
+            const expected = targets.flatMap((target) => {
+              const prefix = `hotsheet2-${version}-${target}`;
+              return [
+                { name: `${prefix}.${target.startsWith('macos') ? 'dmg' : target.startsWith('windows') ? 'exe' : 'AppImage'}`, target, role: 'installer' },
+                { name: `${prefix}-headless.${target.startsWith('linux') ? 'tar.gz' : 'zip'}`, target, role: 'headless' },
+                { name: `${prefix}-licenses.json`, target, role: 'licenses' },
+              ];
+            });
+            const names = [...expected.map((asset) => asset.name), 'release-manifest.json', 'release-signing-key.asc', 'SHA256SUMS', 'SHA256SUMS.asc'];
+            const release = (await github.rest.repos.getReleaseByTag({ ...repo, tag })).data;
+            if (release.tag_name !== tag || release.target_commitish !== context.sha || release.prerelease !== prerelease || release.body?.trim() !== annotated.message.trim()) fail('Draft identity or reviewed notes mismatch');
+            if (release.assets.length !== names.length || names.some((name) => release.assets.filter((asset) => asset.name === name).length !== 1)) fail('Draft is incomplete or has unexpected assets; finish local preparation then rerun this workflow');
+            const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'hotsheet-release-'));
+            try {
+              const digests = new Map();
+              for (const name of names) {
+                const asset = release.assets.find((entry) => entry.name === name);
+                if (!Number.isSafeInteger(asset.id) || !Number.isSafeInteger(asset.size) || asset.size < 1 || !/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? '')) fail(`Missing immutable asset metadata: ${name}`);
+                const response = await fetch(`https://api.github.com/repos/Small-Tale/hotsheet2/releases/assets/${asset.id}`, { headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: 'application/octet-stream', 'X-GitHub-Api-Version': '2022-11-28' }, redirect: 'follow' });
+                if (!response.ok || !response.body) fail(`Cannot download ${name}`);
+                const hash = crypto.createHash('sha256');
+                let size = 0;
+                const small = ['release-manifest.json', 'release-signing-key.asc', 'SHA256SUMS', 'SHA256SUMS.asc'].includes(name);
+                const chunks = [];
+                for await (const chunk of response.body) {
+                  size += chunk.length;
+                  if (size > asset.size || (small && size > 2 * 1024 * 1024)) fail(`Asset size exceeded: ${name}`);
+                  hash.update(chunk);
+                  if (small) chunks.push(Buffer.from(chunk));
+                }
+                const sha256 = hash.digest('hex');
+                if (size !== asset.size || asset.digest !== `sha256:${sha256}`) fail(`Downloaded bytes differ: ${name}`);
+                digests.set(name, { name, size, sha256, id: asset.id });
+                if (small) fs.writeFileSync(path.join(temporary, name), Buffer.concat(chunks), { mode: 0o600 });
+              }
+              const manifest = JSON.parse(fs.readFileSync(path.join(temporary, 'release-manifest.json'), 'utf8'));
+              if (manifest.schema !== 1 || manifest.version !== version || manifest.tag !== tag || manifest.source_sha !== context.sha || !Array.isArray(manifest.assets) || manifest.assets.length !== expected.length) fail('Manifest candidate mismatch');
+              for (const asset of expected) {
+                const matches = manifest.assets.filter((entry) => entry.name === asset.name);
+                const actual = digests.get(asset.name);
+                if (matches.length !== 1 || matches[0].target !== asset.target || matches[0].role !== asset.role || matches[0].size !== actual.size || matches[0].sha256 !== actual.sha256) fail(`Manifest bytes mismatch: ${asset.name}`);
+              }
+              for (const target of targets) {
+                const proof = manifest.verification?.[target];
+                const checks = ['architecture', 'runtime_version', 'sidecar_startup', 'clean_install', 'upgrade', 'licenses'];
+                checks.push(...(target.startsWith('macos') ? ['developer_id', 'notarized', 'stapled', 'clean_account'] : target.startsWith('windows') ? ['authenticode', 'webview2'] : ['supported_baseline', 'signed_checksums']));
+                if (proof?.version !== version || proof?.source_sha !== context.sha || checks.some((check) => proof?.checks?.[check] !== 'passed') || !Array.isArray(proof?.evidence) || !proof.evidence.length || proof.evidence.some((value) => typeof value !== 'string' || !value.trim())) fail(`Native acceptance is incomplete: ${target}`);
+              }
+              const checksums = [...digests.values()].filter(({ name }) => !['SHA256SUMS', 'SHA256SUMS.asc'].includes(name)).map(({ name, sha256 }) => `${sha256}  ${name}`).sort().join('\n') + '\n';
+              if (fs.readFileSync(path.join(temporary, 'SHA256SUMS'), 'utf8') !== checksums) fail('Final checksums mismatch');
+              const home = path.join(temporary, 'keyring');
+              fs.mkdirSync(home, { mode: 0o700 });
+              const gpg = (args) => cp.execFileSync('gpg', ['--homedir', home, '--batch', '--no-auto-key-retrieve', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 });
+              gpg(['--import', path.join(temporary, 'release-signing-key.asc')]);
+              const status = gpg(['--status-fd', '1', '--verify', path.join(temporary, 'SHA256SUMS.asc'), path.join(temporary, 'SHA256SUMS')]);
+              const signers = status.split(/\r?\n/).filter((line) => line.startsWith('[GNUPG:] VALIDSIG ')).map((line) => { const fields = line.trim().split(/\s+/).slice(2); return (fields.length === 10 ? fields[9] : fields[0]).toUpperCase(); });
+              if (signers.length !== 1 || signers[0] !== fingerprint) fail('Checksum signer mismatch');
+              const latest = (await github.rest.repos.getRelease({ ...repo, release_id: release.id })).data;
+              const latestRef = (await github.rest.git.getRef({ ...repo, ref: `tags/${tag}` })).data;
+              if (latestRef.object.sha !== ref.object.sha || latest.tag_name !== tag || latest.target_commitish !== context.sha || latest.prerelease !== prerelease || latest.body !== release.body || latest.assets.length !== names.length || latest.assets.some((asset) => { const verified = digests.get(asset.name); return !verified || verified.id !== asset.id || verified.size !== asset.size || `sha256:${verified.sha256}` !== asset.digest; })) fail('Candidate changed during verification');
+              if (latest.draft) await github.rest.repos.updateRelease({ ...repo, release_id: release.id, draft: false, prerelease, make_latest: prerelease ? 'false' : 'true' });
+              core.info(`Published verified ${tag}; no assets were rebuilt or overwritten.`);
+            } finally {
+              fs.rmSync(temporary, { recursive: true, force: true });
+            }
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

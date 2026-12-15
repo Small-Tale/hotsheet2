@@ -39,7 +39,9 @@ export async function bundleDesktop(
       }
     }
   }
-  await bundle(['bundle', '--bundles', 'app', ...args], 'npm run desktop:build');
+  // HS2-Y17V12: release packaging selects dmg/nsis/appimage without duplicating the flag.
+  const hasBundleSelection = args.some((arg) => arg === '--bundles' || arg === '-b' || arg.startsWith('--bundles='));
+  await bundle(['bundle', ...(hasBundleSelection ? [] : ['--bundles', 'app']), ...args], 'npm run desktop:build');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

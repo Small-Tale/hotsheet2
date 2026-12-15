@@ -2758,6 +2758,40 @@ after its integration gate settles. The parked worker leaves the default view wh
 the inspector and the live idle column stay open. Reconnect a worker with the same
 identity to confirm it appears once. Review 1440, 1024, 390 and returned 1440 widths.
 
+## Public beta package acceptance (HS2-Y17V12)
+
+Use the same immutable candidate and final installer/archive bytes for HS2-7MGYJQ,
+HS2-5PEWKJ and HS2-Y17V12. Record the full SHA, version, target, final hashes,
+OS/runtime versions and durable evidence references. See [release preparation](releasing.md).
+Synthetic fixtures and development-host installs do not satisfy these witnesses.
+
+- On a clean account or disposable native machine, download the signed installer,
+  verify publisher/signature and checksum, install, launch the actual app, create
+  a synthetic project/store, and exercise CLI, server, MCP, provider discovery and
+  migrator startup. Use isolated homes and synthetic data; never the user's host.
+- Install the previous accepted beta, save synthetic project/settings state, then
+  upgrade using the candidate. Confirm state, source links and guidance host
+  version survive. Exercise uninstall/reinstall without deleting user data.
+- On Apple Silicon, verify Small Tale's Developer ID and team, notarization,
+  stapling and Gatekeeper acceptance after a fresh download; retain the separate
+  clean-account witness required by HS2-R3AC9G.
+- On Windows x86_64 and arm64, verify Authenticode and the approved publisher,
+  native executable headers, NSIS upgrade ordering and WebView2 bootstrap/update
+  behavior. Windows signing is currently unavailable; leave these checks pending.
+- On Linux x86_64 and arm64, record the supported distribution/glibc baseline,
+  run the AppImage there, and verify the signed SHA256 checksums with the approved
+  public fingerprint. A build on a newer runner does not establish an older baseline.
+- Extract each headless archive onto its matching clean native host. Add only its
+  `runtime/bin` to PATH, run every executable, start the server on an ephemeral
+  loopback port, and exercise CLI/API/MCP plus migrator help/export with synthetic
+  input. Confirm provider packages and Node resolve from the archive after moving it.
+- Review the generated license inventory, missing-notice list and native-library
+  obligations. Include required notices before marking `licenses` passed.
+- Finish the five target verification objects only from these observations.
+  Assemble/sign once after all files are final. The complete Release workflow
+  must pass before the draft becomes public; download the resulting assets and
+  confirm their hashes match the accepted set.
+
 ## Automated Coverage Summary
 
 HS2-XYNRBG: `remote-startup-discovery.spec.ts` restores five saved remote tabs

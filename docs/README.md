@@ -1,5 +1,7 @@
 # Hot Sheet 2 — Design Docs
 
+**Public beta distribution (HS2-BYXA4V).** GitHub prerelease downloads are selected. [Release preparation](releasing.md) implements resumable tagging, exact five-target admission and versioned artifact tooling (HS2-7MGYJQ, HS2-5PEWKJ, HS2-Y17V12). Native distribution acceptance remains partial: Windows signing, checksum-signer configuration and real install/upgrade evidence are still required.
+
 Shipped: concurrent saved remote tabs on one binding share an in-flight discovery;
 later opens read fresh state and pairing changes retain their fences (HS2-XYNRBG;
 docs/08-distributed-and-remote.md).

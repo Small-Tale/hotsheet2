@@ -1,13 +1,18 @@
 {
   "name": "hotsheet2-repository-tools",
-  "version": "0.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "Repository-level developer tooling for Hot Sheet 2: gitgist commit drafting and the pinned Rulesync instruction generator (HS2-VA97HW).",
   "license": "MIT",
   "author": "Small Tale Inc.",
   "scripts": {
     "commit:msg": "gitgist --staged --commit-message",
-    "commit:msg:offline": "gitgist --staged --no-ai"
+    "commit:msg:offline": "gitgist --staged --no-ai",
+    "release": "node scripts/release.mjs",
+    "release:beta": "node scripts/release.mjs --beta",
+    "release:artifacts": "node scripts/release-artifacts.mjs",
+    "release:assemble": "node scripts/release-assemble.mjs",
+    "release:version:check": "node scripts/release-version.mjs --check"
   },
   "devDependencies": {
     "gitgist": "1.2.0",

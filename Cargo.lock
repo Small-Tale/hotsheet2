@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-aitools"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-cli"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -1224,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-coordination"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1245,7 +1245,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-extsync"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-http",
@@ -1267,7 +1267,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-http"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "rcgen",
  "rustls",
@@ -1276,7 +1276,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-index"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "hotsheet-model",
  "hotsheet-sync",
@@ -1293,7 +1293,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-jobs"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "hotsheet-process-journal",
  "hotsheet-sync",
@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-launch"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "hotsheet-aitools",
@@ -1339,7 +1339,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-mcp"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-model"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "proptest",
  "serde",
@@ -1383,7 +1383,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-notify"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-http",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-orchestration"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-aitools",
@@ -1443,7 +1443,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-plugin-host"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "hotsheet-model",
@@ -1464,7 +1464,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-plugin-protocol"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "pbjson",
  "pbjson-build",
@@ -1478,7 +1478,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-plugins"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-model",
@@ -1501,7 +1501,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-process-journal"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "hotsheet-sync",
  "hotsheet-ticketing",
@@ -1515,7 +1515,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-remotes"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "hotsheet-http",
@@ -1535,7 +1535,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-resource-claims"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-http",
@@ -1558,7 +1558,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-server"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1621,7 +1621,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-sync"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "libc",
  "serde",
@@ -1633,7 +1633,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-terminals"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-http",
@@ -1651,7 +1651,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-ticket-source-sdk"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "hotsheet-plugin-host",
  "hotsheet-plugin-protocol",
@@ -1663,7 +1663,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-ticketing"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -1694,7 +1694,7 @@ dependencies = [
 
 [[package]]
 name = "hotsheet-tls"
-version = "0.0.0"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "hotsheet-plugins",

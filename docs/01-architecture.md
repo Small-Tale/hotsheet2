@@ -218,6 +218,7 @@ Creating a `deploy.sh` for a nonexistent environment would imply a deployment
 that cannot run. The project-level deviation is recorded in
 `.rulesync/rules/project-local.md`. HS2-VXQNVM decides whether a hosted service
 will exist and, if so, its environments and infrastructure contract. Artifact
-distribution for the server, CLI, and desktop clients is a separate decision in
-HS2-BYXA4V. Once a hosted target is selected, its infrastructure directory must
+distribution for the server, CLI, and desktop clients uses public GitHub prerelease
+downloads for the initial beta (HS2-BYXA4V). [Release preparation](releasing.md)
+owns versioned packages and exact-platform publication gates. Once a hosted target is selected, its infrastructure directory must
 contain the single checked-in deployment entry point and a repeatable smoke test.
