@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use hotsheet_jobs::watch::{Delivery, RecursiveMode};
+use hotsheet_jobs::watch::{Delivery, RecursiveMode, WatchStatus};
 use hotsheet_model::StartedPhase;
 use hotsheet_ticketing::TicketRef;
 use serde::{Deserialize, Serialize};
@@ -465,7 +465,7 @@ impl WorkerView {
 /// What wakes a worker-snapshot wait: a file event, or the stream's own status.
 enum Wake {
     Event(Delivery),
-    Status,
+    Status(WatchStatus),
 }
 
 /// Delay to the whole-second boundary at which the snapshot treats a lease as expired.
@@ -486,7 +486,7 @@ enum WatchStep {
     /// HS2-JE63XJ: the file-event stream went live (or its start was refused and is
     /// retried), so the source was read once to cover what changed before events could
     /// be trusted. Not an idle check, and not a change.
-    StreamStatus,
+    StreamStatus(WatchStatus),
     /// The cancel flag ended the wait; the watcher drops on return.
     Cancelled,
 }
@@ -590,8 +590,8 @@ impl Coordinator {
             move |event: Delivery| {
                 let _ = sender.send(Wake::Event(event)); // the receiver may be gone; nothing to tell
             },
-            move |_| {
-                let _ = status.send(Wake::Status); // the receiver may be gone; nothing to tell
+            move |state| {
+                let _ = status.send(Wake::Status(state)); // the receiver may be gone; nothing to tell
             },
         );
         // HS2-6YGPF9: pool writers also wake this view directly, so a stream that falls
@@ -646,7 +646,7 @@ impl Coordinator {
             };
             // The step a read is reported as, when this wake calls for one.
             let read = match wake {
-                Ok(Wake::Status) => Some(WatchStep::StreamStatus),
+                Ok(Wake::Status(state)) => Some(WatchStep::StreamStatus(state)),
                 Ok(Wake::Event(Ok(event))) => {
                     let tickets = self.source.join("tickets");
                     let checkouts = registry_home.join("checkouts.json");
@@ -699,9 +699,11 @@ impl Coordinator {
                         *watched = true;
                     }
                 }
-                observe(step);
                 sampled_at = clock().unix_timestamp();
                 snapshot = self.snapshot(sampled_at)?;
+                // HS2-W34CV2, HS2-N00S78: report a completed read, so a later
+                // write cannot masquerade as a wake by racing this snapshot.
+                observe(step);
                 if WorkerView::worker_state_cursor(&snapshot) != after {
                     return Ok(snapshot);
                 }
@@ -1192,9 +1194,62 @@ mod tests {
         );
     }
 
+    #[test]
+    fn hs2_w34cv2_n00s78_stream_status_reports_a_completed_snapshot_read() {
+        let (_root, coordinator) = crate::coordination::tests::fixture();
+        let now = time::OffsetDateTime::now_utc();
+        let initial = coordinator.snapshot(now.unix_timestamp()).unwrap();
+        let cursor = WorkerView::worker_state_cursor(&initial);
+        let stream = hotsheet_jobs::watch::InProcessStream::default();
+        *coordinator.stream.lock().unwrap() = Some(stream.clone());
+        let cancelled = AtomicBool::new(false);
+        let mut steps = Vec::new();
+        let returned = coordinator
+            .watch_worker_snapshot_observed(
+                &cursor,
+                CHANGE_WAIT,
+                Some(&cancelled),
+                || now,
+                &mut |step| {
+                    steps.push(step);
+                    if step == WatchStep::StreamStatus(WatchStatus::Live) {
+                        stream.hold();
+                        coordinator
+                            .register(
+                                Role::Worker,
+                                "after-read-worker",
+                                "gen-1",
+                                now.unix_timestamp(),
+                                120,
+                                ReturnRoute::HumanRelay,
+                            )
+                            .unwrap();
+                        cancelled.store(true, Ordering::Relaxed);
+                    }
+                },
+            )
+            .unwrap();
+        assert!(
+            coordinator
+                .snapshot(now.unix_timestamp())
+                .unwrap()
+                .state
+                .workers
+                .contains_key("after-read-worker")
+        );
+        assert_eq!(
+            WorkerView::worker_state_cursor(&returned),
+            cursor,
+            "a write after the reported read cannot enter that completed snapshot"
+        );
+        assert_eq!(steps.last(), Some(&WatchStep::Cancelled));
+        assert!(!returned.state.workers.contains_key("after-read-worker"));
+    }
+
     /// HS2-6YGPF9: a stream proven live that then falls behind (held after its probe was
     /// delivered, as `fseventsd` did under load in HS2-GE6B3K) reports nothing and no longer
     /// re-checks, so only the writer's direct wake can end this wait before its deadline.
+    #[cfg(unix)]
     #[test]
     fn hs2_6ygpf9_a_stream_that_lags_after_proof_is_woken_by_the_writer() {
         let (root, coordinator) = crate::coordination::tests::fixture();
@@ -1216,7 +1271,7 @@ mod tests {
         // that ran before that read an unchanged pool and kept waiting.
         loop {
             let step = wait.next_step();
-            if step == WatchStep::StreamStatus {
+            if step == WatchStep::StreamStatus(WatchStatus::Live) {
                 break;
             }
             assert!(
@@ -1236,15 +1291,109 @@ mod tests {
             )
             .unwrap();
         let (changed, steps) = wait.finish();
-        // HS2-7PR2BW: the write ends the wait through its direct wake (one `Rescanned`), or,
-        // when the waiter was still in its post-proof pool read as the test wrote, that read
-        // sees it with no further step. Either way no timer re-check (`IdleSlice`) ended it.
-        assert!(
-            steps.is_empty() || steps == vec![WatchStep::Rescanned],
-            "woken by the write itself: {steps:?}"
+        // HS2-N00S78: the post-proof read finished before the write. With the
+        // stream held, only the supported Unix producer channel can rescan.
+        assert_eq!(
+            steps,
+            vec![WatchStep::Rescanned],
+            "woken by the write itself"
         );
         assert!(changed.state.workers.contains_key("late-worker"));
         assert_eq!(stream.starts(), 1, "the stream stayed registered and held");
+    }
+
+    /// HS2-W34CV2, HS2-N00S78: Windows has no producer channel. After a real
+    /// stream proves itself and its snapshot read finishes, filesystem events
+    /// must carry both pool and ticket writes without a fallback recheck.
+    #[cfg(windows)]
+    #[test]
+    fn hs2_w34cv2_n00s78_windows_file_events_wake_pool_and_ticket_changes() {
+        for ticket_write in [false, true] {
+            let (root, coordinator) = crate::coordination::tests::fixture();
+            let now = time::OffsetDateTime::now_utc().unix_timestamp();
+            let initial = coordinator.snapshot(now).unwrap();
+            let cursor = WorkerView::worker_state_cursor(&initial);
+            let observer = Coordinator::open_with_registry_home(
+                &root.path().join("project"),
+                &root.path().join("store"),
+                root.path().join("home"),
+            )
+            .unwrap();
+            let unsupported = observer
+                .wake
+                .listen(|_| {})
+                .expect_err("Windows does not provide a producer wake channel");
+            assert_eq!(unsupported.kind(), std::io::ErrorKind::Unsupported);
+            let wait = ObservedWait::start(observer, cursor.clone(), HANG_GUARD * 10, None);
+            assert_eq!(wait.next_step(), WatchStep::Armed);
+            let proof_deadline = Instant::now() + HANG_GUARD;
+            loop {
+                let step = wait
+                    .steps
+                    .recv_timeout(proof_deadline.saturating_duration_since(Instant::now()))
+                    .expect("the real Windows stream proves live within the hang guard");
+                if step == WatchStep::StreamStatus(WatchStatus::Live) {
+                    break;
+                }
+                assert!(
+                    matches!(
+                        step,
+                        WatchStep::Rescanned | WatchStep::StreamStatus(WatchStatus::Refused)
+                    ),
+                    "waiting for real stream proof: {step:?}"
+                );
+            }
+            let created_slug = if ticket_write {
+                let store =
+                    hotsheet_ticketing::FsStore::open_without_maintenance(&coordinator.source)
+                        .unwrap();
+                Some(
+                    hotsheet_ticketing::ops::create(
+                        &store,
+                        hotsheet_model::Ulid::new(),
+                        "HS",
+                        hotsheet_model::Timestamp::from_datetime(time::OffsetDateTime::now_utc()),
+                        hotsheet_ticketing::NewTicket {
+                            title: "synthetic Windows ready ticket".into(),
+                            up_next: true,
+                            ..hotsheet_ticketing::NewTicket::default()
+                        },
+                    )
+                    .unwrap()
+                    .slug,
+                )
+            } else {
+                coordinator
+                    .register(
+                        Role::Worker,
+                        "windows-event-worker",
+                        "gen-1",
+                        now,
+                        120,
+                        ReturnRoute::HumanRelay,
+                    )
+                    .unwrap();
+                None
+            };
+            let (changed, steps) = wait.finish();
+            assert!(
+                !steps.is_empty() && steps.iter().all(|step| *step == WatchStep::Rescanned),
+                "the proven Windows stream rescanned after the write: {steps:?}"
+            );
+            assert_ne!(WorkerView::worker_state_cursor(&changed), cursor);
+            if let Some(slug) = created_slug {
+                assert!(
+                    changed
+                        .local_queue
+                        .as_deref()
+                        .unwrap_or_default()
+                        .iter()
+                        .any(|entry| entry.slug == slug)
+                );
+            } else {
+                assert!(changed.state.workers.contains_key("windows-event-worker"));
+            }
+        }
     }
 
     #[test]
@@ -1513,7 +1662,7 @@ mod tests {
                     Some(&cancelled),
                     || clock.get(),
                     &mut |step| {
-                        if step == WatchStep::StreamStatus {
+                        if step == WatchStep::StreamStatus(WatchStatus::Live) {
                             live = true;
                             stream.hold();
                         }
@@ -1548,7 +1697,7 @@ mod tests {
                 assert_eq!(
                     steps,
                     [
-                        WatchStep::StreamStatus,
+                        WatchStep::StreamStatus(WatchStatus::Live),
                         WatchStep::IdleSlice,
                         WatchStep::Rescanned
                     ],
@@ -1558,7 +1707,7 @@ mod tests {
                 assert_eq!(
                     steps,
                     [
-                        WatchStep::StreamStatus,
+                        WatchStep::StreamStatus(WatchStatus::Live),
                         WatchStep::IdleSlice,
                         WatchStep::Cancelled
                     ],
@@ -1606,7 +1755,7 @@ mod tests {
         let mut before = Vec::new();
         loop {
             let step = waiting.next_step();
-            if step == WatchStep::StreamStatus {
+            if step == WatchStep::StreamStatus(WatchStatus::Live) {
                 break;
             }
             before.push(step);
@@ -1637,7 +1786,7 @@ mod tests {
             !steps.is_empty()
                 && steps
                     .iter()
-                    .all(|step| matches!(step, WatchStep::Rescanned | WatchStep::StreamStatus)),
+                    .all(|step| matches!(step, WatchStep::Rescanned | WatchStep::StreamStatus(_))),
             "an armed wait wakes only by rescanning on the change: {steps:?}"
         );
     }
@@ -1744,6 +1893,7 @@ mod tests {
     /// HS2-WMTD66: a stream proven live that then falls behind reports no ticket-store write,
     /// so a ticket change (a new Up Next ticket, a claim or a release) reaches a waiter only
     /// when the ticket writer wakes it directly, as pool writers do (HS2-6YGPF9).
+    #[cfg(unix)]
     #[test]
     fn hs2_wmtd66_a_ticket_write_wakes_a_waiter_whose_stream_lags_after_proof() {
         let (root, coordinator) = crate::coordination::tests::fixture();
@@ -1763,7 +1913,7 @@ mod tests {
         assert_eq!(wait.next_step(), WatchStep::Armed);
         loop {
             let step = wait.next_step();
-            if step == WatchStep::StreamStatus {
+            if step == WatchStep::StreamStatus(WatchStatus::Live) {
                 break;
             }
             assert!(
@@ -1789,9 +1939,10 @@ mod tests {
         .unwrap();
         let (changed, steps) = wait.finish();
         let elapsed = started.elapsed();
-        assert!(
-            steps.is_empty() || steps == vec![WatchStep::Rescanned],
-            "woken by the ticket write itself after {elapsed:?}: {steps:?}"
+        assert_eq!(
+            steps,
+            vec![WatchStep::Rescanned],
+            "woken by the ticket write itself after {elapsed:?}"
         );
         assert!(
             changed

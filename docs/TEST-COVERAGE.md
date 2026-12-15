@@ -7898,16 +7898,24 @@ Consumer tests on it (no `fseventsd` timing):
   and none fails (before the fix over half failed as an unsafe directory or a bind error).
   `hotsheet-jobs/tests/wake.rs` re-runs its own binary as the writer process (cross-process).
   `hotsheet-coordination worker_view::tests::hs2_6ygpf9_a_stream_that_lags_after_proof_is_woken_by_the_writer`:
-  the stream is proven live and then held (the HS2-GE6B3K gap), and a registration from another
-  coordinator wakes the view at once with a single rescan.
+  on Unix, the stream is proven live and then held (the HS2-GE6B3K gap), and a registration from another
+  coordinator wakes the view at once with a single rescan. HS2-N00S78 requires that rescan after
+  the completed post-proof snapshot read; an empty step list is no longer wake evidence.
   `hotsheet-coordination worker_view::tests::hs2_wmtd66_a_ticket_write_wakes_a_waiter_whose_stream_lags_after_proof`
-  (HS2-WMTD66): the same proven-then-held stream, and a new Up Next ticket written through the
+  (HS2-WMTD66, Unix): the same proven-then-held stream, and a new Up Next ticket written through the
   ticket store wakes the view, which reads it. Without the ticket channel it timed out at the hang
   guard. `tests::hs2_wmtd66_producer_wake_delivers_a_ticket_write_under_the_store_tickets` binds
   both channels and receives the ticket write as a change under `<store>/tickets`, the path `next`
   treats as a ticket change. Cross-process through the CLI:
   `hotsheet-cli::coordination_dispatcher hs2_twzw7x_unregistered_dispatcher_idles_past_half_lease_and_peer_expiry_then_continues`
   (the writing `integrator authority` process wakes the long-idle waiter directly).
+  `worker_view::tests::hs2_w34cv2_n00s78_stream_status_reports_a_completed_snapshot_read`
+  proves that a write from the observation callback cannot enter the snapshot whose read has
+  already completed. Stream observations retain Live versus Refused status.
+  `worker_view::tests::hs2_w34cv2_n00s78_windows_file_events_wake_pool_and_ticket_changes`
+  exercises Windows' real filesystem stream for both writes after live proof and a completed
+  snapshot read, with the producer channel explicitly unsupported (HS2-W34CV2, HS2-N00S78).
+  Native Windows execution is required for that platform-specific control.
 
 Real-stream smoke tests, one per consumer module, wait for the stream to be live and then for an
 ordered delivery, bounded by `REAL_STREAM_TEST_BOUND` (five minutes):
