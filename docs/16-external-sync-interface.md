@@ -1338,6 +1338,8 @@ shared, idempotent workflows in `hotsheet_ticketing::connection_removal` back it
   connection from every registered checkout and drops its `providers.json` entry.
   Repeating it reports nothing left to remove and still cleans dangling checkout links
   left by older clients.
+  The CLI refuses to remove the current store's own Git ticket source before altering
+  its checkout links or provider registry (HS2-VVKRPP).
 
 Neither deletes the credential: a sign-in is a machine-wide **account** that other projects
 may reuse, signed out separately (see below). Ticket data stays in the provider — nothing
