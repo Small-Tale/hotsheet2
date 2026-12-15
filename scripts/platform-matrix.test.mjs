@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -172,6 +172,68 @@ test('HS2-6CVSWX runs the platform browser suite in shards and merges one report
     order.toSorted((a, b) => a - b),
   );
 });
+
+test('HS2-F1T0F3 packages each native browser fixture name once', ROOT_TEST_OPTIONS, (t) => {
+  const block = workflow
+    .split('      - name: Package the browser fixture binaries\n')[1]
+    .split('      - name: Upload the browser fixture binaries')[0];
+  assert.match(block, /FIXTURE_OS: \$\{\{ matrix\.os \}\}/u);
+  if (process.platform === 'win32') return;
+
+  const script = block
+    .split('        run: |\n')[1]
+    .trimEnd()
+    .split('\n')
+    .map((line) => line.slice(10))
+    .join('\n');
+  const root = mkdtempSync(join(tmpdir(), 'hotsheet-platform-fixture-archive-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const names = ['hotsheet-cli', 'hotsheet-migrate', 'hotsheet-server', 'hotsheet-terminal-broker', 'hs-fake-agent'];
+  const cases = [
+    { name: 'windows with both names', os: 'windows', suffix: '.exe', missing: false },
+    { name: 'linux native', os: 'linux', suffix: '', missing: false },
+    { name: 'macos native', os: 'macos', suffix: '', missing: false },
+    { name: 'windows missing exe', os: 'windows', suffix: '.exe', missing: true },
+    { name: 'linux missing bare name', os: 'linux', suffix: '', missing: true },
+  ];
+  for (const { name, os, suffix, missing } of cases) {
+    const worktree = join(root, name);
+    const target = join(worktree, 'target/debug');
+    const runner = join(worktree, 'runner temp');
+    mkdirSync(target, { recursive: true });
+    mkdirSync(runner);
+    for (const tool of names) {
+      for (const extension of ['', '.exe']) {
+        if (missing && tool === 'hotsheet-server' && extension === suffix) continue;
+        writeFileSync(join(target, tool + extension), tool + extension, { mode: 0o755 });
+      }
+    }
+    const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
+      cwd: worktree,
+      env: { PATH: process.env.PATH, RUNNER_TEMP: runner, FIXTURE_OS: os },
+      encoding: 'utf8',
+    });
+    const archive = join(runner, 'browser-fixtures.tar');
+    assert.equal(result.status, missing ? 1 : 0, `${name}\n${result.stdout}\n${result.stderr}`);
+    if (missing) {
+      assert.match(result.stdout, /Expected five fixture binaries, found 4:/u);
+      assert.equal(existsSync(archive), false, name);
+      continue;
+    }
+
+    const entries = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' }).trim().split('\n');
+    assert.deepEqual(entries, names.map((tool) => `target/debug/${tool}${suffix}`), name);
+    const extracted = join(worktree, 'browser shard');
+    mkdirSync(extracted);
+    execFileSync('tar', ['-xf', archive], { cwd: extracted });
+    for (const entry of entries) {
+      const fixture = join(extracted, entry);
+      assert.equal(statSync(fixture).mode & 0o100, 0o100, entry);
+      assert.equal(readFileSync(fixture, 'utf8'), entry.slice('target/debug/'.length));
+    }
+  }
+});
+
 
 test('HS2-TNV95E selects the focused Intel GPU job only by its explicit id', ROOT_TEST_OPTIONS, () => {
   for (const [selection, core, tauri] of [
