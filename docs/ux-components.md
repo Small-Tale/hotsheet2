@@ -2665,9 +2665,10 @@ Reserved component names for **planned** surfaces include `PrintPreview`,
 
 ## 10. `/ux-demo` catalog and mock support
 
-`/ux-demo` is a development route in the real web client, not a separate throwaway
-component implementation. Its Hono route is registered only for Vite `serve`, whose
-host is fixed to loopback; it is absent from the production build. The initial shell
+`/ux-demo` renders the real web client's production components on both development
+and production hosts (HS2-EF4BGZ). The development Hono route uses Vite on loopback.
+The production host serves the built application document, which loads the catalog
+as a separate on-demand chunk. The initial shell
 uses `@kerfjs/ui/catalog`: `Catalog` owns its responsive sidebar, titled detail canvas,
 footer/status surface, related-component menu, and its theme, contrast, reduced-motion,
 preview-background, and collapse controls. `wireCatalog` connects these controls to the
