@@ -607,6 +607,11 @@ the default-on path is checked by hand.
    approval, remembered permissions remain unavailable, and Allow Once still answers
    a pending request. Approve Keychain access and confirm durable rules become
    available without a server restart (HS2-Q7R2RM).
+8. On a disposable macOS profile, start with slow terminal recovery and confirm
+   the permission-vault Keychain request starts before recovery completes
+   (HS2-XFDVE5). Repeat approval and denial, checking health remains responsive.
+   Repeat on paired Macs for HS2-286111; enter passwords only in each host's
+   native prompt. Do not infer real prompt timing from the synthetic loader test.
 
 ### Legacy permission discard (HS2-AFSF4X)
 

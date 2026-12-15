@@ -462,6 +462,10 @@ async fn main() -> Result<()> {
         println!("hosting {extra} configured store(s) from stores.json");
     }
     startup.step("configured stores");
+    // HS2-XFDVE5: request OS credential approval before terminal recovery and
+    // watchers. The dedicated thread may wait for a person without blocking
+    // startup; durable permission rules remain fail-closed until it finishes.
+    let _permission_rules_load = state.spawn_permission_rules_load();
     // HS2-5TE2TG: record deliveries journaled before this restart (the primary store included;
     // a configured store also reconciles as it is hosted).
     {
@@ -548,9 +552,6 @@ async fn main() -> Result<()> {
         state.set_remote_listener_url(remote_url.clone());
     }
     state.set_terminal_server_url(url.clone());
-    // Keychain can block for an OS approval. The bridge remains fail-closed until
-    // this loader finishes, while unrelated HTTP routes can start (HS2-Q7R2RM).
-    let _permission_rules_load = state.spawn_permission_rules_load();
     println!(
         "hotsheet-server listening on {remote_url} (store: {}){}",
         cli.path.display(),

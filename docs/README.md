@@ -649,6 +649,10 @@ Keep this current as the design firms up. Statuses: **Design** (specified here) 
 
 ## Conventions
 
+Startup credential loading begins after configured-store registration, before
+terminal recovery, without blocking HTTP (HS2-XFDVE5; [05](05-ai-tool-plugins.md)).
+Paired-host credential readiness feedback remains tracked by HS2-286111.
+
 - American English throughout (prose, comments, UI strings).
 - Cross-reference related docs with relative links.
 - **Diagrams are rendered, not ASCII art** — Mermaid fenced blocks for

@@ -9,6 +9,26 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tower::ServiceExt;
 
+/// HS2-XFDVE5: an OS approval prompt must not wait behind unrelated recovery.
+#[test]
+fn hs2_xfdve5_credentials_start_after_store_registration_before_recovery() {
+    let source = include_str!("main.rs");
+    let configured = source
+        .find("state.host_configured_stores_deferred()")
+        .unwrap();
+    let load = source.find("state.spawn_permission_rules_load()").unwrap();
+    let recovery = source
+        .find("hotsheet_server::resume_broker_terminal_sessions")
+        .unwrap();
+    assert!(configured < load && load < recovery);
+    assert_eq!(
+        source
+            .matches("state.spawn_permission_rules_load()")
+            .count(),
+        1
+    );
+}
+
 fn state() -> (tempfile::TempDir, AppState) {
     let directory = tempfile::tempdir().unwrap();
     let store = FsStore::init_git(directory.path(), &StoreMetadata::new("HS")).unwrap();

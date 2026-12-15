@@ -2011,8 +2011,10 @@ credential, discovery, session, renewal and revocation reads go to the running
 server, not a new `hotsheet-cli remote …` process per operation. A rebuild
 therefore asks at most once, and a refusal holds until that server restarts.
 Without setup, ad hoc rebuilds also ask again.
-The server binds HTTP before starting its primary and configured-store
-permission-vault Keychain loads on a separate thread (HS2-Q7R2RM). While those
+The server starts its primary and configured-store permission-vault Keychain
+loads on a separate thread immediately after registering configured stores,
+before terminal recovery and watchers (HS2-XFDVE5). Approval does not block HTTP
+startup (HS2-Q7R2RM). While those
 loads are pending, durable legacy answers cannot auto-allow or be edited, and an
 explicit Always answer returns 503 without resolving the pending request. Once
 the authenticated vault loads, its rules become available without replacing

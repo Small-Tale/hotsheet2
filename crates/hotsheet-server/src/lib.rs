@@ -1501,7 +1501,7 @@ impl AppState {
         rules
     }
 
-    /// Begin the potentially blocking OS credential lookup after HTTP has bound.
+    /// Begin OS credential lookup without blocking startup or HTTP serving.
     /// A failed read leaves legacy durable rules locked; Settings can retry later.
     pub fn spawn_permission_rules_load(&self) -> std::thread::JoinHandle<()> {
         self.spawn_permission_rules_load_with(hotsheet_aitools::load_permission_rules_with_key)
