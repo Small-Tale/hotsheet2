@@ -255,9 +255,8 @@ enum Cmd {
     /// Re-enable a disabled provider connection.
     #[command(display_order = root_help::PROVIDERS)]
     ProviderEnable { connection: String },
-    /// Permanently remove an external provider connection and every local reference to it:
-    /// checkout links and defaults, its `providers.json` entry, and a credential Hot Sheet
-    /// minted for it (user-managed keys are kept). Safe to repeat.
+    /// Remove an external provider connection from the registry and unlink it from every checkout.
+    /// The account stays signed in. To sign out separately, use `hotsheet account sign-out <ACCOUNT>`.
     #[command(display_order = root_help::PROVIDERS)]
     ProviderRemove {
         connection: String,
