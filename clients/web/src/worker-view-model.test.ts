@@ -175,6 +175,29 @@ describe('HS2-E9SR7R worker view projection', () => {
     expect(rows[1]?.planned).toEqual([]);
   });
 
+  it('HS2-A482J0 shows active integration only in its own source’s live integrator column', () => {
+    const integrating = ticket('same', 'integrating', null);
+    const previous = { ...integrating, assignment_id: 'old', assignment_phase: 'handoff' } satisfies WorkerTicket;
+    const remoteCi = ticket('ship', 'ci', null);
+    const working = ticket('active');
+    const unresolved = { ...integrating, ticket: ref('same', 'other') };
+    const source = worker('Worker', { tickets: [previous, integrating, remoteCi, working] });
+    const integrator = worker('Integrator', { role: 'integrator' });
+    const otherWorker = worker('Other worker', { tickets: [unresolved] });
+
+    const rows = mergeWorkerViews([view('store-a', [source, integrator]), view('store-b', [otherWorker])]);
+    expect(rows.map((row) => row.id)).toEqual(['Integrator', 'Other worker', 'Worker']);
+    const groups = (row: WorkerRow) =>
+      workerGroups(row).map(({ kind, tickets }) => [kind, tickets.map(({ ref }) => qualifiedWorkerTicket(ref))]);
+    expect(groups(rows[0])).toEqual([['integrating', ['git:same']]]);
+    expect(groups(rows[1])).toEqual([['unresolved', ['other:same']]]);
+    expect(groups(rows[2])).toEqual([
+      ['assigned', ['git:active']],
+      ['remote-ci', ['git:ship']],
+    ]);
+    expect(source.tickets).toEqual([previous, integrating, remoteCi, working]);
+  });
+
   it('keeps claims, reservations, handoffs and plans distinct after disconnect', () => {
     const planned = {
       entry: {

@@ -369,11 +369,39 @@ export function workerTicketOperationKey(ticket: WorkerTicket): string {
   return ticket.assignment_id ? `assignment:${qualified}:${ticket.assignment_id}` : `claim:${qualified}`;
 }
 
+// HS2-A482J0: The assignment still belongs to the worker in the pool. Its live integration
+// is displayed in the integrator's column for that source, without making the worker look busy.
+function workersWithLiveIntegration(view: WorkerView, now: number): readonly WorkerRow[] {
+  const integrators = view.workers.filter((worker) => worker.role === 'integrator' && worker.availability === 'live');
+  if (integrators.length !== 1) return view.workers;
+  const [integrator] = integrators;
+
+  const active: WorkerTicket[] = [];
+  const workers = view.workers.map((worker) => {
+    if (worker === integrator) return worker;
+    const integrating = representativeWorkerTickets(worker.tickets, now).filter(
+      (ticket) => ticket.assignment_phase === 'integrating' && !ticket.awaiting_shipping,
+    );
+    if (!integrating.length) return worker;
+    active.push(...integrating);
+    const moved = new Set(integrating.map((ticket) => qualifiedWorkerTicket(ticket.ticket)));
+    return {
+      ...worker,
+      tickets: worker.tickets.filter((ticket) => !moved.has(qualifiedWorkerTicket(ticket.ticket))),
+    };
+  });
+
+  return active.length
+    ? workers.map((worker) => (worker === integrator ? { ...worker, tickets: [...worker.tickets, ...active] } : worker))
+    : workers;
+}
+
 /** Merge source-scoped reads into one stable worker identity; duplicate assignments win over plans. */
 export function mergeWorkerViews(views: readonly WorkerView[]): WorkerRow[] {
   const rows = new Map<string, WorkerRow>();
+  const now = Date.now() / 1000;
   for (const view of views)
-    for (const worker of view.workers) {
+    for (const worker of workersWithLiveIntegration(view, now)) {
       const previous = rows.get(worker.id);
       if (!previous) {
         rows.set(worker.id, { ...worker, tickets: [...worker.tickets], planned: [...worker.planned] });
@@ -495,7 +523,11 @@ export function workerGroups(worker: WorkerRow, now = Date.now() / 1000, details
           : ticket.awaiting_shipping
             ? 'waiting'
             : phase === 'integrating' || phase === 'suspended_integration'
-              ? 'integrating'
+              ? worker.role === 'integrator'
+                ? 'integrating'
+                : phase === 'integrating'
+                  ? 'unresolved'
+                  : 'waiting'
               : worker.role === 'integrator' && (phase === 'handoff' || phase === 'verifying')
                 ? 'waiting'
                 : phase === 'handoff' || phase === 'verifying'

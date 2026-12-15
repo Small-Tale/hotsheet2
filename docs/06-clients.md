@@ -507,9 +507,12 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   present. Do not infer either role or availability from another worker's activity.
   Within a worker column, distinguish offered reservations, live claims under
   **Working on**, and ordered tentative **Planned next** tickets. The integrator
-  distinguishes live integration from **Waiting to integrate** handoffs and remote
-  CI; handed-off tickets do not make the former worker appear busy. Preserve a
-  disconnected worker's column and label its retained work **Unresolved**, without
+  column shows **Integrating** work for its own source from the current pool, even
+  after the original worker releases the ticket claim (HS2-A482J0). **Waiting to
+  integrate** and **Remote CI** remain distinct. If a source has no live integrator,
+  its former worker retains active integration under **Unresolved**. Handed-off
+  work does not make the former worker appear busy. Preserve a disconnected
+  worker's column and label its retained work **Unresolved**, without
   a live spinner. A worker column lists each source-qualified ticket once even
   when the read model carries several operations or a live claim for it: the most
   advanced record chooses the section (integrating, remote CI, handoff or verifying,

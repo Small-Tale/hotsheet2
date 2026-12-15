@@ -1,4 +1,7 @@
 import { execFile, spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { expect, type Page, test } from '@playwright/test';
@@ -335,5 +338,149 @@ test('HS2-59B0Z3 keeps a stopped worker’s closed handoff visible until it reac
     await page.goto('about:blank').catch(() => undefined);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await server.stop();
+  }
+});
+
+test('HS2-A482J0 shows the real Integrating handoff in the integrator column before Remote CI', async ({
+  page,
+}, testInfo) => {
+  const bare = await mkdtemp(join(tmpdir(), 'hotsheet-workers-upstream-'));
+  const server = await realTicketServer({
+    canonicalRoot: true,
+    env: { GIT_ALLOW_PROTOCOL: 'file', GIT_CONFIG_GLOBAL: join(bare, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' },
+  }).catch(async (error: unknown) => {
+    await rm(bare, { recursive: true, force: true });
+    throw error;
+  });
+  const env = withoutGitRepositoryEnv(server.env);
+  const git = (...args: string[]) => execute('git', args, { cwd: server.root, env });
+  const cli = (...args: string[]) => execute(server.cli, ['-C', server.store, ...args], { cwd: server.root, env });
+  const pool = (...args: string[]) => cli('coordination', '--project', server.root, ...args);
+  const integrator = 'synthetic-integrator';
+  const worker = 'synthetic-worker';
+  const authority = ['--id', integrator, '--session', 'i1'];
+  const operation = 'synthetic-active-integration';
+  const mark = (phase: string) => pool('mark', ...authority, '--assignment', operation, '--phase', phase);
+  const workerPhase = (phase: string, ...args: string[]) =>
+    pool('worker', '--id', worker, '--session', 'w1', '--assignment', operation, '--phase', phase, ...args);
+
+  try {
+    await git('init', '-q', '-b', 'main');
+    await git('commit', '-q', '--allow-empty', '-m', 'Synthetic base');
+    await git('init', '-q', '--bare', '-b', 'main', bare);
+    await git('remote', 'add', 'origin', bare);
+    await git('push', '-q', '-u', 'origin', 'main');
+    const base = (await git('rev-parse', 'HEAD')).stdout.trim();
+    await pool('setup');
+    const lease = ['--route', 'human', '--lease-seconds', '300'];
+    await pool('register', '--role', 'integrator', ...authority, ...lease);
+    await pool('register', '--role', 'worker', '--id', worker, '--session', 'w1', ...lease);
+    const ticket = await server.request<{ id: string; slug: string; connection_id: string }>('/tickets', 'POST', {
+      title: 'Synthetic active integration',
+      up_next: true,
+    });
+    const sibling = await server.request<{ id: string; connection_id: string }>('/tickets', 'POST', {
+      title: 'Synthetic independent work',
+    });
+    const planPath = `/checkouts/${server.checkoutId}/worker-plan`;
+    const planned = await server.request<{ plan_revision: number }>(planPath, 'PUT', {
+      authority: integrator,
+      generation: 'i1',
+      expected_revision: 0,
+      all_participants_upgraded: true,
+      connection_id: ticket.connection_id,
+      entries: [
+        {
+          operation,
+          worker,
+          generation: 'w1',
+          ticket: { connection_id: ticket.connection_id, native_id: ticket.id },
+          slug: ticket.slug,
+          scope: [],
+        },
+      ],
+    });
+    const offered = await server.request<{ id: string }>(`${planPath}/dispatch`, 'POST', {
+      authority: integrator,
+      generation: 'i1',
+      expected_revision: planned.plan_revision,
+      operation,
+      base,
+      connection_id: ticket.connection_id,
+    });
+    expect(offered.id).toBe(operation);
+    await cli('claim', ticket.slug, '--worker', worker, '--eta', '5m');
+    await workerPhase('accepted');
+    await git('commit', '-q', '--allow-empty', '-m', 'Synthetic integrated change');
+    const commit = (await git('rev-parse', 'HEAD')).stdout.trim();
+    await cli('edit', ticket.slug, '--note', `## Integration handoff\n\nSynthetic exact commit ${commit}`);
+    await cli('release', ticket.slug, '--worker', worker);
+    await workerPhase('handoff', '--commit', commit);
+    await server.request(`/tickets/${sibling.id}/claim`, 'POST', { worker, lease_minutes: 10 });
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openProject(page, server);
+
+    const workerColumn = page.locator(`[data-worker-column="${worker}"]`);
+    const integratorColumn = page.locator(`[data-worker-column="${integrator}"]`);
+    const selector = `[data-worker-ticket="${ticket.connection_id}:${ticket.id}"]`;
+    const inspector = page.locator('[data-component="ticket-inspector-header"]');
+    await workerColumn.getByRole('region', { name: 'Handed off Tickets' }).locator(selector).click();
+    await expect(inspector).toHaveAttribute('data-ticket-slug', ticket.slug);
+    await mark('integrating');
+    const snapshot = await server.request<{
+      workers: { id: string; tickets: { assignment_id: string; assignment_phase: string }[] }[];
+    }>(`/checkouts/${server.checkoutId}/workers?wait_ms=0`);
+    expect(
+      snapshot.workers
+        .filter(({ tickets }) =>
+          tickets.some(
+            ({ assignment_id, assignment_phase }) => assignment_id === operation && assignment_phase === 'integrating',
+          ),
+        )
+        .map(({ id }) => id),
+    ).toEqual([worker]);
+    const active = integratorColumn.getByRole('region', { name: 'Integrating Tickets' }).locator(selector);
+    await expect(active).toBeVisible({ timeout: 8000 });
+    await expect(page.locator(selector)).toHaveCount(1);
+    await expect(
+      workerColumn
+        .getByRole('region', { name: 'Working on Tickets' })
+        .locator(`[data-worker-ticket="${sibling.connection_id}:${sibling.id}"]`),
+    ).toBeVisible();
+    await expect(inspector).toHaveAttribute('data-ticket-slug', ticket.slug);
+    await expect(mark('ci')).rejects.toThrow(/before the exact main commit reaches its upstream/);
+    await page.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
+
+    for (const [name, width] of [
+      ['wide', 1440],
+      ['medium', 960],
+      ['phone', 390],
+      ['returned-wide', 1440],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await active.scrollIntoViewIfNeeded();
+      await waitForSettledMotion(page);
+      await expect(active).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`hs2-a482j0-${name}.png`), animations: 'disabled' });
+    }
+    await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
+    await expect(inspector).toHaveAttribute('data-ticket-slug', ticket.slug);
+    await git('push', '-q', 'origin', 'main');
+    expect((await git('--git-dir', bare, 'rev-parse', 'main')).stdout.trim()).toBe(commit);
+    await mark('ci');
+    await expect(workerColumn.getByRole('region', { name: 'Remote CI Tickets' }).locator(selector)).toBeVisible();
+    await expect(page.locator(selector)).toHaveCount(1);
+    await expect(inspector).toHaveAttribute('data-ticket-slug', ticket.slug);
+  } finally {
+    await page.goto('about:blank').catch(() => undefined);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    try {
+      await server.stop();
+    } finally {
+      await rm(bare, { recursive: true, force: true });
+    }
   }
 });
