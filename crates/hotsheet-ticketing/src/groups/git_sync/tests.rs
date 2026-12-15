@@ -226,20 +226,28 @@ fn hs2_hpp3gv_publishes_only_groups_without_touching_head_index_or_worktree() {
     assert_eq!(world.remote_head(), remote_after);
 }
 
+/// Git consumes the shebang itself. Git for Windows resolves it with its bundled
+/// POSIX interpreter (HS2-CRYZFF); the tests never launch the absolute path.
+fn write_git_hook(hooks: &Path, name: &str, body: &str) {
+    write(hooks, name, &format!("#!/bin/sh\n{body}"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(hooks.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 /// This hook checks Git's executable shell-hook behavior on Unix. The transaction
 /// and index assertions in the calling test run on every supported platform.
 #[cfg(unix)]
 fn install_scope_checking_pre_commit_hook(root: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-
     let hooks = root.join(".git").join("hooks");
     git_in(root, &["config", "core.hooksPath", hooks.to_str().unwrap()]);
-    write(
+    write_git_hook(
         &hooks,
         "pre-commit",
-        "#!/bin/sh\npaths=$(git diff --cached --name-only)\ncase \"$paths\" in .hotsheet2/groups/*.json) ;; *) echo \"unexpected hook scope\" >&2; exit 1 ;; esac\n",
+        "paths=$(git diff --cached --name-only)\ncase \"$paths\" in .hotsheet2/groups/*.json) ;; *) echo \"unexpected hook scope\" >&2; exit 1 ;; esac\n",
     );
-    fs::set_permissions(hooks.join("pre-commit"), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[test]
@@ -434,8 +442,6 @@ fn hs2_hpp3gv_offline_group_write_publishes_once_after_reconnect() {
 #[cfg(unix)]
 #[test]
 fn hs2_hpp3gv_rebuilds_after_another_group_wins_the_remote_ref_race() {
-    use std::os::unix::fs::PermissionsExt;
-
     let (world, mine) = World::new();
     let peer = world.clone("peer");
     let peer_path = ".hotsheet2/groups/0123456789.json";
@@ -453,15 +459,14 @@ fn hs2_hpp3gv_rebuilds_after_another_group_wins_the_remote_ref_race() {
     );
     // The peer pushes after the first push has negotiated with the remote.
     // In the retry the sentinel prevents the hook from moving the ref twice.
-    write(
-        &mine,
-        ".git/hooks/pre-push",
+    write_git_hook(
+        &hooks,
+        "pre-push",
         &format!(
-            "#!/bin/sh\nset -eu\nif [ ! -f \"$0.once\" ]; then\n  touch \"$0.once\"\n  unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX\n  git -C '{}' push --quiet\nfi\n",
+            "set -eu\nif [ ! -f \"$0.once\" ]; then\n  touch \"$0.once\"\n  unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX\n  git -C '{}' push --quiet\nfi\n",
             peer.display()
         ),
     );
-    fs::set_permissions(hooks.join("pre-push"), fs::Permissions::from_mode(0o755)).unwrap();
     let registry = GroupRegistry::for_checkout(&mine);
     let (id, _, _) = registry.find_or_create("Local group").unwrap();
     let status = read_status(&mine).unwrap();
@@ -494,16 +499,11 @@ fn hs2_hpp3gv_rebuilds_after_another_group_wins_the_remote_ref_race() {
 fn hs2_9egwc4_a_failing_hook_leaves_the_commit_local_and_never_skips_hooks() {
     let (world, root) = World::new();
     let hooks = root.join(".git/hooks");
-    write(
+    write_git_hook(
         &hooks,
         "pre-push",
-        "#!/bin/sh\necho 'gate refused this push' >&2\nexit 1\n",
+        "echo 'gate refused this push' >&2\nexit 1\n",
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(hooks.join("pre-push"), fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let before = world.remote_head();
     GroupRegistry::for_checkout(&root)
         .find_or_create("Sprint")
@@ -527,16 +527,11 @@ fn hs2_9egwc4_a_failing_commit_hook_keeps_the_entry_and_retries() {
     let (world, root) = World::new();
     let other = world.clone("two");
     let hooks = root.join(".git/hooks");
-    write(
+    write_git_hook(
         &hooks,
         "pre-commit",
-        "#!/bin/sh\necho 'format check failed' >&2\nexit 1\n",
+        "echo 'format check failed' >&2\nexit 1\n",
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(hooks.join("pre-commit"), fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let registry = GroupRegistry::for_checkout(&root);
     let (id, _, _) = registry.find_or_create("Sprint").unwrap();
     assert_eq!(registry.name(&id).unwrap().as_deref(), Some("Sprint"));
@@ -674,16 +669,11 @@ fn hs2_1cwd0h_listeners_hear_each_state_change_once_and_not_repeats() {
     let take = || std::mem::take(&mut *heard.lock().unwrap());
 
     let hooks = root.join(".git/hooks");
-    write(
+    write_git_hook(
         &hooks,
         "pre-push",
-        "#!/bin/sh\necho 'gate refused this push' >&2\nexit 1\n",
+        "echo 'gate refused this push' >&2\nexit 1\n",
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(hooks.join("pre-push"), fs::Permissions::from_mode(0o755)).unwrap();
-    }
     let registry = GroupRegistry::for_checkout(&root);
     registry.find_or_create("Sprint").unwrap();
     assert_eq!(take(), [Some(RegistrySyncState::Failed)]);
@@ -1184,20 +1174,14 @@ fn write_entry(root: &Path, name: &str) {
 
 /// A pre-commit hook that counts its runs in `counter` and refuses every commit.
 fn refusing_hook(root: &Path, counter: &Path) {
-    let hooks = root.join(".git/hooks");
-    write(
-        &hooks,
+    write_git_hook(
+        &root.join(".git/hooks"),
         "pre-commit",
         &format!(
-            "#!/bin/sh\necho ran >> '{}'\necho 'synthetic hook refused the commit' >&2\nexit 1\n",
+            "echo ran >> '{}'\necho 'synthetic hook refused the commit' >&2\nexit 1\n",
             counter.display()
         ),
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(hooks.join("pre-commit"), fs::Permissions::from_mode(0o755)).unwrap();
-    }
 }
 
 /// Publishes, sync passes, and Hot Sheet's own status and diff reads overlap in one

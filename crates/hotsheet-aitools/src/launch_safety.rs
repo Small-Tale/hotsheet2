@@ -964,13 +964,15 @@ mod tests {
 
         // The shim must win over another `hotsheet` later on PATH.
         let other = tempfile::tempdir().unwrap();
-        let other_hs = other.path().join("hotsheet");
-        std::fs::write(&other_hs, "#!/bin/sh\necho hs1\n").unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            let other_hs = other.path().join("hotsheet");
+            std::fs::write(&other_hs, "#!/bin/sh\necho hs1\n").unwrap();
             std::fs::set_permissions(&other_hs, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
+        #[cfg(windows)]
+        std::fs::write(other.path().join("hotsheet.cmd"), "@echo hs1\r\n").unwrap();
         let path = prepend_path(&[shim.path(), other.path()], "");
         assert!(assert_hotsheet_resolves(&path, shim.path()).is_ok());
 

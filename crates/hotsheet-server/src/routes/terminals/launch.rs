@@ -1586,7 +1586,8 @@ mod terminal_history_tests {
         let req: super::OpenTerminalReq = serde_json::from_str("{}").unwrap();
         for (state, home) in [(&state_a, home_a.path()), (&state_b, home_b.path())] {
             let env =
-                super::terminal_shell_history_only_env(state, &req, "term-1", "/bin/bash").unwrap();
+                super::terminal_shell_history_only_env(state, &req, "term-1", "fixture-tools/bash")
+                    .unwrap();
             let histfile = &env.iter().find(|(key, _)| key == "HISTFILE").unwrap().1;
             assert!(
                 std::path::Path::new(histfile).starts_with(home.join("terminal-history")),
@@ -1613,13 +1614,17 @@ mod terminal_history_tests {
         let project_a = home.path().join("project-a");
         let project_b = home.path().join("project-b");
         let bash_a =
-            shell_history_environment(home.path(), &project_a, "one", "/bin/bash", false).unwrap();
+            shell_history_environment(home.path(), &project_a, "one", "fixture-tools/bash", false)
+                .unwrap();
         let bash_again =
-            shell_history_environment(home.path(), &project_a, "one", "/bin/bash", false).unwrap();
+            shell_history_environment(home.path(), &project_a, "one", "fixture-tools/bash", false)
+                .unwrap();
         let bash_other_terminal =
-            shell_history_environment(home.path(), &project_a, "two", "/bin/bash", false).unwrap();
+            shell_history_environment(home.path(), &project_a, "two", "fixture-tools/bash", false)
+                .unwrap();
         let bash_other_project =
-            shell_history_environment(home.path(), &project_b, "one", "/bin/bash", false).unwrap();
+            shell_history_environment(home.path(), &project_b, "one", "fixture-tools/bash", false)
+                .unwrap();
         let startup = home.path().join("original-zdotdir");
         std::fs::create_dir(&startup).unwrap();
         std::fs::write(
@@ -1631,7 +1636,7 @@ mod terminal_history_tests {
             home.path(),
             &project_a,
             "one",
-            "/bin/zsh",
+            "fixture-tools/zsh",
             false,
             Some(&startup),
         )
@@ -1655,11 +1660,16 @@ mod terminal_history_tests {
                 .unwrap()
                 .contains(&format!("source '{}'", startup.join(".zshrc").display()))
         );
-        if std::path::Path::new("/bin/zsh").is_file() {
+        // The pure environment assertions above also run on Windows. The generated POSIX
+        // wrapper can only be executed by a real Zsh on Unix.
+        #[cfg(unix)]
+        let zsh_program = std::path::Path::new("/bin/zsh");
+        #[cfg(unix)]
+        if zsh_program.is_file() {
             let histfile = &zsh.iter().find(|(key, _)| key == "HISTFILE").unwrap().1;
             // Source our wrapper explicitly; an interactive login shell loads machine/user
             // startup code and can stall this otherwise isolated history assertion.
-            let output = std::process::Command::new("/bin/zsh")
+            let output = std::process::Command::new(zsh_program)
                 .args([
                     "-fc",
                     "source \"$ZDOTDIR/.zshrc\"; print -r -- $HISTFILE; print -r -- $HS2_HISTORY_TEST_STARTUP",
@@ -1688,16 +1698,22 @@ mod terminal_history_tests {
             home.path(),
             &project,
             "terminal-1",
-            "/opt/homebrew/bin/fish",
+            "fixture-tools/fish",
             false,
         )
         .unwrap();
         assert_eq!(fish[0].0, "fish_history");
         assert!(fish[0].1.starts_with("hotsheet_"));
         assert!(
-            shell_history_environment(home.path(), &project, "terminal-1", "/bin/zsh", true)
-                .unwrap()
-                .is_empty()
+            shell_history_environment(
+                home.path(),
+                &project,
+                "terminal-1",
+                "fixture-tools/zsh",
+                true
+            )
+            .unwrap()
+            .is_empty()
         );
         assert!(
             shell_history_environment(home.path(), &project, "terminal-1", "python", false)

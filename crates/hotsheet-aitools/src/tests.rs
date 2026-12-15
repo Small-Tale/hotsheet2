@@ -682,8 +682,8 @@ fn codex_live_turn_against_the_daemon() {
     let isolated = crate::launch_safety::IsolatedCodexHome::create(
         &source_home,
         "hotsheet-disabled",
-        "/usr/bin/false",
-        &[],
+        &fixture_program::path(),
+        &["--exit".into(), "1".into()],
     )
     .expect("isolated MCP-free CODEX_HOME");
     let env = vec![(

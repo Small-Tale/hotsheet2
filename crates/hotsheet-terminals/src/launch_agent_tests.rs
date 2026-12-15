@@ -775,6 +775,8 @@ fn hs2_hyf56y_tests_never_target_the_real_launch_agents() {
         agents.display()
     );
     let program = launchctl_program();
+    // Only macOS can reach the system launchd executable.
+    #[cfg(target_os = "macos")]
     assert_ne!(program, PathBuf::from("/bin/launchctl"));
     assert!(!program.exists(), "{}", program.display());
 }
@@ -821,16 +823,12 @@ fn hs2_15zn8e_agents_dir_treats_blank_override_and_home_as_unset() {
 
 #[test]
 fn hs2_15zn8e_launchctl_program_treats_a_blank_override_as_unset() {
-    assert_eq!(
-        resolve_launchctl_program(None),
-        PathBuf::from("/bin/launchctl")
-    );
+    let fallback = resolve_launchctl_program(None);
+    // Check the real system executable on the platform that uses it.
+    #[cfg(target_os = "macos")]
+    assert_eq!(fallback, PathBuf::from("/bin/launchctl"));
     for blank in ["", " ", "\t", " \n "] {
-        assert_eq!(
-            resolve_launchctl_program(os(blank)),
-            PathBuf::from("/bin/launchctl"),
-            "{blank:?}"
-        );
+        assert_eq!(resolve_launchctl_program(os(blank)), fallback, "{blank:?}");
     }
     assert_eq!(
         resolve_launchctl_program(os("/tmp/fake-launchctl")),

@@ -378,6 +378,13 @@ Three other local environment effects look like regressions but are not:
   binaries through this helper. The migrator’s Node fixtures use the shared debug
   binary resolver to launch the standalone migrator and CLI from the artifact profile.
 
+The `hotsheet-cli::unix_program_policy` checks hard-coded Unix program paths
+in tests (HS2-6EW369, HS2-CRYZFF). Use the portable fixture program for a test
+process and a synthetic path for pure basename checks. Gate the actual
+platform subprocess and keep the pure assertions portable. The group-sync
+hook fixtures share one documented shebang because Git for Windows resolves
+it using its bundled shell.
+
 Run `node scripts/test-quiet.mjs rust-remote-scratch` to report scratch
 residue for the fixed `hotsheet-server` `remote_servers` Nextest target
 (HS2-AVAHQ2). The ordinary Rust prebuild stages fixture siblings, including

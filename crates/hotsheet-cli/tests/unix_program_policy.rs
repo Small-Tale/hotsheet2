@@ -21,17 +21,8 @@ const UNIX_PROGRAM: &str = concat!("/", "bin/");
 /// number of occurrences each may keep. A count only ever decreases: port the test to the
 /// fixture program or mark its item Unix-only, then lower or remove the entry.
 const BASELINE: &[(&str, usize)] = &[
-    ("hotsheet-aitools/src/launch_safety.rs", 1),
-    ("hotsheet-aitools/src/tests.rs", 1),
-    (
-        "hotsheet-orchestration/src/orchestration/tests/validation_portable.rs",
-        1,
-    ),
-    ("hotsheet-cli/tests/terminal_relay.rs", 2),
-    ("hotsheet-server/src/routes/terminals/launch.rs", 9),
-    ("hotsheet-server/tests/terminal_launch_relay.rs", 1),
-    ("hotsheet-terminals/src/launch_agent_tests.rs", 3),
-    ("hotsheet-ticketing/src/groups/git_sync/tests.rs", 4),
+    // HS2-CRYZFF: Git for Windows interprets this hook shebang with its bundled shell.
+    ("hotsheet-ticketing/src/groups/git_sync/tests.rs", 1),
 ];
 
 fn rust_sources(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -251,13 +242,23 @@ fn scan(text: &str) -> Scan {
 /// A `cfg` predicate that never holds on Windows.
 fn unix_only(attribute: &str) -> bool {
     let predicate: String = attribute.chars().filter(|c| !c.is_whitespace()).collect();
-    predicate.starts_with("#[cfg(unix")
-        || predicate.starts_with("#[cfg(not(windows)")
-        || predicate.starts_with("#[cfg(all(unix")
-        || predicate.starts_with("#[cfg(target_os=\"macos\"")
-        || predicate.starts_with("#[cfg(target_os=\"linux\"")
-        || predicate.starts_with("#[cfg(any(target_os=\"macos\",target_os=\"linux\")")
-        || predicate.starts_with("#[cfg(any(target_os=\"linux\",target_os=\"macos\")")
+    let Some(predicate) = predicate
+        .strip_prefix("#[cfg(")
+        .or_else(|| predicate.strip_prefix("#![cfg("))
+        .and_then(|predicate| predicate.strip_suffix(")]"))
+    else {
+        return false;
+    };
+    matches!(
+        predicate,
+        "unix"
+            | "all(unix)"
+            | "not(windows)"
+            | "target_os=\"macos\""
+            | "target_os=\"linux\""
+            | "any(target_os=\"macos\",target_os=\"linux\")"
+            | "any(target_os=\"linux\",target_os=\"macos\")"
+    ) || predicate.starts_with("all(unix,")
 }
 
 /// Whether the `/bin/` at `offset` starts a system program path (`/bin/`, `/usr/bin/`,
@@ -278,14 +279,34 @@ fn is_cfg_test(attribute: &str) -> bool {
     attribute.replace(char::is_whitespace, "") == "#[cfg(test)]"
 }
 
+/// Find an actual crate-level platform gate before the file's first item.
+fn unix_only_file(text: &str, comment: &[bool]) -> bool {
+    let bytes = text.as_bytes();
+    let mut offset = 0;
+    while offset < bytes.len() {
+        if comment[offset] || bytes[offset].is_ascii_whitespace() {
+            offset += 1;
+            continue;
+        }
+        if !bytes[offset..].starts_with(b"#![") {
+            break;
+        }
+        let end = attribute_end(bytes, offset + 2, comment);
+        if unix_only(&text[offset..end]) {
+            return true;
+        }
+        offset = end;
+    }
+    false
+}
+
 /// Byte offsets of Unix program paths in test code outside Unix-only items.
 fn offenders(text: &str, whole_file_is_test: bool) -> Vec<usize> {
     if !text.contains(UNIX_PROGRAM) {
         return Vec::new();
     }
     let Scan { comment, items } = scan(text);
-    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    if compact.contains("#![cfg(unix)]") || compact.contains("#![cfg(not(windows))]") {
+    if unix_only_file(text, &comment) {
         return Vec::new();
     }
     let within = |offset: usize, test: fn(&str) -> bool| {
@@ -469,4 +490,27 @@ mod tests {{
     assert_eq!(offenders(&source, true).len(), 2);
     let gated = format!("#![cfg(unix)]\nfn f() {{ let _ = \"{program}sh\"; }}\n");
     assert!(offenders(&gated, true).is_empty());
+}
+
+#[test]
+fn hs2_cryzff_only_a_leading_platform_attribute_exempts_the_whole_file() {
+    let body = format!("fn test() {{ let _ = \"{UNIX_PROGRAM}sh\"; }}");
+    for cfg in [
+        "unix",
+        "not(windows)",
+        "target_os = \"macos\"",
+        "target_os = \"linux\"",
+    ] {
+        let gated = format!("//! Relay fixture\n#![deny(dead_code)]\n#![cfg({cfg})]\n{body}");
+        assert!(offenders(&gated, true).is_empty(), "{cfg}");
+    }
+    for decoy in [
+        "// #![cfg(unix)]",
+        "/* #![cfg(target_os = \"macos\")] */",
+        r##"const DECOY: &str = r#"#![cfg(unix)]"#;"##,
+        "#![cfg(any(unix, windows))]",
+    ] {
+        let source = format!("{decoy}\n{body}");
+        assert_eq!(offenders(&source, true).len(), 1, "{decoy}");
+    }
 }

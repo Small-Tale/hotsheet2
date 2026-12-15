@@ -14,17 +14,23 @@ const EXECUTION: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 /// The platform's shell running one line: `sh -c` on Unix, `cmd.exe /C` on Windows.
 fn shell(root: &Path, unix: &str, windows: &str, timeout: Duration) -> ExecutionOutcome {
-    let (program, args) = if cfg!(windows) {
+    #[cfg(windows)]
+    let (program, option, script) = {
+        let _ = unix;
         let comspec =
             std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".into());
-        (comspec, vec!["/C".to_owned(), windows.to_owned()])
-    } else {
-        ("/bin/sh".to_owned(), vec!["-c".to_owned(), unix.to_owned()])
+        (comspec, "/C", windows)
+    };
+    // These fixtures exercise real shell exit and descendant-process control on each OS.
+    #[cfg(not(windows))]
+    let (program, option, script) = {
+        let _ = windows;
+        ("/bin/sh".to_owned(), "-c", unix)
     };
     execute(
         root,
         &program,
-        &args,
+        &[option.to_owned(), script.to_owned()],
         timeout,
         1024 * 1024,
         7,
