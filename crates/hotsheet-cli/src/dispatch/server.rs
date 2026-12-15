@@ -443,6 +443,24 @@ pub(crate) fn cmd_commands(store: &Path, cmd: CommandsCmd) -> Result<()> {
                 urlencoding_component(&id)
             ),
         ),
+        CommandsCmd::AiRun { checkout, id } => {
+            let route = format!(
+                "checkouts/{}/commands/{}/ai-run",
+                urlencoding_component(&checkout),
+                urlencoding_component(&id)
+            );
+            let server = local_project_host(store)?;
+            // This action can create a ticket before preparing delivery. Wait for its
+            // receipt and never follow a redirect that could repeat the write.
+            let agent = hotsheet_http::build(
+                hotsheet_http::config()
+                    .http_status_as_error(false)
+                    .max_redirects(0),
+            );
+            let receipt = server_json_with_agent(&agent, &server, "POST", &route, None)?;
+            println!("{}", serde_json::to_string_pretty(&receipt)?);
+            return Ok(());
+        }
         CommandsCmd::History { checkout } => (
             "GET",
             format!(
@@ -628,6 +646,8 @@ pub(crate) enum CommandsCmd {
     Groups { checkout: String },
     /// Start a saved command and print its run record.
     Run { checkout: String, id: String },
+    /// Run an AI command's configured action and print its ticket and delivery receipt.
+    AiRun { checkout: String, id: String },
     /// List recent runs for this checkout.
     History { checkout: String },
     /// Get a run, optionally returning only output after a sequence number.
@@ -1334,26 +1354,39 @@ pub(crate) fn server_json_with_body(
     route: &str,
     body: Option<&serde_json::Value>,
 ) -> Result<serde_json::Value> {
-    let endpoint = format!("{}/{}", server.url.trim_end_matches('/'), route);
     // HS2-9ABVDW: an error status is read here, for the server's own message.
     let agent = hotsheet_http::build(
         hotsheet_http::config()
             .http_status_as_error(false)
             .timeout_global(Some(std::time::Duration::from_secs(10))),
     );
+    server_json_with_agent(&agent, server, method, route, body)
+}
+
+fn server_json_with_agent(
+    agent: &ureq::Agent,
+    server: &hotsheet_cli::external_launch::ServerInstance,
+    method: &str,
+    route: &str,
+    body: Option<&serde_json::Value>,
+) -> Result<serde_json::Value> {
+    let endpoint = format!("{}/{}", server.url.trim_end_matches('/'), route);
     let body = body.map(serde_json::to_string).transpose()?;
     let mut headers = vec![("X-Hotsheet-Secret", server.secret.expose())];
     if body.is_some() {
         headers.push(("Content-Type", "application/json"));
     }
     let mut response = hotsheet_http::run(
-        &agent,
+        agent,
         method,
         &endpoint,
         &headers,
         body.as_deref().map(str::as_bytes),
     )?;
     let status = response.status().as_u16();
+    if response.status().is_redirection() && agent.config().max_redirects() == 0 {
+        bail!("Hot Sheet server request returned an unexpected redirect (HTTP {status})");
+    }
     if status >= 400 {
         let body = response.body_mut().read_to_string().unwrap_or_default();
         let message = serde_json::from_str::<serde_json::Value>(&body)

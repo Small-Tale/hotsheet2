@@ -2970,6 +2970,12 @@ the checkout-scoped routes. An absent server, unknown checkout or command, and a
 another checkout fail explicitly. Run history is the server's bounded in-memory history
 and ends with that server process.
 
+Run an AI command's configured action with `hotsheet-cli -C <store> commands ai-run <checkout> <id>`
+(HS2-PYYY35). Start the Hot Sheet app or run `hotsheet-cli -C <store> serve` first. The command
+waits for the server's JSON receipt, which includes `action`, `delivery` (`queued`, `started`, or
+`failed`), `ticket.slug`, and `reason` when delivery fails. An AI command with no configured action
+queues its ticket. Use `commands run` for the separate shell and program command runner.
+
 AI command schedules have their own headless commands (HS2-ZYWCKS):
 
 ```sh
