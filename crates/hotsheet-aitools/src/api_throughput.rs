@@ -29,6 +29,14 @@ pub enum ApiProvider {
 }
 
 impl ApiProvider {
+    /// The configuration and report name, before the snapshot's API-only suffix.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Anthropic => "anthropic",
+            Self::OpenAi => "openai",
+        }
+    }
+
     pub fn parse(text: &str) -> Option<Self> {
         match text {
             "anthropic" => Some(Self::Anthropic),

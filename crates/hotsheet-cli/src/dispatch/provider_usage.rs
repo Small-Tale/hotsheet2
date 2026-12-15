@@ -6,12 +6,18 @@ use std::path::Path;
 use anyhow::{Result, anyhow, bail};
 use clap::Subcommand;
 use hotsheet_aitools::api_throughput::{self, ApiProvider, MAX_HEADERS};
+use hotsheet_aitools::billing_share::{self, BillingShare};
 use hotsheet_ticketing::provider_usage::api::{ApiThroughputReport, valid_api_binding};
 
 const MAX_HEADER_BLOCK: u64 = 64 * 1024;
 
 #[derive(Subcommand)]
 pub(crate) enum ProviderUsageCmd {
+    /// Configure local billing shares without reading credentials or contacting a provider.
+    Share {
+        #[command(subcommand)]
+        cmd: ShareCmd,
+    },
     /// Read captured response headers from stdin and record their rate-limit measurements.
     Observe {
         /// API provider (anthropic or openai).
@@ -23,8 +29,44 @@ pub(crate) enum ProviderUsageCmd {
     },
 }
 
+#[derive(Subcommand)]
+pub(crate) enum ShareCmd {
+    /// Register or replace the configuration for this provider and binding.
+    Add {
+        /// Reference registered with key set-openai-admin. Supply a reference, never a key.
+        #[arg(long, required_unless_present = "anthropic_admin_key_ref", conflicts_with_all = ["anthropic_admin_key_ref", "workspace_id"])]
+        openai_admin_key_ref: Option<String>,
+        /// Reference registered with key set-anthropic-admin. Supply a reference, never a key.
+        #[arg(long, conflicts_with = "project_id")]
+        anthropic_admin_key_ref: Option<String>,
+        /// Opaque local account label.
+        #[arg(long)]
+        binding: String,
+        #[arg(long, requires = "openai_admin_key_ref")]
+        project_id: Option<String>,
+        #[arg(long, requires = "anthropic_admin_key_ref")]
+        workspace_id: Option<String>,
+    },
+    /// Remove a provider's configuration for a binding.
+    Remove {
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        binding: String,
+    },
+    /// List configured shares without their provider scope ids.
+    List,
+}
+
 pub(crate) fn run(cmd: ProviderUsageCmd, store: &Path) -> Result<()> {
-    let ProviderUsageCmd::Observe { provider, binding } = cmd;
+    let (provider, binding) = match cmd {
+        ProviderUsageCmd::Share { cmd } => {
+            let result = share(&hotsheet_plugins::hotsheet_home(), cmd)?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            return Ok(());
+        }
+        ProviderUsageCmd::Observe { provider, binding } => (provider, binding),
+    };
     let mut input = Vec::new();
     std::io::stdin()
         .lock()
@@ -39,6 +81,47 @@ pub(crate) fn run(cmd: ProviderUsageCmd, store: &Path) -> Result<()> {
     )?;
     println!("{}", serde_json::to_string_pretty(&observed)?);
     Ok(())
+}
+
+fn share(home: &Path, cmd: ShareCmd) -> Result<serde_json::Value> {
+    use serde_json::json;
+    match cmd {
+        ShareCmd::Add {
+            openai_admin_key_ref,
+            anthropic_admin_key_ref,
+            binding,
+            project_id,
+            workspace_id,
+        } => {
+            let (provider, key_ref, scope_id) =
+                match (openai_admin_key_ref, anthropic_admin_key_ref) {
+                    (Some(reference), None) => (ApiProvider::OpenAi, reference, project_id),
+                    (None, Some(reference)) => (ApiProvider::Anthropic, reference, workspace_id),
+                    _ => bail!("select one Admin billing credential reference"),
+                };
+            let config = BillingShare {
+                provider: provider.as_str().to_owned(),
+                key_ref,
+                binding,
+                scope_id,
+            };
+            let listed = listed(&config);
+            billing_share::upsert_share(home, config)?;
+            Ok(json!({ "registered": listed }))
+        }
+        ShareCmd::Remove { provider, binding } => {
+            let provider = ApiProvider::parse(&provider)
+                .ok_or_else(|| anyhow!("provider must be anthropic or openai"))?;
+            Ok(json!({ "removed": billing_share::remove_share(home, provider, &binding)? }))
+        }
+        ShareCmd::List => Ok(
+            json!({ "shares": billing_share::load_shares(home)?.iter().map(|entry| listed(&entry.share)).collect::<Vec<_>>() }),
+        ),
+    }
+}
+
+fn listed(share: &BillingShare) -> serde_json::Value {
+    serde_json::json!({ "provider": share.provider, "binding": share.binding, "key_ref": share.key_ref, "scoped": share.scope_id.is_some() })
 }
 
 fn observation(provider_name: &str, binding: String, input: &[u8]) -> Result<ApiThroughputReport> {

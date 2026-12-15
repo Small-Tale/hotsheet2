@@ -36,6 +36,10 @@ Reported API throughput uses the exact header parser in `crates/hotsheet-aitools
 the local command in `crates/hotsheet-cli/src/dispatch/provider_usage.rs`, and the additive
 `provider_usage/api.rs` snapshot type in ticketing (HS2-CAJY7Q). The provider usage cache
 serves both API and subscription observations through the existing read.
+Machine-local billing-share configuration uses `crates/hotsheet-aitools/src/billing_share.rs`
+and its sibling tests, with headless commands in the same CLI module (HS2-CAJY7Q).
+The bounded registry serializes atomic writes and gives replacements fresh generations;
+automatic host billing refresh remains unfinished.
 
 Explicit OpenAI API billing uses `crates/hotsheet-cli/src/dispatch/provider_billing.rs`
 for the machine credential namespace and `crates/hotsheet-aitools/src/openai_billing/`

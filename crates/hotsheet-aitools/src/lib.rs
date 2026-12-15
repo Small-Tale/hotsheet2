@@ -13,6 +13,7 @@ pub mod acp;
 pub mod anthropic_billing;
 pub mod api_throughput;
 pub mod appserver;
+pub mod billing_share;
 pub mod catalog_diagnostics;
 pub mod claude;
 pub mod claude_status_line;

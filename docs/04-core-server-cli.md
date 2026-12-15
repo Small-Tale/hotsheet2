@@ -2300,6 +2300,25 @@ behaves identically whichever path invokes it — a key maintainability win over
 HS1, where the CLI and server were the same Node process but the client re-derived
 logic separately.
 
+#### Configure local billing shares (HS2-CAJY7Q)
+
+`hotsheet-cli provider-usage share add` configures a machine-local billing share
+(HS2-CAJY7Q). Select exactly one `--openai-admin-key-ref` or
+`--anthropic-admin-key-ref`, an opaque `--binding`, and optionally the matching
+`--project-id` or `--workspace-id`. Supply a registered reference, never a key.
+`provider-usage share list` shows provider, binding, reference and whether it is scoped;
+it omits the provider scope ID. `provider-usage share remove --provider <openai|anthropic>
+--binding <label>` removes that provider's configuration and reports whether it existed.
+These commands work without a ticket store or running host and never resolve credentials
+or contact providers. Automatic host refresh remains unfinished under HS2-CAJY7Q;
+configuration alone does not initiate a billing read.
+
+The versioned registry accepts at most 32 distinct provider/binding pairs and 64 KiB.
+Every entry is validated before use; malformed or duplicate records block writes rather
+than being replaced as empty. Writers serialize updates with an OS file lock and publish
+a private unique temporary file atomically. Every replacement receives a fresh generation,
+including an identical remove/re-add. Registry and lock files are created mode 0600 on Unix.
+
 #### Read OpenAI API billing (HS2-GBRC9J)
 
 `hotsheet-cli provider-billing` makes an explicit read as the local machine user. First register

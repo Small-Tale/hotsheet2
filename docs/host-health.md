@@ -488,7 +488,9 @@ token buckets, provider reset times or durations, and a retry time when supplied
 fields remain absent values. A reset or the observation freshness limit marks the reading
 stale. New observations reuse `provider_usage` invalidation; reads and idle time make no
 inference or billing requests. The snapshot keeps only validated measurements and local
-binding labels. Automatic shared billing stays pending under HS2-CAJY7Q.
+binding labels. Headless `provider-usage share add/remove/list` manages local billing
+configuration without credential reads or provider requests. Automatic shared billing
+stays pending under HS2-CAJY7Q; these configuration commands do not refresh the host.
 
 [OpenAI rate-limit headers](https://developers.openai.com/api/docs/guides/rate-limits#rate-limits-in-headers) ·
 [Anthropic response headers](https://platform.claude.com/docs/en/api/rate-limits#response-headers)

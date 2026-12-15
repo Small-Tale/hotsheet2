@@ -31,6 +31,105 @@ fn isolated_command(home: &Path) -> Command {
 }
 
 #[test]
+fn hs2_cajy7q_billing_share_cli_works_without_a_host_or_credentials() {
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let output = isolated_command(home.path())
+            .args(["provider-usage", "share"])
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        serde_json::from_slice::<serde_json::Value>(&output).unwrap()
+    };
+    assert_eq!(run(&["list"])["shares"], serde_json::json!([]));
+    for (flag, scope_flag, scope) in [
+        (
+            "--openai-admin-key-ref",
+            "--project-id",
+            "proj_synthetic_private",
+        ),
+        (
+            "--anthropic-admin-key-ref",
+            "--workspace-id",
+            "wrkspc_synthetic_private",
+        ),
+    ] {
+        let result = run(&[
+            "add",
+            flag,
+            "unregistered-reference",
+            "--binding",
+            "shared",
+            scope_flag,
+            scope,
+        ]);
+        assert_eq!(result["registered"]["scoped"], true);
+        assert!(!result.to_string().contains(scope));
+    }
+    let listed = run(&["list"]);
+    assert_eq!(listed["shares"].as_array().unwrap().len(), 2);
+    assert!(!listed.to_string().contains("synthetic_private"));
+    run(&[
+        "add",
+        "--openai-admin-key-ref",
+        "replacement",
+        "--binding",
+        "shared",
+    ]);
+    let listed = run(&["list"]);
+    assert_eq!(listed["shares"][1]["key_ref"], "replacement");
+    assert_eq!(listed["shares"][1]["scoped"], false);
+    for provider in ["openai", "anthropic"] {
+        assert_eq!(
+            run(&["remove", "--provider", provider, "--binding", "shared"])["removed"],
+            true
+        );
+        assert_eq!(
+            run(&["remove", "--provider", provider, "--binding", "shared"])["removed"],
+            false
+        );
+    }
+    assert_eq!(run(&["list"])["shares"], serde_json::json!([]));
+    for args in [
+        vec![
+            "add",
+            "--openai-admin-key-ref",
+            "a",
+            "--anthropic-admin-key-ref",
+            "b",
+            "--binding",
+            "one",
+        ],
+        vec![
+            "add",
+            "--openai-admin-key-ref",
+            "a",
+            "--workspace-id",
+            "wrkspc_wrong",
+            "--binding",
+            "one",
+        ],
+        vec![
+            "add",
+            "--openai-admin-key-ref",
+            "invalid:reference",
+            "--binding",
+            "one",
+        ],
+    ] {
+        isolated_command(home.path())
+            .args(["provider-usage", "share"])
+            .args(args)
+            .assert()
+            .failure();
+    }
+    assert_eq!(run(&["list"])["shares"], serde_json::json!([]));
+}
+
+#[test]
 fn hs2_gbrc9j_invalid_billing_range_is_reported_before_credential_access() {
     let home = tempfile::tempdir().unwrap();
     isolated_command(home.path())

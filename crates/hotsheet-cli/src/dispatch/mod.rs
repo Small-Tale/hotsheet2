@@ -212,6 +212,14 @@ impl Cmd {
     /// Whether `-C` is resolved through `$HOTSHEET_STORE` / a `.hotsheet2/store` link
     /// (HS2-5CXKZ0). `init`/`link` and friends operate on the literal path instead.
     pub(crate) fn resolves_store_path(&self) -> bool {
+        if matches!(
+            self,
+            Cmd::ProviderUsage {
+                cmd: Some(provider_usage::ProviderUsageCmd::Share { .. })
+            }
+        ) {
+            return false;
+        }
         #[cfg(windows)]
         if matches!(self, Cmd::ClaimRunChild { .. }) {
             return false;
