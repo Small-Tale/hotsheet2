@@ -376,7 +376,10 @@ local-only route isolation; `remote-auth-server-integration.test.ts` runs a
 private synthetic server and CLI through the actual browser proxy, project
 route, WebSocket revocation, and responsive pairing screen. No customer
 content was copied into fixtures. Follow-up tickets own network transport,
-TLS, and remote workspace selection.
+TLS, and remote workspace selection. HS2-FVRZKM gives the independent HTTP cases
+private machine homes and keeps grant-dependent browser cases on a third host.
+The isolation case verifies ten accepted requests and a rate-limited eleventh on
+one host, then accepts the first request on a fresh host.
 
 HS2-GQNA1G: `hotsheet-server/tests/remote_auth.rs` exercises the optional redemption
 wait through the real router, including pending, approval, rejection, wrong Origin,
@@ -444,7 +447,7 @@ HS2-CT4RBG (unhost sweeper shutdown and admission): `crates/hotsheet-server/src/
 HS2-W2BV3V (attachment media in remote sessions):
 
 - `remote-project-parity.test.ts # HS2-W2BV3V serves attachment media bytes…` uploads a synthetic PNG. It checks that a local tab and a remote tab, and the bridge route with an `<img>` GET's headers, all return `200 image/png` with identical bytes.
-- `remote-auth-server-integration.test.ts # HS2-W2BV3V WebKit shows attachment media…` is live-only (`HOTSHEET_LIVE_SERVER=1`). It opens the shipped app in WebKit in remote-browser mode with an approved session's cookies (the three-widths case covers pairing through the app, and one more pairing would pass the host's ten-a-minute limit, HS2-NTCH1J), opens a ticket with three PNG attachments, and asserts every attachment GET returns 200 and every gallery image decodes.
+- `remote-auth-server-integration.test.ts # HS2-W2BV3V WebKit shows attachment media…` is live-only (`HOTSHEET_LIVE_SERVER=1`). It opens the shipped app in WebKit in remote-browser mode with an approved session's cookies (the three-widths case covers pairing through the app, HS2-NTCH1J), opens a ticket with three PNG attachments, and asserts every attachment GET returns 200 and every gallery image decodes.
 
 HS2-HSFVHC (remote project prompt parity):
 `clients/web/src/remote-project-parity.test.ts` (binaries Vitest project, always on)
