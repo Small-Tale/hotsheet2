@@ -17150,6 +17150,26 @@ test('shows no spurious permission popup or repeated work while an open project 
   page.on('response', (response) => {
     if (new URL(response.url()).pathname.endsWith('/permissions')) permissionLoads += 1;
   });
+  type RemoteStartupWindow = Window & { __idleRemoteBodiesRead?: boolean };
+  await page.addInitScript(() => {
+    const state = window as RemoteStartupWindow;
+    const pending = new Set(['/__hotsheet/remotes', '/__hotsheet/remotes/selected-projects']);
+    const read = Reflect.get(Response.prototype, 'text');
+    Response.prototype.text = function (this: Response) {
+      const body = read.call(this);
+      if (!this.url) return body;
+      const { origin, pathname } = new URL(this.url);
+      if (origin !== location.origin || !pending.has(pathname)) return body;
+      return body.then((value) => {
+        pending.delete(pathname);
+        if (!pending.size) {
+          state.__idleRemoteBodiesRead = true;
+          Response.prototype.text = read;
+        }
+        return value;
+      });
+    };
+  });
   await mockProject(page);
   await page.goto('/');
   await openMockedProject(page);
@@ -17158,6 +17178,19 @@ test('shows no spurious permission popup or repeated work while an open project 
   // after the fixed settling second, inside the idle window (Platforms run 44968652865), so wait for
   // both reads first. The second still lets their rendering settle (HS2-E86RR6).
   await expect.poll(() => permissionLoads).toBeGreaterThanOrEqual(2);
+  // HS2-32Q39Q: empty remote startup can still schedule a render. Wait until the app
+  // has read both bodies and applied their joined result before resetting the idle counters.
+  await page.waitForFunction(() => (window as RemoteStartupWindow).__idleRemoteBodiesRead);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            done();
+          }),
+        ),
+      ),
+  );
   await page.waitForTimeout(1_000);
   permissionRequests.length = 0;
   await resetRenderMetrics(page, true);
