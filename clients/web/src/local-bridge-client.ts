@@ -8,7 +8,7 @@ import type {
 } from './conversation-export';
 import { assertHostAction, type HostOnlyAction } from './host-only-actions';
 import type { Project, UnhealthyServerRecovery } from './interactions/types';
-import { isRecord } from './json-value';
+import { errorMessageOf as bridgeErrorMessage, isRecord } from './json-value';
 
 /**
  * Typed adapter for the same-origin `/__hotsheet/*` local bridge (HS2-313JET).
@@ -56,7 +56,7 @@ export interface LocalBridgeRequest<T> {
   readonly responder?: string;
 }
 
-export { isRecord };
+export { bridgeErrorMessage, isRecord };
 
 function invalid(what: string): never {
   throw new LocalBridgeResponseError(`The local bridge returned an invalid ${what} response.`, 200);
@@ -66,11 +66,6 @@ function optionalString(value: Record<string, unknown>, key: string, what: strin
   const field = value[key];
   if (field !== undefined && field !== null && typeof field !== 'string') invalid(what);
   return typeof field === 'string' ? field : undefined;
-}
-
-/** Error text from any failed bridge body, or undefined. */
-export function bridgeErrorMessage(body: unknown): string | undefined {
-  return isRecord(body) && typeof body.error === 'string' && body.error ? body.error : undefined;
 }
 
 export async function localBridgeRequest<T>(path: string, options: LocalBridgeRequest<T>): Promise<T> {
