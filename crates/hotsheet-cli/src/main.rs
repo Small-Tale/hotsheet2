@@ -1765,19 +1765,11 @@ fn validate_note_modifiers(
 }
 
 fn parse_status_str(s: &str) -> Result<Status> {
-    Ok(match s {
-        "not_started" => Status::NotStarted,
-        "started" => Status::Started,
-        "completed" => Status::Completed,
-        "verified" => Status::Verified,
-        "backlog" => Status::Backlog,
-        "archive" => Status::Archive,
-        "deleted" => Status::Deleted,
-        "moved" => Status::Moved,
-        other => bail!(
-            "invalid status '{other}' \
+    s.parse().map_err(|_| {
+        anyhow::anyhow!(
+            "invalid status '{s}' \
              (not_started|started|completed|verified|backlog|archive|deleted|moved)"
-        ),
+        )
     })
 }
 

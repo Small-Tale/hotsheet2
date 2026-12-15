@@ -8440,8 +8440,11 @@ fn edit_rejects_an_invalid_status() {
     hs(p)
         .args(["edit", &slug, "--status", "bogus"])
         .assert()
-        .failure()
-        .stderr(predicate::str::contains("invalid status"));
+        .code(1)
+        .stderr(predicate::str::contains(
+            "invalid status 'bogus' \
+             (not_started|started|completed|verified|backlog|archive|deleted|moved)",
+        ));
 }
 
 #[test]

@@ -61,6 +61,14 @@ impl Status {
     }
 }
 
+impl std::str::FromStr for Status {
+    type Err = serde::de::value::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::new(value))
+    }
+}
+
 /// Why a ticket was closed. A **separate optional** field, orthogonal to `Status`
 /// (HS2-24): setting it annotates a closure, it does not change the status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,15 +144,30 @@ mod tests {
     }
 
     #[test]
-    fn status_wire_values_are_snake_case() {
-        assert_eq!(
-            serde_json::to_string(&Status::NotStarted).unwrap(),
-            "\"not_started\""
-        );
-        assert_eq!(
-            serde_json::from_str::<Status>("\"moved\"").unwrap(),
-            Status::Moved
-        );
+    fn hs2_8pwp57_status_parser_matches_wire_names() {
+        for (wire, status) in [
+            ("not_started", Status::NotStarted),
+            ("started", Status::Started),
+            ("completed", Status::Completed),
+            ("verified", Status::Verified),
+            ("backlog", Status::Backlog),
+            ("archive", Status::Archive),
+            ("deleted", Status::Deleted),
+            ("moved", Status::Moved),
+        ] {
+            assert_eq!(serde_json::to_value(status).unwrap(), wire);
+            assert_eq!(wire.parse::<Status>().unwrap(), status);
+        }
+        for invalid in [
+            "Started",
+            "not-started",
+            " started",
+            "started ",
+            "working",
+            "",
+        ] {
+            assert!(invalid.parse::<Status>().is_err(), "{invalid:?}");
+        }
     }
 
     #[test]
