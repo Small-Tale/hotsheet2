@@ -100,7 +100,8 @@ test('HS2-WKEN4X CI runs only full on main and CI quick calls it for the cheap j
   }
   for (const job of ['check', 'windows-cfg', 'live-server-suites']) {
     const body = ci.slice(ci.indexOf(`\n  ${job}:\n`) + 1).split(/\n {2}[a-z0-9-]+:\n/)[0];
-    assert.doesNotMatch(body, /inputs\.quick/, job);
+    const jobHeader = body.split('\n    steps:')[0];
+    assert.doesNotMatch(jobHeader, /inputs\.quick/, job);
   }
   assert.match(ci, /group: ci-\$\{\{ github\.workflow \}\}-\$\{\{ inputs\.quick && 'quick' \|\| 'full' \}\}-/);
   assert.match(quick, /^name: CI quick$/m);
@@ -110,4 +111,29 @@ test('HS2-WKEN4X CI runs only full on main and CI quick calls it for the cheap j
   assert.match(quick, /uses: \.\/\.github\/workflows\/ci\.yml/);
   assert.match(quick, /quick: true/);
   assert.match(quick, /needs\.cadence\.outputs\.quick == 'true'/);
+});
+
+test('HS2-YW8E2F reports web coverage once on full main CI only', ROOT_TEST_OPTIONS, () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const check = ci.slice(ci.indexOf('\n  check:'), ci.indexOf('\n  windows-cfg:'));
+  const step = (name) => check.split(`\n      - name: ${name}\n`)[1]?.split('\n      - name: ')[0] ?? '';
+  const scope = "${{ !inputs.quick && github.ref == 'refs/heads/main' && github.workflow == 'CI' }}";
+  const web = step('Web client lint, typecheck, unit tests, and production build');
+  assert.ok(web.includes(`WEB_UNIT_COVERAGE: ${scope}`));
+  assert.match(
+    web,
+    /coverage_args=\(\)\n\s*if \[\[ "\$WEB_UNIT_COVERAGE" == true \]\]; then\n\s*coverage_args\+=\(--coverage\)\n\s*fi/,
+  );
+  assert.deepEqual(
+    web.match(/^.*npm run test:unit.*$/gm)?.map((line) => line.trim()),
+    [
+      'HOTSHEET_VITEST_BUILD=always npm run test:unit -- --reporter=default --reporter=json --outputFile.json=target/vitest-report.json "${coverage_args[@]}"',
+    ],
+  );
+  const upload = step('Upload web unit coverage (LCOV)');
+  assert.ok(upload.includes(`if: ${scope}`));
+  assert.match(
+    upload,
+    /name: web-unit-coverage-lcov\n\s*path: clients\/web\/target\/web-unit-coverage\/lcov\.info\n\s*if-no-files-found: error/,
+  );
 });

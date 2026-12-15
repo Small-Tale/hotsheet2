@@ -261,6 +261,8 @@ jobs:
 
       - name: Web client lint, typecheck, unit tests, and production build
         working-directory: clients/web
+        env:
+          WEB_UNIT_COVERAGE: ${{ !inputs.quick && github.ref == 'refs/heads/main' && github.workflow == 'CI' }}
         run: |
           npm run lint
           npm run typecheck
@@ -273,9 +275,21 @@ jobs:
           (
             trap 'report_capacity after || true' EXIT
             report_capacity before || true
-            HOTSHEET_VITEST_BUILD=always npm run test:unit -- --reporter=default --reporter=json --outputFile.json=target/vitest-report.json
+            coverage_args=()
+            if [[ "$WEB_UNIT_COVERAGE" == true ]]; then
+              coverage_args+=(--coverage)
+            fi
+            HOTSHEET_VITEST_BUILD=always npm run test:unit -- --reporter=default --reporter=json --outputFile.json=target/vitest-report.json "${coverage_args[@]}"
           )
           npm run build
+
+      - name: Upload web unit coverage (LCOV)
+        if: ${{ !inputs.quick && github.ref == 'refs/heads/main' && github.workflow == 'CI' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-unit-coverage-lcov
+          path: clients/web/target/web-unit-coverage/lcov.info
+          if-no-files-found: error
 
       - name: Slowest web unit tests
         if: always()

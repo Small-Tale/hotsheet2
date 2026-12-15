@@ -75,6 +75,7 @@
     "@tauri-apps/cli": "2.12.4",
     "@types/node": "22.17.2",
     "@types/ws": "^8.18.1",
+    "@vitest/coverage-v8": "4.1.12",
     "ajv": "^8.18.0",
     "ajv-formats": "3.0.1",
     "create-kerf-component": "5.0.0-beta.159",

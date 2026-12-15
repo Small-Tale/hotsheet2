@@ -817,9 +817,14 @@ a simple, disposable standalone tool ([07](07-migration.md) §7.2.1).
 A single literal merged report across Rust + TS + (later) Swift is impractical, so:
 
 - **Line-coverage gates in CI:** `cargo-llvm-cov` (Rust) and Vitest (migrator)
-  each enforce their configured thresholds. Web Vitest and Playwright check
-  behavior in CI. Web line-coverage instrumentation and its gate remain open
-  under HS2-FPXSD0.
+  each enforce their configured thresholds. Full main `CI` also collects web
+  V8 line, branch, and function coverage in its existing Vitest run (HS2-YW8E2F).
+  Its `web-unit-coverage-lcov` artifact uses paths relative to `clients/web` and
+  includes production TypeScript modules that the tests never import. The report
+  excludes demo, test and test-apparatus sources. Quick CI, pull requests, the
+  integration branch, local runs and Platforms keep their existing behavior.
+  The initial hosted report establishes a baseline. The threshold and coverage
+  of code executed by Playwright remain open under HS2-FPXSD0.
 - **A feature-layer report** in [`TEST-COVERAGE.md`](TEST-COVERAGE.md) records unit,
   E2E, and manual evidence for each shipped surface; CI validates its statuses and
   evidence paths with `scripts/check-test-coverage.mjs`. There is **no fake merged lcov**.
