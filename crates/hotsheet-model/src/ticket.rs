@@ -896,6 +896,14 @@ pub enum AttachmentPurpose {
     Other,
 }
 
+impl std::str::FromStr for AttachmentPurpose {
+    type Err = serde::de::value::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::new(value))
+    }
+}
+
 /// Optional provenance/grouping fields supplied when an attachment is created or regrouped.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentMetadata {
@@ -1226,6 +1234,31 @@ fn is_zero(n: &u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_f4997b_attachment_purpose_uses_serde_spellings() {
+        for (purpose, spelling) in [
+            (AttachmentPurpose::ProblemEvidence, "problem_evidence"),
+            (
+                AttachmentPurpose::CorrectnessEvidence,
+                "correctness_evidence",
+            ),
+            (AttachmentPurpose::Reference, "reference"),
+            (AttachmentPurpose::Other, "other"),
+        ] {
+            assert_eq!(spelling.parse::<AttachmentPurpose>().unwrap(), purpose);
+            assert_eq!(serde_json::to_value(purpose).unwrap(), spelling);
+        }
+        for invalid in [
+            "",
+            "Reference",
+            " reference",
+            "problem-evidence",
+            "unrecognized",
+        ] {
+            assert!(invalid.parse::<AttachmentPurpose>().is_err(), "{invalid:?}");
+        }
+    }
 
     fn note(id: &str, kind: NoteKind, created_at: &str) -> Note {
         Note {

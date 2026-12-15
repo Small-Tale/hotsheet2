@@ -704,19 +704,14 @@ pub(crate) fn attachment_metadata(
             "attachment actor identity/name requires actor role",
         ));
     }
-    let purpose = match text("x-hotsheet-attachment-purpose")?.as_deref() {
-        None => None,
-        Some("problem_evidence") => Some(AttachmentPurpose::ProblemEvidence),
-        Some("correctness_evidence") => Some(AttachmentPurpose::CorrectnessEvidence),
-        Some("reference") => Some(AttachmentPurpose::Reference),
-        Some("other") => Some(AttachmentPurpose::Other),
-        Some(_) => {
-            return Err(ApiError::new(
-                StatusCode::BAD_REQUEST,
-                "attachment purpose is invalid",
-            ));
-        }
-    };
+    let purpose = text("x-hotsheet-attachment-purpose")?
+        .as_deref()
+        .map(|value| {
+            value.parse::<AttachmentPurpose>().map_err(|_| {
+                ApiError::new(StatusCode::BAD_REQUEST, "attachment purpose is invalid")
+            })
+        })
+        .transpose()?;
     let metadata = AttachmentMetadata {
         batch_id: text("x-hotsheet-attachment-batch")?,
         batch_label: text("x-hotsheet-attachment-batch-label")?,
@@ -818,4 +813,75 @@ pub(crate) async fn batch_update(
         }
     }
     Ok(Json(BatchResult { updated, errors }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+    use hotsheet_model::AttachmentPurpose;
+
+    const PURPOSE: &str = "x-hotsheet-attachment-purpose";
+
+    #[test]
+    fn hs2_f4997b_attachment_purpose_header_preserves_absence_and_encoding() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(attachment_metadata(&headers).unwrap().purpose, None);
+
+        headers.insert(PURPOSE, HeaderValue::from_static(" "));
+        assert_eq!(attachment_metadata(&headers).unwrap().purpose, None);
+
+        headers.insert(
+            "x-hotsheet-metadata-encoding",
+            HeaderValue::from_static("percent"),
+        );
+        headers.insert(PURPOSE, HeaderValue::from_static("%20%09"));
+        assert_eq!(attachment_metadata(&headers).unwrap().purpose, None);
+
+        headers.insert(PURPOSE, HeaderValue::from_static("%72eference"));
+        assert_eq!(
+            attachment_metadata(&headers).unwrap().purpose,
+            Some(AttachmentPurpose::Reference)
+        );
+    }
+
+    #[test]
+    fn hs2_f4997b_attachment_purpose_header_preserves_error_order() {
+        let mut headers = HeaderMap::new();
+        let check_error = |headers: &HeaderMap, message| {
+            let error = attachment_metadata(headers).unwrap_err();
+            assert_eq!(error.status, StatusCode::BAD_REQUEST);
+            assert_eq!(error.message, message);
+        };
+
+        headers.insert(
+            "x-hotsheet-actor-identity",
+            HeaderValue::from_static("sample"),
+        );
+        headers.insert(
+            "x-hotsheet-attachment-batch-label",
+            HeaderValue::from_static("sample"),
+        );
+        headers.insert(
+            "x-hotsheet-metadata-encoding",
+            HeaderValue::from_static("percent"),
+        );
+        headers.insert(PURPOSE, HeaderValue::from_static("%"));
+        check_error(
+            &headers,
+            "attachment actor identity/name requires actor role",
+        );
+
+        headers.remove("x-hotsheet-actor-identity");
+        check_error(
+            &headers,
+            "invalid encoded attachment x-hotsheet-attachment-purpose",
+        );
+
+        headers.insert(PURPOSE, HeaderValue::from_static("%20reference"));
+        check_error(&headers, "attachment purpose is invalid");
+
+        headers.insert(PURPOSE, HeaderValue::from_static("reference"));
+        check_error(&headers, "attachment batch_label requires batch_id");
+    }
 }

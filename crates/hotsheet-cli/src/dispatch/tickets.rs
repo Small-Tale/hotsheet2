@@ -909,14 +909,12 @@ pub(crate) fn cmd_attach(path: &PathBuf, args: AttachArgs) -> Result<()> {
     let role = parse_attachment_actor_role(&role)?;
     let purpose = purpose
         .as_deref()
-        .map(|value| match value {
-            "problem_evidence" => Ok(hotsheet_model::AttachmentPurpose::ProblemEvidence),
-            "correctness_evidence" => Ok(hotsheet_model::AttachmentPurpose::CorrectnessEvidence),
-            "reference" => Ok(hotsheet_model::AttachmentPurpose::Reference),
-            "other" => Ok(hotsheet_model::AttachmentPurpose::Other),
-            _ => anyhow::bail!(
-                "--purpose must be problem_evidence, correctness_evidence, reference, or other"
-            ),
+        .map(|value| {
+            value.parse::<hotsheet_model::AttachmentPurpose>().map_err(|_| {
+                anyhow::anyhow!(
+                    "--purpose must be problem_evidence, correctness_evidence, reference, or other"
+                )
+            })
         })
         .transpose()?;
     let actor = Some(hotsheet_model::AttachmentActor {
