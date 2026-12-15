@@ -1082,6 +1082,11 @@ describe('transactional terminal initialization (HS2-3ZBQDG)', () => {
   });
 });
 
+function requiredGeometryFixture<T>(value: T | undefined, name: string): T {
+  if (value === undefined) throw new Error(`Missing terminal geometry fixture: ${name}`);
+  return value;
+}
+
 describe('terminal geometry settling (HS2-GSRZX6)', () => {
   it('claims a stable layout once per frame, with no delayed re-settle that would resize the PTY again', () => {
     const frames = new Map<number, () => void>(),
@@ -1097,8 +1102,11 @@ describe('terminal geometry settling (HS2-GSRZX6)', () => {
     }) as never);
     const { viewport } = element(),
       dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' }),
-      socket = sockets[0] as unknown as EventTarget & { readyState: number; send: (value: string) => void },
-      terminal = allocated.terminals[0],
+      socket = requiredGeometryFixture(sockets[0], 'socket') as unknown as EventTarget & {
+        readyState: number;
+        send: (value: string) => void;
+      },
+      terminal = requiredGeometryFixture(allocated.terminals[0], 'terminal'),
       runFrames = () => {
         const due = [...frames.values()];
         frames.clear();
@@ -1116,11 +1124,13 @@ describe('terminal geometry settling (HS2-GSRZX6)', () => {
     // Burst of layout changes in one frame: one coalesced pass, one claim, at the new size.
     allocated.proposed = { cols: 100, rows: 30 };
     (terminal.resize as unknown as (cols: number, rows: number) => void)(100, 30);
-    resize[0].callback();
-    resize[0].callback();
+    requiredGeometryFixture(resize[0], 'resize observer').callback();
+    requiredGeometryFixture(resize[0], 'resize observer').callback();
     runFrames();
     expect(claims()).toHaveLength(2);
-    expect(JSON.parse(claims()[1]) as unknown).toMatchObject({ resize: { cols: 100, rows: 30 } });
+    expect(JSON.parse(requiredGeometryFixture(claims()[1], 'second sizing claim')) as unknown).toMatchObject({
+      resize: { cols: 100, rows: 30 },
+    });
     expect(scheduledTimeouts).toHaveLength(0);
     dispose();
     windowMock.cancelAnimationFrame.mockReset();
@@ -1149,8 +1159,11 @@ describe('terminal geometry settling (HS2-GSRZX6)', () => {
     });
     const { viewport } = element(),
       dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'viewer' }),
-      socket = sockets[0] as unknown as EventTarget & { readyState: number; send: (value: string) => void },
-      terminal = allocated.terminals[0],
+      socket = requiredGeometryFixture(sockets[0], 'socket') as unknown as EventTarget & {
+        readyState: number;
+        send: (value: string) => void;
+      },
+      terminal = requiredGeometryFixture(allocated.terminals[0], 'terminal'),
       runFrames = () => {
         const due = [...frames.values()];
         frames.clear();
@@ -1158,12 +1171,12 @@ describe('terminal geometry settling (HS2-GSRZX6)', () => {
       },
       claims = () => sent.filter((value) => value.includes('"viewer"')),
       railEnd = () => {
-        listeners.get(TERMINAL_RAIL_RESIZE_END_EVENT)!();
+        requiredGeometryFixture(listeners.get(TERMINAL_RAIL_RESIZE_END_EVENT), 'rail resize-end listener')();
       },
       layoutChange = (cols: number) => {
         allocated.proposed = { cols, rows: 24 };
         (terminal.resize as unknown as (cols: number, rows: number) => void)(cols, 24);
-        resize[0].callback();
+        requiredGeometryFixture(resize[0], 'resize observer').callback();
         runFrames();
       };
     socket.send = (value: string) => sent.push(value);
@@ -1190,7 +1203,9 @@ describe('terminal geometry settling (HS2-GSRZX6)', () => {
     railEnd();
     runFrames();
     expect(claims()).toHaveLength(2);
-    expect(JSON.parse(claims()[1]) as unknown).toMatchObject({ resize: { cols: 100, rows: 24 } });
+    expect(JSON.parse(requiredGeometryFixture(claims()[1], 'second sizing claim')) as unknown).toMatchObject({
+      resize: { cols: 100, rows: 24 },
+    });
     expect(viewport.dataset.gridSize).toBe('100x24');
 
     // The drawer's own drag does not hold a terminal outside the drawer; it fits per frame.
@@ -1677,10 +1692,13 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
       { viewport, frame } = previewElement(),
       dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'close-preview' }),
       sent: string[] = [];
-    giveScreen(allocated.terminals[0]);
+    giveScreen(requiredGeometryFixture(allocated.terminals[0], 'terminal'));
     expect(viewport.style.width).toBe('1280px');
     expect(viewport.style.height).toBe('768px');
-    const socket = sockets[0] as unknown as EventTarget & { readyState: number; send: (value: string) => void };
+    const socket = requiredGeometryFixture(sockets[0], 'socket') as unknown as EventTarget & {
+      readyState: number;
+      send: (value: string) => void;
+    };
     socket.send = (value: string) => sent.push(value);
     socket.readyState = 1;
     socket.dispatchEvent(new Event('open'));
@@ -1690,13 +1708,13 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
     expect(viewport.dataset.previewScale).toBe(String(318 / 1280));
     // A height-bound frame scales by height.
     Object.assign(frame, { clientWidth: 1200, clientHeight: 360 });
-    resize[0].callback();
+    requiredGeometryFixture(resize[0], 'resize observer').callback();
     runFrames();
     expect(viewport.style.transform).toBe(`scale(${360 / 768})`);
     // Shrinking back (repeated, coalesced observations) tracks the new frame.
     Object.assign(frame, { clientWidth: 318, clientHeight: 240 });
-    resize[0].callback();
-    resize[0].callback();
+    requiredGeometryFixture(resize[0], 'resize observer').callback();
+    requiredGeometryFixture(resize[0], 'resize observer').callback();
     runFrames();
     expect(viewport.style.transform).toBe(`scale(${318 / 1280})`);
     // A server size message reconciles the inner mismatch scale without dropping the canvas scale.
@@ -1719,9 +1737,10 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
     const runFrames = captureFrames(),
       { viewport } = previewElement('dashboard-80x24'),
       dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'tile' });
-    giveScreen(allocated.terminals[0]);
-    sockets[0].readyState = 1;
-    sockets[0].dispatchEvent(new Event('open'));
+    giveScreen(requiredGeometryFixture(allocated.terminals[0], 'terminal'));
+    const socket = requiredGeometryFixture(sockets[0], 'socket');
+    socket.readyState = 1;
+    socket.dispatchEvent(new Event('open'));
     runFrames();
     expect(viewport.style.transform).toBe(`scale(${318 / 1280})`);
     expect(viewport.dataset.scale).toBe(String(318 / 1280));
@@ -1739,13 +1758,16 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
       { viewport } = previewElement('dashboard-80x24'),
       dispose = mountTerminalViewportRuntime(viewport, { url: 'ws://lan/terminal', viewerId: 'phone-tile' }),
       sent: string[] = [];
-    giveScreen(allocated.terminals[0]);
-    const socket = sockets[0] as unknown as EventTarget & { readyState: number; send: (value: string) => void };
+    giveScreen(requiredGeometryFixture(allocated.terminals[0], 'terminal'));
+    const socket = requiredGeometryFixture(sockets[0], 'socket') as unknown as EventTarget & {
+      readyState: number;
+      send: (value: string) => void;
+    };
     socket.send = (value: string) => sent.push(value);
     socket.readyState = 1;
     socket.dispatchEvent(new Event('open'));
     runFrames();
-    intersections.at(-1)!.callback([{ isIntersecting: true }]);
+    requiredGeometryFixture(intersections.at(-1), 'intersection observer').callback([{ isIntersecting: true }]);
     runFrames();
     const claims = sent
       .map((value) => JSON.parse(value) as { resize?: { focus: boolean; visible: boolean; interacting: boolean } })
@@ -1761,12 +1783,12 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
     const runFrames = captureFrames(),
       { viewport, frame } = previewElement(),
       dispose = mountStaticTerminalViewportRuntime(viewport, { output: 'PASS\r\n' });
-    giveScreen(allocated.terminals[0]);
+    giveScreen(requiredGeometryFixture(allocated.terminals[0], 'terminal'));
     runFrames();
     expect(viewport.style.transform).toBe(`scale(${mirrorFrameScale(318, 240)})`);
     expect(viewport.dataset.geometryReady).toBe('true');
     Object.assign(frame, { clientWidth: 640, clientHeight: 600 });
-    resize[0].callback();
+    requiredGeometryFixture(resize[0], 'resize observer').callback();
     runFrames();
     expect(viewport.style.transform).toBe(`scale(${mirrorFrameScale(640, 600)})`);
     dispose();
@@ -1777,7 +1799,7 @@ describe('scaled-preview canvas fits its frame (HS2-S7E53Q)', () => {
     const runFrames = captureFrames(),
       { viewport } = element(),
       dispose = mountStaticTerminalViewportRuntime(viewport, { output: 'hello' });
-    giveScreen(allocated.terminals[0]);
+    giveScreen(requiredGeometryFixture(allocated.terminals[0], 'terminal'));
     runFrames();
     expect(viewport.style.transform).toBeUndefined();
     expect(viewport.dataset.previewScale).toBeUndefined();
