@@ -86,7 +86,8 @@ impl CodexQueuePush {
         is_thread_id(thread_id).then(|| Self {
             program: program.into(),
             thread_id: thread_id.to_owned(),
-            codex_home,
+            codex_home: codex_home
+                .map(|home| hotsheet_sync::paths::canonicalize(&home).unwrap_or(home)),
             timeout: DEFAULT_TIMEOUT,
         })
     }
@@ -134,6 +135,12 @@ impl SessionPush for CodexQueuePush {
         Some(self.thread_id.clone())
     }
 
+    fn codex_queue_home(&self) -> Option<PathBuf> {
+        self.codex_home
+            .clone()
+            .or_else(|| std::env::home_dir().map(|home| home.join(".codex")))
+    }
+
     fn message(&self, message: &PushMessage) -> Result<PushReceipt, PushError> {
         // Codex has no banner; the queued turn itself is visible in the TUI.
         let PushMessage::Prompt { text, .. } = message else {
@@ -141,14 +148,21 @@ impl SessionPush for CodexQueuePush {
                 "Codex sessions accept prompts, not UI commands".into(),
             ));
         };
-        let output = run_bounded(self.command(text)?, self.timeout).map_err(|error| {
-            PushError::Unreachable(match error {
-                Bounded::Timeout => format!("codex queue timed out after {:?}", self.timeout),
-                Bounded::Io(reason) => {
-                    format!("could not run {}: {reason}", self.program.display())
-                }
-            })
-        })?;
+        let output =
+            run_bounded(self.command(text)?, self.timeout).map_err(|error| match error {
+                Bounded::Spawn(reason) => PushError::NotStarted(format!(
+                    "could not run {}: {reason}",
+                    self.program.display()
+                )),
+                Bounded::Timeout => PushError::Unreachable(format!(
+                    "codex queue timed out after {:?}",
+                    self.timeout
+                )),
+                Bounded::Io(reason) => PushError::Unreachable(format!(
+                    "could not run {}: {reason}",
+                    self.program.display()
+                )),
+            })?;
         if output.success && queued_message_id(&output.stdout).is_some() {
             return Ok(PushReceipt {
                 mechanism: MECHANISM,
@@ -216,6 +230,7 @@ struct BoundedOutput {
 }
 
 enum Bounded {
+    Spawn(String),
     Timeout,
     Io(String),
 }
@@ -233,7 +248,7 @@ fn run_bounded(mut cmd: Command, timeout: Duration) -> Result<BoundedOutput, Bou
     };
     let mut child = context
         .spawn(&mut cmd)
-        .map_err(|e| Bounded::Io(e.to_string()))?;
+        .map_err(|e| Bounded::Spawn(e.to_string()))?;
     fn drain(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -493,7 +508,7 @@ mod tests {
             CodexQueuePush::new(&missing, THREAD, None)
                 .unwrap()
                 .message(&prompt("hi")),
-            Err(PushError::Unreachable(_))
+            Err(PushError::NotStarted(_))
         ));
 
         let slow = fake_codex(dir.path(), "exec sleep 30");

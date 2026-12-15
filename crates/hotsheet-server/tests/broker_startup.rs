@@ -2,7 +2,9 @@
 
 //! Real detached server/broker startup with a home longer than AF_UNIX permits.
 
+use std::ffi::OsStr;
 use std::fs;
+use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -30,6 +32,16 @@ struct TestServer {
 
 impl TestServer {
     fn start(binary: &Path, home: &Path, store: &Path, log: PathBuf) -> Self {
+        Self::start_with_path(binary, home, store, log, OsStr::new("/usr/bin:/bin"))
+    }
+
+    fn start_with_path(
+        binary: &Path,
+        home: &Path,
+        store: &Path,
+        log: PathBuf,
+        path: &OsStr,
+    ) -> Self {
         let output = fs::File::create(&log).unwrap();
         let child = Command::new(binary)
             .arg("-C")
@@ -38,7 +50,7 @@ impl TestServer {
             .env("HOTSHEET_HOME", home)
             // Keep unrelated locally installed AI tools out of startup discovery;
             // this regression exercises broker transport, not provider CLIs.
-            .env("PATH", "/usr/bin:/bin")
+            .env("PATH", path)
             // Piped and held by the fixture: the server stops if this test process dies
             // without running its teardown (HS2-VQ8ZWT).
             .arg("--exit-on-stdin-eof")
@@ -123,6 +135,11 @@ impl TestServer {
             fs::read_to_string(&self.log).unwrap()
         );
     }
+
+    fn crash_server_only(&mut self) {
+        self.child.kill().unwrap();
+        assert!(!self.child.wait().unwrap().success());
+    }
 }
 
 impl Drop for TestServer {
@@ -186,8 +203,34 @@ fn hs2_2etggc_both_broker_entrypoints_report_exact_lock_contention() {
 }
 
 fn request(info: &InstanceInfo, method: &str, path: &str, body: Option<Value>) -> Value {
-    let agent =
-        hotsheet_http::build(hotsheet_http::config().timeout_global(Some(Duration::from_secs(5))));
+    let (status, body) = request_status(info, method, path, body);
+    assert!(
+        (200..300).contains(&status),
+        "{method} {path}: {status} {body}"
+    );
+    body
+}
+
+fn request_status(
+    info: &InstanceInfo,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> (u16, Value) {
+    try_request_status(info, method, path, body).unwrap()
+}
+
+fn try_request_status(
+    info: &InstanceInfo,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+) -> Result<(u16, Value), ureq::Error> {
+    let agent = hotsheet_http::build(
+        hotsheet_http::config()
+            .timeout_global(Some(Duration::from_secs(5)))
+            .http_status_as_error(false),
+    );
     let body = body.map(|body| body.to_string());
     let mut response = hotsheet_http::run(
         &agent,
@@ -198,14 +241,14 @@ fn request(info: &InstanceInfo, method: &str, path: &str, body: Option<Value>) -
             ("content-type", "application/json"),
         ],
         body.as_deref().map(str::as_bytes),
-    )
-    .unwrap();
-    let text = response.body_mut().read_to_string().unwrap();
-    if text.is_empty() {
+    )?;
+    let text = response.body_mut().read_to_string()?;
+    let body = if text.is_empty() {
         Value::Null
     } else {
         serde_json::from_str(&text).unwrap()
-    }
+    };
+    Ok((response.status().as_u16(), body))
 }
 
 #[test]
@@ -309,6 +352,253 @@ fn long_home_starts_real_server_and_detached_broker_and_preserves_terminals_on_r
         fs::read_to_string(home.join("retain-state.txt")).unwrap(),
         "configured home remains authoritative"
     );
+}
+
+#[test]
+fn hs2_8hdtgs_replayed_codex_question_keeps_its_answer_reservation_after_restart() {
+    verify_codex_answer_reservation(false);
+}
+
+#[test]
+fn hs2_8hdtgs_codex_queue_started_before_a_server_crash_is_not_replayed() {
+    verify_codex_answer_reservation(true);
+}
+
+fn verify_codex_answer_reservation(crash_during_send: bool) {
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+    const THREAD: &str = "01a14736-2ae1-7e92-8da0-5f8db11b19b0";
+    const TERMINAL: &str = "/terminals/retained";
+    const ANSWER: &str = "/terminals/retained/question/answer";
+    let fixture = tempfile::tempdir().unwrap();
+    let home = fixture.path().join("hotsheet-home");
+    let codex_home = fixture.path().join("codex-home");
+    let bin = fixture.path().join("bin");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&bin).unwrap();
+    let codex = bin.join("codex");
+    fs::write(
+        &codex,
+        r#"#!/bin/sh
+case "$1" in
+  --version) echo 'codex-cli 0.177.0' ;;
+  queue)
+    printf '%s\n' "$2" >> "$CODEX_HOME/queue-calls"
+    while [ -e "$CODEX_HOME/hold-queue" ]; do sleep 0.025; done
+    printf 'Queued message synthetic for thread %s.\n' "${2#--thread=}"
+    ;;
+  *) exit 64 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&codex, fs::Permissions::from_mode(0o700)).unwrap();
+    let path =
+        std::env::join_paths([bin.as_path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
+    let date = OffsetDateTime::now_utc();
+    let day = codex_home.join(format!(
+        "sessions/{:04}/{:02}/{:02}",
+        date.year(),
+        date.month() as u8,
+        date.day()
+    ));
+    fs::create_dir_all(&day).unwrap();
+    fs::write(codex_home.join("queue-calls"), "").unwrap();
+    let rollout = day.join(format!("rollout-native-restart-{THREAD}.jsonl"));
+    let append = |kind: &str, payload: Value| {
+        let timestamp = OffsetDateTime::now_utc().format(&Rfc3339).unwrap();
+        let mut file = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&rollout)
+            .unwrap();
+        writeln!(
+            file,
+            "{}",
+            json!({"timestamp":timestamp,"type":kind,"payload":payload})
+        )
+        .unwrap();
+    };
+    append("session_meta", json!({"id":THREAD,"cli_version":"0.177.0"}));
+    let ask = |id: &str| {
+        append(
+            "event_msg",
+            json!({"type":"item_completed","item":{
+                "type":"AgentMessage","id":id,"delivery":"async",
+                "questions":[{"title":"Synthetic broker question","options":["Yes","No"]}]
+            }}),
+        )
+    };
+    let question = |info: &InstanceInfo, id: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let terminal = request(info, "GET", TERMINAL, None);
+            if terminal["question"]["tool_use_id"] == id {
+                break terminal["question"].clone();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "rollout question {id} did not arrive"
+            );
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+    let body = |question: &Value| {
+        json!({
+            "tool_use_id":question["tool_use_id"],"at":question["at"],
+            "answers":{"Synthetic broker question":"Yes"}
+        })
+    };
+    let calls = || {
+        fs::read_to_string(codex_home.join("queue-calls"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+
+    let store = fixture.path().join("store");
+    FsStore::init_git(&store, &StoreMetadata::new("HS")).unwrap();
+    let socket =
+        hotsheet_terminals::broker_socket::socket_path(&home, &hotsheet_tls::project_id(&store))
+            .unwrap();
+    let _socket_files = SocketFiles(socket.clone());
+    let binary = fixture.path().join("hotsheet-server");
+    stage_bin::stage(&workspace_bin::path("hotsheet-server"), &binary).unwrap();
+    first_launch::launched(&binary, &["--version"]);
+    let start = |name| {
+        TestServer::start_with_path(&binary, &home, &store, fixture.path().join(name), &path)
+    };
+    let mut first = start("first.log");
+    let first_info = first.ready();
+    let broker_inode = fs::metadata(&socket).unwrap().ino();
+    assert_eq!(
+        request(
+            &first_info,
+            "POST",
+            "/terminals",
+            Some(json!({"id":"retained","command":"/bin/cat"}))
+        )["alive"],
+        true
+    );
+    assert_eq!(
+        request_status(
+            &first_info,
+            "POST",
+            "/terminals/retained/ai-connection",
+            Some(json!({
+                "agent":"codex","session_id":THREAD,"codex_home":codex_home,"source":"session_start"
+            }))
+        )
+        .0,
+        204
+    );
+    ask("item_replayed");
+    let before = question(&first_info, "item_replayed");
+    let mut invalid = body(&before);
+    invalid["answers"] = json!({});
+    assert_eq!(
+        request_status(&first_info, "POST", ANSWER, Some(invalid)).0,
+        400
+    );
+    assert_eq!(calls(), 0);
+    let attempts = home.join("codex-answer-attempts-v1");
+    assert!(!attempts.exists());
+    if crash_during_send {
+        let hold = codex_home.join("hold-queue");
+        fs::write(&hold, "").unwrap();
+        let answer = body(&before);
+        std::thread::scope(|scope| {
+            let reply =
+                scope.spawn(|| try_request_status(&first_info, "POST", ANSWER, Some(answer)));
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while calls() == 0 {
+                assert!(Instant::now() < deadline, "Codex queue never started");
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            first.crash_server_only();
+            assert!(
+                reply.join().unwrap().is_err(),
+                "queue reply survived the crash"
+            );
+        });
+        fs::remove_file(hold).unwrap();
+    } else {
+        assert_eq!(
+            request_status(&first_info, "POST", ANSWER, Some(body(&before))).0,
+            204
+        );
+        first.stop_server_only();
+    }
+    assert_eq!(calls(), 1);
+    let mut markers = fs::read_dir(attempts).unwrap();
+    let marker = markers.next().unwrap().unwrap().path();
+    assert!(markers.next().is_none());
+    let digest = marker.file_stem().unwrap().to_str().unwrap();
+    assert_eq!(digest.len(), 64);
+    assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_eq!(marker.extension().unwrap(), "attempt");
+    let expected = if crash_during_send {
+        "reserved\n"
+    } else {
+        "confirmed\n"
+    };
+    assert_eq!(fs::read_to_string(&marker).unwrap(), expected);
+
+    let restart = |name| {
+        let mut server = start(name);
+        let info = server.ready();
+        assert_eq!(fs::metadata(&socket).unwrap().ino(), broker_inode);
+        assert_eq!(request(&info, "GET", TERMINAL, None)["alive"], true);
+        let after = question(&info, "item_replayed");
+        assert_eq!(
+            request_status(
+                &info,
+                "POST",
+                "/terminals/retained/ai-connection",
+                Some(json!({"agent":"codex","source":"permission_request"}))
+            )
+            .0,
+            204
+        );
+        let (status, refusal) = request_status(&info, "POST", ANSWER, Some(body(&after)));
+        assert_eq!(
+            status, 409,
+            "the restored exact answer may already be queued: {refusal}"
+        );
+        assert_eq!(refusal["code"], "codex_answer_already_attempted");
+        assert_eq!(calls(), 1);
+        assert_eq!(
+            before["at"], after["at"],
+            "replay preserves the exact question time"
+        );
+        (server, info)
+    };
+    let (mut second, _) = restart("second.log");
+    second.stop_server_only();
+    let (mut third, info) = restart("third.log");
+    append(
+        "event_msg",
+        json!({"type":"item_completed","item":{"type":"UserMessage"}}),
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !request(&info, "GET", TERMINAL, None)["question"].is_null() {
+        assert!(
+            Instant::now() < deadline,
+            "native input did not retire the question"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(fs::read_to_string(marker).unwrap(), expected);
+
+    ask("item_fresh");
+    let fresh = question(&info, "item_fresh");
+    assert_eq!(
+        request_status(&info, "POST", ANSWER, Some(body(&fresh))).0,
+        204
+    );
+    assert_eq!(calls(), 2, "the restored adapter accepts a fresh question");
+    request(&info, "DELETE", TERMINAL, None);
+    third.stop_server_only();
 }
 
 /// A pipe whose write end is open across exec, as a pipe another thread was creating is

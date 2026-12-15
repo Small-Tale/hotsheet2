@@ -21,6 +21,7 @@ pub mod claim_conflict_push;
 pub mod client_drive;
 mod code_plugins;
 mod code_ref_watch;
+mod codex_reply_attempts;
 /// HS2-9GGNQQ: the FSEvents round-trip pre-flight of the real-stream watcher tests.
 #[cfg(test)]
 #[path = "../../test-support/fsevents_preflight.rs"]

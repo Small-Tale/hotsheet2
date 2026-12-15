@@ -254,6 +254,9 @@ impl SessionPush for AlreadyDelivered {
     fn session_id(&self) -> Option<String> {
         self.inner.session_id()
     }
+    fn codex_queue_home(&self) -> Option<std::path::PathBuf> {
+        self.inner.codex_queue_home()
+    }
     fn message(&self, message: &PushMessage) -> Result<PushReceipt, PushError> {
         if let PushMessage::Prompt { text, .. } = message {
             let mut delivered = self.text.lock_or_recover();
@@ -741,7 +744,7 @@ fn push_error(error: PushError) -> ApiError {
         PushError::Invalid(_) => ApiError::new(StatusCode::BAD_REQUEST, message),
         PushError::Unsupported(_) => ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, message)
             .with_code("session_push_unsupported"),
-        PushError::Unreachable(_) => {
+        PushError::Unreachable(_) | PushError::NotStarted(_) => {
             ApiError::new(StatusCode::BAD_GATEWAY, message).with_code("session_unreachable")
         }
         PushError::Rejected { .. } => {

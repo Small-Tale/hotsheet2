@@ -2,6 +2,7 @@
 //! permission resolution.
 
 use crate::api_error::ApiError;
+use crate::codex_reply_attempts::{ReplyAttemptError, send_once};
 use crate::events::ChangeEvent;
 use crate::routes::terminals::{
     TerminalAiConnection, TerminalHalt, TerminalHookSource, TerminalInfo, TerminalQuestion,
@@ -11,6 +12,7 @@ use crate::{AppState, terminal_names};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use hotsheet_aitools::session_push::PushMessage;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::Settings;
 use serde::{Deserialize, Serialize};
@@ -189,6 +191,7 @@ pub(crate) async fn ask_terminal_question(
                 session_id: body.session_id,
                 answer: None,
                 structured_codex_reply: false,
+                codex_home: None,
                 at: OffsetDateTime::now_utc()
                     .format(&Rfc3339)
                     .unwrap_or_default(),
@@ -237,25 +240,60 @@ pub(crate) async fn answer_terminal_question(
     let Some((text, identity)) = record_question_answer(&state, &id, body)? else {
         return Ok(StatusCode::NO_CONTENT);
     };
-    let delivered = match crate::routes::session_messages::adapter(&state, &id) {
-        Some(adapter)
-            if identity
-                .session_id
-                .as_deref()
-                .is_some_and(|session| !session.is_empty())
-                && adapter.session_id() == identity.session_id =>
+    let adapter = crate::routes::session_messages::adapter(&state, &id);
+    let unreachable = || {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "Could not send the answer to Codex. Answer in the terminal instead.",
+        )
+    };
+    let delivered = match (adapter, identity.session_id.as_deref()) {
+        (Some(adapter), Some(session))
+            if !session.is_empty() && adapter.session_id().as_deref() == Some(session) =>
         {
+            let home = state.machine_home().to_owned();
+            let session = session.to_owned();
+            let item = identity.tool_use_id.clone();
+            let at = identity.at.clone();
+            let codex_home = identity.codex_home.clone();
             tokio::task::spawn_blocking(move || {
-                adapter.message(&hotsheet_aitools::session_push::PushMessage::Prompt {
-                    text,
-                    banner: None,
+                if let Some(expected_home) = &codex_home {
+                    let queue_home = adapter
+                        .codex_queue_home()
+                        .and_then(|path| hotsheet_sync::paths::canonicalize(path).ok());
+                    if queue_home.as_ref() != Some(expected_home) {
+                        return Err(ReplyAttemptError::QueueHomeMismatch);
+                    }
+                }
+                send_once(&home, codex_home.as_deref(), &session, &item, &at, || {
+                    adapter.message(&PushMessage::Prompt { text, banner: None })
                 })
             })
             .await
-            .map_err(|error| error.to_string())
-            .and_then(|result| result.map(|_| ()).map_err(|error| error.to_string()))
+            .map_err(|_| unreachable())
+            .and_then(|result| {
+                result.map_err(|error| match error {
+                    ReplyAttemptError::AlreadyAttempted => ApiError::new(
+                        StatusCode::CONFLICT,
+                        "An answer was already attempted for this question. Check the terminal.",
+                    )
+                    .with_code("codex_answer_already_attempted"),
+                    ReplyAttemptError::Storage(error) => {
+                        tracing::warn!(terminal = %id, kind = ?error.kind(), "could not retain Codex reply attempt");
+                        ApiError::new(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "Could not retain the answer attempt. Check the terminal.",
+                        )
+                        .with_code("codex_answer_attempt_unavailable")
+                    }
+                    ReplyAttemptError::Push(_) | ReplyAttemptError::QueueHomeMismatch => {
+                        tracing::warn!(terminal = %id, "queueing a Codex question answer failed");
+                        unreachable()
+                    }
+                })
+            })
         }
-        _ => Err("the asking Codex session cannot receive messages".to_owned()),
+        _ => Err(unreachable()),
     };
     // HS2-6CQ69H: a queued send can finish after a new question/session takes this terminal.
     // Neither success nor failure may mutate that replacement, even if its item ID is reused.
@@ -274,25 +312,20 @@ pub(crate) async fn answer_terminal_question(
         }
     };
     match delivered {
-        Ok(()) => {
+        Ok(_) => {
             if removed {
                 emit_terminal_question(&state, &id);
             }
             Ok(StatusCode::NO_CONTENT)
         }
-        Err(error) => {
-            tracing::warn!(terminal = %id, %error, "queueing a Codex question answer failed");
-            Err(ApiError::new(
-                StatusCode::BAD_GATEWAY,
-                "Could not send the answer to Codex. Answer in the terminal instead.",
-            ))
-        }
+        Err(error) => Err(error),
     }
 }
 
 /// Private identity of the question that accepted this send (HS2-6CQ69H).
 struct CodexAnswerIdentity {
     session_id: Option<String>,
+    codex_home: Option<std::path::PathBuf>,
     tool_use_id: String,
     at: String,
 }
@@ -300,6 +333,7 @@ struct CodexAnswerIdentity {
 impl CodexAnswerIdentity {
     fn matches(&self, question: &TerminalQuestion) -> bool {
         question.session_id == self.session_id
+            && question.codex_home == self.codex_home
             && question.tool_use_id == self.tool_use_id
             && question.at == self.at
     }
@@ -362,6 +396,7 @@ fn record_question_answer(
             codex_answer_text(current, expected, answers),
             CodexAnswerIdentity {
                 session_id: current.session_id.clone(),
+                codex_home: current.codex_home.clone(),
                 tool_use_id: current.tool_use_id.clone(),
                 at: current.at.clone(),
             },
@@ -413,8 +448,12 @@ pub(crate) fn record_codex_question(
     state: &AppState,
     id: &str,
     session_id: &str,
+    codex_home: Option<&std::path::Path>,
     asked: hotsheet_aitools::codex_rollout_watch::AskedQuestion,
 ) {
+    let Ok(at) = asked.at.to_offset(time::UtcOffset::UTC).format(&Rfc3339) else {
+        return;
+    };
     let questions = asked
         .questions
         .iter()
@@ -433,7 +472,10 @@ pub(crate) fn record_codex_question(
     let changed = {
         let mut current = state.terminal_questions.lock_or_recover();
         if current.get(id).is_some_and(|question| {
-            question.tool_use_id == asked.id && question.session_id.as_deref() == Some(session_id)
+            question.tool_use_id == asked.id
+                && question.session_id.as_deref() == Some(session_id)
+                && question.codex_home.as_deref() == codex_home
+                && question.at == at
         }) {
             false
         } else {
@@ -450,9 +492,8 @@ pub(crate) fn record_codex_question(
                     session_id: Some(session_id.to_owned()),
                     answer: None,
                     structured_codex_reply: asked.structured_reply,
-                    at: OffsetDateTime::now_utc()
-                        .format(&Rfc3339)
-                        .unwrap_or_default(),
+                    codex_home: codex_home.map(std::path::Path::to_path_buf),
+                    at,
                     agent: Some("codex".to_owned()),
                 },
             );
@@ -2144,6 +2185,7 @@ mod codex_question_tests {
         sent: Arc<Mutex<Vec<String>>>,
         fail: bool,
         session: Option<String>,
+        home: Option<std::path::PathBuf>,
     }
 
     impl SessionPush for FakePush {
@@ -2153,9 +2195,12 @@ mod codex_question_tests {
         fn session_id(&self) -> Option<String> {
             self.session.clone()
         }
+        fn codex_queue_home(&self) -> Option<std::path::PathBuf> {
+            self.home.clone()
+        }
         fn message(&self, message: &PushMessage) -> Result<PushReceipt, PushError> {
             if self.fail {
-                return Err(PushError::Unreachable("synthetic".into()));
+                return Err(PushError::NotStarted("synthetic".into()));
             }
             if let PushMessage::Prompt { text, .. } = message {
                 self.sent.lock().unwrap().push(text.clone());
@@ -2184,6 +2229,7 @@ mod codex_question_tests {
     fn asked(id: &str) -> AskedQuestion {
         AskedQuestion {
             id: id.into(),
+            at: OffsetDateTime::UNIX_EPOCH,
             structured_reply: false,
             questions: vec![
                 AskedPrompt {
@@ -2199,6 +2245,15 @@ mod codex_question_tests {
     }
 
     fn push(state: &AppState, terminal: &str, fail: bool) -> Arc<Mutex<Vec<String>>> {
+        push_in_home(state, terminal, fail, None)
+    }
+
+    fn push_in_home(
+        state: &AppState,
+        terminal: &str,
+        fail: bool,
+        home: Option<std::path::PathBuf>,
+    ) -> Arc<Mutex<Vec<String>>> {
         let sent = Arc::new(Mutex::new(Vec::new()));
         state.session_pushes.lock_or_recover().insert(
             terminal.into(),
@@ -2206,6 +2261,7 @@ mod codex_question_tests {
                 sent: sent.clone(),
                 fail,
                 session: Some("session-1".into()),
+                home,
             }),
         );
         sent
@@ -2243,7 +2299,7 @@ mod codex_question_tests {
     fn hs2_d0qtgb_a_rollout_question_takes_the_in_app_prompt_shape_once() {
         let root = tempfile::tempdir().unwrap();
         let state = state(root.path());
-        record_codex_question(&state, "t1", "session-1", asked("item_1"));
+        record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
         let question = current(&state, "t1").unwrap();
         let wire = serde_json::to_value(&question).unwrap();
         assert_eq!(wire["agent"], "codex");
@@ -2256,10 +2312,10 @@ mod codex_question_tests {
             ])
         );
         // The rollout is re-read after a restart or a settle read: the same item is not new.
-        record_codex_question(&state, "t1", "session-1", asked("item_1"));
+        record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
         assert_eq!(current(&state, "t1").unwrap().at, question.at);
         // Questions stay per terminal.
-        record_codex_question(&state, "t2", "session-2", asked("item_2"));
+        record_codex_question(&state, "t2", "session-2", None, asked("item_2"));
         assert_eq!(current(&state, "t1").unwrap().tool_use_id, "item_1");
         assert_eq!(current(&state, "t2").unwrap().tool_use_id, "item_2");
     }
@@ -2269,7 +2325,7 @@ mod codex_question_tests {
         let root = tempfile::tempdir().unwrap();
         let state = state(root.path());
         let sent = push(&state, "t1", false);
-        record_codex_question(&state, "t1", "session-1", asked("item_1"));
+        record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
         let question = current(&state, "t1").unwrap();
         let answers =
             serde_json::json!({"Synthetic choice?":"Beta","Synthetic detail?":" Free text "});
@@ -2314,7 +2370,7 @@ mod codex_question_tests {
     async fn hs2_d0qtgb_an_unreachable_session_keeps_the_question_for_the_terminal() {
         let root = tempfile::tempdir().unwrap();
         let state = state(root.path());
-        record_codex_question(&state, "t1", "session-1", asked("item_1"));
+        record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
         let question = current(&state, "t1").unwrap();
         let answers = serde_json::json!({"Synthetic choice?":"Alpha","Synthetic detail?":"x"});
         // No adapter, then a failing one: the question stays open and can be retried.
@@ -2340,11 +2396,38 @@ mod codex_question_tests {
     }
 
     #[tokio::test]
+    async fn hs2_8hdtgs_duplicate_thread_ids_are_bound_to_the_asking_codex_home() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let homes = ["codex-one", "codex-two"].map(|name| {
+            let path = root.path().join(name);
+            std::fs::create_dir(&path).unwrap();
+            hotsheet_sync::paths::canonicalize(path).unwrap()
+        });
+        record_codex_question(&state, "t1", "session-1", Some(&homes[0]), asked("item_1"));
+        let first = current(&state, "t1").unwrap();
+        let misplaced = push_in_home(&state, "t1", false, Some(homes[1].clone()));
+        assert_eq!(http_answer(&state, &first).await, StatusCode::BAD_GATEWAY);
+        assert!(misplaced.lock().unwrap().is_empty());
+        let correct = push_in_home(&state, "t1", false, Some(homes[0].clone()));
+        assert_eq!(http_answer(&state, &first).await, StatusCode::NO_CONTENT);
+        assert_eq!(correct.lock().unwrap().len(), 1);
+
+        // A second home can ask the same item at the same time as the first.
+        record_codex_question(&state, "t1", "session-1", Some(&homes[1]), asked("item_1"));
+        let second = current(&state, "t1").unwrap();
+        let correct = push_in_home(&state, "t1", false, Some(homes[1].clone()));
+        assert_eq!(first.at, second.at);
+        assert_eq!(http_answer(&state, &second).await, StatusCode::NO_CONTENT);
+        assert_eq!(correct.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
     async fn hs2_d0qtgb_terminal_answers_clear_only_that_sessions_codex_question() {
         let root = tempfile::tempdir().unwrap();
         let state = state(root.path());
         let sent = push(&state, "t1", false);
-        record_codex_question(&state, "t1", "session-1", asked("item_1"));
+        record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
         // Answer in terminal: the notice goes away and nothing is queued.
         let question = current(&state, "t1").unwrap();
         assert!(
@@ -2355,13 +2438,13 @@ mod codex_question_tests {
         assert!(current(&state, "t1").is_none());
         assert!(sent.lock().unwrap().is_empty());
         // User input from another session, then from the asking session.
-        record_codex_question(&state, "t1", "session-1", asked("item_2"));
+        record_codex_question(&state, "t1", "session-1", None, asked("item_2"));
         clear_codex_question_on_input(&state, "t1", "session-other");
         assert!(current(&state, "t1").is_some());
         clear_codex_question_on_input(&state, "t1", "session-1");
         assert!(current(&state, "t1").is_none());
         // Empty then refill: a new question after input is shown again.
-        record_codex_question(&state, "t1", "session-1", asked("item_3"));
+        record_codex_question(&state, "t1", "session-1", None, asked("item_3"));
         assert_eq!(current(&state, "t1").unwrap().tool_use_id, "item_3");
         // A Claude hook question is never cleared by Codex input.
         state.terminal_questions.lock_or_recover().insert(
@@ -2373,6 +2456,7 @@ mod codex_question_tests {
                 session_id: Some("session-1".into()),
                 answer: None,
                 structured_codex_reply: false,
+                codex_home: None,
                 at: "2026-11-12T00:00:00Z".into(),
                 agent: None,
             },
@@ -2417,7 +2501,7 @@ mod codex_question_tests {
         ] {
             let root = tempfile::tempdir().unwrap();
             let state = state(root.path());
-            record_codex_question(&state, "t1", "session-1", asked("item_1"));
+            record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
             state
                 .terminal_questions
                 .lock_or_recover()
@@ -2432,6 +2516,7 @@ mod codex_question_tests {
                     sent: sent.clone(),
                     fail: false,
                     session: session.map(str::to_owned),
+                    home: None,
                 }),
             );
             assert_eq!(
@@ -2504,7 +2589,7 @@ mod codex_question_tests {
             ] {
                 let root = tempfile::tempdir().unwrap();
                 let state = state(root.path());
-                record_codex_question(&state, "t1", "session-1", asked("item_1"));
+                record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
                 let question = current(&state, "t1").unwrap();
                 let (entered, waiting) = tokio::sync::oneshot::channel();
                 let (finish, release) = std::sync::mpsc::channel();
@@ -2533,7 +2618,13 @@ mod codex_question_tests {
                 if replacement_session == "session-1" {
                     clear_codex_question_on_input(&state, "t1", "session-1");
                 }
-                record_codex_question(&state, "t1", replacement_session, asked(replacement_item));
+                record_codex_question(
+                    &state,
+                    "t1",
+                    replacement_session,
+                    None,
+                    asked(replacement_item),
+                );
                 {
                     let mut questions = state.terminal_questions.lock_or_recover();
                     let replacement = questions.get_mut("t1").unwrap();

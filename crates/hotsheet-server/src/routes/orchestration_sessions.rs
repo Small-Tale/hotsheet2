@@ -163,7 +163,7 @@ impl SessionHost for ServerSessions {
             banner: None,
         }) {
             Ok(_) => PushAttempt::Delivered,
-            Err(PushError::Unreachable(_)) => PushAttempt::NotReady,
+            Err(PushError::Unreachable(_) | PushError::NotStarted(_)) => PushAttempt::NotReady,
             // HS2-4R5MNJ: kept by the adapter until the tool can take it; not delivered.
             Err(PushError::Held(_)) => PushAttempt::Held,
             Err(PushError::Unsupported(_)) => PushAttempt::Unsupported,

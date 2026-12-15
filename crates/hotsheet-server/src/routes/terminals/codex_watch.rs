@@ -140,7 +140,11 @@ pub(super) fn watched_binding(state: &AppState, id: &str) -> Option<WatchBinding
 
 /// Start following `record`'s rollout and persist the record; `false` when its Codex home
 /// cannot be watched.
-fn start_watch(state: &AppState, record: WatchRecord) -> bool {
+fn start_watch(state: &AppState, mut record: WatchRecord) -> bool {
+    if let Ok(home) = hotsheet_sync::paths::canonicalize(&record.codex_home) {
+        record.codex_home = home;
+    }
+    let signal_home = record.codex_home.clone();
     let live_after = OffsetDateTime::parse(&record.reported_at, &Rfc3339)
         .unwrap_or_else(|_| OffsetDateTime::now_utc());
     let reported_at_ms = u64::try_from(live_after.unix_timestamp_nanos() / 1_000_000).unwrap_or(0);
@@ -263,7 +267,13 @@ fn start_watch(state: &AppState, record: WatchRecord) -> bool {
                         narrate_codex(&signal_state, &signal_id, &signal_session, &target, &item);
                     }
                     RolloutSignal::Question(asked) => {
-                        record_codex_question(&signal_state, &signal_id, &signal_session, asked);
+                        record_codex_question(
+                            &signal_state,
+                            &signal_id,
+                            &signal_session,
+                            Some(&signal_home),
+                            asked,
+                        );
                     }
                     RolloutSignal::UserInput => {
                         clear_codex_question_on_input(&signal_state, &signal_id, &signal_session);

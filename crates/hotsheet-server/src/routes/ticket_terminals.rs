@@ -388,7 +388,7 @@ fn push(state: &AppState, terminal_id: &str, text: &str) -> PromptPush {
     }) {
         // HS2-4R5MNJ: a held prompt is the adapter's to deliver once the tool is ready.
         Ok(_) | Err(PushError::Held(_)) => PromptPush::Delivered,
-        Err(PushError::Unreachable(_)) => PromptPush::NotReady,
+        Err(PushError::Unreachable(_) | PushError::NotStarted(_)) => PromptPush::NotReady,
         Err(PushError::Unsupported(_) | PushError::Invalid(_) | PushError::Rejected { .. }) => {
             PromptPush::Refused
         }

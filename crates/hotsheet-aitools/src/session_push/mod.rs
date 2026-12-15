@@ -92,6 +92,9 @@ pub enum PushError {
     /// The message itself is malformed (for example empty text).
     #[error("{0}")]
     Invalid(String),
+    /// The local adapter could not start a child to deliver the message.
+    #[error("session unreachable: {0}")]
+    NotStarted(String),
     /// The session could not be reached (not listening, exited, network error).
     #[error("session unreachable: {0}")]
     Unreachable(String),
@@ -112,6 +115,10 @@ pub trait SessionPush: Send + Sync {
     fn mechanism(&self) -> &'static str;
     /// The tool-native session id, once known.
     fn session_id(&self) -> Option<String>;
+    /// The home used by the local Codex queue, when this adapter targets one.
+    fn codex_queue_home(&self) -> Option<std::path::PathBuf> {
+        None
+    }
     /// Deliver one message. Blocking: callers on an async runtime use `spawn_blocking`.
     fn message(&self, message: &PushMessage) -> Result<PushReceipt, PushError>;
     /// HS2-4R5MNJ: the prompt this adapter already delivered on its own (a held prompt it

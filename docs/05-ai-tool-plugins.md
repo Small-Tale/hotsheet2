@@ -2717,9 +2717,21 @@ the server requires the captured adapter to identify that same session; a missin
 or different identity sends nothing and returns 502. Completion removes or reopens
 only the exact session, rollout item and question timestamp that accepted the
 answer. A delayed success or failure cannot change a replacement question, even
-when it reuses an item ID. Re-reading the same item in the same session remains
-idempotent; the same item ID in a different session is a new question. Queue-receipt
-uncertainty remains separately tracked by HS2-M6VHW4.
+when it reuses an item ID. Re-reading the same rollout event remains idempotent.
+An item ID reused at a later rollout time or by a different session is a new question.
+Queue-receipt uncertainty remains separately tracked by HS2-M6VHW4.
+
+A server restart preserves the question's original rollout timestamp and its attempt
+reservation (HS2-8HDTGS). Before starting `codex queue`, the server checks that the
+adapter targets the same Codex home as the asking rollout and durably reserves the exact
+question in the machine home. Each record contains only an opaque digest of the Codex
+home, session, item and timestamp, with a reserved or confirmed disposition. Replaying
+a question whose send may already have reached Codex returns
+`409 codex_answer_already_attempted` on submission. A storage error returns
+`503 codex_answer_attempt_unavailable` before sending. A command that could not start may
+be retried. The terminal remains available for checking delivery. When the rollout shows
+native input, the prompt clears and the reservation stays while the earlier question can
+still be replayed.
 
 Because the turn keeps running, a permission ask the same session raises while the question is
 open leaves it open. Only `SessionStart` names a terminal's session: a permission ask adopts a

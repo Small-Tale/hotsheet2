@@ -86,6 +86,8 @@ pub enum RolloutSignal {
 pub struct AskedQuestion {
     /// The rollout item id, unique per question within the session.
     pub id: String,
+    /// The verified rollout record's own time, stable when the session is replayed.
+    pub at: OffsetDateTime,
     /// One to [`MAX_QUESTIONS`] questions, each with its offered option labels.
     pub questions: Vec<AskedPrompt>,
     /// The verified rollout identifies a Codex release that parses native text replies.
@@ -294,7 +296,7 @@ impl RolloutReader {
                     )),
                     "item_completed" => {
                         let completed: CompletedItem = serde_json::from_value(payload).ok()?;
-                        item_signal(completed.item, self.structured_question_replies)
+                        item_signal(completed.item, self.structured_question_replies, at)
                     }
                     "token_count" => {
                         let info = serde_json::from_value::<TokenCountEvent>(payload)
@@ -383,7 +385,11 @@ fn valid_token(value: &str) -> bool {
 
 /// The signal of a completed rollout item: an asked question or user input (HS2-D0QTGB). A
 /// question with no usable title, too many questions, or an unsafe id fails closed.
-fn item_signal(item: ItemRecord, structured_reply: bool) -> Option<RolloutSignal> {
+fn item_signal(
+    item: ItemRecord,
+    structured_reply: bool,
+    at: OffsetDateTime,
+) -> Option<RolloutSignal> {
     match item.kind.as_str() {
         "UserMessage" => Some(RolloutSignal::UserInput),
         "AgentMessage" if item.delivery.as_deref() == Some("async") => {
@@ -410,6 +416,7 @@ fn item_signal(item: ItemRecord, structured_reply: bool) -> Option<RolloutSignal
                 .collect::<Option<Vec<_>>>()?;
             Some(RolloutSignal::Question(AskedQuestion {
                 id,
+                at,
                 questions,
                 structured_reply,
             }))
@@ -1019,6 +1026,7 @@ mod tests {
             reader.feed_line(&completed("2026-11-05T01:00:01Z", asked.clone())),
             Some(RolloutSignal::Question(AskedQuestion {
                 id: "item_q1".into(),
+                at: at("2026-11-05T01:00:01Z"),
                 structured_reply: false,
                 questions: vec![
                     AskedPrompt {

@@ -16155,7 +16155,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiError'
         '409':
-          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          description:
+            The question is inactive, or Codex may already have received the answer (`codex_answer_already_attempted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: The server could not record the Codex answer attempt (`codex_answer_attempt_unavailable`).
           content:
             application/json:
               schema:

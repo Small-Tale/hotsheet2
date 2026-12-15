@@ -764,6 +764,8 @@ pub struct TerminalQuestion {
     answer: Option<serde_json::Value>,
     #[serde(skip)]
     structured_codex_reply: bool,
+    #[serde(skip)]
+    codex_home: Option<std::path::PathBuf>,
     at: String,
     /// The question came from a Codex rollout, whose agent no hook waits on: an in-app answer is
     /// queued to the session as user input instead of being polled (HS2-D0QTGB). Clients see
