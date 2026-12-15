@@ -13,7 +13,9 @@ use std::path::Path;
 
 use hotsheet_aitools::session_push::PushMessage;
 use hotsheet_ticketing::FsStore;
-use hotsheet_ticketing::claim_gate::{ClaimConflict, acknowledge_conflicts, pending_conflicts};
+use hotsheet_ticketing::claim_gate::{
+    ClaimConflict, acknowledge_conflict_records, pending_conflicts,
+};
 
 use crate::AppState;
 use crate::routes::{feedback_session, session_messages, terminals};
@@ -29,6 +31,16 @@ pub trait SessionReach {
 /// The words a losing session is told. The holder is the readable label (or the unreadable
 /// marker), never a worker id or a key.
 pub fn message(conflict: &ClaimConflict) -> String {
+    if conflict.holder_confirmed == Some(false) {
+        return format!(
+            "Hot Sheet: your claim on {slug} is no longer confirmed after a sync. \
+             The ticket names no current holder, but your claim attempt remains in its history. \
+             Stop work on {slug} now and set down anything you started for it. \
+             Do not force a claim or release; wait for the leases to expire before taking a fresh claim. \
+             `hotsheet-cli show {slug}` shows the current claim state.",
+            slug = conflict.slug,
+        );
+    }
     format!(
         "Hot Sheet: your claim on {slug} was lost. Another machine holds it now ({holder}); this \
          was detected after a sync. Stop work on {slug} now, set down anything you started for \
@@ -55,10 +67,10 @@ pub fn deliver(store: &FsStore, reach: &dyn SessionReach) -> usize {
             continue;
         };
         if reach.push(terminal, &message(conflict)).is_ok() {
-            told.push(conflict.ticket);
+            told.push(conflict.clone());
         }
     }
-    acknowledge_conflicts(store, &told);
+    acknowledge_conflict_records(store, &told);
     told.len()
 }
 
@@ -167,6 +179,7 @@ mod tests {
             slug: slug.into(),
             worker: worker.into(),
             holder: holder.into(),
+            holder_confirmed: None,
             detected_at: Timestamp::from_datetime(time::OffsetDateTime::now_utc()),
         }
     }
@@ -290,9 +303,39 @@ mod tests {
     }
 
     impl ServerFixture {
-        fn new() -> Self {
-            let lost = conflict("HS-1", "claude-a", "Build agent");
+        fn new(unconfirmed: bool) -> Self {
+            let mut lost = conflict("HS-1", "claude-a", "Build agent");
             let (dir, store) = store_with(std::slice::from_ref(&lost));
+            if unconfirmed {
+                use hotsheet_model::{ClaimEvent, ClaimEventKind, Ticket};
+                acknowledge_conflict_records(&store, std::slice::from_ref(&lost));
+                let now = lost.detected_at.clone();
+                let mut ticket = Ticket::new(
+                    lost.ticket,
+                    "HS-1",
+                    "Synthetic",
+                    "bug",
+                    now.clone(),
+                    now.clone(),
+                );
+                ticket.claim_history.push(ClaimEvent {
+                    id: Ulid::new(),
+                    kind: ClaimEventKind::Claim,
+                    worker: lost.worker.clone(),
+                    host: hotsheet_ticketing::claim_host::local_host_id(),
+                    at: now.clone(),
+                    lease_expires_at: Some(now.plus_minutes(30)),
+                    eta_at: None,
+                    worker_label: None,
+                });
+                store.write_ticket_committing(&ticket).unwrap();
+                lost = hotsheet_ticketing::claim_gate::reconcile(&store, &now)
+                    .unwrap()
+                    .conflicts
+                    .remove(0);
+                assert!(!message(&lost).contains("Another machine holds"));
+                assert!(message(&lost).contains("no longer confirmed"));
+            }
             let project = dir.path().join("project");
             let other_project = dir.path().join("other");
             std::fs::create_dir_all(&project).unwrap();
@@ -324,6 +367,15 @@ mod tests {
         async fn assert_push_once(&self) {
             use hotsheet_sync::LockExt;
 
+            assert_eq!(
+                after_pass(&self.app, &self.project, self.store.root()).await,
+                0
+            );
+            assert_eq!(
+                pending_conflicts(&self.store),
+                vec![self.lost.clone()],
+                "unreachable sessions retain notices"
+            );
             let sent = self.sessions().map(|(id, root, _)| {
                 self.app
                     .drive_registry
@@ -370,19 +422,21 @@ mod tests {
     /// in-process PTYs and routes the message through the drive registry.
     #[tokio::test]
     async fn hs2_1639q0_after_pass_tells_the_losing_terminal_through_the_server_reach() {
-        let fixture = ServerFixture::new();
-        let terminals = fixture.sessions().map(|(id, root, worker)| {
-            let mut spec = hotsheet_terminals::TermSpec::new("cat");
-            spec.env = vec![(hotsheet_aitools::WORKER_ID_ENV.into(), worker.into())];
-            fixture
-                .app
-                .terminals
-                .get_or_spawn((root.display().to_string(), id.to_string()), spec)
-                .unwrap()
-        });
-        fixture.assert_push_once().await;
-        for term in terminals {
-            term.kill().unwrap();
+        for unconfirmed in [false, true] {
+            let fixture = ServerFixture::new(unconfirmed);
+            let terminals = fixture.sessions().map(|(id, root, worker)| {
+                let mut spec = hotsheet_terminals::TermSpec::new("cat");
+                spec.env = vec![(hotsheet_aitools::WORKER_ID_ENV.into(), worker.into())];
+                fixture
+                    .app
+                    .terminals
+                    .get_or_spawn((root.display().to_string(), id.to_string()), spec)
+                    .unwrap()
+            });
+            fixture.assert_push_once().await;
+            for term in terminals {
+                term.kill().unwrap();
+            }
         }
     }
 
@@ -406,47 +460,49 @@ mod tests {
             }
         }
 
-        let mut fixture = ServerFixture::new();
-        let socket = fixture._dir.path().join("broker.sock");
-        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
-        let broker = crate::terminal_broker::TerminalBroker::at(socket, "claim-push");
-        let manager = Arc::new(TerminalManager::new());
-        let mut running = BrokerFixture {
-            task: tokio::spawn(hotsheet_terminals::serve_broker(
-                listener,
-                broker.project.clone(),
-                manager.clone(),
-            )),
-            manager,
-        };
-        fixture.app = fixture.app.with_terminal_broker_at(broker.clone());
-        for (id, root, worker) in fixture.sessions() {
-            let opened = broker
-                .call(BrokerRequest::Open {
-                    id: id.into(),
-                    kind: TerminalKind::Ai,
-                    command: "/bin/cat".into(),
-                    args: Vec::new(),
-                    cwd: Some(root.display().to_string()),
-                    env: vec![(hotsheet_aitools::WORKER_ID_ENV.into(), worker.into())],
-                    replay_bytes: None,
-                    push: None,
-                })
-                .await
-                .unwrap();
-            let BrokerResponse::Terminal { info } = opened else {
-                panic!("broker did not open {id}: {opened:?}");
+        for unconfirmed in [false, true] {
+            let mut fixture = ServerFixture::new(unconfirmed);
+            let socket = fixture._dir.path().join("broker.sock");
+            let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            let broker = crate::terminal_broker::TerminalBroker::at(socket, "claim-push");
+            let manager = Arc::new(TerminalManager::new());
+            let mut running = BrokerFixture {
+                task: tokio::spawn(hotsheet_terminals::serve_broker(
+                    listener,
+                    broker.project.clone(),
+                    manager.clone(),
+                )),
+                manager,
             };
-            assert!(info.alive, "{id}");
+            fixture.app = fixture.app.with_terminal_broker_at(broker.clone());
+            for (id, root, worker) in fixture.sessions() {
+                let opened = broker
+                    .call(BrokerRequest::Open {
+                        id: id.into(),
+                        kind: TerminalKind::Ai,
+                        command: "/bin/cat".into(),
+                        args: Vec::new(),
+                        cwd: Some(root.display().to_string()),
+                        env: vec![(hotsheet_aitools::WORKER_ID_ENV.into(), worker.into())],
+                        replay_bytes: None,
+                        push: None,
+                    })
+                    .await
+                    .unwrap();
+                let BrokerResponse::Terminal { info } = opened else {
+                    panic!("broker did not open {id}: {opened:?}");
+                };
+                assert!(info.alive, "{id}");
+            }
+            assert_eq!(
+                fixture.app.terminals.count(),
+                0,
+                "all PTYs live in the broker"
+            );
+            fixture.assert_push_once().await;
+            assert_eq!(broker.kill_all().await.unwrap(), 3);
+            running.task.abort();
+            assert!((&mut running.task).await.unwrap_err().is_cancelled());
         }
-        assert_eq!(
-            fixture.app.terminals.count(),
-            0,
-            "all PTYs live in the broker"
-        );
-        fixture.assert_push_once().await;
-        assert_eq!(broker.kill_all().await.unwrap(), 3);
-        running.task.abort();
-        assert!((&mut running.task).await.unwrap_err().is_cancelled());
     }
 }

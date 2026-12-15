@@ -121,6 +121,13 @@ describe('active claim presentation (HS2-QKNQXC)', () => {
     expect(lost).toContain('Worktree 2 lost this claim.');
     expect(lost).toContain('Another machine holds it now (Build host worker).');
     expect(lost).not.toContain('loading-spinner');
+    const unconfirmed = String(
+      LiveClaimNotice({ agentName: 'Worktree 2', standing: { kind: 'lost', holder: '', holderConfirmed: false } }),
+    );
+    expect(unconfirmed).toContain('no longer has a confirmed claim.');
+    expect(unconfirmed).toContain('Stop work on this ticket.');
+    expect(unconfirmed).not.toContain('Another machine holds');
+    expect(unconfirmed).not.toContain('to </');
     expect(String(LiveClaimNotice({ agentName: 'Worktree 2' }))).not.toContain('data-claim-standing');
   });
 });

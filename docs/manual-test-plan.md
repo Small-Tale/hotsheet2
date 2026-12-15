@@ -2767,3 +2767,13 @@ identity to confirm it appears once. Review 1440, 1024, 390 and returned 1440 wi
 - Codex hook generation, allow/deny/fallback/retry mapping, timeout behavior, setup merge
   safety, and subdirectory launch are automated without credentials; the gated provider
   smoke above guards the installed Codex lifecycle contract.
+
+### Unconfirmed claim ownership (HS2-92BV6R)
+
+With synthetic tickets, merge a peer release that clears the projected holder while
+a local lease remains live in history. Confirm the local worker receives a stop-work
+notice without a claimed replacement holder; repeat sync before and after delivery
+and restart to check no duplicate. Leave the session unreachable, then reconnect and
+confirm delivery. Confirm history stays unchanged and ambiguous mutations remain
+refused. In the real ticket inspector/reader, inspect the unconfirmed claim banner
+at wide, medium and phone widths, return to wide, and check both color schemes.

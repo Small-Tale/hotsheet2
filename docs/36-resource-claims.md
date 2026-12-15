@@ -680,9 +680,25 @@ never a worker id or a key. A delivered conflict is acknowledged, so a session i
 session is not reachable, or whose push failed, stays pending (the record keeps its last 256) and is
 tried again after the next pass.
 
+**Missing holder after a merge (HS2-92BV6R).** A live, unreleased local Claim can
+remain in merged history after a peer's release clears the projected holder. Both
+bound and unbound stores detect this independently of the holder-field filters.
+The worker is told that its claim is no longer confirmed and to stop work; the
+notification does not assert that another machine currently holds the ticket.
+It never changes history, releases an attempt, or repairs/acquires a backend marker.
+The provenance fence continues to govern claim, renewal, and release.
+
+A machine-local `hotsheet-unprojected-claim-notices.json` journal in the store's Git
+directory records each exact attempt. Repeated syncs and server restarts do not
+re-enqueue it. Acknowledgment matches the delivered record, preserving any newer
+notice for the same ticket; a delivered receipt stays until the observed lease
+expires. An unreachable or failed delivery stays pending even after expiry.
+Journal writes are atomic under the store transaction; a corrupt journal is
+reported and preserved rather than overwritten.
+
 **Provisional and lost claims on the wire and in the web client (HS2-ZR8B4N).** Ticket and row
 responses (`/tickets`, `/stores/{store}/tickets`, `/checkouts/{checkout}/tickets` and their details)
-carry an optional `claim_standing` beside the claim fields, read once per page from this machine's two
+carry an optional `claim_standing` beside the claim fields, read once per page from this machine's local
 records (`claim_gate::ClaimStandings`):
 
 - `{"kind": "provisional"}` while the ticket's live claim is a provisional claim this clone took offline
@@ -690,14 +706,17 @@ records (`claim_gate::ClaimStandings`):
 - `{"kind": "lost", "worker", "holder", "detected_at"}` while a conflict for the ticket is pending:
   the local worker that lost it and the readable holder. A loss wins over a provisional record. It
   stops showing once the losing session has been told and the conflict is acknowledged; the holder's
-  claim then reads as theirs.
+  claim then reads as theirs. With `holder_confirmed: false`, the holder is empty
+  and the live local attempt has no confirmed projection; older records omit the flag.
 
 A store with no records (no Git directory, no bound backend, nothing recorded) carries no member.
 The web client never shows a provisional claim as exclusive work. A row adds a **Provisional** or
 **Claim lost** badge, and its activity indicator says "under a provisional claim". The inspector and
 reader header show a warning banner, _<worker> is working on this provisionally. Not confirmed yet;
 another machine may hold it._, or a danger banner, _<worker> lost this claim. Another machine holds it
-now (<holder>)._
+now (<holder>)._ For unconfirmed ownership the same danger banner says
+_<worker> no longer has a confirmed claim. Stop work on this ticket. Ownership
+could not be confirmed after sync._
 
 ## 36.15 Holder fields and per-configuration keys (HS2-EWGPTZ)
 

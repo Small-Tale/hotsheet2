@@ -34033,11 +34033,14 @@ components:
           type: string
       additionalProperties: false
     ClaimStanding:
-      description:
+      description: >-
         HS2-ZR8B4N. How this server's ticket store sees the claim beside its frontmatter, from its bound claim backend
         (docs/36 §36.14). `provisional` while the live claim was taken offline and is not confirmed (advisory, never
         exclusive); `lost` while a claim this host's `worker` held was given to another machine and the losing session
-        has not been told yet; `holder` is the readable holder label or the unreadable-holder marker. Absent otherwise.
+        has not been told yet; `holder` is the readable holder label or the unreadable-holder marker. HS2-92BV6R:
+        `holder_confirmed: false` means merged history retains a live local attempt without a projected holder; `holder`
+        is empty and no other holder is asserted. Omitted `holder_confirmed` retains the earlier meaning. Absent
+        otherwise.
       oneOf:
         - type: object
           required:
@@ -34060,6 +34063,8 @@ components:
               type: string
             holder:
               type: string
+            holder_confirmed:
+              type: boolean
             detected_at:
               type: string
     ClaimEvent:

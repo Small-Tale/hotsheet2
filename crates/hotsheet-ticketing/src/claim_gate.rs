@@ -29,6 +29,9 @@
 //!
 //! An unbound store, or one bound to a `local` configuration, behaves exactly as before.
 
+#[path = "claim_gate_unprojected.rs"]
+mod unprojected;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -631,15 +634,18 @@ impl ProvisionalClaim {
     }
 }
 
-/// A claim this host held locally that the backend gives to another claim.
+/// A local claim whose ownership was lost or can no longer be confirmed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClaimConflict {
     pub ticket: Ulid,
     pub slug: String,
     /// The local worker that lost the ticket.
     pub worker: String,
-    /// The worker the backend names.
+    /// The readable holder; empty when `holder_confirmed` is false.
     pub holder: String,
+    /// False when merged history leaves this host without confirmed ownership.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder_confirmed: Option<bool>,
     pub detected_at: Timestamp,
 }
 
@@ -766,9 +772,16 @@ fn record_conflict(store: &FsStore, conflict: ClaimConflict) {
 /// The claim conflicts recorded and not yet acknowledged, oldest first, without forgetting them
 /// (HS2-1639Q0): a conflict stays pending until the losing session has been told.
 pub fn pending_conflicts(store: &FsStore) -> Vec<ClaimConflict> {
-    git_path(store, CONFLICTS_FILE)
+    let mut conflicts: Vec<ClaimConflict> = git_path(store, CONFLICTS_FILE)
         .map(|path| read_json(&path))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    conflicts.extend(unprojected::pending(store));
+    conflicts.sort_by(|left, right| {
+        left.detected_at
+            .chronological_cmp(&right.detected_at)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    conflicts
 }
 
 /// HS2-ZR8B4N: how this machine sees a ticket's claim beside its frontmatter, on the ticket
@@ -784,12 +797,14 @@ pub enum ClaimStanding {
     Lost {
         worker: String,
         holder: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        holder_confirmed: Option<bool>,
         detected_at: String,
     },
 }
 
 /// HS2-ZR8B4N: one read of a store's provisional claims and pending conflicts, so a list
-/// marks every row from the same two files.
+/// marks every row from the same local records.
 #[derive(Debug)]
 pub struct ClaimStandings {
     provisional: BTreeMap<Ulid, ProvisionalClaim>,
@@ -799,7 +814,7 @@ pub struct ClaimStandings {
 }
 
 impl ClaimStandings {
-    /// Read both machine-local records of `store`. A store without them (no Git directory,
+    /// Read the machine-local records of `store`. A store without them (no Git directory,
     /// no bound claim backend, nothing recorded) reads as empty.
     pub fn read(store: &FsStore) -> Self {
         Self::read_at(
@@ -814,9 +829,7 @@ impl ClaimStandings {
         let provisional: BTreeMap<Ulid, ProvisionalClaim> = read(PROVISIONAL_FILE)
             .map(|path| read_json(&path))
             .unwrap_or_default();
-        let conflicts: Vec<ClaimConflict> = read(CONFLICTS_FILE)
-            .map(|path| read_json(&path))
-            .unwrap_or_default();
+        let conflicts = pending_conflicts(store);
         // The newest conflict of a ticket wins.
         let lost = conflicts.into_iter().map(|c| (c.ticket, c)).collect();
         Self {
@@ -844,6 +857,7 @@ impl ClaimStandings {
             return Some(ClaimStanding::Lost {
                 worker: conflict.worker.clone(),
                 holder: conflict.holder.clone(),
+                holder_confirmed: conflict.holder_confirmed,
                 detected_at: conflict.detected_at.as_str().to_owned(),
             });
         }
@@ -879,12 +893,24 @@ fn lease_live(expires: Option<&str>, now: &Timestamp) -> bool {
 
 /// Forget the conflicts recorded for `tickets`, after their losing sessions were told.
 pub fn acknowledge_conflicts(store: &FsStore, tickets: &[Ulid]) {
+    let delivered: Vec<_> = pending_conflicts(store)
+        .into_iter()
+        .filter(|conflict| tickets.contains(&conflict.ticket))
+        .collect();
+    acknowledge_conflict_records(store, &delivered);
+}
+
+/// Acknowledge only the records actually delivered, preserving a newer loss (HS2-92BV6R).
+pub fn acknowledge_conflict_records(store: &FsStore, delivered: &[ClaimConflict]) {
+    if let Err(error) = unprojected::acknowledge(store, delivered) {
+        eprintln!("warning: could not acknowledge unconfirmed claim notices: {error}");
+    }
     let Some(path) = git_path(store, CONFLICTS_FILE) else {
         return;
     };
     let mut conflicts: Vec<ClaimConflict> = read_json(&path);
     let before = conflicts.len();
-    conflicts.retain(|c| !tickets.contains(&c.ticket));
+    conflicts.retain(|c| !delivered.contains(c));
     if conflicts.len() == before {
         return;
     }
@@ -897,13 +923,8 @@ pub fn acknowledge_conflicts(store: &FsStore, tickets: &[Ulid]) {
 
 /// The claim conflicts recorded since the last call, oldest first, and forget them.
 pub fn take_conflicts(store: &FsStore) -> Vec<ClaimConflict> {
-    let Some(path) = git_path(store, CONFLICTS_FILE) else {
-        return Vec::new();
-    };
-    let conflicts: Vec<ClaimConflict> = read_json(&path);
-    if !conflicts.is_empty() {
-        remove_record(&path);
-    }
+    let conflicts = pending_conflicts(store);
+    acknowledge_conflict_records(store, &conflicts);
     conflicts
 }
 
@@ -927,13 +948,17 @@ pub struct Reconciled {
 /// ([`bound_claim_may_be_live`]); a corrupt candidate is skipped and reported rather than
 /// ending the pass.
 pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Reconciled, StoreError> {
+    let mut unprojected = unprojected::reconcile(store, now)?;
     let Some(gate) = ticket_gate(store)? else {
-        return reconcile_unbound(store, now);
+        let mut result = reconcile_unbound(store, now)?;
+        result.conflicts.append(&mut unprojected.conflicts);
+        result.skipped.append(&mut unprojected.skipped);
+        return Ok(result);
     };
     let host = crate::claim_host::local_host_id();
     let listing =
         store.list_tickets_prefiltered(|fm| bound_claim_may_be_live(fm, host.as_deref(), now))?;
-    let mut conflicts = Vec::new();
+    let mut conflicts = unprojected.conflicts;
     for ticket in listing.tickets {
         if ticket.claimed_by.is_none()
             || crate::ops::claim_available(&ticket, now)
@@ -977,15 +1002,17 @@ pub fn reconcile(store: &FsStore, now: &Timestamp) -> Result<Reconciled, StoreEr
                 slug: ticket.slug.clone(),
                 worker,
                 holder: gate.holder_name(&holder),
+                holder_confirmed: None,
                 detected_at: now.clone(),
             };
             record_conflict(store, conflict.clone());
             conflicts.push(conflict);
         }
     }
+    unprojected.skipped.extend(listing.corrupt);
     Ok(Reconciled {
         conflicts,
-        skipped: listing.corrupt,
+        skipped: unprojected.skipped,
     })
 }
 
@@ -1025,6 +1052,7 @@ fn reconcile_unbound(store: &FsStore, now: &Timestamp) -> Result<Reconciled, Sto
                 slug: current.slug.clone(),
                 worker,
                 holder,
+                holder_confirmed: None,
                 detected_at: now.clone(),
             }))
         })?;

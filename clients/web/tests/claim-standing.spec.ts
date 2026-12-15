@@ -114,3 +114,83 @@ test('shows provisional and lost claims distinctly from an exclusive claim (HS2-
     await app.stop();
   }
 });
+
+// HS2-92BV6R: real server reads the durable unprojected-attempt journal. The app
+// must not invent a replacement holder, including when the claim fields are absent.
+test('shows unconfirmed ownership through the real ticket header (HS2-92BV6R)', async ({
+  context,
+  baseURL,
+  browserName,
+}) => {
+  test.setTimeout(150_000);
+  const app = await desktopApp(context, baseURL!);
+  try {
+    const ticket = await app.server.request<FullTicket>('/tickets', 'POST', {
+      title: 'Synthetic unconfirmed ownership',
+    });
+    const gitPath = (
+      await promisify(execFile)('git', ['rev-parse', '--git-path', 'hotsheet-unprojected-claim-notices.json'], {
+        cwd: app.server.store,
+        env: withoutGitRepositoryEnv(process.env),
+      })
+    ).stdout.trim();
+    const conflict = {
+      ticket: ticket.id,
+      slug: ticket.slug,
+      worker: 'Synthetic build worker',
+      holder: '',
+      holder_confirmed: false,
+      detected_at: '2026-12-15T00:00:00Z',
+    };
+    const path = isAbsolute(gitPath) ? gitPath : join(app.server.store, gitPath);
+    await writeFile(
+      path,
+      JSON.stringify([
+        {
+          attempt: '01J00000000000000000000000',
+          expires_at: '2026-12-15T01:00:00Z',
+          conflict,
+          acknowledged: false,
+        },
+      ]),
+    );
+    const rows = await app.server.request<TicketRow[]>('/tickets');
+    expect(rows.find((row) => row.id === ticket.id)?.claim_standing).toMatchObject({
+      kind: 'lost',
+      holder: '',
+      holder_confirmed: false,
+    });
+    const page = await app.launch();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openMockedProject(page);
+    const row = page.locator(`[data-action="select-ticket-row"][data-ticket-slug="${ticket.slug}"]`);
+    const notices = page.locator('[data-component="live-claim-notice"]:visible');
+    await row.click();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['wide', 1440],
+        ['medium', 1100],
+        ['narrow', 390],
+        ['wide-again', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await waitForSettledMotion(page);
+        if ((await notices.count()) === 0 && (await row.isVisible())) await row.click();
+        await expect(notices).not.toHaveCount(0);
+        // Returning to desktop can retain the reader over the inspector. Both shipped
+        // parents must show the same truthful notice; neither is a demo-only mount.
+        for (const notice of await notices.all()) {
+          await expect(notice).toContainText('no longer has a confirmed claim.');
+          await expect(notice).toContainText('Stop work on this ticket. Ownership could not be confirmed after sync.');
+          await expect(notice).not.toContainText('Another machine holds');
+        }
+        await waitForSettledMotion(page);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        await page.screenshot({ path: `target/visual-captures/hs2-92bv6r-${browserName}-${label}-${scheme}.png` });
+      }
+    }
+  } finally {
+    await app.stop();
+  }
+});

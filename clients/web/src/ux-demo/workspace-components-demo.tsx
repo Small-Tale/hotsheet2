@@ -364,7 +364,8 @@ export type InspectorLiveClaimDemo =
   | 'generated-id'
   // HS2-ZR8B4N: a provisional claim and a claim lost to another machine.
   | 'provisional'
-  | 'lost';
+  | 'lost'
+  | 'unconfirmed';
 export const inspectorLiveClaim = signal<InspectorLiveClaimDemo>('none');
 export const inspectorJobs = signal(false);
 function demoLiveClaim(): LiveClaimNoticeProps | undefined {
@@ -372,6 +373,8 @@ function demoLiveClaim(): LiveClaimNoticeProps | undefined {
   if (state === 'none') return undefined;
   if (state === 'provisional')
     return { agentName: 'Claude', eta: TICKET_ROW_CLAIM_ETA.estimate, standing: { kind: 'provisional' } };
+  if (state === 'unconfirmed')
+    return { agentName: 'Claude', standing: { kind: 'lost', holder: '', holderConfirmed: false } };
   if (state === 'lost') return { agentName: 'Claude', standing: { kind: 'lost', holder: 'Build host worker' } };
   return {
     agentName: state === 'generated-id' ? 'codex-01M44ZE2BPEZKWTW49DCTATTPW' : 'Claude',
@@ -488,6 +491,7 @@ export function TicketInspectorSettings() {
           { value: 'generated-id', label: 'Generated Worker Id with ETA' },
           { value: 'provisional', label: 'Provisional Claim' },
           { value: 'lost', label: 'Claim Lost to Another Machine' },
+          { value: 'unconfirmed', label: 'Claim Ownership Unconfirmed' },
         ]}
       />
       <Select

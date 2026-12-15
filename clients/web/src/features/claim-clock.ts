@@ -135,7 +135,14 @@ export function createClaimClockController(dependencies: ClaimClockDependencies)
 export function claimNotice(ticket: WireTicketRow, now: number): LiveClaimNoticeProps | undefined {
   const standing = ticket.claim_standing;
   if (standing?.kind === 'lost')
-    return { agentName: standing.worker, standing: { kind: 'lost', holder: standing.holder } };
+    return {
+      agentName: standing.worker,
+      standing: {
+        kind: 'lost',
+        holder: standing.holder,
+        ...(standing.holder_confirmed === false ? { holderConfirmed: false } : {}),
+      },
+    };
   if (!isTicketActivelyWorkedOn(ticket, now)) return undefined;
   return {
     agentName: claimHolderName(ticket),

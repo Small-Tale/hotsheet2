@@ -672,3 +672,5 @@ HS2-CV5NMC adds explicit note-kind precedence and atomic Git note-kind correctio
 through CLI, HTTP and MCP. Remote append intent roundtrips native metadata; remote
 kind edits are explicitly unsupported. Old readers/writers need upgrading to honor
 explicit intent; see [note format](17-ticket-file-format.md) §17.3.
+
+HS2-92BV6R extends [resource claim notifications](36-resource-claims.md#3614-the-git-ref-backend-and-ticket-claims-across-machines-hs2-wjf0d8): a merged ticket with no holder still notifies its live local worker, preserves claim authority fences, and distinguishes unconfirmed ownership in the existing banner.

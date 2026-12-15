@@ -1252,6 +1252,7 @@ fn lost_conflict(ticket: Ulid, worker: &str) -> ClaimConflict {
         slug: "CL-1".into(),
         worker: worker.into(),
         holder: "other-machine".into(),
+        holder_confirmed: None,
         detected_at: now(),
     }
 }
@@ -2488,7 +2489,7 @@ fn hs2_h80d6p_bound_reconcile_skips_a_corrupt_claim_and_reads_only_live_ones() {
     go_online(&f, &f.a);
 
     let broken_text = corrupt_body(&f.a, broken);
-    corrupt_body(&f.a, released);
+    let released_text = corrupt_body(&f.a, released);
     corrupt_body(&f.a, expired);
     corrupt_body(&f.a, idle);
     let untouched = [released, expired, idle, held];
@@ -2501,11 +2502,11 @@ fn hs2_h80d6p_bound_reconcile_skips_a_corrupt_claim_and_reads_only_live_ones() {
         f.a.read_ticket(lost).unwrap().claimed_by.as_deref(),
         Some("worker-b")
     );
-    let skipped: Vec<_> = pass.skipped.iter().map(|c| c.id).collect();
+    let skipped: std::collections::BTreeSet<_> = pass.skipped.iter().map(|c| c.id).collect();
     assert_eq!(
         skipped,
-        vec![Some(*broken)],
-        "only possible claims are parsed"
+        [Some(*broken), Some(*released)].into_iter().collect(),
+        "HS2-92BV6R: missing holders with local history are candidates until parsed"
     );
     let after: Vec<_> = untouched.iter().map(|id| file_bytes(&f.a, id)).collect();
     assert_eq!(
@@ -2516,6 +2517,7 @@ fn hs2_h80d6p_bound_reconcile_skips_a_corrupt_claim_and_reads_only_live_ones() {
 
     // Once repaired, the next pass confirms the skipped provisional claim.
     std::fs::write(f.a.ticket_path(broken), &broken_text).unwrap();
+    std::fs::write(f.a.ticket_path(released), &released_text).unwrap();
     let pass = reconcile(&f.a, &now()).unwrap();
     assert!(
         pass.conflicts.is_empty() && pass.skipped.is_empty(),
@@ -2526,7 +2528,8 @@ fn hs2_h80d6p_bound_reconcile_skips_a_corrupt_claim_and_reads_only_live_ones() {
 }
 
 /// HS2-H80D6P: an unbound reconcile reports a corrupt possible claim instead of giving up,
-/// still records the claim another machine won, and never parses a ticket without a holder.
+/// still records the claim another machine won. HS2-92BV6R also examines a missing
+/// holder's local history; a corrupt candidate cannot prove that its attempt was released.
 #[test]
 fn hs2_h80d6p_unbound_reconcile_skips_a_corrupt_claim_and_reports_it() {
     let f = fleet(3, OfflinePolicy::FailClosed);
@@ -2559,13 +2562,16 @@ fn hs2_h80d6p_unbound_reconcile_skips_a_corrupt_claim_and_reports_it() {
             .collect::<Vec<_>>(),
         vec![(*lost, "worker-b")]
     );
-    let skipped: Vec<_> = pass.skipped.iter().map(|c| c.id).collect();
-    assert_eq!(skipped, vec![Some(*broken)]);
+    let skipped: std::collections::BTreeSet<_> = pass.skipped.iter().map(|c| c.id).collect();
+    assert_eq!(
+        skipped,
+        [Some(*broken), Some(*released)].into_iter().collect()
+    );
     assert_eq!(file_bytes(&f.a, released), released_bytes);
-    // A later pass reports the same corrupt file again and no new conflict.
+    // A later pass reports the same corrupt candidates again and no new conflict.
     let again = reconcile(&f.a, &now()).unwrap();
     assert!(again.conflicts.is_empty());
-    assert_eq!(again.skipped.len(), 1);
+    assert_eq!(again.skipped.len(), 2);
 }
 
 /// HS2-KKPWYQ: on a keyed configuration a losing clone repairs the ticket to name the
@@ -2728,4 +2734,74 @@ fn hs2_jpw9dz_continued_work_loop_passes_renew_their_own_claim_on_a_bound_store(
     assert_eq!(outcome, WorkOutcome::Completed);
     assert!(marker(&f, &done).is_none());
     assert_eq!(f.a.read_ticket(&done).unwrap().claimed_by, None);
+}
+
+#[test]
+fn hs2_92bv6r_unprojected_local_claim_is_reported_without_releasing_history() {
+    for bound in [false, true] {
+        for reverse in [false, true] {
+            let f = fleet(1, OfflinePolicy::FailClosed);
+            if !bound {
+                std::fs::remove_file(
+                    f.a.root()
+                        .join(crate::claim_backends::PROJECT_REGISTRY_FILE),
+                )
+                .unwrap();
+            }
+            let id = f.tickets[0];
+            let original = f.a.read_ticket(&id).unwrap();
+            let mut ours = claim(&f.a, &id, "worker-a").unwrap();
+            let mut base = other_machine_claim(&original, "worker-b");
+            base.updated_at = now().plus_minutes(-2);
+            base.claim_history[0].at = base.updated_at.clone();
+            ours.claim_history.insert(0, base.claim_history[0].clone());
+            let mut peer = base.clone();
+            let at = now().plus_minutes(2);
+            peer.claim_history.push(ClaimEvent {
+                id: Ulid::new(),
+                kind: ClaimEventKind::Release,
+                worker: "worker-b".into(),
+                at: at.clone(),
+                lease_expires_at: None,
+                eta_at: None,
+                worker_label: None,
+                host: Some(OTHER_HOST.into()),
+            });
+            peer.claimed_by = None;
+            peer.claim_host = None;
+            peer.claim_lease_expires_at = None;
+            peer.updated_at = at.clone();
+            let merged = if reverse {
+                crate::merge::merge_tickets(&base, &peer, &ours).ticket
+            } else {
+                crate::merge::merge_tickets(&base, &ours, &peer).ticket
+            };
+            assert!(merged.claimed_by.is_none());
+            f.a.write_ticket_committing(&merged).unwrap();
+            let conflicts = reconcile(&f.a, &at).unwrap().conflicts;
+            assert_eq!(conflicts.len(), 1, "bound={bound}, reverse={reverse}");
+            assert_eq!(conflicts[0].worker, "worker-a");
+            assert_eq!(
+                f.a.read_ticket(&id).unwrap(),
+                merged,
+                "notification preserves the provenance fence"
+            );
+            assert!(ops::renew(&f.a, &id, at.clone(), at.plus_minutes(30), "worker-a").is_err());
+            assert!(claim(&f.a, &id, "worker-c").is_err());
+            assert!(reconcile(&f.a, &at).unwrap().conflicts.is_empty());
+            assert_eq!(pending_conflicts(&f.a), conflicts);
+            acknowledge_conflicts(&f.a, &[id]);
+            let reopened = FsStore::open(f.a.root()).unwrap();
+            assert!(pending_conflicts(&reopened).is_empty());
+            assert!(reconcile(&reopened, &at).unwrap().conflicts.is_empty());
+            let after = reopened.read_ticket(&id).unwrap();
+            assert_eq!(after.claim_history, merged.claim_history);
+            if !bound {
+                assert!(ops::release(&reopened, &id, at.clone(), "worker-a", false).is_err());
+                assert_eq!(after, merged);
+            }
+            // A bound fresh-claim refusal may restore the existing authoritative backend
+            // holder. That pre-existing repair is separate from this notification path.
+        }
+    }
 }

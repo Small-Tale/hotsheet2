@@ -8169,3 +8169,15 @@ ticket. The test captures the report at desktop, medium, and phone widths.
 HS2-WHXBFE checks the visible gap above the collapsed Terminal Drawer across
 those widths and after returning to desktop. The phone check opens and closes
 the drawer while the error is still visible.
+
+## Unprojected local claim notifications (HS2-92BV6R)
+
+`claim_gate_tests.rs # hs2_92bv6r_unprojected_local_claim_is_reported_without_releasing_history`
+uses real synthetic Git stores and semantic merges in both orders, bound and unbound.
+It checks one notice, preserved history, mutation refusal, acknowledgment and reopen.
+`claim_gate_unprojected_tests.rs` covers local/foreign release, expiry/renewal,
+never-claimed controls, replacement attempts, exact acknowledgment, unreachable retention
+and corrupt-journal preservation. `claim_conflict_push.rs` exercises known-holder and
+unconfirmed notices through direct and broker sessions, with pending unreachable notices.
+Web component/claim-clock tests cover truthful wording and the optional wire flag;
+`tests/claim-standing.spec.ts` exercises the rebuilt real app and native fixture server.

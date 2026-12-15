@@ -13,9 +13,10 @@ export interface LiveClaimNoticeProps {
   eta?: ClaimEtaPresentation;
   /**
    * HS2-ZR8B4N: `provisional` for a claim taken while the claim backend was unreachable, not confirmed and never
-   * exclusive; `lost` for a claim this machine's `agentName` held that another machine now holds (`holder`).
+   * exclusive; `lost` for a claim this machine's `agentName` can no longer use.
+   * HS2-92BV6R: `holderConfirmed: false` means no current holder can be named.
    */
-  standing?: { kind: 'provisional' } | { kind: 'lost'; holder: string };
+  standing?: { kind: 'provisional' } | { kind: 'lost'; holder: string; holderConfirmed?: boolean };
 }
 
 function visibleClaimHolder(agentName: string): string {
@@ -35,14 +36,25 @@ function visibleClaimHolder(agentName: string): string {
 
 /** Header status line for a ticket someone is actively working on (HS2-QKNQXC). */
 export function LiveClaimNotice({ agentName, eta, standing }: LiveClaimNoticeProps) {
-  // HS2-ZR8B4N: a lost claim names who lost it and who holds it now; nobody here works on it.
+  // HS2-ZR8B4N, HS2-92BV6R: name the losing worker and only a confirmed replacement holder.
   if (standing?.kind === 'lost') {
-    const label = `${agentName} lost the claim on this ticket to ${standing.holder}`;
+    const unconfirmed = standing.holderConfirmed === false;
+    const label = unconfirmed
+      ? `${agentName}'s claim on this ticket is no longer confirmed`
+      : `${agentName} lost the claim on this ticket to ${standing.holder}`;
     return (
       <div class="live-claim-notice" data-component="live-claim-notice" data-claim-standing="lost" title={label}>
         <StateBanner
-          title={`${visibleClaimHolder(agentName)} lost this claim.`}
-          detail={`Another machine holds it now (${standing.holder}).`}
+          title={
+            unconfirmed
+              ? `${visibleClaimHolder(agentName)} no longer has a confirmed claim.`
+              : `${visibleClaimHolder(agentName)} lost this claim.`
+          }
+          detail={
+            unconfirmed
+              ? 'Stop work on this ticket. Ownership could not be confirmed after sync.'
+              : `Another machine holds it now (${standing.holder}).`
+          }
           copyLayout="stacked"
           tone="danger"
           urgency="status"

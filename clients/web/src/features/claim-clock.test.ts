@@ -48,6 +48,10 @@ describe('claimNotice (HS2-ZR8B4N)', () => {
         agentName: 'worker-a',
         standing: { kind: 'lost', holder: 'worker-b' },
       });
+    expect(claimNotice(row({ claim_standing: { ...lost, holder: '', holder_confirmed: false } }), NOW)).toEqual({
+      agentName: 'worker-a',
+      standing: { kind: 'lost', holder: '', holderConfirmed: false },
+    });
     // Once the loser was told, the holder's claim reads as theirs.
     expect(claimNotice(row({ ...live, claimed_by: 'worker-b' }), NOW)).toMatchObject({ agentName: 'worker-b' });
   });

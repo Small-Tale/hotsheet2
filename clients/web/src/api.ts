@@ -866,7 +866,8 @@ export interface TicketRow {
 }
 /** HS2-ZR8B4N: a ticket's claim standing (`ClaimStanding` in the contract). */
 export type ClaimStanding =
-  { kind: 'provisional' } | { kind: 'lost'; worker: string; holder: string; detected_at: string };
+  | { kind: 'provisional' }
+  | { kind: 'lost'; worker: string; holder: string; holder_confirmed?: boolean; detected_at: string };
 export interface ClaimEvent {
   id: string;
   kind: 'claim' | 'renew' | 'release';

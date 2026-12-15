@@ -55,6 +55,7 @@ const claimStanding = z.discriminatedUnion('kind', [
       kind: z.literal('lost'),
       worker: z.string(),
       holder: z.string(),
+      holder_confirmed: z.boolean().optional(),
       detected_at: z.string(),
     })
     .passthrough(),
