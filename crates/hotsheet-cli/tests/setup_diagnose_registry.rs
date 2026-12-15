@@ -88,6 +88,125 @@ fn hs2_7y771q_profile_patterns_are_resolved_in_the_test_runner() {
 }
 
 #[test]
+fn hs2_84wvzp_setup_diagnosis_resolves_the_linked_worktree_common_exclude() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = hotsheet_sync::paths::canonicalize(fixture.path()).unwrap();
+    let home = root.join("home");
+    let store = root.join("store");
+    let repo = root.join("repo");
+    let project = root.join("linked");
+    let empty_path = root.join("no-tools");
+    for path in [&home, &repo, &empty_path] {
+        std::fs::create_dir(path).unwrap();
+    }
+    let store_files = initialize_store(&store);
+    let git = |args: &[&str]| {
+        let mut command = hotsheet_ticketing::git::command();
+        command
+            .env_clear()
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", home.join("gitconfig"))
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .current_dir(&repo)
+            .args(args);
+        for name in ["PATH", "SystemRoot", "WINDIR"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    git(&["init", "--quiet"]);
+    git(&[
+        "-c",
+        "user.name=Synthetic fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        "Seed private worktree",
+    ]);
+    git(&[
+        "worktree",
+        "add",
+        "--quiet",
+        "--detach",
+        "../linked",
+        "HEAD",
+    ]);
+
+    let registry = home.join("checkouts.json");
+    std::fs::write(&registry, registry_for(&project, &store)).unwrap();
+    let common_pointer = repo.join(".git/worktrees/linked/commondir");
+    assert!(!Path::new(std::fs::read_to_string(&common_pointer).unwrap().trim()).is_absolute());
+    let protected = [project.join(".git"), common_pointer, registry].map(|path| {
+        let bytes = std::fs::read(&path).unwrap();
+        (path, bytes)
+    });
+    let exclude = repo.join(".git/info/exclude");
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    let original = "fixture-other-entry\n";
+    std::fs::write(&exclude, original).unwrap();
+    let physical_exclude = hotsheet_sync::paths::canonicalize(&exclude).unwrap();
+    let worklist = hotsheet_ticketing::worklist::CHECKOUT_WORKLIST;
+    let check_read_only = |excluded: &str| {
+        let report = diagnose(&home, &store, &project, &empty_path);
+        assert_eq!(report["registry"]["status"], "registered");
+        for (path, bytes) in protected.iter().chain(&store_files) {
+            assert_eq!(std::fs::read(path).unwrap().as_slice(), bytes, "{path:?}");
+        }
+        assert_eq!(std::fs::read_to_string(&exclude).unwrap(), excluded);
+        let entries = std::fs::read_dir(&project)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(entries, [".git"]);
+        report["would_change"].as_array().unwrap().clone()
+    };
+
+    let planned = check_read_only(original);
+    let exclude_writes = planned
+        .iter()
+        .filter(|change| {
+            let path = Path::new(change["path"].as_str().unwrap());
+            hotsheet_sync::paths::canonicalize(project.join(path))
+                .ok()
+                .as_ref()
+                == Some(&physical_exclude)
+        })
+        .collect::<Vec<_>>();
+    let [exclude_write] = exclude_writes.as_slice() else {
+        panic!("expected one planned write to the physical Git common exclude: {planned:?}");
+    };
+    assert_eq!(exclude_write["action"], "write");
+    let worklist_write = json!({"path": worklist, "action": "write"});
+    assert_eq!(
+        planned
+            .iter()
+            .filter(|change| **change == worklist_write)
+            .count(),
+        1
+    );
+    let after_exclude = format!("{original}{worklist}\n");
+    std::fs::write(&exclude, &after_exclude).unwrap();
+    let expected = planned
+        .iter()
+        .filter(|change| *change != *exclude_write)
+        .cloned()
+        .collect::<Vec<_>>();
+    assert_eq!(check_read_only(&after_exclude), expected);
+}
+
+#[test]
 fn hs2_a119jd_setup_diagnosis_keeps_registry_state_and_write_plan_distinct() {
     let root = tempfile::tempdir().unwrap();
     let root_path = hotsheet_sync::paths::canonicalize(root.path()).unwrap();
