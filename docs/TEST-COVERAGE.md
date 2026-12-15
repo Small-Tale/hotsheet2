@@ -4648,6 +4648,10 @@ HS2-YY8S7K exercises the real server binary's wrapper entry in
 missing password before launch. The Unix case verifies the `serve` arguments for an owned loopback
 port and checks the diagnostic when the child exits before attach.
 
+HS2-F9N55C uses the same real wrapper with a ready synthetic serve child. A successful session
+reply with a different id is refused before TUI attach. The matching-id control attaches with the
+requested id, and both paths reap the serve child.
+
 ### Custom command backup providers (HS2-3WZT3W)
 
 `clients/web/src/custom-ai-command.test.ts` covers preferred and backup ordering,
