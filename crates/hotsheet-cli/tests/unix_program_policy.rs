@@ -22,7 +22,6 @@ const UNIX_PROGRAM: &str = concat!("/", "bin/");
 /// fixture program or mark its item Unix-only, then lower or remove the entry.
 const BASELINE: &[(&str, usize)] = &[
     ("hotsheet-aitools/src/launch_safety.rs", 1),
-    ("hotsheet-aitools/src/session_push/claude.rs", 1),
     ("hotsheet-aitools/src/tests.rs", 1),
     (
         "hotsheet-orchestration/src/orchestration/tests/validation_portable.rs",

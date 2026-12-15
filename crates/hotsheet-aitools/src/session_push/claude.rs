@@ -261,7 +261,7 @@ mod tests {
             Some("2.1.300")
         );
         assert_eq!(
-            claude_version_from_env(Some("claude-code_garbage"), Some("/usr/bin/claude")),
+            claude_version_from_env(Some("claude-code_garbage"), Some("/fixture/tools/claude")),
             None
         );
         assert_eq!(claude_version_from_env(None, None), None);
