@@ -382,6 +382,10 @@ TLS, and remote workspace selection. HS2-FVRZKM gives the independent HTTP cases
 private machine homes and keeps grant-dependent browser cases on a third host.
 The isolation case verifies ten accepted requests and a rate-limited eleventh on
 one host, then accepts the first request on a fresh host.
+HS2-Y38B9H additionally mounts the Request Access screen in
+`clients/web/src/remote-auth-screen.dom.test.ts` to verify its error and retry
+after a malformed successful response, the existing rate-limit alert, and the
+exact request and challenge sent on Continue after a valid pairing response.
 
 HS2-GQNA1G: `hotsheet-server/tests/remote_auth.rs` exercises the optional redemption
 wait through the real router, including pending, approval, rejection, wrong Origin,

@@ -5,8 +5,7 @@ import { mount, signal } from 'kerfjs';
 import { setBrowserSessionGrants, stampedBrowserAuthMode } from '../client-origin';
 import { browserSelfDescription, defaultDeviceName } from '../device-name';
 import { remoteSessionEndCode } from '../features/browser-grants';
-
-type Pairing = { id: string; server_id: string; challenge: string; expires_at: number };
+import { type BrowserPairing, readBrowserPairing } from '../remote-auth-client';
 
 /**
  * What this browser needs (HS2-4B0KSD): a first pairing (`pair`), a renewal of an approval that
@@ -50,7 +49,7 @@ export function RemoteAuthScreen({
   mode = 'pair',
 }: {
   label: string;
-  pairing: Pairing | undefined;
+  pairing: BrowserPairing | undefined;
   message: string;
   busy: boolean;
   mode?: RemoteAuthMode;
@@ -139,7 +138,7 @@ export async function ensureRemoteBrowserSession(): Promise<boolean> {
   if (!root) throw new Error('Hot Sheet application root is missing.');
 
   const label = signal(defaultDeviceName(browserSelfDescription()));
-  const pairing = signal<Pairing | undefined>(undefined);
+  const pairing = signal<BrowserPairing | undefined>(undefined);
   const message = signal('');
   const busy = signal(false);
   const screen = signal<RemoteAuthMode>(first);
@@ -221,7 +220,9 @@ export async function ensureRemoteBrowserSession(): Promise<boolean> {
             throw new Error(
               response.status === 429 ? 'Too many requests. Wait a minute and try again.' : 'Could not request access.',
             );
-          pairing.value = (await response.json()) as Pairing;
+          const next = await readBrowserPairing(response);
+          if (!next) throw new Error('Could not request access.');
+          pairing.value = next;
         } else if (action === 'continue' && pairing.value) {
           const response = await fetch('/__hotsheet/remote-auth/redeem', {
             method: 'POST',

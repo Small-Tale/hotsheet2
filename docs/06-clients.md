@@ -321,7 +321,8 @@ errors, console errors and unfinished or failed requests, so the failed attempt'
 remote auth, the shipped app asks for a device name before it loads any project.
 It displays a short-lived request id and the server's durable id for the owner to
 verify on the host Mac. The random challenge remains in page memory; a reload
-starts another request. After the owner approves through the local CLI, Continue
+starts another request. A malformed pairing response leaves Request Access
+available and shows its request error (HS2-Y38B9H). After the owner approves through the local CLI, Continue
 redeems it into a host-only HttpOnly session cookie. The server and browser
 bridge enforce the device's read-only or read-write role; local-only bridge
 routes, including desktop storage, stay unavailable. The screen is responsive
