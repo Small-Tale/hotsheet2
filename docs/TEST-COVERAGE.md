@@ -4595,6 +4595,10 @@ identity and real-store persistence assertions still run in full.
 
 ### Read-only AI setup diagnosis (HS2-9N8KVR)
 
+`crates/hotsheet-cli/tests/cli.rs # HS2-VKREJ7` checks a configured terminal endpoint
+that returns HTTP 503. Diagnosis reports an unreachable server, unknown connection
+and no live terminal while preserving checkout, store, and machine-home bytes.
+
 `crates/hotsheet-cli/tests/setup_diagnose_registry.rs # HS2-84WVZP` verifies that the real CLI predicts the linked checkout worklist and the physical Git common exclude without changing the registered fixture. Updating only its private exclude clears that prediction while retaining the worklist prediction.
 
 HS2-Q939Y2 extends `setup_diagnose_is_read_only_and_predicts_refresh_paths` to check byte-identical checkout and store trees when the source store has a missing or incomplete managed `.gitignore`.

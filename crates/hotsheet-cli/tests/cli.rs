@@ -1382,7 +1382,7 @@ fn hs2_afsf4x_permission_discard_requires_explicit_confirmation() {
 }
 
 /// The listener polls accept, but each connected HTTP request is read synchronously.
-fn read_permission_discard_request(
+fn read_synthetic_loopback_request(
     stream: std::net::TcpStream,
 ) -> std::io::Result<(std::io::BufReader<std::net::TcpStream>, String, Vec<u8>)> {
     use std::io::{BufRead, Read};
@@ -1437,7 +1437,7 @@ fn hs2_013e3p_mock_reads_delayed_request_headers_and_body_from_nonblocking_accep
     );
     let (tx, rx) = mpsc::channel();
     let reader = std::thread::spawn(move || {
-        tx.send(read_permission_discard_request(stream).map(|(_, request, body)| (request, body)))
+        tx.send(read_synthetic_loopback_request(stream).map(|(_, request, body)| (request, body)))
             .unwrap();
     });
     // Channel deadlines deliberately withhold bytes; they are not readiness sleeps or read retries.
@@ -1471,7 +1471,7 @@ fn hs2_013e3p_mock_rejects_eof_before_request_headers_or_complete_body() {
         let (stream, _) = listener.accept().unwrap();
         client.write_all(bytes).unwrap();
         client.shutdown(std::net::Shutdown::Write).unwrap();
-        assert_eq!(read_permission_discard_request(stream).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
+        assert_eq!(read_synthetic_loopback_request(stream).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
     }
 }
 
@@ -1554,7 +1554,7 @@ fn hs2_54ebk3_permission_discard_routes_extra_source_through_its_host() {
                     Err(error) => panic!("accept failed: {error}"),
                 }
             };
-            let (mut reader, request, _) = read_permission_discard_request(stream).unwrap();
+            let (mut reader, request, _) = read_synthetic_loopback_request(stream).unwrap();
             write!(
                 reader.get_mut(),
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -2179,37 +2179,45 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
     assert_eq!(current["push_policy"]["value"], "push-per-ticket");
     assert_eq!(files(root.path()), after_refresh);
 
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
+    let probe_terminal_status = |status: &'static str, response: String| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sent, received) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            use std::io::Write;
+            let (stream, _) = listener.accept().unwrap();
+            let (mut reader, request, body) = read_synthetic_loopback_request(stream).unwrap();
+            assert_eq!(request, "GET /terminals HTTP/1.1");
+            assert!(body.is_empty());
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                response.len(),
+            )
+            .unwrap();
+            sent.send(()).unwrap();
+        });
+        let result = command()
+            .env("HOTSHEET_SERVER", format!("http://{address}"))
+            .env("HOTSHEET_SECRET", "synthetic-secret")
+            .args(["--diagnose", "--tool", "codex", "--json"])
+            .timeout(std::time::Duration::from_secs(30))
+            .assert()
+            .success();
+        received
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("diagnosis did not read the configured terminal endpoint");
+        server.join().unwrap();
+        serde_json::from_slice::<serde_json::Value>(&result.get_output().stdout).unwrap()
+    };
+
     let response = serde_json::json!([{
         "id": "terminal-1", "tool": "codex", "cwd": project,
         "mcp_connected": false, "ai_connection": {"source": "session_start"},
         "last_hook_report": {"source": "session_start", "at": "2026-10-17T00:00:00Z"}
     }])
     .to_string();
-    let server = std::thread::spawn(move || {
-        use std::io::{Read, Write};
-        let (mut stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-            .unwrap();
-        let mut request = [0_u8; 2048];
-        let count = stream.read(&mut request).unwrap();
-        assert!(String::from_utf8_lossy(&request[..count]).starts_with("GET /terminals HTTP/1.1"));
-        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
-    });
-    let live: serde_json::Value = serde_json::from_slice(
-        &command()
-            .env("HOTSHEET_SERVER", format!("http://{address}"))
-            .env("HOTSHEET_SECRET", "diagnose-test-secret")
-            .args(["--diagnose", "--tool", "codex", "--json"])
-            .assert()
-            .success()
-            .get_output()
-            .stdout,
-    )
-    .unwrap();
-    server.join().unwrap();
+    let live = probe_terminal_status("200 OK", response);
     assert_eq!(live["tools"][0]["verdict"], "mcp_not_connected");
     assert_eq!(live["tools"][0]["live_terminal"]["hooks_active"], true);
     assert_eq!(live["tools"][0]["live_terminal"]["mcp_connected"], false);
@@ -2217,6 +2225,22 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
         live["tools"][0]["live_terminal"]["last_hook_report"]["source"],
         "session_start"
     );
+    assert_eq!(files(root.path()), after_refresh);
+
+    // HS2-VKREJ7: an unsuccessful configured host read is unknown, not a negative MCP lease.
+    let unavailable = probe_terminal_status(
+        "503 Service Unavailable",
+        r#"{"error":"synthetic terminal endpoint unavailable"}"#.into(),
+    );
+    assert_eq!(
+        unavailable["live"],
+        serde_json::json!({"server": "unreachable", "connection": "unknown"}),
+    );
+    assert_eq!(
+        unavailable["tools"][0]["verdict"],
+        "configured_connection_unverified",
+    );
+    assert!(unavailable["tools"][0]["live_terminal"].is_null());
     assert_eq!(files(root.path()), after_refresh);
 
     let project_two = root.path().join("project-two");
