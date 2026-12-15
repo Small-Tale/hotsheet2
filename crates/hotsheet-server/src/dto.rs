@@ -120,7 +120,7 @@ pub(crate) fn parse_fields(fields: &Option<String>) -> Result<Vec<String>, ApiEr
         .map(hotsheet_ticketing::wire::parse_field_list)
         .transpose()
         .map(Option::unwrap_or_default)
-        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))
+        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))
 }
 
 /// Serialize compact rows to a JSON array, applying the `fields` projection if any.
