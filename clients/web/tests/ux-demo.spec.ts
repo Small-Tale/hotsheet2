@@ -673,7 +673,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
 }) => {
   // Every converted entry is visited at two widths, so the matrix outgrows the default timeout.
   test.setTimeout(300_000);
-  const examples: [string, number][] = [
+  const examples: [component: string, count: number, labels?: RegExp[]][] = [
     ['status-badge', 1],
     ['provider-icon', 2],
     ['ticket-row', 3],
@@ -700,7 +700,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['codex-hooks-notice-banner', 1],
     ['shell-banner', 3],
     ['project-setup-warning-banner', 1],
-    ['remote-project-placeholder', 7],
+    ['remote-project-placeholder', 9, [/^Waiting for Keychain$/, /^Keychain Access Declined$/]],
     ['remote-approval-reminder-banner', 2],
     ['remote-reconnecting-banner', 1],
     ['server-build-notice-banner', 1],
@@ -782,7 +782,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/ux-demo?component=${examples[0][0]}`);
-    for (const [index, [component, count]] of examples.entries()) {
+    for (const [index, [component, count, expectedLabels]] of examples.entries()) {
       events.length = 0;
       const started = Date.now();
       if (index > 0) {
@@ -798,7 +798,9 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
       await expect(page).toHaveURL(new RegExp(`[?&]component=${component}(?:&|$)`));
       const loadedMs = Date.now() - started;
       try {
-        await expect(page.locator('[data-catalog-example-label]'), component).toHaveCount(count);
+        const labels = page.locator('[data-catalog-example-label]');
+        await expect(labels, component).toHaveCount(count);
+        if (expectedLabels) await expect(labels, component).toContainText(expectedLabels);
       } catch (failure) {
         const state = await page
           .evaluate(() => ({
