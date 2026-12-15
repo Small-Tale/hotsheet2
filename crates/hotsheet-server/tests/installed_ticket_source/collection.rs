@@ -157,7 +157,8 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
             serve_gitlab_collection(&listener, &rows);
         }
     });
-    let (_server, url) = start_server(&server, store.root(), &home, root);
+    let (mut running_server, url) = start_server(&server, store.root(), &home, root);
+    let server_pid = running_server.0.id();
     startup_scan
         .recv_timeout(Duration::from_secs(60))
         .expect("finish the background GitLab Trash query");
@@ -212,8 +213,8 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
         .join("gitlab");
     let native = walk("unapproved");
     assert!(!plugin_data.exists(), "unapproved package stays native");
-    let current = root.join("current-gitlab");
-    fs::rename(&installed, &current).expect("save current fixture package");
+    let manifest = installed.join("manifest.toml");
+    let current_manifest = fs::read(&manifest).expect("record the current approved manifest bytes");
     install_unary_probe(&installed, "gitlab");
     let trust = TrustStore::new(&home);
     trust
@@ -228,12 +229,21 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
         plugin_data.is_dir(),
         "legacy package reached capability check"
     );
-    fs::remove_dir_all(&plugin_data).expect("reset isolated process marker");
-    fs::rename(&installed, root.join("unary-gitlab")).expect("retire unary fixture");
-    fs::rename(&current, &installed).expect("restore keyset package");
+    let legacy_pid = plugin_pid(&agent, &url, "gitlab");
+    let marker = plugin_data.join("owned-fixture-probe");
+    fs::write(&marker, b"preserve the live working directory").unwrap();
+    // Both executable images were staged before launch. Replacing only the
+    // closed manifest keeps the legacy executable and its cwd in place.
+    fs::write(&manifest, current_manifest).expect("restore the closed keyset manifest");
+
     trust
         .approve("gitlab", &installed)
         .expect("approve keyset package");
+    assert_eq!(
+        plugin_pid(&agent, &url, "gitlab"),
+        legacy_pid,
+        "writing the exact approval alone does not restart the provider"
+    );
     assert_eq!(
         walk("installed"),
         native,
@@ -243,6 +253,25 @@ fn hs2_5p32mr_installed_checkout_keyset_preserves_bound_and_continuation() {
         plugin_data.is_dir(),
         "installed checkout read starts its process"
     );
+    let current_pid = plugin_pid(&agent, &url, "gitlab");
+    assert_ne!(
+        current_pid, legacy_pid,
+        "the admitted current package launches a new generation"
+    );
+    assert_eq!(
+        fs::read(&marker).unwrap(),
+        b"preserve the live working directory"
+    );
+    assert!(running_server.0.try_wait().unwrap().is_none());
+    assert_eq!(running_server.0.id(), server_pid);
+    for id in ["github", "jira"] {
+        assert!(
+            !home
+                .join(hotsheet_plugin_host::PLUGIN_DATA_DIR)
+                .join(id)
+                .exists()
+        );
+    }
     fixture_http.join().expect("synthetic keyset exchanges");
 }
 
