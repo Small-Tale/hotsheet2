@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+
+import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AttachmentRepairPlan, AttachmentRepairResponse, TicketStoreSyncReport } from '../api';
 import type { Project } from '../interactions/types';
+import { sourceTokens } from '../source-format-matchers';
 import { attachmentRepairSources, createAttachmentRepairController } from './attachment-repair';
 
 const project = { id: 'fixture', apiPath: '/fixture' } as Project;
@@ -137,5 +141,67 @@ describe('guided attachment repair (HS2-VYPTN0)', () => {
     expect(repair.presentation()).toBeUndefined();
     await repair.submit('', true);
     expect(request).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('attachment repair signal reset ownership (HS2-XBAYDD, HS2-K40115)', () => {
+  function owner(path: string, name: string): ts.Block {
+    const source = readFileSync(new URL(path, import.meta.url), 'utf8');
+    const tree = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
+    return functionBody(tree.statements, name);
+  }
+
+  function functionBody(statements: readonly ts.Statement[], name: string): ts.Block {
+    const declaration = statements.filter(ts.isFunctionDeclaration).find((statement) => statement.name?.text === name);
+    if (!declaration?.body) throw new Error(`Missing attachment repair owner ${name}`);
+    return declaration.body;
+  }
+
+  function boundCall(block: ts.Block, name: string): ts.CallExpression {
+    const initializer = block.statements
+      .filter(ts.isVariableStatement)
+      .flatMap(({ declarationList }) => [...declarationList.declarations])
+      .find((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name)?.initializer;
+    if (!initializer || !ts.isCallExpression(initializer)) throw new Error(`Missing attachment repair binding ${name}`);
+    return initializer;
+  }
+
+  const expressions = (block: ts.Block) =>
+    block.statements.filter(ts.isExpressionStatement).map((statement) => sourceTokens(statement.expression.getText()));
+
+  it('resets the repair dialog signal to its initializer', () => {
+    const controller = owner('./attachment-repair.ts', 'createAttachmentRepairController');
+    const signal = boundCall(controller, 'state');
+    expect(signal.expression.getText()).toBe('signal');
+    const initial = signal.arguments.at(0);
+    if (!initial) throw new Error('Missing repair dialog initial state');
+    expect(expressions(functionBody(controller.statements, 'reset'))).toContain(
+      `state.value=${sourceTokens(initial.getText())}`,
+    );
+  });
+
+  it('tracks the active project and stops the effect before the disposal reset', () => {
+    const runtime = owner('../app/runtime.tsx', 'startHotSheetWebClient');
+    const controller = boundCall(runtime, 'attachmentRepair');
+    expect(controller.expression.getText()).toBe('createAttachmentRepairController');
+    const options = controller.arguments.at(0);
+    if (!options || !ts.isObjectLiteralExpression(options)) throw new Error('Missing repair controller options');
+    expect(options.properties.map((property) => sourceTokens(property.getText()))).toContain('active:project');
+    expect(sourceTokens(boundCall(runtime, 'disposeAttachmentRepair').getText())).toBe(
+      'effect(attachmentRepair.closeForProjectChange)',
+    );
+
+    const returned = runtime.statements.filter(ts.isReturnStatement).at(-1)?.expression;
+    if (!returned || !ts.isObjectLiteralExpression(returned)) throw new Error('Missing application disposal boundary');
+    const disposer = returned.properties
+      .filter(ts.isPropertyAssignment)
+      .find(({ name }) => ts.isIdentifier(name) && name.text === 'disposeInteractions')?.initializer;
+    if (!disposer || !ts.isArrowFunction(disposer) || !ts.isBlock(disposer.body))
+      throw new Error('Missing returned application disposal callback');
+    const calls = expressions(disposer.body);
+    const stop = calls.indexOf('disposeAttachmentRepair()');
+    const reset = calls.indexOf('attachmentRepair.reset()');
+    expect(stop, 'stop the attachment repair effect during disposal').toBeGreaterThanOrEqual(0);
+    expect(reset, 'reset attachment repair after stopping the effect').toBeGreaterThan(stop);
   });
 });
