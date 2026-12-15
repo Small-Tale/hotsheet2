@@ -349,7 +349,13 @@ jobs:
         working-directory: clients/web
         run: |
           npm run lint
-          npm run typecheck
+          # HS2-D2JKW8: the 7 GB arm64 Mac runner's default Node heap aborts tsc.
+          (
+            if [[ "$RUNNER_OS" == 'macOS' ]]; then
+              export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=4096"
+            fi
+            npm run typecheck
+          )
           HOTSHEET_VITEST_BUILD=always npm run test:unit -- --reporter=default --reporter=json --outputFile.json=target/vitest-report.json
           npm run build
 

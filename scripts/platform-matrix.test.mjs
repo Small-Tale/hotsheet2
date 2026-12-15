@@ -499,6 +499,53 @@ test('HS2-WTETE8 installs Playwright browsers before the web unit tests that lau
   assert.ok(browsers < step('Build isolated browser fixtures'));
 });
 
+test(
+  'HS2-D2JKW8 bounds only Mac Platforms typecheck heap and preserves step failures',
+  { ...ROOT_TEST_OPTIONS, skip: process.platform === 'win32' },
+  () => {
+    const step = workflow
+      .split('\n      - ')
+      .find((text) => text.startsWith('name: Web client lint, typecheck, unit tests, and production build'));
+    const commands = step?.match(/\n        run: \|\n((?: {10}[^\n]*\n)+)/)?.[1];
+    assert.ok(commands, 'the actual Platforms Core web step can be exercised');
+
+    const script = `
+      npm() {
+        printf '%s|%s|%s\n' "$*" "\${NODE_OPTIONS-}" "\${HOTSHEET_VITEST_BUILD-}"
+        if [[ "$*" == 'run typecheck' ]]; then return "$TYPECHECK_STATUS"; fi
+      }
+      ${commands}
+    `;
+    const inherited = '--trace-warnings';
+    const cap = '--max-old-space-size=4096';
+    const unitCommand =
+      'run test:unit -- --reporter=default --reporter=json --outputFile.json=target/vitest-report.json';
+    for (const [os, options, status] of [
+      ['macOS', inherited, 0],
+      ['macOS', undefined, 0],
+      ['Linux', inherited, 0],
+      ['Windows', inherited, 0],
+      ['macOS', inherited, 43],
+    ]) {
+      const result = spawnSync('/bin/bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
+        encoding: 'utf8',
+        env: {
+          RUNNER_OS: os,
+          TYPECHECK_STATUS: String(status),
+          ...(options ? { NODE_OPTIONS: options } : {}),
+        },
+      });
+      const typecheckOptions = os === 'macOS' ? [options, cap].filter(Boolean).join(' ') : options;
+      assert.equal(result.status, status, result.stderr);
+      assert.deepEqual(result.stdout.trimEnd().split('\n'), [
+        `run lint|${options ?? ''}|`,
+        `run typecheck|${typecheckOptions}|`,
+        ...(status === 0 ? [`${unitCommand}|${options ?? ''}|always`, `run build|${options ?? ''}|`] : []),
+      ]);
+    }
+  },
+);
+
 test('HS2-VK3FC7 configures the Ubuntu archive before both browser shard installs', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const shard = ci.slice(ci.indexOf('\n  browser-full:'), ci.indexOf('\n  browser-full-report:'));
