@@ -2519,6 +2519,12 @@ monitor ([33](33-jobs.md)) runs, so whoever links or follows a gate makes sure o
 - A server that starts follows every owner with a gate still waiting on a provider,
   also when the gate's run is finished, so a watch left behind by a restart is
   observed again with nobody asking.
+- A request to ensure an owner's gate follower is retained while its previous step
+  is finishing (HS2-7EA0BZ). If that step found no waiting gates, the follower checks
+  for a newer request atomically with releasing ownership. A newer request causes
+  one fresh read by the same follower, preserving its retry state; a request after
+  release starts a new follower. Repeated requests coalesce, and each owner still
+  has at most one follower. This adds no periodic polling or provider retry.
 
 A watch the monitor loses (`unknown`, `watch_lost`) still waits: the monitor reattaches
 the same Job. A watch the provider _ended_ without a verdict is different: nothing

@@ -12,7 +12,7 @@ use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared, join_all};
 use hotsheet_orchestration::{RuntimeTasks, TasksShutdown};
 use hotsheet_sync::LockExt;
-use std::collections::HashSet;
+use std::collections::{HashMap, hash_map::Entry};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::AbortHandle;
@@ -28,8 +28,8 @@ pub const ORCHESTRATION_SHUTDOWN_GRACE: Duration = Duration::from_secs(2);
 pub struct OrchestrationTasks {
     threads: Arc<RuntimeTasks>,
     loops: Mutex<Vec<OwnedLoop>>,
-    /// The keys of the loops running now, one loop per key.
-    running: Mutex<HashSet<String>>,
+    /// One loop per key; the flag coalesces gate requests since its last step began.
+    running: Mutex<HashMap<String, bool>>,
 }
 
 /// Keep one completion even if every current shutdown waiter expires or is dropped.
@@ -71,7 +71,45 @@ impl OrchestrationTasks {
 
     /// Take the key of a loop about to start; false when one runs for it already.
     pub(crate) fn begin_loop(&self, key: &str) -> bool {
-        self.running.lock_or_recover().insert(key.to_owned())
+        match self.running.lock_or_recover().entry(key.to_owned()) {
+            Entry::Vacant(entry) => {
+                entry.insert(false);
+                true
+            }
+            Entry::Occupied(_) => false,
+        }
+    }
+
+    /// Gate followers remember a request arriving while the current loop owns its key.
+    pub(crate) fn begin_or_request_loop(&self, key: &str) -> bool {
+        match self.running.lock_or_recover().entry(key.to_owned()) {
+            Entry::Vacant(entry) => {
+                entry.insert(false);
+                true
+            }
+            Entry::Occupied(mut entry) => {
+                *entry.get_mut() = true;
+                false
+            }
+        }
+    }
+
+    /// A fresh step will observe everything published before this boundary.
+    pub(crate) fn begin_loop_step(&self, key: &str) {
+        if let Some(requested) = self.running.lock_or_recover().get_mut(key) {
+            *requested = false;
+        }
+    }
+
+    /// Retire only if no request arrived during the inactive step (HS2-7EA0BZ).
+    pub(crate) fn end_loop_if_unrequested(&self, key: &str) -> bool {
+        let mut running = self.running.lock_or_recover();
+        if running.get(key).copied().unwrap_or(false) {
+            false
+        } else {
+            running.remove(key);
+            true
+        }
     }
 
     /// A loop for `key` ended (or never started).
@@ -227,6 +265,11 @@ mod tests {
         assert!(tasks.begin_loop("home|owner"));
         tasks.spawn_keyed_loop("home|owner", async {});
         assert!(tasks.begin_loop("home|owner"));
+        assert!(tasks.begin_or_request_loop("home|gate"));
+        assert!(!tasks.begin_or_request_loop("home|gate"));
+        tasks.spawn_keyed_loop("home|gate", async {});
+        assert!(tasks.begin_or_request_loop("home|gate"));
+        tasks.end_loop("home|gate");
         assert!(tasks.shutdown(Duration::from_secs(1)).await.is_complete());
     }
 
@@ -239,5 +282,60 @@ mod tests {
         tasks.end_loop("home|owner");
         tasks.end_loop("home|owner");
         assert!(tasks.begin_loop("home|owner"));
+    }
+
+    #[test]
+    fn hs2_7ea0bz_an_ensure_during_inactive_observation_survives_retirement() {
+        use std::sync::Barrier;
+
+        let tasks = OrchestrationTasks::default();
+        let observed_inactive = Barrier::new(2);
+        let request_published = Barrier::new(2);
+        assert!(tasks.begin_or_request_loop("owner|gates"));
+        tasks.begin_loop_step("owner|gates");
+        std::thread::scope(|scope| {
+            let current = scope.spawn(|| {
+                // The real follower has read no waiting gates, but still owns its key.
+                observed_inactive.wait();
+                request_published.wait();
+                tasks.end_loop_if_unrequested("owner|gates")
+            });
+            observed_inactive.wait();
+            let first_started = tasks.begin_or_request_loop("owner|gates");
+            let second_started = tasks.begin_or_request_loop("owner|gates");
+            request_published.wait();
+            let retired = current.join().unwrap();
+            assert!(!first_started && !second_started);
+            assert!(
+                !retired,
+                "a new gate request must keep the existing follower alive"
+            );
+        });
+        // One fresh step absorbs both requests and keeps exclusive ownership.
+        assert!(!tasks.begin_loop("owner|gates"));
+        tasks.begin_loop_step("owner|gates");
+        assert!(tasks.end_loop_if_unrequested("owner|gates"));
+        assert!(tasks.begin_or_request_loop("owner|gates"));
+        tasks.end_loop("owner|gates");
+    }
+
+    #[test]
+    fn hs2_7ea0bz_requests_before_a_step_and_after_retirement_have_one_owner() {
+        let tasks = OrchestrationTasks::default();
+        for _ in 0..2 {
+            assert!(tasks.begin_or_request_loop("owner|gates"));
+            assert!(!tasks.begin_or_request_loop("owner|gates"));
+            assert!(tasks.begin_or_request_loop("other|gates"));
+            // The request preceded the fresh read, so no extra pass is necessary.
+            tasks.begin_loop_step("owner|gates");
+            assert!(tasks.end_loop_if_unrequested("owner|gates"));
+            assert!(!tasks.begin_loop("other|gates"));
+            tasks.end_loop("other|gates");
+        }
+        // A replacement can acquire immediately after retirement. The retiring
+        // gate task returns directly and must not call end_loop a second time.
+        assert!(tasks.begin_or_request_loop("owner|gates"));
+        assert!(!tasks.begin_loop("owner|gates"));
+        tasks.end_loop("owner|gates");
     }
 }

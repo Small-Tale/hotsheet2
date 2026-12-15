@@ -584,7 +584,7 @@ pub(super) fn loop_key(state: &AppState, owner: &str) -> String {
 fn ensure_gate_follower(state: &AppState, owner: &str) {
     // Gate followers, one per `(machine home, owner)` of this server (HS2-KM9CTG).
     let key = format!("{}|gates", loop_key(state, owner));
-    if !state.orchestration_tasks().begin_loop(&key) {
+    if !state.orchestration_tasks().begin_or_request_loop(&key) {
         return;
     }
     let (task_key, state, owner) = (key.clone(), state.clone(), owner.to_owned());
@@ -595,6 +595,7 @@ fn ensure_gate_follower(state: &AppState, owner: &str) {
         let mut backoff = Backoff::default();
         // HS2-KM9CTG: a stopping server follows nothing more.
         while !state.is_stopping() {
+            state.orchestration_tasks().begin_loop_step(&key);
             let (task_state, task_owner) = (state.clone(), owner.clone());
             let started = std::time::Instant::now();
             let step = move || {
@@ -610,7 +611,12 @@ fn ensure_gate_follower(state: &AppState, owner: &str) {
             };
             follow = returned;
             if !step.active {
-                break;
+                // HS2-7EA0BZ: an ensure after this step's empty snapshot must not
+                // disappear with the old owner. Retire atomically or read again.
+                if state.orchestration_tasks().end_loop_if_unrequested(&key) {
+                    return;
+                }
+                continue;
             }
             // A step that neither waited nor learned anything (a denied gate, an
             // adapter that cannot wait) backs off instead of spinning.
@@ -1491,6 +1497,38 @@ mod follower_exit_tests {
         AppState::new(store, "synthetic-token".into())
             .unwrap()
             .with_machine_home(root.join("synthetic-home"))
+    }
+
+    #[tokio::test]
+    async fn hs2_7ea0bz_gate_ensure_keeps_the_current_owner_until_a_fresh_step() {
+        let root = tempfile::tempdir().unwrap();
+        let state = stop_test_state(root.path());
+        let tasks = state.orchestration_tasks();
+        let owner = "synthetic-checkout-012345";
+        let key = format!("{}|gates", loop_key(&state, owner));
+        // Hold the real registry at the existing follower's inactive-read boundary.
+        assert!(tasks.begin_loop(&key));
+        tasks.begin_loop_step(&key);
+        ensure_gate_follower(&state, owner);
+        ensure_gate_follower(&state, owner);
+        assert_eq!(tasks.running_loops(), 0, "no second follower was spawned");
+        assert!(!tasks.end_loop_if_unrequested(&key));
+        tasks.begin_loop_step(&key);
+        assert!(tasks.end_loop_if_unrequested(&key));
+
+        // Once retired, the same entry point may start a replacement. Stop it
+        // before its first step and prove the existing shutdown path frees its key.
+        ensure_gate_follower(&state, owner);
+        assert_eq!(tasks.running_loops(), 1);
+        state.begin_stopping();
+        assert!(
+            state
+                .shutdown_orchestration(Duration::from_secs(5))
+                .await
+                .is_complete()
+        );
+        assert!(tasks.begin_loop(&key));
+        tasks.end_loop(&key);
     }
 
     #[tokio::test]
