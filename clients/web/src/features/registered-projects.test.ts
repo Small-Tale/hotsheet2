@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+
+import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 
 import { REGISTERED_PROJECTS_PATH, type RegisteredProject } from '../registered-projects-model';
+import { sourceTokens } from '../source-format-matchers';
 import { createRegisteredProjects } from './registered-projects';
 
 const sample = (): RegisteredProject[] => [
@@ -178,5 +182,98 @@ describe('HS2-R806FZ registered projects controller', () => {
     projects.reset();
     expect(projects.list.value).toBeUndefined();
     expect(projects.message.value).toBe('');
+  });
+});
+
+describe('registered projects reset ownership (HS2-HZC9Y4, HS2-K40115)', () => {
+  function sourceTree(path: string) {
+    return ts.createSourceFile(
+      path,
+      readFileSync(new URL(path, import.meta.url), 'utf8'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+  }
+
+  function functionBody(statements: readonly ts.Statement[], name: string) {
+    const declaration = statements.filter(ts.isFunctionDeclaration).find((statement) => statement.name?.text === name);
+    if (!declaration?.body) throw new Error(`Missing reset owner ${name}`);
+    return declaration.body;
+  }
+
+  function variableDeclarations(statements: readonly ts.Statement[]) {
+    return statements
+      .filter(ts.isVariableStatement)
+      .flatMap(({ declarationList }) => [...declarationList.declarations]);
+  }
+
+  function objectProperty(object: ts.Expression | undefined, name: string) {
+    if (!object || !ts.isObjectLiteralExpression(object)) throw new Error(`Missing object owning ${name}`);
+    const property = object.properties
+      .filter(ts.isPropertyAssignment)
+      .find(({ name: key }) => (ts.isIdentifier(key) || ts.isStringLiteral(key)) && key.text === name);
+    if (!property) throw new Error(`Missing property ${name}`);
+    return property.initializer;
+  }
+
+  function callbackExpressions(callback: ts.Expression) {
+    if (!ts.isArrowFunction(callback) || !ts.isBlock(callback.body)) throw new Error('Missing reset callback');
+    return directExpressions(callback.body);
+  }
+
+  function returnedExpression(block: ts.Block) {
+    return block.statements.filter(ts.isReturnStatement).at(-1)?.expression;
+  }
+
+  function directExpressions(block: ts.Block) {
+    return block.statements
+      .filter(ts.isExpressionStatement)
+      .map(({ expression }) => sourceTokens(expression.getText()));
+  }
+
+  it('restores every writable signal and invalidates pending list reads on explicit reset', () => {
+    const controller = functionBody(sourceTree('./registered-projects.ts').statements, 'createRegisteredProjects');
+    const reset = directExpressions(functionBody(controller.statements, 'reset'));
+    expect(reset).toContain('generation+=1');
+    const exposed = returnedExpression(controller);
+    if (!exposed || !ts.isObjectLiteralExpression(exposed)) throw new Error('Missing public controller object');
+    expect(
+      exposed.properties.some(
+        (property) => ts.isShorthandPropertyAssignment(property) && property.name.text === 'reset',
+      ),
+    ).toBe(true);
+
+    const signals = variableDeclarations(controller.statements).flatMap(({ name, initializer }) =>
+      ts.isIdentifier(name) &&
+      initializer &&
+      ts.isCallExpression(initializer) &&
+      ts.isIdentifier(initializer.expression) &&
+      initializer.expression.text === 'signal'
+        ? [{ name: name.text, initial: initializer.arguments.at(0) }]
+        : [],
+    );
+    expect(signals.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['list', 'state', 'readError', 'removalError', 'busy']),
+    );
+    for (const { name, initial } of signals) {
+      if (!initial) throw new Error(`Missing initializer for ${name}`);
+      expect(reset, `${name} signal reset`).toContain(`${name}.value=${sourceTokens(initial.getText())}`);
+    }
+  });
+
+  it('invokes the explicit controller reset before restarting the catalog fixture', () => {
+    const { statements } = sourceTree('../ux-demo/registered-projects-settings-demo.tsx');
+    const demoHost = functionBody(statements, 'createDemoHost');
+    const declaration = (scope: readonly ts.Statement[], name: string) =>
+      variableDeclarations(scope).find((item) => ts.isIdentifier(item.name) && item.name.text === name)?.initializer;
+    expect(declaration(demoHost.statements, 'projects')?.getText()).toMatch(
+      /createRegisteredProjects\s*\(\s*\{\s*request\s*\}\s*\)/u,
+    );
+    expect(declaration(statements, 'host')?.getText()).toBe('createDemoHost()');
+    const hostReset = callbackExpressions(objectProperty(returnedExpression(demoHost), 'reset'));
+    expect(hostReset).toEqual(['list=fixtureList()', 'projects.reset()', 'projects.start()']);
+    const entries = objectProperty(declaration(statements, 'demoModule'), 'entries');
+    const catalogEntry = objectProperty(entries, 'registered-projects-settings');
+    expect(callbackExpressions(objectProperty(catalogEntry, 'reset'))).toEqual(['host.reset()']);
   });
 });
