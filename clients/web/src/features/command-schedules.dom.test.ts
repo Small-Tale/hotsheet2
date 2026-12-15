@@ -1,12 +1,14 @@
+import { mount } from 'kerfjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ScheduleView } from '../command-schedules';
+import { CommandScheduleDialog } from '../components/command-schedule-dialog';
 import type { Project } from '../interactions/types';
 import { createCommandSchedulesController } from './command-schedules';
 
 /** Pending schedule reads, answered by each test in the order it chooses. */
 const server = vi.hoisted(() => ({
-  reads: [] as Array<{ checkout: string; answer: (views: unknown[]) => void; fail: (reason: Error) => void }>,
+  reads: [] as Array<{ checkout: string; answer: (views: unknown[]) => void; fail: (reason: unknown) => void }>,
   previews: 0,
 }));
 
@@ -29,6 +31,8 @@ vi.mock('../api', async (original) => {
         server.previews += 1;
         return Promise.resolve({ next_runs: [] });
       };
+      override saveCommandSchedule = () => Promise.reject(new Error('schedule store refused the save'));
+      override deleteCommandSchedule = () => Promise.reject(new Error('schedule store refused deletion'));
     },
   };
 });
@@ -139,4 +143,52 @@ describe('command schedule controller open (HS2-D81J9F)', () => {
     expect(controller.openCommandId.value).toBeUndefined();
     expect(controller.draft.value).toBeUndefined();
   });
+});
+
+it('keeps schedule re-read, save and delete errors in the dialog while preserving the draft (HS2-T849FW)', async () => {
+  const current = { id: 'p1', apiPath: '/api/p1' } as Project;
+  const controller = createCommandSchedulesController(() => current);
+  const loading = controller.refresh();
+  server.reads[0].answer([saved]);
+  await loading;
+  await controller.open('review');
+  const draft = controller.draft.value;
+  expect(draft).toBeDefined();
+
+  const root = document.createElement('div');
+  document.body.append(root);
+  const dispose = mount(root, () =>
+    CommandScheduleDialog({
+      draft: controller.draft.value,
+      saved: controller.currentView(),
+      busy: controller.busy.value,
+      error: controller.error.value,
+    }),
+  );
+  const alert = () => root.querySelector('[role="alert"]')?.textContent;
+
+  try {
+    expect(alert()).toBeUndefined();
+    const refreshing = controller.refresh();
+    server.reads[1].fail('schedule store could not be read');
+    await refreshing;
+    expect(alert()).toContain('schedule store could not be read');
+    expect(controller.currentView()).toEqual(saved);
+
+    await controller.save();
+    expect(alert()).toContain('schedule store refused the save');
+    expect(alert()).not.toContain('schedule store could not be read');
+    expect(controller.busy.value).toBe(false);
+
+    await controller.remove();
+    expect(alert()).toContain('schedule store refused deletion');
+    expect(alert()).not.toContain('schedule store refused the save');
+    expect(controller.openCommandId.value).toBe('review');
+    expect(controller.draft.value).toBe(draft);
+    expect(controller.currentView()).toEqual(saved);
+    expect(controller.busy.value).toBe(false);
+  } finally {
+    dispose();
+    root.remove();
+  }
 });

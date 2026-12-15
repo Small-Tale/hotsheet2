@@ -12,6 +12,7 @@ import {
 import type { ScheduleView } from '../command-schedules';
 import { COMMAND_SCHEDULE_DIALOG_ID } from '../components/command-schedule-dialog';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 
 /** One controller for schedule form state and its checkout-local API (HS2-17663F). */
 export function createCommandSchedulesController(project: () => Project | undefined) {
@@ -42,7 +43,7 @@ export function createCommandSchedulesController(project: () => Project | undefi
       // Older hosts may not have the scheduler. Keep an existing successful read visible.
       if (viewsByProject.value[current.id] === undefined)
         viewsByProject.value = { ...viewsByProject.value, [current.id]: [] };
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
   async function refreshPreview() {
@@ -122,7 +123,7 @@ export function createCommandSchedulesController(project: () => Project | undefi
       };
       close();
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     } finally {
       busy.value = false;
     }
@@ -141,7 +142,7 @@ export function createCommandSchedulesController(project: () => Project | undefi
       };
       close();
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     } finally {
       busy.value = false;
     }
