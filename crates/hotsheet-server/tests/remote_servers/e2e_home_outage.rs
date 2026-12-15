@@ -29,11 +29,13 @@ use std::time::Duration;
 
 const MINUTE: Duration = Duration::from_secs(60);
 
-/// The policy of these tests: both sites allowed one session, automatic placement,
-/// and a run nobody assigns claims for its own session at once.
-async fn place_at_once(fleet: &mut Fleet) {
-    fleet
+/// Both sites allow one session and automatic placement. An unassigned run can
+/// claim at once, and the fixture can hold one idle session for its live snapshot.
+async fn place_at_once(fleet: &mut Fleet, keep_warm: u32) {
+    let wind_down = json!({"idle_minutes":1,"keep_warm":keep_warm});
+    let policy = fleet
         .policy(json!({
+            "wind_down": wind_down,
             "targets":[
                 {"target_id":TARGET_A,"actions":ACTIONS,"tools":[{"tool":TOOL_A}],"max_sessions":1},
                 {"target_id":TARGET_B,"actions":ACTIONS,"tools":[{"tool":TOOL_A}],"max_sessions":1}],
@@ -41,6 +43,7 @@ async fn place_at_once(fleet: &mut Fleet) {
                 "dispatcher_wait_minutes":0}
         }))
         .await;
+    assert_eq!(policy["policy"]["wind_down"], wind_down, "{policy:#}");
 }
 
 /// Plan `change` on site A and wait for the loop to place its worker there, which
@@ -211,7 +214,7 @@ async fn hs2_1cc1tq_an_idle_projects_outage_clears_by_itself_when_the_home_is_ba
     let change = fleet.target_ticket(Side::Controller, "Change the site can make");
     converge(&fleet);
     fleet.peer_offline().await;
-    place_at_once(&mut fleet).await;
+    place_at_once(&mut fleet, 0).await;
     let (step, worker) = placed_on_site(&fleet, &orchestration, &change).await;
     let run_id = worker.run_id.clone().unwrap();
     join(&fleet, &worker).await;
@@ -328,7 +331,9 @@ async fn partitioned_claim(first: First) {
     // The partition: the controller (the orchestrator and site A) can no longer reach
     // the home's server, which keeps running and serving its own side.
     fleet.peer_offline().await;
-    place_at_once(&mut fleet).await;
+    // Keep the losing site's idle session alive until the timeline and session
+    // reads have both finished, even if its idle grace has already elapsed.
+    place_at_once(&mut fleet, u32::from(first == First::Home)).await;
     let (step, worker) = placed_on_site(&fleet, &orchestration, &change).await;
     let run_id = worker.run_id.clone().unwrap();
 
@@ -438,6 +443,9 @@ async fn partitioned_claim(first: First) {
             assert!(item.get("session_state").is_none(), "{item:#}");
             assert_eq!(item["run"]["worker_id"], HOME_WORKER, "{item:#}");
             assert_eq!(fleet.session(&worker.session_id).await["state"], "running");
+            // Reapplying the original policy wakes the scheduler. From here the
+            // sole idle site session is eligible for the ordinary wind-down.
+            place_at_once(&mut fleet, 0).await;
         }
         First::Site => {
             assert!(item.get("worked_elsewhere").is_none(), "{item:#}");
