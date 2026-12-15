@@ -36,6 +36,11 @@ export async function responseJsonBody(response: Response): Promise<unknown> {
   return text.trim() ? parseJson(text) : undefined;
 }
 
+/** Use an exception's message or stringify a non-Error rejection. */
+export function errorText(reason: unknown): string {
+  return reason instanceof Error ? reason.message : String(reason);
+}
+
 /** The non-empty `error` string of a failure body, or undefined. */
 export function errorMessageOf(body: unknown): string | undefined {
   return isRecord(body) && typeof body.error === 'string' && body.error ? body.error : undefined;

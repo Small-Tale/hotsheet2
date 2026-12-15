@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { errorMessageOf, isRecord, parseJson, responseJson, stringArray, tryParseJson } from './json-value';
+import { errorMessageOf, errorText, isRecord, parseJson, responseJson, stringArray, tryParseJson } from './json-value';
 import { parseUnhealthyServerRecovery } from './local-bridge-client';
 import { parseBinaryRevisionStatus } from './local-host';
 import { parseMigrationProgress } from './migration-stream';
@@ -9,6 +9,13 @@ import { openProjectFetch } from './project-startup';
 import { isTerminalReplacementReplay, parseTerminalSizeMessage } from './terminal-viewport';
 
 describe('json-value helpers (HS2-3DA0FQ)', () => {
+  it('preserves the message or string conversion of a rejected value (HS2-949DN5)', () => {
+    expect(errorText(new Error('denied'))).toBe('denied');
+    expect(errorText(new Error())).toBe('');
+    expect(errorText('unavailable')).toBe('unavailable');
+    expect(errorText(undefined)).toBe('undefined');
+  });
+
   it('narrows records and parses tolerantly', () => {
     expect(isRecord({})).toBe(true);
     expect(isRecord([])).toBe(false);

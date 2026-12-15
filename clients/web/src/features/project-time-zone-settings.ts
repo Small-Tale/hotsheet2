@@ -2,6 +2,7 @@ import { delegate, signal } from 'kerfjs';
 
 import type { Api } from '../api';
 import type { ProjectTimeZoneSettingProps } from '../components/project-time-zone-setting';
+import { errorText } from '../json-value';
 import { PROJECT_TIME_ZONE_FIELD } from '../project-time-zone';
 
 type TimeZoneClient = Pick<Api, 'timeZoneSettings' | 'saveTimeZoneSettings'>;
@@ -19,8 +20,6 @@ export interface ProjectTimeZoneSettingsDependencies {
   /** A save landed in the shared settings, so its scope chip and toast follow (HS2-KGAA88). */
   saved?: (projectId: string) => void;
 }
-
-const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /** The Time Zone Select inside Project Settings › General. */
 export const PROJECT_TIME_ZONE_SELECT = `[data-component="project-time-zone-setting"] [name="${PROJECT_TIME_ZONE_FIELD}"]`;
@@ -64,7 +63,7 @@ export function createProjectTimeZoneSettings({ client, saved: onSaved }: Projec
     } catch (reason) {
       if (current()) {
         const state = states.value[projectId] ?? {};
-        const message = background && state.timeZone !== undefined ? state.message : failureMessage(reason);
+        const message = background && state.timeZone !== undefined ? state.message : errorText(reason);
         patch(projectId, { message, loading: false });
       }
     }
@@ -97,7 +96,7 @@ export function createProjectTimeZoneSettings({ client, saved: onSaved }: Projec
       if (current()) patch(projectId, { timeZone: saved.time_zone, diagnostic: saved.diagnostic ?? '' });
       onSaved?.(projectId);
     } catch (reason) {
-      if (current()) patch(projectId, { timeZone: previous, message: failureMessage(reason) });
+      if (current()) patch(projectId, { timeZone: previous, message: errorText(reason) });
     } finally {
       pending.count--;
       if (pending.count === 0 && pendingSaves.get(projectId) === pending) {

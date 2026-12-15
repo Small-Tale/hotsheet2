@@ -1,6 +1,7 @@
 import { signal } from 'kerfjs';
 
 import type { SettingProvenance, SettingScope } from '../api';
+import { errorText } from '../json-value';
 import { planSettingScopeMove, planSettingScopeReset } from '../setting-scopes';
 
 /** The registry routes one project's settings views read and write (HS2-Y3D3SW). */
@@ -19,8 +20,6 @@ export interface SettingScopeDependencies {
   sharedWrite: () => void;
   notifyFailure: (message: string) => void;
 }
-
-const errorText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /**
  * The open project's setting provenance for the effective-first settings views (HS2-KGAA88): where each
