@@ -138,7 +138,7 @@ mod tests {
         ]));
         // An npm install runs the native binary under node; a wrapper shell may sit between.
         assert!(shared(&[
-            "/bin/sh -c hotsheet-mcp --project .",
+            "/synthetic/tools/sh -c hotsheet-mcp --project .",
             "node /usr/local/lib/node_modules/@openai/codex/bin/codex app-server",
         ]));
         // A TUI hosting its own session (a --config override or --no-daemon), even when a
@@ -166,7 +166,7 @@ mod tests {
         let hosts = codex();
         let shared = |commands: &[&str]| hosted_by_shared_host(&chain(commands), &hosts);
         for wrapper in [
-            "/bin/sh -c hotsheet-cli permission-hook --agent codex",
+            "/synthetic/tools/sh -c hotsheet-cli permission-hook --agent codex",
             "bash -lc hotsheet-cli permission-hook --agent codex",
             "cmd.exe /D /S /C hotsheet-cli permission-hook --agent codex",
         ] {
@@ -187,7 +187,7 @@ mod tests {
         // config override flag) follows the program, so the TUI is still found first.
         assert!(!shared(&["codex -c model_reasoning_effort=\"high\""]));
         assert!(shared(&[
-            "/bin/sh /tmp/fake/codex app-server --managed-daemon"
+            "/synthetic/tools/sh /tmp/fake/codex app-server --managed-daemon"
         ]));
         // Long options and option values are not script flags.
         assert!(is_shell_script_flag("-c"));

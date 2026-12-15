@@ -862,7 +862,7 @@ mod tests {
                 hosted_by_shared_host(&chain, &hosts)
             })
         };
-        let wrapper = "/bin/sh -c hotsheet-cli permission-hook --agent codex";
+        let wrapper = "/synthetic/tools/sh -c hotsheet-cli permission-hook --agent codex";
         assert_eq!(
             under(&[
                 wrapper,
