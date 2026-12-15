@@ -11,6 +11,7 @@ import {
   exitingShortName,
   inspectFixtureProcess,
   matchesStableDevFixture,
+  parseLinuxProcessStart,
   removeStoppedStableDevHome,
   stableDevFixtureServer,
 } from './stable-dev-fixture-shutdown.mjs';
@@ -125,6 +126,7 @@ it('HS2-7JSRW5 keeps waiting while an exiting writer reports only its short ps n
     await removeStoppedStableDevHome({
       home,
       server,
+      platform: 'darwin',
       registration: async () => (states.length > 0 ? server.pid : undefined),
       stop: async () => {
         stops += 1;
@@ -178,4 +180,87 @@ it('HS2-1HRQGR matches the Windows process-table start identity and quoted boots
   expect(matchesStableDevFixture(server, [path.toLowerCase()], 'win32')).toBe(true);
   expect(matchesStableDevFixture(server, [`${path}-other`], 'win32')).toBe(false);
   expect(matchesStableDevFixture({ ...server, started: '0' }, [path], 'win32')).toBe(false);
+});
+
+it.each([
+  { initial: 'full command', expectedStops: 1 },
+  { initial: 'short name', expectedStops: 0 },
+  { initial: 'arguments disappearing during registration', expectedStops: 0 },
+])(
+  'HS2-QZZGGH waits for the Linux short name after $initial without assuming stop authority',
+  async ({ initial, expectedStops }) => {
+    const home = await mkdtemp(join(tmpdir(), 'hotsheet-stable-home-'));
+    const server = {
+      pid: 12345,
+      started: '815471',
+      command: '/synthetic/bin/hotsheet-server -C /synthetic/home/server-bootstrap.hs2',
+    };
+    const brief = { ...server, command: '[hotsheet-server]' };
+    const states = [brief, brief];
+    if (initial !== 'short name') states.unshift(server);
+    if (initial === 'full command') states.unshift(server);
+    let stops = 0;
+    try {
+      await removeStoppedStableDevHome({
+        home,
+        server,
+        platform: 'linux',
+        registration: async () => (states.length > 0 ? server.pid : undefined),
+        stop: async () => {
+          stops += 1;
+        },
+        inspect: async () => {
+          await expect(readdir(home)).resolves.toEqual([]);
+          return states.shift();
+        },
+      });
+      expect(stops).toBe(expectedStops);
+      expect(states).toEqual([]);
+      await expect(readdir(home)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
+it.each([
+  { command: '[hotsheet-serve]', started: '815471', error: 'changed identity' },
+  { command: '[hotsheet-server]', started: '815472', error: 'still has a live registration' },
+  { command: '/other/bin/hotsheet-server -C /other/home', started: '815471', error: 'changed identity' },
+])(
+  'HS2-QZZGGH retains the home without stopping a foreign or reused PID ($command, $started)',
+  async ({ command, started, error }) => {
+    const home = await mkdtemp(join(tmpdir(), 'hotsheet-stable-home-'));
+    const server = {
+      pid: 12345,
+      started: '815471',
+      command: '/synthetic/bin/hotsheet-server -C /synthetic/home/server-bootstrap.hs2',
+    };
+    let stops = 0;
+    try {
+      await expect(
+        removeStoppedStableDevHome({
+          home,
+          server,
+          platform: 'linux',
+          registration: async () => server.pid,
+          stop: async () => {
+            stops += 1;
+          },
+          inspect: async () => ({ ...server, command, started }),
+        }),
+      ).rejects.toThrow(error);
+      expect(stops).toBe(0);
+      await expect(readdir(home)).resolves.toEqual([]);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
+
+it('HS2-QZZGGH reads precise Linux start ticks after arbitrary comm text', () => {
+  const line = '12345 (state) with spaces) S 1 1 1 0 -1 0 0 0 0 0 1 2 3 4 20 0 1 0 815471 42';
+  expect(parseLinuxProcessStart(line)).toBe('815471');
+  expect(parseLinuxProcessStart(line.replace('815471', '815472'))).toBe('815472');
+  expect(() => parseLinuxProcessStart('12345 (malformed) S 1 1')).toThrow('start ticks');
 });

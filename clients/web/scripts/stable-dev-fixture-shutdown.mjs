@@ -10,8 +10,34 @@ import { windowsProcessTable } from './windows-process-table.mjs';
 
 const run = promisify(execFile);
 
+/** Field 22 follows the parenthesized comm, which may contain spaces and closing parentheses. */
+export function parseLinuxProcessStart(stat) {
+  const close = stat.lastIndexOf(')');
+  const started =
+    /^\d+ \(/u.test(stat) && close > 0
+      ? stat
+          .slice(close + 2)
+          .trim()
+          .split(/\s+/u)[19]
+      : undefined;
+  if (!started || !/^[1-9]\d*$/u.test(started)) throw new Error('Could not read the Linux process start ticks');
+  return started;
+}
+
+async function linuxProcessStart(pid) {
+  try {
+    return parseLinuxProcessStart(await readFile(`/proc/${pid}/stat`, 'utf8'));
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error?.code === 'ESRCH') return undefined;
+    throw error;
+  }
+}
+
 export async function inspectFixtureProcess(pid) {
   if (process.platform === 'win32') return (await windowsProcessTable().snapshot()).get(pid);
+  const linux = process.platform === 'linux';
+  const before = linux ? await linuxProcessStart(pid) : undefined;
+  if (linux && before === undefined) return undefined;
   const query = await run('ps', ['-ww', '-p', String(pid), '-o', 'lstart=,stat=,command='], {
     env: { ...process.env, LC_ALL: 'C' },
     timeout: 5000,
@@ -25,7 +51,13 @@ export async function inspectFixtureProcess(pid) {
   const row = /^(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(\S+)\s+(.+)$/u.exec(query.output);
   if (!row) throw new Error(`Could not identify fixture server PID ${pid}`);
   const [, started, state, command] = row;
-  return state.startsWith('Z') ? undefined : { pid, started, command };
+  if (!linux) return state.startsWith('Z') ? undefined : { pid, started, command };
+  // Sample the kernel's birth identity on both sides of ps. Its displayed lstart is only
+  // second-resolution, and one command sample must never represent two different processes.
+  const after = await linuxProcessStart(pid);
+  if (after === undefined) return undefined;
+  if (before !== after) throw new Error(`Fixture server PID ${pid} changed identity during inspection`);
+  return state.startsWith('Z') ? undefined : { pid, started: after, command };
 }
 
 async function bootstrapRegistration(home) {
@@ -111,21 +143,31 @@ export async function removeStoppedStableDevHome({
   stop = () => requestFixtureStop(home, cli, env),
   registration = () => bootstrapRegistration(home),
   timeoutMs = 10_000,
+  platform = process.platform,
 }) {
-  const stillRunning = async () => {
-    if (!server) return false;
+  const processState = async () => {
+    if (!server) return 'exited';
     const running = await inspect(server.pid);
-    if (!running || running.started !== server.started) return false;
-    if (running.command !== server.command && !exitingShortName(running.command, server.command))
-      throw new Error(`Fixture server PID ${server.pid} changed identity; retaining its home`);
-    return true;
+    if (!running || running.started !== server.started) return 'exited';
+    if (running.command === server.command) return 'captured-command';
+    // Procps brackets the exact server basename when arguments are unavailable (HS2-QZZGGH).
+    // Only the captured full command can authorize stop. A short name can keep the home alive.
+    if (
+      (platform === 'linux' && running.command === '[hotsheet-server]') ||
+      (platform === 'darwin' && exitingShortName(running.command, server.command))
+    )
+      return 'short-name';
+    throw new Error(`Fixture server PID ${server.pid} changed identity; retaining its home`);
   };
-  if (await stillRunning()) {
+  const initial = await processState();
+  if (initial !== 'exited') {
     const registered = await registration();
-    if (registered === server.pid) await stop();
-    else if (registered !== undefined) throw new Error('Stable-dev fixture server was replaced; retaining its home');
+    if (registered !== undefined && registered !== server.pid)
+      throw new Error('Stable-dev fixture server was replaced; retaining its home');
+    if (initial === 'captured-command' && registered === server.pid && (await processState()) === 'captured-command')
+      await stop();
     const deadline = performance.now() + timeoutMs;
-    while (await stillRunning()) {
+    while ((await processState()) !== 'exited') {
       if (performance.now() >= deadline)
         throw new Error(`Stable-dev fixture server PID ${server.pid} did not exit; retaining its home`);
       await delay(50);
