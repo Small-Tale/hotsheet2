@@ -126,8 +126,9 @@ test('HS2-21E0KN narrows only exact attribution input changes and keeps their re
   for (const [path, tests] of [
     [parser, ['ci-failure-parse', 'ci-failure-attribution', 'platform-failure-report']],
     [attribution, ['ci-failure-attribution']],
-    ['scripts/ci-failure-parse.test.mjs', ['ci-failure-parse']],
-    ['scripts/ci-failure-attribution.test.mjs', ['ci-failure-attribution']],
+    // HS2-MQ5MMQ: the cleanup policy scans both test source files.
+    ['scripts/ci-failure-parse.test.mjs', ['ci-failure-parse', 'script-test-temp-cleanup']],
+    ['scripts/ci-failure-attribution.test.mjs', ['ci-failure-attribution', 'script-test-temp-cleanup']],
     [e2eLog, ['ci-failure-attribution']],
     ['scripts/fixtures/ci-failure-attribution/attempt-1.log', ['ci-failure-parse', 'ci-failure-attribution']],
     ['scripts/fixtures/ci-failure-attribution/attempt-2.log', ['ci-failure-parse', 'ci-failure-attribution']],

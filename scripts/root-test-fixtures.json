@@ -34,9 +34,9 @@
     "crates/hotsheet-coordination/src/coordination/strategy.rs": ["integration-batch"],
     "docs/12-code-organization-and-testing.md": ["browser-engines"],
     "scripts/ci-failure-attribution.mjs": ["ci-failure-attribution"],
-    "scripts/ci-failure-attribution.test.mjs": ["ci-failure-attribution"],
+    "scripts/ci-failure-attribution.test.mjs": ["ci-failure-attribution", "script-test-temp-cleanup"],
     "scripts/ci-failure-parse.mjs": ["ci-failure-attribution", "ci-failure-parse", "platform-failure-report"],
-    "scripts/ci-failure-parse.test.mjs": ["ci-failure-parse"],
+    "scripts/ci-failure-parse.test.mjs": ["ci-failure-parse", "script-test-temp-cleanup"],
     "scripts/fixtures/ci-failure-attribution/attempt-1.log": ["ci-failure-attribution", "ci-failure-parse"],
     "scripts/fixtures/ci-failure-attribution/attempt-2.log": ["ci-failure-attribution", "ci-failure-parse"],
     "scripts/fixtures/ci-failure-attribution/e2e.log": ["ci-failure-attribution"]
