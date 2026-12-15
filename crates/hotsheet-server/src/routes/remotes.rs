@@ -77,6 +77,12 @@ pub(crate) struct CredentialAccessQuery {
     wait_ms: Option<u64>,
 }
 
+impl CredentialAccessQuery {
+    pub(crate) fn wants_wait(&self) -> bool {
+        self.after.is_some() && self.wait_ms.is_some_and(|wait| wait > 0)
+    }
+}
+
 /// HS2-286111: startup status can respond while the native credential read is held.
 pub(crate) async fn credential_access(
     State(state): State<AppState>,

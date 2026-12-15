@@ -385,6 +385,7 @@ mod tests {
             let (query, body) = match (entry.signal, waiting) {
                 (WaitSignal::QueryWaitMs, true) => ("?wait_ms=20000", ""),
                 (WaitSignal::QueryCursor, true) => ("?after=synthetic", ""),
+                (WaitSignal::CredentialRevision, true) => ("?after=0&wait_ms=20000", ""),
                 (WaitSignal::BodyWaitMs, true) => ("", r#"{"wait_ms":20000}"#),
                 (WaitSignal::BodyWaitMs, false) => ("", "{}"),
                 (_, false) => ("", ""),

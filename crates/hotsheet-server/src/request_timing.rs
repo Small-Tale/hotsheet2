@@ -30,9 +30,10 @@
 //! also reported, with a `queue` entry in `Server-Timing` and a warning naming the wait and
 //! the slots in use (HS2-V3S89Q).
 
+use crate::routes::remotes::CredentialAccessQuery;
 use axum::{
     body::Body,
-    extract::{MatchedPath, Request},
+    extract::{MatchedPath, Query, Request},
     http::{HeaderName, HeaderValue, Method},
     middleware::Next,
     response::Response,
@@ -110,6 +111,8 @@ pub(crate) enum WaitSignal {
     /// An `after` cursor in the query, with `wait_ms` absent (the route's default wait) or
     /// positive.
     QueryCursor,
+    /// A valid credential status revision and a positive, explicitly requested wait.
+    CredentialRevision,
 }
 
 /// A route whose requests are long polls only when they ask to wait.
@@ -212,6 +215,12 @@ pub(crate) const CONDITIONAL_LONG_WAITS: &[ConditionalLongWait] = &[
     // Headless pairing waits for the host's approval (HS2-GQNA1G); its catalog file work runs
     // in `spawn_blocking`.
     conditional("POST", "/remote-auth/redeem", WaitSignal::BodyWaitMs),
+    // HS2-70PY7W: the credential status watch waits on an in-memory revision, off the pool.
+    conditional(
+        "GET",
+        "/remote-identity/credential-access",
+        WaitSignal::CredentialRevision,
+    ),
 ];
 
 /// The largest body [`classify_incoming`] buffers to read a [`WaitSignal::BodyWaitMs`].
@@ -248,6 +257,10 @@ impl WaitSignal {
                 query_param(query, "after").is_some()
                     && query_param(query, "wait_ms").is_none_or(|wait| positive(Some(wait)))
             }
+            Self::CredentialRevision => query
+                .and_then(|query| format!("/?{query}").parse().ok())
+                .and_then(|uri| Query::<CredentialAccessQuery>::try_from_uri(&uri).ok())
+                .is_some_and(|Query(query)| query.wants_wait()),
             Self::BodyWaitMs => body
                 .and_then(|body| serde_json::from_slice::<serde_json::Value>(body).ok())
                 .and_then(|body| body.get("wait_ms").and_then(serde_json::Value::as_u64))
@@ -538,6 +551,11 @@ mod tests {
             ],
         },
         LongPollSource {
+            path: "hotsheet-server/src/credential_access.rs",
+            markers: 3,
+            polls: &[], // In-memory watch used by the credential status route below.
+        },
+        LongPollSource {
             path: "hotsheet-server/src/host_health/live_cpu.rs",
             markers: 3,
             polls: &[poll("/host-health/cpu")],
@@ -583,6 +601,14 @@ mod tests {
             polls: &[waiting_post(
                 "/remote-auth/redeem",
                 r#"{"id":"synthetic","challenge":"synthetic","wait_ms":8000}"#,
+            )],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/routes/remotes.rs",
+            markers: 3,
+            polls: &[waiting_get(
+                "/remote-identity/credential-access",
+                "after=0&wait_ms=25000",
             )],
         },
         LongPollSource {
@@ -699,6 +725,36 @@ mod tests {
                 entry.route
             );
         }
+    }
+
+    #[test]
+    fn hs2_70py7w_credential_status_waits_require_a_revision_and_explicit_wait() {
+        let route = "/remote-identity/credential-access";
+        for query in ["after=0&wait_ms=25000", "after=%30&wait_ms=%31"] {
+            assert_eq!(
+                classify_request("GET", route, Some(query), None),
+                RequestClass::LongWait,
+                "{query}"
+            );
+        }
+        for query in [
+            None,
+            Some("after=0"),
+            Some("after=0&wait_ms=0"),
+            Some("wait_ms=1"),
+            Some("after=bad&wait_ms=1"),
+            Some("after=0&wait_ms=bad"),
+            Some("after=0&after=1&wait_ms=1"),
+        ] {
+            assert_eq!(
+                classify_request("GET", route, query, None),
+                RequestClass::Api
+            );
+        }
+        assert_eq!(
+            classify_request("POST", route, Some("after=0&wait_ms=1"), None),
+            RequestClass::Api
+        );
     }
 
     /// HS2-EDX523: each wait signal decides per request, and a malformed or zero wait (which

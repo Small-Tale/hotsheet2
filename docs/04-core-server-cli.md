@@ -1988,6 +1988,9 @@ deadline. The shared
   JSON body; a Workers `after` cursor). The same route without the wait is still a timed,
   offloaded API request. The timing layer classifies each request once and the offload layer
   reads that class. To read a body wait it buffers only a declared body of at most 16 KiB.
+  The authenticated `GET /remote-identity/credential-access` stays on the async workers
+  when it receives a numeric revision cursor and an explicit positive wait (HS2-70PY7W).
+  Only a cursor matching the current revision can park. Snapshot reads remain timed.
   Handlers that now wait on an async worker run their registry, store and catalog work in
   `spawn_blocking`. Any number of pending prompts therefore leaves all 256 API slots free. The pending permission ask also waits asynchronously on the bridge, so it parks
   no blocking-pool thread either (HS2-43YT58): more open hooks than the 512-thread pool still
