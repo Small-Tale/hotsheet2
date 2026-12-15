@@ -379,9 +379,17 @@ pub fn api_completion_phase_reminder(ticket: &crate::ApiTicket) -> Option<String
     completion_phase_reminder(&ticket.slug, &spans)
 }
 
+/// An invalid phase-report range bound, with the caller's parameter name and input.
+#[derive(Debug, thiserror::Error)]
+#[error("{name} must be YYYY-MM-DD or an RFC 3339 timestamp, got '{raw}'")]
+pub struct ReportBoundError {
+    name: String,
+    raw: String,
+}
+
 /// A report range bound: a `YYYY-MM-DD` day (midnight UTC) or an RFC 3339 instant. The
 /// error names the parameter (`--since`, `since`) the caller used.
-pub fn parse_report_bound(name: &str, raw: &str) -> Result<Timestamp, String> {
+pub fn parse_report_bound(name: &str, raw: &str) -> Result<Timestamp, ReportBoundError> {
     let text = if raw.len() == 10 {
         format!("{raw}T00:00:00Z")
     } else {
@@ -389,9 +397,10 @@ pub fn parse_report_bound(name: &str, raw: &str) -> Result<Timestamp, String> {
     };
     let at = Timestamp::new(text);
     if at.instant().is_none() {
-        return Err(format!(
-            "{name} must be YYYY-MM-DD or an RFC 3339 timestamp, got '{raw}'"
-        ));
+        return Err(ReportBoundError {
+            name: name.to_owned(),
+            raw: raw.to_owned(),
+        });
     }
     Ok(at)
 }
@@ -865,6 +874,25 @@ mod tests {
         assert_eq!(format_duration(3 * 3_600_000 + 720_000), "3.2h");
     }
 
+    #[test]
+    fn hs2_s3qq1m_report_bound_errors_keep_the_parameter_and_input() {
+        for (name, raw) in [
+            ("--since", "2026-02-29"),
+            ("until", "2026-10-01T08:30:00+25:00"),
+            ("since", "soon"),
+            ("--until", " 2026-10-01"),
+            ("--since", ""),
+        ] {
+            let error: ReportBoundError = parse_report_bound(name, raw).unwrap_err();
+            assert_eq!(error.name, name);
+            assert_eq!(error.raw, raw);
+            assert_eq!(
+                error.to_string(),
+                format!("{name} must be YYYY-MM-DD or an RFC 3339 timestamp, got '{raw}'")
+            );
+        }
+    }
+
     /// HS2-8N7QZ2: the shared bound parser and the completion reminder behave the same for
     /// model tickets and for the wire tickets MCP and HTTP callers receive.
     #[test]
@@ -878,10 +906,6 @@ mod tests {
                 .unwrap()
                 .as_str(),
             "2026-10-01T08:30:00Z"
-        );
-        assert_eq!(
-            parse_report_bound("--since", "soon").unwrap_err(),
-            "--since must be YYYY-MM-DD or an RFC 3339 timestamp, got 'soon'"
         );
         let span = |phase| PhaseSpan {
             phase,

@@ -33795,11 +33795,9 @@ async fn phase_report_routes_serve_the_cli_report_with_bounds() {
     assert_eq!(old["until"], "2000-01-02T00:00:00Z");
     let bad = get("/phase-report?until=tomorrow".into()).await;
     assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
-    assert!(
-        body_json(bad).await["error"]
-            .as_str()
-            .unwrap()
-            .contains("until must be YYYY-MM-DD"),
+    assert_eq!(
+        body_json(bad).await["error"],
+        "until must be YYYY-MM-DD or an RFC 3339 timestamp, got 'tomorrow'",
     );
     // The checkout route aggregates the checkout's git stores.
     let opened = body_json(
@@ -33819,6 +33817,10 @@ async fn phase_report_routes_serve_the_cli_report_with_bounds() {
     assert_eq!(phases(&scoped), phases(&report));
     let scoped_bad = get(format!("/checkouts/{checkout_id}/phase-report?since=x")).await;
     assert_eq!(scoped_bad.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body_json(scoped_bad).await["error"],
+        "since must be YYYY-MM-DD or an RFC 3339 timestamp, got 'x'",
+    );
     let missing = get("/checkouts/no-such-checkout/phase-report".into()).await;
     assert!(missing.status().is_client_error(), "{}", missing.status());
 }

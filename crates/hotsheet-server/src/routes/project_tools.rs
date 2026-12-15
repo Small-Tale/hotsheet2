@@ -158,7 +158,7 @@ fn phase_report_bounds(params: &PhaseReportParams) -> Result<ReportBounds, ApiEr
             .filter(|raw| !raw.is_empty())
             .map(|raw| hotsheet_ticketing::phase_report::parse_report_bound(name, raw))
             .transpose()
-            .map_err(|message| ApiError::new(StatusCode::BAD_REQUEST, message))
+            .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))
     };
     Ok((
         bound("since", &params.since)?,

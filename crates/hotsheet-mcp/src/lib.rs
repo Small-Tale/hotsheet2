@@ -3210,9 +3210,9 @@ mod core_backend {
                 .find(|(key, value)| key == name && !value.is_empty())
                 .map(|(_, raw)| hotsheet_ticketing::phase_report::parse_report_bound(name, raw))
                 .transpose()
-                .map_err(|message| BackendError {
+                .map_err(|error| BackendError {
                     status: Some(400),
-                    message,
+                    message: error.to_string(),
                 })
         };
         Ok((bound("since")?, bound("until")?))
@@ -9771,13 +9771,13 @@ mod tests {
             "hotsheet_phase_report",
             json!({ "since": "soon" }),
         );
-        assert!(
-            bad["error"]
-                .as_str()
-                .unwrap()
-                .contains("since must be YYYY-MM-DD"),
-            "{bad}"
-        );
+        let expected = "since must be YYYY-MM-DD or an RFC 3339 timestamp, got 'soon'";
+        assert_eq!(bad["error"], expected, "{bad}");
+        let backend_error = backend
+            .get("/phase-report", &[("since".into(), "soon".into())])
+            .unwrap_err();
+        assert_eq!(backend_error.status, Some(400));
+        assert_eq!(backend_error.message, expected);
         let refused = call(
             &backend,
             "hotsheet_phase_report",
