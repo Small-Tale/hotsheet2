@@ -1,8 +1,10 @@
+import { once } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { Duplex } from 'node:stream';
 
 import { Hono } from 'hono';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +44,14 @@ afterAll(() => {
 
 function host(forward: typeof fetch, resolveServer = async () => SERVER) {
   return createLocalHostApp(DIST, new Hono(), undefined, peerGateway(resolveServer, forward));
+}
+
+function listen(server: Server): Promise<number> {
+  return new Promise((done) => {
+    server.listen(0, '127.0.0.1', () => {
+      done((server.address() as AddressInfo).port);
+    });
+  });
 }
 
 describe('HS2-H4REBS peer gateway', () => {
@@ -133,12 +143,6 @@ describe('HS2-H4REBS peer gateway', () => {
     ['/rt/host/ws', '{"type":"hello","protocol":1}', '{"type":"incompatible","protocol":2}'],
   ])('relays %s with its own session and preserves the upstream reply', async (path, requestText, replyText) => {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
-    const listen = (server: Server) =>
-      new Promise<number>((done) => {
-        server.listen(0, '127.0.0.1', () => {
-          done((server.address() as AddressInfo).port);
-        });
-      });
     const machine = createServer();
     const upstream = new WebSocketServer({ server: machine });
     const seen = new Promise<{ url: string; cookie?: string; secret?: string }>((done) =>
@@ -180,6 +184,97 @@ describe('HS2-H4REBS peer gateway', () => {
       upstream.close();
       await new Promise((done) => gatewayServer.close(done));
       await new Promise((done) => machine.close(done));
+    }
+  });
+
+  it('cancels a held peer upgrade after disconnect and opens a fresh stream (HS2-PGFE7R)', async () => {
+    vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
+    const machine = createServer(),
+      upstream = new WebSocketServer({ noServer: true }),
+      gateway = createServer();
+    const callers: WebSocket[] = [],
+      machineSockets = new Set<Duplex>(),
+      received: string[] = [];
+    machine.on('upgrade', (_request, socket) => {
+      machineSockets.add(socket);
+      socket.on('error', () => undefined);
+      socket.once('close', () => machineSockets.delete(socket));
+    });
+    try {
+      const machinePort = await listen(machine);
+      installPeerWebSocketGateway(gateway, async () => `http://127.0.0.1:${machinePort}`);
+      const gatewayPort = await listen(gateway),
+        route = '/ws/sync?checkout=peer-test',
+        signal = AbortSignal.timeout(10_000);
+      const connect = () => {
+        const caller = new WebSocket(`ws://127.0.0.1:${gatewayPort}${route}`, {
+          headers: { cookie: 'hs2_remote_session=synthetic' },
+        });
+        caller.on('error', () => undefined);
+        callers.push(caller);
+        return caller;
+      };
+      const requested = once(machine, 'upgrade', { signal }),
+        first = connect();
+      const [, [request, socket]] = (await Promise.all([once(first, 'open', { signal }), requested])) as [
+        unknown,
+        [IncomingMessage, Duplex, Buffer],
+      ];
+      expect(request.url).toBe(route);
+      expect(machineSockets.has(socket)).toBe(true);
+      // The raw HTTP upgrade can stay half-open. End our side only after the peer sends EOF.
+      let upstreamSentEof = false;
+      socket.once('end', () => {
+        upstreamSentEof = true;
+        socket.end();
+      });
+      socket.resume();
+      const barrier = Buffer.from('caller frame queued'),
+        pong = once(first, 'pong', { signal });
+      first.send('queued for closed caller');
+      first.ping(barrier);
+      await expect(pong).resolves.toEqual([barrier]);
+      expect(socket.destroyed).toBe(false);
+      expect(upstream.clients.size).toBe(0);
+
+      const callerClosed = once(first, 'close', { signal });
+      const heldClosed = new Promise<void>((done) => socket.once('close', done));
+      const deadline = once(signal, 'abort').then(() => {
+        throw new Error('The disconnected caller left its held upstream handshake open');
+      });
+      first.close();
+      await Promise.all([callerClosed, Promise.race([heldClosed, deadline])]);
+      expect(upstreamSentEof).toBe(true);
+      expect(machineSockets.has(socket)).toBe(false);
+      expect(upstream.clients.size).toBe(0);
+
+      machine.once('upgrade', (nextRequest, nextSocket, head) => {
+        upstream.handleUpgrade(nextRequest, nextSocket, head, (peer) => {
+          peer.on('message', (data, binary) => {
+            received.push((data as Buffer).toString());
+            peer.send(data, { binary });
+          });
+        });
+      });
+      const second = connect();
+      await once(second, 'open', { signal });
+      const echo = once(second, 'message', { signal });
+      second.send('fresh frame');
+      await expect(echo).resolves.toEqual([Buffer.from('fresh frame'), false]);
+      expect(received).toEqual(['fresh frame']);
+    } finally {
+      for (const caller of callers) caller.terminate();
+      for (const socket of machineSockets) socket.destroy();
+      await Promise.all(
+        [upstream, gateway, machine].map(
+          (server) =>
+            new Promise<void>((done) => {
+              server.close(() => {
+                done();
+              });
+            }),
+        ),
+      );
     }
   });
 
