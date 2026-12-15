@@ -377,12 +377,15 @@ jobs:
       - name: Package the browser fixture binaries
         id: fixture-package
         if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        env:
+          FIXTURE_OS: ${{ matrix.os }}
         run: |
+          suffix=""
+          if [ "$FIXTURE_OS" = windows ]; then suffix=".exe"; fi
           files=()
           for name in hotsheet-cli hotsheet-migrate hotsheet-server hotsheet-terminal-broker hs-fake-agent; do
-            for candidate in "target/debug/$name" "target/debug/$name.exe"; do
-              if [ -f "$candidate" ]; then files+=("$candidate"); fi
-            done
+            candidate="target/debug/$name$suffix"
+            if [ -f "$candidate" ]; then files+=("$candidate"); fi
           done
           if [ "${#files[@]}" -ne 5 ]; then
             echo "::error::Expected five fixture binaries, found ${#files[@]}: ${files[*]}"
