@@ -168,7 +168,7 @@ fn hs2_rz7db9_prepares_one_canonical_ticket_and_never_projects_a_reopened_receip
     );
     assert_eq!(command(&owner, &["rev-parse", "HEAD"]), before_head);
     assert_eq!(command(&bare, &["rev-parse", BRANCH]), before_head);
-    let path = ticket_path.strip_prefix(&owner).unwrap().to_str().unwrap();
+    let path = crate::slash_path(ticket_path.strip_prefix(&owner).unwrap());
     let prepared = parse_file(&command(
         &owner,
         &["show", &format!("{}:{path}", candidate.completed_ticket)],
