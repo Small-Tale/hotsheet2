@@ -762,6 +762,8 @@ pub struct TerminalQuestion {
     session_id: Option<String>,
     #[serde(skip)]
     answer: Option<serde_json::Value>,
+    #[serde(skip)]
+    structured_codex_reply: bool,
     at: String,
     /// The question came from a Codex rollout, whose agent no hook waits on: an in-app answer is
     /// queued to the session as user input instead of being polled (HS2-D0QTGB). Clients see

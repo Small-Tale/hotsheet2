@@ -143,29 +143,19 @@ pub fn claude_version_from_env(ai_agent: Option<&str>, execpath: Option<&str>) -
             .strip_prefix("claude-code_")
             .or_else(|| agent.strip_prefix("claude-code/"))?;
         let version = rest.split('_').next()?.replace('-', ".");
-        parse_version(&version).map(|_| version)
+        super::release_version(&version).map(|_| version)
     });
     from_agent.or_else(|| {
         let name = Path::new(execpath?).file_name()?.to_str()?;
-        parse_version(name).map(|_| name.to_owned())
+        super::release_version(name).map(|_| name.to_owned())
     })
-}
-
-fn parse_version(version: &str) -> Option<(u32, u32, u32)> {
-    let mut parts = version.trim().split('.');
-    let triple = (
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-        parts.next()?.parse().ok()?,
-    );
-    parts.next().is_none().then_some(triple)
 }
 
 /// Whether a session running `version` has an inbox: only a known version below
 /// [`MIN_INBOX_VERSION`] is refused.
 pub fn version_supported(version: Option<&str>) -> bool {
     !version
-        .and_then(parse_version)
+        .and_then(super::release_version)
         .is_some_and(|triple| triple < MIN_INBOX_VERSION)
 }
 

@@ -591,7 +591,7 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
         // SessionStart reported, or its rollout watch stops and the question never appears.
         await answeredPermissionAsk(terminal, 'synthetic-hand-run-session', `echo replaced-${tab}`);
         const { cursor } = (await (await browser(projectId, '/ws/poll')).json()) as { cursor: number };
-        // The session's rollout, in the record shapes codex-cli 0.171.0 writes (synthetic text).
+        // Cover the legacy and native reply encodings through the same rollout and answer routes.
         const day = join(codexHome, 'sessions', '2026', '11', '25');
         await mkdir(day, { recursive: true });
         const later = new Date(Date.now() + 2_000).toISOString();
@@ -607,7 +607,7 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
               id: session,
               session_id: session,
               originator: 'codex-tui',
-              cli_version: '0.171.0',
+              cli_version: tab === 'local' ? '0.171.0' : '0.177.0',
               source: 'cli',
             },
           }) +
@@ -675,9 +675,24 @@ describe('HS2-HSFVHC remote project parity through a real hosting server', { tim
           },
         );
         expect(answered.status, await answered.clone().text()).toBe(204);
-        expect(await readFile(join(codexHome, 'queued.txt'), 'utf8')).toBe(
-          `queue\n--thread=${session}\n--message=Answer from Hot Sheet to your question:\n- Synthetic choice?: Beta\n`,
-        );
+        const queued = await readFile(join(codexHome, 'queued.txt'), 'utf8');
+        const prefix = `queue\n--thread=${session}\n--message=`;
+        expect(queued.startsWith(prefix)).toBe(true);
+        const reply = queued.slice(prefix.length);
+        if (tab === 'local') {
+          expect(reply).toBe('Answer from Hot Sheet to your question:\n- Synthetic choice?: Beta\n');
+        } else {
+          const opening = '<send_user_message_question_reply>\n';
+          const closing = '\n</send_user_message_question_reply>\n';
+          expect(reply.startsWith(opening) && reply.endsWith(closing)).toBe(true);
+          expect(JSON.parse(reply.slice(opening.length, -closing.length))).toEqual([
+            {
+              answer: 'Beta',
+              question: 'Synthetic choice?',
+              questionItemId: JSON.stringify(['request_user_input_async', itemId, 0]),
+            },
+          ]);
+        }
         const after = (await (
           await browser(projectId, `/terminals/${encodeURIComponent(terminal)}`)
         ).json()) as TerminalView;

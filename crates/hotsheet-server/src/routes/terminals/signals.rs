@@ -188,6 +188,7 @@ pub(crate) async fn ask_terminal_question(
                 questions: body.questions,
                 session_id: body.session_id,
                 answer: None,
+                structured_codex_reply: false,
                 at: OffsetDateTime::now_utc()
                     .format(&Rfc3339)
                     .unwrap_or_default(),
@@ -327,7 +328,7 @@ fn record_question_answer(
     // from queueing it twice.
     let queued = current.agent.is_some().then(|| {
         (
-            codex_answer_text(expected, answers),
+            codex_answer_text(current, expected, answers),
             current.tool_use_id.clone(),
         )
     });
@@ -341,19 +342,31 @@ fn record_question_answer(
 /// The user input that answers a Codex question (HS2-D0QTGB): each question with its answer,
 /// in the order asked.
 fn codex_answer_text(
+    current: &TerminalQuestion,
     expected: &[serde_json::Value],
     answers: &serde_json::Map<String, serde_json::Value>,
 ) -> String {
-    let mut text = String::from("Answer from Hot Sheet to your question:");
-    for question in expected {
-        let Some(title) = question.get("question").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
+    let replies = expected.iter().filter_map(|question| {
+        let title = question
+            .get("question")
+            .and_then(serde_json::Value::as_str)?;
         let answer = answers
             .get(title)
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
-        text.push_str(&format!("\n- {title}: {}", answer.trim()));
+        Some((title, answer.trim()))
+    });
+    if current.structured_codex_reply
+        && let Some(reply) = hotsheet_aitools::session_push::codex_question_reply(
+            &current.tool_use_id,
+            replies.clone(),
+        )
+    {
+        return reply;
+    }
+    let mut text = String::from("Answer from Hot Sheet to your question:");
+    for (title, answer) in replies {
+        text.push_str(&format!("\n- {title}: {answer}"));
     }
     text
 }
@@ -402,6 +415,7 @@ pub(crate) fn record_codex_question(
                     questions: serde_json::Value::Array(questions),
                     session_id: Some(session_id.to_owned()),
                     answer: None,
+                    structured_codex_reply: asked.structured_reply,
                     at: OffsetDateTime::now_utc()
                         .format(&Rfc3339)
                         .unwrap_or_default(),
@@ -2135,6 +2149,7 @@ mod codex_question_tests {
     fn asked(id: &str) -> AskedQuestion {
         AskedQuestion {
             id: id.into(),
+            structured_reply: false,
             questions: vec![
                 AskedPrompt {
                     title: "Synthetic choice?".into(),
@@ -2321,6 +2336,7 @@ mod codex_question_tests {
                 questions: serde_json::json!([]),
                 session_id: Some("session-1".into()),
                 answer: None,
+                structured_codex_reply: false,
                 at: "2026-11-12T00:00:00Z".into(),
                 agent: None,
             },

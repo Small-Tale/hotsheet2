@@ -36,6 +36,35 @@ pub const MAX_MESSAGE_BYTES: usize = 32 * 1024;
 /// How long `codex queue` may run before it is killed and reported unreachable.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Codex 0.177's terminal reconciles native answers by the original message ID
+/// and prompt position, which travel inside its text reply envelope (HS2-VETYKA).
+pub fn codex_question_reply<'a>(
+    message_id: &str,
+    answers: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Option<String> {
+    let replies: Vec<_> = answers
+        .into_iter()
+        .enumerate()
+        .map(|(index, (question, answer))| {
+            let question_id = serde_json::json!(["request_user_input_async", message_id, index]);
+            let title_end = question.floor_char_boundary(question.len().min(512));
+            serde_json::json!({
+                "questionItemId": question_id.to_string(),
+                "question": question[..title_end].replace(['\n', '\r'], " "),
+                "answer": answer,
+            })
+        })
+        .collect();
+    if replies.is_empty() {
+        return None;
+    }
+    let reply = format!(
+        "<send_user_message_question_reply>\n{}\n</send_user_message_question_reply>",
+        serde_json::Value::Array(replies)
+    );
+    (reply.len() <= MAX_MESSAGE_BYTES).then_some(reply)
+}
+
 /// Pushes into one Codex thread through `codex queue`.
 #[derive(Debug, Clone)]
 pub struct CodexQueuePush {
@@ -339,6 +368,40 @@ mod tests {
             Err(PushError::Invalid(_))
         ));
         assert!(push.command(&"x".repeat(MAX_MESSAGE_BYTES)).is_ok());
+    }
+
+    #[test]
+    fn hs2_vetyka_native_replies_keep_ordinals_and_escape_answer_text() {
+        let reply = codex_question_reply(
+            "item_1",
+            [
+                ("First?", "Beta"),
+                ("Second\nline?", "A \"quote\"\nand a newline"),
+            ],
+        )
+        .unwrap();
+        let body = reply
+            .strip_prefix("<send_user_message_question_reply>\n")
+            .unwrap()
+            .strip_suffix("\n</send_user_message_question_reply>")
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(body).unwrap(),
+            serde_json::json!([
+                {
+                    "questionItemId": r#"["request_user_input_async","item_1",0]"#,
+                    "question": "First?",
+                    "answer": "Beta"
+                },
+                {
+                    "questionItemId": r#"["request_user_input_async","item_1",1]"#,
+                    "question": "Second line?",
+                    "answer": "A \"quote\"\nand a newline"
+                }
+            ])
+        );
+        let expanded = "\u{1}".repeat(1_900);
+        assert!(codex_question_reply("item_1", [("Question", expanded.as_str()); 4]).is_none());
     }
 
     #[test]
