@@ -54,7 +54,9 @@ describe('HS2-M6VHW4 question delivery outcomes', () => {
         );
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(urlOf(fetchMock.mock.calls[0][0])).toBe('/api/terminals/t%2F1/question/answer');
-        expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+        const body = fetchMock.mock.calls[0][1]?.body;
+        if (typeof body !== 'string') throw new Error('Expected a JSON request body');
+        expect(JSON.parse(body)).toEqual({
           tool_use_id: 'item',
           at: 'synthetic-time',
           answers: { 'Synthetic choice?': 'Alpha' },
@@ -76,7 +78,9 @@ describe('HS2-M6VHW4 question delivery outcomes', () => {
         status: 502,
         code: 'question_delivery_refused',
       });
-      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      const body = fetchMock.mock.calls[0][1]?.body;
+      if (typeof body !== 'string') throw new Error('Expected a JSON request body');
+      expect(JSON.parse(body)).toEqual({
         tool_use_id: 'item',
         at: 'synthetic-time',
         native: true,

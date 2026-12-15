@@ -1,7 +1,7 @@
 import { delegate, effect, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
-import { ApiHttpError, type TerminalQuestionAnswerResult, type TerminalQuestion } from '../api';
+import { ApiHttpError, type TerminalQuestion, type TerminalQuestionAnswerResult } from '../api';
 import { HaltedSessionPopup } from '../components/halted-session-popup';
 import {
   HALTED_SESSION_SEEN_KEY,
