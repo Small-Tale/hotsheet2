@@ -79,13 +79,14 @@ fn hs2_zywcks_cli_sets_previews_lists_and_deletes_schedules_with_and_without_a_s
     let store = root.path().join("tickets");
     let project = root.path().join("demo");
     std::fs::create_dir_all(project.join(".hotsheet2")).unwrap();
-    FsStore::init_git(&store, &StoreMetadata::new("HS")).unwrap();
+    let tickets = FsStore::init_git(&store, &StoreMetadata::new("HS")).unwrap();
     std::fs::write(
         project.join(".hotsheet2/settings.json"),
         json!({
             "$hotsheetSchema": 1,
             "commands": [
                 {"id": "review", "kind": "ai", "title": "Review synthetic plan", "prompt": "Review a synthetic plan."},
+                {"id": "manual-review", "kind": "ai", "title": "Review on demand", "prompt": "Review a synthetic plan.", "action": "create_ticket"},
                 {"id": "build", "kind": "shell", "title": "Build", "command": "true"}
             ]
         })
@@ -99,6 +100,24 @@ fn hs2_zywcks_cli_sets_previews_lists_and_deletes_schedules_with_and_without_a_s
         let text = std::fs::read_to_string(project.join(".hotsheet2/settings.local.json")).unwrap();
         serde_json::from_str::<Value>(&text).unwrap()["command_schedules"].clone()
     };
+    let ai_run = |id| {
+        isolated("hotsheet-cli", &home)
+            .arg("-C")
+            .arg(&store)
+            .args(["commands", "ai-run", "demo", id])
+            .output()
+            .unwrap()
+    };
+    let list_tickets = || {
+        hotsheet_ticketing::ops::query(&tickets, &hotsheet_ticketing::TicketQuery::default())
+            .unwrap()
+    };
+
+    // HS2-PYYY35: the live action requires a host and supplies the usual recovery command.
+    let error = failed(ai_run("manual-review"));
+    assert!(error.contains("no running Hot Sheet host found"), "{error}");
+    assert!(error.contains("hotsheet-cli serve"), "{error}");
+    assert!(list_tickets().is_empty());
 
     // No server: the checkout's settings, with the server's validation and cursor.
     let (saved, note) = ok(schedule(&home, &store, HOURLY));
@@ -300,4 +319,25 @@ fn hs2_zywcks_cli_sets_previews_lists_and_deletes_schedules_with_and_without_a_s
     assert_eq!(ok(schedule(&home, &store, &["list", "demo"])).0, json!([]));
     // Deleting again changes nothing.
     ok(schedule(&home, &store, &["delete", "demo", "review"]));
+
+    // The configured Create Ticket Only action uses the same server receipt as the
+    // application. No automated AI process should start in this fixture.
+    let (receipt, _) = ok(ai_run("manual-review"));
+    assert_eq!(receipt["action"], "create_ticket");
+    assert_eq!(receipt["delivery"], "queued");
+    assert!(receipt.get("reason").is_none());
+    assert!(receipt["run"]["launch"].get("tool").is_none());
+    let rows = list_tickets();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(receipt["ticket"]["slug"], rows[0].slug);
+    assert!(rows[0].up_next);
+    assert!(rows[0].claimed_by.is_none());
+    for id in ["build", "missing"] {
+        let error = failed(ai_run(id));
+        assert!(
+            error.contains("only an existing AI command can run an AI action"),
+            "{error}"
+        );
+    }
+    assert_eq!(list_tickets().len(), 1);
 }
