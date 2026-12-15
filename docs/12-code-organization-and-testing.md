@@ -236,6 +236,12 @@ crate boundary preserves. Decision + rationale: [09](09-technology-decisions.md)
   cap only decreases. Unused directives fail web lint through `reportUnusedDisableDirectives`.
   The test also rejects a `prettier-ignore` directive in any tracked text file, in every
   comment syntax, extending the web-only `no-warning-comments` rule (HS2-DJ4BX5).
+- Production TypeScript uses `@typescript-eslint/no-non-null-assertion`. Existing assertions
+  have exact per-file counts in `clients/web/eslint-suppressions.json` (HS2-BMENC8).
+  Replace assertions with typed guards in small groups and reduce their saved counts in
+  the same change. Remove a file's entry when its final assertion goes away. Web lint
+  rejects additional assertions and unused counts. The web policy test also catches
+  entries whose source file was deleted.
 - The web lint command ends with `npm run ui:doctor` (`kerf-ui-doctor --full`, run through `node --max-old-space-size=4096` since HS2-TY5JHN), which enforces
   component CSS ownership between the app's own components. A stylesheet may style only the class
   blocks its component renders, plus the native and raw Web Awesome elements it authors, and a

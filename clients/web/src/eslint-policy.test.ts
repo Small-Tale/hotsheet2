@@ -1004,6 +1004,33 @@ describe('web ESLint policy', () => {
     expect(config).not.toContain("files: ['src/app/runtime.tsx']");
   });
 
+  it('HS2-BMENC8 budgets only live production non-null assertions by file', () => {
+    const root = join(import.meta.dirname, '..');
+    const baseline: unknown = JSON.parse(readFileSync(join(root, 'eslint-suppressions.json'), 'utf8'));
+    const observed: Record<string, { '@typescript-eslint/no-non-null-assertion': { count: number } }> = {};
+    for (const entry of readdirSync(join(root, 'src'), { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() || !/\.[cm]?tsx?$/u.test(entry.name) || /\.(?:test|spec|d)\.[cm]?tsx?$/u.test(entry.name))
+        continue;
+      const path = join(entry.parentPath, entry.name);
+      const file = ts.createSourceFile(path, readFileSync(path, 'utf8'), {
+        languageVersion: ts.ScriptTarget.Latest,
+        jsDocParsingMode: ts.JSDocParsingMode.ParseNone,
+      });
+      let count = 0;
+      const visit = (node: ts.Node) => {
+        if (ts.isNonNullExpression(node)) count += 1;
+        ts.forEachChild(node, visit);
+      };
+      visit(file);
+      if (count > 0)
+        observed[relative(root, path).split(sep).join('/')] = {
+          '@typescript-eslint/no-non-null-assertion': { count },
+        };
+    }
+    // ESLint rejects excess counts and unused entries on files it sees. This also catches deleted files.
+    expect(observed).toEqual(baseline);
+  });
+
   it('limits defensive-condition exceptions to explained next-line boundaries', () => {
     const source = readFileSync(new URL('./app/runtime.tsx', import.meta.url), 'utf8');
     const exceptions =

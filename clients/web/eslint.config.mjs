@@ -90,6 +90,12 @@ export default tseslint.config(
     },
   },
   {
+    // HS2-BMENC8: the ESLint CLI budgets existing assertions by production file.
+    files: ['src/**/*.{ts,tsx,mts,cts}'],
+    ignores: ['src/**/*.{test,spec,d}.{ts,tsx,mts,cts}'],
+    rules: { '@typescript-eslint/no-non-null-assertion': 'error' },
+  },
+  {
     // Typed request/response boundaries are intentionally narrowed by their callers.
     files: ['src/api.ts'],
     rules: {

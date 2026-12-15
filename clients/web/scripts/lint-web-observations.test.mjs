@@ -142,8 +142,13 @@ it('HS2-5RDMEV runs the same ordered CLIs through Node on Windows without a shel
   assert.equal(commands[0].command.args[0], '--max-old-space-size=4096');
   assert.ok(commands[0].command.args.some((arg) => arg.endsWith('eslint.js')));
   // HS2-N3XBS3: no ESLint --cache; typed rules make per-file cache reuse unsound.
-  assert.deepEqual(commands[0].command.args.slice(-3), ['.', '--max-warnings', '0']);
-  assert.equal(commands[0].command.args.length, 5);
+  assert.deepEqual(commands[0].command.args.slice(2), [
+    '.',
+    '--max-warnings',
+    '0',
+    '--suppressions-location',
+    'eslint-suppressions.json',
+  ]);
   assert.ok(commands[1].command.args.some((arg) => arg.endsWith('catalog.js')));
   assert.equal(commands[2].command.args[0], '--max-old-space-size=4096');
   assert.ok(commands[2].command.args.some((arg) => arg.endsWith('cli.mjs')));
@@ -408,4 +413,14 @@ it('HS2-N3XBS3 the ESLint input key covers arguments, Node version and file name
   assert.equal(key(), renamed);
   rmSync(join(root, 'node_modules/.package-lock.json'));
   assert.equal(typeof key(), 'string', 'a missing installed-tree record still yields a key');
+});
+
+it('HS2-BMENC8 changes to the saved ESLint counts invalidate a prior lint pass', () => {
+  const { root } = fixture();
+  const args = lintWebCommands(root, join(root, 'target/doctor.json'))[0].command.args.slice(2);
+  const key = () => eslintInputKey(root, { args, ignores: IGNORES });
+  write(root, 'eslint-suppressions.json', '{"src/a.ts":{"@typescript-eslint/no-non-null-assertion":{"count":1}}}');
+  const withLegacyAssertion = key();
+  write(root, 'eslint-suppressions.json', '{}');
+  assert.notEqual(key(), withLegacyAssertion);
 });

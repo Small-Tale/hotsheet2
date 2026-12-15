@@ -56,6 +56,8 @@ export function lintWebCommands(root, reportPath, node = process.execPath, docto
           '.',
           '--max-warnings',
           '0',
+          '--suppressions-location',
+          'eslint-suppressions.json',
         ],
       },
     },
