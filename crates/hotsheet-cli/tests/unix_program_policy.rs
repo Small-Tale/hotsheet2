@@ -30,7 +30,7 @@ const BASELINE: &[(&str, usize)] = &[
     ),
     ("hotsheet-cli/tests/cli.rs", 1),
     ("hotsheet-cli/tests/terminal_relay.rs", 2),
-    ("hotsheet-server/src/routes/terminals/launch.rs", 10),
+    ("hotsheet-server/src/routes/terminals/launch.rs", 9),
     ("hotsheet-server/tests/terminal_launch_relay.rs", 1),
     ("hotsheet-terminals/src/launch_agent_tests.rs", 3),
     ("hotsheet-ticketing/src/groups/git_sync/tests.rs", 4),

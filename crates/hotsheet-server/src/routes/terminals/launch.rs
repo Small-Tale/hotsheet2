@@ -1598,13 +1598,13 @@ mod terminal_history_tests {
 
     #[test]
     fn shell_command_uses_the_platform_shell_command_boundary() {
-        let args = shell_command_args("npm run lint", "/bin/zsh");
+        let args = shell_command_args("npm run lint", "/fixture-tools/zsh");
         // The terminal keeps running after the command so its output stays visible (HS2-2BKPGK):
         // Windows uses /K (not /C), POSIX runs the command then execs an interactive login shell.
         #[cfg(windows)]
         assert_eq!(args, ["/D", "/S", "/K", "npm run lint"]);
         #[cfg(not(windows))]
-        assert_eq!(args, ["-lc", "npm run lint\nexec '/bin/zsh' -il"]);
+        assert_eq!(args, ["-lc", "npm run lint\nexec '/fixture-tools/zsh' -il"]);
     }
 
     #[test]
