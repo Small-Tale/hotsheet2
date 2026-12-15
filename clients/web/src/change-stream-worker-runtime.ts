@@ -1,5 +1,6 @@
 import type { Api } from './api';
 import { changeMuxTarget, createChangePollMultiplexers } from './change-poll-mux';
+import { CHANGE_POLL_DEFAULT_TIMEOUT_MS, changePollPath } from './change-stream-protocol';
 import {
   CHANGE_STREAM_CLIENT_BUILD_VERSION,
   CHANGE_STREAM_WORKER_PROTOCOL,
@@ -41,8 +42,8 @@ export interface ChangeStreamWorkerRuntimeOptions {
 export function createWorkerChangeClient(open: ChangeStreamWorkerOpen, fetcher: typeof fetch): ChangeClient {
   return {
     pollEvents: async (since, signal, timeoutMs) => {
-      const query = `timeout_ms=${timeoutMs ?? 25_000}${since === undefined ? '' : `&since=${since}`}&client=${encodeURIComponent(open.clientId)}`;
-      const response = await fetcher(`${open.apiUrl}/ws/poll?${query}`, {
+      const path = changePollPath(open.clientId, since, timeoutMs ?? CHANGE_POLL_DEFAULT_TIMEOUT_MS);
+      const response = await fetcher(`${open.apiUrl}${path}`, {
         headers: { 'Content-Type': 'application/json' },
         signal,
       });

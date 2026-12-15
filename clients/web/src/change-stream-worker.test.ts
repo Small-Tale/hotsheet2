@@ -12,7 +12,7 @@ import {
   parseChangeStreamMainMessage,
   parseChangeStreamWorkerMessage,
 } from './change-stream-worker-protocol';
-import { createChangeStreamWorkerRuntime } from './change-stream-worker-runtime';
+import { createChangeStreamWorkerRuntime, createWorkerChangeClient } from './change-stream-worker-runtime';
 import type { ProjectChangeSink, ProjectChangeTransportOptions } from './project-change-poll';
 import { createProjectChangeWake } from './project-change-poll';
 
@@ -228,6 +228,19 @@ describe('change-stream worker protocol (HS2-SH9179)', () => {
 });
 
 describe('change-stream worker runtime (HS2-SH9179)', () => {
+  it('keeps the replay poll path, default window and abort signal in the worker (HS2-A8CARS)', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json(page(3)));
+    const client = createWorkerChangeClient(open('a', 1, { clientId: 'tab +#' }), fetcher);
+    const { signal } = new AbortController();
+
+    await expect(client.pollEvents(undefined, signal)).resolves.toEqual(page(3));
+    await expect(client.pollEvents(0, signal, 0)).resolves.toEqual(page(3));
+    expect(fetcher.mock.calls).toEqual([
+      ['http://host/p/a/ws/poll?timeout_ms=25000&client=tab%20%2B%23', expect.objectContaining({ signal })],
+      ['http://host/p/a/ws/poll?timeout_ms=0&since=0&client=tab%20%2B%23', expect.objectContaining({ signal })],
+    ]);
+  });
+
   beforeEach(() => {
     // These tests exercise the worker transport with a supported Web Locks host.
     // The no-lock leased path is covered in change-poll-slot-leases.test.ts (HS2-QS2P6B).
