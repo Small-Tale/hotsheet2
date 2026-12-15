@@ -69,11 +69,14 @@ fn hs2_9yxck1_fake_agent_reserves_its_port_while_the_session_api_is_unavailable(
     ];
     drop(available);
     let term = Terminal::spawn(spec).expect("spawn hs-fake-agent");
-    let launched = wait_until(
-        || String::from_utf8_lossy(&term.scrollback()).contains("synthetic launch barrier"),
+    // The drain publishes scrollback before it updates activity (HS2-B8C33Y).
+    let busy_at_barrier = wait_until(
+        || {
+            String::from_utf8_lossy(&term.scrollback()).contains("synthetic launch barrier")
+                && term.activity() == Activity::Busy
+        },
         5,
     );
-    let busy = term.activity() == Activity::Busy;
     let bind_failed = String::from_utf8_lossy(&term.scrollback()).contains("cannot listen on");
     let probe = (|| -> std::io::Result<String> {
         let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2))?;
@@ -93,7 +96,7 @@ fn hs2_9yxck1_fake_agent_reserves_its_port_while_the_session_api_is_unavailable(
     }
 
     assert!(
-        launched && busy,
+        busy_at_barrier,
         "the tool should reach the barrier while busy"
     );
     assert!(!bind_failed, "the tool could not reserve its assigned port");
