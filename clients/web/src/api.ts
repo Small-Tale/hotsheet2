@@ -1,5 +1,6 @@
 import { browserRandomId } from './browser-id';
 import { isTicketCollectionRead, responseChangeCursor, ticketReadCursors } from './change-read-gap';
+import { CHANGE_POLL_DEFAULT_TIMEOUT_MS, changePollPath } from './change-stream-protocol';
 import type { CheckoutTicketCounts } from './checkout-ticket-counts-schema';
 import { ciClearQuery } from './ci-runs';
 import {
@@ -4406,13 +4407,8 @@ export class Api {
       throw error;
     }
   };
-  pollEvents = (since?: number, signal?: AbortSignal, timeoutMs = 25_000) =>
-    this.parsed(
-      parsePollResponse,
-      `/ws/poll?timeout_ms=${timeoutMs}${since === undefined ? '' : `&since=${since}`}&client=${encodeURIComponent(CHANGE_STREAM_CLIENT_ID)}`,
-      { signal },
-      false,
-    );
+  pollEvents = (since?: number, signal?: AbortSignal, timeoutMs = CHANGE_POLL_DEFAULT_TIMEOUT_MS) =>
+    this.parsed(parsePollResponse, changePollPath(CHANGE_STREAM_CLIENT_ID, since, timeoutMs), { signal }, false);
   /** Tell the server this tab closed the project, so it can stop hosting what nothing else needs. */
   closeProjectSession = () =>
     this.parsed(ignoreBody, `/close?client=${encodeURIComponent(CHANGE_STREAM_CLIENT_ID)}`, { method: 'POST' });

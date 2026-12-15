@@ -22,6 +22,7 @@
 import type { PollResponse } from './api';
 import { CHANGE_MUX_MAX_POLLS, CHANGE_MUX_VERSION, type ChangeMuxPoll } from './change-mux-bridge';
 import { DirectPollSlots, type SlotGrant } from './change-poll-slots';
+import { CHANGE_POLL_DEFAULT_TIMEOUT_MS } from './change-stream-protocol';
 import { errorMessageOf } from './json-value';
 import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 
@@ -83,7 +84,6 @@ interface InFlight {
   members: Map<string, Pending>;
 }
 
-const DEFAULT_TIMEOUT_MS = 25_000;
 /** Leave two HTTP/1.1 origin connections available for ordinary API work in direct fallback. */
 export const DIRECT_POLL_MAX_IN_FLIGHT = 4;
 /**
@@ -172,7 +172,7 @@ export class ChangePollMultiplexer {
     direct: ChangePollFn,
     since?: number,
     signal?: AbortSignal,
-    timeoutMs = DEFAULT_TIMEOUT_MS,
+    timeoutMs = CHANGE_POLL_DEFAULT_TIMEOUT_MS,
     clientId = this.options.clientId,
   ): Promise<PollResponse> {
     if (signal?.aborted) return Promise.reject(abortError());

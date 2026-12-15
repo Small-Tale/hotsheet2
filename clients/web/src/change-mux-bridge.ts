@@ -12,6 +12,8 @@
  * cursor only advances on a delivered page, so replay semantics are unchanged.
  */
 
+import { changePollPath } from './change-stream-protocol';
+
 /** Wire version of the multiplexed poll. A client that sees any other answer polls directly. */
 export const CHANGE_MUX_VERSION = 1;
 /** Browser-facing endpoint path. */
@@ -87,7 +89,7 @@ export function parseChangeMuxRequest(value: unknown): ChangeMuxRequest | string
 
 /** The project-relative upstream path for one poll; the project proxy adds presence. */
 export function changeMuxPollPath(poll: ChangeMuxPoll, client: string): string {
-  return `/ws/poll?timeout_ms=${poll.timeout_ms}${poll.since === undefined ? '' : `&since=${poll.since}`}&client=${encodeURIComponent(client)}`;
+  return changePollPath(client, poll.since, poll.timeout_ms);
 }
 
 const settleBody = async (response: Response): Promise<unknown> => {
