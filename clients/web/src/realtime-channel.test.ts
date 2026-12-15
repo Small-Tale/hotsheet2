@@ -41,6 +41,12 @@ class FakeSocket implements RealtimeSocket {
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+function requiredFixtureEntry<T>(entries: readonly T[], index: number, kind: string): T {
+  const entry = entries[index];
+  if (entry === undefined) throw new Error(`Missing ${kind} fixture at index ${index}`);
+  return entry;
+}
+
 /** A channel whose sockets, polls, delays and timers the test drives. */
 function harness(overrides: Partial<RealtimeChannelOptions> = {}) {
   const sockets: FakeSocket[] = [],
@@ -98,6 +104,8 @@ function harness(overrides: Partial<RealtimeChannelOptions> = {}) {
     channel,
     sockets,
     polls,
+    socketAt: (index: number) => requiredFixtureEntry(sockets, index, 'socket'),
+    pollAt: (index: number) => requiredFixtureEntry(polls, index, 'poll'),
     delays,
     timers,
     statuses,
@@ -120,7 +128,7 @@ describe('checkout permission events (HS2-5K3XFW)', () => {
       (nudge) => applied.push(nudge),
       () => resets++,
     );
-    const first = witness.sockets[0];
+    const first = witness.socketAt(0);
     first.open();
     expect(first.sent).toEqual([{ type: 'hello', protocol: 1, topics: ['permissions'], resume: null, seen: {} }]);
     first.receive(welcome());
@@ -129,7 +137,7 @@ describe('checkout permission events (HS2-5K3XFW)', () => {
     await tick();
     await witness.releaseDelay();
 
-    const live = witness.sockets[1];
+    const live = witness.socketAt(1);
     live.open();
     live.receive({ ...welcome(), available_topics: ['permissions'] });
     expect(permissions.isSupported()).toBe(true);
@@ -151,7 +159,7 @@ describe('checkout permission events (HS2-5K3XFW)', () => {
     expect(permissions.acceptLegacy(rules)).toBe(true);
     await witness.releaseDelay();
 
-    const resumed = witness.sockets[2];
+    const resumed = witness.socketAt(2);
     resumed.open();
     expect(resumed.sent[0]).toMatchObject({ resume: { epoch: 'E1', after: 2 }, topics: ['permissions'] });
     resumed.receive({ ...welcome(3), available_topics: ['permissions'] });
@@ -226,35 +234,35 @@ describe('realtime protocol (HS2-78H260)', () => {
 
 describe('RealtimeChannel (HS2-78H260)', () => {
   it('holds no connection, timer or request while nothing is subscribed', async () => {
-    const { channel, sockets, polls, timers, statuses } = harness();
+    const { channel, sockets, socketAt, polls, timers, statuses } = harness();
     await tick();
     expect([sockets.length, polls.length, timers.size, channel.status]).toEqual([0, 0, 0, 'idle']);
     const stop = channel.subscribe('cpu', {});
     stop();
     await tick();
-    expect(sockets[0].closed).toBe(true);
+    expect(socketAt(0).closed).toBe(true);
     expect(channel.status).toBe('idle');
     expect(timers.size).toBe(0);
     expect(statuses).toEqual(['connecting', 'idle']);
   });
 
   it('HS2-5K3XFW distinguishes an old welcome from explicit capacity support after reconnect', async () => {
-    const { channel, sockets, releaseDelay } = harness();
+    const { channel, socketAt, releaseDelay } = harness();
     const topic = 'systems_capacity';
     const support: (boolean | undefined)[] = [];
     const values: unknown[] = [];
     const stopObserving = channel.onAvailableTopics(() => support.push(channel.topicAvailable(topic)));
     const stop = channel.subscribe(topic, { onLatest: (frame) => values.push(frame.data) });
     expect(channel.topicAvailable(topic)).toBeUndefined();
-    sockets[0].open();
-    sockets[0].receive(welcome());
+    socketAt(0).open();
+    socketAt(0).receive(welcome());
     expect(support).toEqual([false]);
-    sockets[0].drop();
+    socketAt(0).drop();
     await tick();
     await releaseDelay();
-    sockets[1].open();
-    sockets[1].receive({ ...welcome(), available_topics: [topic] });
-    sockets[1].receive({ type: 'latest', topic, version: 1, data: 'scoped' });
+    socketAt(1).open();
+    socketAt(1).receive({ ...welcome(), available_topics: [topic] });
+    socketAt(1).receive({ type: 'latest', topic, version: 1, data: 'scoped' });
     expect(support).toEqual([false, true]);
     expect(values).toEqual(['scoped']);
     stop();
@@ -263,12 +271,12 @@ describe('RealtimeChannel (HS2-78H260)', () => {
   });
 
   it('says hello, delivers events and latest values, and sends subscription changes', async () => {
-    const { channel, sockets } = harness();
+    const { channel, socketAt } = harness();
     const events: unknown[] = [],
       latest: unknown[] = [];
     const stopCpu = channel.subscribe('cpu', { onLatest: (value) => latest.push(value.data) });
     channel.subscribe('jobs/*', { onEvent: (event) => events.push(event.data) });
-    const socket = sockets[0];
+    const socket = socketAt(0);
     socket.open();
     expect(socket.sent[0]).toEqual({ type: 'hello', protocol: 1, resume: null, topics: ['cpu', 'jobs/*'], seen: {} });
     socket.receive(welcome());
@@ -288,10 +296,10 @@ describe('RealtimeChannel (HS2-78H260)', () => {
   });
 
   it('HS2-4CTS4B sends the subscription changes made between hello and welcome once welcomed', async () => {
-    const { channel, sockets } = harness();
+    const { channel, socketAt } = harness();
     const events: unknown[] = [];
     const stopA = channel.subscribe('store:A', {});
-    const socket = sockets[0];
+    const socket = socketAt(0);
     socket.open();
     expect(socket.sent).toEqual([{ type: 'hello', protocol: 1, resume: null, topics: ['store:A'], seen: {} }]);
     // During the handshake: a new topic and a dropped one. Nothing is sent before the welcome.
@@ -309,77 +317,77 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     // A handshake with no change in between sends nothing extra.
     const quiet = harness();
     quiet.channel.subscribe('store:C', {});
-    quiet.sockets[0].open();
-    quiet.sockets[0].receive(welcome());
-    expect(quiet.sockets[0].sent).toHaveLength(1);
+    quiet.socketAt(0).open();
+    quiet.socketAt(0).receive(welcome());
+    expect(quiet.socketAt(0).sent).toHaveLength(1);
   });
 
   it('reconnects with bounded backoff and resumes from its cursor', async () => {
-    const { channel, sockets, delays, releaseDelay } = harness();
+    const { channel, socketAt, delays, releaseDelay } = harness();
     const events: unknown[] = [];
     channel.subscribe('t', { onEvent: (event) => events.push(event.seq) });
-    sockets[0].open();
-    sockets[0].receive(welcome(4));
-    sockets[0].receive({ type: 'event', seq: 5, topic: 't', data: null });
-    sockets[0].drop();
+    socketAt(0).open();
+    socketAt(0).receive(welcome(4));
+    socketAt(0).receive({ type: 'event', seq: 5, topic: 't', data: null });
+    socketAt(0).drop();
     await tick();
     expect(channel.status).toBe('connecting');
     expect(delays).toEqual([1_000]);
     await releaseDelay();
-    sockets[1].open();
-    expect(sockets[1].sent[0]).toMatchObject({ resume: { epoch: 'E1', after: 5 } });
+    socketAt(1).open();
+    expect(socketAt(1).sent[0]).toMatchObject({ resume: { epoch: 'E1', after: 5 } });
     // The resumed welcome names the end; the resent messages follow.
-    sockets[1].receive(welcome(7));
-    sockets[1].receive({ type: 'event', seq: 6, topic: 't', data: null });
-    sockets[1].receive({ type: 'event', seq: 7, topic: 't', data: null });
+    socketAt(1).receive(welcome(7));
+    socketAt(1).receive({ type: 'event', seq: 6, topic: 't', data: null });
+    socketAt(1).receive({ type: 'event', seq: 7, topic: 't', data: null });
     expect(events).toEqual([5, 6, 7]);
     // Unanswered attempts double the wait up to the cap.
-    sockets[1].drop();
+    socketAt(1).drop();
     await tick();
     await releaseDelay();
-    sockets[2].drop();
+    socketAt(2).drop();
     await tick();
     expect(delays).toEqual([1_000, 1_000, 1_000]);
     await releaseDelay();
-    sockets[3].open();
-    sockets[3].drop();
+    socketAt(3).open();
+    socketAt(3).drop();
     await tick();
     expect(delays.at(-1)).toBe(2_000);
   });
 
   it('tells subscribers to re-read on a reset', async () => {
-    const { channel, sockets } = harness();
+    const { channel, socketAt } = harness();
     let resets = 0;
     channel.subscribe('t', { onReset: () => (resets += 1) });
-    sockets[0].open();
-    sockets[0].receive(welcome(1));
-    sockets[0].receive({ type: 'reset', epoch: 'E2', seq: 9 });
+    socketAt(0).open();
+    socketAt(0).receive(welcome(1));
+    socketAt(0).receive({ type: 'reset', epoch: 'E2', seq: 9 });
     expect(resets).toBe(1);
     expect([channel.cursor.epoch, channel.cursor.seq]).toEqual(['E2', 9]);
   });
 
   it('closes a socket that misses two heartbeats and reconnects', async () => {
-    const { channel, sockets, timers, delays } = harness();
+    const { channel, socketAt, timers, delays } = harness();
     channel.subscribe('t', {});
-    sockets[0].open();
-    sockets[0].receive(welcome());
-    const [[, liveness]] = [...timers];
+    socketAt(0).open();
+    socketAt(0).receive(welcome());
+    const liveness = requiredFixtureEntry([...timers.values()], 0, 'timer');
     expect(liveness.ms).toBe(45_000);
-    sockets[0].receive({ type: 'heartbeat', seq: 3 });
+    socketAt(0).receive({ type: 'heartbeat', seq: 3 });
     expect(channel.cursor.seq).toBe(3);
-    const [[, renewed]] = [...timers];
+    const renewed = requiredFixtureEntry([...timers.values()], 0, 'renewed timer');
     renewed.callback();
     await tick();
-    expect(sockets[0].closed).toBe(true);
+    expect(socketAt(0).closed).toBe(true);
     expect(delays).toEqual([1_000]);
     expect(timers.size).toBe(0);
   });
 
   it('stops on an incompatible protocol and stays stopped', async () => {
-    const { channel, sockets } = harness();
+    const { channel, sockets, socketAt } = harness();
     channel.subscribe('t', {});
-    sockets[0].open();
-    sockets[0].receive({ type: 'incompatible', protocol: 2 });
+    socketAt(0).open();
+    socketAt(0).receive({ type: 'incompatible', protocol: 2 });
     await tick();
     expect(channel.status).toBe('incompatible');
     channel.subscribe('u', {});
@@ -388,20 +396,20 @@ describe('RealtimeChannel (HS2-78H260)', () => {
   });
 
   it('rejects a welcome for a different protocol before taking its cursor (HS2-WY8QZX)', async () => {
-    const { channel, sockets, delays } = harness();
+    const { channel, socketAt, delays } = harness();
     channel.subscribe('t', {});
-    sockets[0].open();
-    sockets[0].receive({ ...welcome(88, 'other'), protocol: 2 });
+    socketAt(0).open();
+    socketAt(0).receive({ ...welcome(88, 'other'), protocol: 2 });
     await tick();
     expect(channel.status).toBe('incompatible');
-    expect(sockets[0].closed).toBe(true);
+    expect(socketAt(0).closed).toBe(true);
     expect(delays).toEqual([]);
   });
 
   it('stops after a shaped long-poll reply with a different protocol (HS2-WY8QZX)', async () => {
-    const { channel, polls, delays } = harness({ socketFailuresBeforePoll: 0 });
+    const { channel, polls, pollAt, delays } = harness({ socketFailuresBeforePoll: 0 });
     channel.subscribe('cpu', {});
-    polls[0].resolve({ protocol: 2, epoch: 'other', seq: 88, reset: false, events: [], latest: [] });
+    pollAt(0).resolve({ protocol: 2, epoch: 'other', seq: 88, reset: false, events: [], latest: [] });
     await tick();
     expect(channel.status).toBe('incompatible');
     expect(polls).toHaveLength(1);
@@ -409,10 +417,10 @@ describe('RealtimeChannel (HS2-78H260)', () => {
   });
 
   it('only probes on a reconnect while demanded and clears only on a matching welcome (HS2-WY8QZX)', async () => {
-    const { channel, sockets, delays, timers } = harness();
+    const { channel, sockets, socketAt, delays, timers } = harness();
     const unsubscribe = channel.subscribe('cpu', {});
-    sockets[0].open();
-    sockets[0].receive({ type: 'incompatible', protocol: 2 });
+    socketAt(0).open();
+    socketAt(0).receive({ type: 'incompatible', protocol: 2 });
     await tick();
     channel.retryIncompatible();
     channel.retryIncompatible();
@@ -423,8 +431,8 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     expect(channel.status).toBe('incompatible');
     expect(delays).toEqual([]);
     channel.retryIncompatible();
-    sockets[2].open();
-    sockets[2].receive({ ...welcome(), protocol: 2 });
+    socketAt(2).open();
+    socketAt(2).receive({ ...welcome(), protocol: 2 });
     await tick();
     expect(channel.status).toBe('incompatible');
     unsubscribe();
@@ -435,8 +443,8 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     expect(sockets).toHaveLength(3);
     const stop = channel.subscribe('cpu', {});
     expect(sockets).toHaveLength(4);
-    sockets[3].open();
-    sockets[3].receive(welcome(9, 'matching'));
+    socketAt(3).open();
+    socketAt(3).receive(welcome(9, 'matching'));
     await tick();
     expect(channel.status).toBe('open');
     expect(delays).toEqual([]);
@@ -445,24 +453,24 @@ describe('RealtimeChannel (HS2-78H260)', () => {
   });
 
   it('preserves a pending reconnect when topic demand leaves during recovery (HS2-WY8QZX)', async () => {
-    const { channel, sockets, delays } = harness();
+    const { channel, sockets, socketAt, delays } = harness();
     const unsubscribe = channel.subscribe('cpu', {});
-    sockets[0].open();
-    sockets[0].receive({ type: 'incompatible', protocol: 2 });
+    socketAt(0).open();
+    socketAt(0).receive({ type: 'incompatible', protocol: 2 });
     await tick();
     channel.retryIncompatible();
     expect(sockets).toHaveLength(2);
 
     unsubscribe();
     await tick();
-    expect(sockets[1].closed).toBe(true);
+    expect(socketAt(1).closed).toBe(true);
     expect(channel.status).toBe('incompatible');
     expect(sockets).toHaveLength(2);
 
     const stop = channel.subscribe('cpu', {});
     expect(sockets).toHaveLength(3);
-    sockets[2].open();
-    sockets[2].receive(welcome());
+    socketAt(2).open();
+    socketAt(2).receive(welcome());
     await tick();
     expect(channel.status).toBe('open');
     expect(delays).toEqual([]);
@@ -471,67 +479,67 @@ describe('RealtimeChannel (HS2-78H260)', () => {
   });
 
   it('checks a previously incompatible poll once before resuming ordinary long polling (HS2-WY8QZX)', async () => {
-    const { channel, sockets, polls, delays } = harness({ socketFailuresBeforePoll: 0 });
+    const { channel, sockets, pollAt, delays } = harness({ socketFailuresBeforePoll: 0 });
     const stop = channel.subscribe('cpu', {});
-    polls[0].reject(new RealtimeIncompatibleError('409'));
+    pollAt(0).reject(new RealtimeIncompatibleError('409'));
     await tick();
     channel.retryIncompatible();
-    expect(polls[1].query.get('wait_ms')).toBe('0');
-    polls[1].reject(new Error('temporarily unavailable'));
+    expect(pollAt(1).query.get('wait_ms')).toBe('0');
+    pollAt(1).reject(new Error('temporarily unavailable'));
     await tick();
     expect(channel.status).toBe('incompatible');
     expect(delays).toEqual([]);
     channel.retryIncompatible();
-    expect(polls[2].query.get('wait_ms')).toBe('0');
-    polls[2].resolve({ protocol: 1, epoch: 'matching', seq: 9, reset: false, events: [], latest: [] });
+    expect(pollAt(2).query.get('wait_ms')).toBe('0');
+    pollAt(2).resolve({ protocol: 1, epoch: 'matching', seq: 9, reset: false, events: [], latest: [] });
     await tick();
     expect(channel.status).toBe('polling');
-    expect(polls[3].query.get('wait_ms')).toBe('25000');
+    expect(pollAt(3).query.get('wait_ms')).toBe('25000');
     expect(sockets).toHaveLength(0);
     stop();
-    expect(polls[3].signal.aborted).toBe(true);
+    expect(pollAt(3).signal.aborted).toBe(true);
   });
 
   it('ignores a matching poll reply from canceled demand (HS2-WY8QZX)', async () => {
-    const { channel, polls } = harness({ socketFailuresBeforePoll: 0 });
+    const { channel, pollAt } = harness({ socketFailuresBeforePoll: 0 });
     const unsubscribe = channel.subscribe('cpu', {});
-    polls[0].reject(new RealtimeIncompatibleError('409'));
+    pollAt(0).reject(new RealtimeIncompatibleError('409'));
     await tick();
     channel.retryIncompatible();
 
     const matching = { protocol: 1, epoch: 'matching', seq: 9, reset: false, events: [], latest: [] };
-    polls[1].resolve(matching);
+    pollAt(1).resolve(matching);
     unsubscribe();
     const stop = channel.subscribe('cpu', {});
     await tick();
-    expect(polls[1].signal.aborted).toBe(true);
+    expect(pollAt(1).signal.aborted).toBe(true);
     expect(channel.status).toBe('connecting');
-    expect(polls[2].query.get('after')).toBeNull();
+    expect(pollAt(2).query.get('after')).toBeNull();
 
-    polls[2].resolve(matching);
+    pollAt(2).resolve(matching);
     await tick();
     expect(channel.status).toBe('polling');
     stop();
   });
 
   it('falls back to the long poll only after the socket cannot connect, with the same semantics', async () => {
-    const { channel, sockets, polls, releaseDelay } = harness();
+    const { channel, sockets, socketAt, polls, pollAt, releaseDelay } = harness();
     const latest: unknown[] = [],
       events: unknown[] = [];
     channel.subscribe('cpu', {
       onLatest: (value) => latest.push(value.data),
       onEvent: (event) => events.push(event.data),
     });
-    sockets[0].drop();
+    socketAt(0).drop();
     await tick();
     await releaseDelay();
-    sockets[1].drop();
+    socketAt(1).drop();
     await tick();
     await releaseDelay();
     expect(sockets).toHaveLength(2);
     expect(polls).toHaveLength(1);
-    expect(polls[0].query.toString()).toBe('protocol=1&topic=cpu&wait_ms=25000');
-    polls[0].resolve({
+    expect(pollAt(0).query.toString()).toBe('protocol=1&topic=cpu&wait_ms=25000');
+    pollAt(0).resolve({
       protocol: 1,
       epoch: 'E1',
       seq: 2,
@@ -542,13 +550,13 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     await tick();
     expect(channel.status).toBe('polling');
     expect(latest).toEqual([10]);
-    expect(polls[1].query.toString()).toBe('protocol=1&epoch=E1&after=2&topic=cpu&seen=1%3Acpu&wait_ms=25000');
+    expect(pollAt(1).query.toString()).toBe('protocol=1&epoch=E1&after=2&topic=cpu&seen=1%3Acpu&wait_ms=25000');
     // A subscription change reissues the waiting poll with the new topics.
     channel.subscribe('jobs', {});
     await tick();
-    expect(polls[1].signal.aborted).toBe(true);
-    expect(polls[2].query.getAll('topic')).toEqual(['cpu', 'jobs']);
-    polls[2].resolve({
+    expect(pollAt(1).signal.aborted).toBe(true);
+    expect(pollAt(2).query.getAll('topic')).toEqual(['cpu', 'jobs']);
+    pollAt(2).resolve({
       protocol: 1,
       epoch: 'E1',
       seq: 3,
@@ -558,7 +566,7 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     });
     await tick();
     expect(events).toEqual(['e']);
-    polls[3].reject(new RealtimeIncompatibleError('409'));
+    pollAt(3).reject(new RealtimeIncompatibleError('409'));
     await tick();
     expect(channel.status).toBe('incompatible');
   });
