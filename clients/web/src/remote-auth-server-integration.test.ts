@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { type BrowserType, chromium, type Page, webkit, type WebSocketRoute } from '@playwright/test';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
 import { cargoDebugBinary } from '../scripts/cargo-debug-binary.mjs';
@@ -45,69 +45,86 @@ const settled = (target: Page) =>
       ),
   );
 
-describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
-  let home = '';
-  let workspace = '';
-  let store = '';
-  let project = '';
-  let checkoutId = '';
-  let checkoutRoot = '';
-  let origin = '';
+async function startRemoteAuthFixture() {
+  const previousHome = process.env.HOTSHEET_HOME;
+  const previousMode = process.env.HOTSHEET_BROWSER_AUTH_MODE;
+  const home = await mkdtemp(join(tmpdir(), 'hs2-remote-auth-home-'));
+  let workspace: string | undefined;
   let host: Server | undefined;
-  let previousHome: string | undefined;
-  let previousMode: string | undefined;
-  // HS2-FTHRV5: captures land in this file's own workspace (removed in afterAll) unless
-  // HOTSHEET_CAPTURE_DIR asks to keep them, never loose in the shared temp root.
-  const captureDir = () => process.env.HOTSHEET_CAPTURE_DIR ?? join(workspace, 'captures');
 
-  beforeAll(async () => {
-    previousHome = process.env.HOTSHEET_HOME;
-    previousMode = process.env.HOTSHEET_BROWSER_AUTH_MODE;
-    home = await mkdtemp(join(tmpdir(), 'hs2-remote-auth-home-'));
-    workspace = await mkdtemp(join(tmpdir(), 'hs2-remote-auth-work-'));
-    process.env.HOTSHEET_HOME = home;
-    project = await mkdtemp(join(workspace, 'synthetic-project-'));
-    store = await createLocalGitTicketStore(project);
-    const opened = await openLocalProject(project, store);
-    checkoutId = opened.id;
-    checkoutRoot = opened.root;
-    process.env.HOTSHEET_BROWSER_AUTH_MODE = 'remote';
-    host = await startLocalHost({ port: 0, distRoot: fileURLToPath(new URL('../dist', import.meta.url)) });
-    origin = `http://127.0.0.1:${(host.address() as AddressInfo).port}`;
-  }, 120_000);
-
-  afterAll(async () => {
-    if (host)
-      await new Promise<void>((resolve) => {
-        host!.close(() => {
-          resolve();
+  const close = async () => {
+    try {
+      const ownedHost = host;
+      if (ownedHost) {
+        await new Promise<void>((resolve) => {
+          ownedHost.close(() => {
+            resolve();
+          });
         });
-      });
-    const stopping: number[] = [];
-    for (const name of await readdir(join(home, 'instances')).catch(() => [] as string[])) {
-      if (!name.endsWith('.json')) continue;
-      const info = JSON.parse(await readFile(join(home, 'instances', name), 'utf8').catch(() => '{}')) as {
-        pid?: number;
-      };
-      if (typeof info.pid === 'number') {
-        try {
-          process.kill(info.pid, 'SIGTERM');
-          stopping.push(info.pid);
-        } catch {
-          /* exited */
+      }
+      const stopping: number[] = [];
+      for (const name of await readdir(join(home, 'instances')).catch(() => [] as string[])) {
+        if (!name.endsWith('.json')) continue;
+        const info = JSON.parse(await readFile(join(home, 'instances', name), 'utf8').catch(() => '{}')) as {
+          pid?: number;
+        };
+        if (typeof info.pid === 'number') {
+          try {
+            process.kill(info.pid, 'SIGTERM');
+            stopping.push(info.pid);
+          } catch {
+            /* exited */
+          }
         }
       }
+      await Promise.all(stopping.map(waitForExit));
+    } finally {
+      if (previousHome === undefined) delete process.env.HOTSHEET_HOME;
+      else process.env.HOTSHEET_HOME = previousHome;
+      if (previousMode === undefined) delete process.env.HOTSHEET_BROWSER_AUTH_MODE;
+      else process.env.HOTSHEET_BROWSER_AUTH_MODE = previousMode;
+      await rm(home, { recursive: true, force: true, maxRetries: 5 });
+      if (workspace) await rm(workspace, { recursive: true, force: true, maxRetries: 5 });
     }
-    await Promise.all(stopping.map(waitForExit));
-    if (previousHome === undefined) delete process.env.HOTSHEET_HOME;
-    else process.env.HOTSHEET_HOME = previousHome;
-    if (previousMode === undefined) delete process.env.HOTSHEET_BROWSER_AUTH_MODE;
-    else process.env.HOTSHEET_BROWSER_AUTH_MODE = previousMode;
-    await rm(home, { recursive: true, force: true, maxRetries: 5 });
-    await rm(workspace, { recursive: true, force: true, maxRetries: 5 });
+  };
+
+  try {
+    workspace = await mkdtemp(join(tmpdir(), 'hs2-remote-auth-work-'));
+    process.env.HOTSHEET_HOME = home;
+    const project = await mkdtemp(join(workspace, 'synthetic-project-'));
+    const store = await createLocalGitTicketStore(project);
+    const opened = await openLocalProject(project, store);
+    process.env.HOTSHEET_BROWSER_AUTH_MODE = 'remote';
+    host = await startLocalHost({ port: 0, distRoot: fileURLToPath(new URL('../dist', import.meta.url)) });
+    const origin = `http://127.0.0.1:${(host.address() as AddressInfo).port}`;
+    return { home, workspace, store, project, checkoutId: opened.id, checkoutRoot: opened.root, origin, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+type RemoteAuthFixture = Awaited<ReturnType<typeof startRemoteAuthFixture>>;
+
+// Separate machine homes own separate native rate buckets (HS2-FVRZKM).
+// Keep these hosts sequential because the bridge resolves its machine home from process.env.
+describe.skipIf(!live)('HS2-7DBJMS isolated remote-auth HTTP cases', () => {
+  let fixture: RemoteAuthFixture | undefined;
+  beforeEach(async () => {
+    fixture = await startRemoteAuthFixture();
+  }, 120_000);
+  afterEach(async () => {
+    await fixture?.close();
+    fixture = undefined;
   }, 120_000);
 
+  const activeFixture = () => {
+    if (!fixture) throw new Error('Remote auth fixture did not start');
+    return fixture;
+  };
+
   it('requires host approval, forwards only the session, and revokes both host paths', async () => {
+    const { home, workspace, store, project, checkoutId, checkoutRoot, origin } = activeFixture();
     const bridge = createDevApp();
     const url = (path: string) => `${origin}/__hotsheet${path}`;
     const post = (path: string, value: unknown, headers: Record<string, string> = {}) =>
@@ -225,6 +242,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
   }, 120_000);
 
   it('HS2-H4REBS pairs a peer host through the remote-mode gateway with its own session only', async () => {
+    const { home, store, checkoutId, origin } = activeFixture();
     // The peer's browser origin differs from this host's; the gateway serves the machine protocol natively.
     const peerOrigin = 'http://127.0.0.1:4999';
     // The identity stays authenticated (docs/08 §8.2.1); the gateway does not open it.
@@ -267,6 +285,58 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
     const checkouts = await fetch(`${origin}/remote-checkouts`, { headers });
     expect(checkouts.status).toBe(200);
     expect(((await checkouts.json()) as Array<{ id: string }>).map((checkout) => checkout.id)).toContain(checkoutId);
+  }, 120_000);
+
+  it('HS2-FVRZKM keeps the native pairing quota local to one fixture', async () => {
+    const pair = (origin: string, label: string) =>
+      fetch(`${origin}/remote-auth/pair`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ label }),
+      });
+
+    const first = activeFixture();
+    for (let request = 1; request <= 10; request += 1) {
+      const accepted = await pair(first.origin, `Synthetic browser ${request}`);
+      expect(accepted.status).toBe(201);
+      await accepted.text();
+    }
+    const limited = await pair(first.origin, 'Synthetic browser over quota');
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toMatchObject({ code: 'rate_limited' });
+
+    fixture = undefined;
+    await first.close();
+    fixture = await startRemoteAuthFixture();
+    expect(fixture.home).not.toBe(first.home);
+    const accepted = await pair(fixture.origin, 'Synthetic browser on a fresh fixture');
+    expect(accepted.status).toBe(201);
+    await accepted.text();
+  }, 120_000);
+});
+
+describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
+  let home = '';
+  let workspace = '';
+  let store = '';
+  let project = '';
+  let checkoutId = '';
+  let checkoutRoot = '';
+  let origin = '';
+  let fixture: RemoteAuthFixture | undefined;
+  // HS2-FTHRV5: captures land in this file's own workspace (removed in afterAll) unless
+  // HOTSHEET_CAPTURE_DIR asks to keep them, never loose in the shared temp root.
+  const captureDir = () => process.env.HOTSHEET_CAPTURE_DIR ?? join(workspace, 'captures');
+
+  beforeAll(async () => {
+    // This ordered group uses seven pair requests: one UI pairing, five grant
+    // setup and action checks, and one live notification using the seeded grants.
+    fixture = await startRemoteAuthFixture();
+    ({ home, workspace, store, project, checkoutId, checkoutRoot, origin } = fixture);
+  }, 120_000);
+
+  afterAll(async () => {
+    await fixture?.close();
   }, 120_000);
 
   it('renders and completes pairing in the shipped browser app at three widths', async () => {
@@ -438,8 +508,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
     }
     const browser = await webkit.launch({ headless: true });
     try {
-      // HS2-NTCH1J: an approved session's cookies, not an eleventh pairing request within the host's
-      // ten-a-minute limit. The three-widths case covers pairing in the shipped app.
+      // HS2-NTCH1J: reuse the approved session's cookies. The three-widths case covers pairing in the shipped app.
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       await context.addCookies([
         { name: 'hs2_remote_session', value: who.session, url: origin, httpOnly: true, sameSite: 'Strict' },
@@ -603,8 +672,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       expect(answer.status, 'pairing request within the ten-a-minute limit').toBe(201);
       return (await answer.json()) as { id: string; challenge: string };
     };
-    // granted.plain has no admin grant here (the case after this one changes it). This case's one pairing
-    // request is the file's tenth within a minute, the host's limit: another pairing case needs its own host.
+    // granted.plain has no admin grant here (the case after this one changes it).
     const reader = granted.plain;
 
     const browser = await chromium.launch({ headless: true });
