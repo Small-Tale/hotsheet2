@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { syncAiOpenCodeProgram } from '../tests/fixtures/sync-ai-opencode';
 import { realTicketServer } from '../tests/real-ticket-server';
 import type { Checkout, ProviderConnection, RepositoryFile, RepositoryPage, SourceDetach } from './api';
 import { execFileAsync } from './child-process';
@@ -177,6 +178,200 @@ it('HS2-E9R6SS pages unmerged repository files only in the conflicted view', asy
     await server.stop();
   }
 });
+
+// The synthetic adapter is an executable Node script with a POSIX shebang.
+it.skipIf(process.platform === 'win32')(
+  'HS2-WH9GD9 a real sync conflict prompts its existing primary session only once',
+  async () => {
+    const primary = 'fixture-sync-older';
+    const backup = 'fixture-sync-younger';
+    const storeFile = 'shared.txt';
+    const fixture = await realTicketServer({
+      autoCommit: true,
+      canonicalRoot: true,
+      features: 'defaults',
+      env: {
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        HOTSHEET_SYNC_AI_ALLOWED_TOOLS: `${primary},${backup}`,
+      },
+      seed: async ({ root, store, cli, env }) => {
+        const git = (cwd: string, ...args: string[]) => execFileAsync('git', args, { cwd, env });
+        await git(root, 'init', '-q', '--template=');
+        await git(root, 'commit', '-qm', 'Synthetic project', '--allow-empty');
+        const remote = join(root, '..', 'remote.git');
+        await git(root, 'init', '-q', '--bare', '--template=', remote);
+        await git(store, 'branch', '-M', 'main');
+        await git(remote, 'symbolic-ref', 'HEAD', 'refs/heads/main');
+        await git(store, 'remote', 'add', 'origin', remote);
+        await writeFile(join(store, storeFile), 'Synthetic baseline.\n');
+        await git(store, 'add', '--', storeFile);
+        await git(store, 'commit', '-qm', 'Synthetic baseline');
+        await git(store, 'push', '-qu', 'origin', 'main');
+
+        for (const [setting, value] of [
+          ['ticket_store_sync.ask_ai', 'session'],
+          ['ai.defaults.tool', JSON.stringify([primary])],
+        ]) {
+          await execFileAsync(cli, ['-C', store, 'settings', 'set', setting, value, '--scope', 'shared'], {
+            cwd: root,
+            env,
+          });
+        }
+
+        const home = env.HOTSHEET_HOME;
+        if (!home) throw new Error('Missing private fixture home');
+        const records = join(root, '..', 'adapter');
+        const launcher = join(records, 'fixture-opencode');
+        await mkdir(records);
+        await writeFile(launcher, syncAiOpenCodeProgram, {
+          mode: 0o700,
+        });
+        for (const [id, role] of [
+          [primary, 'older'],
+          [backup, 'younger'],
+        ]) {
+          const plugin = join(home, 'plugins', id);
+          await mkdir(plugin, { recursive: true });
+          await writeFile(join(plugin, 'instructions.md'), 'Synthetic sync fixture\n');
+          await writeFile(
+            join(plugin, 'manifest.toml'),
+            `id = "${id}"
+display_name = "${id}"
+product_name = "Synthetic sync fixture"
+tier = "cli-agent"
+[instructions]
+target = "AGENTS.md"
+section = "instructions.md"
+[mcp]
+target = ".mcp.json"
+format = "claude-json"
+server_name = "hotsheet"
+command = "hotsheet-mcp"
+args = ["--path", "{{store}}"]
+[launch]
+program = ${JSON.stringify(launcher)}
+args = ${JSON.stringify([role, records])}
+[session_push]
+mechanism = "opencode-http"
+port_args = ["--port", "{port}"]
+password_env = "OPENCODE_SERVER_PASSWORD"
+[drive]
+transport = "spawn"
+program = ${JSON.stringify(launcher)}
+args = ${JSON.stringify(['unexpected', records])}
+content = "arg"
+interrupt = false
+`,
+          );
+        }
+      },
+    });
+    try {
+      const records = join(fixture.root, '..', 'adapter');
+      const readOptional = async (path: string) => {
+        try {
+          return await readFile(path, 'utf8');
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+          throw error;
+        }
+      };
+      type Health = { outcome?: string; last_attempt_at?: string; conflict_heads?: [string, string] };
+      type Repair = { mode?: string; outcome?: string; session?: string; state?: string; ticket?: string };
+      const readJson = async <T>(path: string): Promise<T | undefined> => {
+        const value = await readOptional(path);
+        return value ? (JSON.parse(value) as T) : undefined;
+      };
+      const health = () => readJson<Health>(join(fixture.store, '.git', 'hotsheet-sync-health.json'));
+      const repair = () => readJson<Repair>(join(fixture.store, '.git', 'hotsheet-sync-ai.json'));
+      const kick = () => fixture.request('/sync/kick', 'POST', { store: fixture.store });
+      const terminalIds = async () =>
+        (await fixture.request<{ id: string }[]>('/terminals')).map(({ id }) => id).sort();
+      const git = async (cwd: string, ...args: string[]) =>
+        (await execFileAsync('git', args, { cwd, env: fixture.env })).stdout.trim();
+
+      for (const [id, tool, role] of [
+        ['synthetic-older', primary, 'older'],
+        ['synthetic-younger', backup, 'younger'],
+      ]) {
+        await fixture.request('/terminals', 'POST', { id, connect: tool, cwd: fixture.root, launch_within_ms: 5000 });
+        await expect.poll(() => readOptional(join(records, `${role}.ready`))).toBe('ready');
+      }
+      const started = await terminalIds();
+      expect(started).toEqual(['synthetic-older', 'synthetic-younger']);
+      expect(await repair()).toBeUndefined();
+      expect(await readOptional(join(records, 'older.jsonl'))).toBe('');
+      expect(await readOptional(join(records, 'younger.jsonl'))).toBe('');
+
+      await kick();
+      await expect.poll(async () => (await health())?.outcome).toMatch(/^(synced|up_to_date)$/u);
+      const healthy = await health();
+      const remote = join(fixture.root, '..', 'remote.git');
+      const peer = join(fixture.root, '..', 'peer');
+      await git(fixture.root, 'clone', '-q', remote, peer);
+      expect(await git(peer, 'rev-parse', 'HEAD')).toBe(await git(fixture.store, 'rev-parse', 'HEAD'));
+      await writeFile(join(peer, storeFile), 'Synthetic peer edit.\n');
+      await git(peer, 'commit', '-qam', 'Synthetic peer edit');
+      const upstream = await git(peer, 'rev-parse', 'HEAD');
+      await git(peer, 'push', '-q', 'origin', 'main');
+      await writeFile(join(fixture.store, storeFile), 'Synthetic local edit.\n');
+      await git(fixture.store, 'commit', '-qam', 'Synthetic local edit');
+
+      await kick();
+      await expect.poll(async () => (await health())?.outcome).toBe('conflict');
+      await expect.poll(repair).toMatchObject({
+        mode: 'session',
+        outcome: 'session_asked',
+        state: 'conflict',
+        session: 'synthetic-older',
+      });
+      const conflict = await health();
+      expect(conflict?.last_attempt_at).toBeTruthy();
+      expect(conflict?.last_attempt_at).not.toBe(healthy?.last_attempt_at);
+      expect(conflict?.conflict_heads?.[1]).toBe(upstream);
+      const ask = await repair();
+      expect(ask?.ticket).toBeTruthy();
+
+      let completedAt = conflict?.last_attempt_at;
+      // The next pass cannot start until the preceding pass finishes its synchronous adapter check.
+      for (let retry = 0; retry < 2; retry += 1) {
+        await kick();
+        await expect
+          .poll(async () => {
+            const value = await health();
+            return value?.outcome === 'conflict' && !!value.last_attempt_at && value.last_attempt_at !== completedAt;
+          })
+          .toBe(true);
+        const pass = await health();
+        expect(pass?.conflict_heads?.[1]).toBe(upstream);
+        completedAt = pass?.last_attempt_at;
+      }
+      expect(await repair()).toEqual(ask);
+      const adapterLog = (await readOptional(join(records, 'older.jsonl')))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as object);
+      expect(adapterLog).toEqual([
+        { method: 'GET', route: '/session', authenticated: true, projectMatches: true, body: '' },
+        {
+          method: 'POST',
+          route: '/session/synthetic-older/prompt_async',
+          authenticated: true,
+          projectMatches: true,
+          body: { parts: [{ type: 'text', text: expect.stringContaining(`Ticket: ${ask?.ticket}`) }] },
+        },
+      ]);
+      expect(await readOptional(join(records, 'younger.jsonl'))).toBe('');
+      expect(await readOptional(join(records, 'launches'))).toBe('older\nyounger\n');
+      await expect(readFile(join(records, 'unexpected'))).rejects.toHaveProperty('code', 'ENOENT');
+      expect(await terminalIds()).toEqual(started);
+    } finally {
+      await fixture.stop();
+    }
+  },
+  30_000,
+);
 
 describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)', () => {
   let home = '';
