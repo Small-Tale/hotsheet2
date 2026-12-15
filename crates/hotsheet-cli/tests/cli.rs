@@ -8658,7 +8658,11 @@ fn trigger_preflight_blocks_hs1_and_requires_setup() {
 #[cfg(unix)]
 #[test]
 fn hs2_xyx602_trigger_without_a_tool_walks_the_saved_order() {
-    let root = tempfile::tempdir().unwrap();
+    // HS2-MZNGVQ: provider/order words in a path are not fallback diagnostics.
+    let root = tempfile::Builder::new()
+        .prefix("codex-saved-order-")
+        .tempdir()
+        .unwrap();
     let home = root.path().join("home");
     let bin = root.path().join("bin");
     let store = root.path().join("tickets.hs2");
@@ -8756,8 +8760,8 @@ fn hs2_xyx602_trigger_without_a_tool_walks_the_saved_order() {
     // A named tool is an explicit pick: its own error and no walk, even while it is limited.
     let stderr = trigger(Some("claude"));
     assert!(stderr.contains("isn't set up"), "{stderr}");
-    assert!(!stderr.contains("saved"), "{stderr}");
-    assert!(!stderr.contains("codex"), "{stderr}");
+    assert!(!stderr.contains("saved AI tool order"), "{stderr}");
+    assert!(!stderr.contains("driving codex"), "{stderr}");
 
     // With every tool limited the default is tried anyway; here it fails, so nothing starts.
     limit("codex");
