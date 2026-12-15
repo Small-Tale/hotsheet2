@@ -269,6 +269,11 @@ export function createProjectChangeConsumer(options: ProjectChangePollOptions, s
   };
 }
 
+/** Double the current retry delay within this transport's configured limits. */
+function nextRetryDelay(delay: number, retryMs: number, maxRetryMs: number): number {
+  return Math.min(Math.max(delay * 2, retryMs), maxRetryMs);
+}
+
 /** Run one replay-safe long-poll transport until `signal` aborts. */
 export function runProjectChangePollTransport(options: ProjectChangeTransportOptions, signal: AbortSignal): void {
   const wait = options.wait ?? abortableWait;
@@ -297,7 +302,7 @@ export function runProjectChangePollTransport(options: ProjectChangeTransportOpt
         reconnecting = true;
         cursor = undefined;
         await wait(retryDelay, nap.start());
-        if (!nap.woke()) retryDelay = Math.min(Math.max(retryDelay * 2, retryMs), maxRetryMs);
+        if (!nap.woke()) retryDelay = nextRetryDelay(retryDelay, retryMs, maxRetryMs);
         if (wasAborted(signal)) return;
         continue;
       }
@@ -417,7 +422,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
           if (rebuildAfterOverflow) cursor = undefined;
           reconnecting = true;
           await wait(retryDelay, nap.start());
-          if (!nap.woke()) retryDelay = Math.min(Math.max(retryDelay * 2, retryMs), maxRetryMs);
+          if (!nap.woke()) retryDelay = nextRetryDelay(retryDelay, retryMs, maxRetryMs);
         }
         continue;
       }
@@ -546,7 +551,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
         cursor = undefined;
         // A fresh cursor or a few live events cannot show that the next socket will keep up (HS2-NY3V9A).
         await wait(overflowDelay, nap.start());
-        overflowDelay = nap.woke() ? retryMs : Math.min(Math.max(overflowDelay * 2, retryMs), maxRetryMs);
+        overflowDelay = nap.woke() ? retryMs : nextRetryDelay(overflowDelay, retryMs, maxRetryMs);
         continue;
       }
       reconnecting = true;
@@ -585,7 +590,7 @@ export function runProjectChangeTransport(options: ProjectChangeTransportOptions
       if (wasAborted(controller.signal)) return;
       const remaining = nap.woke() ? 0 : Math.max(0, retryDelay - (now() - fallbackStarted));
       if (remaining) await wait(remaining, window);
-      if (!nap.woke()) retryDelay = Math.min(Math.max(retryDelay * 2, retryMs), maxRetryMs);
+      if (!nap.woke()) retryDelay = nextRetryDelay(retryDelay, retryMs, maxRetryMs);
     }
   })();
 }
