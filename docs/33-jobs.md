@@ -404,6 +404,9 @@ A monitor also stops once its lock file is removed or replaced, for example when
 its machine home is deleted under it (HS2-J8ZVCY). It checks each time it wakes,
 and a change in the Job directory wakes it. Another monitor may already hold the
 new slot, so the old one leaves the slot's files alone.
+On Windows it compares the file named by the lock path with its still-held handle.
+An unavailable identity leaves the monitor running and prevents cleanup of the
+slot's info or stop request (HS2-H0CK0R).
 A monitor started by a test fixture also stops, and releases its leases, when the
 test runner named by `HOTSHEET_TEST_SERVER_OWNER_PID` exits (HS2-PGA8Z8, the
 test-owner convention of [04](04-core-server-cli.md), HS2-BNGHKM). It inherits the

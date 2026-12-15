@@ -171,31 +171,59 @@ impl MonitorClaim {
     /// replaced by another. Another monitor can then claim the new lock file, so this one
     /// must stop. An unreadable path is not proof of loss.
     pub fn slot_lost(&self) -> bool {
-        let path = self.slot.dir.join(LOCK_FILE);
-        match fs::metadata(&path) {
-            Err(error) => error.kind() == io::ErrorKind::NotFound,
-            #[cfg(unix)]
-            Ok(named) => {
-                use std::os::unix::fs::MetadataExt;
-                self._lock
-                    .file()
-                    .metadata()
-                    .is_ok_and(|held| (held.dev(), held.ino()) != (named.dev(), named.ino()))
-            }
-            // An open file cannot be removed or replaced on Windows.
-            #[cfg(not(unix))]
-            Ok(_) => false,
+        #[cfg(windows)]
+        {
+            self.named_lock_matches() == Some(false)
         }
+        #[cfg(not(windows))]
+        {
+            let path = self.slot.dir.join(LOCK_FILE);
+            match fs::metadata(&path) {
+                Err(error) => error.kind() == io::ErrorKind::NotFound,
+                #[cfg(unix)]
+                Ok(named) => {
+                    use std::os::unix::fs::MetadataExt;
+                    self._lock
+                        .file()
+                        .metadata()
+                        .is_ok_and(|held| (held.dev(), held.ino()) != (named.dev(), named.ino()))
+                }
+                #[cfg(not(unix))]
+                Ok(_) => false,
+            }
+        }
+    }
+
+    /// HS2-H0CK0R: Windows can remove the name while the old lock handle is still live.
+    /// A missing name proves loss; an unreadable name or identity leaves ownership unknown.
+    #[cfg(windows)]
+    fn named_lock_matches(&self) -> Option<bool> {
+        use std::os::windows::io::AsRawHandle;
+
+        use crate::root_watch_windows::handle_identity;
+
+        let named = match fs::File::open(self.slot.dir.join(LOCK_FILE)) {
+            Ok(named) => named,
+            Err(error) => return (error.kind() == io::ErrorKind::NotFound).then_some(false),
+        };
+        let held = handle_identity(self._lock.file().as_raw_handle())?;
+        let named = handle_identity(named.as_raw_handle())?;
+        Some(held == named)
     }
 }
 
 impl Drop for MonitorClaim {
     fn drop(&mut self) {
         // HS2-J8ZVCY: a lost slot's files may belong to a newer monitor; leave them.
-        if self.slot_lost() {
+        // HS2-H0CK0R: Windows cleanup needs a proven match even when a read is refused.
+        #[cfg(windows)]
+        let owns_slot = self.named_lock_matches() == Some(true);
+        #[cfg(not(windows))]
+        let owns_slot = !self.slot_lost();
+        if !owns_slot {
             return;
         }
-        // Still under the lock: nobody else can have published into the slot.
+        // Clean up under the held lock. HS2-16SZF4 tracks concurrent name replacement.
         let _ = remove_if_present(&self.slot.dir.join(INFO_FILE));
         let _ = remove_if_present(&self.slot.dir.join(STOP_FILE));
     }
@@ -270,13 +298,52 @@ mod tests {
         let second = slot.try_claim(&info("monitor:second")).unwrap().unwrap();
         assert!(first.slot_lost());
         assert!(!second.slot_lost());
+        slot.request_stop(second.owner()).unwrap();
         drop(first);
         assert_eq!(
             slot.state().unwrap(),
             SlotState::Held(Some(info("monitor:second")))
         );
+        assert!(second.stop_requested());
         drop(second);
         assert_eq!(slot.state().unwrap(), SlotState::Free);
+        assert!(slot.read_info().is_none());
+        assert!(!slot.stop_requested_for("monitor:second"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn hs2_h0ck0r_an_unknown_named_lock_does_not_authorize_cleanup() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let home = tempfile::tempdir().unwrap();
+        let slot = MonitorSlot::at(home.path());
+        let claim = slot.try_claim(&info("monitor:first")).unwrap().unwrap();
+        fs::remove_dir_all(slot.dir()).unwrap();
+        fs::create_dir(slot.dir()).unwrap();
+
+        let lock_path = slot.dir().join(LOCK_FILE);
+        let replacement = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(&lock_path)
+            .unwrap();
+        let error = fs::File::open(&lock_path).unwrap_err();
+        assert_ne!(error.kind(), io::ErrorKind::NotFound);
+        fs::write(
+            slot.dir().join(INFO_FILE),
+            serde_json::to_vec(&info("monitor:second")).unwrap(),
+        )
+        .unwrap();
+        slot.request_stop("monitor:second").unwrap();
+
+        assert_eq!(claim.named_lock_matches(), None);
+        assert!(!claim.slot_lost());
+        drop(claim);
+        assert_eq!(slot.read_info(), Some(info("monitor:second")));
+        assert!(slot.stop_requested_for("monitor:second"));
+        drop(replacement);
     }
 
     fn info(owner: &str) -> MonitorInfo {
