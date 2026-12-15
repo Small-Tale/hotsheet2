@@ -960,7 +960,11 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
     throw new Error('--host-only cannot be combined with --budget.');
   const state = collect(repo, baseRef);
   const edgePreview = edgePreviewForRepo(repo, state.base, state.changes);
-  const profile = options.profile ?? readTicketProfile(repo, { ticket: options.ticket, dirty: state.dirty });
+  const profile =
+    options.profile ??
+    readTicketProfile(repo, {
+      ticket: options.ticket, dirty: state.dirty, observeBreaker: !options.hostOnly, persistBreaker: false,
+    });
   if (options.tier && profile.ticket && options.tier !== profile.tier)
     throw new Error(`--tier ${options.tier} conflicts with ${profile.ticket} tag tier:${profile.tier}.`);
   const tier = options.tier ?? profile?.tier ?? 'T1';
@@ -1105,6 +1109,8 @@ export function prepare(repo, baseRef, full = false, versions, options = {}) {
   // HS2-Q5XAAK: discovery explains the plan but does not change the verified inputs.
   const profileIdentity = { ...profile };
   delete profileIdentity.reason;
+  delete profileIdentity.ciFirstRecovery;
+  delete profileIdentity.ciFirstObservedMain;
   const context = {
     version: 2,
     base: state.base,
@@ -1318,7 +1324,16 @@ export function runGate(options = {}) {
     const initial = collect(repo, base);
     const common = resolve(repo, git(repo, ['rev-parse', '--git-common-dir']));
     const cache = join(common, 'hotsheet-local-gate');
-    const resolved = profile ?? readTicketProfile(repo, { ticket, dirty: initial.dirty });
+    const resolved = profile ?? readTicketProfile(repo, {
+      ticket, dirty: initial.dirty, observeBreaker: !hostOnly, persistBreaker: !inspect,
+    });
+    if (resolved.developmentStrategy?.ci_first_circuit_breaker) {
+      selection = { ...selection, profile: resolved };
+      if (!inspect && resolved.ciFirstRecovery)
+        log(
+          `CI First recovery (HS2-KW2R9T): ${resolved.ciFirstRecovery} A reviewed plan and exact-tree receipt are required.`,
+        );
+    }
     const manifest = testPlan
       ? JSON.parse(readFileSync(resolve(repo, testPlan), 'utf8'))
       : storedTestPlan(cache, { tree: initial.tree, base: initial.base, ticket: resolved.ticket, host_only: hostOnly });

@@ -2552,6 +2552,7 @@ function strategyFixture(selection, settings = {}) {
   const f = fixture();
   for (const path of [
     'scripts/browser-engines.mjs',
+    'scripts/ci-first-breaker.mjs',
     'scripts/gate-browser-scope.mjs',
     'scripts/gate-ticket-profile.mjs',
     'scripts/gate-budget.mjs',
@@ -2612,6 +2613,124 @@ test('HS2-ZGS7JP CI First pushes main without a full-gate receipt, keeping the r
     commit(f.repo, 'diverged', f.env);
     assert.notEqual(spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env: f.env, encoding: 'utf8' }).status, 0);
     assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), head, 'a non-fast-forward never lands');
+  } finally {
+    f.dispose();
+  }
+});
+
+test('HS2-KW2R9T a red CI First breaker requires the receipt until a covering green run', ROOT_TEST_OPTIONS, () => {
+  const f = strategyFixture(selectionFor('ci-first'));
+  try {
+    const fakeOrigin = 'https://github.com/synthetic/recovery.git';
+    run('git', ['remote', 'set-url', 'origin', fakeOrigin], f.repo, f.env);
+    run('git', ['config', `url.${f.remote}.insteadOf`, fakeOrigin], f.repo, f.env);
+    const adapter = resolve(f.repo, 'scripts/ci-first-breaker.mjs');
+    const providerFixture = `
+import { readFileSync as readFixture, writeFileSync as writeFixture } from 'node:fs';
+globalThis.fetch = async (url, options) => {
+  if (url.href !== 'https://api.github.com/repos/synthetic/recovery/actions/workflows/ci.yml/runs?branch=main&per_page=100')
+    throw new Error('Unexpected CI endpoint');
+  if (!process.execArgv.includes('--use-bundled-ca') || process.env.NODE_OPTIONS || process.env.NODE_USE_SYSTEM_CA ||
+      options.redirect !== 'error' || process.env.HOTSHEET_TEST_SECRET_SENTINEL)
+    throw new Error('CI child inherited unexpected state');
+  const path = new URL('../.git/ci-fixture.json', import.meta.url);
+  const payload = JSON.parse(readFixture(path, 'utf8'));
+  if (!payload.responses) return new Response(JSON.stringify(payload));
+  const workflow_runs = payload.responses.shift();
+  writeFixture(path, JSON.stringify(payload));
+  return new Response(JSON.stringify({ workflow_runs }));
+};
+`;
+    put(adapter, providerFixture + readFileSync(adapter, 'utf8'));
+    run('git', ['add', '--', 'scripts/ci-first-breaker.mjs'], f.repo, f.env);
+    run('git', ['commit', '-m', 'Synthetic GitHub CI adapter'], f.repo, f.env);
+    put(resolve(f.root, 'bin/gh'), '#!/bin/sh\nexit 99\n', true);
+    const actualGit = run('sh', ['-c', 'command -v git'], f.repo);
+    put(resolve(f.root, 'bin/git'), [
+      '#!/bin/sh',
+      'case "$*" in',
+      '  "--no-replace-objects remote get-url --all origin"|"--no-replace-objects remote get-url --all --push origin")',
+      `    printf '%s\\n' '${fakeOrigin}'; exit 0 ;;`,
+      'esac',
+      `exec "${actualGit}" "$@"`,
+      '',
+    ].join('\n'), true);
+    const push = (env = f.env) => spawnSync('bash', ['scripts/push.sh'], { cwd: f.repo, env, encoding: 'utf8' });
+    const head = () => run('git', ['rev-parse', 'HEAD'], f.repo, f.env);
+    const first = head();
+    assert.equal(push().status, 0);
+    commit(f.repo, 'second-stop', f.env);
+    const second = head();
+    assert.equal(push().status, 0);
+    run('git', ['fetch', 'origin', 'main'], f.repo, f.env);
+    commit(f.repo, 'requires-receipt', f.env);
+    const candidate = head();
+    const updatedAt = new Date().toISOString();
+    const result = (id, head_sha, conclusion) => ({
+      id,
+      head_sha,
+      conclusion,
+      updated_at: updatedAt,
+      name: 'CI',
+      event: 'workflow_dispatch',
+      head_branch: 'main',
+      status: 'completed',
+    });
+    const failures = [result(2, second, 'failure'), result(1, first, 'failure')];
+    const report = (rows) => put(resolve(f.repo, '.git/ci-fixture.json'), JSON.stringify({ workflow_runs: rows }));
+    report(failures);
+    const env = {
+      ...f.env,
+      HOTSHEET_TEST_SECRET_SENTINEL: 'private fixture value outside the CI child',
+      HS2_TEST_SELECTION: JSON.stringify({
+        ...selectionFor('ci-first'),
+        ci_first_circuit_breaker: { max_red_batches: 2, max_red_minutes: 120 },
+      }),
+    };
+    const refused = push(env);
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /Too many distinct main commits have failed full CI/);
+    assert.match(refused.stderr, /No exact-tree gate receipt/);
+    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), second);
+    assert.equal(readWindow(f.repo), null);
+
+    report([result(3, first, 'success'), failures[0]]);
+    const held = push(env);
+    assert.notEqual(held.status, 0);
+    assert.match(held.stderr, /A covering full main CI success is still required/);
+
+    run('bash', ['scripts/check.sh'], f.repo, env);
+    const accepted = push(env);
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.match(accepted.stderr, /CI First recovery \(HS2-KW2R9T\)/);
+    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), candidate);
+
+    commit(f.repo, 'covering-green', f.env);
+    report([result(4, second, 'success'), ...failures]);
+    run('git', ['update-ref', 'refs/remotes/origin/main', second], f.repo, f.env);
+    const stale = push(env);
+    assert.notEqual(stale.status, 0);
+    assert.match(stale.stderr, /Origin main changed after CI First observed it/);
+    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), candidate);
+    run('git', ['fetch', 'origin', 'main'], f.repo, f.env);
+    const resumed = push(env);
+    assert.equal(resumed.status, 0, resumed.stderr);
+    assert.match(resumed.stderr, /pushing main without a full-gate receipt/);
+    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), head());
+    assert.equal(readWindow(f.repo), null);
+
+    const lastPublished = head();
+    run('git', ['fetch', 'origin', 'main'], f.repo, f.env);
+    commit(f.repo, 'red-while-reserved', f.env);
+    put(resolve(f.repo, '.git/ci-fixture.json'), JSON.stringify({ responses: [
+      [result(5, lastPublished, 'success')],
+      [result(7, lastPublished, 'failure'), result(6, candidate, 'failure')],
+    ] }));
+    const changed = push(env);
+    assert.notEqual(changed.status, 0);
+    assert.match(changed.stderr, /CI First publication evidence changed during reservation/);
+    assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), lastPublished);
+    assert.equal(readWindow(f.repo), null);
   } finally {
     f.dispose();
   }

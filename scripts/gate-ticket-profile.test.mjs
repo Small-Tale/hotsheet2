@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
+import { ciFirstBreakerState } from './ci-first-breaker.mjs';
 import {
   bestEffortProfile,
   chooseTicket,
@@ -14,6 +15,7 @@ import {
   readTicketProfile,
   resolveConfiguredDevelopmentStrategy,
   strategyCliCandidates,
+  withCiFirstRecovery,
   withDevelopmentStrategy,
 } from './gate-ticket-profile.mjs';
 import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
@@ -25,6 +27,105 @@ const ticket = (slug, tags = [], claimed_by = null, connection_id = 'git') => ({
   connection_id,
   native_id: slug,
   qualified_id: `${connection_id}:${slug}`,
+});
+
+test(
+  'HS2-KW2R9T trips on distinct failed main commits or elapsed time and resets only on covering green',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const [head, newer, older, baseline] = ['a', 'b', 'c', 'd'].map((char) => char.repeat(40));
+    const now = Date.parse('2026-01-03T02:10:00Z');
+    const limits = { max_red_batches: 2, max_red_minutes: 120 };
+    const row = (databaseId, headSha, conclusion, minutesAgo = 0, overrides = {}) => ({
+      databaseId,
+      headSha,
+      conclusion,
+      updatedAt: new Date(now - minutesAgo * 60_000).toISOString(),
+      workflowName: 'CI',
+      event: 'workflow_dispatch',
+      headBranch: 'main',
+      status: 'completed',
+      ...overrides,
+    });
+    const failed = [row(3, newer, 'failure', 1), row(2, older, 'failure', 2)];
+    const state = (runs) => ciFirstBreakerState(runs, [head, newer, older, baseline], limits, now).status;
+  assert.throws(() => state([]), /No completed qualifying full main CI/);
+  assert.throws(() => state([row(4, head, null, 0, { status: 'pending' })]), /No completed qualifying full main CI/);
+    assert.equal(state(failed), 'tripped');
+    assert.equal(state([row(4, newer, 'failure'), failed[0]]), 'clear', 'the same SHA counts once');
+    assert.equal(state([row(2, older, 'failure', 120)]), 'tripped');
+    assert.equal(state([row(2, older, 'failure', 119)]), 'clear');
+  assert.equal(state([row(4, newer, 'failure'), row(3, newer, 'failure', 120)]), 'tripped',
+    'a failed rerun cannot restart the unresolved elapsed interval');
+    assert.equal(state([...failed, row(5, baseline, 'success')]), 'tripped', 'an older green commit does not cover');
+    assert.equal(
+      state([...failed, row(5, newer, 'success', 5)]),
+      'tripped',
+      'an earlier green for that SHA does not reset',
+    );
+    for (const extra of [
+      { conclusion: 'cancelled' },
+      { status: 'in_progress' },
+      { workflowName: 'CI quick' },
+      { workflowName: 'Platforms' },
+      { headBranch: 'integration' },
+      { event: 'pull_request' },
+    ]) {
+      assert.equal(state([...failed, row(5, head, 'success', 0, extra)]), 'tripped');
+    }
+    assert.equal(
+      state([...failed, row(5, newer, 'success')]),
+      'clear',
+      'newer rerun of the latest red commit covers both',
+    );
+    assert.equal(state([...failed, row(5, head, 'success')]), 'clear');
+  const history = [head, newer, older, baseline];
+  const held = ciFirstBreakerState(failed, history, limits, now).record;
+  const previous = ciFirstBreakerState([row(3, newer, 'failure', 119)], history, limits, now).record;
+  assert.equal(ciFirstBreakerState(
+    [row(3, newer, 'failure')], history, limits, now + 60_000, previous).status, 'tripped',
+    'a GitHub rerun replacing the same run ID retains the recorded red interval');
+  assert.equal(ciFirstBreakerState(
+    [failed[0], row(5, older, 'success')], history, limits, now, held).status, 'tripped');
+  assert.throws(() => ciFirstBreakerState([row(5, older, 'success')], history, limits, now, held),
+    /earlier red main CI result is missing/);
+  assert.deepEqual(ciFirstBreakerState(
+    [row(6, head, 'success'), ...failed], history, limits, now, held), { status: 'clear', record: null });
+    assert.throws(() => state([row(5, 'f'.repeat(40), 'success')]), /no confirmed local main ancestry/);
+  },
+);
+
+test('HS2-KW2R9T shares strict receipt selection on unavailable or tripped CI evidence', ROOT_TEST_OPTIONS, () => {
+  const profile = profileFromTags(ticket('HS2-KW2R9T', ['tier:T2']));
+  const policy = { version: 2, default: 'ci-first' };
+  const breaker = { max_red_batches: 2, max_red_minutes: 120 };
+  const select = (development_strategy) => developmentStrategyFromSettings({ development_strategy });
+  let observed = 0;
+  const input = { ...select({ ...policy, ci_first_circuit_breaker: breaker }) };
+  const decide = (selection, status) =>
+    withCiFirstRecovery('repo', profile, selection, (repo, limits) => {
+      observed++;
+      assert.equal(repo, 'repo');
+      assert.deepEqual(limits, breaker);
+      return { status, reason: 'Synthetic CI history' };
+    });
+  assert.equal(decide(select(policy), 'clear').developmentStrategy.push_without_receipt, true);
+  assert.equal(observed, 0, 'legacy policy never observes CI');
+  for (const status of ['tripped', 'unavailable']) {
+    const strict = decide(input, status);
+    assert.equal(strict.bestEffort, false);
+    assert.equal(strict.tier, 'T2');
+    assert.equal(strict.developmentStrategy.preset, 'ci-first');
+    assert.equal(strict.developmentStrategy.local_gate, 'risk-selected');
+    assert.equal(strict.developmentStrategy.push_without_receipt, false);
+    assert.equal(strict.ciFirstRecovery, 'Synthetic CI history');
+  }
+  assert.equal(decide(input, 'clear').bestEffort, true);
+  assert.equal(observed, 3);
+  assert.throws(
+    () => select({ ...policy, ci_first_circuit_breaker: { ...breaker, max_red_minutes: 0 } }),
+    /thresholds/,
+  );
 });
 
 test('HS2-BF79YX unset policy preserves existing local selection', ROOT_TEST_OPTIONS, () => {

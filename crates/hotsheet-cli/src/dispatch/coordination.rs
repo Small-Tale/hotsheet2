@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Args, Subcommand};
 use hotsheet_cli::coordination::development_strategy::CustomDevelopmentStrategy;
+use hotsheet_cli::coordination::strategy::CircuitBreaker;
 use hotsheet_cli::coordination::{
     Assignment, Authority, CAPABILITIES, Coordinator, DevelopmentPolicy, DevelopmentPreset,
     DirectAssignment, HandoffEvidence, IdentityStatus, IntegrationStrategy, IntegrationSuspension,
@@ -341,6 +342,15 @@ enum CoordinationCmd {
         /// CI First's best-effort local budget in minutes (1-1440; default 10, HS2-ZGS7JP).
         #[arg(long)]
         best_effort_budget_minutes: Option<u32>,
+        /// CI First red commits before receipt-required recovery (HS2-KW2R9T).
+        #[arg(long)]
+        ci_first_max_red_batches: Option<u32>,
+        /// CI First minutes after the first unresolved full CI failure (HS2-KW2R9T).
+        #[arg(long)]
+        ci_first_max_red_minutes: Option<u32>,
+        /// Remove the optional CI First circuit breaker from the shared policy.
+        #[arg(long, conflicts_with_all = ["ci_first_max_red_batches", "ci_first_max_red_minutes"])]
+        clear_ci_first_circuit_breaker: bool,
     },
     /// Add or replace a named version-2 custom policy from a declarative JSON file.
     DevelopmentCustomSet {
@@ -1715,6 +1725,9 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
                 preset,
                 green_main_goal_minutes,
                 best_effort_budget_minutes,
+                ci_first_max_red_batches,
+                ci_first_max_red_minutes,
+                clear_ci_first_circuit_breaker,
             } => DevelopmentPolicy::update(&settings, |policy| {
                 policy.default = *preset;
                 policy.default_custom = None;
@@ -1723,6 +1736,17 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
                 }
                 if let Some(minutes) = best_effort_budget_minutes {
                     policy.best_effort_budget_minutes = Some(*minutes);
+                }
+                if *clear_ci_first_circuit_breaker {
+                    policy.ci_first_circuit_breaker = None;
+                } else if ci_first_max_red_batches.is_some() || ci_first_max_red_minutes.is_some() {
+                    let current = policy.ci_first_circuit_breaker.unwrap_or_default();
+                    policy.ci_first_circuit_breaker = Some(CircuitBreaker {
+                        max_red_batches: ci_first_max_red_batches
+                            .unwrap_or(current.max_red_batches),
+                        max_red_minutes: ci_first_max_red_minutes
+                            .unwrap_or(current.max_red_minutes),
+                    });
                 }
                 Ok(())
             })?,
@@ -1781,8 +1805,8 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
                 staging_branch,
             } => {
                 let breaker = (max_red_batches.is_some() || max_red_minutes.is_some()).then(|| {
-                    let defaults = hotsheet_cli::coordination::strategy::CircuitBreaker::default();
-                    hotsheet_cli::coordination::strategy::CircuitBreaker {
+                    let defaults = CircuitBreaker::default();
+                    CircuitBreaker {
                         max_red_batches: max_red_batches.unwrap_or(defaults.max_red_batches),
                         max_red_minutes: max_red_minutes.unwrap_or(defaults.max_red_minutes),
                     }

@@ -94,6 +94,29 @@ describe('strategy response schemas (HS2-NXF9H7)', () => {
     ).toThrow(ServerResponseShapeError);
   });
 
+  it('accepts and validates the CI First circuit breaker on both policy fields (HS2-KW2R9T)', () => {
+    const breaker = { max_red_batches: 2, max_red_minutes: 120 };
+    const policy = { ...developmentReport.policy, ci_first_circuit_breaker: breaker };
+    const effective = { ...developmentReport.effective, ci_first_circuit_breaker: breaker };
+    const report = parseDevelopmentStrategyReport({ ...developmentReport, policy, effective });
+    expect(report.policy.ci_first_circuit_breaker).toEqual(breaker);
+    expect(report.effective.ci_first_circuit_breaker).toEqual(breaker);
+    expect(() =>
+      parseDevelopmentStrategyReport({
+        ...developmentReport,
+        policy: { ...policy, ci_first_circuit_breaker: { ...breaker, max_red_batches: 0 } },
+        effective,
+      }),
+    ).toThrow(ServerResponseShapeError);
+    expect(() =>
+      parseDevelopmentStrategyReport({
+        ...developmentReport,
+        policy,
+        effective: { ...effective, ci_first_circuit_breaker: { ...breaker, max_red_minutes: 1.5 } },
+      }),
+    ).toThrow(ServerResponseShapeError);
+  });
+
   it('rejects invalid custom strategy values and fractional budgets', () => {
     expect(() =>
       parseDevelopmentStrategyReport({

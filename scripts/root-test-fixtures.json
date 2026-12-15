@@ -70,6 +70,7 @@
     "package-lock.json": ["release-version"],
     "package.json": ["release-version"],
     "release.json": ["release-version"],
+    "scripts/ci-first-breaker.mjs": ["gate-ticket-profile", "main-integration-window"],
     "scripts/ci-failure-attribution.mjs": ["ci-failure-attribution"],
     "scripts/ci-failure-attribution.test.mjs": ["ci-failure-attribution", "script-test-temp-cleanup"],
     "scripts/ci-failure-parse.mjs": ["ci-failure-attribution", "ci-failure-parse", "platform-failure-report"],

@@ -207,6 +207,7 @@ export interface DevelopmentStrategyPolicy {
   green_main_goal_minutes: number;
   /** CI First's best-effort local budget; absent means 10 minutes (HS2-ZGS7JP). */
   best_effort_budget_minutes?: number;
+  ci_first_circuit_breaker?: { max_red_batches: number; max_red_minutes: number };
   default_custom?: string;
   custom: Partial<Record<string, CustomDevelopmentStrategy>>;
 }
@@ -223,6 +224,7 @@ export interface DevelopmentStrategyReport {
     green_main_goal_minutes: number | null;
     /** Present only for CI First's best-effort local gate. */
     local_budget_minutes?: number;
+    ci_first_circuit_breaker?: DevelopmentStrategyPolicy['ci_first_circuit_breaker'];
     /** HS2-ZGS7JP: true only for CI First, whose covering main CI run is the gate. */
     push_without_receipt: boolean;
   };

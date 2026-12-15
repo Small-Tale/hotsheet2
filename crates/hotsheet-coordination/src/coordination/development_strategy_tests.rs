@@ -2,9 +2,46 @@
 
 use super::development_strategy::*;
 use super::strategy::{
-    IntegrationStrategy, STRATEGY_POLICY_SETTING, StrategyPolicy, StrategyPolicyError,
+    CircuitBreaker, IntegrationStrategy, STRATEGY_POLICY_SETTING, StrategyPolicy,
+    StrategyPolicyError,
 };
 use hotsheet_ticketing::{Scope, Settings};
+
+#[test]
+fn hs2_kw2r9t_ci_first_breaker_is_validated_and_only_resolves_for_ci_first() {
+    let breaker = CircuitBreaker {
+        max_red_batches: 3,
+        max_red_minutes: 45,
+    };
+    let mut policy = DevelopmentPolicy {
+        configured: true,
+        default: DevelopmentPreset::CiFirst,
+        ci_first_circuit_breaker: Some(breaker),
+        ..DevelopmentPolicy::default()
+    };
+    let integration = StrategyPolicy::default();
+    assert_eq!(
+        policy
+            .resolve(&integration, None, None)
+            .unwrap()
+            .ci_first_circuit_breaker,
+        Some(breaker)
+    );
+    assert_eq!(
+        policy
+            .resolve(&integration, None, Some(DevelopmentPreset::TicketAssured))
+            .unwrap()
+            .ci_first_circuit_breaker,
+        None
+    );
+    for (count, minutes) in [(0, 45), (101, 45), (3, 0), (3, 10_081)] {
+        policy.ci_first_circuit_breaker = Some(CircuitBreaker {
+            max_red_batches: count,
+            max_red_minutes: minutes,
+        });
+        assert!(policy.validate().is_err());
+    }
+}
 
 fn overlapping_edits<T: Send, U: Send>(
     enter_first: impl FnOnce(&dyn Fn()) -> T + Send,
@@ -504,6 +541,7 @@ fn hs2_bf79yx_every_preset_round_trips_in_shared_settings() {
             default: preset,
             green_main_goal_minutes: 420,
             best_effort_budget_minutes: None,
+            ci_first_circuit_breaker: None,
             configured: true,
             custom: Default::default(),
             default_custom: None,

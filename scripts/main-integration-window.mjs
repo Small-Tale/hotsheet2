@@ -1178,7 +1178,13 @@ export async function effectiveStrategy(repo, options) {
   const { readTicketProfile } = await import('./gate-ticket-profile.mjs');
   const index = options.gateArgs.indexOf('--ticket');
   const ticket = index < 0 ? undefined : options.gateArgs[index + 1];
-  return readTicketProfile(repo, { ticket }).developmentStrategy ?? null;
+  const profile = readTicketProfile(repo, { ticket });
+  const selection = profile.developmentStrategy;
+  return selection ? {
+    ...selection,
+    ciFirstRecovery: profile.ciFirstRecovery,
+    ciFirstObservedMain: profile.ciFirstObservedMain,
+  } : null;
 }
 
 /**
@@ -1199,6 +1205,15 @@ export async function ciFirstPush(repo, options, resolveStrategy = effectiveStra
     options.strategyError = error.message;
     console.warn(`Development strategy unavailable; a full-gate receipt is required: ${error.message}`);
     return false;
+  }
+  if (selection?.ciFirstRecovery)
+    console.warn(`CI First recovery (HS2-KW2R9T): ${selection.ciFirstRecovery} An exact-tree receipt is required.`);
+  if (selection?.ci_first_circuit_breaker && selection.push_without_receipt === true) {
+    if (options.remote !== 'origin' || !selection.ciFirstObservedMain) {
+      console.warn('CI First recovery (HS2-KW2R9T) requires the observed origin main tip for receipt-free publication.');
+      return false;
+    }
+    options.ciFirstObservedMain = selection.ciFirstObservedMain;
   }
   return selection?.preset === 'ci-first' && selection.push_without_receipt === true;
 }
@@ -1281,6 +1296,8 @@ export async function pushMain(repo, args) {
   try {
     authority(repo, window.value);
     const before = await preflight(repo, window.value, control.signal, managed);
+    if (options.ciFirstObservedMain && options.ciFirstObservedMain !== before)
+      throw new Error('Origin main changed after CI First observed it (HS2-KW2R9T). Fetch main and retry.');
     const journalBase = options.gateArgs[options.gateArgs.indexOf('--base') + 1];
     if (batchJournal && (before !== journalBase || before === window.value.head))
       throw new Error('Batch journal requires the exact previous origin/main before publishing');
@@ -1299,7 +1316,16 @@ export async function pushMain(repo, args) {
     }
     authority(repo, window.value);
     const oldTip = await preflight(repo, window.value, control.signal, managed);
+    if (options.ciFirstObservedMain && options.ciFirstObservedMain !== oldTip)
+      throw new Error('Origin main changed after CI First observed it (HS2-KW2R9T). Fetch main and retry.');
     check();
+    if (options.ciFirstObservedMain) {
+      // The writer reservation can wait on another integration. Confirm recovery
+      // again before any publication work trusts the reserved receipt-free bit.
+      if (!(await ciFirstPush(repo, options)) || options.ciFirstObservedMain !== oldTip)
+        throw new Error('CI First publication evidence changed during reservation (HS2-KW2R9T). Replan before pushing.');
+      check();
+    }
     let journal;
     if (batchJournal) {
       if (oldTip !== journalBase) throw new Error('Origin/main moved while the batch smoke gate ran');

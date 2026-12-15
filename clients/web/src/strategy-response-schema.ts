@@ -62,6 +62,7 @@ export const developmentStrategyReportSchema = looseObject({
     default: preset,
     green_main_goal_minutes: goal,
     best_effort_budget_minutes: budget.optional(),
+    ci_first_circuit_breaker: circuitBreaker.optional(),
     default_custom: z.string().optional(),
     custom: z
       .record(z.string(), customDevelopmentStrategy)
@@ -78,6 +79,7 @@ export const developmentStrategyReportSchema = looseObject({
     attribute_red_ci_before_completion: z.boolean(),
     green_main_goal_minutes: goal.nullable().default(null),
     local_budget_minutes: budget.optional(),
+    ci_first_circuit_breaker: circuitBreaker.optional(),
     push_without_receipt: z.boolean(),
   }),
   presets: z.array(preset),

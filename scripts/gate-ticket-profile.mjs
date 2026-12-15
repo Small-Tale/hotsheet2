@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
+import { observeCiFirstBreaker, validateCiFirstBreaker } from './ci-first-breaker.mjs';
 import { parseBudget } from './gate-budget.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
 
@@ -150,6 +151,7 @@ export function developmentStrategyFromSettings(settings, { session, ticket } = 
             'default',
             'green_main_goal_minutes',
             'best_effort_budget_minutes',
+            'ci_first_circuit_breaker',
             'default_custom',
             'custom',
           ].includes(key),
@@ -163,6 +165,7 @@ export function developmentStrategyFromSettings(settings, { session, ticket } = 
       throw new Error('Invalid development_strategy green-main goal');
     if (policy.best_effort_budget_minutes !== undefined && !validBudgetMinutes(policy.best_effort_budget_minutes))
       throw new Error('Invalid development_strategy best-effort budget');
+    if (policy.ci_first_circuit_breaker !== undefined) validateCiFirstBreaker(policy.ci_first_circuit_breaker);
     if (policy.version === 1 && (policy.default_custom !== undefined || policy.custom !== undefined))
       throw new Error('Version 1 development_strategy cannot contain custom strategies');
     const definitions = policy.custom ?? {};
@@ -200,6 +203,7 @@ export function developmentStrategyFromSettings(settings, { session, ticket } = 
       ? {
           local_gate: 'best-effort',
           local_budget_minutes: policy?.best_effort_budget_minutes ?? DEFAULT_BEST_EFFORT_BUDGET_MINUTES,
+          ...(policy?.ci_first_circuit_breaker ? { ci_first_circuit_breaker: policy.ci_first_circuit_breaker } : {}),
           push_without_receipt: true,
         }
       : {}),
@@ -282,6 +286,25 @@ export function withResolvedDevelopmentStrategy(profile, selection) {
   };
 }
 
+/** HS2-KW2R9T: ordinary CI First admission and the local gate share one recovery decision. */
+export function withCiFirstRecovery(repo, profile, selection, observe = observeCiFirstBreaker, persist = true) {
+  const limits = selection?.ci_first_circuit_breaker;
+  if (limits === undefined) return withResolvedDevelopmentStrategy(profile, selection);
+  validateCiFirstBreaker(limits);
+  if (selection.preset !== 'ci-first' || selection.local_gate !== 'best-effort')
+    throw new Error('CI First breaker thresholds require an effective CI First gate.');
+  const verdict = observe(repo, limits, { persist });
+  if (verdict.status === 'clear')
+    return { ...withResolvedDevelopmentStrategy(profile, selection), ciFirstObservedMain: verdict.main };
+  const strict = { ...selection, local_gate: 'risk-selected', push_without_receipt: false };
+  delete strict.local_budget_minutes;
+  return {
+    ...withResolvedDevelopmentStrategy(profile, strict),
+    bestEffort: false,
+    ciFirstRecovery: verdict.reason,
+  };
+}
+
 function realOrUndefined(path) {
   try {
     return realpathSync(path);
@@ -325,6 +348,7 @@ export function resolveConfiguredDevelopmentStrategy(
   settings,
   run = execFileSync,
   candidates = strategyCliCandidates(repo),
+  { observeBreaker = true, persistBreaker = true } = {},
 ) {
   if (settings.development_strategy === undefined) return withDevelopmentStrategy(profile, settings);
   const tags = profile.tags ?? [];
@@ -353,7 +377,9 @@ export function resolveConfiguredDevelopmentStrategy(
       failures.push(`${binary}: ${error.stderr?.toString().trim() || error.message}`);
       continue;
     }
-    return withResolvedDevelopmentStrategy(profile, JSON.parse(stdout));
+    const selection = JSON.parse(stdout);
+    if (observeBreaker) return withCiFirstRecovery(repo, profile, selection, observeCiFirstBreaker, persistBreaker);
+    return withResolvedDevelopmentStrategy(profile, selection);
   }
   const requested = ticket ?? session ?? settings.development_strategy?.default ?? 'the project default';
   throw new Error(
@@ -443,12 +469,17 @@ export function linkedGitConnections(connections, stores) {
 
 export function readTicketProfile(
   repo,
-  { ticket: explicit, workerId = process.env.HOTSHEET_WORKER_ID, dirty = false } = {},
+  {
+    ticket: explicit, workerId = process.env.HOTSHEET_WORKER_ID, dirty = false,
+    observeBreaker = true, persistBreaker = true,
+  } = {},
 ) {
   const project = projectTicketRoot(repo);
   const selected = (profile) => {
     const settings = projectSettings(repo);
-    return resolveConfiguredDevelopmentStrategy(repo, profile, settings);
+    return resolveConfiguredDevelopmentStrategy(repo, profile, settings, undefined, undefined, {
+      observeBreaker, persistBreaker,
+    });
   };
   if (!existsSync(join(project, '.hotsheet2/store'))) {
     if (explicit) throw new Error(`--ticket ${explicit} cannot be resolved: no linked ticket source.`);

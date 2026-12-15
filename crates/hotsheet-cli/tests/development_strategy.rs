@@ -18,6 +18,45 @@ fn run(project: &std::path::Path, args: &[&str]) -> std::process::Output {
 }
 
 #[test]
+fn hs2_kw2r9t_cli_configures_preserves_and_clears_the_ci_first_breaker() {
+    let project = tempfile::tempdir().unwrap();
+    let set = |flags: &[&str]| {
+        let mut args = vec!["development-strategy-set", "--preset", "ci-first"];
+        args.extend_from_slice(flags);
+        run(project.path(), &args)
+    };
+    let configured = set(&[
+        "--ci-first-max-red-batches",
+        "3",
+        "--ci-first-max-red-minutes",
+        "60",
+    ]);
+    assert!(
+        configured.status.success(),
+        "{}",
+        String::from_utf8_lossy(&configured.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&configured.stdout).unwrap();
+    let expected = serde_json::json!({"max_red_batches": 3, "max_red_minutes": 60});
+    assert_eq!(value["policy"]["ci_first_circuit_breaker"], expected);
+    assert_eq!(value["effective"]["ci_first_circuit_breaker"], expected);
+    assert!(!set(&["--ci-first-max-red-minutes", "0"]).status.success());
+    let unchanged = set(&["--best-effort-budget-minutes", "8"]);
+    assert!(unchanged.status.success());
+    let unchanged: serde_json::Value = serde_json::from_slice(&unchanged.stdout).unwrap();
+    assert_eq!(unchanged["policy"]["ci_first_circuit_breaker"], expected);
+    let cleared = set(&["--clear-ci-first-circuit-breaker"]);
+    assert!(cleared.status.success());
+    let cleared: serde_json::Value = serde_json::from_slice(&cleared.stdout).unwrap();
+    assert!(cleared["policy"].get("ci_first_circuit_breaker").is_none());
+    assert!(
+        cleared["effective"]
+            .get("ci_first_circuit_breaker")
+            .is_none()
+    );
+}
+
+#[test]
 fn hs2_bf79yx_cli_reads_validates_updates_and_resolves_shared_policy() {
     let project = tempfile::tempdir().unwrap();
     let project = project.path();

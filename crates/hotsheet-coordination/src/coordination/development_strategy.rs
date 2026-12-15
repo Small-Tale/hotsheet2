@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::strategy::{
-    IntegrationStrategy, PolicyResult, StrategyPolicy, StrategyPolicyError, validate_staging_branch,
+    CircuitBreaker, IntegrationStrategy, PolicyResult, StrategyPolicy, StrategyPolicyError,
+    validate_staging_branch,
 };
 
 pub const DEVELOPMENT_POLICY_SETTING: &str = "development_strategy";
@@ -212,6 +213,9 @@ pub struct DevelopmentPolicy {
     /// CI First's best-effort local budget in minutes (1-1440; default 10, HS2-ZGS7JP).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub best_effort_budget_minutes: Option<u32>,
+    /// Require a local receipt while opted-in CI First is above either red limit (HS2-KW2R9T).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci_first_circuit_breaker: Option<CircuitBreaker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_custom: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -233,6 +237,7 @@ impl Default for DevelopmentPolicy {
             default: DevelopmentPreset::TicketAssured,
             green_main_goal_minutes: DEFAULT_GREEN_MAIN_GOAL_MINUTES,
             best_effort_budget_minutes: None,
+            ci_first_circuit_breaker: None,
             default_custom: None,
             custom: BTreeMap::new(),
             configured: false,
@@ -266,6 +271,9 @@ pub struct DevelopmentSelection {
     /// The best-effort local budget in minutes; present only for the best-effort gate.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_budget_minutes: Option<u32>,
+    /// Thresholds for the gate and push to evaluate against exact full main CI.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ci_first_circuit_breaker: Option<CircuitBreaker>,
     /// HS2-ZGS7JP: `scripts/push.sh` may push to main without a full-gate receipt.
     pub push_without_receipt: bool,
 }
@@ -297,6 +305,9 @@ impl DevelopmentPolicy {
             return Err(StrategyPolicyError::Invalid(
                 "best-effort local budget must be 1-1440 minutes".into(),
             ));
+        }
+        if let Some(breaker) = self.ci_first_circuit_breaker {
+            breaker.validate()?;
         }
         if self.version == 1 && (self.default_custom.is_some() || !self.custom.is_empty()) {
             return Err(StrategyPolicyError::Invalid(
@@ -426,6 +437,7 @@ impl DevelopmentPolicy {
                 self.best_effort_budget_minutes
                     .unwrap_or(DEFAULT_BEST_EFFORT_BUDGET_MINUTES)
             }),
+            ci_first_circuit_breaker: self.ci_first_circuit_breaker.filter(|_| ci_first),
             push_without_receipt: ci_first,
         })
     }
