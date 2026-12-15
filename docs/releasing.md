@@ -77,6 +77,9 @@ requires review of native-library distribution obligations. Generating an
 inventory is not legal or native-install acceptance.
 
 `build-record.json` records final hashes and only checks actually performed.
+Apple app and headless executable verification passes the exact team and
+Developer ID requirement inline to `codesign`; a failed requirement aborts
+preparation (HS2-5KDGMJ).
 Clean install, upgrade, complete sidecar flow, license review, Linux baseline,
 and clean-account checks remain pending until witnessed. Preserve the prepared
 bytes for those checks; do not rebuild for each linked ticket. A failed build

@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { APPLE_RELEASE_IDENTITY, binaryArchitecture, nativeAcceptanceTemplate, nativePrepareInvocation, nativeReleasePlan, notarizeReleaseDmg } from './release-native.mjs';
+import { APPLE_RELEASE_IDENTITY, binaryArchitecture, nativeAcceptanceTemplate, nativePrepareInvocation, nativeReleasePlan, notarizeReleaseDmg, verifyAppleDeveloperId } from './release-native.mjs';
 import { ROOT_TEST_OPTIONS } from './root-test-options.mjs';
+
+test('HS2-5KDGMJ Apple signer verification passes an inline requirement and preserves rejection', ROOT_TEST_OPTIONS, () => {
+  for (const path of ['Synthetic Hot Sheet.app', 'runtime/bin/hotsheet-cli']) {
+    let calls = 0;
+    verifyAppleDeveloperId(path, (file, args, options) => {
+      calls += 1;
+      assert.equal(file, 'codesign');
+      assert.deepEqual(args.slice(0, 2), ['--verify', '--strict']);
+      assert.equal(args.length, 4);
+      assert.equal(args[2], '-R=anchor apple generic and certificate leaf[subject.OU] = "5S45RN2WP9" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists');
+      assert.equal(args[3], path, 'paths with spaces remain one argument');
+      assert.equal(options.stdio, 'inherit');
+    });
+    assert.equal(calls, 1);
+    const rejected = new Error('Synthetic wrong publisher');
+    assert.throws(() => verifyAppleDeveloperId(path, () => { throw rejected; }), (error) => error === rejected);
+  }
+});
 
 test('HS2-Y17V12 Windows preparation launches npm through Node or the command interpreter', ROOT_TEST_OPTIONS, () => {
   assert.deepEqual(nativePrepareInvocation('linux', {}), { file: 'npm', args: ['run', 'desktop:prepare'] });

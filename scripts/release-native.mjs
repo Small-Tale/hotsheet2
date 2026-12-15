@@ -4,6 +4,11 @@ import { releaseVersion } from './release-version.mjs';
 
 export const APPLE_RELEASE_IDENTITY = 'Developer ID Application: Small Tale, Inc. (5S45RN2WP9)';
 
+export function verifyAppleDeveloperId(path, run) {
+  // HS2-5KDGMJ: without the leading equals, codesign reads a requirement file.
+  run('codesign', ['--verify', '--strict', '-R=anchor apple generic and certificate leaf[subject.OU] = "5S45RN2WP9" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists', path], { stdio: 'inherit' });
+}
+
 export function nativePrepareInvocation(platform = process.platform, environment = process.env, node = process.execPath) {
   const args = ['run', 'desktop:prepare'];
   if (platform !== 'win32') return { file: 'npm', args };

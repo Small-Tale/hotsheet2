@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { desktopNodeRuntime, desktopTarget } from '../clients/web/scripts/desktop-node-runtime.mjs';
 import { assetDigest, expectedReleaseAssets } from './release-artifact-manifest.mjs';
-import { binaryArchitecture, nativeAcceptanceTemplate, nativePrepareInvocation, nativeReleasePlan, notarizeReleaseDmg } from './release-native.mjs';
+import { binaryArchitecture, nativeAcceptanceTemplate, nativePrepareInvocation, nativeReleasePlan, notarizeReleaseDmg, verifyAppleDeveloperId } from './release-native.mjs';
 import { releaseLicenseInventory } from './release-licenses.mjs';
 import { versionChanges } from './release-version.mjs';
 import { withoutGitRepositoryEnv } from '../clients/web/scripts/repository-env.mjs';
@@ -86,7 +86,7 @@ export function buildReleaseArtifacts(argv, { root = process.cwd(), command = ex
       run('spctl', ['--assess', '--type', 'open', '--context', 'context:primary-signature', candidates[0]], { stdio: 'inherit' });
       const app = join(bundleRoot, 'macos/Hot Sheet 2.app');
       run('codesign', ['--verify', '--deep', '--strict', app], { stdio: 'inherit' });
-      run('codesign', ['--verify', '--strict', '-R', 'anchor apple generic and certificate leaf[subject.OU] = "5S45RN2WP9" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists', app], { stdio: 'inherit' });
+      verifyAppleDeveloperId(app, run);
       record.verification.checks.notarized = 'passed'; record.verification.checks.stapled = 'passed';
     } else if (plan.os === 'windows') {
       run('signtool', ['verify', '/pa', '/all', candidates[0]], { stdio: 'inherit' });
@@ -103,7 +103,7 @@ export function buildReleaseArtifacts(argv, { root = process.cwd(), command = ex
       if (actual.os !== plan.os || actual.arch !== plan.arch) throw new Error('Packaged executable architecture does not match its target.');
       if (plan.os === 'macos') {
         run('codesign', ['--force', '--sign', environment.APPLE_SIGNING_IDENTITY, '--options', 'runtime', '--timestamp', ...(executable === join(bin, 'node') ? ['--entitlements', join(web, 'src-tauri/Entitlements.plist')] : []), executable], { stdio: 'inherit' });
-        run('codesign', ['--verify', '--strict', '-R', 'anchor apple generic and certificate leaf[subject.OU] = "5S45RN2WP9" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists', executable], { stdio: 'inherit' });
+        verifyAppleDeveloperId(executable, run);
       }
     }
     for (const name of ['hotsheet-cli', 'hotsheet-server', 'hotsheet-migrate', 'hotsheet-mcp']) {
