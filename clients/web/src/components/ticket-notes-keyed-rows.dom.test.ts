@@ -2,7 +2,7 @@ import { mount, signal } from 'kerfjs';
 import { html } from 'kerfjs/html';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { TicketNoteWindows, wireTicketNoteWindows } from '../ticket-note-window';
+import { scopedTicketNoteKey, TicketNoteWindows, wireTicketNoteWindows } from '../ticket-note-window';
 import type { NoteCardProps } from './note-card';
 import { TicketFieldConflict } from './ticket-field-conflict';
 import { TicketNotes } from './ticket-notes';
@@ -120,6 +120,57 @@ it('HS2-7G2YV1 keeps a targeted grouped note and an older edit in the owning win
   expect(windows.open('reader', 'fixture:another-ticket').data.peek().target).toBeUndefined();
   windows.close('detached-reader');
   expect(windows.current('detached-reader', 'fixture:ticket')).toBeUndefined();
+});
+
+it('HS2-VDA8XX clears inspector and reader note windows on disposal', () => {
+  const notes = Array.from({ length: 63 }, (_value, index) => note(String(index + 1)));
+  const inspectorTicket = scopedTicketNoteKey('local-checkout', 'SYN-1');
+  const readerTicket = scopedTicketNoteKey('remote-checkout', 'SYN-1');
+  const windows = new TicketNoteWindows();
+  const oldInspector = windows.open('inspector', inspectorTicket);
+  const oldReader = windows.open('detached-reader', readerTicket);
+  windows.reveal(oldReader.scope, oldReader.ticket, '1');
+  const inspector = signal(oldInspector);
+  const reader = signal(oldReader);
+  const root = mountNotes(
+    () =>
+      html`<div>
+        ${TicketNotes({ notes, listKey: 'notes/inspector-reset', noteWindow: inspector.value })}
+        ${TicketNotes({ notes, listKey: 'notes/reader-reset', noteWindow: reader.value })}
+      </div>`,
+  );
+  const stop = wireTicketNoteWindows(root, windows);
+  function showEarlier(scope: string) {
+    const button = root.querySelector<HTMLButtonElement>(
+      `[data-action="show-earlier-ticket-notes"][data-note-window-scope="${scope}"]`,
+    );
+    if (!button) throw new Error(`Missing earlier notes control for ${scope}`);
+    return button;
+  }
+
+  try {
+    showEarlier(oldInspector.scope).click();
+    const previousInspectorData = oldInspector.data.peek();
+    expect(previousInspectorData.revealed).toHaveLength(50);
+    expect(oldReader.data.peek()).toEqual({ target: '1' });
+    const staleButton = showEarlier(oldInspector.scope);
+
+    windows.reset();
+    expect(windows.current(oldInspector.scope, inspectorTicket)).toBeUndefined();
+    expect(windows.current(oldReader.scope, readerTicket)).toBeUndefined();
+    staleButton.click();
+    expect(oldInspector.data.peek()).toBe(previousInspectorData);
+
+    inspector.value = windows.open(oldInspector.scope, inspectorTicket);
+    reader.value = windows.open(oldReader.scope, readerTicket);
+    expect(inspector.value.data.peek()).toEqual({});
+    expect(reader.value.data.peek()).toEqual({});
+    showEarlier(inspector.value.scope).click();
+    expect(inspector.value.data.peek().revealed).toHaveLength(50);
+    expect(reader.value.data.peek()).toEqual({});
+  } finally {
+    stop();
+  }
 });
 
 it('HS2-0BGD46 renders no unchanged notes and morphs an immutable refresh in place', () => {
