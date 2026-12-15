@@ -4571,6 +4571,8 @@ identity and real-store persistence assertions still run in full.
 
 ### Read-only AI setup diagnosis (HS2-9N8KVR)
 
+`crates/hotsheet-cli/tests/setup_diagnose_registry.rs # HS2-84WVZP` verifies that the real CLI predicts the linked checkout worklist and the physical Git common exclude without changing the registered fixture. Updating only its private exclude clears that prediction while retaining the worklist prediction.
+
 HS2-Q939Y2 extends `setup_diagnose_is_read_only_and_predicts_refresh_paths` to check byte-identical checkout and store trees when the source store has a missing or incomplete managed `.gitignore`.
 
 `crates/hotsheet-cli/tests/cli.rs # setup_diagnose_is_read_only_and_predicts_refresh_paths` also covers managed source-store ignores (HS2-WFZA0E). Missing or incomplete files receive one planned write per canonical store, including a shared store and another linked source. Preview preserves all fixture bytes. Ordinary refresh preserves custom rules and produces the predicted updates. Completed ignores receive no write in the plan.
