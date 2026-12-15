@@ -2024,6 +2024,16 @@ fn hs2_17abm2_cancelling_stops_a_running_step_and_records_cancelled() {
         )
         .unwrap();
     assert_eq!(started.result.state, ValidationState::Running);
+    // The result can be Running before the process has written its first marker.
+    let starts_path = Path::new(&m.target.root).join("starts");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !std::fs::read_to_string(&starts_path).is_ok_and(|marker| marker == "x\n") {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the first step never recorded exactly one start"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     // An anonymous caller is refused before the host is told anything.
     assert!(
         m.runtime
@@ -2098,7 +2108,7 @@ fn hs2_17abm2_cancelling_stops_a_running_step_and_records_cancelled() {
         .unwrap();
     assert_eq!(rerun.result, cancelled.result);
     let starts = || {
-        std::fs::read_to_string(Path::new(&m.target.root).join("starts"))
+        std::fs::read_to_string(&starts_path)
             .unwrap()
             .lines()
             .count()
