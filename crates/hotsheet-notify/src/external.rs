@@ -264,7 +264,8 @@ choices = ["compact", "full"]
     fn plugin_dir() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(MANIFEST), MANIFEST_TEXT).unwrap();
-        std::fs::write(dir.path().join("send.sh"), "#!/bin/sh\n").unwrap();
+        // HS2-CWSF4K: the runner records this file's path without executing its contents.
+        std::fs::write(dir.path().join("send.sh"), b"initial fixture\n").unwrap();
         std::fs::create_dir(dir.path().join("conf")).unwrap();
         std::fs::write(dir.path().join("conf/x.json"), "{}").unwrap();
         dir
@@ -368,7 +369,7 @@ choices = ["compact", "full"]
             ExternalNotifier::load_with_runner(dir.path(), Arc::new(RecordingRunner::succeeding()))
                 .unwrap();
         assert_eq!(n.content_digest().unwrap().unwrap(), first);
-        std::fs::write(dir.path().join("send.sh"), "#!/bin/sh\necho changed\n").unwrap();
+        std::fs::write(dir.path().join("send.sh"), b"edited fixture\n").unwrap();
         let edited = plugin_digest(dir.path()).unwrap();
         assert_ne!(edited, first, "an edited file changes the digest");
         std::fs::write(dir.path().join("conf/extra.js"), "x").unwrap();
