@@ -43,8 +43,23 @@ pub fn replace(settings: &Settings, views: &[SavedView]) -> Result<(), SettingsE
     settings.set(SETTINGS_KEY, serde_json::json!(views), Scope::Shared)
 }
 
+/// A saved-view definition refused before saving.
+#[derive(Debug, Eq, PartialEq, thiserror::Error)]
+pub enum SavedViewValidationError {
+    #[error("view ids must be 1–64 letters, numbers, or hyphens")]
+    InvalidId,
+    #[error("view names must be 1–80 characters")]
+    InvalidName,
+    #[error("view queries must be 1–2000 characters")]
+    InvalidQuery,
+    #[error("view ids must be unique")]
+    DuplicateId,
+    #[error("view names must be unique")]
+    DuplicateName,
+}
+
 /// Check ids, names, and queries before saving.
-pub fn validate(views: &[SavedView]) -> Result<(), String> {
+pub fn validate(views: &[SavedView]) -> Result<(), SavedViewValidationError> {
     let mut ids = HashSet::new();
     let mut names = HashSet::new();
     for view in views {
@@ -57,19 +72,19 @@ pub fn validate(views: &[SavedView]) -> Result<(), String> {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         {
-            return Err("view ids must be 1–64 letters, numbers, or hyphens".to_owned());
+            return Err(SavedViewValidationError::InvalidId);
         }
         if name.is_empty() || name.chars().count() > 80 {
-            return Err("view names must be 1–80 characters".to_owned());
+            return Err(SavedViewValidationError::InvalidName);
         }
         if query.is_empty() || query.chars().count() > 2_000 {
-            return Err("view queries must be 1–2000 characters".to_owned());
+            return Err(SavedViewValidationError::InvalidQuery);
         }
         if !ids.insert(id.to_ascii_lowercase()) {
-            return Err("view ids must be unique".to_owned());
+            return Err(SavedViewValidationError::DuplicateId);
         }
         if !names.insert(name.to_lowercase()) {
-            return Err("view names must be unique".to_owned());
+            return Err(SavedViewValidationError::DuplicateName);
         }
     }
     Ok(())
@@ -949,6 +964,47 @@ mod tests {
     use hotsheet_model::{
         Attachment, CloseReason, NoteKind, ReviewKind, ReviewRequest, Timestamp, Ulid,
     };
+
+    #[test]
+    fn hs2_whxhs3_saved_view_validation_distinguishes_existing_refusals() {
+        use SavedViewValidationError::{
+            DuplicateId, DuplicateName, InvalidId, InvalidName, InvalidQuery,
+        };
+
+        let view = |id: &str, name: &str, query: &str| SavedView {
+            id: id.into(),
+            name: name.into(),
+            query: query.into(),
+        };
+        let original = view("alpha", "Älpha", "status:started");
+        for (invalid, expected) in [
+            (view("ä", "", ""), InvalidId),
+            (view(&"a".repeat(65), "Other", "x"), InvalidId),
+            (view("other", "", ""), InvalidName),
+            (view("other", &"é".repeat(81), "x"), InvalidName),
+            (view("other", "Other", " "), InvalidQuery),
+            (view("other", "Other", &"x".repeat(2001)), InvalidQuery),
+            (view(" ALPHA ", "älpha", "x"), DuplicateId),
+            (view("other", " älpha ", "x"), DuplicateName),
+        ] {
+            assert_eq!(validate(&[original.clone(), invalid]), Err(expected));
+        }
+        let at_limits = view(&"a".repeat(64), &"é".repeat(80), &"x".repeat(2000));
+        assert_eq!(validate(&[original, at_limits]), Ok(()));
+
+        for (error, message) in [
+            (
+                InvalidId,
+                "view ids must be 1–64 letters, numbers, or hyphens",
+            ),
+            (InvalidName, "view names must be 1–80 characters"),
+            (InvalidQuery, "view queries must be 1–2000 characters"),
+            (DuplicateId, "view ids must be unique"),
+            (DuplicateName, "view names must be unique"),
+        ] {
+            assert_eq!(error.to_string(), message);
+        }
+    }
 
     fn at(raw: &str) -> OffsetDateTime {
         OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339).unwrap()

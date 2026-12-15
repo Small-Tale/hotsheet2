@@ -632,7 +632,7 @@ pub(crate) async fn save_custom_views(
     Json(views): Json<Vec<custom_views::CustomView>>,
 ) -> Result<Json<Vec<custom_views::CustomView>>, ApiError> {
     custom_views::validate(&views)
-        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
+        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
     custom_views::replace(&Settings::new(state.store.root()), &views)
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
     state.emit(ChangeEvent {
@@ -667,7 +667,7 @@ pub(crate) async fn save_checkout_custom_views(
     Json(views): Json<Vec<custom_views::CustomView>>,
 ) -> Result<Json<Vec<custom_views::CustomView>>, ApiError> {
     custom_views::validate(&views)
-        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
+        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
     let (checkout, settings) = checkout_settings(&state, &reference)?;
     custom_views::replace(&settings, &views)
         .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
