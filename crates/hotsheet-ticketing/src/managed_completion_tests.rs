@@ -1240,6 +1240,7 @@ fn finalize_while_receiving(
     while_receiving: impl FnOnce(),
 ) -> Result<CompletionReceipt, CompletionError> {
     use std::os::unix::fs::PermissionsExt;
+    use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
     use std::time::{Duration, Instant};
 
     let store = fixture.store();
@@ -1268,19 +1269,70 @@ done
     std::thread::scope(|scope| {
         let sender =
             scope.spawn(|| store.finalize(fixture.request.owner, fixture.request.operation));
-        let entered = fixture.remote.join("receiving-completion");
-        let deadline = Instant::now() + Duration::from_secs(8);
-        while !entered.exists() {
-            assert!(
-                Instant::now() < deadline,
-                "sender never entered receive-pack"
-            );
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        while_receiving();
-        std::fs::write(fixture.remote.join("release-completion"), "").unwrap();
-        sender.join().unwrap()
+        let hook_marker = fixture.remote.join("receiving-completion");
+        let transition = catch_unwind(AssertUnwindSafe(|| {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            loop {
+                if sender.is_finished() {
+                    return false;
+                }
+                if hook_marker.exists() {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "sender is still running at the receive-pack readiness deadline"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            while_receiving();
+            true
+        }));
+        // Release before the scope joins the sender, even when the transition panicked.
+        let released = std::fs::write(fixture.remote.join("release-completion"), "");
+        let transition_ran = match transition {
+            Ok(transition_ran) => transition_ran,
+            Err(panic) => resume_unwind(panic),
+        };
+        released.unwrap();
+        let result = sender.join().unwrap();
+        assert!(
+            transition_ran,
+            "sender finished before the held receive-pack transition (hook marker present: {}): {result:?}",
+            hook_marker.exists()
+        );
+        result
     })
+}
+
+#[cfg(unix)]
+#[test]
+#[should_panic(expected = "hook marker present: false): Err(MissingReservation)")]
+fn hs2_xet6rw_reports_early_sender_result_without_a_hook_marker() {
+    let fixture = Fixture::new();
+    let _ = finalize_while_receiving(&fixture, || panic!("the hook never entered"));
+}
+
+#[cfg(unix)]
+#[test]
+fn hs2_xet6rw_releases_receive_pack_when_the_transition_panics() {
+    use std::panic::catch_unwind;
+
+    let fixture = Fixture::new();
+    let store = fixture.store();
+    store.reserve(&fixture.request, || EXPIRY - 1).unwrap();
+
+    let panic = catch_unwind(|| {
+        let _ = finalize_while_receiving(&fixture, || panic!("synthetic transition failure"));
+    })
+    .expect_err("the transition panic must propagate");
+
+    assert_eq!(
+        panic.downcast_ref::<&str>(),
+        Some(&"synthetic transition failure")
+    );
+    assert!(fixture.remote.join("release-completion").exists());
+    assert!(store.receipt(fixture.request.operation).unwrap().is_some());
 }
 
 #[cfg(unix)]

@@ -2015,6 +2015,9 @@ stale branch and owner, refusal without atomic push, exact terminal ticket
 validation, cancellation, and repeat receipt recovery in a fresh clone. Exact
 publication and covering CI checks through the serial integrator are tracked in
 HS2-RZ7DB9. Staged and batch projection coverage is tracked in HS2-Q0SN8S.
+HS2-XET6RW covers receive-pack fixture readiness when managed completion returns
+before the hook starts. It also checks that a failed transition releases the
+private hook and preserves the original assertion failure.
 HS2-MRCXPX checks managed Trash, Archive, restore and direct/provider Move
 refusals against real local Git stores. The refused routes preserve ticket
 bytes, branch refs, the shared claim and destination contents. Ordinary Copy
