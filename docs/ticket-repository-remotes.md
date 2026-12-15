@@ -19,7 +19,10 @@ the push or a later check fails, and the error says so (HS2-8SEWHJ). Choosing
 Hot Sheet saved (recorded as `hotsheet.backupOrigin` in the store's Git config), while an
 `origin` you configured yourself is never replaced.
 New stores receive an initial committed schema baseline before this screen is shown, so
-the first push never depends on a later ticket mutation creating `HEAD`.
+the first push never depends on a later ticket mutation creating `HEAD`. Before
+**Connect & push** publishes a standalone store, it commits Hot Sheet's managed
+ignore rules and checks for pending changes. Commit the named changes and retry
+with the saved URL if this check stops the backup (HS2-8EWSPQ).
 
 ## Without the app
 

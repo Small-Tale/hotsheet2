@@ -24,6 +24,7 @@ import {
   migrateHs1Project,
   projectSessionRegistry,
   runGitCommand,
+  toolBinary,
 } from './project-bridge';
 
 const migrateBin = migrateBinary();
@@ -187,6 +188,61 @@ async function realFixture() {
   await backupGit(parent, ['init', '--bare', remote]);
   return { parent, root, store, remote, beforeImport, revision };
 }
+
+it('HS2-8EWSPQ refuses an uncommitted standalone backup and keeps its origin for a clean retry', async () => {
+  const parent = await realpath(await mkdtemp(resolve(tmpdir(), 'hotsheet-standalone-backup-'))),
+    root = resolve(parent, 'project'),
+    store = resolve(parent, 'tickets.hs2'),
+    remote = resolve(parent, 'backup.git'),
+    config = resolve(parent, 'gitconfig'),
+    pending = 'uncommitted-ticket.txt';
+  try {
+    await mkdir(root);
+    await writeFile(config, '[user]\n  name = Hot Sheet fixture\n  email = backup@example.invalid\n');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', config);
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+    vi.stubEnv('GIT_ALLOW_PROTOCOL', 'file');
+    await runGitCommand(toolBinary(), ['bootstrap', '--project', root, '--store', store]);
+    await backupGit(parent, ['init', '--bare', remote]);
+    await writeFile(resolve(store, pending), 'Synthetic pending bytes');
+    const app = createDevApp('local-host'),
+      connect = () =>
+        app.request('/__hotsheet/projects/setup-git-remote', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ store, remote }),
+        });
+
+    const refused = await connect();
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({
+      error: expect.stringMatching(/Saved .* as the ticket repository’s origin\..*uncommitted-ticket\.txt/s),
+    });
+    expect(await backupGit(store, ['remote', 'get-url', 'origin'])).toBe(remote);
+    expect(await backupGit(store, ['config', '--get', 'hotsheet.backupOrigin'])).toBe(remote);
+    expect(await backupGit(remote, ['for-each-ref', '--format=%(objectname)', 'refs/heads'])).toBe('');
+    expect(await readFile(resolve(store, pending), 'utf8')).toBe('Synthetic pending bytes');
+    expect(await backupGit(store, ['status', '--porcelain=v1', '--untracked-files=all'])).toContain(pending);
+
+    await backupGit(store, ['add', '--', pending]);
+    await backupGit(store, ['commit', '-m', 'Commit the synthetic pending change']);
+    const retried = await connect(),
+      head = await backupGit(store, ['rev-parse', 'HEAD']);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toEqual({ connected: true });
+    expect(await backupGit(remote, ['for-each-ref', '--format=%(objectname)', 'refs/heads'])).toBe(head);
+    expect(await backupGit(remote, ['show', `${head}:${pending}`])).toBe('Synthetic pending bytes');
+    expect(await backupGit(store, ['remote', 'get-url', 'origin'])).toBe(remote);
+    expect(await backupGit(store, ['config', '--get', 'hotsheet.backupOrigin'])).toBe(remote);
+    expect(await backupGit(store, ['status', '--porcelain=v1', '--untracked-files=all'])).toBe('');
+    const trackedConfig = await readFile(resolve(store, '.git/config'));
+    expect((await connect()).status).toBe(200);
+    expect(await readFile(resolve(store, '.git/config'))).toEqual(trackedConfig);
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(parent, { recursive: true, force: true });
+  }
+});
 
 // HS2-K5CWDT: these cases run real Git and HTTP round trips (about 1 s on CI); one exceeded a 20 s
 // budget at a gate load average near 80. The budget is a hang guard, not a retry.

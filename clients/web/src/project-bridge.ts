@@ -1119,6 +1119,13 @@ export function describeGitRemoteFailure(error: unknown, operation: GitRemoteOpe
   return new Error(`${guidance} Git details: ${detail}`);
 }
 
+// HS2-8EWSPQ: standalone Connect & push uses the same native readiness check as headless backup.
+export function connectStandaloneGitTicketStoreRemote(store: string, remote: string): Promise<void> {
+  return connectGitTicketStoreRemote(store, remote, undefined, undefined, undefined, async (path) => {
+    await runProcess(migrateBinary(), hs1BackupPreparationArgs(path), developmentRepositoryRoot());
+  });
+}
+
 export async function connectGitTicketStoreRemote(
   storeInput: string,
   remoteInput: string,
