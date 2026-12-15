@@ -445,11 +445,12 @@ It records tracked files outside `scripts/`, plus the exact CI failure attributi
 inputs reviewed under HS2-21E0KN, when a test file or its Node child reads or imports
 them. At exit a test file fails, naming the files, when it read one the manifest
 does not declare for it. `node scripts/root-test-fixtures.mjs --write` reruns the tooling tests in
-record mode and rewrites the file entries. For a read-only stale-entry report,
-run `node scripts/root-test-fixtures.mjs --check` (HS2-E61ZDD). It compares each
-recorded file-reader pair after the full tooling suite succeeds and every reader
-reports. It exits with an error for pairs unobserved on that host and leaves the
-manifest intact. Review platform-specific reads before removing an entry.
+record mode and rewrites the file entries. For a read-only comparison, run
+`node scripts/root-test-fixtures.mjs --check` (HS2-E61ZDD, HS2-PWAP53). After the
+full tooling suite succeeds and every reader reports, it fails for declared
+file-reader pairs unobserved on that host or observed pairs missing a file or
+directory declaration. The manifest stays intact. Review platform-specific reads
+before removing an entry.
 `local-gate` and `browser-engines` index the
 real web client, so the manifest also has reviewed `directories` entries
 (`clients/web/src/` and `clients/web/tests/`): a file added there is covered without

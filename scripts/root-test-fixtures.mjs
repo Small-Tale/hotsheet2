@@ -2,12 +2,12 @@
 // HS2-WC74CR: regenerate scripts/root-test-fixtures.json from what the root tooling tests read.
 //
 //   node scripts/root-test-fixtures.mjs --write   # record the tooling tests and write the manifest
-//   node scripts/root-test-fixtures.mjs --check   # report unobserved file readers without writing
+//   node scripts/root-test-fixtures.mjs --check   # compare file readers without writing
 //
 // It runs every root tooling test once with the read recorder (scripts/root-test-reads.mjs) in record
 // mode and writes each tracked fixture a test read, with its readers. This includes the exact
 // isolated attribution inputs under scripts/. It omits file-reader pairs covered by directories.
-// The tooling stage reports missing declarations. The separate check reports unobserved readers.
+// The tooling stage reports missing declarations. The separate check compares both directions.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,6 +23,7 @@ import {
   readManifest,
   RECORD_ENV,
   TEST_ENV,
+  undeclaredReads,
 } from './root-test-reads.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,11 +40,13 @@ function checkManifest(manifest, reads, log) {
     const unobserved = readers.filter((test) => !reads[test]?.includes(file));
     if (unobserved.length) unused.push(`  ${file} (${unobserved.join(', ')})`);
   }
+  const undeclared = ROOT_TOOLING_TESTS.flatMap((test) =>
+    undeclaredReads(manifest, test, reads[test]).map((file) => `  ${file} (${test})`),
+  ).sort();
   const host = `${process.platform}/${process.arch}`;
-  if (unused.length) {
-    log(`Root tooling fixture readers unobserved on ${host}:\n${unused.join('\n')}`);
-    return 1;
-  }
+  if (unused.length) log(`Root tooling fixture readers unobserved on ${host}:\n${unused.join('\n')}`);
+  if (undeclared.length) log(`Root tooling fixture readers undeclared on ${host}:\n${undeclared.join('\n')}`);
+  if (unused.length || undeclared.length) return 1;
   log(`All declared root tooling fixture readers were observed on ${host}.`);
   return 0;
 }

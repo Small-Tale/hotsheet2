@@ -280,6 +280,28 @@ test('HS2-E61ZDD reports only unobserved file readers and keeps the manifest int
   assert.equal(readFileSync(manifest, 'utf8'), current);
 });
 
+test('HS2-PWAP53 checks missing file readers and respects directory allowances', ROOT_TEST_OPTIONS, (t) => {
+  const { manifest, run } = fixtureCommand(t);
+  const directories = { 'docs/': ['reader'] };
+  const missing = formatManifest(buildManifest({}, directories));
+  const host = `${process.platform}/${process.arch}`;
+  const expected = `Root tooling fixture readers undeclared on ${host}:\n  crates/a/src/lib.rs (reader)\n  lib/imported.mjs (reader)\n`;
+  writeFileSync(manifest, missing);
+  const omitted = run('--check');
+  assert.equal(omitted.status, 1, `${omitted.stdout}${omitted.stderr}`);
+  assert.ok(omitted.stdout.includes(expected), omitted.stdout);
+  assert.doesNotMatch(omitted.stdout, /docs\/guide\.md|fixture readers unobserved|All declared/);
+  assert.equal(readFileSync(manifest, 'utf8'), missing);
+
+  const wrongReader = formatManifest(buildManifest({ quiet: ['lib/imported.mjs'] }, directories));
+  writeFileSync(manifest, wrongReader);
+  const mixed = run('--check');
+  assert.equal(mixed.status, 1, `${mixed.stdout}${mixed.stderr}`);
+  assert.ok(mixed.stdout.includes(`Root tooling fixture readers unobserved on ${host}:\n  lib/imported.mjs (quiet)\n`));
+  assert.ok(mixed.stdout.includes(expected), mixed.stdout);
+  assert.equal(readFileSync(manifest, 'utf8'), wrongReader);
+});
+
 test('HS2-E61ZDD declines a stale report after a failed or incomplete recording', ROOT_TEST_OPTIONS, (t) => {
   const { manifest, quiet, run } = fixtureCommand(t);
   const original = formatManifest(buildManifest({ quiet: ['docs/guide.md'] }));
@@ -288,7 +310,7 @@ test('HS2-E61ZDD declines a stale report after a failed or incomplete recording'
   const failed = run('--check');
   assert.equal(failed.status, 1, `${failed.stdout}${failed.stderr}`);
   assert.match(failed.stdout, /Root tooling tests failed/);
-  assert.doesNotMatch(failed.stdout, /fixture readers unobserved/);
+  assert.doesNotMatch(failed.stdout, /fixture readers (?:unobserved|undeclared)/);
   assert.equal(readFileSync(manifest, 'utf8'), original);
 
   writeFileSync(
@@ -298,7 +320,7 @@ test('HS2-E61ZDD declines a stale report after a failed or incomplete recording'
   const incomplete = run('--check');
   assert.equal(incomplete.status, 1, `${incomplete.stdout}${incomplete.stderr}`);
   assert.match(incomplete.stdout, /Incomplete root tooling recording\. Missing reads for: quiet\./);
-  assert.doesNotMatch(incomplete.stdout, /fixture readers unobserved/);
+  assert.doesNotMatch(incomplete.stdout, /fixture readers (?:unobserved|undeclared)/);
   assert.equal(readFileSync(manifest, 'utf8'), original);
 });
 
