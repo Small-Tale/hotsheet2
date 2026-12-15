@@ -7272,6 +7272,32 @@ test('opens the shared TicketReader intent when a composed row is double-clicked
   await expect(page.getByRole('heading', { name: 'TicketReader', exact: true })).toBeVisible();
 });
 
+test('returns keyboard focus from compact catalog settings (HS2-3GVPNR)', async ({ browserName, page }) => {
+  const link = '/ux-demo?component=tag-chip';
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(link);
+
+  const opener = page.getByRole('button', { name: 'Show Settings', exact: true });
+  const settings = page.locator('#kui-catalog-right-rail');
+  const focusedControl = settings.locator(':focus');
+  await expect(opener).toHaveAttribute('aria-controls', 'kui-catalog-right-rail');
+  await expect(opener).toHaveAttribute('aria-expanded', 'false');
+  await opener.focus();
+  for (const key of ['Enter', 'Space']) {
+    await page.keyboard.press(key);
+    await expect(settings.getByRole('textbox', { name: 'Label', exact: true })).toBeVisible();
+    await expect(focusedControl).toHaveCount(1);
+    await page.keyboard.press(focusTabKey(browserName));
+    await expect(focusedControl).toHaveCount(1);
+
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveAttribute('aria-hidden', 'true');
+    await expect(opener).toHaveAttribute('aria-expanded', 'false');
+    await expect(opener).toBeFocused();
+    await expect(page).toHaveURL(link);
+  }
+});
+
 test('adjusts and removes TagChip through its settings inspector', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/ux-demo?component=tag-chip');
