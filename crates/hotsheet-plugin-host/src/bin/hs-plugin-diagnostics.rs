@@ -10,6 +10,7 @@
 //! * `--hang-at-hello` — read the handshake and never answer
 //! * `--stderr <text>` — write a line to stderr first
 //! * `--ticket-source-probe` — answer configured ticket-source test calls
+//! * `--environment-names` — print sorted environment names as JSON and exit
 
 use std::sync::Arc;
 
@@ -27,6 +28,17 @@ fn main() {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--environment-names" => {
+                // HS2-QNVN0V: compare the same native executable after env_clear;
+                // values never leave this process through the diagnostic.
+                let mut names: Vec<_> = std::env::vars_os()
+                    .map(|(name, _)| name.to_string_lossy().into_owned())
+                    .collect();
+                names.sort();
+                serde_json::to_writer(std::io::stdout().lock(), &names)
+                    .expect("write environment names");
+                return;
+            }
             "--transports" => {
                 transports = args
                     .next()

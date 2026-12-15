@@ -277,6 +277,41 @@ fn hs2_xy0vtn_plugin_errors_pass_through_unchanged() {
 #[test]
 fn hs2_xy0vtn_the_plugin_sees_only_allowlisted_environment() {
     let f = fixture();
+    // HS2-QNVN0V: Windows may add this name when starting a process. Require
+    // evidence from this same executable with a cleared environment, rather
+    // than enlarging the host's inheritance contract or trusting every name
+    // a baseline happens to contain. Keep coverage output in its collector.
+    let architecture = "PROCESSOR_ARCHITECTURE";
+    assert!(!ALLOWED_ENV.contains(&architecture));
+    let profile_destination = "LLVM_PROFILE_FILE";
+    let expects_profile_destination =
+        cfg!(coverage) && std::env::var_os(profile_destination).is_some();
+    let mut baseline = std::process::Command::new(workspace_bin::path("hs-plugin-diagnostics"));
+    baseline
+        .arg("--environment-names")
+        .current_dir(&f.home)
+        .env_clear();
+    if expects_profile_destination {
+        baseline.env(
+            profile_destination,
+            std::env::var_os(profile_destination).expect("profile destination"),
+        );
+    }
+    let baseline = baseline
+        .output()
+        .expect("launch cleared-environment plugin");
+    assert!(
+        baseline.status.success(),
+        "environment-name diagnostic exits"
+    );
+    let baseline: Vec<String> =
+        serde_json::from_slice(&baseline.stdout).expect("environment names only");
+    assert!(!baseline.iter().any(|name| name == "HOTSHEET_HOME"));
+    assert!(!baseline.iter().any(|name| name == "HOTSHEET_PLUGIN_ID"));
+    assert_eq!(
+        baseline.iter().any(|name| name == profile_destination),
+        expects_profile_destination
+    );
     let host = host_with(&f, config(&f), &[]);
     let env: v1::EnvironmentResponse = host
         .call(ID, method::ENVIRONMENT, &v1::Empty {}, None)
@@ -288,9 +323,6 @@ fn hs2_xy0vtn_the_plugin_sees_only_allowlisted_environment() {
             .contains(&"HOTSHEET_PROVIDER_RATE_LIMIT_HOME".to_string())
     );
     // HS2-FT4M8G: exercise the real child's environment in both host builds.
-    let profile_destination = "LLVM_PROFILE_FILE";
-    let expects_profile_destination =
-        cfg!(coverage) && std::env::var_os(profile_destination).is_some();
     assert_eq!(
         env.names.iter().any(|name| name == profile_destination),
         expects_profile_destination
@@ -302,6 +334,7 @@ fn hs2_xy0vtn_the_plugin_sees_only_allowlisted_environment() {
                 || name.starts_with("HOTSHEET_PLUGIN_")
                 || name == "HOTSHEET_PROVIDER_RATE_LIMIT_HOME"
                 || (expects_profile_destination && name == profile_destination)
+                || (cfg!(windows) && name == architecture && baseline.contains(name))
                 // HS2-2Y677N: a coverage-instrumented plugin's own profiler runtime sets
                 // this at startup; the host never passes it.
                 || name == "__LLVM_PROFILE_RT_INIT_ONCE",
