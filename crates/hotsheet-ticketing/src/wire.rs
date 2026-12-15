@@ -738,28 +738,31 @@ pub const PROJECTABLE_FIELDS: &[&str] = &[
     "worker_label",
 ];
 
+/// The names a ticket row projection does not recognize.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "unknown fields: {} (fields must name ticket row keys such as slug, title, status)",
+    .names.join(", ")
+)]
+pub struct UnknownTicketFields {
+    /// Unknown names in request order, including repeats.
+    pub names: Vec<String>,
+}
+
 /// Parse a `fields=` allow-list: comma-separated, each name trimmed, empty entries
 /// dropped. A name outside [`PROJECTABLE_FIELDS`] is refused with a message naming every
 /// unknown key, instead of being silently dropped (HS2-Q2JEGK).
-pub fn parse_field_list(raw: &str) -> Result<Vec<String>, String> {
-    let fields: Vec<String> = raw
+pub fn parse_field_list(raw: &str) -> Result<Vec<String>, UnknownTicketFields> {
+    let (fields, unknown): (Vec<_>, Vec<_>) = raw
         .split(',')
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
-        .collect();
-    let unknown: Vec<&str> = fields
-        .iter()
-        .map(String::as_str)
-        .filter(|name| !PROJECTABLE_FIELDS.contains(name))
-        .collect();
+        .partition(|name| PROJECTABLE_FIELDS.contains(&name.as_str()));
     if unknown.is_empty() {
         Ok(fields)
     } else {
-        Err(format!(
-            "unknown fields: {} (fields must name ticket row keys such as slug, title, status)",
-            unknown.join(", ")
-        ))
+        Err(UnknownTicketFields { names: unknown })
     }
 }
 
@@ -1031,8 +1034,12 @@ mod tests {
         );
         assert_eq!(parse_field_list("").unwrap(), Vec::<String>::new());
         assert_eq!(parse_field_list(" , ").unwrap(), Vec::<String>::new());
-        let error = parse_field_list("slug, titel,bogus").unwrap_err();
-        assert!(error.starts_with("unknown fields: titel, bogus"), "{error}");
+        let error = parse_field_list("slug, titel,bogus, titel").unwrap_err();
+        assert_eq!(error.names, ["titel", "bogus", "titel"]);
+        assert_eq!(
+            error.to_string(),
+            "unknown fields: titel, bogus, titel (fields must name ticket row keys such as slug, title, status)"
+        );
         assert!(parse_field_list("Title").is_err(), "names are exact keys");
         for name in PROJECTABLE_FIELDS {
             assert_eq!(parse_field_list(name).unwrap(), [*name]);

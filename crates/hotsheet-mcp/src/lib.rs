@@ -5254,7 +5254,7 @@ mod core_backend {
             .map(|(_, v)| hotsheet_ticketing::wire::parse_field_list(v))
             .transpose()
             .map(Option::unwrap_or_default)
-            .map_err(bad_request)
+            .map_err(|error| bad_request(error.to_string()))
     }
 
     /// A list is compact (no Markdown body) unless `compact=false` is passed.
