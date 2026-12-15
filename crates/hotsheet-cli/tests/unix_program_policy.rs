@@ -34,7 +34,6 @@ const BASELINE: &[(&str, usize)] = &[
     ("hotsheet-server/tests/terminal_launch_relay.rs", 1),
     ("hotsheet-terminals/src/launch_agent_tests.rs", 3),
     ("hotsheet-ticketing/src/groups/git_sync/tests.rs", 4),
-    ("hotsheet-ticketing/src/merge_driver.rs", 1),
 ];
 
 fn rust_sources(dir: &Path, found: &mut Vec<PathBuf>) {

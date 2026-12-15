@@ -326,7 +326,8 @@ mod tests {
 
     fn fake_program(dir: &Path) -> PathBuf {
         let program = dir.join("fake-hotsheet-cli");
-        std::fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
+        // HS2-2SQ2GG: registration inspects this path without running the file.
+        std::fs::write(&program, b"synthetic merge driver fixture\n").unwrap();
         program
     }
 
