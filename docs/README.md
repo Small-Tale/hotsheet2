@@ -672,6 +672,13 @@ checkout-specific `/hooks` review notice only when hooks bytes change. CLI human
 shared server setup reports and the local app project-open banner use the same core result.
 See [05](05-ai-tool-plugins.md) §5.7.
 
+**Implemented — structured Codex question replies (`HS2-VETYKA`):** verified
+rollouts from stable Codex 0.177.0 or newer receive replies keyed to the source
+message and prompt ordinal. Older or unidentified versions and oversized envelopes
+retain plain replies. Delivery uncertainty, session replacement, repeated titles,
+and the real remote-session witness remain separate follow-ups; see
+[05](05-ai-tool-plugins.md).
+
 HS2-CV5NMC adds explicit note-kind precedence and atomic Git note-kind correction
 through CLI, HTTP and MCP. Remote append intent roundtrips native metadata; remote
 kind edits are explicitly unsupported. Old readers/writers need upgrading to honor
