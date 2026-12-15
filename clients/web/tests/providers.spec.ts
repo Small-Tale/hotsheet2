@@ -27245,7 +27245,7 @@ for (const width of [1280, 390]) {
     await expect(reloaded.getByText('Keep the short status summary.')).toBeHidden();
     const disclosure = feedbackDisclosure(reloaded).locator('summary');
     await expect(feedbackDisclosure(reloaded)).toHaveJSProperty('open', false);
-    await reloaded.screenshot({ path: `target/visual-captures/hs2-zgvg8t-feedback-closed-${width}.png` });
+    await reloaded.screenshot({ path: `target/visual-captures/hs2-1kew3c-feedback-closed-${width}.png` });
     await disclosure.focus();
     await disclosure.press('Enter');
     await expect(feedbackDisclosure(reloaded)).toHaveJSProperty('open', true);
@@ -27275,9 +27275,8 @@ for (const width of [1280, 390]) {
     });
     // Small and gray with a small arrow (HS2-2V52Z6); no outlined or inset feedback notes.
     expect(feedbackLayout.summaryWidth).toBeLessThanOrEqual(feedbackLayout.detailsWidth);
-    expect(feedbackLayout.arrowWidth).toBeGreaterThan(0);
-    // Kerf's default arrow until KF-ND665K offers a compact Disclosure.
-    expect(feedbackLayout.arrowWidth).toBeLessThanOrEqual(19);
+    // HS2-1KEW3C: the compact Disclosure uses Kerf's 14px arrow.
+    expect(feedbackLayout.arrowWidth).toBe(14);
     expect(feedbackLayout.titleSize).toBeLessThan(feedbackLayout.bodySize + 0.01);
     expect(feedbackLayout.titleColor).not.toBe(feedbackLayout.bodyColor);
     expect(['none', 'normal']).toContain(feedbackLayout.themeArrow);
@@ -27286,9 +27285,9 @@ for (const width of [1280, 390]) {
     expect(feedbackLayout.firstBorder).toBe('0px');
     expect(feedbackLayout.noteBorder).toBe('0px');
     expect(feedbackLayout.noteInset).toBe('0px');
-    await reloaded.screenshot({ path: `target/visual-captures/hs2-zgvg8t-feedback-open-${width}.png` });
+    await reloaded.screenshot({ path: `target/visual-captures/hs2-1kew3c-feedback-open-${width}.png` });
     await page.emulateMedia({ colorScheme: 'dark' });
-    await reloaded.screenshot({ path: `target/visual-captures/hs2-zgvg8t-feedback-open-dark-${width}.png` });
+    await reloaded.screenshot({ path: `target/visual-captures/hs2-1kew3c-feedback-open-dark-${width}.png` });
     await page.emulateMedia({ colorScheme: 'light' });
     await disclosure.blur();
     await expect(reloaded).toContainText('Loaded checkout-scoped tickets.');

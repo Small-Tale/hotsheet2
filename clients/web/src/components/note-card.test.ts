@@ -688,13 +688,14 @@ describe('NoteEditor and RespondToFeedbackButton (HS2-3X404M)', () => {
     expect(markup).toContain('>Respond</span>');
   });
 
-  it('shows AI feedback in a closed embedded Kerf Disclosure titled AI Feedback (HS2-ZGVG8T)', () => {
+  it('shows AI Feedback in a closed compact embedded Kerf Disclosure (HS2-1KEW3C)', () => {
     const feedback = { id: 'fb', kind: 'regular' as const, author: 'Human', time: 'Now', body: 'Helpful' };
     const markup = String(
       NoteCard({ id: 'parent', kind: 'activity', author: 'AI', time: 'Now', body: 'Body', aiFeedback: [feedback] }),
     );
     expect(markup).toContain('data-component="disclosure"');
     expect(markup).toContain('data-appearance="embedded"');
+    expect(markup).toMatch(/<details\b[^>]*\bdata-size="compact"/);
     expect(markup).toContain('data-note-ai-feedback');
     expect(markup).toMatch(/kui-disclosure-arrow[\s\S]*?AI Feedback/);
     expect(markup).not.toMatch(/(?:Show|Hide) AI Feedback/);

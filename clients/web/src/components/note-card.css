@@ -147,9 +147,8 @@
 .note-card[data-density='compact'] {
   gap: var(--kui-space-2xs);
 }
-/* HS2-ZGVG8T: the AI feedback disclosure is Kerf's embedded Disclosure, which owns its summary, arrow,
-   focus ring, and the gap above its content. Its arrow keeps Kerf's size until KF-ND665K offers a compact
-   Disclosure; only the separator between later feedback notes stays here. */
+/* HS2-ZGVG8T, HS2-1KEW3C: Kerf's embedded compact Disclosure owns its summary, arrow,
+   focus ring, and the gap above its content. Only later feedback notes have a separator. */
 .note-card__ai-feedback-entry {
   min-width: 0;
 }

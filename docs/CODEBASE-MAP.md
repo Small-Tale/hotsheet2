@@ -536,7 +536,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/terminal-grid-layout.ts # Pure workspace tile geometry: desktop 1–10-across/1–3-high, independent phone 1–3-across defaulting to one 80×24 card per row, plus the drawer's full-height level 1 and width-driven levels 2–3
     src/terminal-project-scope.ts # Host-wide terminal ownership projection into the most-specific open project root
     src/components/terminal-ticket-rail.tsx # Compact terminal-dashboard ticket/notification rail with project selection and push/pop inspector navigation
-    src/components/note-card.tsx # Kind-specific NoteCard (re-exports ConfidenceBadge for older imports)
+    src/components/note-card.tsx # Kind-specific NoteCard with embedded compact AI Feedback Disclosure (HS2-1KEW3C); re-exports ConfidenceBadge
     src/ticket-note-window.ts # HS2-7G2YV1 note-card batches and explicit targets for each inspector or reader; ticket-notes.tsx renders only the exposed cards
     src/components/note-repair-review.tsx + src/note-repair-proposal.ts + src/note-repair-conversation.ts # the conversation's note repair question, strict note-level proposal parsing, and when to ask (HS2-5E8Y9R, HS2-YP9WXV)
     src/components/priority-presentation.ts # Shared ticket priority labels, Lucide icons, and --hs-priority-* tokens read by TicketRow and TicketPrioritySelect

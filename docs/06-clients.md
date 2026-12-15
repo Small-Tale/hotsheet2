@@ -6474,8 +6474,8 @@ Thumbs feedback on an AI-authored **note** remains a regular, auditable ticket n
 a persisted `feedback_for` source-note id and structured rating metadata. Older and external-provider notes use the
 exact `AI feedback for note:<id>:` prefix as a compatibility link. The Notes list groups it under the
 referenced parent, hides it by default, and offers a keyboard-accessible, small and quiet **AI
-Feedback** disclosure (Kerf `Disclosure`, embedded; its arrow alone shows open or closed,
-HS2-ZGVG8T) only when that parent has ratings. Multiple
+Feedback** disclosure (Kerf `Disclosure` in its embedded compact variant) only when that
+parent has ratings. Its 14px arrow alone shows open or closed (HS2-ZGVG8T, HS2-1KEW3C). Multiple
 ratings are separated below the parent body. A rating with a missing parent, malformed
 prefix, or a non-note target remains visible in the flat list. This works after reload
 and provider sync because the relationship is persisted. Git-backed

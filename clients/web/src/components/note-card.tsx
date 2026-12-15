@@ -396,6 +396,7 @@ export function NoteCard({
         // closed (HS2-ZGVG8T, maintainer choice: one title, "AI Feedback"). Small and gray per HS2-2V52Z6.
         <Disclosure
           appearance="embedded"
+          size="compact"
           title={
             <Text variant="span" size="compact" tone="quiet">
               AI Feedback

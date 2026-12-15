@@ -36,6 +36,18 @@ export function NoteCardDemo() {
             ))}
         </List>
       </CatalogExample>
+      <CatalogExample label="AI Feedback" viewport={{ layout: 'flex-column' }}>
+        <NoteCard
+          id="rated-note"
+          kind="activity"
+          author="Codex"
+          time="Now"
+          body="Updated the filter and verified the compact layout."
+          aiFeedback={[
+            { id: 'helpful-rating', kind: 'regular', author: 'You', time: 'Now', body: 'Keep the short summary.' },
+          ]}
+        />
+      </CatalogExample>
       <CatalogExample
         label="Sidebar Feedback Choices (HS2-08EAH1)"
         note="The inspector's compact prompt: selectable groups, plain prose, and Respond to Feedback."
