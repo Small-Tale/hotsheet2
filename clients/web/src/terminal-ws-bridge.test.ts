@@ -1,6 +1,6 @@
-import { EventEmitter, once } from 'node:events';
-import { createServer } from 'node:http';
-import { PassThrough } from 'node:stream';
+import { EventEmitter, on, once } from 'node:events';
+import { createServer, type IncomingMessage } from 'node:http';
+import { type Duplex, PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket, { WebSocketServer } from 'ws';
@@ -139,6 +139,69 @@ describe('terminal WebSocket bridge', () => {
     expect([...(binary as Buffer)]).toEqual([1, 2, 3]);
     client.close();
     await once(client, 'close');
+  });
+
+  it('flushes terminal frames queued before the upstream opens in order (HS2-XWCKNP)', async () => {
+    const upstreamHttp = createServer(),
+      upstream = new WebSocketServer({ noServer: true }),
+      bridgeHttp = createServer();
+    servers.push(upstream, upstreamHttp, bridgeHttp);
+    const upstreamPort = await listen(upstreamHttp);
+    installTerminalWebSocketBridge(
+      { httpServer: bridgeHttp },
+      () => `ws://127.0.0.1:${upstreamPort}/terminals/test/attach`,
+    );
+    const bridgePort = await listen(bridgeHttp),
+      signal = AbortSignal.timeout(10_000);
+    let heldSocket: Duplex | undefined;
+    const requested = once(upstreamHttp, 'upgrade', { signal }).then((args) => {
+      const [request, socket, head] = args as [IncomingMessage, Duplex, Buffer];
+      heldSocket = socket;
+      return { request, socket, head };
+    });
+    const browser = new WebSocket(`ws://127.0.0.1:${bridgePort}/__hotsheet/project-api/project/terminals/test/attach`);
+    // Terminating a connecting client during failed fixture setup can emit an error.
+    browser.on('error', () => undefined);
+    const echoes = on(browser, 'message', { signal });
+    const queuedText = 'queued text',
+      queuedBinary = Buffer.from([0, 5, 255]),
+      liveText = 'live text',
+      barrier = Buffer.from('queued frames received');
+    const upstreamFrames: Array<[WebSocket.RawData, boolean]> = [];
+    try {
+      const [, { request, socket, head }] = await Promise.all([once(browser, 'open', { signal }), requested]);
+      const pong = once(browser, 'pong', { signal });
+      browser.send(queuedText);
+      browser.send(queuedBinary);
+      // The pinned ws receiver handles earlier message frames before responding to this ping.
+      browser.ping(barrier);
+      await expect(pong).resolves.toEqual([barrier]);
+      expect(upstream.clients.size).toBe(0);
+
+      upstream.handleUpgrade(request, socket, head, (peer) => {
+        peer.on('message', (data, binary) => {
+          upstreamFrames.push([data, binary]);
+          peer.send(data, { binary });
+        });
+      });
+      const firstEcho = await echoes.next(),
+        secondEcho = await echoes.next();
+      expect(firstEcho.value).toEqual([Buffer.from(queuedText), false]);
+      expect(secondEcho.value).toEqual([queuedBinary, true]);
+
+      browser.send(liveText);
+      const liveEcho = await echoes.next();
+      expect(liveEcho.value).toEqual([Buffer.from(liveText), false]);
+      expect(upstreamFrames).toEqual([
+        [Buffer.from(queuedText), false],
+        [queuedBinary, true],
+        [Buffer.from(liveText), false],
+      ]);
+    } finally {
+      browser.terminate();
+      heldSocket?.destroy();
+      await echoes.return?.();
+    }
   });
 
   it('bridges a real-time channel socket to its project server with the server-only secret (HS2-5K3XFW)', async () => {
