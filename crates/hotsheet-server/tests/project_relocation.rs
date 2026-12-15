@@ -43,7 +43,7 @@ async fn hs2_86es0b_open_and_follow_reach_a_relocated_checkout_from_its_old_root
         .unwrap()
         .with_machine_home(base.join("home"))
         .with_checkout_registry(&registry_path));
-    let (original, relocated) = (base.join("app"), base.join("moved/app"));
+    let (original, relocated) = (base.join("app"), base.join("moved").join("app"));
     let store = base.join("app.hs2");
     std::fs::create_dir(&original).unwrap();
     std::fs::create_dir(base.join("moved")).unwrap();
