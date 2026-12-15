@@ -197,8 +197,13 @@ fn hs2_scmvkb_provider_reads_preserve_checkout_worklists_and_indexes() {
     )
     .unwrap();
     let connection = git_connection_id(&store);
+    // HS2-DKYR21: checkout registration needs the same Git search path as fixture setup.
+    let git_search_path = std::env::var_os("PATH");
     let run = || {
         let mut command = command(root.path(), &home);
+        if let Some(path) = &git_search_path {
+            command.env("PATH", path);
+        }
         command
             .current_dir(&checkout)
             .env("HOTSHEET_NATIVE_SECRETS", "deny");
