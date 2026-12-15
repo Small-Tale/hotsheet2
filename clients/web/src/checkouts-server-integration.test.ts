@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -80,6 +80,44 @@ it('HS2-5E5AG9 refuses to open a tracked file still listed as deleted', async ()
     await server.stop();
   }
 });
+
+// The fixture uses an unprivileged POSIX symlink. Windows symlink creation may require a privilege.
+it.skipIf(process.platform === 'win32')(
+  'HS2-2QBMKV refuses a listed repository symlink outside the checkout',
+  async () => {
+    const name = 'linked.txt';
+    const sentinel = 'Synthetic owned sentinel.\n';
+    const server = await realTicketServer({
+      features: 'defaults',
+      seed: async ({ root, env }) => {
+        const fixtureEnv = { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(root, 'unused.gitconfig') };
+        const git = (...args: string[]) => execFileAsync('git', args, { cwd: root, env: fixtureEnv });
+        await git('init', '-q', '--template=');
+        await writeFile(join(root, '..', 'sentinel.txt'), sentinel);
+        await symlink('../sentinel.txt', join(root, name));
+        await git('add', '--', name);
+      },
+    });
+    try {
+      const route = `/checkouts/${encodeURIComponent(server.checkoutId)}/repository/files`;
+      const list = () => server.request<RepositoryPage<RepositoryFile>>(`${route}?view=staged`);
+      const before = await list();
+      expect(before.items).toContainEqual(expect.objectContaining({ path: name, staged: 'added' }));
+
+      const response = await fetch(`${server.url}${route}/action`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'X-Hotsheet-Secret': server.secret },
+        body: JSON.stringify({ path: name, action: 'open' }),
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'the repository path is not safe to open' });
+      expect(await list()).toEqual(before);
+      expect(await readFile(join(server.root, '..', 'sentinel.txt'), 'utf8')).toBe(sentinel);
+    } finally {
+      await server.stop();
+    }
+  },
+);
 
 it('HS2-E9R6SS pages unmerged repository files only in the conflicted view', async () => {
   const conflicts = ['alpha-conflict.txt', 'beta-conflict.txt'];
