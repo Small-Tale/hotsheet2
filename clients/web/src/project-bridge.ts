@@ -45,6 +45,13 @@ import {
   type RemoteConnectionScope,
 } from './remote-projects/connections';
 import {
+  type CredentialAccessCursor,
+  type CredentialAccessHost,
+  type CredentialAccessQuery,
+  type CredentialAccessUpdate,
+  parseCredentialAccessSnapshot,
+} from './remote-projects/credential-access';
+import {
   discoverRemoteProjects,
   type PrivateRemoteConnection,
   privateRemoteConnection,
@@ -149,6 +156,7 @@ export type GitRunner = (command: string, args: string[]) => Promise<void>;
 type ProjectBridgeProcess = typeof process & {
   __hotsheetProjectSessions?: Map<string, SessionTarget>;
   __hotsheetRemoteSessionListeners?: Set<(projectId: string) => void>;
+  __hotsheetRemoteSessionWaiters?: Map<string, Set<() => void>>;
   __hotsheetPendingHookNotices?: Map<string, ProjectSetupRefreshResult>;
 };
 
@@ -162,6 +170,10 @@ export function projectSessionRegistry(host: ProjectBridgeProcess = process): Ma
 const sessions = projectSessionRegistry();
 const remoteSessionListeners = ((process as ProjectBridgeProcess).__hotsheetRemoteSessionListeners ??= new Set<
   (projectId: string) => void
+>());
+const remoteSessionWaiters = ((process as ProjectBridgeProcess).__hotsheetRemoteSessionWaiters ??= new Map<
+  string,
+  Set<() => void>
 >());
 
 export function onRemoteProjectSessionClosed(listener: (projectId: string) => void): () => void {
@@ -1880,6 +1892,7 @@ export async function openReviewedRemoteProject(bindingId: string, checkoutId: s
     remote: { bindingId, bindingRevision: connection.binding.revision, checkoutId, connection },
   };
   sessions.set(id, target);
+  for (const wake of remoteSessionWaiters.get(id) ?? []) wake();
   try {
     const response = await proxyProjectRequest(
       id,
@@ -2146,7 +2159,7 @@ export async function bootstrapServerUrl(): Promise<string> {
 export async function machineServerRequest(
   method: string,
   path: string,
-  init: { headers?: Record<string, string>; body?: string } = {},
+  init: { headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {},
 ): Promise<Response> {
   const instance = await ensureServer(await bootstrapStore());
   return fetch(new URL(path, instance.url), {
@@ -2154,7 +2167,70 @@ export async function machineServerRequest(
     headers: { ...init.headers, 'x-hotsheet-secret': instance.secret },
     body: init.body,
     redirect: 'manual',
+    signal: init.signal,
   });
+}
+
+function waitForPairedProject(projectId: string, signal: AbortSignal): Promise<boolean> {
+  if (sessions.get(projectId)?.remote) return Promise.resolve(true);
+  if (signal.aborted) return Promise.resolve(false);
+  const waiters = remoteSessionWaiters.get(projectId) ?? new Set<() => void>();
+  remoteSessionWaiters.set(projectId, waiters);
+  return new Promise((resolve) => {
+    const wake = () => {
+      waiters.delete(wake);
+      if (!waiters.size) remoteSessionWaiters.delete(projectId);
+      signal.removeEventListener('abort', wake);
+      resolve(!signal.aborted && Boolean(sessions.get(projectId)?.remote));
+    };
+    waiters.add(wake);
+    signal.addEventListener('abort', wake, { once: true });
+  });
+}
+
+/** HS2-286111: one browser long poll observes both Macs. To reach the peer, wait for
+ * the ordinary open to acquire and register its paired connection. */
+export async function watchStartupCredentialAccess(
+  projectId: string,
+  query: CredentialAccessQuery,
+  caller: AbortSignal,
+): Promise<CredentialAccessUpdate | null> {
+  const finish = new AbortController(),
+    signal = AbortSignal.any([caller, finish.signal, AbortSignal.timeout(query.waitMs + 1_000)]);
+  if (signal.aborted || (query.local === 'off' && query.peer === 'off')) return null;
+
+  const dispatch = async (host: CredentialAccessHost, cursor: CredentialAccessCursor) => {
+    const params = new URLSearchParams({ wait_ms: String(query.waitMs) });
+    if (typeof cursor === 'number') params.set('after', String(cursor));
+    const path = `/remote-identity/credential-access?${params}`;
+    if (host === 'peer' && !(await waitForPairedProject(projectId, signal))) throw signal.reason;
+    const response =
+      host === 'local'
+        ? await machineServerRequest('GET', path, { signal })
+        : await proxyProjectRequest(projectId, path, new Request('http://bridge.invalid/'), signal);
+    if ([401, 403, 404, 410, 501].includes(response.status)) return { host, snapshot: null };
+    if (!response.ok) throw new Error('Credential access status is unavailable.');
+    const snapshot = parseCredentialAccessSnapshot(await responseJson(response));
+    if (!snapshot) throw new Error('Credential access status is invalid.');
+    return { host, snapshot };
+  };
+  const watches: Promise<CredentialAccessUpdate>[] = [];
+  if (query.local !== 'off') watches.push(dispatch('local', query.local));
+  if (query.peer !== 'off') watches.push(dispatch('peer', query.peer));
+  const canceled = new Promise<null>((resolve) => {
+    signal.addEventListener(
+      'abort',
+      () => {
+        resolve(null);
+      },
+      { once: true },
+    );
+  });
+  try {
+    return await Promise.race([Promise.any(watches), canceled]);
+  } finally {
+    finish.abort();
+  }
 }
 
 export async function browserAuthRequest(path: string, request: Request, owner = false): Promise<Response> {
@@ -2380,7 +2456,7 @@ export async function proxyProjectRequest(
   projectId: string,
   path: string,
   request: Request,
-  /** Cancels the upstream request; only the change multiplexer passes one (HS2-6W1NNF). */
+  /** Cancels the upstream request for change multiplexing or startup credential status. */
   signal?: AbortSignal,
   /** Development bridge timing hook; absent in the production host. */
   mark?: (phase: 'dispatch' | 'headers') => void,

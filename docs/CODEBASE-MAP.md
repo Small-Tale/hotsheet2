@@ -1561,6 +1561,10 @@ sends credential-reading registry calls to the running server so only it reads t
 HS2-XYNRBG: the same module shares in-flight discovery per binding and server context;
 `tests/remote-startup-fixture.ts` supplies a paired native host to the bridge integration
 and real-app saved-tab startup tests.
+HS2-286111 observes scoped native operations in `hotsheet-ticketing/src/secrets/keychain_access.rs`
+and publishes the host revision from `hotsheet-server/src/credential_access.rs`. The desktop
+`project-bridge.ts` relays authenticated status over either existing connection, while
+`remote-projects/credential-access.ts` follows the visible startup placeholder's revisions.
 HS2-GQNA1G adds `remote pair` through `crates/hotsheet-remotes/src/pairing.rs` for HTTP and HTTPS.
 It uses the same approval, redemption and reviewed registration as the desktop.
 Redeem can wait on catalog changes for a valid pending proof.

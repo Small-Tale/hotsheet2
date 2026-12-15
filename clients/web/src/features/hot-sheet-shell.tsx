@@ -666,6 +666,8 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             phase={remotePlaceholder.phase}
             connecting={remotePlaceholder.connecting}
             bindingId={remotePlaceholder.bindingId}
+            {...(remotePlaceholder.hostName ? { hostName: remotePlaceholder.hostName } : {})}
+            {...(remotePlaceholder.credentialAccess ? { credentialAccess: remotePlaceholder.credentialAccess } : {})}
             {...(remotePlaceholder.error ? { error: remotePlaceholder.error } : {})}
             renewalRequested={remotePlaceholder.renewalRequested ?? false}
           />

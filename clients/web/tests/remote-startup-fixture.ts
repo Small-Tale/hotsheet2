@@ -8,7 +8,7 @@ import { openReviewedRemoteProject, projectSessionRegistry } from '../src/projec
 import { type RemoteDiscoveryView, useRemoteRegistryServer } from '../src/remote-projects/host';
 import { realTicketServer } from './real-ticket-server';
 
-export async function pairedStartupFixture() {
+export async function pairedStartupFixture(checkoutCount = 5) {
   const peer = await realTicketServer({ features: 'defaults' });
   const home = await mkdtemp(join(tmpdir(), 'hs2-discovery-'));
   const previousHome = process.env.HOTSHEET_HOME;
@@ -64,7 +64,7 @@ export async function pairedStartupFixture() {
       { mode: 0o600 },
     );
     const checkouts = [peer.checkoutId];
-    for (let index = 1; index < 5; index++) {
+    for (let index = 1; index < checkoutCount; index++) {
       const root = join(home, `project-${index}`);
       await mkdir(root);
       const checkout = await peer.request<{ id: string }>('/checkouts', 'POST', { root, stores: [peer.store] });

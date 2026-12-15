@@ -45,6 +45,31 @@ describe('HS2-EJ5K09 HS2-WNK73S remote project placeholder', () => {
     expect(markup).toContain('data-component="remote-reconnecting-banner"');
     expect(markup).toContain('Reconnecting to studio');
   });
+
+  it('HS2-286111 names the Mac waiting for Keychain and uses the existing retry after denial', () => {
+    const props = { projectId: 'remote:a', name: 'Studio · alpha', hostName: 'Studio', phase: 'loading' as const };
+    const local = String(RemoteProjectPlaceholder({ ...props, credentialAccess: { host: 'local', phase: 'waiting' } }));
+    expect(local).toContain('Check this Mac for a Keychain approval request.');
+    expect(local).toContain('aria-busy="true"');
+    expect(local).not.toContain('retry-remote-project');
+    const peer = String(
+      RemoteProjectPlaceholder({
+        ...props,
+        phase: 'reconnecting',
+        credentialAccess: { host: 'peer', phase: 'denied' },
+      }),
+    );
+    expect(peer).toContain('Keychain Access Declined');
+    expect(peer).toContain('Check Keychain access on Studio.');
+    expect(peer).toContain('data-action="retry-remote-project"');
+    expect(peer).not.toContain('aria-busy="true"');
+    const active = String(
+      RemoteProjectPlaceholder({ ...props, connecting: true, credentialAccess: { host: 'local', phase: 'denied' } }),
+    );
+    expect(active).toContain('Check Keychain access on this Mac.');
+    expect(active).not.toContain('retry-remote-project');
+    expect(String(RemoteProjectPlaceholder(props))).toContain('Connecting to the remote server');
+  });
 });
 
 describe('HS2-4B0KSD expired, revoked and failing remote tabs', () => {

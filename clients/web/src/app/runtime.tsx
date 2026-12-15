@@ -322,6 +322,7 @@ import { collectionShowsJobs } from '../jobs-resource';
 import { stringArray, tryParseJson } from '../json-value';
 import { isAppleShortcutPlatform, loadShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts';
 import { createLaunchAvailability } from '../launch-availability';
+import { LAUNCH_PHASE_THRESHOLD_MS } from '../launch-screen';
 import { createLiveStateStore } from '../live-state';
 import { localBridge } from '../local-bridge-client';
 import { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
@@ -389,6 +390,7 @@ import { formatRelativeTime } from '../relative-time';
 import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from '../remote-host-health';
 import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from '../remote-live-states';
 import {
+  desktopRemoteCredentialAccess,
   desktopRemoteDiscover,
   desktopRemoteForget,
   desktopRemoteOpen,
@@ -397,6 +399,7 @@ import {
   desktopRemoteServers as listDesktopRemoteServers,
   desktopRemoteSession,
 } from '../remote-projects/client';
+import { watchCredentialAccess } from '../remote-projects/credential-access';
 import { loadRemoteHostNames, rememberRemoteHostNames, saveRemoteHostNames } from '../remote-projects/host-names';
 import { isRemoteProjectId, parseRemoteProjectId } from '../remote-projects/identity';
 import {
@@ -2062,6 +2065,61 @@ export async function startHotSheetWebClient() {
     discard: (placeholder) => {
       void desktopRemoteForget(placeholder.bindingId, placeholder.checkoutId).catch(() => undefined);
     },
+  });
+  type RemoteCredentialWatch = {
+    id: string;
+    abort: AbortController;
+    connecting: boolean;
+    finished: boolean;
+    display?: number;
+  };
+  let credentialWatch: RemoteCredentialWatch | undefined;
+  function stopCredentialWatch() {
+    const previous = credentialWatch;
+    credentialWatch = undefined;
+    if (!previous) return;
+    previous.abort.abort();
+    window.clearTimeout(previous.display);
+    remoteReconnect.setCredentialAccess(previous.id, undefined);
+  }
+  const disposeCredentialWatch = effect(() => {
+    const selected = remotePlaceholderProjectId(selectedProjectRestoreRoot.value);
+    const item = remoteReconnect.placeholders.value.find(
+      (placeholder) =>
+        placeholder.id === selected && placeholder.phase !== 'expired' && placeholder.phase !== 'revoked',
+    );
+    if (item && credentialWatch?.id === item.id) {
+      const retrying = credentialWatch.finished && item.connecting && !credentialWatch.connecting;
+      credentialWatch.connecting = item.connecting;
+      if (!retrying) return;
+    }
+    stopCredentialWatch();
+    if (!item) return;
+    const watch: RemoteCredentialWatch = {
+      id: item.id,
+      abort: new AbortController(),
+      connecting: item.connecting,
+      finished: false,
+    };
+    credentialWatch = watch;
+    void watchCredentialAccess(
+      (query, signal) => desktopRemoteCredentialAccess(item.bindingId, item.checkoutId, query, signal),
+      (notice) => {
+        if (credentialWatch !== watch) return;
+        window.clearTimeout(watch.display);
+        if (notice?.phase === 'waiting') {
+          remoteReconnect.setCredentialAccess(item.id, undefined);
+          watch.display = window.setTimeout(() => {
+            remoteReconnect.setCredentialAccess(item.id, notice);
+          }, LAUNCH_PHASE_THRESHOLD_MS);
+        } else {
+          remoteReconnect.setCredentialAccess(item.id, notice);
+        }
+      },
+      watch.abort.signal,
+    ).finally(() => {
+      watch.finished = true;
+    });
   });
   /** With no local project to show, reveal the first remote tab instead of the empty application. */
   function revealRemoteTabWhenIdle() {
@@ -10283,6 +10341,8 @@ export async function startHotSheetWebClient() {
     appRoot,
     disposeInteractions: () => {
       disposeRemoteReconnectWakeups();
+      disposeCredentialWatch();
+      stopCredentialWatch();
       remoteReconnect.dispose();
       approvalReminders.dispose();
       for (const timer of remoteStreamDownTimers.values()) window.clearTimeout(timer);

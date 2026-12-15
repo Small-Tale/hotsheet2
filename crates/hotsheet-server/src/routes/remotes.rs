@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use hotsheet_remotes::machine::{MachineError, MachineQuery};
@@ -14,6 +14,7 @@ use hotsheet_ticketing::remote_servers::{
 
 use crate::AppState;
 use crate::api_error::ApiError;
+use crate::credential_access::CredentialAccessSnapshot;
 
 fn runtime(state: &AppState) -> Arc<RemoteRuntime> {
     state
@@ -68,6 +69,25 @@ pub(crate) async fn identity(
         })
     })
     .await
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct CredentialAccessQuery {
+    after: Option<u64>,
+    wait_ms: Option<u64>,
+}
+
+/// HS2-286111: startup status can respond while the native credential read is held.
+pub(crate) async fn credential_access(
+    State(state): State<AppState>,
+    Query(query): Query<CredentialAccessQuery>,
+) -> Json<CredentialAccessSnapshot> {
+    Json(
+        state
+            .credential_access
+            .watch(query.after, query.wait_ms.unwrap_or_default())
+            .await,
+    )
 }
 
 pub(crate) async fn hosted_checkouts(
@@ -184,7 +204,8 @@ pub(crate) async fn discover(
     Path(id): Path<String>,
 ) -> Result<Json<RemoteDiscovery>, ApiError> {
     let runtime = runtime(&state);
-    blocking(move || runtime.discover(&id)).await
+    let access = state.credential_access;
+    blocking(move || access.observe(|| runtime.discover(&id))).await
 }
 
 /// HS2-5NH6E4: the header only the same-machine bridge sends for [`bridge_connection`]. The
@@ -212,12 +233,15 @@ pub(crate) async fn bridge_connection(
         return Err(ApiError::new(StatusCode::NOT_FOUND, "not found"));
     }
     let runtime = runtime(&state);
+    let access = state.credential_access;
     blocking(move || {
-        runtime
-            .bridge_connection(&id)
-            .map(|(binding, credentials)| {
-                serde_json::json!({ "binding": binding, "credentials": credentials })
-            })
+        access.observe(|| {
+            runtime
+                .bridge_connection(&id)
+                .map(|(binding, credentials)| {
+                    serde_json::json!({ "binding": binding, "credentials": credentials })
+                })
+        })
     })
     .await
 }

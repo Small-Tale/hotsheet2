@@ -6,11 +6,13 @@ import { Row } from '@kerfjs/ui/row';
 import { Ban, Clock, WifiOff } from 'lucide';
 
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
+import type { CredentialAccessNotice } from '../remote-projects/credential-access';
 
 export interface RemoteProjectPlaceholderProps {
   /** The remote project id the placeholder stands for. */
   projectId: string;
   name: string;
+  hostName?: string;
   /** `loading`: the first open is still running (HS2-EJ5K09); `reconnecting`: the host did not answer
    * (HS2-WNK73S); `expired` or `revoked`: the host refused this computer's approval (HS2-4B0KSD). */
   phase: 'loading' | 'reconnecting' | 'expired' | 'revoked';
@@ -20,6 +22,7 @@ export interface RemoteProjectPlaceholderProps {
   bindingId?: string;
   /** Why the last attempt failed, when it was not simply unanswered. */
   error?: string;
+  credentialAccess?: CredentialAccessNotice;
   /** This computer already asked the host to renew its approval. */
   renewalRequested?: boolean;
 }
@@ -33,13 +36,52 @@ export interface RemoteProjectPlaceholderProps {
 export function RemoteProjectPlaceholder({
   projectId,
   name,
+  hostName,
   phase,
   connecting = false,
   bindingId = '',
   error,
+  credentialAccess,
   renewalRequested = false,
 }: RemoteProjectPlaceholderProps) {
   const attributes = { 'data-remote-project-placeholder': phase, 'data-project-id': projectId };
+  const retry = (
+    <Button
+      emphasis="primary"
+      action={NAVIGATION_AND_TABS_ACTIONS.retryRemoteProject.value}
+      disabled={connecting}
+      rootAttributes={{ 'data-project-id': projectId }}
+    >
+      {connecting ? 'Connecting…' : 'Retry now'}
+    </Button>
+  );
+  if (credentialAccess && (phase === 'loading' || phase === 'reconnecting')) {
+    const machine = credentialAccess.host === 'local' ? 'this Mac' : (hostName ?? 'the remote Mac'),
+      pending = credentialAccess.phase === 'waiting',
+      canRetry = !pending && !connecting;
+    const title = pending
+      ? 'Waiting for Keychain'
+      : credentialAccess.phase === 'denied'
+        ? 'Keychain Access Declined'
+        : 'Keychain Unavailable';
+    return (
+      <List
+        fill
+        hAlign="center"
+        vAlign="middle"
+        rootAttributes={{ ...attributes, 'data-credential-access': credentialAccess.phase }}
+      >
+        <EmptyState
+          title={title}
+          detail={
+            pending ? `Check ${machine} for a Keychain approval request.` : `Check Keychain access on ${machine}.`
+          }
+          busy={pending}
+          action={canRetry ? retry : undefined}
+        />
+      </List>
+    );
+  }
   if (phase === 'loading')
     return (
       <List fill hAlign="center" vAlign="middle" rootAttributes={attributes}>
@@ -116,16 +158,7 @@ export function RemoteProjectPlaceholder({
         detail={`${error && error !== 'The server did not answer.' ? error : 'The remote server is not answering.'} Hot Sheet keeps trying and opens the project as soon as the server is reachable. Close the tab to stop reopening it.`}
         busy={connecting}
         icon={<LucideIcon icon={WifiOff} name="wifi-off" />}
-        action={
-          <Button
-            emphasis="primary"
-            action={NAVIGATION_AND_TABS_ACTIONS.retryRemoteProject.value}
-            disabled={connecting}
-            rootAttributes={{ 'data-project-id': projectId }}
-          >
-            {connecting ? 'Connecting…' : 'Retry now'}
-          </Button>
-        }
+        action={retry}
       />
     </List>
   );

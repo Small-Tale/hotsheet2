@@ -2338,6 +2338,11 @@ checkout name>`, where the host is the machine name the peer last reported on th
   its tab and loaded tickets stay; once its change stream has been down for 3 s the tab shows
   the disconnected indicator and the workspace a "Reconnecting to <host>" banner, both cleared
   when the stream (which retries on its own bounded backoff) is live again (HS2-WNK73S).
+  The selected remote startup placeholder follows credential access on this Mac and on the
+  reviewed peer once its ordinary paired connection is available (HS2-286111). A sustained
+  Keychain wait names the Mac that needs attention. A refusal offers the existing retry after
+  the attempt settles. The status clears when Keychain answers or the placeholder closes.
+  Selection changes cancel the old status request. Credential entry stays in macOS.
   Selecting a project tab, and the window's `online` event for every project, wake a stream
   that is backing off: it retries at once and its backoff starts over, through the main-thread
   stream and the change-stream worker alike (a `wake` worker message). A live stream ignores a

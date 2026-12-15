@@ -39,6 +39,7 @@ pub(crate) fn require_fsevents_round_trip() {
 pub mod code_review;
 pub mod command_cleanup;
 pub mod commands;
+mod credential_access;
 mod credential_cache;
 mod custom_views;
 pub mod dist_work_loop;
@@ -440,6 +441,7 @@ pub struct AppState {
     /// While startup loads the legacy vault off-thread, no route may retry Keychain on
     /// an HTTP worker or offer a durable answer (HS2-Q7R2RM).
     permission_rules_loading: Arc<AtomicBool>,
+    credential_access: Arc<credential_access::CredentialAccess>,
     /// One-time Allows whose reviewed persistent rule is still being composed (HS2-WZK2QK).
     permission_rule_continuations: Arc<
         Mutex<
@@ -816,6 +818,7 @@ impl AppState {
             permissions,
             permission_rule_paths: Arc::new(Mutex::new(std::collections::HashMap::new())),
             permission_rules_loading: Arc::new(AtomicBool::new(false)),
+            credential_access: Arc::default(),
             permission_rule_continuations: Arc::new(Mutex::new(std::collections::HashMap::new())),
             // A generous busy window: a driven turn heartbeats via the local registry, but
             // the shared one tracks "currently driving" by registration, not the window.
@@ -1529,7 +1532,7 @@ impl AppState {
             .collect::<Vec<_>>();
         let state = self.clone();
         std::thread::spawn(move || {
-            match load(&path) {
+            match state.credential_access.observe(|| load(&path)) {
                 Ok((key, stored)) => {
                     let mut rules = stored.clone();
                     for rule in &mut rules {
@@ -1547,7 +1550,7 @@ impl AppState {
                 }
             }
             for (project, path) in extra_paths {
-                match load(&path) {
+                match state.credential_access.observe(|| load(&path)) {
                     Ok((key, rules)) => {
                         let rules = rules
                             .into_iter()
@@ -2682,6 +2685,10 @@ pub fn app(state: AppState) -> Router {
         // a small unauthenticated liveness probe.
         .route("/compatibility", get(compatibility))
         .route("/remote-identity", get(routes::remotes::identity))
+        .route(
+            "/remote-identity/credential-access",
+            get(routes::remotes::credential_access),
+        )
         .route("/remote-change/health", get(remote_change_runtime::health))
         .route("/remote-checkouts", get(routes::remotes::hosted_checkouts))
         .route(

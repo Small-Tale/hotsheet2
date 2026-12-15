@@ -164,6 +164,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /remote-identity/credential-access:
+    get:
+      operationId: getRemoteCredentialAccess
+      summary: Watch this paired host's startup Keychain access
+      parameters:
+        - in: query
+          name: after
+          schema:
+            type: integer
+            minimum: 0
+          description: The last observed revision. If it is current, the server may wait.
+        - in: query
+          name: wait_ms
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 25000
+          description: Maximum wait for a change in milliseconds. Defaults to zero.
+      responses:
+        '200':
+          description: Credential access status. This read observes the host without accessing its Keychain.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revision, phase]
+                properties:
+                  revision:
+                    type: integer
+                    minimum: 0
+                  phase:
+                    type: string
+                    enum: [idle, waiting, denied, unavailable]
+        default:
+          description: Unauthenticated requests and invalid cursors are refused.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /remote-change/health:
     get:
       operationId: getRemoteChangeHealth

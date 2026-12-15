@@ -13,6 +13,24 @@ export function RemoteProjectPlaceholderDemo() {
       <CatalogExample label="Reconnecting">
         <RemoteProjectPlaceholder projectId="remote:demo-waiting" name="Studio · alpha" phase="reconnecting" />
       </CatalogExample>
+      <CatalogExample label="Waiting for Keychain">
+        <RemoteProjectPlaceholder
+          projectId="remote:demo-keychain"
+          name="Studio · alpha"
+          hostName="Studio"
+          phase="loading"
+          credentialAccess={{ host: 'peer', phase: 'waiting' }}
+        />
+      </CatalogExample>
+      <CatalogExample label="Keychain Access Declined">
+        <RemoteProjectPlaceholder
+          projectId="remote:demo-keychain-declined"
+          name="Studio · alpha"
+          phase="reconnecting"
+          connecting
+          credentialAccess={{ host: 'local', phase: 'denied' }}
+        />
+      </CatalogExample>
       <CatalogExample label="Expired">
         <RemoteProjectPlaceholder
           projectId="remote:demo-expired"

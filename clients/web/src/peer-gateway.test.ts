@@ -66,6 +66,7 @@ describe('HS2-H4REBS peer gateway', () => {
   it('recognizes only machine routes, never the application or the bridge', () => {
     for (const path of [
       '/remote-identity',
+      '/remote-identity/credential-access',
       '/remote-auth/pair',
       '/remote-change/health',
       '/checkouts/a/tickets',
@@ -128,6 +129,21 @@ describe('HS2-H4REBS peer gateway', () => {
     for (const path of ['/', '/__hotsheet/remotes']) expect(await page(path), path).toContain('synthetic client');
     expect((await host(forward).request('/assets/missing.js')).status).toBe(404);
     expect(forward).not.toHaveBeenCalled();
+  });
+
+  it('HS2-286111 relays the paired credential status cursor with the peer session', async () => {
+    vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
+    const forward = vi.fn<typeof fetch>(async () => Response.json({ revision: 3, phase: 'waiting' }));
+    const path = '/remote-identity/credential-access?after=2&wait_ms=25000';
+    const response = await host(forward).request(`https://peer.example.ts.net${path}`, {
+      headers: { cookie: 'hs2_remote_session=synthetic', 'x-hotsheet-secret': 'smuggled' },
+    });
+    expect(await response.json()).toEqual({ revision: 3, phase: 'waiting' });
+    const [url, forwarded] = forward.mock.calls[0] ?? [];
+    expect(url instanceof URL && url.href).toBe(`${SERVER}${path}`);
+    const headers = new Headers(forwarded?.headers);
+    expect(headers.get('cookie')).toBe('hs2_remote_session=synthetic');
+    expect(headers.get('x-hotsheet-secret')).toBeNull();
   });
 
   it('answers 503 when this host cannot reach its own machine server', async () => {

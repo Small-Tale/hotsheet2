@@ -2800,6 +2800,17 @@ light and dark schemes. `remote-discovery-integration.test.ts` covers fresh
 discovery on a later open and revocation before connection. Physical-machine
 Keychain prompt/readiness verification remains separate in HS2-286111.
 
+**Paired Mac startup credential access (HS2-286111).** In two disposable paired
+Mac accounts, restore a synthetic remote project and hold the startup Keychain
+request on the requesting Mac, then repeat with the peer waiting after pairing.
+Confirm the placeholder names the Mac that needs attention while the interface
+stays responsive. Allow access on that Mac and confirm the wait clears and the
+project opens. Deny in a separate attempt, verify the refusal and the retry
+action, then allow on retry. While a request waits, switch to another project
+and close the original tab. Confirm late status does not move selection or
+return the closed tab. Inspect 1440, 1100, 390 and returned 1440 widths in both
+color schemes. Use only disposable Keychain items and synthetic project data.
+
 - The terminal drawer omits **Message AI Session** and never opens its browser-native prompt (HS2-JVSFES).
   The [terminal AI session messaging coverage](TEST-COVERAGE.md#terminal-ai-session-messaging-hs2-nn6exp)
   records the responsive browser case, separate drawer behavior checks, and supported CLI and authenticated API delivery.

@@ -1,7 +1,15 @@
 /** Browser-facing metadata only. Session tokens, CSRF proof and certificate material never cross
  * this client boundary or enter browser storage (HS2-BT4KN6). */
 import type { Project } from '../interactions/types';
+import { responseJson } from '../json-value';
+import {
+  type CredentialAccessQuery,
+  credentialAccessQuery,
+  type CredentialAccessRead,
+  parseCredentialAccessUpdate,
+} from './credential-access';
 
+const DESKTOP_REMOTES_PATH = '/__hotsheet/remotes';
 export interface DesktopRemoteServer {
   id: string;
   label: string;
@@ -65,7 +73,7 @@ export interface DesktopRemoteFormDraft {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set('content-type', 'application/json');
-  const response = await fetch(`/__hotsheet/remotes${path}`, {
+  const response = await fetch(`${DESKTOP_REMOTES_PATH}${path}`, {
     ...init,
     headers,
   });
@@ -125,6 +133,24 @@ export const desktopRemoteRenew = (id: string) =>
   request<DesktopRemoteSession>(`/${encodeURIComponent(id)}/renew`, { method: 'POST' });
 export const desktopRemoteOpen = (id: string, checkout: string) =>
   request<Project>(`/${encodeURIComponent(id)}/projects/${encodeURIComponent(checkout)}/open`, { method: 'POST' });
+export async function desktopRemoteCredentialAccess(
+  id: string,
+  checkout: string,
+  query: CredentialAccessQuery,
+  signal: AbortSignal,
+): Promise<CredentialAccessRead> {
+  const response = await fetch(
+    `${DESKTOP_REMOTES_PATH}/${encodeURIComponent(id)}/projects/${encodeURIComponent(checkout)}/credential-access?${credentialAccessQuery(query)}`,
+    { signal },
+  );
+  if (response.status === 404) return { unsupported: true };
+  if (!response.ok) throw new Error('Credential access status is unavailable.');
+  const value = await responseJson(response);
+  if (value === null) return null;
+  const update = parseCredentialAccessUpdate(value);
+  if (!update) throw new Error('This host sent an unexpected credential access status.');
+  return update;
+}
 export const desktopRemoteForget = (id: string, checkout: string) =>
   request<{ selected: boolean }>(`/${encodeURIComponent(id)}/projects/${encodeURIComponent(checkout)}`, {
     method: 'DELETE',

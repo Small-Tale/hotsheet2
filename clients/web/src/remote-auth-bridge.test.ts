@@ -577,7 +577,7 @@ describe('HS2-4B0KSD session failures reach the page by kind', () => {
 });
 
 describe('HS2-EVNG66 the launch screen reads the start phase while the host server starts', () => {
-  function app(check: (headers: Headers) => Promise<Response>, dev: boolean = true) {
+  function app(check: (headers: Headers, signal?: AbortSignal) => Promise<Response>, dev: boolean = true) {
     vi.stubEnv('HOTSHEET_BROWSER_AUTH_MODE', 'remote');
     const defaults = Array.from({ length: 10 }, () => undefined) as [
       undefined,
@@ -629,5 +629,36 @@ describe('HS2-EVNG66 the launch screen reads the start phase while the host serv
       '/__hotsheet/folders/choose',
     ])
       expect(remoteSessionExemptPath(path), path).toBe(false);
+  });
+
+  it('HS2-286111 cancels the startup credential status session check on browser disconnect', async () => {
+    const path = '/__hotsheet/remotes/01ARZ3NDEKTSV4RRFFQ69G5FAV/projects/fixture/credential-access?wait_ms=25000';
+    const controller = new AbortController();
+    let started: (signal: AbortSignal) => void = () => undefined;
+    const observing = new Promise<AbortSignal>((resolve) => (started = resolve));
+    const check = vi.fn((_headers: Headers, signal?: AbortSignal) => {
+      if (!signal) throw new Error('The session check did not receive cancellation.');
+      return new Promise<Response>((resolve) => {
+        signal.addEventListener(
+          'abort',
+          () => {
+            resolve(Response.json({}));
+          },
+          { once: true },
+        );
+        started(signal);
+      });
+    });
+    const pending = app(check).request(path, {
+      headers: { cookie: 'hs2_remote_session=synthetic' },
+      signal: controller.signal,
+    });
+    const signal = await observing;
+    expect(signal.aborted).toBe(false);
+    controller.abort();
+    expect(signal.aborted).toBe(true);
+    expect((await pending).status).toBe(503);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(remoteSessionExemptPath(path)).toBe(false);
   });
 });

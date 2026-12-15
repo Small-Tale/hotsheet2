@@ -2,7 +2,8 @@ import { signal } from 'kerfjs';
 
 import type { Project } from '../interactions/types';
 import { remoteFailureKind, remoteFailureText } from '../remote-session-lifetime';
-import { remoteProjectId, remoteProjectTabName } from './identity';
+import type { CredentialAccessNotice } from './credential-access';
+import { remoteHostLabel, remoteProjectId, remoteProjectTabName } from './identity';
 
 /**
  * Remembered remote project tabs that are not open yet (HS2-EJ5K09, HS2-WNK73S).
@@ -36,12 +37,14 @@ export interface RemoteTabPlaceholder {
   bindingId: string;
   checkoutId: string;
   name: string;
+  hostName?: string;
   /** Saved tab position: the placeholder and the opened tab keep it. */
   rank: number;
   phase: RemoteTabPlaceholderPhase;
   /** An open or reachability probe for this placeholder's host is in flight. */
   connecting: boolean;
   error?: string;
+  credentialAccess?: CredentialAccessNotice;
   /** This computer asked the host to renew its approval (HS2-4B0KSD). */
   renewalRequested?: boolean;
 }
@@ -79,7 +82,7 @@ export function remoteTabPlaceholders(
   selected: readonly RemoteTabSelection[],
   bindings: readonly RemoteTabBinding[],
   hostNames: Readonly<Record<string, string>> = {},
-): Array<Pick<RemoteTabPlaceholder, 'id' | 'bindingId' | 'checkoutId' | 'name' | 'rank'>> {
+): Array<Pick<RemoteTabPlaceholder, 'id' | 'bindingId' | 'checkoutId' | 'name' | 'hostName' | 'rank'>> {
   const seen = new Set<string>();
   return selected.flatMap((item, index) => {
     let id: string;
@@ -103,6 +106,7 @@ export function remoteTabPlaceholders(
           : binding?.label
             ? `${binding.label} · ${project}`
             : project,
+        ...(binding?.origin ? { hostName: remoteHostLabel(hostNames[item.binding_id], binding.origin) } : {}),
         rank: REMOTE_TAB_RANK_BASE + index,
       },
     ];
@@ -175,6 +179,16 @@ export function createRemoteReconnect(dependencies: RemoteReconnectDependencies)
   }
   function remove(id: string) {
     placeholders.value = placeholders.peek().filter((item) => item.id !== id);
+  }
+
+  function setCredentialAccess(id: string, notice: CredentialAccessNotice | undefined) {
+    const current = placeholders.peek().find((item) => item.id === id);
+    if (
+      !current ||
+      (current.credentialAccess?.host === notice?.host && current.credentialAccess?.phase === notice?.phase)
+    )
+      return;
+    patch(new Set([id]), (item) => ({ ...item, credentialAccess: notice }));
   }
 
   function schedule(bindingId: string, state: BindingState) {
@@ -355,7 +369,18 @@ export function createRemoteReconnect(dependencies: RemoteReconnectDependencies)
   /** Whether a retry timer is armed for a host (tests and diagnostics). */
   const scheduled = (bindingId: string) => bindings.get(bindingId)?.timer !== undefined;
 
-  return { placeholders, restore, retryNow, renewalRequested, wake, forget, rerank, dispose, scheduled };
+  return {
+    placeholders,
+    setCredentialAccess,
+    restore,
+    retryNow,
+    renewalRequested,
+    wake,
+    forget,
+    rerank,
+    dispose,
+    scheduled,
+  };
 }
 
 export type RemoteReconnect = ReturnType<typeof createRemoteReconnect>;

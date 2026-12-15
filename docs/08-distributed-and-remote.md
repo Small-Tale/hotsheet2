@@ -296,6 +296,14 @@ and compares the binding revision and server identity before using the discovery
 The registry's observation-generation fence remains authoritative for overlapping
 independent operations, re-review, credential replacement and revocation.
 
+An authenticated read of `/remote-identity/credential-access` observes this Mac's startup
+Keychain operations through a bounded revision long poll (HS2-286111). It reports only the
+phase and revision. The desktop bridge uses its own machine connection for local status and
+the ordinary open's already-acquired private connection for peer status. A peer can report
+readiness once its paired connection exists. The native operation remains the source of the
+wait, refusal and recovery, and a pending operation does not determine whether macOS painted
+a prompt. The endpoint keeps the identity used in discovery independent from startup status.
+
 Local revoke disables a binding before credential cleanup and is safe to repeat.
 Failed cleanup remains explicit/retryable, and reactivation requires review. This
 does not revoke the remote-issued device certificate: use `hotsheet-cli cert revoke`

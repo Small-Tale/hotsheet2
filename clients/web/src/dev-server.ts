@@ -40,9 +40,11 @@ import {
   type UnhealthyServerRecovery,
   unhealthyServerRecovery,
   UnregisteredRemoteProjectError,
+  watchStartupCredentialAccess,
 } from './project-bridge';
 import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import { REGISTERED_PROJECTS_PATH, type RegisteredProject } from './registered-projects-model';
+import { CREDENTIAL_ACCESS_WAIT_MS, parseCredentialAccessQuery } from './remote-projects/credential-access';
 import {
   beginRemotePairing,
   discoverRemoteProjects,
@@ -58,7 +60,7 @@ import {
   unselectRemoteProject,
   useRemoteRegistryServer,
 } from './remote-projects/host';
-import { isRemoteProjectId } from './remote-projects/identity';
+import { isRemoteProjectId, remoteProjectId } from './remote-projects/identity';
 import { createRemoteMachineBridge, type RemoteMachineBridge } from './remote-projects/machine';
 import { createPairingBundleImport } from './remote-projects/pairing-bundle';
 import { desktopPairingBundleBridge } from './remote-projects/pairing-bundle-bridge';
@@ -96,6 +98,8 @@ export function remoteRouteKind(path: string): 'session' | 'management' | 'host'
 
 /** The local grant the bridge middleware verified for a request on a remote-mode host (HS2-F04J42). */
 const verifiedLocalGrant = new WeakSet<Request>();
+const credentialAccessSignals = new WeakMap<Request, AbortSignal>();
+const credentialAccessPath = /^\/__hotsheet\/remotes\/[^/]+\/projects\/[^/]+\/credential-access$/;
 
 /** Whether this request may reach a cross-server tab: always on a local-mode host, otherwise only
  * when its session carries the local grant. */
@@ -186,8 +190,8 @@ export function createDevApp(
       signal,
     ),
   openRemote: (root: string) => Promise<unknown> = openRegisteredProject,
-  checkRemoteSession: (headers: Headers) => Promise<Response> = (headers) =>
-    browserAuthRequest('/remote-auth/me', new Request('http://bridge.invalid/remote-auth/me', { headers })),
+  checkRemoteSession: (headers: Headers, signal?: AbortSignal) => Promise<Response> = (headers, signal) =>
+    browserAuthRequest('/remote-auth/me', new Request('http://bridge.invalid/remote-auth/me', { headers, signal })),
   registeredProjects: {
     list: () => Promise<RegisteredProject[]>;
     remove: (id: string) => Promise<void>;
@@ -220,7 +224,25 @@ export function createDevApp(
     // answer is a 503, so a page never mistakes a restarting host for a lost approval.
     let checked: Response;
     try {
-      checked = await checkRemoteSession(context.req.raw.headers);
+      const request = context.req.raw;
+      if (request.method === 'GET' && credentialAccessPath.test(path)) {
+        if (request.signal.aborted) return context.json(HOST_UNAVAILABLE, 503);
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(CREDENTIAL_ACCESS_WAIT_MS + 1_000)]);
+        credentialAccessSignals.set(request, signal);
+        const canceled = new Promise<Response>((resolve) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              resolve(new Response(null, { status: 503 }));
+            },
+            { once: true },
+          );
+        });
+        checked = await Promise.race([checkRemoteSession(request.headers, signal), canceled]);
+        if (signal.aborted) return context.json(HOST_UNAVAILABLE, 503);
+      } else {
+        checked = await checkRemoteSession(request.headers);
+      }
     } catch {
       if (route === 'host') return context.notFound();
       return context.json(HOST_UNAVAILABLE, 503);
@@ -444,6 +466,25 @@ export function createDevApp(
       return context.json(project, 201);
     } catch (error) {
       return context.json({ error: error instanceof Error ? error.message : 'Could not open remote project.' }, 409);
+    }
+  });
+  app.get('/__hotsheet/remotes/:id/projects/:checkout/credential-access', async (context) => {
+    if (!local || !mayUseRemoteProjects(context.req.raw)) return context.notFound();
+    const query = parseCredentialAccessQuery(new URL(context.req.url).searchParams);
+    if (!query) return context.json({ error: 'Invalid credential access cursor.' }, 400);
+    let projectId: string;
+    try {
+      projectId = remoteProjectId(context.req.param('id'), context.req.param('checkout'));
+    } catch {
+      return context.json({ error: 'Invalid remote project.' }, 400);
+    }
+    const request = context.req.raw;
+    try {
+      return context.json(
+        await watchStartupCredentialAccess(projectId, query, credentialAccessSignals.get(request) ?? request.signal),
+      );
+    } catch {
+      return context.json(HOST_UNAVAILABLE, 503);
     }
   });
   app.delete('/__hotsheet/remotes/:id/projects/:checkout', async (context) => {

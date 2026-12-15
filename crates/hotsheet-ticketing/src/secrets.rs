@@ -18,9 +18,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::settings::{Settings, SettingsError};
 
+mod keychain_access;
 mod machine_secrets;
 #[cfg(all(feature = "test-credentials", debug_assertions))]
 mod test_credentials;
+
+pub use keychain_access::{KeychainAccessObserver, KeychainAccessOutcome, observe_keychain_access};
 
 #[doc(hidden)]
 pub fn test_credentials_available() -> bool {
@@ -223,27 +226,54 @@ fn native_secrets_denied_refusal() -> SecretError {
 }
 
 #[cfg(target_os = "macos")]
+const KEYCHAIN_ITEM_NOT_FOUND: i32 = -25300;
+
+#[cfg(target_os = "macos")]
+fn keychain_access<T>(
+    operation: impl FnOnce() -> security_framework::base::Result<T>,
+) -> security_framework::base::Result<T> {
+    const AUTH_FAILED: i32 = -25293;
+    const USER_CANCELED: i32 = -128;
+    use KeychainAccessOutcome::{Answered, Denied, Unavailable};
+
+    keychain_access::observe_native_keychain_access(|| {
+        let result = operation();
+        let outcome = match result.as_ref().err().map(|error| error.code()) {
+            None | Some(KEYCHAIN_ITEM_NOT_FOUND) => Answered,
+            Some(AUTH_FAILED | USER_CANCELED) => Denied,
+            Some(_) => Unavailable,
+        };
+        (result, outcome)
+    })
+}
+
+#[cfg(target_os = "macos")]
 fn platform_set(account: &str, secret: &str) -> Result<(), SecretError> {
-    security_framework::passwords::set_generic_password(SERVICE, account, secret.as_bytes())
-        .map_err(|error| SecretError::Backend(error.to_string()))
+    keychain_access(|| {
+        security_framework::passwords::set_generic_password(SERVICE, account, secret.as_bytes())
+    })
+    .map_err(|error| SecretError::Backend(error.to_string()))
 }
 
 #[cfg(target_os = "macos")]
 fn platform_get(account: &str) -> Result<Option<String>, SecretError> {
-    match security_framework::passwords::get_generic_password(SERVICE, account) {
+    match keychain_access(|| security_framework::passwords::get_generic_password(SERVICE, account))
+    {
         Ok(secret) => String::from_utf8(secret)
             .map(Some)
             .map_err(|error| SecretError::Backend(error.to_string())),
-        Err(error) if error.code() == -25300 => Ok(None),
+        Err(error) if error.code() == KEYCHAIN_ITEM_NOT_FOUND => Ok(None),
         Err(error) => Err(SecretError::Backend(error.to_string())),
     }
 }
 
 #[cfg(target_os = "macos")]
 fn platform_delete(account: &str) -> Result<bool, SecretError> {
-    match security_framework::passwords::delete_generic_password(SERVICE, account) {
+    match keychain_access(|| {
+        security_framework::passwords::delete_generic_password(SERVICE, account)
+    }) {
         Ok(()) => Ok(true),
-        Err(error) if error.code() == -25300 => Ok(false),
+        Err(error) if error.code() == KEYCHAIN_ITEM_NOT_FOUND => Ok(false),
         Err(error) => Err(SecretError::Backend(error.to_string())),
     }
 }

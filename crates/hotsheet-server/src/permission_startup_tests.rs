@@ -1,6 +1,7 @@
 use super::{AppState, app};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use hotsheet_ticketing::secrets::{KeychainAccessObserver, KeychainAccessOutcome};
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 use http_body_util::BodyExt;
 use std::io;
@@ -80,6 +81,61 @@ async fn first_permission(router: &axum::Router) -> serde_json::Value {
         .unwrap();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()[0].clone()
+}
+
+#[tokio::test]
+async fn hs2_286111_credential_status_is_authenticated_and_wakes_while_vault_access_waits() {
+    let (directory, state) = state();
+    let state = state.with_machine_home(directory.path());
+    let router = app(state.clone());
+    let path = "/remote-identity/credential-access";
+    let unauthenticated = router
+        .clone()
+        .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
+
+    let read = |after: u64| {
+        let router = router.clone();
+        async move {
+            let response = router
+                .oneshot(request(&format!("{path}?after={after}&wait_ms=2000")))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+        }
+    };
+    let pending = read(0);
+    tokio::pin!(pending);
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    let sequence = state.credential_access.access_started();
+    assert_eq!(
+        pending.await,
+        serde_json::json!({ "revision": 1, "phase": "waiting" })
+    );
+
+    let declined = read(1);
+    tokio::pin!(declined);
+    assert!(futures_util::poll!(&mut declined).is_pending());
+    state
+        .credential_access
+        .access_finished(sequence, KeychainAccessOutcome::Denied);
+    assert_eq!(
+        declined.await,
+        serde_json::json!({ "revision": 2, "phase": "denied" })
+    );
+
+    let retry = state.credential_access.access_started();
+    state
+        .credential_access
+        .access_finished(retry, KeychainAccessOutcome::Answered);
+    assert_eq!(
+        read(2).await,
+        serde_json::json!({ "revision": 4, "phase": "idle" })
+    );
 }
 
 /// HS2-Q7R2RM: a blocked credential lookup cannot hold the listener or let a

@@ -150,6 +150,7 @@ describe('HS2-Z5S49Z policy: native UI routes are classified', () => {
     'GET /__hotsheet/remotes',
     'GET /__hotsheet/remotes/:id/checkouts',
     'GET /__hotsheet/remotes/:id/machine/*',
+    'GET /__hotsheet/remotes/:id/projects/:checkout/credential-access',
     'GET /__hotsheet/remotes/:id/session',
     'GET /__hotsheet/remotes/selected-projects',
     'GET /__hotsheet/server-start',
