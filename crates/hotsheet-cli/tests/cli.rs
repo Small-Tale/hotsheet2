@@ -9216,7 +9216,33 @@ fn hs2_z8x4xp_doctor_repairs_unsafe_attachment_names() {
     .unwrap();
     let payload_dir = p.join("attachments").join(id).join(attachment);
     std::fs::create_dir_all(&payload_dir).unwrap();
-    std::fs::write(payload_dir.join("shots\\a.png"), b"synthetic payload").unwrap();
+    let target_payload = payload_dir.join("a.png");
+    let (old_payload, expected_report) = if cfg!(windows) {
+        // A backslash is a separator here, so the path below is a different file.
+        let sentinel = payload_dir.join("shots").join("a.png");
+        std::fs::create_dir_all(sentinel.parent().unwrap()).unwrap();
+        std::fs::write(&sentinel, b"unrelated nested payload").unwrap();
+        std::fs::write(&target_payload, b"synthetic payload").unwrap();
+        (sentinel, "-> 'a.png' (payload already in place)")
+    } else {
+        let legacy = payload_dir.join("shots\\a.png");
+        std::fs::write(&legacy, b"synthetic payload").unwrap();
+        (legacy, "-> 'a.png' (payload moved)")
+    };
+    let assert_payloads = || {
+        assert_eq!(
+            std::fs::read(&target_payload).unwrap(),
+            b"synthetic payload"
+        );
+        if cfg!(windows) {
+            assert_eq!(
+                std::fs::read(&old_payload).unwrap(),
+                b"unrelated nested payload"
+            );
+        } else {
+            assert!(!old_payload.exists());
+        }
+    };
 
     hs(p)
         .arg("doctor")
@@ -9233,13 +9259,9 @@ fn hs2_z8x4xp_doctor_repairs_unsafe_attachment_names() {
         .stdout(predicate::str::contains(
             "Repaired attachment names in HS-ATTACH",
         ))
-        .stdout(predicate::str::contains("-> 'a.png' (payload moved)"))
+        .stdout(predicate::str::contains(expected_report))
         .stdout(predicate::str::contains("Corrupt:").not());
-    assert_eq!(
-        std::fs::read(payload_dir.join("a.png")).unwrap(),
-        b"synthetic payload"
-    );
-    assert!(!payload_dir.join("shots\\a.png").exists());
+    assert_payloads();
     hs(p)
         .args(["show", "HS-ATTACH"])
         .assert()
@@ -9254,6 +9276,7 @@ fn hs2_z8x4xp_doctor_repairs_unsafe_attachment_names() {
             "Attachment names: nothing to repair",
         ));
     assert_eq!(std::fs::read(&ticket_path).unwrap(), before);
+    assert_payloads();
 }
 
 #[test]
