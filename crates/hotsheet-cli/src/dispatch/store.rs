@@ -467,18 +467,20 @@ pub(crate) fn cmd_bootstrap(
             "Ticket-store remote: managed by the enclosing repository {}.",
             toplevel.display()
         );
-    } else if remote.is_some() || existing_remote.is_some() {
-        println!("Ticket-store remote: origin is configured.");
     } else {
-        println!("Ticket-store remote: not configured.");
-        println!("Connect an existing provider-neutral Git remote with:");
+        if remote.is_some() || existing_remote.is_some() {
+            println!("Ticket-store remote: origin is configured.");
+            println!("To publish or retry, replace <url> with the configured origin URL.");
+        } else {
+            println!("Ticket-store remote: not configured.");
+            println!(
+                "To connect and publish, replace <url> with the URL of an existing Git remote."
+            );
+        }
         println!(
-            "  hotsheet-cli bootstrap --project {} --store {} --remote <url>",
-            shell_quote_path(&project),
+            "  hotsheet-cli -C {} backup-remote <url>",
             shell_quote_path(&store)
         );
-        println!("Then publish the first commit with:");
-        println!("  git -C {} push -u origin HEAD", shell_quote_path(&store));
     }
     Ok(())
 }

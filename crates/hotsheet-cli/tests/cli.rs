@@ -8207,6 +8207,15 @@ fn bootstrap_prepares_a_clean_project_headlessly_and_is_idempotent() {
             .stdout(predicate::str::contains(expected))
             .stdout(predicate::str::contains("Set up Claude Code"))
             .stdout(predicate::str::contains("origin is configured"))
+            .stdout(predicate::str::contains(
+                "replace <url> with the configured origin URL",
+            ))
+            .stdout(predicate::str::contains(format!(
+                "hotsheet-cli -C '{}' backup-remote <url>",
+                hotsheet_sync::paths::canonicalize(&store)
+                    .unwrap()
+                    .display()
+            )))
             .stdout(predicate::str::contains("Notice:").not());
         let bytes = std::fs::read(&claude_config).unwrap();
         if let Some(previous) = &user_bytes {
@@ -8370,21 +8379,16 @@ fn bootstrap_prints_exact_remote_instructions_when_origin_is_absent() {
         .stdout(predicate::str::contains(
             "Ticket-store remote: not configured",
         ))
+        .stdout(predicate::str::contains(
+            "replace <url> with the URL of an existing Git remote",
+        ))
         .stdout(predicate::str::contains(format!(
-            "--project '{}' --store '{}' --remote <url>",
-            hotsheet_sync::paths::canonicalize(&project)
-                .unwrap()
-                .display(),
+            "hotsheet-cli -C '{}' backup-remote <url>",
             hotsheet_sync::paths::canonicalize(&store)
                 .unwrap()
                 .display()
         )))
-        .stdout(predicate::str::contains(format!(
-            "git -C '{}' push -u origin HEAD",
-            hotsheet_sync::paths::canonicalize(&store)
-                .unwrap()
-                .display()
-        )));
+        .stdout(predicate::str::contains("push -u origin HEAD").not());
 }
 
 /// HS2-K2YHDE: the app registers a new project folder before it creates the ticket

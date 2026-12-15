@@ -27,6 +27,8 @@ Run `hotsheet-cli -C <ticket-store> backup-remote <url>` for any Git ticket stor
 (HS2-FRDG6E). It saves the URL as `origin` under the rules above, commits Hot Sheet's
 store ignore rules, checks that the store is fully committed, and pushes with
 `-u origin HEAD`. Rerunning with the same URL is safe.
+Standalone `bootstrap` prints this backup command. Passing `bootstrap --remote <url>`
+configures `origin` and leaves publication to the explicit backup command.
 If the store has no commits yet, the command commits only its schema metadata, merge
 attributes, and ignore rules. Any other pending changes still block the push.
 
