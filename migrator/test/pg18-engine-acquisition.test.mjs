@@ -1,14 +1,14 @@
-import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { URL } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 import { resolveEngine } from 'pglite-migrate/engines';
 import { PGlite } from 'pglite-pg18-fixture';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { exportDatadir } from '../src/export.mjs';
+import { npmCache, readLockedArchive } from './offline-engine-archive.mjs';
 
 const release = resolveEngine(18);
 const tarballPath = `/@electric-sql/pglite/-/pglite-${release.version}.tgz`;
@@ -44,34 +44,11 @@ vi.mock('pglite-migrate', async (importOriginal) => {
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-beforeAll(() => {
-  // npm ci primes its dependency cache with the exact dev-only alias. Packing that URL in offline
-  // mode returns the verified archive bytes, unlike repacking the extracted node_modules package.
+beforeAll(async () => {
   const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
   const installed = lock.packages['node_modules/pglite-pg18-fixture'];
-  const url = `https://registry.npmjs.org${tarballPath}`;
-  expect(installed).toMatchObject({ version: release.version, resolved: url, integrity: release.integrity, dev: true });
-  const args = ['pack', '--offline', '--json', '--ignore-scripts', '--logs-max=0', '--no-update-notifier', url];
-  const options = { cwd: scratch, encoding: 'utf8', timeout: 15_000 };
-  const npmEntry = process.env.npm_execpath;
-  let packed;
-  try {
-    if (npmEntry?.endsWith('npm-cli.js')) {
-      packed = execFileSync(process.execPath, [npmEntry, ...args], options);
-    } else if (process.platform === 'win32') {
-      // All arguments, including the verified release URL, come from fixed test inputs above.
-      packed = execFileSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `npm.cmd ${args.join(' ')}`], options);
-    } else {
-      packed = execFileSync('npm', args, options);
-    }
-  } catch (cause) {
-    throw new Error('Run npm ci in migrator with the same npm cache before testing the offline PG18 fixture.', {
-      cause,
-    });
-  }
-  const [archive] = JSON.parse(packed);
-  expect(archive.integrity).toBe(release.integrity);
-  tarball = readFileSync(join(scratch, archive.filename));
+  const packageDirectory = fileURLToPath(new URL('../', import.meta.url));
+  tarball = await readLockedArchive(npmCache(packageDirectory), installed, release);
 });
 
 async function openFixture(name, archive, onTestFinished) {

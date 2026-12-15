@@ -28,6 +28,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@vitest/coverage-v8": "4.1.12",
+    "cacache": "21.0.2",
     "eslint": "^10.14.0",
     "pglite-old": "npm:@electric-sql/pglite@^0.3.16",
     "pglite-pg18-fixture": "npm:@electric-sql/pglite@0.5.4",

@@ -1377,6 +1377,9 @@ MCP Job tool definitions, routing and serverless parity live in
   (`dispatch/claims.rs` `cmd_claim_next_in_checkout`) is the headless equivalent
   (HS2-7GG5PY).
 - **Migrator:** `migrator/src/export.mjs` → `node src/export.mjs <.hotsheet> [--out …]`.
+  `migrator/test/offline-engine-archive.mjs` resolves the installing package's npm
+  cache and reads the locked PG18 archive by verified digest for the real acquisition
+  fixture; sibling tests cover content-only, missing and corrupted caches (HS2-SX2YWN).
 - **Library:** `hotsheet_model::{parse_file, to_file_string, Ticket}` is the format
   SSOT; `hotsheet_ticketing::FsStore` is the on-disk store.
 

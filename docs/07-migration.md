@@ -68,6 +68,10 @@
 > while preserving every backup and the HS2 store link. The offline migrator suite
 > serves the exact pinned PG18 engine archive from a synthetic loopback registry and
 > checks acquisition, reuse, and checksum refusal on a real PG18 datadir (HS2-1V0XZB).
+> Its fixture reads the original archive by the lockfile's verified integrity from
+> the installing package's npm cache, without requiring a URL-index entry or making
+> a network fallback. Missing or corrupt cache content requires `npm ci` with that
+> same cache before testing (HS2-SX2YWN).
 
 ## 7.1 The problem
 
