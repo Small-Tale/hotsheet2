@@ -28,7 +28,6 @@ const BASELINE: &[(&str, usize)] = &[
         "hotsheet-orchestration/src/orchestration/tests/validation_portable.rs",
         1,
     ),
-    ("hotsheet-cli/tests/cli.rs", 1),
     ("hotsheet-cli/tests/terminal_relay.rs", 2),
     ("hotsheet-server/src/routes/terminals/launch.rs", 9),
     ("hotsheet-server/tests/terminal_launch_relay.rs", 1),

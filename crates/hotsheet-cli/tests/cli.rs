@@ -5344,7 +5344,7 @@ fn setup_refresh_with_an_empty_enabled_list_disables_every_tool() {
     }
     // A stand-in `codex` on PATH makes Codex detected on every machine.
     let codex = bin.join(if cfg!(windows) { "codex.exe" } else { "codex" });
-    std::fs::write(&codex, "#!/bin/sh\n").unwrap();
+    std::fs::write(&codex, b"codex detection fixture").unwrap();
     #[cfg(unix)]
     std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
     let path = std::env::join_paths(std::iter::once(bin.clone()).chain(std::env::split_paths(
