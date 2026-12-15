@@ -394,4 +394,86 @@ describe('workspace pagination reset owners (HS2-1ETZ3R, HS2-K40115)', () => {
     );
     expectResetsBefore(body, publish.call);
   });
+
+  const residentProjections = [
+    'ticketRowsByProject',
+    'ticketCursorsByProject',
+    'boardPagesByProject',
+    'projectProjectionById',
+  ];
+
+  function initializer(block: ts.Block, name: string): ts.Expression {
+    const declaration = block.statements
+      .filter(ts.isVariableStatement)
+      .flatMap(({ declarationList }) => [...declarationList.declarations])
+      .find((node) => ts.isIdentifier(node.name) && node.name.text === name);
+    if (!declaration?.initializer) throw new Error(`Missing project reset owner ${name}`);
+    return declaration.initializer;
+  }
+
+  it('HS2-7WVGTF evicts all resident projections outside the active project', () => {
+    const { body: activation } = batchBody(bodyOf('activateOpenProject'));
+    expect(directExpressions(activation).map(expressionText)).toContain('markProjectWarm(next)');
+
+    const eviction = bodyOf('markProjectWarm');
+    expect(expressionText(initializer(eviction, 'evicted'))).toBe(
+      'warmProjects.touch(id).filter(item=>item!==selectedProjectId.value)',
+    );
+    expect(expressionText(initializer(eviction, 'drop'))).toBe('newSet(evicted)');
+    const keep = initializer(eviction, 'keep');
+    if (!ts.isArrowFunction(keep) || ts.isBlock(keep.body)) throw new Error('Missing resident-project filter');
+    expect(expressionText(keep.body)).toBe(
+      'Object.fromEntries(Object.entries(record).filter(([key])=>!drop.has(key)))',
+    );
+    const { body } = batchBody(eviction);
+    const writes = directExpressions(body).map(expressionText);
+    for (const name of residentProjections)
+      expect(writes, `${name} eviction reset`).toContain(`${name}.value=keep(${name}.value)`);
+  });
+
+  it('HS2-7WVGTF prunes the same projections for closed project IDs', () => {
+    const closeOwner = bodyOf('closeProjectIds');
+    const delegate = closeOwner.statements.filter(ts.isIfStatement).find((statement) => {
+      const action = statement.thenStatement;
+      return (
+        expressionText(statement.expression) === 'projectIds.length' &&
+        ts.isExpressionStatement(action) &&
+        expressionText(action.expression) === 'projectTeardown.closeProjectIds(projectIds)'
+      );
+    });
+    expect(delegate, 'runtime close delegates to the teardown owner').toBeDefined();
+
+    const creation = initializer(boot, 'projectTeardown');
+    if (!ts.isCallExpression(creation) || expressionText(creation.expression) !== 'createProjectTeardown')
+      throw new Error('Missing project teardown construction');
+    const options = creation.arguments.at(0);
+    if (!options || !ts.isObjectLiteralExpression(options)) throw new Error('Missing project teardown options');
+    const projectRecords = options.properties
+      .filter(ts.isPropertyAssignment)
+      .find(({ name }) => ts.isIdentifier(name) && name.text === 'projectRecords')?.initializer;
+    if (!projectRecords || !ts.isArrayLiteralExpression(projectRecords))
+      throw new Error('Missing project teardown records');
+    const registrations = projectRecords.elements.map(expressionText);
+    for (const name of residentProjections) expect(registrations, `${name} close reset`).toContain(name);
+
+    const teardown = ts.createSourceFile(
+      'project-teardown.ts',
+      read('./features/project-teardown.ts'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const factory = functionBody(teardown.statements, 'createProjectTeardown');
+    const close = functionBody(factory.statements, 'closeProjectIds');
+    expect(sourceTokens(initializer(close, 'closing').getText(teardown))).toBe('newSet(ids)');
+    expect(directExpressions(close).map((node) => sourceTokens(node.getText(teardown)))).toContain(
+      'pruneProjectRecords(projectRecords,closing)',
+    );
+    const prune = functionBody(teardown.statements, 'pruneProjectRecords');
+    const each = prune.statements.find(ts.isForOfStatement);
+    if (!each || !ts.isExpressionStatement(each.statement)) throw new Error('Missing close record filter');
+    expect(sourceTokens(each.expression.getText(teardown))).toBe('records');
+    expect(sourceTokens(each.statement.expression.getText(teardown))).toBe(
+      'record.value=Object.fromEntries(Object.entries(record.value).filter(([id])=>!closing.has(id)))',
+    );
+  });
 });
