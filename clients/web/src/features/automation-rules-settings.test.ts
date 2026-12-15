@@ -256,4 +256,36 @@ describe('Automation rules settings controller (HS2-Q60S9A)', () => {
     controller.openNew();
     expect(controller.dialog.value?.error).toBe('A project can have at most 20 automation rules.');
   });
+
+  it('HS2-HZ8RV3 clears the draft and populated views and ignores a read pending at disposal', async () => {
+    const first = { id: 'p' };
+    const second = { id: 'q' };
+    const read = vi.fn(({ id }: { id: string }) => Promise.resolve([rule(id)]));
+    const write = vi.fn((_project: { id: string }, rules: AutomationRule[]) => Promise.resolve(rules));
+    const controller = createAutomationRulesSettings({
+      project: () => first,
+      read,
+      write,
+      confirm: () => Promise.resolve(true),
+    });
+    await controller.refresh(first);
+    await controller.refresh(second);
+    controller.edit('p');
+    expect(controller.dialog.value?.ruleId).toBe('p');
+    expect(Object.keys(controller.views.value).sort()).toEqual(['p', 'q']);
+
+    let finishRead: (rules: AutomationRule[]) => void = () => undefined;
+    read.mockReturnValueOnce(new Promise((resolve) => (finishRead = resolve)));
+    const pending = controller.refresh(first);
+    expect(read).toHaveBeenLastCalledWith(first);
+    controller.reset();
+    expect(controller.views.value).toEqual({});
+    expect(controller.dialog.value).toBeUndefined();
+
+    finishRead([rule('late')]);
+    await pending;
+    expect(controller.views.value).toEqual({});
+    expect(controller.dialog.value).toBeUndefined();
+    expect(write).not.toHaveBeenCalled();
+  });
 });
