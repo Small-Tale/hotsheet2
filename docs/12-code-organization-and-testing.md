@@ -1515,6 +1515,11 @@ fast for an idle client. Two rules follow:
   attachment-group and command-list drags released right after that crossing move
   (`tests/in-page-drags.spec.ts`, HS2-1CW64N, HS2-21YB1W). On 2026-12-08 that was 22 tests
   in 8 files, not a WebKit run of the suite.
+  Setup and fixture compilation have separate deadlines: native dependencies 30 minutes,
+  WebKit dependencies 20 minutes, and the one fixture build 20 minutes. The browser tests
+  retain their 10-minute deadline. The 90-minute job envelope includes those phase budgets
+  and 10 minutes for other steps, so slow successful setup cannot consume the browser
+  allowance (HS2-4DWH0H). These are maximum bounds, not expected run times.
 - **Live-server vitest suites (HS2-2ZE24K).** The four Vitest files gated by
   `HOTSHEET_LIVE_SERVER=1` (`remote-auth-server-integration`, `remote-auth-lifecycle-integration`,
   `checkouts-server-integration` and `migration-server-integration`) skip in the `check` job. The

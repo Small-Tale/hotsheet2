@@ -40,7 +40,8 @@ jobs:
     name: WebKit popup anchor
     if: ${{ !inputs.quick }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # HS2-4DWH0H: setup (30 + 20), fixture build (20), tests (10), other steps (10).
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
 
@@ -81,6 +82,7 @@ jobs:
           pipefail: 'false'
 
       - name: Install Playwright WebKit and Linux dependencies
+        timeout-minutes: 20
         working-directory: clients/web
         run: |
           for attempt in 1 2; do
@@ -94,6 +96,7 @@ jobs:
 
       # HS2-63ZK8W: build once before any real-server case and outside the unchanged test deadline.
       - name: Build isolated browser fixtures
+        timeout-minutes: 20
         working-directory: clients/web
         run: npm run test:fixtures
 

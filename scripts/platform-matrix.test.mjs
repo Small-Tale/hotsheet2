@@ -1222,6 +1222,29 @@ test('HS2-63ZK8W builds the canonical isolated fixtures before the required WebK
   assert.match(job, /timeout-minutes: 10\n\s+run: npm run test:ci:webkit/u);
 });
 
+test('HS2-4DWH0H reserves the WebKit test deadline after bounded setup and fixture compilation', ROOT_TEST_OPTIONS, () => {
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const job = ci.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/u)?.[0] ?? '';
+  const jobMinutes = Number(job.match(/\n {4}timeout-minutes: (\d+)\n/u)?.[1]);
+  const steps = job.split(/\n {6}- /u);
+  const budgets = [
+    'Install native fixture build dependencies',
+    'Install Playwright WebKit and Linux dependencies',
+    'Build isolated browser fixtures',
+    'Verify popup anchor recovery in WebKit',
+  ].map((name) => {
+    const step = steps.find((entry) => entry.startsWith(`name: ${name}\n`)) ?? '';
+    const minutes = Number(step.match(/\n {8}timeout-minutes: (\d+)\n/u)?.[1]);
+    assert.ok(Number.isInteger(minutes) && minutes > 0, `${name} has an explicit finite budget`);
+    return minutes;
+  });
+  assert.equal(budgets[3], 10, 'setup must not expand the browser test deadline');
+  assert.ok(
+    jobMinutes >= budgets.reduce((total, minutes) => total + minutes, 0) + 10,
+    'the job allows every phase budget plus checkout, caches, npm and reporting overhead',
+  );
+});
+
 test(
   'HS2-MPS1DT shares Linux AVIF setup with each caller’s original package order and exit status',
   ROOT_TEST_OPTIONS,
