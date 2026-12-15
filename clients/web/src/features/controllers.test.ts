@@ -515,6 +515,12 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.dispose();
   });
 
+  function requiredRuleFixtureKey(keys: readonly string[], index: number): string {
+    const key = keys.at(index);
+    if (key === undefined) throw new Error(`Missing remembered-answer fixture key at index ${index}`);
+    return key;
+  }
+
   it('selects loaded rows with plain, additive, and range gestures (HS2-ZVP9CB)', async () => {
     const owner = createPermissionsController({ projects: signal([project('a')]), selectedProjectId: signal('a') });
     const rules = Array.from({ length: 5 }, (_, index) => ({
@@ -529,13 +535,13 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     for (let turn = 0; turn < 20; turn += 1) await vi.advanceTimersByTimeAsync(1);
     owner.openPermissionRules('a');
     const keys = rules.map(permissionRuleKey).reverse();
-    owner.selectPermissionRuleRow('a', keys[0], { toggle: false, range: false });
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false });
     expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[0]]);
-    owner.selectPermissionRuleRow('a', keys[2], { toggle: true, range: false });
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 2), { toggle: true, range: false });
     expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[0], keys[2]]);
-    owner.selectPermissionRuleRow('a', keys[4], { toggle: false, range: true });
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 4), { toggle: false, range: true });
     expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[0], keys[2], keys[3], keys[4]]);
-    owner.selectPermissionRuleRow('a', keys[0], { toggle: true, range: false });
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: true, range: false });
     expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[2], keys[3], keys[4]]);
     owner.filterPermissionRules('a', { lifetime: 'session' });
     owner.selectVisiblePermissionRules('a');
@@ -544,7 +550,7 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
       selectionAnchor: undefined,
     });
     owner.filterPermissionRules('a', { lifetime: 'permanent' });
-    owner.selectPermissionRuleRow('a', keys[1], { toggle: false, range: false });
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 1), { toggle: false, range: false });
     expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([keys[1]]);
     owner.clearPermissionRuleSelection('a');
     expect(owner.permissionRulesDialogFor('a', true)?.selected).toEqual([]);
@@ -564,10 +570,10 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.permissionRules('a');
     for (let turn = 0; turn < 20; turn += 1) await vi.advanceTimersByTimeAsync(1);
     const keys = rules.map(permissionRuleKey).reverse();
-    owner.selectPermissionRuleRow('a', keys[0], { toggle: false, range: false }, 'preview');
-    owner.selectPermissionRuleRow('a', keys[2], { toggle: false, range: true }, 'preview');
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false }, 'preview');
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 2), { toggle: false, range: true }, 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)?.selected).toEqual(keys.slice(0, 3));
-    owner.selectPermissionRuleRow('a', keys[0], { toggle: true, range: false }, 'preview');
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: true, range: false }, 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)?.selected).toEqual(keys.slice(1, 3));
     owner.requestDeleteSelectedPermissionRules('a', true, 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)?.confirmingDelete).toBe(true);
@@ -592,10 +598,10 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.permissionRules('a');
     for (let turn = 0; turn < 20; turn += 1) await vi.advanceTimersByTimeAsync(1);
     const keys = rules.map(permissionRuleKey);
-    owner.selectPermissionRuleRow('a', keys[0], { toggle: false, range: false }, 'preview');
-    owner.selectPermissionRuleRow('a', keys[2], { toggle: true, range: false }, 'preview');
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 0), { toggle: false, range: false }, 'preview');
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 2), { toggle: true, range: false }, 'preview');
     expect(owner.permissionRuleActionsToCopy('a', 'preview')).toBe('third\nfirst');
-    expect(owner.permissionRuleActionsToCopy('a', 'preview', keys[1])).toBe('second');
+    expect(owner.permissionRuleActionsToCopy('a', 'preview', requiredRuleFixtureKey(keys, 1))).toBe('second');
     owner.openPermissionRules('a');
     expect(owner.permissionRuleActionsToCopy('a', 'dialog')).toBe('third\nfirst');
     owner.clearPermissionRuleSelection('a');
@@ -622,12 +628,12 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     const keys = rules.map(permissionRuleKey);
     owner.togglePermissionRuleAction('a', 'missing', 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)).toBeUndefined();
-    owner.togglePermissionRuleAction('a', keys[0], 'preview');
+    owner.togglePermissionRuleAction('a', requiredRuleFixtureKey(keys, 0), 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)).toMatchObject({ expandedActions: [keys[0]], selected: [] });
-    owner.selectPermissionRuleRow('a', keys[1], { toggle: false, range: false }, 'preview');
+    owner.selectPermissionRuleRow('a', requiredRuleFixtureKey(keys, 1), { toggle: false, range: false }, 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)?.expandedActions).toEqual([keys[0]]);
-    owner.togglePermissionRuleAction('a', keys[1], 'preview');
-    owner.togglePermissionRuleAction('a', keys[0], 'preview');
+    owner.togglePermissionRuleAction('a', requiredRuleFixtureKey(keys, 1), 'preview');
+    owner.togglePermissionRuleAction('a', requiredRuleFixtureKey(keys, 0), 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)?.expandedActions).toEqual([keys[1]]);
     owner.openPermissionRules('a');
     expect(owner.permissionRulesDialogFor('a', true)).toMatchObject({
@@ -637,15 +643,15 @@ describe('feature owners retain live state across transitions (HS2-DHYGXJ)', () 
     owner.searchPermissionRules('a', 'one');
     owner.filterPermissionRules('a', { lifetime: 'session' });
     expect(owner.permissionRulesDialogFor('a', true)?.expandedActions).toEqual([keys[1]]);
-    owner.togglePermissionRuleAction('a', keys[1]);
+    owner.togglePermissionRuleAction('a', requiredRuleFixtureKey(keys, 1));
     expect(owner.permissionRulesDialogFor('a', true)?.expandedActions).toEqual([]);
     owner.closePermissionRules();
     owner.openPermissionRules('a');
     expect(owner.permissionRulesDialogFor('a', true)?.expandedActions).toBeUndefined();
-    owner.togglePermissionRuleAction('a', keys[0]);
+    owner.togglePermissionRuleAction('a', requiredRuleFixtureKey(keys, 0));
     owner.permissionRulesDialogFor('b', true);
     expect(owner.permissionRulesDialogFor('a', true)).toBeUndefined();
-    owner.togglePermissionRuleAction('a', keys[0], 'preview');
+    owner.togglePermissionRuleAction('a', requiredRuleFixtureKey(keys, 0), 'preview');
     expect(owner.permissionRulesPreviewFor('a', true)?.expandedActions).toEqual([keys[0]]);
     owner.permissionRulesPreviewFor('a', false);
     expect(owner.permissionRulesPreviewFor('a', true)).toBeUndefined();
