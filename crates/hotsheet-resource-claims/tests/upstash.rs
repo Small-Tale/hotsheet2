@@ -433,12 +433,17 @@ fn hs2_k9j1rk_a_stream_that_keeps_failing_gives_up_instead_of_looping() {
 /// otherwise last at least a minute.
 const PROMPT: Duration = Duration::from_secs(5);
 
-/// The real transport, telling the test when each stream it opened is dropped.
-struct Tracked(UreqTransport, std::sync::mpsc::Sender<()>);
+/// The real transport, reporting each stream's drop and optionally its read entries.
+struct Tracked(
+    UreqTransport,
+    std::sync::mpsc::Sender<()>,
+    Option<std::sync::mpsc::Sender<()>>,
+);
 
 struct TrackedStream(
     Box<dyn upstash::transport::Subscription>,
     std::sync::mpsc::Sender<()>,
+    Option<std::sync::mpsc::Sender<()>>,
 );
 
 impl Drop for TrackedStream {
@@ -449,6 +454,9 @@ impl Drop for TrackedStream {
 
 impl upstash::transport::Subscription for TrackedStream {
     fn next(&mut self) -> Result<upstash::transport::Event, upstash::transport::RestError> {
+        if let Some(read_started) = &self.2 {
+            let _ = read_started.send(());
+        }
         self.0.next()
     }
 
@@ -478,16 +486,24 @@ impl upstash::transport::RestTransport for Tracked {
         Ok(Box::new(TrackedStream(
             self.0.subscribe(channel, lifetime)?,
             self.1.clone(),
+            self.2.clone(),
         )))
     }
 }
 
-fn tracked(fake: &Fake) -> (Arc<UpstashBackend>, std::sync::mpsc::Receiver<()>) {
+fn tracked(
+    fake: &Fake,
+    read_started: Option<std::sync::mpsc::Sender<()>>,
+) -> (Arc<UpstashBackend>, std::sync::mpsc::Receiver<()>) {
     let (dropped, streams_ended) = std::sync::mpsc::channel();
     let backend = UpstashBackend::new(
         "up",
         "hs2rc",
-        Arc::new(Tracked(UreqTransport::new(&fake.url, TOKEN), dropped)),
+        Arc::new(Tracked(
+            UreqTransport::new(&fake.url, TOKEN),
+            dropped,
+            read_started,
+        )),
         None,
     );
     (Arc::new(backend), streams_ended)
@@ -527,7 +543,7 @@ fn log_since(fake: &Fake, from: usize) -> Vec<String> {
 #[test]
 fn hs2_p234bh_a_cancel_ends_a_parked_stream_wait_and_its_stream_reads_nothing_after() {
     let fake = Fake::start();
-    let (backend, streams_ended) = tracked(&fake);
+    let (backend, streams_ended) = tracked(&fake, None);
     let held = backend.acquire(&target("vms/one"), &lease(60)).unwrap();
     let cancel = WaitCancel::new();
     let parked = spawn_wait(&backend, &cancel, Duration::from_secs(120));
@@ -582,7 +598,7 @@ fn hs2_p234bh_a_cancel_ends_a_parked_stream_wait_and_its_stream_reads_nothing_af
 #[test]
 fn hs2_p234bh_an_abandoned_stream_ends_at_its_lifetime_without_a_request() {
     let fake = Fake::start();
-    let (backend, streams_ended) = tracked(&fake);
+    let (backend, streams_ended) = tracked(&fake, None);
     // A short lease: the stream lives to its expiry, which would otherwise wake the wait.
     backend
         .acquire(
@@ -666,7 +682,8 @@ fn until_registered(cancel: &WaitCancel, count: usize) {
 #[test]
 fn hs2_vdf7vs_a_cancel_closes_the_abandoned_stream_at_once() {
     let fake = Fake::start();
-    let (backend, streams_ended) = tracked(&fake);
+    let (read_started, reads_entered) = std::sync::mpsc::channel();
+    let (backend, streams_ended) = tracked(&fake, Some(read_started));
     let held = backend.acquire(&target("vms/one"), &lease(600)).unwrap();
     for round in 1..=2 {
         let cancel = WaitCancel::new();
@@ -674,6 +691,14 @@ fn hs2_vdf7vs_a_cancel_closes_the_abandoned_stream_at_once() {
         // Parked on its stream, with the stream's closer registered beside the waker.
         until_logged(&fake, "eval get", 2 * round);
         until_registered(&cancel, 2);
+        // The fake logs the state read before sending its reply. Wait for the worker
+        // to consume that reply and enter the next stream read before cancelling.
+        reads_entered
+            .recv_timeout(PROMPT)
+            .expect("the subscription confirmation read started");
+        reads_entered
+            .recv_timeout(PROMPT)
+            .expect("the stream read after the confirmation started");
         assert_eq!(
             fake.closed_by_client(),
             round - 1,
