@@ -176,7 +176,7 @@ describe('halt episode projection', () => {
     expect(projectHaltedSessions([], groups, {}, {}, {})).toEqual([]);
   });
 
-  it('projects a waiting question with a stable tool-use identity and clears it on resolution', () => {
+  it('projects a waiting question with its tool-use identity and time and clears it on resolution', () => {
     const groups = [
       {
         projectId: 'p',
@@ -191,13 +191,47 @@ describe('halt episode projection', () => {
     ] as TerminalDashboardGroup[];
     const episodes = projectHaltedSessions(projects, groups, {}, {}, {});
     expect(episodes).toMatchObject([{ kind: 'question', message: 'Which direction?' }]);
-    expect(episodes[0].key).toBe(JSON.stringify(['question', 'p', 't', 'tool-1']));
+    expect(episodes[0].key).toBe(JSON.stringify(['question', 'p', 't', 'tool-1', 'now']));
     const inbox = new HaltedSessionInbox();
     inbox.reconcile(episodes);
     expect(inbox.visible(false, false)?.kind).toBe('question');
     groups[0].sessions[0].question = undefined;
     inbox.reconcile(projectHaltedSessions(projects, groups, {}, {}, {}));
     expect(inbox.visible(false, false)).toBeUndefined();
+  });
+
+  it('HS2-54AT5H restores exact minimized questions and separates a replacement with the same item', () => {
+    const initial = { question: 'Choose a direction', tool_use_id: 'tool-1', at: 'first' };
+    const groups = [
+      {
+        projectId: 'p',
+        sessions: [{ id: 't', question: initial }],
+      },
+    ] as TerminalDashboardGroup[];
+    const snapshot = () => projectHaltedSessions(projects, groups, {}, {}, {}),
+      first = snapshot()[0],
+      inbox = new HaltedSessionInbox();
+    inbox.reconcile([first]);
+    expect(inbox.minimize(first.key, 10)).toBe(true);
+    const restored = new HaltedSessionInbox(inbox.seenKeys(), inbox.minimizedEntries());
+    restored.reconcile([]);
+    restored.reconcile(snapshot());
+    expect(restored.minimized()).toEqual([{ episode: first, minimizedAt: 10 }]);
+    expect(restored.reveal('p')).toBe(true);
+    expect(restored.visible(false, false)).toEqual(first);
+
+    const legacy = JSON.stringify(['question', 'p', 't', 'tool-1']);
+    const legacyInbox = new HaltedSessionInbox([legacy], [[legacy, 10]]);
+    groups[0].sessions[0].question = { ...initial, at: 'replacement' };
+    const next = snapshot()[0];
+    expect(next.key).not.toBe(first.key);
+    inbox.reconcile([next]);
+    inbox.dismiss(first.key);
+    expect(inbox.minimized()).toEqual([]);
+    expect(inbox.visible(false, false)).toEqual(next);
+    legacyInbox.reconcile([next]);
+    expect(legacyInbox.minimized()).toEqual([]);
+    expect(legacyInbox.visible(false, false)).toEqual(next);
   });
 
   it('offers Continue on limit halts and hides a recovered chat limit (HS2-NAR3Y0)', () => {

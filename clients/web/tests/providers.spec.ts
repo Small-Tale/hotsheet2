@@ -1932,6 +1932,11 @@ async function haltedSessionFixture(page: Page) {
     terminalGets: () => [...terminalGets],
     questionAnswers: () => [...questionAnswers],
     socketCount: () => sockets.length,
+    reconnect: async () => {
+      const previous = new Set(sockets);
+      await Promise.all([...previous].map((socket) => socket.close({ code: 1012, reason: 'Synthetic reconnect' })));
+      await expect.poll(() => sockets.some((socket) => !previous.has(socket))).toBe(true);
+    },
     beforeReload: () => {
       sockets.splice(0);
       pending = [];
@@ -1940,9 +1945,9 @@ async function haltedSessionFixture(page: Page) {
       halt = at ? { at, message: `Selected model is at capacity (${at}).`, error_type: 'overloaded' } : undefined;
       await emit(terminalEvent('terminal_halted', 'halt-worker', halt?.message));
     },
-    question: async (toolUseId?: string, questions?: NonNullable<typeof question>['questions']) => {
+    question: async (toolUseId?: string, questions?: NonNullable<typeof question>['questions'], at = 'now') => {
       question = toolUseId
-        ? { at: 'now', question: 'Which direction should I take?', tool_use_id: toolUseId, questions }
+        ? { at, question: 'Which direction should I take?', tool_use_id: toolUseId, questions }
         : undefined;
       await emit(terminalEvent('terminal_question', 'halt-worker'));
     },
@@ -2110,6 +2115,100 @@ for (const width of [1280, 390]) {
     await expect(popup).toHaveCount(0);
   });
 }
+
+test('HS2-54AT5H late answer callbacks keep the exact live question', async ({ browserName, page }) => {
+  const fixture = await haltedSessionFixture(page),
+    answers: Route[] = [];
+  await page.route('**/terminals/halt-worker/question/answer', (route) => {
+    answers.push(route);
+  });
+  const nextAnswer = async () => {
+    await expect.poll(() => answers.length).toBe(1);
+    const answer = answers.shift();
+    if (!answer) throw new Error('The expected question reply request did not arrive.');
+    return answer;
+  };
+  const settle = async (answer: Route, status: number, error?: string) => {
+    const completed = page.waitForResponse(
+      (response) => response.url() === answer.request().url() && response.request().method() === 'POST',
+      { timeout: 10_000 },
+    );
+    await answer.fulfill(error ? { status, json: { error } } : { status });
+    await completed;
+    await waitForSettledMotion(page);
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const popup = page.getByRole('dialog', { name: 'AI waiting for your answer' }),
+    send = popup.getByRole('button', { name: 'Send Answer' }),
+    alert = popup.getByRole('alert'),
+    firstAt = '2026-01-01T00:00:00Z';
+  await fixture.question('same-item', [{ question: 'First prompt' }], firstAt);
+  await popup.getByRole('textbox', { name: 'First prompt' }).fill('First synthetic answer');
+  await send.click();
+  const first = await nextAnswer();
+  expect(first.request().postDataJSON()).toMatchObject({ tool_use_id: 'same-item', at: firstAt });
+
+  const replacementAt = '2026-01-01T00:00:01Z';
+  await fixture.question('same-item', [{ question: 'Replacement prompt' }], replacementAt);
+  const replacement = popup.getByRole('textbox', { name: 'Replacement prompt' });
+  await expect(replacement).toBeVisible();
+  await expect(replacement).toHaveValue('');
+  await replacement.fill('Replacement draft');
+  await settle(first, 204);
+  await expect(replacement).toBeVisible({ timeout: 5_000 });
+  await expect(replacement).toHaveValue('Replacement draft');
+  await expect(send).toBeEnabled();
+
+  await fixture.reconnect();
+  const reads = fixture.terminalGets().length;
+  await fixture.question('same-item', [{ question: 'Replacement prompt' }], replacementAt);
+  await expect.poll(() => fixture.terminalGets().length).toBeGreaterThan(reads);
+  await expect(replacement).toHaveValue('Replacement draft');
+  await expect(replacement).toBeFocused();
+  for (const [size, width, scheme] of [
+    ['wide', 1440, 'light'],
+    ['medium', 1100, 'dark'],
+    ['narrow', 390, 'dark'],
+    ['wide-again', 1440, 'light'],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width, height: 900 });
+    await waitForSettledMotion(page);
+    await expect(replacement).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath(`hs2-54at5h-${browserName}-${size}-${scheme}.png`) });
+  }
+
+  await send.click();
+  const second = await nextAnswer();
+  await fixture.question('same-item', [{ question: 'Latest prompt' }], '2026-01-01T00:00:02Z');
+  const latest = popup.getByRole('textbox', { name: 'Latest prompt' });
+  await latest.fill('Latest draft');
+  await settle(second, 409, 'Earlier reply refused');
+  await expect(alert).toBeHidden();
+  await expect(latest).toHaveValue('Latest draft');
+
+  await send.click();
+  await settle(await nextAnswer(), 503, 'Current reply refused');
+  await expect(alert).toContainText('Current reply refused');
+  await expect(latest).toHaveValue('Latest draft');
+  await expect(send).toBeEnabled();
+  await send.click();
+  await settle(await nextAnswer(), 204);
+  await expect(popup).toHaveCount(0);
+
+  await fixture.question('same-item', [{ question: 'Native prompt' }], '2026-01-01T00:00:03Z');
+  await popup.getByRole('button', { name: 'Answer in Terminal' }).click();
+  const native = await nextAnswer();
+  expect(native.request().postDataJSON()).toMatchObject({ native: true });
+  await fixture.question();
+  await expect(popup).toHaveCount(0);
+  await settle(native, 204);
+  await expect(
+    page.locator('[data-tab-kind="terminal"][data-terminal-id="halt-worker"][data-selected="true"]'),
+  ).toBeVisible();
+});
 
 test('keeps a long question above its choices, off any frame, from wide to narrow (HS2-VYE8TW)', async ({ page }) => {
   const long = 'For the demo ticket, when the Live pills wrap at a narrow sidebar width, which pill should come first?';

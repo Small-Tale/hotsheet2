@@ -60,7 +60,13 @@ export function projectHaltedSessions(
           : session.question
             ? [
                 {
-                  key: JSON.stringify(['question', project.id, session.id, session.question.tool_use_id]),
+                  key: JSON.stringify([
+                    'question',
+                    project.id,
+                    session.id,
+                    session.question.tool_use_id,
+                    session.question.at,
+                  ]),
                   kind: 'question' as const,
                   projectId: project.id,
                   projectName: project.name,

@@ -113,6 +113,7 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
           <form
             class="halted-session-popup__questions"
             {...NOTIFICATIONS_AND_LINKS_ACTIONS.answerTerminalQuestion.attrs}
+            data-key={episode.key}
             data-halt-key={episode.key}
           >
             {questions.map((question, index) => (

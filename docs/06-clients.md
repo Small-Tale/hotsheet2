@@ -3162,6 +3162,10 @@ checkout name>`, where the host is the machine name the peer last reported on th
     terminals' questions load again: like a seen key, an absent one is kept in a bounded tail
     (`HISTORICAL_SEEN_LIMIT`), and the control lists only live questions. A minimized permission request is not stored:
     after a reload it pops up again as a still-pending request.
+  - A terminal question belongs to its project, terminal, tool invocation, and server question time
+    (HS2-54AT5H). Replaying that exact episode preserves its state. Completing an earlier reply
+    leaves a replacement's draft, feedback, and visibility intact. Active questions with older saved
+    acknowledgment or minimize records that lack a timestamp may appear once after the update.
   - The kind is `features/minimized-prompts.ts` (kind id `ai-prompt`). It reads minimize state from
     `HaltedSessionInbox.minimize/restore` and `PermissionInbox.minimize/restoreMinimized`, and marks
     its items `keepOnCloseAll`.

@@ -40,10 +40,16 @@ export function createHaltedSessionsController(dependencies: {
   }
   const inbox = new HaltedSessionInbox(loadHaltedSessionSeen(storage), loadHaltedSessionMinimized(storage)),
     revision = signal(0),
-    lifetime = createScope();
+    lifetime = createScope(),
+    scopeSignal = lifetime.signal;
   const update = () => {
     revision.value = revision.peek() + 1;
   };
+  function dismissAnsweredQuestion(key: string) {
+    if (scopeSignal.aborted || !inbox.find(key)) return;
+    inbox.dismiss(key);
+    update();
+  }
   let projection = '';
   lifetime.add(
     effect(() => {
@@ -154,10 +160,16 @@ export function createHaltedSessionsController(dependencies: {
         error.hidden = true;
         void dependencies.answer(episode, answers).then(
           () => {
-            inbox.dismiss(episode.key);
-            update();
+            dismissAnsweredQuestion(episode.key);
           },
           (reason: unknown) => {
+            if (
+              scopeSignal.aborted ||
+              !form.isConnected ||
+              form.dataset.haltKey !== episode.key ||
+              !inbox.find(episode.key)
+            )
+              return;
             submit.disabled = false;
             error.textContent = reason instanceof Error ? reason.message : 'Could not send the answer.';
             error.hidden = false;
@@ -195,14 +207,14 @@ export function createHaltedSessionsController(dependencies: {
         if (!episode?.question) return;
         void dependencies.answer(episode).then(
           () => {
-            inbox.dismiss(episode.key);
-            dependencies.open(episode);
-            update();
+            dismissAnsweredQuestion(episode.key);
           },
           () => {
-            dependencies.open(episode);
+            // The requested terminal is already open for a direct answer.
           },
         );
+        // The server can clear the prompt before the reply, so the click owns this navigation.
+        dependencies.open(episode);
       },
     ),
   );

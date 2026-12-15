@@ -1511,6 +1511,13 @@ question remains visible in the terminal. Confirm delivery clears the matching n
 question and retains the other question and its draft. Include two prompts in one
 request and confirm each answer reaches the corresponding prompt (HS2-VETYKA).
 
+For HS2-54AT5H, hold a synthetic reply while a prompt with the same tool item and a later server
+timestamp appears. Complete the old reply once successfully and once with a refusal. Confirm each
+replacement keeps its draft, visibility, and controls. Reconnect while the current question is open,
+then minimize, reload, and restore it from Minimized. Confirm Answer in Terminal opens the selected
+terminal when the server clears the prompt before returning the reply. Inspect the popup through the
+wide, medium, narrow, and wide-again transition in both color schemes.
+
 ### Human ticket feedback to AI sessions (HS2-25TP3N)
 
 Use a synthetic Started Git ticket claimed by a live AI session.
