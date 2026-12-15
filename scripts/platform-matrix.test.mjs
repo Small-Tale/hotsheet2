@@ -1222,6 +1222,19 @@ test('HS2-63ZK8W builds the canonical isolated fixtures before the required WebK
   assert.match(job, /timeout-minutes: 10\n\s+run: npm run test:ci:webkit/u);
 });
 
+test('HS2-M6VHW4 full browser shards build every canonical fixture package', ROOT_TEST_OPTIONS, () => {
+  const scripts = JSON.parse(readFileSync(new URL('../clients/web/package.json', import.meta.url), 'utf8')).scripts;
+  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const job = ci.match(/\n {2}browser-full:[\s\S]*?(?=\n {2}[a-z][a-z-]*:)/u)?.[0] ?? '';
+  const builds = [...job.matchAll(/\n {8}run: (cargo build[^\n]+)\n/gu)];
+  assert.equal(builds.length, 1, 'build the shared fixture set once per shard');
+  const build = builds[0][1];
+  const packages = (command) => [...command.matchAll(/(?:^|\s)-p ([a-z0-9-]+)/gu)].map((match) => match[1]).sort();
+  assert.deepEqual(packages(build), packages(scripts['test:fixtures']), 'a clean shard needs every fixture owner');
+  assert.ok(build.includes('--bins --features hotsheet-aitools/test-permission-vault'));
+  assert.ok(job.indexOf(build) < job.indexOf('name: Run shard '), 'build before real-server flows');
+});
+
 test('HS2-4DWH0H reserves the WebKit test deadline after bounded setup and fixture compilation', ROOT_TEST_OPTIONS, () => {
   const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const job = ci.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/u)?.[0] ?? '';
@@ -1287,7 +1300,7 @@ test(
         job: 'browser-full',
         name: decoder,
         after: archive,
-        before: 'Build the CLI and server that the real-server flows spawn',
+        before: 'Build the isolated binaries that the real-server flows spawn',
         extras: secretService,
       },
       {
