@@ -66,13 +66,47 @@ describe('remote project live states (HS2-4R99XY)', () => {
     }).not.toThrow();
   });
 
-  it('refills after a drop and after a reset', () => {
+  it('HS2-CPKPA2 clears reactive remote readings on disposal and refills independently', () => {
     const remote = createRemoteLiveStates();
-    remote.storeFor(REMOTE).apply(snapshot({ revision: 3 }));
-    remote.reset();
-    expect(remote.forProject(REMOTE)).toEqual([]);
-    remote.storeFor(REMOTE).apply(snapshot({ revision: 1 }));
-    expect(remote.forProject(REMOTE)).toHaveLength(1);
+    const other = remoteProjectId(OTHER_BINDING, 'hotsheet2-ab12cd');
+    const previousFirst = remote.storeFor(REMOTE);
+    const previousSecond = remote.storeFor(other);
+    previousFirst.apply(snapshot({ revision: 3 }));
+    previousSecond.apply(snapshot({ revision: 4 }));
+
+    const seen: Array<{ first: number[]; second: number[] }> = [];
+    const stop = effect(() => {
+      seen.push({
+        first: remote.forProject(REMOTE).map(({ revision }) => revision),
+        second: remote.forProject(other).map(({ revision }) => revision),
+      });
+    });
+
+    try {
+      expect(seen).toEqual([{ first: [3], second: [4] }]);
+      remote.reset();
+      expect(seen.at(-1)).toEqual({ first: [], second: [] });
+      const afterReset = seen.length;
+      previousFirst.apply(snapshot({ revision: 5 }));
+      previousSecond.apply(snapshot({ revision: 6 }));
+      expect(seen).toHaveLength(afterReset);
+
+      const first = remote.storeFor(REMOTE);
+      const second = remote.storeFor(other);
+      expect(first).not.toBe(previousFirst);
+      expect(second).not.toBe(previousSecond);
+      first.apply(snapshot({ revision: 1 }));
+      second.apply(snapshot({ revision: 2 }));
+      expect(seen.at(-1)).toEqual({ first: [1], second: [2] });
+
+      const afterReopen = seen.length;
+      previousFirst.apply(snapshot({ revision: 7 }));
+      previousSecond.apply(snapshot({ revision: 8 }));
+      expect(seen).toHaveLength(afterReopen);
+      expect(seen.at(-1)).toEqual({ first: [1], second: [2] });
+    } finally {
+      stop();
+    }
   });
 
   it('re-renders a reader that looked before the stream created the store', () => {
