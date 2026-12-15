@@ -2670,9 +2670,10 @@ component implementation. Its Hono route is registered only for Vite `serve`, wh
 host is fixed to loopback; it is absent from the production build. The initial shell
 uses `@kerfjs/ui/catalog`: `Catalog` owns its responsive sidebar, titled detail canvas,
 footer/status surface, related-component menu, and its theme, contrast, reduced-motion,
-preview-background, and collapse controls, while `wireCatalog` wires them and mirrors the
-selected entry into `?component=` with `replaceState` (selection does not add Back/Forward
-history; HS2-HMVBZW). The nested Hot
+preview-background, and collapse controls. `wireCatalog` connects these controls to the
+app. The app's `selectDemo` writes `?component=` through one `replaceState`, with no new
+Back/Forward entry. The app leaves Kerf's `urlParam` unset so rapid selections stay within
+WebKit's history update limit (HS2-Y45SRZ). The nested Hot
 Sheet inventory is flattened into path-labelled Kerf sections; phase, implementation,
 and dependency metadata remain visible as tags and native related menus. Kerf beta.82
 keeps the `SearchField` filter in the fixed sidebar header while entries scroll;
@@ -2726,13 +2727,17 @@ The demo loads the same shared global sheets as the app entry (`cursor-semantics
 auto-grow is representable in the catalog without duplicating component CSS (HS2-YBBJEN).
 The catalog lists only built components; unbuilt placeholder entries are not cataloged (HS2-EGHCRQ).
 
-- a searchable component index grouped by the sections above
-- isolated examples plus composed screen scenarios
-- viewport presets approximating desktop web, Tauri/macOS, and narrow inspector states
-- light/dark and reduced-motion controls
-- keyboard navigation and focus demonstrations
-- deterministic scenario selection through the URL for review and browser tests
-- visible event/action logs so mocked interactions communicate intent
+The catalog ships a grouped, searchable component index, isolated examples and composed
+screen scenarios, and persistent light/dark and reduced-motion controls. A `?component=`
+link selects the catalog entry and restores it on reload. `ux-demo.spec.ts` covers filtering,
+focus after clearing the filter, theme switching and entry reload. The display preferences
+unit test covers persistence.
+
+Individual demos declare specimen dimensions through `CatalogExample` and report mock
+actions through `DemoEvent` where useful. HS2-89692E tracks broader review tooling,
+including consistent viewport presets for desktop web, Tauri/macOS and narrow inspector
+states, keyboard and focus demonstrations, URL-addressable deterministic scenarios within
+entries, and visible event/action reporting for mocked interactions.
 
 The mock layer should implement the same client-facing service interfaces as the real
 HTTP/WebSocket adapters:
