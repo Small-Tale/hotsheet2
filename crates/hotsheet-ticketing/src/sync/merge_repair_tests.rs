@@ -124,6 +124,8 @@ fn hs2_xjc62z_true_conflict_keeps_histories_and_does_not_repeat_automatic_merge(
 fn hs2_xjc62z_merge_keeps_a_write_arriving_before_branch_update() {
     use crate::sync_replay::BEFORE_BRANCH_MOVE;
     let (_dir, store, peer) = remote_with_two_clones();
+    // HS2-VGAYQH: the peer is another Hot Sheet checkout and keeps published bytes unchanged.
+    assert!(crate::line_endings::ensure_pinned(&peer).applies());
     commit_file(&store, "local.md", "local\n");
     peer_pushes(&peer, "incoming.md");
     let root = store.clone();
