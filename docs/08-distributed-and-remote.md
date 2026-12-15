@@ -288,6 +288,14 @@ without rebinding. Each discovered checkout carries an available, inaccessible o
 identity-changed state and source connection/provider ids, without remote filesystem
 paths or credentials.
 
+Concurrent desktop tab opens for the same binding share one in-flight discovery
+in their machine bridge (HS2-XYNRBG). Success and failure both remove that shared
+request; a later open discovers again. Different bindings and replacement registry
+server contexts stay separate. Each open still reads its current private connection
+and compares the binding revision and server identity before using the discovery.
+The registry's observation-generation fence remains authoritative for overlapping
+independent operations, re-review, credential replacement and revocation.
+
 Local revoke disables a binding before credential cleanup and is safe to repeat.
 Failed cleanup remains explicit/retryable, and reactivation requires review. This
 does not revoke the remote-issued device certificate: use `hotsheet-cli cert revoke`

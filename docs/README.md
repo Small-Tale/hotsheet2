@@ -1,5 +1,9 @@
 # Hot Sheet 2 — Design Docs
 
+Shipped: concurrent saved remote tabs on one binding share an in-flight discovery;
+later opens read fresh state and pairing changes retain their fences (HS2-XYNRBG;
+docs/08-distributed-and-remote.md).
+
 Project-tab activity rings exclude claims on other hosts while retaining overall activity and Up Next totals (HS2-J5HH6J; docs/06-clients.md §6.6).
 
 Shipped: an open page reopens its local projects and remote-binding tabs after a host restart instead of failing with 404 until reload (HS2-6DPA11, HS2-NEABX6; docs/06-clients.md §6).

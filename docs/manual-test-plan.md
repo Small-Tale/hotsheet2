@@ -2756,6 +2756,12 @@ identity to confirm it appears once. Review 1440, 1024, 390 and returned 1440 wi
 
 ## Automated Coverage Summary
 
+HS2-XYNRBG: `remote-startup-discovery.spec.ts` restores five saved remote tabs
+against an isolated paired host and inspects wide/medium/phone/back-to-wide in
+light and dark schemes. `remote-discovery-integration.test.ts` covers fresh
+discovery on a later open and revocation before connection. Physical-machine
+Keychain prompt/readiness verification remains separate in HS2-286111.
+
 - The terminal drawer omits **Message AI Session** and never opens its browser-native prompt (HS2-JVSFES).
   The [terminal AI session messaging coverage](TEST-COVERAGE.md#terminal-ai-session-messaging-hs2-nn6exp)
   records the responsive browser case, separate drawer behavior checks, and supported CLI and authenticated API delivery.

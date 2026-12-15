@@ -172,6 +172,8 @@ export type RemoteRegistryServer = (
 ) => Promise<Response>;
 
 let registryServer: RemoteRegistryServer | undefined;
+// HS2-XYNRBG: concurrent tab opens share one observation, never a completed cache.
+const pendingDiscoveries = new Map<string, Promise<RemoteDiscoveryView>>();
 
 /** HS2-5NH6E4: send the registry operations that read a pairing credential to the long-running
  * machine server instead of a new CLI process per operation. macOS approves Keychain access per
@@ -179,6 +181,7 @@ let registryServer: RemoteRegistryServer | undefined;
  * showed a dialog; the server reads the store once and remembers a refusal. `undefined` restores
  * the CLI (the headless path, and tests). */
 export function useRemoteRegistryServer(server: RemoteRegistryServer | undefined): void {
+  if (server !== registryServer) pendingDiscoveries.clear();
   registryServer = server;
 }
 
@@ -221,8 +224,20 @@ const registryPath = (id: string, rest = '') => `/remotes/${encodeURIComponent(i
 
 export const listRemoteServers = () => privateRemoteCli<RemoteServerView[]>(['list']);
 export const selectedRemoteProjects = () => privateRemoteCli<SelectedRemoteProject[]>(['selected-projects']);
-export const discoverRemoteProjects = (id: string) =>
-  credentialRegistry<RemoteDiscoveryView>(['checkouts', id], 'GET', registryPath(id, '/checkouts'));
+export function discoverRemoteProjects(id: string): Promise<RemoteDiscoveryView> {
+  const pending = pendingDiscoveries.get(id);
+  if (pending) return pending;
+  const discovery = credentialRegistry<RemoteDiscoveryView>(
+    ['checkouts', id],
+    'GET',
+    registryPath(id, '/checkouts'),
+  ).finally(() => {
+    // A previous host's completion cannot clear its replacement's in-flight request.
+    if (pendingDiscoveries.get(id) === discovery) pendingDiscoveries.delete(id);
+  });
+  pendingDiscoveries.set(id, discovery);
+  return discovery;
+}
 export const privateRemoteConnection = (id: string) =>
   credentialRegistry<PrivateRemoteConnection>(
     ['bridge-connection', id],

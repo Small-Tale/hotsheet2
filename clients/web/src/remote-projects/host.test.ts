@@ -200,6 +200,89 @@ describe('HS2-5NH6E4 credential registry operations through the machine server',
     useRemoteRegistryServer(undefined);
   });
 
+  it('HS2-XYNRBG shares five concurrent discoveries and reads again after settlement', async () => {
+    const finishes: Array<(response: Response) => void> = [];
+    const server = vi.fn<RemoteRegistryServer>(
+      () =>
+        new Promise((resolve) => {
+          finishes.push(resolve);
+        }),
+    );
+    useRemoteRegistryServer(server);
+    const pending = Array.from({ length: 5 }, () => discoverRemoteProjects('same-binding'));
+    const calls = server.mock.calls.length;
+    for (const finish of finishes.splice(0)) finish(Response.json({ checkouts: [] }));
+    // Resolve all calls on the old implementation so a failing assertion leaves no pending work.
+    expect(calls).toBe(1);
+    await expect(Promise.all(pending)).resolves.toEqual(Array(5).fill({ checkouts: [] }));
+    const retry = discoverRemoteProjects('same-binding');
+    expect(server).toHaveBeenCalledTimes(2);
+    finishes[0](Response.json({ checkouts: [{ id: 'fresh' }] }));
+    await expect(retry).resolves.toEqual({ checkouts: [{ id: 'fresh' }] });
+  });
+
+  it('HS2-XYNRBG releases failed discoveries for retry and keeps bindings independent', async () => {
+    const finishes: Array<(response: Response) => void> = [];
+    const server = vi.fn<RemoteRegistryServer>(
+      () =>
+        new Promise((resolve) => {
+          finishes.push(resolve);
+        }),
+    );
+    useRemoteRegistryServer(server);
+    const left = discoverRemoteProjects('left');
+    const same = discoverRemoteProjects('left');
+    const right = discoverRemoteProjects('right');
+    const results = Promise.allSettled([left, same, right]);
+    expect(server).toHaveBeenCalledTimes(2);
+    finishes[0](Response.json({ error: 'private details' }, { status: 409 }));
+    finishes[1](Response.json({ checkouts: [] }));
+    expect(await results).toEqual([
+      {
+        status: 'rejected',
+        reason: new Error('Remote registry request failed. Check the server identity and pairing.'),
+      },
+      {
+        status: 'rejected',
+        reason: new Error('Remote registry request failed. Check the server identity and pairing.'),
+      },
+      { status: 'fulfilled', value: { checkouts: [] } },
+    ]);
+    const retry = discoverRemoteProjects('left');
+    expect(server).toHaveBeenCalledTimes(3);
+    finishes[2](Response.json({ checkouts: [] }));
+    await expect(retry).resolves.toEqual({ checkouts: [] });
+  });
+
+  it('HS2-XYNRBG isolates a replacement host from old pending completions', async () => {
+    let finishOld!: (response: Response) => void;
+    let finishNew!: (response: Response) => void;
+    const oldServer = vi.fn<RemoteRegistryServer>(
+      () =>
+        new Promise((resolve) => {
+          finishOld = resolve;
+        }),
+    );
+    const newServer = vi.fn<RemoteRegistryServer>(
+      () =>
+        new Promise((resolve) => {
+          finishNew = resolve;
+        }),
+    );
+    useRemoteRegistryServer(oldServer);
+    const old = discoverRemoteProjects('same-binding');
+    useRemoteRegistryServer(newServer);
+    const replacement = discoverRemoteProjects('same-binding');
+    finishOld(Response.json({ host_name: 'old' }));
+    await old;
+    useRemoteRegistryServer(newServer);
+    const joined = discoverRemoteProjects('same-binding');
+    expect(oldServer).toHaveBeenCalledTimes(1);
+    expect(newServer).toHaveBeenCalledTimes(1);
+    finishNew(Response.json({ host_name: 'new' }));
+    await expect(Promise.all([replacement, joined])).resolves.toEqual([{ host_name: 'new' }, { host_name: 'new' }]);
+  });
+
   it('sends every credential-reading operation to the server, with the bridge header only on the connection', async () => {
     const calls: Array<[string, string, { headers?: Record<string, string>; body?: string } | undefined]> = [];
     const server: RemoteRegistryServer = (method, path, init) => {

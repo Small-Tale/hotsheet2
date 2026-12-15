@@ -1555,6 +1555,9 @@ desktop's `remote session|renew <binding-id>` over `crates/hotsheet-remotes/src/
 HS2-5NH6E4: `routes/remotes.rs` `bridge_connection` (`GET /remotes/{id}/bridge-connection`) gives the
 desktop bridge its private connection; `clients/web/src/remote-projects/host.ts` `useRemoteRegistryServer`
 sends credential-reading registry calls to the running server so only it reads the machine Keychain item.
+HS2-XYNRBG: the same module shares in-flight discovery per binding and server context;
+`tests/remote-startup-fixture.ts` supplies a paired native host to the bridge integration
+and real-app saved-tab startup tests.
 HS2-GQNA1G adds `remote pair` through `crates/hotsheet-remotes/src/pairing.rs` for HTTP and HTTPS.
 It uses the same approval, redemption and reviewed registration as the desktop.
 Redeem can wait on catalog changes for a valid pending proof.

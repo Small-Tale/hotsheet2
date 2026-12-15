@@ -8201,3 +8201,17 @@ and corrupt-journal preservation. `claim_conflict_push.rs` exercises known-holde
 unconfirmed notices through direct and broker sessions, with pending unreachable notices.
 Web component/claim-clock tests cover truthful wording and the optional wire flag;
 `tests/claim-standing.spec.ts` exercises the rebuilt real app and native fixture server.
+
+## Concurrent remote startup discovery (HS2-XYNRBG)
+
+`clients/web/src/remote-projects/host.test.ts` covers five callers sharing one
+in-flight discovery, fresh reads after success/failure, distinct bindings and host
+replacement with a late old completion. `remote-discovery-integration.test.ts`
+uses `tests/remote-startup-fixture.ts` to pair an isolated real server, open five
+checkouts through the production bridge and reject revocation before connection.
+The fixture uses the real CLI registry with explicit disposable credentials in
+place of the local registry HTTP seam; it never uses the OS credential store.
+`tests/remote-startup-discovery.spec.ts` restores all five saved tabs in the real
+app and covers wide → medium → narrow → wide in both color schemes. Existing
+native `remote_servers::tests::transitions` controls preserve stale-observation,
+re-review, credential obligation and revocation semantics.
