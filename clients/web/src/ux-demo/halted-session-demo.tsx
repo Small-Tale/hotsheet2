@@ -35,7 +35,7 @@ const haltedEpisode: HaltedSessionEpisode = {
   },
   /** A long question that wraps to two lines at popup width, a multi-select one and a free-text one
    * (HS2-VYE8TW). */
-  questionEpisode: HaltedSessionEpisode = {
+  questionEpisode = {
     key: 'demo-question',
     kind: 'question',
     projectId: 'demo',
@@ -66,7 +66,7 @@ const haltedEpisode: HaltedSessionEpisode = {
         { question: 'Any details?' },
       ],
     },
-  };
+  } satisfies HaltedSessionEpisode;
 
 export function HaltedSessionPopupDemo() {
   return (
@@ -94,7 +94,7 @@ export function HaltedSessionPopupDemo() {
               ? {
                   ...questionEpisode,
                   question: {
-                    ...questionEpisode.question!,
+                    ...questionEpisode.question,
                     delivery:
                       haltedSessionDemoKind.value === 'pending'
                         ? 'pending'
