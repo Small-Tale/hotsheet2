@@ -43,6 +43,27 @@ export default defineConfig({
     testTimeout: 10 * 60_000,
     hookTimeout: 10 * 60_000,
     setupFiles: ['./src/source-format-matchers.ts'],
+    // HS2-YW8E2F: full main CI passes --coverage to this invocation only. Keep the
+    // measured production inventory, including modules the selected tests never import.
+    coverage: {
+      provider: 'v8',
+      reporter: ['lcovonly'],
+      reportsDirectory: 'target/web-unit-coverage',
+      processingConcurrency: 2,
+      excludeAfterRemap: true,
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/ux-demo/**',
+        'src/**/*.d.ts',
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.spec.{ts,tsx}',
+        'src/source-format-matchers.ts',
+        'src/checkout-ticket-counts-fixture.ts',
+        'src/test-native-ui-guard.ts',
+        'src/test-project-root-guard.ts',
+        'src/test-quarantine.ts',
+      ],
+    },
     // Vitest runs a project's globalSetup only when that project has files in the run. The
     // binary-spawning files form their own project whose setup builds the real CLI/server/
     // migrator once before any worker runs (HS2-A0M8CM); runs that select none of them skip
