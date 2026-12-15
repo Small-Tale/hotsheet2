@@ -6326,6 +6326,41 @@ fn hs2_j58z4y_linked_providers_use_the_nearest_checkout_and_its_default() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("no registered checkout"));
+
+    // HS2-C1TB3A: restore a stale catalog independently of the checkout registry.
+    let mut stale_connections = connections;
+    stale_connections[0].locator = "synthetic/retargeted".into();
+    let stale_catalog_bytes =
+        serde_json::to_vec(&serde_json::json!({"connections": stale_connections})).unwrap();
+    std::fs::write(config.path(), &stale_catalog_bytes).unwrap();
+    let before_checkout_bytes = std::fs::read(registry.path()).unwrap();
+
+    hs(fixture.path())
+        .env("HOTSHEET_HOME", &home)
+        .current_dir(&nested)
+        .args(["providers", "--linked", "--json"])
+        .assert()
+        .code(1)
+        .stdout(predicate::str::is_empty())
+        .stderr(predicate::str::contains(
+            "linked provider 'first-source' has no matching configuration",
+        ));
+    let unaffected = hs(fixture.path())
+        .env("HOTSHEET_HOME", &home)
+        .current_dir(&second)
+        .args(["providers", "--linked", "--json"])
+        .assert()
+        .success();
+    let descriptors: Vec<hotsheet_ticketing::ProviderDescriptor> =
+        serde_json::from_slice(&unaffected.get_output().stdout).unwrap();
+    assert_eq!(descriptors.len(), 1);
+    assert_eq!(descriptors[0].connection_id, "second-source");
+    assert!(descriptors[0].default);
+    assert_eq!(std::fs::read(config.path()).unwrap(), stale_catalog_bytes);
+    assert_eq!(
+        std::fs::read(registry.path()).unwrap(),
+        before_checkout_bytes
+    );
 }
 
 #[test]

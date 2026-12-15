@@ -103,6 +103,8 @@ HS2-J58Z4Y: `crates/hotsheet-cli/tests/cli.rs # hs2_j58z4y_linked_providers_use_
 checks a two-project machine registry, one mixed Git and external checkout and one
 external-only checkout. It verifies per-checkout defaults, a nested working directory,
 and explicit refusal when no registered checkout contains the working directory.
+HS2-C1TB3A extends the same fixture to reject a stale linked provider locator without
+changing either registry or affecting the other checkout's descriptor.
 
 HS2-N1QDZW: `hotsheet-jobs/src/watch.rs` unit tests run the shared file watcher
 against the real platform backend: four paths registered with one start, repeated
