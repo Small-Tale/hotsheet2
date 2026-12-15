@@ -39,6 +39,59 @@ const urlOf = (input: RequestInfo | URL) =>
 /** A checkout-scoped ticket response, which also names its source store. */
 const storedTicket = (store = 'git', overrides: Record<string, unknown> = {}) => ({ store, ...fullTicket(overrides) });
 
+describe('HS2-M6VHW4 question delivery outcomes', () => {
+  const question = { question: 'Synthetic choice?', tool_use_id: 'item', at: 'synthetic-time', agent: 'codex' };
+  it('distinguishes final acceptance from unconfirmed and unexpected successful responses', async () => {
+    for (const [status, outcome] of [
+      [204, 'accepted'],
+      [202, 'uncertain'],
+      [200, 'uncertain'],
+    ] as const) {
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }));
+      try {
+        expect(await new Api('/api').answerTerminalQuestion('t/1', question, { 'Synthetic choice?': 'Alpha' })).toBe(
+          outcome,
+        );
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(urlOf(fetchMock.mock.calls[0][0])).toBe('/api/terminals/t%2F1/question/answer');
+        expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+          tool_use_id: 'item',
+          at: 'synthetic-time',
+          answers: { 'Synthetic choice?': 'Alpha' },
+        });
+      } finally {
+        fetchMock.mockRestore();
+      }
+    }
+  });
+  it('preserves the explicit refusal code and never retries an ambiguous network failure', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    try {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'Synthetic refusal.', code: 'question_delivery_refused' }), {
+          status: 502,
+        }),
+      );
+      await expect(new Api('/api').answerTerminalQuestion('t', question)).rejects.toMatchObject({
+        status: 502,
+        code: 'question_delivery_refused',
+      });
+      expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+        tool_use_id: 'item',
+        at: 'synthetic-time',
+        native: true,
+      });
+      fetchMock.mockRejectedValueOnce(new TypeError('Synthetic disconnected request'));
+      await expect(
+        new Api('/api').answerTerminalQuestion('t', question, { 'Synthetic choice?': 'Alpha' }),
+      ).rejects.toThrow('Synthetic disconnected request');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+});
+
 describe('HS2-NBDXPW development strategy API', () => {
   it('encodes explicit override precedence and saves the shared project policy', async () => {
     const report = {

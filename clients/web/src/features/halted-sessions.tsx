@@ -1,6 +1,7 @@
 import { delegate, effect, signal } from 'kerfjs';
 import { createScope } from 'kerfjs/scope';
 
+import { ApiHttpError, type TerminalQuestionAnswerResult, type TerminalQuestion } from '../api';
 import { HaltedSessionPopup } from '../components/halted-session-popup';
 import {
   HALTED_SESSION_SEEN_KEY,
@@ -30,7 +31,7 @@ export function createHaltedSessionsController(dependencies: {
   open: (episode: HaltedSessionEpisode) => void;
   /** HS2-NAR3Y0: continue a limit halt on `episode.continueWith`; never automatic. */
   continueElsewhere?: (episode: HaltedSessionEpisode) => void;
-  answer: (episode: HaltedSessionEpisode, answers?: Record<string, string>) => Promise<void>;
+  answer: (episode: HaltedSessionEpisode, answers?: Record<string, string>) => Promise<TerminalQuestionAnswerResult>;
 }) {
   let storage: Storage | undefined;
   try {
@@ -40,6 +41,7 @@ export function createHaltedSessionsController(dependencies: {
   }
   const inbox = new HaltedSessionInbox(loadHaltedSessionSeen(storage), loadHaltedSessionMinimized(storage)),
     revision = signal(0),
+    attempts = signal<Record<string, TerminalQuestion['delivery']>>({}),
     lifetime = createScope(),
     scopeSignal = lifetime.signal;
   const update = () => {
@@ -49,6 +51,16 @@ export function createHaltedSessionsController(dependencies: {
     if (scopeSignal.aborted || !inbox.find(key)) return;
     inbox.dismiss(key);
     update();
+  }
+  function withAttempt(episode: HaltedSessionEpisode): HaltedSessionEpisode {
+    const delivery = attempts.value[episode.key];
+    return delivery && episode.question
+      ? { ...episode, question: { ...episode.question, delivery: episode.question.delivery ?? delivery } }
+      : episode;
+  }
+  function setAttempt(key: string, delivery: TerminalQuestion['delivery']) {
+    if (scopeSignal.aborted || !inbox.find(key)) return;
+    attempts.value = { ...attempts.peek(), [key]: delivery };
   }
   let projection = '';
   lifetime.add(
@@ -61,6 +73,9 @@ export function createHaltedSessionsController(dependencies: {
       projection = next;
       const minimizedBefore = JSON.stringify(inbox.minimizedEntries());
       inbox.reconcile(episodes, unresolvedProjects, restoring);
+      const active = new Set(episodes.map((episode) => episode.key));
+      const retained = Object.entries(attempts.peek()).filter(([key]) => active.has(key));
+      if (retained.length !== Object.keys(attempts.peek()).length) attempts.value = Object.fromEntries(retained);
       if (JSON.stringify(inbox.minimizedEntries()) !== minimizedBefore) persistHaltedSessionMinimized(inbox, storage);
       update();
     }),
@@ -149,7 +164,7 @@ export function createHaltedSessionsController(dependencies: {
           questions = episode?.question?.questions,
           error = form.querySelector<HTMLElement>('.halted-session-popup__answer-error'),
           submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
-        if (!episode || !questions || !error || !submit) return;
+        if (!episode || !questions || !error || !submit || withAttempt(episode).question?.delivery) return;
         const answers = terminalQuestionAnswers(questions, new FormData(form));
         if (!answers) {
           error.textContent = 'Answer every question, including any selected Other option.';
@@ -158,18 +173,17 @@ export function createHaltedSessionsController(dependencies: {
         }
         submit.disabled = true;
         error.hidden = true;
+        setAttempt(episode.key, 'pending');
         void dependencies.answer(episode, answers).then(
-          () => {
-            dismissAnsweredQuestion(episode.key);
+          (result) => {
+            if (result === 'accepted') dismissAnsweredQuestion(episode.key);
+            else setAttempt(episode.key, 'uncertain');
           },
           (reason: unknown) => {
-            if (
-              scopeSignal.aborted ||
-              !form.isConnected ||
-              form.dataset.haltKey !== episode.key ||
-              !inbox.find(episode.key)
-            )
-              return;
+            if (scopeSignal.aborted || !inbox.find(episode.key)) return;
+            const refused = reason instanceof ApiHttpError && reason.code === 'question_delivery_refused';
+            setAttempt(episode.key, refused ? undefined : 'uncertain');
+            if (!refused || !form.isConnected || form.dataset.haltKey !== episode.key) return;
             submit.disabled = false;
             error.textContent = reason instanceof Error ? reason.message : 'Could not send the answer.';
             error.hidden = false;
@@ -204,10 +218,11 @@ export function createHaltedSessionsController(dependencies: {
       (_event, target) => {
         const key = (target as HTMLElement).dataset.haltKey,
           episode = key ? inbox.find(key) : undefined;
-        if (!episode?.question) return;
+        if (!episode?.question || withAttempt(episode).question?.delivery) return;
         void dependencies.answer(episode).then(
-          () => {
-            dismissAnsweredQuestion(episode.key);
+          (result) => {
+            if (result === 'accepted') dismissAnsweredQuestion(episode.key);
+            else setAttempt(episode.key, 'uncertain');
           },
           () => {
             // The requested terminal is already open for a direct answer.
@@ -236,7 +251,7 @@ export function createHaltedSessionsController(dependencies: {
   function popup() {
     trackReactiveRead(revision.value);
     const episode = inbox.visible(dependencies.paused(), dependencies.permissionVisible());
-    return episode ? <HaltedSessionPopup episode={episode} /> : undefined;
+    return episode ? <HaltedSessionPopup episode={withAttempt(episode)} /> : undefined;
   }
   return {
     popup,
@@ -244,7 +259,7 @@ export function createHaltedSessionsController(dependencies: {
     /** HS2-Y1MACR: minimized questions for the Minimized control, and restoring them. */
     minimized: () => {
       trackReactiveRead(revision.value);
-      return inbox.minimized();
+      return inbox.minimized().map((item) => ({ ...item, episode: withAttempt(item.episode) }));
     },
     restore: (keys: readonly string[]) => {
       const restored = inbox.restore(keys);
@@ -255,6 +270,7 @@ export function createHaltedSessionsController(dependencies: {
     },
     dispose: () => {
       lifetime.dispose();
+      attempts.value = {};
     },
   };
 }

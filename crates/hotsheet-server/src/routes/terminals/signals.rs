@@ -190,6 +190,7 @@ pub(crate) async fn ask_terminal_question(
                 questions: body.questions,
                 session_id: body.session_id,
                 answer: None,
+                delivery: None,
                 structured_codex_reply: false,
                 codex_home: None,
                 at: OffsetDateTime::now_utc()
@@ -236,17 +237,12 @@ pub(crate) async fn answer_terminal_question(
     Path(id): Path<String>,
     Json(body): Json<TerminalQuestionAnswerReq>,
 ) -> Result<StatusCode, ApiError> {
+    use hotsheet_aitools::session_push::PushError;
     // HS2-D0QTGB: a Codex answer still has to be queued to its session after the lock is gone.
     let Some((text, identity)) = record_question_answer(&state, &id, body)? else {
         return Ok(StatusCode::NO_CONTENT);
     };
     let adapter = crate::routes::session_messages::adapter(&state, &id);
-    let unreachable = || {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "Could not send the answer to Codex. Answer in the terminal instead.",
-        )
-    };
     let delivered = match (adapter, identity.session_id.as_deref()) {
         (Some(adapter), Some(session))
             if !session.is_empty() && adapter.session_id().as_deref() == Some(session) =>
@@ -270,55 +266,71 @@ pub(crate) async fn answer_terminal_question(
                 })
             })
             .await
-            .map_err(|_| unreachable())
-            .and_then(|result| {
-                result.map_err(|error| match error {
-                    ReplyAttemptError::AlreadyAttempted => ApiError::new(
-                        StatusCode::CONFLICT,
-                        "An answer was already attempted for this question. Check the terminal.",
-                    )
-                    .with_code("codex_answer_already_attempted"),
-                    ReplyAttemptError::Storage(error) => {
-                        tracing::warn!(terminal = %id, kind = ?error.kind(), "could not retain Codex reply attempt");
-                        ApiError::new(
-                            StatusCode::SERVICE_UNAVAILABLE,
-                            "Could not retain the answer attempt. Check the terminal.",
-                        )
-                        .with_code("codex_answer_attempt_unavailable")
-                    }
-                    ReplyAttemptError::Push(_) | ReplyAttemptError::QueueHomeMismatch => {
-                        tracing::warn!(terminal = %id, "queueing a Codex question answer failed");
-                        unreachable()
-                    }
-                })
+            .unwrap_or_else(|_| {
+                Err(ReplyAttemptError::Push(PushError::Unreachable(
+                    "queue task interrupted".into(),
+                )))
             })
         }
-        _ => Err(unreachable()),
+        _ => Err(ReplyAttemptError::Push(PushError::Unsupported(
+            "the asking Codex session cannot receive messages".to_owned(),
+        ))),
     };
+    let uncertain = matches!(
+        &delivered,
+        Ok(receipt) if !receipt.confirmed
+    ) || matches!(
+        &delivered,
+        Err(ReplyAttemptError::AlreadyAttempted | ReplyAttemptError::Storage(_))
+            | Err(ReplyAttemptError::Push(
+                PushError::Unreachable(_) | PushError::Held(_) | PushError::Rejected { .. }
+            ))
+    );
     // HS2-6CQ69H: a queued send can finish after a new question/session takes this terminal.
     // Neither success nor failure may mutate that replacement, even if its item ID is reused.
-    let removed = {
+    let changed = {
         let mut questions = state.terminal_questions.lock_or_recover();
         if let Some(current) = questions.get_mut(&id).filter(|q| identity.matches(q)) {
-            if delivered.is_ok() {
+            if uncertain {
+                current.delivery = Some(super::QuestionDelivery::Uncertain);
+            } else if delivered.is_ok() {
                 questions.remove(&id);
-                true
             } else {
                 current.answer = None;
-                false
+                current.delivery = None;
             }
+            true
         } else {
             false
         }
     };
+    if changed {
+        emit_terminal_question(&state, &id);
+    }
     match delivered {
-        Ok(_) => {
-            if removed {
-                emit_terminal_question(&state, &id);
-            }
-            Ok(StatusCode::NO_CONTENT)
+        Err(ReplyAttemptError::AlreadyAttempted) => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "An answer was already attempted for this question. Check the terminal.",
+        )
+        .with_code("codex_answer_already_attempted")),
+        Err(ReplyAttemptError::Storage(error)) => {
+            tracing::warn!(terminal = %id, kind = ?error.kind(), "could not retain Codex reply attempt");
+            Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Could not retain the answer attempt. Check the terminal.",
+            )
+            .with_code("codex_answer_attempt_unavailable"))
         }
-        Err(error) => Err(error),
+        _ if uncertain => Ok(StatusCode::ACCEPTED),
+        Ok(_) => Ok(StatusCode::NO_CONTENT),
+        Err(_) => {
+            tracing::warn!(terminal = %id, "Codex question answer was refused before delivery");
+            Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "Could not send the answer to Codex. Answer in the terminal instead.",
+            )
+            .with_code("question_delivery_refused"))
+        }
     }
 }
 
@@ -403,9 +415,15 @@ fn record_question_answer(
         )
     });
     current.answer = Some(body.answers);
+    if queued.is_some() {
+        current.delivery = Some(super::QuestionDelivery::Pending);
+    }
     drop(questions);
     // A Claude hook's long poll waits for this answer (HS2-6D7454).
     state.terminal_question_changed.notify_waiters();
+    if queued.is_some() {
+        emit_terminal_question(state, id);
+    }
     Ok(queued)
 }
 
@@ -491,6 +509,7 @@ pub(crate) fn record_codex_question(
                     questions: serde_json::Value::Array(questions),
                     session_id: Some(session_id.to_owned()),
                     answer: None,
+                    delivery: None,
                     structured_codex_reply: asked.structured_reply,
                     codex_home: codex_home.map(std::path::Path::to_path_buf),
                     at,
@@ -2455,6 +2474,7 @@ mod codex_question_tests {
                 questions: serde_json::json!([]),
                 session_id: Some("session-1".into()),
                 answer: None,
+                delivery: None,
                 structured_codex_reply: false,
                 codex_home: None,
                 at: "2026-11-12T00:00:00Z".into(),
@@ -2463,6 +2483,112 @@ mod codex_question_tests {
         );
         clear_codex_question_on_input(&state, "t2", "session-1");
         assert!(current(&state, "t2").is_some());
+    }
+
+    struct OutcomePush {
+        outcome: Result<PushReceipt, PushError>,
+        calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl SessionPush for OutcomePush {
+        fn mechanism(&self) -> &'static str {
+            "codex-queue"
+        }
+        fn session_id(&self) -> Option<String> {
+            Some("session-1".into())
+        }
+        fn message(&self, _: &PushMessage) -> Result<PushReceipt, PushError> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.outcome.clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn hs2_m6vhw4_uncertain_delivery_survives_snapshot_and_refuses_duplicates() {
+        for outcome in [
+            Ok(PushReceipt {
+                mechanism: "codex-queue",
+                session_id: Some("session-1".into()),
+                confirmed: false,
+            }),
+            Err(PushError::Unreachable("synthetic interrupted send".into())),
+            Err(PushError::Held("synthetic retained send".into())),
+            Err(PushError::Rejected {
+                status: 500,
+                body: "synthetic ambiguous queue response".into(),
+            }),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let state = state(root.path());
+            record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
+            let question = current(&state, "t1").unwrap();
+            let adapter = Arc::new(OutcomePush {
+                outcome,
+                calls: std::sync::atomic::AtomicUsize::new(0),
+            });
+            state
+                .session_pushes
+                .lock_or_recover()
+                .insert("t1".into(), adapter.clone());
+            assert_eq!(http_answer(&state, &question).await, StatusCode::ACCEPTED);
+            let retained = current(&state, "t1").expect("unconfirmed is not delivered");
+            let snapshot = serde_json::to_value(&retained).unwrap();
+            assert_eq!(snapshot["delivery"], "uncertain");
+            assert!(
+                snapshot.get("answer").is_none(),
+                "answers never enter snapshots"
+            );
+            assert_eq!(http_answer(&state, &question).await, StatusCode::CONFLICT);
+            assert!(
+                answer(&state, "t1", &question, serde_json::Value::Null, true)
+                    .await
+                    .is_err()
+            );
+            assert_eq!(adapter.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+            record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
+            assert_eq!(
+                serde_json::to_value(current(&state, "t1").unwrap()).unwrap()["delivery"],
+                "uncertain"
+            );
+            clear_codex_question_on_input(&state, "t1", "session-other");
+            assert!(current(&state, "t1").is_some());
+            clear_codex_question_on_input(&state, "t1", "session-1");
+            assert!(current(&state, "t1").is_none());
+            record_codex_question(&state, "t1", "session-1", None, asked("item_2"));
+            assert!(current(&state, "t1").unwrap().answer.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn hs2_m6vhw4_known_refusal_reopens_only_the_same_question() {
+        for refusal in [
+            PushError::Unsupported("synthetic unsupported send".into()),
+            PushError::Invalid("synthetic invalid send".into()),
+            PushError::NotStarted("synthetic command did not start".into()),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let state = state(root.path());
+            record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
+            let question = current(&state, "t1").unwrap();
+            state.session_pushes.lock_or_recover().insert(
+                "t1".into(),
+                Arc::new(OutcomePush {
+                    outcome: Err(refusal),
+                    calls: std::sync::atomic::AtomicUsize::new(0),
+                }),
+            );
+            assert_eq!(
+                http_answer(&state, &question).await,
+                StatusCode::BAD_GATEWAY
+            );
+            let retained = current(&state, "t1").unwrap();
+            assert!(retained.answer.is_none());
+            assert!(retained.delivery.is_none());
+            let sent = push(&state, "t1", false);
+            assert_eq!(http_answer(&state, &question).await, StatusCode::NO_CONTENT);
+            assert_eq!(sent.lock().unwrap().len(), 1);
+            assert!(current(&state, "t1").is_none());
+        }
     }
 
     async fn http_answer(state: &AppState, question: &TerminalQuestion) -> StatusCode {
@@ -2543,7 +2669,7 @@ mod codex_question_tests {
 
     struct BlockedPush {
         entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
-        finish: Mutex<std::sync::mpsc::Receiver<bool>>,
+        finish: Mutex<std::sync::mpsc::Receiver<Option<bool>>>,
     }
 
     impl SessionPush for BlockedPush {
@@ -2561,27 +2687,26 @@ mod codex_question_tests {
                 .unwrap()
                 .send(())
                 .unwrap();
-            if self
+            match self
                 .finish
                 .lock()
                 .unwrap()
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .unwrap()
             {
-                Ok(PushReceipt {
+                Some(false) => Err(PushError::NotStarted("synthetic refusal".into())),
+                confirmed => Ok(PushReceipt {
                     mechanism: "codex-queue",
                     session_id: Some("session-1".into()),
-                    confirmed: true,
-                })
-            } else {
-                Err(PushError::Unreachable("synthetic failure".into()))
+                    confirmed: confirmed == Some(true),
+                }),
             }
         }
     }
 
     #[tokio::test]
     async fn hs2_6cq69h_late_completion_cannot_remove_or_reopen_a_replacement() {
-        for success in [true, false] {
+        for success in [Some(true), Some(false), None] {
             for (replacement_session, replacement_item) in [
                 ("session-1", "item_1"),
                 ("session-2", "item_1"),
@@ -2610,6 +2735,11 @@ mod codex_question_tests {
                     .await
                     .unwrap()
                     .unwrap();
+                // HS2-M6VHW4: a reconnect sees the in-flight state before the adapter finishes.
+                assert_eq!(
+                    serde_json::to_value(current(&state, "t1").unwrap()).unwrap()["delivery"],
+                    "pending"
+                );
                 assert_eq!(
                     http_answer(&state, &question).await,
                     StatusCode::CONFLICT,
@@ -2644,10 +2774,10 @@ mod codex_question_tests {
                 finish.send(success).unwrap();
                 assert_eq!(
                     pending.await.unwrap(),
-                    if success {
-                        StatusCode::NO_CONTENT
-                    } else {
-                        StatusCode::BAD_GATEWAY
+                    match success {
+                        Some(true) => StatusCode::NO_CONTENT,
+                        Some(false) => StatusCode::BAD_GATEWAY,
+                        None => StatusCode::ACCEPTED,
                     }
                 );
                 let preserved =

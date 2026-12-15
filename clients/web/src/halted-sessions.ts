@@ -121,7 +121,10 @@ export function projectAttentionLabel(
   if (waiting.length === 1) {
     const [session] = waiting,
       name = session.title ?? session.id;
-    return session.halt ? `${name} halted` : `${name} is waiting for your answer`;
+    if (session.halt) return `${name} halted`;
+    if (session.question?.delivery === 'pending') return `${name} is sending your answer`;
+    if (session.question?.delivery === 'uncertain') return `${name}: answer delivery unconfirmed`;
+    return `${name} is waiting for your answer`;
   }
   return `${waiting.length} AI sessions need your attention: ${waiting.map((session) => session.title ?? session.id).join(', ')}`;
 }

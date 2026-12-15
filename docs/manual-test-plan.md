@@ -1518,6 +1518,14 @@ then minimize, reload, and restore it from Minimized. Confirm Answer in Terminal
 terminal when the server clears the prompt before returning the reply. Inspect the popup through the
 wide, medium, narrow, and wide-again transition in both color schemes.
 
+For HS2-M6VHW4, hold a send and confirm pending disables duplicate input. Complete it
+without a recognized queue receipt: keep the unconfirmed status and Open Session,
+with no Send Answer or Answer in Terminal. Minimize, reload and restore; the same
+uncertainty must remain. A known pre-send refusal preserves the draft and permits
+retry; a dropped response must not. Confirm input from a different session does not
+clear the question, then consume it in the asking session. Inspect both color schemes
+through wide/medium/narrow/wide transitions using synthetic content only.
+
 ### Human ticket feedback to AI sessions (HS2-25TP3N)
 
 Use a synthetic Started Git ticket claimed by a live AI session.

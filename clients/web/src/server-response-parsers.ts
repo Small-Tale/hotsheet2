@@ -1521,7 +1521,8 @@ const terminalOptional: Record<string, Check> = {
   name: isString,
   progress: isNumber,
   halt: isObject,
-  question: isObject,
+  question: (value) =>
+    isRecord(value) && (value.delivery === undefined || value.delivery === 'pending' || value.delivery === 'uncertain'),
   ai_connection: isObject,
   last_hook_report: isObject,
   mcp_connected: isBoolean,

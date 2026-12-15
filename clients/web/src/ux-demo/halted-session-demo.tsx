@@ -10,7 +10,7 @@ import { selectedId } from './components/demo-state';
 import type { DemoModule } from './demo-module';
 
 export const haltedSessionDemoVisible = signal(true),
-  haltedSessionDemoKind = signal<'terminal' | 'limit' | 'question'>('terminal'),
+  haltedSessionDemoKind = signal<'terminal' | 'limit' | 'question' | 'pending' | 'uncertain'>('terminal'),
   haltedSessionDemoResult = signal('The session remains halted after dismissing this prompt.');
 
 const haltedEpisode: HaltedSessionEpisode = {
@@ -81,11 +81,28 @@ export function HaltedSessionPopupDemo() {
       <button type="button" data-reset-halt-demo="question">
         Show Question
       </button>
+      <button type="button" data-reset-halt-demo="pending">
+        Show Pending Answer
+      </button>
+      <button type="button" data-reset-halt-demo="uncertain">
+        Show Unconfirmed Answer
+      </button>
       {haltedSessionDemoVisible.value && (
         <HaltedSessionPopup
           episode={
-            haltedSessionDemoKind.value === 'question'
-              ? questionEpisode
+            ['question', 'pending', 'uncertain'].includes(haltedSessionDemoKind.value)
+              ? {
+                  ...questionEpisode,
+                  question: {
+                    ...questionEpisode.question!,
+                    delivery:
+                      haltedSessionDemoKind.value === 'pending'
+                        ? 'pending'
+                        : haltedSessionDemoKind.value === 'uncertain'
+                          ? 'uncertain'
+                          : undefined,
+                  },
+                }
               : haltedSessionDemoKind.value === 'limit'
                 ? limitEpisode
                 : haltedEpisode
@@ -101,7 +118,8 @@ function wireHaltedSessionDemo(root: HTMLElement): () => void {
   const demoListeners = createScope();
   void delegate(root, 'click', '[data-reset-halt-demo]', (_event, target) => {
     const kind = (target as HTMLElement).dataset.resetHaltDemo;
-    haltedSessionDemoKind.value = kind === 'question' || kind === 'limit' ? kind : 'terminal';
+    haltedSessionDemoKind.value =
+      kind === 'question' || kind === 'limit' || kind === 'pending' || kind === 'uncertain' ? kind : 'terminal';
     haltedSessionDemoVisible.value = true;
   });
   // The demo answers locally; production sends the answer through features/halted-sessions.tsx.

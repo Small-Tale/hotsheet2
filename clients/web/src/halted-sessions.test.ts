@@ -536,3 +536,17 @@ describe('revealing and minimizing together (HS2-Y1MACR, HS2-BM4Y6J)', () => {
     expect(inbox.visible(false, false)?.key).toBe('q2');
   });
 });
+
+it('HS2-M6VHW4 updates project attention through pending, uncertain and new-question states', () => {
+  const question = { question: 'Which?', tool_use_id: 'synthetic', at: 'now' };
+  const session = { id: 't', title: 'Codex', question };
+  expect(projectAttentionLabel([session])).toBe('Codex is waiting for your answer');
+  expect(projectAttentionLabel([{ ...session, question: { ...question, delivery: 'pending' } }])).toBe(
+    'Codex is sending your answer',
+  );
+  expect(projectAttentionLabel([{ ...session, question: { ...question, delivery: 'uncertain' } }])).toBe(
+    'Codex: answer delivery unconfirmed',
+  );
+  expect(projectAttentionLabel([])).toBeUndefined();
+  expect(projectAttentionLabel([session])).toBe('Codex is waiting for your answer');
+});

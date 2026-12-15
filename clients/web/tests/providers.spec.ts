@@ -2133,7 +2133,11 @@ test('HS2-54AT5H late answer callbacks keep the exact live question', async ({ b
       (response) => response.url() === answer.request().url() && response.request().method() === 'POST',
       { timeout: 10_000 },
     );
-    await answer.fulfill(error ? { status, json: { error } } : { status });
+    await answer.fulfill(
+      error
+        ? { status, json: { error, ...(status === 502 ? { code: 'question_delivery_refused' } : {}) } }
+        : { status },
+    );
     await completed;
     await waitForSettledMotion(page);
   };
@@ -2190,7 +2194,7 @@ test('HS2-54AT5H late answer callbacks keep the exact live question', async ({ b
   await expect(latest).toHaveValue('Latest draft');
 
   await send.click();
-  await settle(await nextAnswer(), 503, 'Current reply refused');
+  await settle(await nextAnswer(), 502, 'Current reply refused');
   await expect(alert).toContainText('Current reply refused');
   await expect(latest).toHaveValue('Latest draft');
   await expect(send).toBeEnabled();
@@ -2208,6 +2212,23 @@ test('HS2-54AT5H late answer callbacks keep the exact live question', async ({ b
   await expect(
     page.locator('[data-tab-kind="terminal"][data-terminal-id="halt-worker"][data-selected="true"]'),
   ).toBeVisible();
+
+  // HS2-M6VHW4: a lost response after minimization must not leave a retryable or forever-pending prompt.
+  await fixture.question('uncertain-item', [{ question: 'Uncertain prompt' }], '2026-01-01T00:00:04Z');
+  await popup.getByRole('textbox', { name: 'Uncertain prompt' }).fill('Synthetic retained answer');
+  await send.click();
+  const lost = await nextAnswer(),
+    current = page.locator('[data-component="halted-session-popup"]');
+  await expect(current).toContainText('Sending answer');
+  await expect(current.getByRole('button', { name: 'Send Answer', exact: true })).toBeDisabled();
+  await current.getByRole('button', { name: 'Minimize Question', exact: true }).click();
+  await lost.abort('failed');
+  const restore = page.locator('[data-minimized-tickets-control="single"]');
+  await expect(restore).toHaveAttribute('aria-label', /Delivery unconfirmed/);
+  await restore.click();
+  await expect(current).toContainText('Answer delivery unconfirmed');
+  await expect(current.getByRole('button', { name: 'Send Answer', exact: true })).toHaveCount(0);
+  await expect(current.getByRole('button', { name: 'Open Session', exact: true })).toBeVisible();
 });
 
 test('keeps a long question above its choices, off any frame, from wide to narrow (HS2-VYE8TW)', async ({ page }) => {

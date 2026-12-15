@@ -93,3 +93,16 @@ describe('minimized AI prompts (HS2-Y1MACR)', () => {
     expect(kind.items('a')).toHaveLength(2);
   });
 });
+
+it('HS2-M6VHW4 preserves delivery state when a question is minimized', () => {
+  for (const [delivery, label] of [
+    ['pending', 'Sending answer'],
+    ['uncertain', 'Delivery unconfirmed'],
+  ] as const) {
+    expect(
+      questionItem({ ...question, question: { question: 'Which?', tool_use_id: 'item', at: 'now', delivery } }, 4)
+        .draft,
+    ).toBe(label);
+  }
+  expect(questionItem(question, 4).draft).toBe('Needs answer');
+});

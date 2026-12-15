@@ -1129,3 +1129,18 @@ describe('HS2-MYDER8 permission rule match types', () => {
     expect(() => parsePermissionRule(rule('any'))).toThrow(ServerResponseShapeError);
   });
 });
+
+describe('HS2-M6VHW4 terminal question delivery snapshot', () => {
+  it('accepts pending, uncertain and legacy snapshots but refuses unknown delivery states', () => {
+    const terminal = { id: 'synthetic', alive: true, busy: false };
+    const question = { question: 'Synthetic choice?', tool_use_id: 'item', at: 'now', agent: 'codex' };
+    for (const delivery of [undefined, 'pending', 'uncertain']) {
+      const snapshot = { ...terminal, question: { ...question, ...(delivery ? { delivery } : {}) } };
+      expect(parseTerminalInfo(snapshot)).toEqual(snapshot);
+    }
+    for (const delivery of [null, true, 'sent', 'unknown'])
+      expect(() => parseTerminalInfo({ ...terminal, question: { ...question, delivery } })).toThrow(
+        ServerResponseShapeError,
+      );
+  });
+});

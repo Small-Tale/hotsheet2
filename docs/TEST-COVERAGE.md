@@ -8239,3 +8239,14 @@ The `scripts/release*.test.mjs` suites cover version/lock preservation, numeric 
 These controls do not establish signed native installer, clean-account, upgrade, Linux-baseline or hosted all-platform acceptance. Those witnesses remain in [the manual release plan](manual-test-plan.md#public-beta-package-acceptance-hs2-y17v12) and the exact candidate's build records. No live release or private signing material is used by these tests.
 
 HS2-5KDGMJ adds the inline `codesign` requirement boundary to `release-native.test.mjs`: app and headless paths retain strict verification, the exact Apple team and Developer ID requirement, one argument for paths with spaces, and failure propagation. The actual macOS signer parser and publisher checks remain native evidence, separate from notarization or clean-account acceptance.
+
+### Unconfirmed Codex question delivery (HS2-M6VHW4)
+
+The native `codex_question_tests` outcome matrix covers confirmed, known pre-send
+refusal, ambiguous queue receipt/error, pending snapshots, duplicate/native refusal,
+asking-session cleanup and late replacement fencing. `codex_reply_attempts` retains
+restart reservation controls. API/parser tests distinguish 204 from 202 and preserve
+pending/uncertain snapshots. Popup, attention and minimized-entry unit cases cover
+truthful labels and unavailable resend controls. The real-server browser witness is
+`clients/web/tests/codex-question-delivery.spec.ts`; execution and visual evidence
+are recorded on the ticket, including any unfinished checks.

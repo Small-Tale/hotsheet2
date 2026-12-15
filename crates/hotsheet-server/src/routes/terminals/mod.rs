@@ -753,6 +753,13 @@ pub struct TerminalHalt {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionDelivery {
+    Pending,
+    Uncertain,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TerminalQuestion {
     question: String,
     tool_use_id: String,
@@ -762,6 +769,9 @@ pub struct TerminalQuestion {
     session_id: Option<String>,
     #[serde(skip)]
     answer: Option<serde_json::Value>,
+    /// HS2-M6VHW4: a send may already be queued; never offer another answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delivery: Option<QuestionDelivery>,
     #[serde(skip)]
     structured_codex_reply: bool,
     #[serde(skip)]

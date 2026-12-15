@@ -2719,7 +2719,16 @@ only the exact session, rollout item and question timestamp that accepted the
 answer. A delayed success or failure cannot change a replacement question, even
 when it reuses an item ID. Re-reading the same rollout event remains idempotent.
 An item ID reused at a later rollout time or by a different session is a new question.
-Queue-receipt uncertainty remains separately tracked by HS2-M6VHW4.
+Queue receipt state is explicit (HS2-M6VHW4). The snapshot reports `pending`
+before sending. Only a confirmed receipt returns 204 and removes the exact question.
+An unconfirmed receipt or ambiguous queue failure returns 202 and retains `uncertain`;
+the popup, project attention label and minimized entry keep that distinction across
+client reconnect. Pending disables submission. Uncertainty removes Send Answer and
+Answer in Terminal, offers Open Session, and never resends automatically. A known
+pre-send refusal returns `502 question_delivery_refused`, retaining the draft for a
+safe retry. An ambiguous client transport failure also keeps a local uncertain state
+until authoritative reconciliation. Duplicate and native submissions are refused
+while an answer is pending or uncertain; only input from the asking session clears it.
 
 A server restart preserves the question's original rollout timestamp and its attempt
 reservation (HS2-8HDTGS). Before starting `codex queue`, the server checks that the

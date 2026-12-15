@@ -24,7 +24,15 @@ import { PromptMinimizeButton } from './prompt-minimize-button';
 export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode }) {
   const question = episode.kind === 'question',
     questions = (question && episode.question?.questions) || [],
-    answerable = questions.length > 0;
+    answerable = questions.length > 0,
+    delivery = episode.question?.delivery,
+    waiting = delivery === 'pending',
+    summary =
+      delivery === 'uncertain'
+        ? 'Answer delivery unconfirmed'
+        : waiting
+          ? 'Sending answer…'
+          : 'AI waiting for your answer';
   return (
     <dialog
       class="halted-session-popup"
@@ -35,7 +43,7 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
       {...{ [TOP_LAYER_OVERLAY_ATTRIBUTE]: '' }}
       {...{ [TOP_LAYER_PRESENTATION_KEY_ATTRIBUTE]: episode.key }}
       tabindex={-1}
-      aria-label={episode.kind === 'question' ? 'AI waiting for your answer' : 'AI session halted'}
+      aria-label={episode.kind === 'question' ? summary : 'AI session halted'}
     >
       {/* The dialog scrolls, so it paints the shadow outside its scrollport and the card keeps only its
           loud border; a card shadow would be clipped into square corners (HS2-D6T8EH, as HS2-Q3R273). */}
@@ -57,7 +65,7 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
         summary={{
           icon: question ? CircleHelp : CircleAlert,
           iconName: question ? 'circle-help' : 'circle-alert',
-          label: question ? 'AI waiting for your answer' : 'AI session halted',
+          label: question ? summary : 'AI session halted',
           color: foregroundColorVar(question ? '--wa-color-brand-fill-loud' : '--wa-color-danger-fill-loud'),
         }}
         details={answerable ? undefined : { text: episode.message, appearance: question ? 'prose' : 'code' }}
@@ -98,13 +106,13 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
               emphasis={answerable ? 'secondary' : 'primary'}
               tone={answerable ? 'neutral' : 'brand'}
               action={
-                answerable
+                answerable && !delivery
                   ? NOTIFICATIONS_AND_LINKS_ACTIONS.returnTerminalQuestion.value
                   : NOTIFICATIONS_AND_LINKS_ACTIONS.openHaltedSession.value
               }
               rootAttributes={{ 'data-halt-key': episode.key }}
             >
-              {answerable ? 'Answer in terminal' : 'Open session'}
+              {answerable && !delivery ? 'Answer in terminal' : delivery ? 'Open Session' : 'Open session'}
             </Button>
           </Row>
         }
@@ -117,20 +125,29 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
             data-halt-key={episode.key}
           >
             {questions.map((question, index) => (
-              <TerminalQuestionField question={question} index={index} />
+              <TerminalQuestionField question={question} index={index} disabled={Boolean(delivery)} />
             ))}
+            {delivery === 'uncertain' && (
+              <Text live="polite">
+                The answer may already be queued. Open the session to check before answering again.
+              </Text>
+            )}
             <p class="halted-session-popup__answer-error" role="alert" hidden />
-            <Row hAlign="right">
-              <Button
-                className={'halted-session-popup__send'}
-                tone={'brand'}
-                emphasis="primary"
-                size="compact"
-                type="submit"
-              >
-                Send Answer
-              </Button>
-            </Row>
+            {delivery !== 'uncertain' && (
+              <Row hAlign="right">
+                <Button
+                  className={'halted-session-popup__send'}
+                  tone={'brand'}
+                  emphasis="primary"
+                  size="compact"
+                  type="submit"
+                  disabled={waiting}
+                  loading={waiting}
+                >
+                  Send Answer
+                </Button>
+              </Row>
+            )}
           </form>
         ) : undefined}
       </NotificationCard>
@@ -147,9 +164,11 @@ export function HaltedSessionPopup({ episode }: { episode: HaltedSessionEpisode 
 function TerminalQuestionField({
   question,
   index,
+  disabled,
 }: {
   question: NonNullable<TerminalQuestion['questions']>[number];
   index: number;
+  disabled: boolean;
 }) {
   const options = question.options ?? [],
     headingId = `halted-session-question-${index}`,
@@ -168,6 +187,7 @@ function TerminalQuestionField({
           size="compact"
           placeholder="Enter your answer"
           maxLength={2000}
+          disabled={disabled}
         />
       </div>
     );
@@ -184,9 +204,9 @@ function TerminalQuestionField({
     <div class="halted-session-popup__question">
       {heading}
       {question.multiSelect ? (
-        <CheckboxGroup labelledBy={headingId} name={name} size="compact" choices={choices} />
+        <CheckboxGroup labelledBy={headingId} name={name} size="compact" choices={choices} disabled={disabled} />
       ) : (
-        <RadioGroup ariaLabel={question.question} name={name} size="compact" choices={choices} />
+        <RadioGroup ariaLabel={question.question} name={name} size="compact" choices={choices} disabled={disabled} />
       )}
       <TextField
         ariaLabel={`Other Answer for ${question.question}`}
@@ -194,6 +214,7 @@ function TerminalQuestionField({
         size="compact"
         placeholder="Enter your answer"
         maxLength={2000}
+        disabled={disabled}
       />
     </div>
   );

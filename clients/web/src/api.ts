@@ -1604,7 +1604,10 @@ export interface TerminalQuestion {
   /** `codex` for a question read from a Codex rollout: an in-app answer is queued to the session
    * as user input rather than returned to a waiting hook (HS2-D0QTGB). Absent for Claude. */
   agent?: string;
+  /** HS2-M6VHW4: an answer is in flight or may already have reached Codex. */
+  delivery?: 'pending' | 'uncertain';
 }
+export type TerminalQuestionAnswerResult = 'accepted' | 'uncertain';
 /** `PUT /terminals/{id}/name` response; `name` is absent after a clear. */
 export interface TerminalName {
   id: string;
@@ -4201,15 +4204,31 @@ export class Api {
       body: JSON.stringify(value),
     });
   terminal = (id: string) => this.parsed(parseTerminalRead, `/terminals/${encodeURIComponent(id)}`);
-  answerTerminalQuestion = (id: string, question: TerminalQuestion, answers?: Record<string, string>) =>
-    this.parsed(ignoreBody, `/terminals/${encodeURIComponent(id)}/question/answer`, {
-      method: 'POST',
-      body: JSON.stringify({
-        tool_use_id: question.tool_use_id,
-        at: question.at,
-        ...(answers ? { answers } : { native: true }),
-      }),
-    });
+  answerTerminalQuestion = async (
+    id: string,
+    question: TerminalQuestion,
+    answers?: Record<string, string>,
+  ): Promise<TerminalQuestionAnswerResult> => {
+    let result: TerminalQuestionAnswerResult = 'uncertain';
+    await this.parsed(
+      ignoreBody,
+      `/terminals/${encodeURIComponent(id)}/question/answer`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          tool_use_id: question.tool_use_id,
+          at: question.at,
+          ...(answers ? { answers } : { native: true }),
+        }),
+      },
+      true,
+      (response) => {
+        // Only the documented final response confirms acceptance; 202 is still uncertain.
+        result = response.status === 204 ? 'accepted' : 'uncertain';
+      },
+    );
+    return result;
+  };
   createTerminal = (
     value: {
       id?: string;

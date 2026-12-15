@@ -692,3 +692,7 @@ kind edits are explicitly unsupported. Old readers/writers need upgrading to hon
 explicit intent; see [note format](17-ticket-file-format.md) §17.3.
 
 HS2-92BV6R extends [resource claim notifications](36-resource-claims.md#3614-the-git-ref-backend-and-ticket-claims-across-machines-hs2-wjf0d8): a merged ticket with no holder still notifies its live local worker, preserves claim authority fences, and distinguishes unconfirmed ownership in the existing banner.
+
+HS2-M6VHW4 extends [AI tool question delivery](05-ai-tool-plugins.md) with explicit
+pending and uncertain receipts, duplicate protection and truthful reconnect UI.
+Implementation is under verification; completion evidence remains on the ticket.

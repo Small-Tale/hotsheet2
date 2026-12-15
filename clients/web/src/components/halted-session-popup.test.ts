@@ -152,3 +152,39 @@ it('offers Continue with the next provider beside Open session on a limit halt o
     ),
   ).not.toContain('continue-halted-session');
 });
+
+it('HS2-M6VHW4 keeps pending and uncertain answers truthful and removes unsafe resend', () => {
+  for (const delivery of ['pending', 'uncertain'] as const) {
+    const markup = String(
+      HaltedSessionPopup({
+        episode: {
+          key: 'delivery',
+          kind: 'question',
+          projectId: 'p',
+          projectName: 'Synthetic',
+          sessionId: 't',
+          sessionName: 'Codex',
+          message: 'Which?',
+          question: {
+            question: 'Which?',
+            tool_use_id: 'item',
+            at: 'now',
+            delivery,
+            questions: [{ question: 'Which?' }],
+          },
+        },
+      }),
+    );
+    expect(markup).toContain('Open Session');
+    expect(markup).not.toContain('Answer in terminal');
+    expect(markup).toContain('disabled');
+    if (delivery === 'pending') {
+      expect(markup).toContain('Sending answer');
+      expect(markup).toContain('aria-busy="true"');
+    } else {
+      expect(markup).toContain('Answer delivery unconfirmed');
+      expect(markup).not.toContain('type="submit"');
+      expect(markup).toContain('aria-live="polite"');
+    }
+  }
+});

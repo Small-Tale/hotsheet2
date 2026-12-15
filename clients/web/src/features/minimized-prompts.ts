@@ -34,7 +34,12 @@ export function questionItem(episode: HaltedSessionEpisode, minimizedAt: number)
     label: `Question · ${episode.sessionName}`,
     shortLabel: `question from ${episode.sessionName}`,
     icon: { icon: MessageCircleQuestion, name: 'message-circle-question' },
-    draft: MINIMIZED_PROMPT_BADGE,
+    draft:
+      episode.question?.delivery === 'pending'
+        ? 'Sending answer'
+        : episode.question?.delivery === 'uncertain'
+          ? 'Delivery unconfirmed'
+          : MINIMIZED_PROMPT_BADGE,
     minimizedAt,
     keepOnCloseAll: true,
   };

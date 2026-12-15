@@ -24,7 +24,7 @@ import {
   Plus,
 } from 'lucide';
 
-import type { TerminalAiConnection, TerminalHalt, TerminalOrchestrator } from '../api';
+import type { TerminalAiConnection, TerminalHalt, TerminalOrchestrator, TerminalQuestion } from '../api';
 import { contextMenuAnchor } from '../context-menu-position';
 import { TERMINALS_ACTIONS, TERMINALS_TARGETS } from '../interaction-attrs/terminals';
 import type { MobileTerminalViewport } from '../mobile-terminal-focus';
@@ -64,7 +64,7 @@ export interface TerminalDashboardSession {
   progress?: number;
   /** The AI session halted on an API error (HS2-HJ4D1H). */
   halt?: TerminalHalt;
-  question?: { question: string; tool_use_id: string; at: string };
+  question?: TerminalQuestion;
   /** The AI tool an `ai` terminal launched (for example `codex`). */
   tool?: string;
   /** The session's own `SessionStart` report (HS2-EV1XK3). */
