@@ -2701,7 +2701,12 @@ rollout, which the HS2-CYHAWB watch already follows. A live `item_completed` rec
 as a Claude question (title, option labels, Other for free text, up to four questions; titles and
 labels bounded, never logged), with `agent: "codex"` and the rollout item id as its identity. An
 in-app answer is queued to that session as user input through its session-push adapter
-(`codex queue`) and then clears the notice. A second submission cannot queue it again, and an
+(`codex queue`) and then clears the notice. For rollouts that report a stable Codex release
+from 0.177.0 onward, the queued input uses Codex's native reply envelope with the original
+agent-message ID and zero-based question position (HS2-VETYKA). Once Codex delivers that
+input, a compatible terminal can retire the matching question and preserve unrelated ones.
+Older or unidentified rollout versions and oversized encoded replies use plain text. A
+second submission cannot queue it again, and an
 unreachable session returns 502 and leaves the question open for the terminal. “Answer in
 terminal” only clears the notice. A later `UserMessage` item in the same session (an answer
 typed in the terminal, or the queued one) clears it, and questions stay per terminal and

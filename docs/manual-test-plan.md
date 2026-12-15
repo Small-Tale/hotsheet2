@@ -1506,6 +1506,10 @@ In a Hot Sheet Codex terminal on a synthetic project, ask Codex to pose a questi
 question tool. Confirm the "AI waiting for your answer" notice shows its title and options,
 send an answer from the notice, and confirm Codex receives it as user input and the notice
 clears. Repeat answering in the terminal instead, and with two Codex terminals asking at once.
+On Codex 0.177.0 or later, submit an in-app answer to a native question while another
+question remains visible in the terminal. Confirm delivery clears the matching native
+question and retains the other question and its draft. Include two prompts in one
+request and confirm each answer reaches the corresponding prompt (HS2-VETYKA).
 
 ### Human ticket feedback to AI sessions (HS2-25TP3N)
 

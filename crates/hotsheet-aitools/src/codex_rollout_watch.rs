@@ -88,6 +88,8 @@ pub struct AskedQuestion {
     pub id: String,
     /// One to [`MAX_QUESTIONS`] questions, each with its offered option labels.
     pub questions: Vec<AskedPrompt>,
+    /// The verified rollout identifies a Codex release that parses native text replies.
+    pub structured_reply: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -231,6 +233,7 @@ pub struct RolloutReader {
     session: String,
     live_after: OffsetDateTime,
     verified: bool,
+    structured_question_replies: bool,
     models: HashMap<String, String>,
     offset: u64,
     partial: Vec<u8>,
@@ -242,6 +245,7 @@ impl RolloutReader {
             session: session.to_owned(),
             live_after,
             verified: false,
+            structured_question_replies: false,
             models: HashMap::new(),
             offset: 0,
             partial: Vec::new(),
@@ -256,6 +260,11 @@ impl RolloutReader {
             // A rollout names its own session first; anything else is not this session's file.
             self.verified =
                 payload.get("id").and_then(serde_json::Value::as_str) == Some(&self.session);
+            self.structured_question_replies = self.verified
+                && payload
+                    .get("cli_version")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(crate::session_push::supports_codex_question_reply);
             return None;
         }
         if !self.verified {
@@ -285,7 +294,7 @@ impl RolloutReader {
                     )),
                     "item_completed" => {
                         let completed: CompletedItem = serde_json::from_value(payload).ok()?;
-                        item_signal(completed.item)
+                        item_signal(completed.item, self.structured_question_replies)
                     }
                     "token_count" => {
                         let info = serde_json::from_value::<TokenCountEvent>(payload)
@@ -340,6 +349,7 @@ impl RolloutReader {
             self.offset = 0;
             self.partial.clear();
             self.verified = false;
+            self.structured_question_replies = false;
         }
         file.seek(SeekFrom::Start(self.offset))?;
         let mut bytes = Vec::new();
@@ -373,7 +383,7 @@ fn valid_token(value: &str) -> bool {
 
 /// The signal of a completed rollout item: an asked question or user input (HS2-D0QTGB). A
 /// question with no usable title, too many questions, or an unsafe id fails closed.
-fn item_signal(item: ItemRecord) -> Option<RolloutSignal> {
+fn item_signal(item: ItemRecord, structured_reply: bool) -> Option<RolloutSignal> {
     match item.kind.as_str() {
         "UserMessage" => Some(RolloutSignal::UserInput),
         "AgentMessage" if item.delivery.as_deref() == Some("async") => {
@@ -398,7 +408,11 @@ fn item_signal(item: ItemRecord) -> Option<RolloutSignal> {
                     })
                 })
                 .collect::<Option<Vec<_>>>()?;
-            Some(RolloutSignal::Question(AskedQuestion { id, questions }))
+            Some(RolloutSignal::Question(AskedQuestion {
+                id,
+                questions,
+                structured_reply,
+            }))
         }
         "CommandExecution" | "commandExecution" => {
             let command = match item.command? {
@@ -964,6 +978,37 @@ mod tests {
     }
 
     #[test]
+    fn hs2_vetyka_rollout_enables_structured_answers_for_known_releases() {
+        let mut reader = RolloutReader::new(SESSION, at("2026-11-05T01:00:00Z"));
+        let question = completed(
+            "2026-11-05T01:00:01Z",
+            json!({"type":"AgentMessage","id":"item_q1","delivery":"async",
+                "questions":[{"title":"Synthetic answer?"}]}),
+        );
+        for (version, supported) in [
+            (Some("0.177.0"), true),
+            (Some("0.178.0"), true),
+            (Some("0.177.0-alpha.1"), false),
+            (Some("0.171.0"), false),
+            (None, false),
+        ] {
+            reader.feed_line(
+                &json!({"type":"session_meta","payload":{"id":SESSION,"cli_version":version}})
+                    .to_string(),
+            );
+            let Some(RolloutSignal::Question(asked)) = reader.feed_line(&question) else {
+                panic!("expected a question for {version:?}");
+            };
+            assert_eq!(asked.structured_reply, supported, "{version:?}");
+        }
+        reader.feed_line(
+            &json!({"type":"session_meta","payload":{"id":"other","cli_version":"0.177.0"}})
+                .to_string(),
+        );
+        assert_eq!(reader.feed_line(&question), None);
+    }
+
+    #[test]
     fn hs2_d0qtgb_async_questions_and_user_input_are_signalled_and_bounded() {
         let mut reader = RolloutReader::new(SESSION, at("2026-11-05T01:00:00Z"));
         reader.feed_line(&meta(SESSION));
@@ -974,6 +1019,7 @@ mod tests {
             reader.feed_line(&completed("2026-11-05T01:00:01Z", asked.clone())),
             Some(RolloutSignal::Question(AskedQuestion {
                 id: "item_q1".into(),
+                structured_reply: false,
                 questions: vec![
                     AskedPrompt {
                         title: "Synthetic choice?".into(),

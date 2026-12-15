@@ -36,11 +36,26 @@ pub use claude::{
     socket_path as claude_socket_path, version_supported as claude_version_supported,
 };
 pub use codex::{
-    CODEX_HOME_FIELD, CodexQueuePush, MECHANISM as CODEX_QUEUE, codex_error_line, queued_message_id,
+    CODEX_HOME_FIELD, CodexQueuePush, MECHANISM as CODEX_QUEUE, codex_error_line,
+    codex_question_reply, queued_message_id,
 };
 pub use http::{HttpPort, HttpRequest, HttpResponse, UreqHttp, basic_auth_header, query_escape};
 pub use opencode::{MECHANISM as OPENCODE_HTTP, OpenCodeHttpPush};
 pub use opencode_v2::{MECHANISM as OPENCODE_V2_HTTP, OpenCodeV2Push};
+
+fn release_version(version: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = version.trim().split('.');
+    let triple = (
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+    );
+    parts.next().is_none().then_some(triple)
+}
+
+pub(crate) fn supports_codex_question_reply(version: &str) -> bool {
+    release_version(version).is_some_and(|version| version >= (0, 177, 0))
+}
 
 /// What to deliver into a live session.
 #[derive(Debug, Clone, PartialEq, Eq)]
