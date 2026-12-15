@@ -10,6 +10,16 @@ const PAYLOAD: &[u8] = b"synthetic payload";
 const OUTSIDE: &[u8] = b"outside secret";
 const BACKSLASH: &str = "shots\\a.png";
 
+fn movable_unsafe_name() -> (String, &'static str) {
+    if cfg!(windows) {
+        // A backslash is a separator on Windows. This single name uses 86 UTF-16
+        // code units on disk, but its 258 UTF-8 bytes exceed the ticket name limit.
+        ("\u{4e00}".repeat(86), "attachment")
+    } else {
+        (BACKSLASH.to_owned(), "a.png")
+    }
+}
+
 fn ulid(value: &str) -> Ulid {
     Ulid::from_string(value).unwrap()
 }
@@ -86,7 +96,13 @@ fn assert_corrupt_naming_the_fix(store: &FsStore) {
 
 /// Repair, then prove the ticket reads, serves the kept payload, and a second run
 /// changes nothing.
-fn assert_repaired(store: &FsStore, ticket_path: &Path, expected: RepairedPayload) {
+fn assert_repaired(
+    store: &FsStore,
+    ticket_path: &Path,
+    from: &str,
+    to: &str,
+    expected: RepairedPayload,
+) {
     let report = store.repair_unsafe_attachment_names(now()).unwrap();
     assert!(report.refused.is_empty(), "{report:?}");
     assert_eq!(report.repaired.len(), 1);
@@ -97,24 +113,21 @@ fn assert_repaired(store: &FsStore, ticket_path: &Path, expected: RepairedPayloa
         repaired.renames[0],
         AttachmentRename {
             attachment_id: ulid(ATTACHMENT),
-            from: BACKSLASH.into(),
-            to: "a.png".into(),
+            from: from.into(),
+            to: to.into(),
             payload: expected,
         }
     );
 
     let ticket = store.read_ticket(&ulid(TICKET)).unwrap();
     assert_eq!(ticket.attachments.len(), 1, "no legacy twin was adopted");
-    assert_eq!(ticket.attachments[0].filename, "a.png");
+    assert_eq!(ticket.attachments[0].filename, to);
     assert_eq!(ticket.updated_at, now());
     let (_, bytes) = store
         .read_attachment(&ulid(TICKET), &ulid(ATTACHMENT))
         .unwrap();
     assert_eq!(bytes, PAYLOAD);
-    assert_eq!(
-        fs::read(nested(store, ATTACHMENT, "a.png")).unwrap(),
-        PAYLOAD
-    );
+    assert_eq!(fs::read(nested(store, ATTACHMENT, to)).unwrap(), PAYLOAD);
     assert!(store.list_tickets_resilient().unwrap().corrupt.is_empty());
 
     let file = fs::read(ticket_path).unwrap();
@@ -124,27 +137,31 @@ fn assert_repaired(store: &FsStore, ticket_path: &Path, expected: RepairedPayloa
 }
 
 #[test]
-fn hs2_z8x4xp_repairs_a_backslash_name_with_a_nested_payload() {
+fn hs2_z8x4xp_repairs_an_unsafe_name_with_a_nested_payload() {
     let (_dir, store) = temp_store();
-    let path = sync_in(&store, vec![attachment(ATTACHMENT, BACKSLASH)]);
-    put(&nested(&store, ATTACHMENT, BACKSLASH), PAYLOAD);
+    let (from, to) = movable_unsafe_name();
+    let path = sync_in(&store, vec![attachment(ATTACHMENT, &from)]);
+    let source = nested(&store, ATTACHMENT, &from);
+    put(&source, PAYLOAD);
     assert_corrupt_naming_the_fix(&store);
 
-    assert_repaired(&store, &path, RepairedPayload::MovedFromNested);
-    assert!(!nested(&store, ATTACHMENT, BACKSLASH).exists());
+    assert_repaired(&store, &path, &from, to, RepairedPayload::MovedFromNested);
+    assert!(!source.exists());
 }
 
 #[test]
-fn hs2_z8x4xp_repairs_a_backslash_name_with_a_legacy_payload() {
+fn hs2_z8x4xp_repairs_an_unsafe_name_with_a_legacy_payload() {
     let (_dir, store) = temp_store();
-    let path = sync_in(&store, vec![attachment(ATTACHMENT, BACKSLASH)]);
-    put(&legacy(&store, BACKSLASH), PAYLOAD);
+    let (from, to) = movable_unsafe_name();
+    let path = sync_in(&store, vec![attachment(ATTACHMENT, &from)]);
+    let source = legacy(&store, &from);
+    put(&source, PAYLOAD);
     assert_corrupt_naming_the_fix(&store);
 
-    assert_repaired(&store, &path, RepairedPayload::MovedFromLegacy);
-    assert!(!legacy(&store, BACKSLASH).exists());
+    assert_repaired(&store, &path, &from, to, RepairedPayload::MovedFromLegacy);
+    assert!(!source.exists());
     assert!(
-        !legacy(&store, "a.png").exists(),
+        !legacy(&store, to).exists(),
         "the payload moved to the nested layout"
     );
 }
@@ -155,7 +172,13 @@ fn hs2_z8x4xp_finishes_an_interrupted_repair_whose_payload_already_moved() {
     let path = sync_in(&store, vec![attachment(ATTACHMENT, BACKSLASH)]);
     put(&nested(&store, ATTACHMENT, "a.png"), PAYLOAD);
 
-    assert_repaired(&store, &path, RepairedPayload::AlreadyInPlace);
+    assert_repaired(
+        &store,
+        &path,
+        BACKSLASH,
+        "a.png",
+        RepairedPayload::AlreadyInPlace,
+    );
 }
 
 #[test]
@@ -173,14 +196,17 @@ fn hs2_z8x4xp_renames_an_entry_whose_payload_is_missing() {
 }
 
 /// Assert the repair refused the ticket and wrote nothing.
-fn assert_refused(store: &FsStore, ticket_path: &Path, files: &[(PathBuf, &[u8])]) {
+fn assert_refused(store: &FsStore, ticket_path: &Path, name: &str, files: &[(PathBuf, &[u8])]) {
     let before = fs::read(ticket_path).unwrap();
     let report = store.repair_unsafe_attachment_names(now()).unwrap();
     assert!(report.repaired.is_empty(), "{report:?}");
     assert_eq!(report.refused.len(), 1);
     assert_eq!(report.refused[0].path, ticket_path);
     assert_eq!(report.refused[0].id, Some(ulid(TICKET)));
-    assert!(report.refused[0].reason.contains("a.png"), "{report:?}");
+    assert!(
+        report.refused[0].reason.contains(&format!("'{name}'")),
+        "{report:?}"
+    );
     assert_eq!(fs::read(ticket_path).unwrap(), before);
     for (path, bytes) in files {
         assert_eq!(fs::read(path).unwrap(), *bytes, "{}", path.display());
@@ -203,7 +229,12 @@ fn hs2_z8x4xp_refuses_a_name_that_collides_with_another_entry() {
     put(&source, PAYLOAD);
     put(&other, OUTSIDE);
 
-    assert_refused(&store, &path, &[(source, PAYLOAD), (other, OUTSIDE)]);
+    assert_refused(
+        &store,
+        &path,
+        "a.png",
+        &[(source, PAYLOAD), (other, OUTSIDE)],
+    );
 }
 
 #[test]
@@ -216,19 +247,20 @@ fn hs2_z8x4xp_refuses_two_unsafe_names_that_sanitize_alike() {
             attachment(ATTACHMENT, BACKSLASH),
         ],
     );
-    assert_refused(&store, &path, &[]);
+    assert_refused(&store, &path, "a.png", &[]);
 }
 
 #[test]
 fn hs2_z8x4xp_refuses_when_the_target_file_already_exists() {
     let (_dir, store) = temp_store();
-    let path = sync_in(&store, vec![attachment(ATTACHMENT, BACKSLASH)]);
-    let source = nested(&store, ATTACHMENT, BACKSLASH);
-    let target = nested(&store, ATTACHMENT, "a.png");
+    let (from, to) = movable_unsafe_name();
+    let path = sync_in(&store, vec![attachment(ATTACHMENT, &from)]);
+    let source = nested(&store, ATTACHMENT, &from);
+    let target = nested(&store, ATTACHMENT, to);
     put(&source, PAYLOAD);
     put(&target, OUTSIDE);
 
-    assert_refused(&store, &path, &[(source, PAYLOAD), (target, OUTSIDE)]);
+    assert_refused(&store, &path, to, &[(source, PAYLOAD), (target, OUTSIDE)]);
 }
 
 #[test]
@@ -240,7 +272,12 @@ fn hs2_z8x4xp_refuses_when_a_legacy_file_would_become_a_twin() {
     put(&source, PAYLOAD);
     put(&twin, OUTSIDE);
 
-    assert_refused(&store, &path, &[(source, PAYLOAD), (twin, OUTSIDE)]);
+    assert_refused(
+        &store,
+        &path,
+        "a.png",
+        &[(source, PAYLOAD), (twin, OUTSIDE)],
+    );
 }
 
 /// Every file under `dir`, with its bytes.
