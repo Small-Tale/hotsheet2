@@ -9893,6 +9893,27 @@ async fn source_free_checkout_settings_round_trip_under_the_project_root() {
     let view_event = events.recv().await.unwrap();
     assert_eq!(view_event.kind, "views_updated");
     assert_eq!(view_event.store, checkout_id);
+    let settings_path = checkout.join(".hotsheet2/settings.json");
+    let settings_before = std::fs::read(&settings_path).unwrap();
+    let invalid_views = application
+        .clone()
+        .oneshot(authed(
+            "PUT",
+            &format!("/checkouts/{checkout_id}/views"),
+            Some(r#"[{"id":"mine","name":"Mine","query":" "}]"#),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(invalid_views.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body_json(invalid_views).await["error"],
+        "view queries must be 1–2000 characters",
+    );
+    assert_eq!(std::fs::read(&settings_path).unwrap(), settings_before);
+    assert!(matches!(
+        events.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
     let terminals = application
         .clone()
         .oneshot(authed(
@@ -18188,10 +18209,12 @@ async fn custom_views_round_trip_through_shared_settings_and_emit_changes() {
             .unwrap()[0]["id"],
         "needs-docs"
     );
-    assert!(dir.path().join("hotsheet-settings.json").exists());
+    let settings_path = dir.path().join("hotsheet-settings.json");
+    let settings_before = std::fs::read(&settings_path).unwrap();
     assert_eq!(events.recv().await.unwrap().kind, "views_updated");
 
     let invalid = router
+        .clone()
         .oneshot(authed(
             "PUT",
             "/views",
@@ -18200,6 +18223,15 @@ async fn custom_views_round_trip_through_shared_settings_and_emit_changes() {
         .await
         .unwrap();
     assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        body_json(invalid).await["error"],
+        "view names must be unique"
+    );
+    assert_eq!(std::fs::read(&settings_path).unwrap(), settings_before);
+    assert!(matches!(
+        events.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
 }
 
 #[tokio::test]

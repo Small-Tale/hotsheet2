@@ -1557,7 +1557,7 @@ pub(crate) fn cmd_checkout(cmd: CheckoutCmd, store: &Path) -> Result<()> {
                 Some(i) => views[i] = view.clone(),
                 None => views.push(view.clone()),
             }
-            saved_views::validate(&views).map_err(|e| anyhow::anyhow!(e))?;
+            saved_views::validate(&views)?;
             saved_views::replace(&settings, &views)?;
             println!("Saved view {} in {}", view.id, checkout.id);
         }
