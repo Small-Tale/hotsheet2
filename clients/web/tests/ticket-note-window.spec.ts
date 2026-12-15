@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import type { Note, TicketRow } from '../src/api';
 import { openMockedProject } from './open-mocked-project';
+import { phoneTicketView } from './phone-stack';
 import { seedLocalGitTickets } from './real-ticket-fixture';
 import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
@@ -86,7 +87,9 @@ test('HS2-7G2YV1 opens only recent notes and reveals earlier notes in the inspec
       visible: true,
     });
     const readerCards = reader.locator('[data-component="note-card"]');
-    const readerEarlier = reader.getByRole('button', { name: 'Show 50 earlier notes' });
+    const earlierNotes = { name: 'Show 50 earlier notes' };
+    const readerEarlier = reader.getByRole('button', earlierNotes);
+    const desktopReader = page.locator('dialog[data-reader-dialog][data-reader-frame-id="workspace-reader"][open]');
     await expect(readerCards).toHaveCount(10);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
@@ -97,9 +100,13 @@ test('HS2-7G2YV1 opens only recent notes and reveals earlier notes in the inspec
         ['wide-again', 1440],
       ] as const) {
         await page.setViewportSize({ width, height: 900 });
-        await readerEarlier.scrollIntoViewIfNeeded();
-        await expect(readerEarlier).toBeInViewport();
-        await expect(readerCards).toHaveCount(10);
+        // HS2-1N4RDJ: the phone reader can still be visible as the restored desktop modal opens.
+        const captureReader = step === 'narrow' ? phoneTicketView(page) : desktopReader;
+        const captureEarlier = captureReader.getByRole('button', earlierNotes);
+        await expect(captureEarlier).toBeVisible();
+        await captureEarlier.scrollIntoViewIfNeeded();
+        await expect(captureEarlier).toBeInViewport();
+        await expect(captureReader.locator('[data-component="note-card"]')).toHaveCount(10);
         await waitForSettledMotion(page);
         await page.screenshot({ path: testInfo.outputPath(`note-window-${step}-${width}-${scheme}.png`) });
       }
