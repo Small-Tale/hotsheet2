@@ -9772,7 +9772,7 @@ mod tests {
             json!({ "since": "soon" }),
         );
         let expected = "since must be YYYY-MM-DD or an RFC 3339 timestamp, got 'soon'";
-        assert_eq!(bad["error"], expected, "{bad}");
+        assert_eq!(bad["error"], format!("error 400: {expected}"), "{bad}");
         let backend_error = backend
             .get("/phase-report", &[("since".into(), "soon".into())])
             .unwrap_err();
