@@ -226,7 +226,7 @@ pub(crate) struct TerminalQuestionAnswerReq {
     native: bool,
 }
 
-/// The browser may answer only the exact live tool use in the exact Claude session. A stale
+/// The browser may answer only the exact live question in its asking session. A stale
 /// notice cannot deliver text to a replacement question or a replacement terminal session.
 pub(crate) async fn answer_terminal_question(
     State(state): State<AppState>,
@@ -234,37 +234,53 @@ pub(crate) async fn answer_terminal_question(
     Json(body): Json<TerminalQuestionAnswerReq>,
 ) -> Result<StatusCode, ApiError> {
     // HS2-D0QTGB: a Codex answer still has to be queued to its session after the lock is gone.
-    let Some((text, tool_use_id)) = record_question_answer(&state, &id, body)? else {
+    let Some((text, identity)) = record_question_answer(&state, &id, body)? else {
         return Ok(StatusCode::NO_CONTENT);
     };
     let delivered = match crate::routes::session_messages::adapter(&state, &id) {
-        Some(adapter) => tokio::task::spawn_blocking(move || {
-            adapter.message(&hotsheet_aitools::session_push::PushMessage::Prompt {
-                text,
-                banner: None,
+        Some(adapter)
+            if identity
+                .session_id
+                .as_deref()
+                .is_some_and(|session| !session.is_empty())
+                && adapter.session_id() == identity.session_id =>
+        {
+            tokio::task::spawn_blocking(move || {
+                adapter.message(&hotsheet_aitools::session_push::PushMessage::Prompt {
+                    text,
+                    banner: None,
+                })
             })
-        })
-        .await
-        .map_err(|error| error.to_string())
-        .and_then(|result| result.map(|_| ()).map_err(|error| error.to_string())),
-        None => Err("this Codex session cannot receive messages".to_owned()),
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result.map(|_| ()).map_err(|error| error.to_string()))
+        }
+        _ => Err("the asking Codex session cannot receive messages".to_owned()),
+    };
+    // HS2-6CQ69H: a queued send can finish after a new question/session takes this terminal.
+    // Neither success nor failure may mutate that replacement, even if its item ID is reused.
+    let removed = {
+        let mut questions = state.terminal_questions.lock_or_recover();
+        if let Some(current) = questions.get_mut(&id).filter(|q| identity.matches(q)) {
+            if delivered.is_ok() {
+                questions.remove(&id);
+                true
+            } else {
+                current.answer = None;
+                false
+            }
+        } else {
+            false
+        }
     };
     match delivered {
         Ok(()) => {
-            if forget_terminal_question(&state, &id, Some(&tool_use_id)) {
+            if removed {
                 emit_terminal_question(&state, &id);
             }
             Ok(StatusCode::NO_CONTENT)
         }
         Err(error) => {
-            if let Some(current) = state
-                .terminal_questions
-                .lock_or_recover()
-                .get_mut(&id)
-                .filter(|current| current.tool_use_id == tool_use_id)
-            {
-                current.answer = None;
-            }
             tracing::warn!(terminal = %id, %error, "queueing a Codex question answer failed");
             Err(ApiError::new(
                 StatusCode::BAD_GATEWAY,
@@ -274,14 +290,29 @@ pub(crate) async fn answer_terminal_question(
     }
 }
 
+/// Private identity of the question that accepted this send (HS2-6CQ69H).
+struct CodexAnswerIdentity {
+    session_id: Option<String>,
+    tool_use_id: String,
+    at: String,
+}
+
+impl CodexAnswerIdentity {
+    fn matches(&self, question: &TerminalQuestion) -> bool {
+        question.session_id == self.session_id
+            && question.tool_use_id == self.tool_use_id
+            && question.at == self.at
+    }
+}
+
 /// Validate and record an answer under the questions lock. `None` when nothing more is needed
 /// (a Claude hook polls the answer, or the user answers natively); otherwise the text to queue
-/// to a Codex session and its question id (HS2-D0QTGB).
+/// to a Codex session and its exact question identity (HS2-D0QTGB, HS2-6CQ69H).
 fn record_question_answer(
     state: &AppState,
     id: &str,
     body: TerminalQuestionAnswerReq,
-) -> Result<Option<(String, String)>, ApiError> {
+) -> Result<Option<(String, CodexAnswerIdentity)>, ApiError> {
     let mut questions = state.terminal_questions.lock_or_recover();
     let current = questions
         .get_mut(id)
@@ -329,7 +360,11 @@ fn record_question_answer(
     let queued = current.agent.is_some().then(|| {
         (
             codex_answer_text(current, expected, answers),
-            current.tool_use_id.clone(),
+            CodexAnswerIdentity {
+                session_id: current.session_id.clone(),
+                tool_use_id: current.tool_use_id.clone(),
+                at: current.at.clone(),
+            },
         )
     });
     current.answer = Some(body.answers);
@@ -397,10 +432,9 @@ pub(crate) fn record_codex_question(
         .collect::<Vec<_>>();
     let changed = {
         let mut current = state.terminal_questions.lock_or_recover();
-        if current
-            .get(id)
-            .is_some_and(|question| question.tool_use_id == asked.id)
-        {
+        if current.get(id).is_some_and(|question| {
+            question.tool_use_id == asked.id && question.session_id.as_deref() == Some(session_id)
+        }) {
             false
         } else {
             current.insert(
@@ -2109,6 +2143,7 @@ mod codex_question_tests {
     struct FakePush {
         sent: Arc<Mutex<Vec<String>>>,
         fail: bool,
+        session: Option<String>,
     }
 
     impl SessionPush for FakePush {
@@ -2116,7 +2151,7 @@ mod codex_question_tests {
             "codex-queue"
         }
         fn session_id(&self) -> Option<String> {
-            Some("synthetic-thread".into())
+            self.session.clone()
         }
         fn message(&self, message: &PushMessage) -> Result<PushReceipt, PushError> {
             if self.fail {
@@ -2170,6 +2205,7 @@ mod codex_question_tests {
             Arc::new(FakePush {
                 sent: sent.clone(),
                 fail,
+                session: Some("session-1".into()),
             }),
         );
         sent
@@ -2343,5 +2379,196 @@ mod codex_question_tests {
         );
         clear_codex_question_on_input(&state, "t2", "session-1");
         assert!(current(&state, "t2").is_some());
+    }
+
+    async fn http_answer(state: &AppState, question: &TerminalQuestion) -> StatusCode {
+        use tower::ServiceExt;
+        let body = serde_json::json!({
+            "tool_use_id": question.tool_use_id,
+            "at": question.at,
+            "answers": {"Synthetic choice?": "Alpha", "Synthetic detail?": "Synthetic reply"},
+        });
+        axum::Router::new()
+            .route(
+                "/terminals/{id}/question/answer",
+                axum::routing::post(answer_terminal_question),
+            )
+            .with_state(state.clone())
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/terminals/t1/question/answer")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+            .status()
+    }
+
+    #[tokio::test]
+    async fn hs2_6cq69h_replacement_or_unknown_adapter_never_receives_the_answer() {
+        for (session, asking_session) in [
+            (Some("session-2"), Some("session-1")),
+            (None, Some("session-1")),
+            (Some("session-1"), None),
+            (Some(""), Some("")),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let state = state(root.path());
+            record_codex_question(&state, "t1", "session-1", asked("item_1"));
+            state
+                .terminal_questions
+                .lock_or_recover()
+                .get_mut("t1")
+                .unwrap()
+                .session_id = asking_session.map(str::to_owned);
+            let question = current(&state, "t1").unwrap();
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            state.session_pushes.lock_or_recover().insert(
+                "t1".into(),
+                Arc::new(FakePush {
+                    sent: sent.clone(),
+                    fail: false,
+                    session: session.map(str::to_owned),
+                }),
+            );
+            assert_eq!(
+                http_answer(&state, &question).await,
+                StatusCode::BAD_GATEWAY
+            );
+            assert!(
+                sent.lock().unwrap().is_empty(),
+                "the replacement must receive nothing"
+            );
+            assert!(current(&state, "t1").unwrap().answer.is_none());
+            state
+                .terminal_questions
+                .lock_or_recover()
+                .get_mut("t1")
+                .unwrap()
+                .session_id = Some("session-1".into());
+            let valid = push(&state, "t1", false);
+            assert_eq!(http_answer(&state, &question).await, StatusCode::NO_CONTENT);
+            assert_eq!(valid.lock().unwrap().len(), 1);
+            assert!(current(&state, "t1").is_none());
+        }
+    }
+
+    struct BlockedPush {
+        entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+        finish: Mutex<std::sync::mpsc::Receiver<bool>>,
+    }
+
+    impl SessionPush for BlockedPush {
+        fn mechanism(&self) -> &'static str {
+            "codex-queue"
+        }
+        fn session_id(&self) -> Option<String> {
+            Some("session-1".into())
+        }
+        fn message(&self, _: &PushMessage) -> Result<PushReceipt, PushError> {
+            self.entered
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap()
+                .send(())
+                .unwrap();
+            if self
+                .finish
+                .lock()
+                .unwrap()
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+            {
+                Ok(PushReceipt {
+                    mechanism: "codex-queue",
+                    session_id: Some("session-1".into()),
+                    confirmed: true,
+                })
+            } else {
+                Err(PushError::Unreachable("synthetic failure".into()))
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn hs2_6cq69h_late_completion_cannot_remove_or_reopen_a_replacement() {
+        for success in [true, false] {
+            for (replacement_session, replacement_item) in [
+                ("session-1", "item_1"),
+                ("session-2", "item_1"),
+                ("session-1", "item_2"),
+            ] {
+                let root = tempfile::tempdir().unwrap();
+                let state = state(root.path());
+                record_codex_question(&state, "t1", "session-1", asked("item_1"));
+                let question = current(&state, "t1").unwrap();
+                let (entered, waiting) = tokio::sync::oneshot::channel();
+                let (finish, release) = std::sync::mpsc::channel();
+                state.session_pushes.lock_or_recover().insert(
+                    "t1".into(),
+                    Arc::new(BlockedPush {
+                        entered: Mutex::new(Some(entered)),
+                        finish: Mutex::new(release),
+                    }),
+                );
+                let running_state = state.clone();
+                let running_question = question.clone();
+                let pending =
+                    tokio::spawn(
+                        async move { http_answer(&running_state, &running_question).await },
+                    );
+                tokio::time::timeout(std::time::Duration::from_secs(10), waiting)
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    http_answer(&state, &question).await,
+                    StatusCode::CONFLICT,
+                    "a pending submission cannot send a duplicate"
+                );
+                if replacement_session == "session-1" {
+                    clear_codex_question_on_input(&state, "t1", "session-1");
+                }
+                record_codex_question(&state, "t1", replacement_session, asked(replacement_item));
+                {
+                    let mut questions = state.terminal_questions.lock_or_recover();
+                    let replacement = questions.get_mut("t1").unwrap();
+                    assert_eq!(replacement.session_id.as_deref(), Some(replacement_session));
+                    // Each identity component is independently necessary: reuse the original
+                    // timestamp when only the session or item changed.
+                    replacement.at =
+                        if replacement_session == "session-1" && replacement_item == "item_1" {
+                            "2026-12-15T00:00:00Z".into()
+                        } else {
+                            question.at.clone()
+                        };
+                    replacement.answer =
+                        Some(serde_json::json!({"synthetic": "replacement answer"}));
+                }
+                let replacement = current(&state, "t1").unwrap();
+                finish.send(success).unwrap();
+                assert_eq!(
+                    pending.await.unwrap(),
+                    if success {
+                        StatusCode::NO_CONTENT
+                    } else {
+                        StatusCode::BAD_GATEWAY
+                    }
+                );
+                let preserved =
+                    current(&state, "t1").expect("late delivery cannot clear the replacement");
+                assert_eq!(preserved.session_id, replacement.session_id);
+                assert_eq!(preserved.tool_use_id, replacement.tool_use_id);
+                assert_eq!(preserved.at, replacement.at);
+                assert_eq!(
+                    preserved.answer, replacement.answer,
+                    "late failure cannot reopen the replacement"
+                );
+            }
+        }
     }
 }

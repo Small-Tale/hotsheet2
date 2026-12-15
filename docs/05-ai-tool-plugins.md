@@ -2712,6 +2712,15 @@ terminal” only clears the notice. A later `UserMessage` item in the same sessi
 typed in the terminal, or the queued one) clears it, and questions stay per terminal and
 session. The TUI's own queued-question entry stays until Codex consumes the follow-up input.
 
+The queued answer stays bound to the asking session (HS2-6CQ69H). Before sending,
+the server requires the captured adapter to identify that same session; a missing
+or different identity sends nothing and returns 502. Completion removes or reopens
+only the exact session, rollout item and question timestamp that accepted the
+answer. A delayed success or failure cannot change a replacement question, even
+when it reuses an item ID. Re-reading the same item in the same session remains
+idempotent; the same item ID in a different session is a new question. Queue-receipt
+uncertainty remains separately tracked by HS2-M6VHW4.
+
 Because the turn keeps running, a permission ask the same session raises while the question is
 open leaves it open. Only `SessionStart` names a terminal's session: a permission ask adopts a
 session only when none is known, and an ask naming another session never replaces it. A

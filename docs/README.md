@@ -675,7 +675,8 @@ See [05](05-ai-tool-plugins.md) §5.7.
 **Implemented — structured Codex question replies (`HS2-VETYKA`):** verified
 rollouts from stable Codex 0.177.0 or newer receive replies keyed to the source
 message and prompt ordinal. Older or unidentified versions and oversized envelopes
-retain plain replies. Delivery uncertainty, session replacement, repeated titles,
+retain plain replies. HS2-6CQ69H binds delivery and delayed completion to the exact
+asking session and question. Delivery uncertainty, repeated titles,
 and the real remote-session witness remain separate follow-ups; see
 [05](05-ai-tool-plugins.md).
 
