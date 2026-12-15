@@ -543,7 +543,8 @@ fn log_since(fake: &Fake, from: usize) -> Vec<String> {
 #[test]
 fn hs2_p234bh_a_cancel_ends_a_parked_stream_wait_and_its_stream_reads_nothing_after() {
     let fake = Fake::start();
-    let (backend, streams_ended) = tracked(&fake, None);
+    let (read_started, reads_entered) = std::sync::mpsc::channel();
+    let (backend, streams_ended) = tracked(&fake, Some(read_started));
     let held = backend.acquire(&target("vms/one"), &lease(60)).unwrap();
     let cancel = WaitCancel::new();
     let parked = spawn_wait(&backend, &cancel, Duration::from_secs(120));
@@ -552,6 +553,14 @@ fn hs2_p234bh_a_cancel_ends_a_parked_stream_wait_and_its_stream_reads_nothing_af
     until_logged(&fake, "subscribe", 1);
     // The wait's waker and the stream's closer (HS2-VDF7VS).
     until_registered(&cancel, 2);
+    // HS2-SMPYAD: request logging precedes the confirmation GET reply. Only the
+    // next stream read proves the helper has finished that independent request.
+    reads_entered
+        .recv_timeout(PROMPT)
+        .expect("the subscription confirmation read started");
+    reads_entered
+        .recv_timeout(PROMPT)
+        .expect("the stream read after the confirmation started");
     let from = fake.requests();
 
     let began = Instant::now();
