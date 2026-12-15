@@ -42,7 +42,7 @@ describe('parseChangeMuxRequest', () => {
       client: 'tab',
       polls: [
         { project: 'a', since: 3, timeout_ms: 25_000 },
-        { project: 'b', timeout_ms: 30_000 },
+        { project: 'b', timeout_ms: 55_000 },
       ],
     });
   });
@@ -214,10 +214,16 @@ describe('dev bridge endpoint', () => {
       body,
     });
 
-  it('multiplexes project polls through the injected forwarder', async () => {
+  it.each([
+    [0, 0],
+    [25_000, 25_000],
+    [40_000, 40_000],
+    [55_000, 55_000],
+    [90_000, 55_000],
+  ])('HS2-DETC2H forwards a %i ms timeout as %i ms to the selected project', async (timeout, expected) => {
     const forward = vi.fn<ChangeMuxForward>(() => Promise.resolve(page(3)));
     const response = await app(forward).fetch(
-      post(JSON.stringify({ version: 1, client: 'tab', polls: [{ project: 'p1', since: 2, timeout_ms: 0 }] })),
+      post(JSON.stringify({ version: 1, client: 'tab', polls: [{ project: 'p1', since: 2, timeout_ms: timeout }] })),
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
@@ -226,7 +232,7 @@ describe('dev bridge endpoint', () => {
     });
     expect(forward).toHaveBeenCalledWith(
       'p1',
-      '/ws/poll?timeout_ms=0&since=2&client=tab',
+      `/ws/poll?timeout_ms=${expected}&since=2&client=tab`,
       expect.any(AbortSignal),
       expect.any(Headers), // HS2-ZVSMTZ: the browser's session headers ride along.
     );

@@ -3389,8 +3389,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   only the HTTP request is shared.
   The request carries `{version: 1, client, polls: [{project, since?, timeout_ms}]}`. The
   bridge forwards each poll to that project's upstream `/ws/poll`, keeping its `checkout=`
-  presence, answers with the first completion plus any others that land within 50 ms, and
-  aborts the rest. An aborted poll consumes nothing, because a cursor advances only on a
+  presence and capping the requested wait at the same 55 seconds as the native route
+  (HS2-DETC2H). It answers with the first completion plus any others that land within 50 ms,
+  and aborts the rest. An aborted poll consumes nothing, because a cursor advances only on a
   delivered page.
   A poll that arrives, or a project that closes, while a request is in flight replaces that
   request with one carrying every waiting project and its remaining deadline. Projects

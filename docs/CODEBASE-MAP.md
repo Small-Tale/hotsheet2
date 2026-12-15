@@ -628,7 +628,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/change-stream-server-integration.test.ts # Headless open-client replay across two real Rust servers with a persisted synthetic ticket changed offline (HS2-BMBWF9)
     src/bounded-backoff.ts # Shared bounded failure backoff (1 s doubling to 30 s, abortable) for the cursor long polls and `retryTransient` for one-shot reads that retry network, 5xx, 408 and 429 failures (HS2-JGFPG4)
     src/change-read-gap.ts # Read-to-handshake continuity (HS2-SQKJYG): ticket-read `X-Hotsheet-Change-Cursor` stamps per API base and the one-shot gap replay a stream runs when a read was stamped below its first handshake
-    src/change-stream-protocol.ts # Shared replay long-poll path serialization and default window for the web API, workers and mux bridge (HS2-A8CARS)
+    src/change-stream-protocol.ts # Shared replay long-poll path, default window and native-aligned mux ceiling (HS2-A8CARS, HS2-DETC2H)
     src/change-stream-worker-protocol.ts # Versioned main<->worker change-stream messages (ring epochs and resume positions, HS2-BMBWF9, generation tokens, acks, the HS2-WHW3M1 client-build relay), their validators, and the bounded coalescing per-project delivery queue (HS2-SH9179)
     src/change-stream-worker-runtime.ts # Worker-side runtime: one transport per open project, worker poll client, open/close/ack handling; accepts shared socket/poll pools (HS2-SH9179, HS2-NP7R42)
     src/change-stream.worker.ts # Dedicated module-worker entry for the shared change stream (HS2-SH9179)

@@ -12,7 +12,7 @@
  * cursor only advances on a delivered page, so replay semantics are unchanged.
  */
 
-import { changePollPath } from './change-stream-protocol';
+import { CHANGE_POLL_MAX_TIMEOUT_MS, changePollPath } from './change-stream-protocol';
 
 /** Wire version of the multiplexed poll. A client that sees any other answer polls directly. */
 export const CHANGE_MUX_VERSION = 1;
@@ -22,8 +22,6 @@ export const CHANGE_MUX_PATH = '/__hotsheet/change-mux/poll';
 export const CHANGE_MUX_GRACE_MS = 50;
 /** Upper bound on the projects one request may carry. */
 export const CHANGE_MUX_MAX_POLLS = 64;
-/** The server's long-poll ceiling; a larger requested timeout is clamped. */
-const MAX_TIMEOUT_MS = 30_000;
 
 export interface ChangeMuxPoll {
   project: string;
@@ -81,7 +79,7 @@ export function parseChangeMuxRequest(value: unknown): ChangeMuxRequest | string
       project: poll.project,
       ...(value.version === 2 ? { client } : {}),
       ...(poll.since === undefined ? {} : { since: poll.since as number }),
-      timeout_ms: Math.min(poll.timeout_ms as number, MAX_TIMEOUT_MS),
+      timeout_ms: Math.min(poll.timeout_ms as number, CHANGE_POLL_MAX_TIMEOUT_MS),
     });
   }
   return { version: value.version, client: value.client, polls };
