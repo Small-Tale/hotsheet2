@@ -187,6 +187,11 @@ command, or a non-loopback HTTP API root leave `gitlab_token` null. The refusal
 cases keep synthetic token text out of the output, and the HTTP case never
 invokes Glab (HS2-SKVA3C).
 
+HS2-NX59ZS runs the native CLI's GitLab monitor against synthetic loopback pipeline and job
+responses using `PRIVATE-TOKEN`. Repeated conditional 304 responses preserve the running job,
+its steps, and the pending gate. Changed responses for the same commit then advance the watch
+to green.
+
 HS2-5TC1GQ: `hotsheet-jobs/tests/monitor.rs` steps the watch monitor against the
 real store with a manual clock and a scripted source: attach, kinds it does not
 serve, lease renewal between polls, steps that write nothing, backoff on

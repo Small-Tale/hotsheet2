@@ -3,6 +3,8 @@
 //! the token is synthetic. The fixture answers with the REST shapes, ETags and status
 //! codes of the provider's endpoints.
 
+#[path = "../../test-support/coverage_profile.rs"]
+mod coverage_profile;
 #[path = "../../test-support/workspace_bin.rs"]
 mod workspace_bin;
 
@@ -16,7 +18,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use hotsheet_jobs::{
     ChangeWaiter, CiTarget, CiWatchOptions, GateState, Job, JobStore, MonitorSlot, Status,
-    ensure_ci_watch, gate_state,
+    StepStatus, ensure_ci_watch, gate_state,
 };
 use serde_json::{Value, json};
 
@@ -51,7 +53,7 @@ struct Fake {
 }
 
 impl Fake {
-    fn start(authorization: String) -> Self {
+    fn start(auth_header: &'static str, authorization: String) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let state = Arc::new(Mutex::new(Provider::default()));
@@ -82,7 +84,7 @@ impl Fake {
                     parts.next().unwrap_or("").to_owned(),
                 );
                 let mut provider = shared.lock().unwrap();
-                let authorized = headers.get("authorization") == Some(&authorization);
+                let authorized = headers.get(auth_header) == Some(&authorization);
                 let (status, etag, body) = match provider.routes.get(&path) {
                     _ if !authorized => {
                         (401, None, json!({"message": "Bad credentials"}).to_string())
@@ -126,12 +128,14 @@ impl Fake {
 
     /// Block until the provider has answered a request that `check` accepts.
     fn until_seen(&self, what: &str, check: impl Fn(&Seen) -> bool) {
+        self.until_responses(what, |seen| seen.iter().any(&check));
+    }
+
+    fn until_responses(&self, what: &str, check: impl Fn(&[Seen]) -> bool) {
         let guard = self.state.lock().unwrap();
         let (_guard, timeout) = self
             .answered
-            .wait_timeout_while(guard, DEADLINE, |provider| {
-                !provider.seen.iter().any(&check)
-            })
+            .wait_timeout_while(guard, DEADLINE, |provider| !check(&provider.seen))
             .unwrap();
         assert!(!timeout.timed_out(), "timed out waiting for {what}");
     }
@@ -173,16 +177,16 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        Self::with_authorization(format!("Bearer {TOKEN}"))
+        Self::with_credentials("authorization", format!("Bearer {TOKEN}"))
     }
 
-    fn with_authorization(authorization: String) -> Self {
+    fn with_credentials(auth_header: &'static str, authorization: String) -> Self {
         let home = tempfile::tempdir().unwrap();
         let checkout = tempfile::tempdir().unwrap();
         Self {
             checkout_id: hotsheet_ticketing::checkouts::checkout_id(checkout.path()).unwrap(),
             store: JobStore::at(home.path()),
-            provider: Fake::start(authorization),
+            provider: Fake::start(auth_header, authorization),
             home,
             checkout,
         }
@@ -487,7 +491,7 @@ fn hs2_yrgd70_real_cli_lists_ambiguity_and_explicit_ticket_bypasses_discovery() 
 #[test]
 fn hs2_x9detr_a_configured_jenkins_monitor_reads_the_bounded_history_over_http() {
     let credentials = base64::engine::general_purpose::STANDARD.encode(format!("ci-bot:{TOKEN}"));
-    let fx = Fixture::with_authorization(format!("Basic {credentials}"));
+    let fx = Fixture::with_credentials("authorization", format!("Basic {credentials}"));
     let target = CiTarget::jenkins("widgets", SHA, "*", "main").unwrap();
     let job = ensure_ci_watch(
         &fx.store,
@@ -538,6 +542,116 @@ fn hs2_x9detr_a_configured_jenkins_monitor_reads_the_bounded_history_over_http()
     assert_eq!(reads.len(), 1);
     assert_eq!(reads[0].path, request);
     assert_eq!(reads[0].status, 200);
+}
+
+#[test]
+fn hs2_nx59zs_gitlab_watch_preserves_running_job_through_conditional_reads() {
+    const PIPELINES: &str = "/api/v4/projects/acme%2Fwidgets/pipelines?ref=main&source=push&order_by=id&sort=desc&per_page=30";
+    const PIPELINE_JOBS: &str = "/api/v4/projects/acme%2Fwidgets/pipelines/9/jobs?per_page=100";
+
+    let fx = Fixture::with_credentials("private-token", TOKEN.to_owned());
+    let target = CiTarget::gitlab("acme/widgets", SHA, "*", "main").unwrap();
+    let job = ensure_ci_watch(
+        &fx.store,
+        &fx.checkout_id,
+        &target,
+        &CiWatchOptions::default(),
+    )
+    .unwrap();
+    let pipeline = |status| json!([{ "id": 9, "sha": SHA, "ref": "main", "source": "push", "status": status }]);
+    let steps = |status| json!([{ "id": 91, "stage": "test", "name": "verify", "status": status }]);
+    fx.provider.serve(PIPELINES, pipeline("running"));
+    fx.provider.serve(PIPELINE_JOBS, steps("running"));
+
+    let home = fx.home.path();
+    let mut start = fx.command(&[
+        "job",
+        "watch",
+        "start",
+        "--poll-ms",
+        "40",
+        "--max-poll-ms",
+        "500",
+        "--idle-exit-ms",
+        "500",
+    ]);
+    start
+        .env_clear()
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("TMPDIR", home)
+        .env("TEMP", home)
+        .env("TMP", home)
+        .env("HOTSHEET_HOME", home)
+        .env("HOTSHEET_LEGACY_HOME", home.join("legacy"))
+        .env("HOTSHEET_NATIVE_SECRETS", "deny")
+        .env("HOTSHEET_AI_TOOL_PROBES", "off")
+        .env(
+            "HOTSHEET_TEST_SERVER_OWNER_PID",
+            std::process::id().to_string(),
+        )
+        .env(
+            "HOTSHEET_GITLAB_API_URL",
+            format!("{}/api/v4", fx.provider.url),
+        )
+        .env("GITLAB_TOKEN", TOKEN)
+        .env(
+            coverage_profile::ENV,
+            coverage_profile::child_path(home.join("job-gitlab-watch-%p-%m.profraw")),
+        );
+    for key in ["PATH", "SystemRoot"] {
+        if let Some(value) = std::env::var_os(key) {
+            start.env(key, value);
+        }
+    }
+    let output = start.output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let running = fx.until_job(&job.id, "the GitLab pipeline and step to run", |job| {
+        job.status == Status::Running && job.steps.len() == 1
+    });
+    assert_eq!(running.latest["run_id"], "9");
+    assert_eq!(running.steps[0].label, "test: verify");
+    assert_eq!(running.steps[0].status, StepStatus::Active);
+
+    // The second conditional round starts after the first pair has reached the monitor.
+    fx.provider
+        .until_responses("two GitLab conditional read rounds", |responses| {
+            [PIPELINES, PIPELINE_JOBS].into_iter().all(|route| {
+                responses
+                    .iter()
+                    .filter(|seen| seen.path == route && seen.status == 304)
+                    .count()
+                    >= 2
+            })
+        });
+    let cached = fx.store.get(&fx.checkout_id, &job.id).unwrap();
+    assert_eq!(cached.status, Status::Running);
+    assert_eq!(cached.steps, running.steps);
+    assert!(matches!(
+        gate_state(&fx.store, &fx.checkout_id, &target)
+            .unwrap()
+            .state,
+        GateState::Pending
+    ));
+
+    fx.provider.serve(PIPELINE_JOBS, steps("success"));
+    fx.provider.serve(PIPELINES, pipeline("success"));
+    let completed = fx.until_job(&job.id, "the GitLab pipeline to turn green", |job| {
+        job.status == Status::Succeeded
+    });
+    assert_eq!(completed.steps[0].status, StepStatus::Succeeded);
+    assert!(matches!(
+        gate_state(&fx.store, &fx.checkout_id, &target).unwrap().state,
+        GateState::Green { run } if run.id == 9 && run.head_sha == SHA
+    ));
+    assert!(fx.provider.seen().iter().all(|seen| {
+        seen.method == "GET" && [PIPELINES, PIPELINE_JOBS].contains(&seen.path.as_str())
+    }));
 }
 
 #[test]
