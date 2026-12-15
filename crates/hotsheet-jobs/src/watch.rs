@@ -975,9 +975,23 @@ mod tests {
 
     use super::*;
 
-    /// Paths as events report them: the temporary directory is a symlink on macOS.
+    /// Canonical fixture paths; a temporary directory can have another spelling.
     fn real(path: &Path) -> PathBuf {
         hotsheet_sync::paths::canonicalize(path).unwrap()
+    }
+
+    /// HS2-8BHA80: a live marker can arrive through an aliased parent directory.
+    fn same_reported_file(reported: &Path, expected: &Path) -> bool {
+        if reported == expected {
+            return true;
+        }
+        if reported.file_name() != expected.file_name() {
+            return false;
+        }
+        hotsheet_sync::paths::canonicalize(reported).is_ok_and(|reported| {
+            hotsheet_sync::paths::canonicalize(expected)
+                .is_ok_and(|expected| reported == expected && expected.is_file())
+        })
     }
 
     fn watching(paths: &[(&Path, RecursiveMode)]) -> (PathWatcher, Receiver<Delivery>) {
@@ -1213,7 +1227,10 @@ mod tests {
                                 | EventKind::Remove(_)
                         );
                         let done = (content || !content_only)
-                            && event.paths.iter().any(|path| path == awaited);
+                            && event
+                                .paths
+                                .iter()
+                                .any(|path| same_reported_file(path, awaited));
                         seen.extend(event.paths);
                         if done {
                             return seen;
@@ -1510,6 +1527,46 @@ mod tests {
             .add_path(file.clone())))
             .unwrap();
         assert_eq!(bound.through(&receiver, &file, "the file"), vec![file]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hs2_8bha80_wait_matches_only_the_live_aliased_content_event() {
+        use std::os::unix::fs::symlink;
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = real(directory.path());
+        let original = root.join("original");
+        let other = root.join("other");
+        let alternate = root.join("alias");
+        fs::create_dir(&original).unwrap();
+        fs::create_dir(&other).unwrap();
+        symlink(&original, &alternate).unwrap();
+
+        let awaited = original.join("ready");
+        let unrelated = other.join("ready");
+        let missing = root.join("missing/ready");
+        let aliased = alternate.join("ready");
+        fs::write(&awaited, b"x").unwrap();
+        fs::write(&unrelated, b"x").unwrap();
+        assert_ne!(aliased, awaited);
+        assert!(same_reported_file(&missing, &missing));
+
+        let (sender, receiver) = mpsc::channel::<Delivery>();
+        let content = EventKind::Modify(backend::event::ModifyKind::Any);
+        let access = EventKind::Access(backend::event::AccessKind::Any);
+        for (kind, path) in [
+            (access, aliased.clone()),
+            (content, unrelated.clone()),
+            (content, missing.clone()),
+            (content, aliased.clone()),
+        ] {
+            sender.send(Ok(Event::new(kind).add_path(path))).unwrap();
+        }
+        drop(sender);
+
+        let seen = Bound::unprobed().wait(&receiver, &awaited, true, "aliased file");
+        assert_eq!(seen, vec![aliased.clone(), unrelated, missing, aliased]);
     }
 
     #[test]
@@ -2081,7 +2138,7 @@ mod tests {
             assert!(leaked.is_empty(), "excluded events delivered: {leaked:?}");
         }
         assert!(
-            !seen.contains(&left),
+            !seen.iter().any(|path| same_reported_file(path, &left)),
             "the removed root reported {}",
             left.display()
         );

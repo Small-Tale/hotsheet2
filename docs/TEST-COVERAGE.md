@@ -7896,11 +7896,16 @@ paths the stream reported.
 HS2-3N936X: the `hs2_2hzn2c_*` exclusion tests are one real-stream smoke test
 (`hs2_2hzn2c_smoke_exclusions_hold_on_the_platform_and_across_a_change`) plus the macOS
 recreated-root test, each proving its stream live with a marker before checking and sharing one
-120 s bound that fails with the stalled stage; the limit and plain-watcher checks await no
+300 s bound that fails with the stalled stage; the limit and plain-watcher checks await no
 delivery. The `ChangeWaiter` behaviour tests (`tests/monitor.rs # an_idle_monitor_step_wakes_no_watcher`,
 `hs2_ecwg50_*`; `tests/waiter.rs # hs2_n1qdzw_a_waiter_over_several_directories_*`,
 `hs2_n1qdzw_a_dropped_waiter_*`) run on the in-process stream through
 `ChangeWaiter::watching_with`; the kept-waiter tests and `wait_for_change_*` keep the real stream.
+
+HS2-8BHA80 checks that a content event for the same live marker can use an aliased ancestor while
+the received paths retain their original spelling. The fixture rejects unrelated same-name files,
+missing candidates, and access-only events. The exclusion smoke also uses this comparison when
+checking for the removed root's marker.
 
 HS2-6PCZ7V: every real-stream `PathWatcher` adapter test in `watch.rs` (`hs2_p0ehd4_*`,
 `hs2_n1qdzw_*`, `hs2_654vby_*`, `hs2_hqjtr6_smoke_*`, `hs2_2hzn2c_*`) waits through one per-test
