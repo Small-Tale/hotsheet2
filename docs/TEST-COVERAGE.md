@@ -579,6 +579,11 @@ HS2-HPFVMH: `clients/web/src/dev-server-routes.test.ts` pins the Vite-to-Hono
 boundary for change-mux poll, remote project open, and remote migration status,
 including the query string and neighboring names.
 
+HS2-0RQ994: `crates/hotsheet-cli/tests/remote_selected_projects.rs` verifies headless
+remote project selection against a private reviewed catalog. The CLI refuses an unconfirmed
+binding and checkout pair, saves duplicate selections once, and leaves the other binding's
+selection intact when both bindings report the same checkout ID.
+
 HS2-14RX3G: `clients/web/src/host-only-actions.test.ts` checks paired remote
 write refusal before fetch and the same-device grant on the same origin.
 `clients/web/src/components/host-only-controls.test.ts` verifies the Git backup
