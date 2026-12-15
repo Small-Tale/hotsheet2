@@ -97,3 +97,33 @@ test('glance gauge jumps straight to a new reading under reduced motion (HS2-CVE
   await expect(interactive).toHaveAccessibleName('Token rate: 4k tokens/min (24-hour peak 6.2k)');
   expect(await needleRotation(interactive)).toBe(34);
 });
+
+test('catalog reduced motion applies to the preview and survives reload (HS2-ERREYS)', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/ux-demo?component=glance-gauge');
+  const catalog = page.getByRole('navigation', { name: 'UX components components' });
+  const reduceMotion = page.getByRole('button', { name: 'Reduce Motion', exact: true });
+  const needle = page.getByRole('region', { name: 'Interactive' }).locator('.glance-gauge__needle');
+
+  await expect(reduceMotion).toHaveAttribute('aria-pressed', 'false');
+  await expect(needle).toHaveCSS('transition-duration', '0.6s');
+  await reduceMotion.click();
+  await expect(reduceMotion).toHaveAttribute('aria-pressed', 'true');
+  await expect(needle).toHaveCSS('transition-duration', '0.001s');
+
+  await catalog.getByRole('button', { name: /TagChip/ }).click();
+  await expect(page.getByRole('heading', { name: 'TagChip', exact: true })).toBeVisible();
+  await expect(reduceMotion).toHaveAttribute('aria-pressed', 'true');
+  await catalog.getByRole('button', { name: /GlanceGauge/ }).click();
+  await expect(page).toHaveURL('/ux-demo?component=glance-gauge');
+  await page.reload();
+  await expect(reduceMotion).toHaveAttribute('aria-pressed', 'true');
+  await expect(needle).toHaveCSS('transition-duration', '0.001s');
+
+  await reduceMotion.click();
+  await expect(reduceMotion).toHaveAttribute('aria-pressed', 'false');
+  await expect(needle).toHaveCSS('transition-duration', '0.6s');
+  await page.reload();
+  await expect(reduceMotion).toHaveAttribute('aria-pressed', 'false');
+  await expect(needle).toHaveCSS('transition-duration', '0.6s');
+});
