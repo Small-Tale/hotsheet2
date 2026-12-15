@@ -113,6 +113,14 @@ pub enum ReviewKind {
     Fyi,
 }
 
+impl std::str::FromStr for ReviewKind {
+    type Err = serde::de::value::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::deserialize(serde::de::value::StrDeserializer::new(value))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +198,22 @@ mod tests {
         }
         for invalid in ["FeedbackNeeded", "feedback-needed", " activity", ""] {
             assert!(invalid.parse::<NoteKind>().is_err(), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn hs2_q369j5_review_kind_parser_matches_wire_names() {
+        for (wire, kind) in [
+            ("work", ReviewKind::Work),
+            ("feedback", ReviewKind::Feedback),
+            ("review", ReviewKind::Review),
+            ("fyi", ReviewKind::Fyi),
+        ] {
+            assert_eq!(serde_json::to_value(kind).unwrap(), wire);
+            assert_eq!(wire.parse::<ReviewKind>().unwrap(), kind);
+        }
+        for invalid in ["Review", "FYI", " review", "review ", "approve", ""] {
+            assert!(invalid.parse::<ReviewKind>().is_err(), "{invalid:?}");
         }
     }
 }
