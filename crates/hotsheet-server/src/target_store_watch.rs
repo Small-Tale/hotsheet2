@@ -531,9 +531,15 @@ mod tests {
             watches.live("linked-connection")
         });
         assert_eq!(stream.starts(), 1, "asking again keeps the one watch");
+        // HS2-GQJZTH: Windows holds the root so an open child cannot prevent a move.
+        let expected_watch_dir = if cfg!(windows) {
+            canonical(&root)
+        } else {
+            canonical(&root.join("tickets"))
+        };
         assert_eq!(
             stream.watched(),
-            [(canonical(&root.join("tickets")), RecursiveMode::Recursive)]
+            [(expected_watch_dir, RecursiveMode::Recursive)]
         );
 
         let (id, file) = write_ticket(&shard);
