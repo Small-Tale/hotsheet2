@@ -2143,15 +2143,9 @@ fn check_remote_commits(
 }
 
 pub(crate) fn parse_started_phase(s: &str) -> Result<StartedPhase> {
-    Ok(match s {
-        "analyzing" => StartedPhase::Analyzing,
-        "planning" => StartedPhase::Planning,
-        "working" => StartedPhase::Working,
-        "initial_testing" => StartedPhase::InitialTesting,
-        "integrating" => StartedPhase::Integrating,
-        "final_testing" => StartedPhase::FinalTesting,
-        other => bail!(
-            "invalid started phase '{other}' (analyzing|planning|working|initial_testing|integrating|final_testing)"
-        ),
+    s.parse().map_err(|_| {
+        anyhow::anyhow!(
+            "invalid started phase '{s}' (analyzing|planning|working|initial_testing|integrating|final_testing)"
+        )
     })
 }
