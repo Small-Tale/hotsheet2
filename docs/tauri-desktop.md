@@ -18,6 +18,13 @@ HS2-15ZN8E, and in the Node local host HS2-1VF50T); use an absolute path and an 
 unrelated keys independently. Ordinary browser and development sessions retain
 their existing origin-scoped storage. Credentials remain owned by the server.
 
+A same-origin reload keeps a newer local value the bridge has not yet acknowledged
+(HS2-E8RK5S). The origin journals each unacknowledged key with a digest, never the value,
+of the bridge value it replaced. If the reload's snapshot still holds that replaced value,
+the local value stays and is sent again. If the bridge holds anything else, the snapshot
+applies: for example, a newer value another window saved, or a tombstone. A relaunch on a
+new origin has no journal and restores the snapshot as before.
+
 Values visible in an older origin are imported when no desktop record exists.
 WebKit origins abandoned by earlier random-port launches cannot be enumerated
 from JavaScript, so previously forgotten projects may need to be reopened once.

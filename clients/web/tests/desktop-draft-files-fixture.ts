@@ -53,6 +53,8 @@ export async function desktopApp(
     bridgeGate: (method: string, key: string) => Promise<void> = () => Promise.resolve(),
     apiGate: (method: string, path: string) => Promise<void> = () => Promise.resolve(),
     apiFault: (method: string, path: string) => boolean = () => false,
+    // HS2-E8RK5S: a preference write held before the bridge applies it (the body is the request's JSON).
+    storageWriteGate: (body: string) => Promise<void> = () => Promise.resolve(),
     stopping = false;
   function pause(
     set: (gate: (method: string, key: string) => Promise<void>) => void,
@@ -101,6 +103,8 @@ export async function desktopApp(
           headers: { 'Content-Type': 'application/json' },
         });
       }
+      if (request.method === 'PUT' && url.pathname === '/__hotsheet/desktop-storage')
+        await storageWriteGate(await request.clone().text());
       const response = await bridge.fetch(request);
       await bridgeGate(request.method, key);
       return response;
@@ -222,6 +226,26 @@ export async function desktopApp(
       pause((gate) => {
         bridgeGate = gate;
       }, matches),
+    /** HS2-E8RK5S: hold matching preference writes before the bridge applies them, until released. */
+    holdStorageWrites(matches: (body: string) => boolean) {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+        held: string[] = [];
+      storageWriteGate = async (body) => {
+        if (!matches(body)) return;
+        held.push(body);
+        await released;
+      };
+      return {
+        held,
+        release: () => {
+          storageWriteGate = () => Promise.resolve();
+          release();
+        },
+      };
+    },
     pauseApi: (matches: (method: string, path: string) => boolean) =>
       pause((gate) => {
         apiGate = gate;

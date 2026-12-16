@@ -1670,6 +1670,11 @@ standalone WebKit admission and release on launch or teardown failure. Signed na
 window relaunch remains manual. HS2-E0H7S0 adds large controlled-close queue draining,
 capture failure, ordinary preference progress, repeated requests, cancellation/retry and
 stale frontend completion coverage in `desktop-storage.test.ts` and `desktop-close.test.ts`.
+HS2-E8RK5S covers a same-origin reload after an unacknowledged write in `desktop-storage.test.ts`.
+The orderings tested are a write that never reached the bridge, a queued write that landed late, an
+acknowledged control, another window's newer value, a removal, rapid edits and a corrupt journal. The
+real-app restore of a second project tab, whose writes are held before the bridge applies them, is in
+`tests/desktop-draft-files.spec.ts`.
 `tests/desktop-native-close.spec.ts` drives the real composer with held and failed large
 Unicode writes and recovery after relaunch; its IPC adapter is explicitly a browser mock.
 Native `src-tauri/src/close_lifecycle.rs` tests pin exact main-window/webview/origin authority,

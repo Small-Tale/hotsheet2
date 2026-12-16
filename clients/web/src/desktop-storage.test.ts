@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { initializeDesktopStorage } from './desktop-storage';
+import {
+  DESKTOP_STORAGE_UNACKNOWLEDGED_KEY,
+  desktopStorageValueDigest,
+  initializeDesktopStorage,
+} from './desktop-storage';
 import { DESKTOP_STORAGE_PATH } from './desktop-storage-contract';
 
 function browser(entries: Record<string, string> = {}) {
@@ -222,5 +226,177 @@ describe('desktop browser storage (HS2-RKZKX7)', () => {
     expect(revisions).toEqual([1, 2]);
     report.mockRestore();
     persistence.dispose();
+  });
+});
+
+describe('HS2-E8RK5S a same-origin reload keeps an unacknowledged preference', () => {
+  const OPEN = 'hotsheet.open-projects',
+    one = '["/synthetic/one"]',
+    two = '["/synthetic/one","/synthetic/two"]';
+
+  /** A bridge whose writes the test can hold: `queued` writes reach it but apply only on release. */
+  function heldBridge(initial: Array<{ key: string; value: string | null }>) {
+    const saved = new Map(initial.map(({ key, value }) => [key, value])),
+      puts: Array<{ key: string; value: string | null }> = [];
+    let hold: 'never-arrives' | 'queued' | undefined;
+    const queued: Array<() => void> = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, options) => {
+      if (!options?.method) return Response.json([...saved].map(([key, value]) => ({ key, value })));
+      const entry = JSON.parse(options.body as string) as { key: string; value: string | null };
+      puts.push(entry);
+      if (hold === 'never-arrives') return new Promise<Response>(() => {});
+      if (hold === 'queued') {
+        // The bridge parsed the write, but its rename has not landed and it never answers this page.
+        queued.push(() => saved.set(entry.key, entry.value));
+        return new Promise<Response>(() => {});
+      }
+      saved.set(entry.key, entry.value);
+      return new Response(null, { status: 204 });
+    });
+    return {
+      saved,
+      puts,
+      fetcher,
+      hold: (mode: typeof hold) => {
+        hold = mode;
+      },
+      land: () => {
+        queued.splice(0).forEach((apply) => {
+          apply();
+        });
+      },
+    };
+  }
+  const journal = (host: ReturnType<typeof browser>) => host.localStorage.getItem(DESKTOP_STORAGE_UNACKNOWLEDGED_KEY);
+
+  for (const ordering of ['never-arrives', 'queued'] as const)
+    it(`keeps and resends a newer project list whose write ${ordering === 'queued' ? 'the bridge queued but had not applied' : 'never reached the bridge'}`, async () => {
+      const host = browser(),
+        bridge = heldBridge([{ key: OPEN, value: one }]);
+      const first = await initializeDesktopStorage(host, bridge.fetcher);
+      expect(host.localStorage.getItem(OPEN)).toBe(one);
+      bridge.hold(ordering);
+      host.localStorage.setItem(OPEN, two);
+      await vi.waitFor(() => {
+        expect(bridge.puts.at(-1)).toEqual(expect.objectContaining({ key: OPEN, value: two }));
+      });
+      expect(bridge.saved.get(OPEN)).toBe(one);
+      // The journal names the key, never the value.
+      expect(journal(host)).toContain(OPEN);
+      expect(journal(host)).not.toContain('synthetic');
+      first.dispose();
+
+      // Same-origin reload: the bridge still answers with the older one-project snapshot.
+      bridge.hold(undefined);
+      const reloaded = await initializeDesktopStorage(host, bridge.fetcher);
+      expect(host.localStorage.getItem(OPEN)).toBe(two);
+      await reloaded.flush();
+      expect(bridge.saved.get(OPEN)).toBe(two);
+      expect(journal(host)).toBeNull();
+      // A queued write that lands late carries the same value.
+      bridge.land();
+      expect(bridge.saved.get(OPEN)).toBe(two);
+      reloaded.dispose();
+
+      const again = await initializeDesktopStorage(host, bridge.fetcher);
+      expect(host.localStorage.getItem(OPEN)).toBe(two);
+      again.dispose();
+    });
+
+  it('takes the snapshot once the write was acknowledged before the reload', async () => {
+    const host = browser(),
+      bridge = heldBridge([{ key: OPEN, value: one }]);
+    const first = await initializeDesktopStorage(host, bridge.fetcher);
+    host.localStorage.setItem(OPEN, two);
+    await first.flush();
+    expect(journal(host)).toBeNull();
+    first.dispose();
+    const puts = bridge.puts.length;
+    const reloaded = await initializeDesktopStorage(host, bridge.fetcher);
+    expect(host.localStorage.getItem(OPEN)).toBe(two);
+    await reloaded.flush();
+    expect(bridge.puts).toHaveLength(puts);
+    reloaded.dispose();
+  });
+
+  it("lets another window's acknowledged newer value win over this origin's unacknowledged one", async () => {
+    const host = browser(),
+      bridge = heldBridge([{ key: OPEN, value: one }]);
+    const first = await initializeDesktopStorage(host, bridge.fetcher);
+    bridge.hold('never-arrives');
+    host.localStorage.setItem(OPEN, two);
+    await vi.waitFor(() => {
+      expect(bridge.puts).toHaveLength(1);
+    });
+    first.dispose();
+    // Another window (another origin) saved a different list, and the bridge acknowledged it.
+    const other = '["/synthetic/three"]';
+    bridge.saved.set(OPEN, other);
+    bridge.hold(undefined);
+    const reloaded = await initializeDesktopStorage(host, bridge.fetcher);
+    expect(host.localStorage.getItem(OPEN)).toBe(other);
+    await reloaded.flush();
+    expect(bridge.saved.get(OPEN)).toBe(other);
+    expect(bridge.puts).toHaveLength(1);
+    expect(journal(host)).toBeNull();
+    reloaded.dispose();
+  });
+
+  it('keeps an unacknowledged removal and an authoritative tombstone', async () => {
+    const host = browser(),
+      bridge = heldBridge([
+        { key: OPEN, value: one },
+        { key: 'hotsheet.removed', value: null },
+      ]);
+    const first = await initializeDesktopStorage(host, bridge.fetcher);
+    bridge.hold('never-arrives');
+    host.localStorage.removeItem(OPEN);
+    await vi.waitFor(() => {
+      expect(bridge.puts).toHaveLength(1);
+    });
+    first.dispose();
+    bridge.hold(undefined);
+    const reloaded = await initializeDesktopStorage(host, bridge.fetcher);
+    expect(host.localStorage.getItem(OPEN)).toBeNull();
+    await reloaded.flush();
+    expect(bridge.saved.get(OPEN)).toBeNull();
+    expect(host.localStorage.getItem('hotsheet.removed')).toBeNull();
+    reloaded.dispose();
+  });
+
+  it('keeps the base of the first unacknowledged write across rapid edits, then clears on acknowledgement', async () => {
+    const host = browser(),
+      bridge = heldBridge([{ key: OPEN, value: one }]);
+    const first = await initializeDesktopStorage(host, bridge.fetcher);
+    bridge.hold('never-arrives');
+    host.localStorage.setItem(OPEN, two);
+    host.localStorage.setItem(OPEN, '["/synthetic/four"]');
+    const recorded = journal(host);
+    expect(JSON.parse(recorded!)).toEqual({ [OPEN]: desktopStorageValueDigest(one) });
+    first.dispose();
+    bridge.hold(undefined);
+    const reloaded = await initializeDesktopStorage(host, bridge.fetcher);
+    expect(host.localStorage.getItem(OPEN)).toBe('["/synthetic/four"]');
+    await reloaded.flush();
+    expect(bridge.saved.get(OPEN)).toBe('["/synthetic/four"]');
+    expect(journal(host)).toBeNull();
+    reloaded.dispose();
+  });
+
+  it('reads an unreadable journal as none', async () => {
+    const host = browser({ [DESKTOP_STORAGE_UNACKNOWLEDGED_KEY]: '{not json', [OPEN]: two }),
+      bridge = heldBridge([{ key: OPEN, value: one }]);
+    const reloaded = await initializeDesktopStorage(host, bridge.fetcher);
+    expect(host.localStorage.getItem(OPEN)).toBe(one);
+    expect(journal(host)).toBeNull();
+    reloaded.dispose();
+  });
+
+  it('digests values without keeping them', () => {
+    expect(desktopStorageValueDigest(null)).toBe('absent');
+    expect(desktopStorageValueDigest('')).not.toBe('absent');
+    expect(desktopStorageValueDigest(one)).toBe(desktopStorageValueDigest(one));
+    expect(desktopStorageValueDigest(one)).not.toBe(desktopStorageValueDigest(two));
+    expect(desktopStorageValueDigest(one)).not.toContain('synthetic');
   });
 });

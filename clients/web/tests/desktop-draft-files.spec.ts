@@ -696,3 +696,51 @@ test.describe('desktop draft attachment persistence (HS2-791W19)', () => {
     }
   });
 });
+
+for (const ordering of ['was held before the bridge applied it', 'was acknowledged'] as const)
+  test(`HS2-E8RK5S a same-origin reload keeps a newly opened project whose list write ${ordering}`, async ({
+    context,
+    baseURL,
+  }) => {
+    test.setTimeout(90_000);
+    const app = await desktopApp(context, baseURL!);
+    const holding = ordering !== 'was acknowledged';
+    try {
+      const page = await app.launch();
+      await openNewTicket(page, true);
+      await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+      await app.projectRemembered();
+      // Every preference write from this page naming the second project (its list entry and per-project
+      // state) waits before the bridge applies it, including the page's unload saves. The reloaded page
+      // is another client; its writes reach the bridge.
+      let heldClient: string | undefined;
+      const client = (body: string) => (JSON.parse(body) as { clientId: string }).clientId,
+        hold = holding
+          ? app.holdStorageWrites(
+              (body) => body.includes('other-project') && (heldClient ??= client(body)) === client(body),
+            )
+          : undefined;
+      try {
+        await app.addProject(page);
+        if (hold) {
+          await expect.poll(() => hold.held.length).toBeGreaterThan(0);
+          // The bridge still holds the one-project list the reload's snapshot will carry.
+          expect(await app.rememberedProjects()).toEqual([app.server.root]);
+        } else await expect.poll(async () => (await app.rememberedProjects()).length).toBe(2);
+
+        await page.reload();
+        await expect(projectTab(page, 'drafts')).toBeVisible({ timeout: 30_000 });
+        await expect(projectTab(page, 'other-project')).toBeVisible({ timeout: 30_000 });
+        // The reloaded page sends the list again, so the bridge holds both before the old write lands.
+        await expect.poll(async () => (await app.rememberedProjects()).length, { timeout: 30_000 }).toBe(2);
+      } finally {
+        hold?.release();
+      }
+      // The old page's held write lands late with the same list; another reload keeps both.
+      await expect.poll(async () => (await app.rememberedProjects()).length, { timeout: 30_000 }).toBe(2);
+      await page.reload();
+      await expect(projectTab(page, 'other-project')).toBeVisible({ timeout: 30_000 });
+    } finally {
+      await app.stop();
+    }
+  });
