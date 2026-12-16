@@ -179,6 +179,13 @@ impl Server {
             // HS2-7W3D7V: the test environment disables tool probes; this fixture probes
             // only its own hanging tool, so it opts back in.
             command.env_remove(hotsheet_aitools::AI_TOOL_PROBES_ENV);
+            // HS2-W6WTSE: with probes on, the server also attaches to an existing Codex
+            // app-server through `$CODEX_HOME` (else `~/.codex`) to read account usage, and
+            // other tools read their own state under `$HOME`. Without these the fixture read
+            // the developer's real Codex account and held its exit open for its watcher.
+            command
+                .env("HOME", &home)
+                .env("CODEX_HOME", home.join(".codex"));
         }
         let child = command
             .arg("-C")

@@ -1089,7 +1089,10 @@ hotsheet-aitools/test-permission-vault`, then run `cargo nextest run -p hotsheet
   `PATH` but keeps their bundled offline catalogs and executes nothing.
   `crates/hotsheet-aitools/tests/probe_isolation.rs` fails if the guard is removed. Tests
   that probe their own fixture tools (`antigravity_discovery.rs`, the `graceful_shutdown`
-  slow-discovery fixtures) remove the variable explicitly. Browser and Node fixtures do not
+  slow-discovery fixtures) remove the variable explicitly. A spawned process with probes
+  back on also gets a fixture `HOME` and `CODEX_HOME`. Otherwise its provider-usage
+  observer attaches to the developer's running Codex app-server and reads the real account
+  (HS2-W6WTSE). `crates/hotsheet-server/tests/ai_probe_home_policy.rs` enforces this. Browser and Node fixtures do not
   receive cargo's `[env]`, so `clients/web/vitest.config.ts`, `clients/web/playwright.config.ts`
   and the migrator's `globalSetup` (`migrator/test/isolated-home.mjs`) set it before any
   worker starts, through `clients/web/scripts/test-ai-tool-isolation.mjs` on the web side.
