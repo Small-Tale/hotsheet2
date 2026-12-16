@@ -3722,8 +3722,9 @@ test('presents note kinds and round-trips reader and Markdown editor composition
   const notes = page.locator('[data-component="note-card"]');
   // Eight comfortable cards, the compact-density pair, two unsent-response states,
   // two long-code overflow fixtures (HS2-VBFSZJ), one stored repair action (HS2-5E8Y9R), and
-  // the sidebar CHOICE-groups card (HS2-08EAH1; count fixed by HS2-45S8PB).
-  await expect(notes).toHaveCount(16);
+  // the sidebar CHOICE-groups card (HS2-08EAH1; count fixed by HS2-45S8PB), and the AI Feedback
+  // example with its one nested feedback card (HS2-1KEW3C).
+  await expect(notes).toHaveCount(18);
   for (const id of ['compact-regular', 'compact-activity']) {
     const compact = page.locator(`[data-component="note-card"][data-note-id="${id}"]`);
     await expect(compact).toHaveAttribute('data-density', 'compact');
