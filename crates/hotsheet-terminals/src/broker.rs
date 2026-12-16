@@ -548,7 +548,7 @@ pub async fn serve_broker_with_idle(
                 tokio::spawn(async move {
                     let handled = handle_connection(stream, &project, &manager, &pushes, retire);
                     if let Err(error) = handled.await {
-                        eprintln!("Hot Sheet terminal broker connection failed: {error}");
+                        tracing::warn!(error = %error, "Hot Sheet terminal broker connection failed");
                     }
                     clients.fetch_sub(1, Ordering::SeqCst);
                 });

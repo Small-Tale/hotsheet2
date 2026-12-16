@@ -195,7 +195,7 @@ impl Workflow<'_> {
         if change == Change::Removed {
             // The registry change stands; an orphaned credential is reported, not fatal.
             if let Err(error) = self.secrets.delete(&Connection::default_credential(id)) {
-                eprintln!(
+                tracing::warn!(
                     "hotsheet-notify: removed connection {id} but could not delete its \
                      credential: {error}"
                 );

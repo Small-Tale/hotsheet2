@@ -550,7 +550,7 @@ impl FsStore {
         // HS2-3XH76F: even an ordinary read must not maintain a newer or malformed store.
         store.metadata()?;
         if let Err(error) = store.ensure_managed_gitignore() {
-            eprintln!("warning: could not maintain store .gitignore: {error}");
+            tracing::warn!(error = %error, "could not maintain store .gitignore");
         }
         Ok(store)
     }
@@ -1169,8 +1169,8 @@ impl FsStore {
                     "cannot preserve Trash history while a merge or rebase is unfinished".into(),
                 ));
             }
-            eprintln!(
-                "warning: hotsheet autocommit deferred: a rebase or merge is unfinished in \
+            tracing::warn!(
+                "hotsheet autocommit deferred: a rebase or merge is unfinished in \
                  the store; the change is saved and is committed once it finishes"
             );
             return Ok(false);
@@ -1832,7 +1832,7 @@ impl FsStore {
             &format!("{}: {status} — {}", ticket.slug, ticket.title),
             &published,
         ) {
-            eprintln!("warning: hotsheet autocommit failed: {error}");
+            tracing::warn!(error = %error, "hotsheet autocommit failed");
         }
         Ok(normalized)
     }
@@ -2524,7 +2524,7 @@ impl CommitJob {
     /// The commit is best-effort: the ticket write already succeeded.
     fn commit(self) {
         if let Err(e) = self.store.autocommit_paths(&self.message, &self.paths) {
-            eprintln!("warning: hotsheet autocommit failed: {e}");
+            tracing::warn!(error = %e, "hotsheet autocommit failed");
         }
     }
 }

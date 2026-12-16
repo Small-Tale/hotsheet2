@@ -1290,7 +1290,7 @@ fn write_overlay(root: &Path, overlay: &Overlay) {
         crate::store::write_file_atomically(&path, text.as_bytes())
     });
     if let Err(error) = written {
-        eprintln!("warning: could not write {}: {error}", path.display());
+        tracing::warn!("could not write {}: {error}", path.display());
     }
 }
 
@@ -1456,7 +1456,7 @@ fn forget_removals_not_in(root: &Path, upstream: &Upstream, entries: &BTreeMap<S
     if let Err(error) = clear_removals(root, upstream, |id, _| {
         !entries.contains_key(id) && !entry_path(root, id).exists()
     }) {
-        eprintln!("warning: could not update group removals: {error}");
+        tracing::warn!(error = %error, "could not update group removals");
     }
 }
 

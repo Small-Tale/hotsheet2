@@ -125,7 +125,7 @@ impl LaunchContext {
         let launch_id = match record {
             Ok(record) => Some(record.launch_id),
             Err(error) => {
-                eprintln!(
+                tracing::warn!(
                     "Hot Sheet process journal unavailable: {}",
                     start_error_summary(&error)
                 );
@@ -278,7 +278,7 @@ impl LaunchContext {
         }) {
             Ok(record) => Some(record.launch_id),
             Err(error) => {
-                eprintln!(
+                tracing::warn!(
                     "Hot Sheet process journal unavailable: {}",
                     start_error_summary(&error)
                 );
@@ -866,7 +866,7 @@ impl ProcessJournal {
         temp.persist_noclobber(self.path(&record.launch_id))
             .map_err(|e| e.error)?;
         if self.prune().is_err() {
-            eprintln!("Hot Sheet process journal retention needs repair");
+            tracing::warn!("Hot Sheet process journal retention needs repair");
         }
         Ok(record)
     }

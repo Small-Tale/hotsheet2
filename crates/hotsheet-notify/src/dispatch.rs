@@ -213,7 +213,7 @@ impl Dispatcher {
         match self.try_flush_held(config) {
             Ok(records) => records,
             Err(error) => {
-                eprintln!("hotsheet-notify: could not flush held summaries: {error}");
+                tracing::warn!(error = %error, "hotsheet-notify: could not flush held summaries");
                 Vec::new()
             }
         }
@@ -354,7 +354,7 @@ impl Dispatcher {
             match claimed {
                 Ok(true) => return Some(Claim::Journal),
                 Ok(false) => return None,
-                Err(error) => eprintln!(
+                Err(error) => tracing::warn!(
                     "hotsheet-notify: cooldown falls back to this process's memory: {error}"
                 ),
             }
@@ -528,7 +528,7 @@ impl Dispatcher {
         if let Some(path) = &self.log_path
             && let Err(error) = delivery_log::append_record(path, &record)
         {
-            eprintln!(
+            tracing::warn!(
                 "hotsheet-notify: could not write {}: {error}",
                 path.display()
             );

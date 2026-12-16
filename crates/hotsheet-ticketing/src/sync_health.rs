@@ -673,8 +673,8 @@ pub fn read_record(store_path: &Path) -> Option<SyncRecord> {
 /// outcome (HS2-68JAY3).
 fn write_record(store_path: &Path, record: &SyncRecord) {
     if let Err(error) = try_write_record(store_path, record) {
-        eprintln!(
-            "warning: could not save the sync health record for {}: {error}",
+        tracing::warn!(
+            "could not save the sync health record for {}: {error}",
             store_path.display()
         );
     }

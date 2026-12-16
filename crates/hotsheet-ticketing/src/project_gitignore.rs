@@ -214,7 +214,7 @@ pub fn ensure_project_block(project_root: &Path) -> io::Result<GitignoreReport> 
 /// result type has no room for warnings.
 pub fn warn_conflicts(report: &GitignoreReport) {
     for conflict in &report.conflicts {
-        eprintln!("warning: {conflict}");
+        tracing::warn!("{conflict}");
     }
 }
 
@@ -223,8 +223,8 @@ pub fn warn_conflicts(report: &GitignoreReport) {
 pub fn ensure_project_block_or_warn(project_root: &Path) {
     match ensure_project_block(project_root) {
         Ok(report) => warn_conflicts(&report),
-        Err(error) => eprintln!(
-            "warning: could not update {}: {error}",
+        Err(error) => tracing::warn!(
+            "could not update {}: {error}",
             gitignore_path(project_root).display()
         ),
     }

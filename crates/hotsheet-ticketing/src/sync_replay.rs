@@ -481,7 +481,7 @@ pub(crate) fn continue_unfinished(root: &Path, kind: IntegrationInProgress) -> C
     }
     let run = git_run(root, &["-c", "core.editor=true", "rebase", "--continue"]);
     if run.is_ok() && integration_in_progress(root).is_none() {
-        eprintln!(
+        tracing::warn!(
             "hotsheet sync: continued an unfinished rebase in {} (attempt {attempt} of \
              {MAX_CONTINUE_ATTEMPTS}); backup ref {backup_ref}",
             root.display()
@@ -495,7 +495,7 @@ pub(crate) fn continue_unfinished(root: &Path, kind: IntegrationInProgress) -> C
         .map(str::trim)
         .find(|line| line.starts_with("error:") || line.starts_with("fatal:"))
         .unwrap_or("git rebase --continue failed");
-    eprintln!(
+    tracing::warn!(
         "hotsheet sync: could not continue the unfinished rebase in {} (attempt {attempt} of \
          {MAX_CONTINUE_ATTEMPTS}): {detail}; backup ref {backup_ref}",
         root.display()

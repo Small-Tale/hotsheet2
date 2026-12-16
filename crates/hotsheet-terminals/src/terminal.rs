@@ -779,7 +779,7 @@ impl Terminal {
                                         ExitReason::Failed
                                     };
                                     if let Err(error) = journal.finish(&record.launch_id, reason) {
-                                        eprintln!(
+                                        tracing::warn!(
                                             "Hot Sheet terminal process journal could not \
                                              record the exit of {}: {error}",
                                             record.launch_id
@@ -797,7 +797,7 @@ impl Terminal {
                     Some(hint)
                 }
                 Err(error) => {
-                    eprintln!(
+                    tracing::warn!(
                         "Hot Sheet terminal process journal unavailable: {}",
                         hotsheet_process_journal::start_error_summary(&error)
                     );
@@ -1166,7 +1166,7 @@ impl Terminal {
                 });
             }
             Err(error) => {
-                eprintln!("Hot Sheet terminal could not clear the ConPTY buffer: {error}")
+                tracing::warn!(error = %error, "Hot Sheet terminal could not clear the ConPTY buffer")
             }
         }
     }

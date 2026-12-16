@@ -929,7 +929,7 @@ impl Drop for ProviderOutbox {
         );
         if let Err(error) = released {
             // The leases still expire, so the rows are retried after the lease window.
-            eprintln!("warning: provider outbox could not release its dispatch leases: {error}");
+            tracing::warn!(error = %error, "provider outbox could not release its dispatch leases");
         }
     }
 }

@@ -247,7 +247,7 @@ impl JobOutcomes {
     /// stderr and never fails the command.
     pub fn after(mut self) {
         if let Err(error) = self.step_with(true) {
-            eprintln!("warning: Job notifications were not sent: {error}");
+            tracing::warn!(error = %error, "Job notifications were not sent");
         }
     }
 
@@ -255,7 +255,7 @@ impl JobOutcomes {
     /// server runs, or no rule wants Job events, the baseline is kept current silently.
     pub fn step(&mut self) {
         if let Err(error) = self.step_with(false) {
-            eprintln!("warning: Job notifications were not sent: {error}");
+            tracing::warn!(error = %error, "Job notifications were not sent");
         }
     }
 

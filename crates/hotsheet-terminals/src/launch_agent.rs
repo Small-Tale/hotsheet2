@@ -487,7 +487,7 @@ pub fn install(
                 if can_restore_previous
                     && let Err(recovery) = bootstrap_agent(agent, launchctl, uid)
                 {
-                    eprintln!("Hot Sheet could not reload the previous terminal relay: {recovery}");
+                    tracing::warn!(recovery = %recovery, "Hot Sheet could not reload the previous terminal relay");
                 }
                 return Err(error.into());
             }
@@ -498,7 +498,7 @@ pub fn install(
                 && let Err(recovery) =
                     restore_previous_plist(agent, launchctl, uid, previous, &desired, &published)
             {
-                eprintln!("Hot Sheet could not restore the previous terminal relay: {recovery}");
+                tracing::warn!(recovery = %recovery, "Hot Sheet could not restore the previous terminal relay");
             }
             return Err(error);
         }

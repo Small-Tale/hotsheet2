@@ -579,7 +579,7 @@ fn write_recovery_file(stash: &Path, records: &[RecoveryRecord], now: SystemTime
         .map_err(std::io::Error::from)
         .and_then(|text| std::fs::write(&path, text));
     if let Err(error) = written {
-        eprintln!("warning: could not write {}: {error}", path.display());
+        tracing::warn!("could not write {}: {error}", path.display());
     }
 }
 

@@ -40,6 +40,7 @@ libc.workspace = true
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 # Session push (HS2-PEJ962): loopback HTTP calls into a launched tool's own session API.
+tracing.workspace = true
 ureq.workspace = true
 url.workspace = true
 hotsheet-http.workspace = true

@@ -462,6 +462,18 @@ impl FirstPartySource {
 
 /// Run one built-in provider executable with protocol frames on stdout.
 pub fn run_first_party_source(kind: FirstPartySource) -> ExitCode {
+    // Library crates log through `tracing` (HS2-74JG7Z); without a subscriber this process
+    // would drop their warnings. Diagnostics go to stderr; `RUST_LOG` overrides `warn`.
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+        )
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_target(false)
+        .log_internal_errors(false)
+        .try_init();
     let options = ServeOptions {
         version: env!("CARGO_PKG_VERSION").into(),
         capabilities: vec![v1::Capability {

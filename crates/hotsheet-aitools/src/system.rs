@@ -64,7 +64,7 @@ fn spawn(
         match record {
             Ok(record) => Some((context.journal, record.launch_id)),
             Err(error) => {
-                eprintln!(
+                tracing::warn!(
                     "Hot Sheet drive process journal unavailable: {}",
                     hotsheet_process_journal::start_error_summary(&error)
                 );
@@ -151,7 +151,7 @@ impl SystemProcess {
         if let Some((journal, launch_id)) = self.record.take()
             && let Err(error) = journal.finish(&launch_id, reason)
         {
-            eprintln!(
+            tracing::warn!(
                 "Hot Sheet drive process journal could not record the exit of {}: {error}",
                 launch_id
             );

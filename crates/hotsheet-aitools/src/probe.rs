@@ -106,7 +106,7 @@ fn record_probe(pid: u32) -> Option<(ProcessJournal, String)> {
     }) {
         Ok(record) => Some((journal, record.launch_id)),
         Err(error) => {
-            eprintln!(
+            tracing::warn!(
                 "Hot Sheet probe journal unavailable: {}",
                 hotsheet_process_journal::start_error_summary(&error)
             );
@@ -276,7 +276,7 @@ fn finish(
             None => ExitReason::Unknown,
         };
         if let Err(error) = journal.finish(&launch_id, reason) {
-            eprintln!(
+            tracing::warn!(
                 "Hot Sheet probe process journal could not record the exit of {}: {error}",
                 launch_id
             );
@@ -445,7 +445,7 @@ pub(crate) fn run_probe_typed(
             }
         };
         if let Err(error) = journal.finish(&launch_id, reason) {
-            eprintln!(
+            tracing::warn!(
                 "Hot Sheet probe process journal could not record the exit of {}: {error}",
                 launch_id
             );

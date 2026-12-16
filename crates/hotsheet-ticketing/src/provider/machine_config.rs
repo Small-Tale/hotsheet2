@@ -230,7 +230,7 @@ impl ProviderConfigRegistry {
 
 fn print_warnings(report: &ProviderMigrationReport) {
     for warning in &report.warnings {
-        eprintln!("warning: provider configuration migration: {warning}");
+        tracing::warn!(warning = %warning, "provider configuration migration");
     }
 }
 
@@ -487,7 +487,7 @@ pub(crate) fn seed_before_untrack(store_root: &Path) {
     ) {
         Ok(report) => print_warnings(&report),
         Err(error) => {
-            eprintln!("warning: could not keep this machine's provider configuration: {error}");
+            tracing::warn!(error = %error, "could not keep this machine's provider configuration");
         }
     }
 }

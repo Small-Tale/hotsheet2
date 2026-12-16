@@ -144,7 +144,7 @@ impl Watch {
     /// Diff the rows after the write and deliver each transition.
     pub fn after(self) {
         if let Err(error) = self.deliver() {
-            eprintln!("warning: ticket notifications were not sent: {error}");
+            tracing::warn!(error = %error, "ticket notifications were not sent");
         }
     }
 

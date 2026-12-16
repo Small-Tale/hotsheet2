@@ -130,7 +130,7 @@ pub(super) fn pending(store: &FsStore) -> Vec<ClaimConflict> {
             .map(|notice| notice.conflict)
             .collect(),
         Err(error) => {
-            eprintln!("warning: could not read unconfirmed claim notices: {error}");
+            tracing::warn!(error = %error, "could not read unconfirmed claim notices");
             Vec::new()
         }
     }

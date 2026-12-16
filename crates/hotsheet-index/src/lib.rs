@@ -439,8 +439,8 @@ impl Index {
         let Some(path) = self.path.clone() else {
             return Ok(false);
         };
-        eprintln!(
-            "warning: index {} was replaced by another process; reopening it (HS2-TD8V3Y)",
+        tracing::warn!(
+            "index {} was replaced by another process; reopening it (HS2-TD8V3Y)",
             path.display()
         );
         let _open_lock = OpenLock::acquire(&path)?;
@@ -1253,10 +1253,7 @@ impl Index {
             let ticket = match parse_ticket(&path, &bytes) {
                 Ok(ticket) => ticket,
                 Err(error) => {
-                    eprintln!(
-                        "warning: skipping unparseable ticket {}: {error}",
-                        path.display()
-                    );
+                    tracing::warn!("skipping unparseable ticket {}: {error}", path.display());
                     continue;
                 }
             };
@@ -1396,8 +1393,8 @@ impl Index {
                             Err(error) => {
                                 self.record_source_hash(&id, &hash)?;
                                 details.corrupt_source_changed = true;
-                                eprintln!(
-                                    "warning: skipping unparseable ticket {}: {error}",
+                                tracing::warn!(
+                                    "skipping unparseable ticket {}: {error}",
                                     path.display()
                                 );
                                 continue;
@@ -1514,10 +1511,7 @@ impl Index {
                     Err(error) => {
                         self.record_source_hash(&id, &hash)?;
                         details.corrupt_source_changed = true;
-                        eprintln!(
-                            "warning: skipping unparseable ticket {}: {error}",
-                            path.display()
-                        );
+                        tracing::warn!("skipping unparseable ticket {}: {error}", path.display());
                         continue;
                     }
                 };
@@ -2128,7 +2122,7 @@ fn warn_vanished_ticket(path: &Path, operation: &str) {
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("unknown");
-    eprintln!("warning: ticket {id} vanished during index {operation}; skipping it (HS2-PT0Y8A)");
+    tracing::warn!("ticket {id} vanished during index {operation}; skipping it (HS2-PT0Y8A)");
 }
 
 fn parse_ticket(path: &Path, bytes: &[u8]) -> Result<Ticket, IndexError> {
@@ -2196,8 +2190,8 @@ fn store_id_of(store: &FsStore) -> String {
 
 /// HS2-WBSZKQ: say that a corrupt index file is being deleted and rebuilt.
 fn warn_corrupt(db_path: &Path, error: &IndexError) {
-    eprintln!(
-        "warning: index {} is corrupt ({error}); deleting it and rebuilding from the ticket \
+    tracing::warn!(
+        "index {} is corrupt ({error}); deleting it and rebuilding from the ticket \
          files (HS2-WBSZKQ)",
         db_path.display()
     );

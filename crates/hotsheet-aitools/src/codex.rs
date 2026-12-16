@@ -217,7 +217,7 @@ impl Inner {
         let reply = json!({ "jsonrpc": "2.0", "id": id, "result": result });
         // A lost reply leaves Codex waiting on the approval; say so instead of hiding it.
         if let Err(error) = self.send_raw(&reply.to_string()) {
-            eprintln!(
+            tracing::warn!(
                 "Hot Sheet could not send the Codex approval reply for request {id}: {error}"
             );
         }

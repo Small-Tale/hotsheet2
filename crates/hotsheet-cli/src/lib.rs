@@ -53,6 +53,24 @@ pub use hotsheet_launch::{
 };
 pub use hotsheet_orchestration as orchestration;
 
+/// Install the stderr diagnostics subscriber shared by `hotsheet-cli` and `hotsheet-migrate`.
+/// Library crates log through `tracing` (HS2-74JG7Z), so a binary without a subscriber would
+/// drop their warnings. Diagnostics belong to stderr so structured command output stays on
+/// stdout. `RUST_LOG` overrides the default `warn` level.
+pub fn init_logging() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
+    // Keep an installed subscriber if initialization was already done.
+    // Ignore diagnostic writes when a caller closes stderr.
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_target(false)
+        .log_internal_errors(false)
+        .try_init();
+}
+
 /// Emit the local build/source revision for the bridge's binary selection probe.
 /// Both CLI binaries handle this before parsing their normal commands or opening a store.
 /// `--build-revision` prints only the embedded revision, without hashing the source tree

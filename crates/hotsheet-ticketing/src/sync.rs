@@ -244,15 +244,15 @@ fn reconcile_claims(root: &Path) {
     match crate::claim_gate::reconcile(&store, &now) {
         Ok(reconciled) => {
             for corrupt in &reconciled.skipped {
-                eprintln!(
-                    "warning: claim reconciliation skipped unreadable ticket {} ({}): {}",
+                tracing::warn!(
+                    "claim reconciliation skipped unreadable ticket {} ({}): {}",
                     corrupt.path.display(),
                     corrupt.error_code,
                     corrupt.error
                 );
             }
         }
-        Err(error) => eprintln!("warning: claim reconciliation failed: {error}"),
+        Err(error) => tracing::warn!(error = %error, "claim reconciliation failed"),
     }
 }
 
@@ -1067,8 +1067,8 @@ pub fn abort_stalled_integration(
         // The set-aside error is the one to return; a failed write-back is reported with
         // the backup ref that still holds every saved write (HS2-68JAY3).
         if let Err(restore) = crate::sync_saved_writes::restore(saved) {
-            eprintln!(
-                "warning: could not write back saved ticket writes after a failed set-aside \
+            tracing::warn!(
+                "could not write back saved ticket writes after a failed set-aside \
                  ({restore}); they remain in {}",
                 saved.backup_ref
             );
@@ -1322,7 +1322,7 @@ fn commit_pending_checked(root: &Path) -> Result<(), (SyncReport, CycleDetail)> 
     if let Ok(store) = crate::FsStore::open_without_maintenance(root)
         && let Err(error) = store.ensure_managed_gitignore()
     {
-        eprintln!("warning: could not maintain store .gitignore: {error}");
+        tracing::warn!(error = %error, "could not maintain store .gitignore");
     }
     // HS2-1M8E9D: keep this machine's copy of a legacy store-root provider
     // configuration before that file leaves the index.

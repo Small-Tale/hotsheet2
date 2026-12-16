@@ -4895,7 +4895,7 @@ mod core_backend {
                                 &worker,
                             )
                     {
-                        eprintln!("Codex Work usage capture failed: {error}");
+                        tracing::warn!(error = %error, "Codex Work usage capture failed");
                     }
                     self.api(&released)
                 }
@@ -4914,7 +4914,7 @@ mod core_backend {
                             &worker,
                         )
                     {
-                        eprintln!("Codex Work usage capture failed: {error}");
+                        tracing::warn!(error = %error, "Codex Work usage capture failed");
                     }
                     let mut result = self.api(&renewed)?;
                     if let Some(object) = result.as_object_mut() {

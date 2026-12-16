@@ -147,7 +147,12 @@ crate boundary preserves. Decision + rationale: [09](09-technology-decisions.md)
 ## 12.6 Conventions
 
 - Errors: `thiserror` in libraries, `anyhow` at binary edges; `Result` throughout.
-- Logging: `tracing` structured logs.
+- Logging: `tracing` structured logs. Library crates never print: diagnostics use
+  `tracing::warn!` (or another level) with identifying fields and never secrets, and
+  every binary installs a stderr subscriber whose default `warn` level `RUST_LOG`
+  overrides. `crates/hotsheet-ticketing/tests/library_print_policy.rs` rejects print
+  macros in library `src/` outside binary entry files, test code and a shrinking,
+  reasoned allowlist of command-output and process-entrypoint files (HS2-74JG7Z).
 - Rust toolchain: `rust-toolchain.toml` pins an exact stable release, bumped
   deliberately. The workspace `rust-version` (and the desktop shell's) is that pin's
   major.minor, raised in the same commit, so the resolver never holds dependencies back

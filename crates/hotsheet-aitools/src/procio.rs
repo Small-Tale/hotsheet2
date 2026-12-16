@@ -237,7 +237,7 @@ impl StreamChild {
                                 if let Err(error) =
                                     context.journal.finish(&record.launch_id, reason)
                                 {
-                                    eprintln!(
+                                    tracing::warn!(
                                         "Hot Sheet stream process journal could not record the exit of {}: {error}",
                                         record.launch_id
                                     );
@@ -250,7 +250,7 @@ impl StreamChild {
                     }
                 });
             } else if let Err(error) = record {
-                eprintln!(
+                tracing::warn!(
                     "Hot Sheet stream process journal unavailable: {}",
                     hotsheet_process_journal::start_error_summary(&error)
                 );

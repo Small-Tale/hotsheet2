@@ -663,10 +663,7 @@ fn git_path(store: &FsStore, name: &str) -> Option<PathBuf> {
 /// describes stands, but this host cannot then report it as provisional or lost.
 fn save_record<T: Serialize>(path: &Path, value: &T) {
     if let Err(error) = write_json(path, value) {
-        eprintln!(
-            "warning: could not save claim record {}: {error}",
-            path.display()
-        );
+        tracing::warn!("could not save claim record {}: {error}", path.display());
     }
 }
 
@@ -675,10 +672,7 @@ fn remove_record(path: &Path) {
     match std::fs::remove_file(path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => eprintln!(
-            "warning: could not remove claim record {}: {error}",
-            path.display()
-        ),
+        Err(error) => tracing::warn!("could not remove claim record {}: {error}", path.display()),
     }
 }
 
@@ -903,7 +897,7 @@ pub fn acknowledge_conflicts(store: &FsStore, tickets: &[Ulid]) {
 /// Acknowledge only the records actually delivered, preserving a newer loss (HS2-92BV6R).
 pub fn acknowledge_conflict_records(store: &FsStore, delivered: &[ClaimConflict]) {
     if let Err(error) = unprojected::acknowledge(store, delivered) {
-        eprintln!("warning: could not acknowledge unconfirmed claim notices: {error}");
+        tracing::warn!(error = %error, "could not acknowledge unconfirmed claim notices");
     }
     let Some(path) = git_path(store, CONFLICTS_FILE) else {
         return;

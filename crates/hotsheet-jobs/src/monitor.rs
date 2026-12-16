@@ -469,7 +469,7 @@ impl Monitor {
             // Expired producers become lost here, which is also what makes a dead
             // monitor's Jobs available again. One unreadable checkout must not stop the rest.
             if let Err(error) = self.store.reconcile(&checkout, probe) {
-                eprintln!("hotsheet-jobs: could not reconcile checkout {checkout}: {error}");
+                tracing::warn!("hotsheet-jobs: could not reconcile checkout {checkout}: {error}");
             }
             let Ok(listing) = self.store.list(&checkout) else {
                 continue;
@@ -820,6 +820,6 @@ fn bounded(reason: &str) -> String {
 /// is no longer silent.
 fn log_failure<T, E: std::fmt::Display>(result: Result<T, E>, action: &str, scope: &str, id: &str) {
     if let Err(error) = result {
-        eprintln!("hotsheet-jobs: could not {action} {scope}/{id}: {error}");
+        tracing::warn!("hotsheet-jobs: could not {action} {scope}/{id}: {error}");
     }
 }
