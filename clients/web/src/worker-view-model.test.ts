@@ -529,3 +529,13 @@ describe('HS2-7WE7CQ worker coverage', () => {
     expect(workerCoverage([{ ...view('git-a', []), connection_coverage: false }], [], []).connectionUnknown).toBe(true);
   });
 });
+
+describe('HS2-CPBSG9 past worker count', () => {
+  it('reads a non-negative integer count and ignores anything else without failing the view', () => {
+    expect(parseWorkerView({ ...view('s', []), past_workers: 3 }).past_workers).toBe(3);
+    expect(parseWorkerView({ ...view('s', []), past_workers: 0 }).past_workers).toBe(0);
+    expect(parseWorkerView(view('s', [])).past_workers).toBeUndefined();
+    for (const malformed of [-1, 1.5, '2', null, Number.NaN])
+      expect(parseWorkerView({ ...view('s', []), past_workers: malformed }).past_workers).toBeUndefined();
+  });
+});

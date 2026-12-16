@@ -49,7 +49,9 @@ describe('HS2-E9SR7R worker cursor stream', () => {
     });
     await tick();
     await tick();
-    expect(checkoutWorkers).toHaveBeenNthCalledWith(2, 'demo', 'git', 'one', expect.any(AbortSignal));
+    expect(checkoutWorkers).toHaveBeenNthCalledWith(2, 'demo', 'git', 'one', expect.any(AbortSignal), {
+      includePast: false,
+    });
     stop();
     release?.(snapshot('late'));
     await tick();
@@ -85,7 +87,9 @@ describe('HS2-E9SR7R worker cursor stream', () => {
     releaseDelay?.();
     await tick();
     await tick();
-    expect(checkoutWorkers).toHaveBeenNthCalledWith(2, 'demo', 'git', undefined, expect.any(AbortSignal));
+    expect(checkoutWorkers).toHaveBeenNthCalledWith(2, 'demo', 'git', undefined, expect.any(AbortSignal), {
+      includePast: false,
+    });
     expect(onSnapshot).toHaveBeenCalledTimes(1);
     stop();
   });
@@ -178,9 +182,15 @@ describe('HS2-E9SR7R worker cursor stream', () => {
     expect(delays).toEqual([1000, 2000]);
     expect(onError).toHaveBeenCalledTimes(2);
     expect(onSnapshot.mock.calls.map((call) => (call[1] as WorkerView).cursor)).toEqual(['one', 'one']);
-    expect(checkoutWorkers).toHaveBeenNthCalledWith(2, 'demo', 'git', 'one', expect.any(AbortSignal));
-    expect(checkoutWorkers).toHaveBeenNthCalledWith(3, 'demo', 'git', undefined, expect.any(AbortSignal));
-    expect(checkoutWorkers).toHaveBeenNthCalledWith(5, 'demo', 'git', 'one', expect.any(AbortSignal));
+    expect(checkoutWorkers).toHaveBeenNthCalledWith(2, 'demo', 'git', 'one', expect.any(AbortSignal), {
+      includePast: false,
+    });
+    expect(checkoutWorkers).toHaveBeenNthCalledWith(3, 'demo', 'git', undefined, expect.any(AbortSignal), {
+      includePast: false,
+    });
+    expect(checkoutWorkers).toHaveBeenNthCalledWith(5, 'demo', 'git', 'one', expect.any(AbortSignal), {
+      includePast: false,
+    });
     stop();
   });
 
@@ -206,6 +216,33 @@ describe('HS2-E9SR7R worker cursor stream', () => {
       expect(checkoutWorkers).toHaveBeenCalledTimes(8);
     });
     expect(delays).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+    stop();
+  });
+});
+
+describe('HS2-CPBSG9 past workers on request', () => {
+  it('asks every read, including the first and each cursor replay, to list past workers', async () => {
+    const checkoutWorkers = vi
+      .fn()
+      .mockResolvedValueOnce(snapshot('one'))
+      .mockResolvedValueOnce(snapshot('two'))
+      .mockImplementation(() => new Promise<WorkerView>(() => undefined));
+    const stop = startWorkerViewStream({
+      client: { checkoutWorkers },
+      checkout: 'demo',
+      sources: ['git'],
+      onSnapshot: vi.fn(),
+      onError: vi.fn(),
+      includePast: true,
+    });
+    await tick();
+    await tick();
+    await tick();
+    expect(checkoutWorkers.mock.calls.map((call: unknown[]) => [call[2], call[4]])).toEqual([
+      [undefined, { includePast: true }],
+      ['one', { includePast: true }],
+      ['two', { includePast: true }],
+    ]);
     stop();
   });
 });

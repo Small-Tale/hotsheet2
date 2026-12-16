@@ -2822,9 +2822,17 @@ export class Api {
     return { items, partial, truncated };
   }
   /** Authenticated, source-scoped worker snapshot; `after` is a cursor long poll with no idle busy state. */
-  checkoutWorkers = (checkout: string, connectionId: string, after?: string, signal?: AbortSignal) => {
+  checkoutWorkers = (
+    checkout: string,
+    connectionId: string,
+    after?: string,
+    signal?: AbortSignal,
+    options: { includePast?: boolean } = {},
+  ) => {
     const query = new URLSearchParams({ connection_id: connectionId, wait_ms: after ? '25000' : '0' });
     if (after) query.set('after', after);
+    // Past workers are listed only on request; the count arrives either way (HS2-CPBSG9).
+    if (options.includePast) query.set('include_past', 'true');
     return this.parsed(
       parseWorkerView,
       `/checkouts/${encodeURIComponent(checkout)}/workers?${query}`,

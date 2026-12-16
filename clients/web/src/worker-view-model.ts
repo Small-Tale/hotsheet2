@@ -111,6 +111,12 @@ export interface WorkerView {
   cadence?: WorkerCadence;
   /** HS2-N8H97X: provisional assignments (HS2-2SJPCH); absent when the pool never reserved any. */
   speculation?: WorkerSpeculation;
+  /**
+   * Expired workers that hold no assignment, claim, plan entry or live connection (HS2-V9BXWF). The
+   * default view hides them and reports only this count; an `include_past` read lists them in
+   * `workers` too (HS2-CPBSG9). Absent from servers older than HS2-V9BXWF.
+   */
+  past_workers?: number;
 }
 
 export interface WorkerCadence {
@@ -356,6 +362,10 @@ export function parseWorkerView(value: unknown): WorkerView {
     ...(item.cadence === undefined ? {} : { cadence: cadence(item.cadence) }),
     // Read leniently: a malformed speculation member never makes the Workers view unavailable.
     ...(item.speculation === undefined ? {} : { speculation: parseWorkerSpeculation(item.speculation) }),
+    // Read leniently like speculation: an unusable count only hides the past-workers control.
+    ...(Number.isSafeInteger(item.past_workers) && (item.past_workers as number) >= 0
+      ? { past_workers: item.past_workers as number }
+      : {}),
   };
 }
 
