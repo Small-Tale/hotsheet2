@@ -222,7 +222,11 @@ test('HS2-F1T0F3 packages each native browser fixture name once', ROOT_TEST_OPTI
     }
 
     const entries = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' }).trim().split('\n');
-    assert.deepEqual(entries, names.map((tool) => `target/debug/${tool}${suffix}`), name);
+    assert.deepEqual(
+      entries,
+      names.map((tool) => `target/debug/${tool}${suffix}`),
+      name,
+    );
     const extracted = join(worktree, 'browser shard');
     mkdirSync(extracted);
     execFileSync('tar', ['-xf', archive], { cwd: extracted });
@@ -233,7 +237,6 @@ test('HS2-F1T0F3 packages each native browser fixture name once', ROOT_TEST_OPTI
     }
   }
 });
-
 
 test('HS2-TNV95E selects the focused Intel GPU job only by its explicit id', ROOT_TEST_OPTIONS, () => {
   for (const [selection, core, tauri] of [
@@ -436,34 +439,38 @@ test('HS2-D4HJZC runs every platform Rust test after the first failure', ROOT_TE
   assert.match(rust, /--no-fail-fast$/, 'nextest fail-fast would hide later native results');
 });
 
-test('HS2-CY9WM2 builds Linux Rust tests with line tables only and reports disk use on failure', ROOT_TEST_OPTIONS, () => {
-  const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
-  const steps = core.split('\n      - ');
-  const step = (name) => steps.find((text) => text.startsWith(`name: ${name}`)) ?? '';
-  const index = (name) => steps.findIndex((text) => text.startsWith(`name: ${name}`));
-  const reduce = step('Reduce Rust debug info and incremental output (Linux)');
-  assert.match(reduce, /if: matrix\.os == 'linux'/);
-  for (const line of [
-    'CARGO_PROFILE_DEV_DEBUG=line-tables-only',
-    'CARGO_PROFILE_TEST_DEBUG=line-tables-only',
-    'CARGO_INCREMENTAL=0',
-  ])
-    assert.ok(reduce.includes(`echo "${line}"`), line);
-  assert.match(reduce, />> "\$GITHUB_ENV"/);
-  // Before the first cargo build of the job, so every build shares one profile.
-  for (const later of ['Clippy', 'Rust tests']) assert.ok(index('Reduce Rust debug info') < index(later), later);
-  assert.ok(index('Reduce Rust debug info') > index('Free runner disk (Linux)'));
+test(
+  'HS2-CY9WM2 builds Linux Rust tests with line tables only and reports disk use on failure',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
+    const steps = core.split('\n      - ');
+    const step = (name) => steps.find((text) => text.startsWith(`name: ${name}`)) ?? '';
+    const index = (name) => steps.findIndex((text) => text.startsWith(`name: ${name}`));
+    const reduce = step('Reduce Rust debug info and incremental output (Linux)');
+    assert.match(reduce, /if: matrix\.os == 'linux'/);
+    for (const line of [
+      'CARGO_PROFILE_DEV_DEBUG=line-tables-only',
+      'CARGO_PROFILE_TEST_DEBUG=line-tables-only',
+      'CARGO_INCREMENTAL=0',
+    ])
+      assert.ok(reduce.includes(`echo "${line}"`), line);
+    assert.match(reduce, />> "\$GITHUB_ENV"/);
+    // Before the first cargo build of the job, so every build shares one profile.
+    for (const later of ['Clippy', 'Rust tests']) assert.ok(index('Reduce Rust debug info') < index(later), later);
+    assert.ok(index('Reduce Rust debug info') > index('Free runner disk (Linux)'));
 
-  const diagnostic = step('Disk usage at failure (Linux)');
-  assert.match(diagnostic, /if: \$\{\{ failure\(\) && matrix\.os == 'linux' \}\}/);
-  assert.match(diagnostic, /timeout-minutes: \d+/);
-  assert.match(diagnostic, /\bdf -h\n/);
-  assert.match(diagnostic, /du -xsh target/);
-  assert.match(diagnostic, /tail -n \d+/, 'the diagnostic output stays bounded');
-  // It must run before the reclaim step deletes the evidence.
-  assert.ok(index('Rust tests') < index('Disk usage at failure'));
-  assert.ok(index('Disk usage at failure') < index('Reclaim Rust test build output (Linux)'));
-});
+    const diagnostic = step('Disk usage at failure (Linux)');
+    assert.match(diagnostic, /if: \$\{\{ failure\(\) && matrix\.os == 'linux' \}\}/);
+    assert.match(diagnostic, /timeout-minutes: \d+/);
+    assert.match(diagnostic, /\bdf -h\n/);
+    assert.match(diagnostic, /du -xsh target/);
+    assert.match(diagnostic, /tail -n \d+/, 'the diagnostic output stays bounded');
+    // It must run before the reclaim step deletes the evidence.
+    assert.ok(index('Rust tests') < index('Disk usage at failure'));
+    assert.ok(index('Disk usage at failure') < index('Reclaim Rust test build output (Linux)'));
+  },
+);
 
 test('HS2-31RGRK keeps the Windows CRT diagnostics after the native build', ROOT_TEST_OPTIONS, () => {
   const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
@@ -484,18 +491,22 @@ test('HS2-31RGRK keeps the Windows CRT diagnostics after the native build', ROOT
   assert.doesNotMatch(core, /NODEFAULTLIB|crt-static|\/MDd?\b/i);
 });
 
-test('HS2-WSE3FJ opts the Windows targets into the ignored native Credential Manager round trip', ROOT_TEST_OPTIONS, () => {
-  const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
-  const step = core.slice(core.indexOf('Exercise the native Credential Manager round trip (Windows)'));
-  assert.match(step, /matrix\.os == 'windows'/);
-  assert.match(step, /run: cargo test -p hotsheet-ticketing windows_credential_manager_round_trip -- --ignored\n/);
-  assert.ok(
-    core.indexOf('windows_credential_manager_round_trip') < core.indexOf('node scripts/windows-crt-directives.mjs'),
-    'the CRT diagnostic follows every native build',
-  );
-  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  assert.doesNotMatch(ci, /runs-on: (windows|macos)|ubuntu-24\.04-arm/, 'per-commit CI runs Linux x86_64 only');
-});
+test(
+  'HS2-WSE3FJ opts the Windows targets into the ignored native Credential Manager round trip',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
+    const step = core.slice(core.indexOf('Exercise the native Credential Manager round trip (Windows)'));
+    assert.match(step, /matrix\.os == 'windows'/);
+    assert.match(step, /run: cargo test -p hotsheet-ticketing windows_credential_manager_round_trip -- --ignored\n/);
+    assert.ok(
+      core.indexOf('windows_credential_manager_round_trip') < core.indexOf('node scripts/windows-crt-directives.mjs'),
+      'the CRT diagnostic follows every native build',
+    );
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    assert.doesNotMatch(ci, /runs-on: (windows|macos)|ubuntu-24\.04-arm/, 'per-commit CI runs Linux x86_64 only');
+  },
+);
 
 test('HS2-31RGRK builds and tests the Tauri desktop shell as its own targets', ROOT_TEST_OPTIONS, () => {
   const tauri = workflow.slice(workflow.indexOf('\n  tauri:'));
@@ -548,18 +559,22 @@ test('HS2-H37V5P formats and lints the desktop shell workspace on every Tauri ta
   assert.equal(deny(alias), deny(config.match(/^lint = "(.*)"$/m)?.[1] ?? ''));
 });
 
-test('HS2-WTETE8 installs Playwright browsers before the web unit tests that launch Chromium', ROOT_TEST_OPTIONS, () => {
-  const step = (name) => {
-    const at = workflow.indexOf(`- name: ${name}`);
-    assert.notEqual(at, -1, `missing step: ${name}`);
-    return at;
-  };
-  const browsers = step('Install Playwright Chromium, WebKit, and their dependencies');
-  // The binaries project's local-host and stable-dev e2e tests run inside this step.
-  assert.ok(browsers < step('Web client lint, typecheck, unit tests, and production build'));
-  assert.ok(step('Prefer the Ubuntu archive for Playwright dependencies') < browsers);
-  assert.ok(browsers < step('Build isolated browser fixtures'));
-});
+test(
+  'HS2-WTETE8 installs Playwright browsers before the web unit tests that launch Chromium',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const step = (name) => {
+      const at = workflow.indexOf(`- name: ${name}`);
+      assert.notEqual(at, -1, `missing step: ${name}`);
+      return at;
+    };
+    const browsers = step('Install Playwright Chromium, WebKit, and their dependencies');
+    // The binaries project's local-host and stable-dev e2e tests run inside this step.
+    assert.ok(browsers < step('Web client lint, typecheck, unit tests, and production build'));
+    assert.ok(step('Prefer the Ubuntu archive for Playwright dependencies') < browsers);
+    assert.ok(browsers < step('Build isolated browser fixtures'));
+  },
+);
 
 test(
   'HS2-D2JKW8 bounds only Mac Platforms typecheck heap and preserves step failures',
@@ -620,9 +635,7 @@ test('HS2-VK3FC7 configures the Ubuntu archive before both browser shard install
 
 test(
   'HS2-VK3FC7 chooses a working Ubuntu index and bounds HTTP and HTTPS package stalls',
-  { ...ROOT_TEST_OPTIONS,
-    skip: process.platform === 'win32',
-  },
+  { ...ROOT_TEST_OPTIONS, skip: process.platform === 'win32' },
   (t) => {
     const script = readFileSync(new URL('../.github/scripts/prefer-ubuntu-archive.sh', import.meta.url), 'utf8');
     const canonical = 'https://archive.ubuntu.com/ubuntu';
@@ -807,6 +820,10 @@ test('HS2-CTC6BA and HS2-3SF6DQ bound Rust caches and free runner disk before re
     assert.ok(at('uses: Swatinem/rust-cache@v2') < report);
     assert.ok(report < at('- name: Install cargo-'), `${id}: report free disk before the build`);
   }
+  // HS2-TRGXPQ: the test job builds with line tables too and logs capacity around its run.
+  const check = job('check', 'windows-cfg');
+  assert.match(check, /CARGO_PROFILE_DEV_DEBUG: line-tables-only\n\s+CARGO_PROFILE_TEST_DEBUG: line-tables-only/);
+  assert.match(check, /trap 'report_rust_test_capacity after \|\| true' EXIT\n\s+report_rust_test_capacity before/);
   const coverage = job('coverage', 'browser-full');
   assert.match(coverage, /shared-key: coverage-registry\n\s+cache-targets: false\n\s+cache-bin: false/);
   assert.match(coverage, /CARGO_PROFILE_DEV_DEBUG: line-tables-only\n\s+CARGO_PROFILE_TEST_DEBUG: line-tables-only/);
@@ -826,63 +843,71 @@ test('HS2-CTC6BA and HS2-3SF6DQ bound Rust caches and free runner disk before re
   assert.match(script, /if \[ -e "\$path" \]; then/, 'each removal is guarded');
 });
 
-test('HS2-P9S2VT frees Linux runner disk before the build and reclaims Rust test output before the web suites', ROOT_TEST_OPTIONS, () => {
-  const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
-  const at = (needle) => {
-    const index = core.indexOf(needle);
-    assert.notEqual(index, -1, `core: missing ${needle}`);
-    return index;
-  };
-  const free = at(
-    "- name: Free runner disk (Linux)\n        if: matrix.os == 'linux'\n        run: bash .github/scripts/free-runner-disk.sh",
-  );
-  assert.ok(free < at('- name: Cache cargo + target'), 'free disk before the cache restore');
-  const reclaim = at(
-    "- name: Reclaim Rust test build output (Linux)\n        if: ${{ !cancelled() && matrix.os == 'linux' }}\n        run: bash .github/scripts/free-rust-test-output.sh",
-  );
-  // The profile reads the nextest JUnit report first; every web, fixture and browser step follows.
-  assert.ok(at('- name: Slowest Rust tests') < reclaim);
-  assert.ok(reclaim < at('- name: Web client lint, typecheck, unit tests, and production build'));
-  assert.ok(reclaim < at('- name: Build isolated browser fixtures'));
-  // HS2-6CVSWX: the browser shards run on their own runners, which free their disk first.
-  const browsers = workflow.slice(workflow.indexOf('\n  browsers:'), workflow.indexOf('\n  browser-report:'));
-  assert.ok(
-    browsers.indexOf("- name: Free runner disk (Linux)\n        if: matrix.os == 'linux'") <
-      browsers.indexOf('- name: Install Playwright Chromium'),
-  );
+test(
+  'HS2-P9S2VT frees Linux runner disk before the build and reclaims Rust test output before the web suites',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const core = workflow.slice(workflow.indexOf('\n  core:'), workflow.indexOf('\n  tauri:'));
+    const at = (needle) => {
+      const index = core.indexOf(needle);
+      assert.notEqual(index, -1, `core: missing ${needle}`);
+      return index;
+    };
+    const free = at(
+      "- name: Free runner disk (Linux)\n        if: matrix.os == 'linux'\n        run: bash .github/scripts/free-runner-disk.sh",
+    );
+    assert.ok(free < at('- name: Cache cargo + target'), 'free disk before the cache restore');
+    const reclaim = at(
+      "- name: Reclaim Rust test build output (Linux)\n        if: ${{ !cancelled() && matrix.os == 'linux' }}\n        run: bash .github/scripts/free-rust-test-output.sh",
+    );
+    // The profile reads the nextest JUnit report first; every web, fixture and browser step follows.
+    assert.ok(at('- name: Slowest Rust tests') < reclaim);
+    assert.ok(reclaim < at('- name: Web client lint, typecheck, unit tests, and production build'));
+    assert.ok(reclaim < at('- name: Build isolated browser fixtures'));
+    // HS2-6CVSWX: the browser shards run on their own runners, which free their disk first.
+    const browsers = workflow.slice(workflow.indexOf('\n  browsers:'), workflow.indexOf('\n  browser-report:'));
+    assert.ok(
+      browsers.indexOf("- name: Free runner disk (Linux)\n        if: matrix.os == 'linux'") <
+        browsers.indexOf('- name: Install Playwright Chromium'),
+    );
 
-  const script = readFileSync(new URL('../.github/scripts/free-rust-test-output.sh', import.meta.url), 'utf8');
-  assert.equal(script.match(/^df -h \/$/gm)?.length, 2, 'free space is logged before and after');
-  assert.match(script, /for path in target\/clippy target\/debug\/incremental; do/);
-  // Only extensionless test executables go; dependency libraries stay for the binary rebuild.
-  assert.match(script, /find target\/debug\/deps -maxdepth 1 -type f ! -name '\*\.\*' -delete/);
-  assert.doesNotMatch(script, /rm -rf target(\/debug)?(\/deps)?\s*$/m, 'never removes the whole target or deps');
-  assert.doesNotMatch(script, /rm -rf[^\n]*target\/nextest/, 'the JUnit report stays for the upload step');
-});
+    const script = readFileSync(new URL('../.github/scripts/free-rust-test-output.sh', import.meta.url), 'utf8');
+    assert.equal(script.match(/^df -h \/$/gm)?.length, 2, 'free space is logged before and after');
+    assert.match(script, /for path in target\/clippy target\/debug\/incremental; do/);
+    // Only extensionless test executables go; dependency libraries stay for the binary rebuild.
+    assert.match(script, /find target\/debug\/deps -maxdepth 1 -type f ! -name '\*\.\*' -delete/);
+    assert.doesNotMatch(script, /rm -rf target(\/debug)?(\/deps)?\s*$/m, 'never removes the whole target or deps');
+    assert.doesNotMatch(script, /rm -rf[^\n]*target\/nextest/, 'the JUnit report stays for the upload step');
+  },
+);
 
-test('HS2-V1EKWV frees compiler-job disk after Nextest and before rebuilding isolated web fixtures', ROOT_TEST_OPTIONS, () => {
-  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  const check = ci.slice(ci.indexOf('\n  check:'), ci.indexOf('\n  windows-cfg:'));
-  const ordered = [
-    'cargo nextest run --all-features',
-    '--nextest target/nextest/default/junit.xml',
-    'run: bash .github/scripts/free-rust-test-output.sh',
-    'run: cargo build --bin hotsheet-cli',
-    'report_capacity before || true',
-    'HOTSHEET_VITEST_BUILD=always npm run test:unit',
-    'cp target/nextest/default/junit.xml target/ci-timings/nextest-junit.xml',
-  ];
-  let previous = -1;
-  for (const step of ordered) {
-    const position = check.indexOf(step);
-    assert.ok(position > previous, `missing or out of order: ${step}`);
-    previous = position;
-  }
-  assert.match(check, /web_test_tmp=\$\(node -p "require\('node:os'\)\.tmpdir\(\)"\)/);
-  assert.ok(check.includes('df -B1 "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$web_test_tmp" /tmp'));
-  assert.ok(check.includes('df -i "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$web_test_tmp" /tmp'));
-  assert.ok(check.includes("trap 'report_capacity after || true' EXIT"));
-});
+test(
+  'HS2-V1EKWV frees compiler-job disk after Nextest and before rebuilding isolated web fixtures',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const check = ci.slice(ci.indexOf('\n  check:'), ci.indexOf('\n  windows-cfg:'));
+    const ordered = [
+      'cargo nextest run --all-features',
+      '--nextest target/nextest/default/junit.xml',
+      'run: bash .github/scripts/free-rust-test-output.sh',
+      'run: cargo build --bin hotsheet-cli',
+      'report_capacity before || true',
+      'HOTSHEET_VITEST_BUILD=always npm run test:unit',
+      'cp target/nextest/default/junit.xml target/ci-timings/nextest-junit.xml',
+    ];
+    let previous = -1;
+    for (const step of ordered) {
+      const position = check.indexOf(step);
+      assert.ok(position > previous, `missing or out of order: ${step}`);
+      previous = position;
+    }
+    assert.match(check, /web_test_tmp=\$\(node -p "require\('node:os'\)\.tmpdir\(\)"\)/);
+    assert.ok(check.includes('df -B1 "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$web_test_tmp" /tmp'));
+    assert.ok(check.includes('df -i "$GITHUB_WORKSPACE" "$RUNNER_TEMP" "$web_test_tmp" /tmp'));
+    assert.ok(check.includes("trap 'report_capacity after || true' EXIT"));
+  },
+);
 
 test(
   'HS2-V1EKWV reclaim keeps named binaries, linker inputs, and JUnit',
@@ -941,7 +966,10 @@ test('HS2-G172SG installs Linux native dependency sets through the bounded retry
 
 test(
   'HS2-G172SG re-runs apt-get update between bounded attempts; HS2-QXX81G recovers from one timeout',
-  { ...ROOT_TEST_OPTIONS, skip: process.platform === 'win32' || !['/usr/bin/timeout', '/bin/timeout'].some((path) => existsSync(path)) },
+  {
+    ...ROOT_TEST_OPTIONS,
+    skip: process.platform === 'win32' || !['/usr/bin/timeout', '/bin/timeout'].some((path) => existsSync(path)),
+  },
   (t) => {
     const script = fileURLToPath(new URL('../.github/scripts/apt-install-retry.sh', import.meta.url));
     const dir = mkdtempSync(join(tmpdir(), 'hotsheet-apt-retry-'));
@@ -1235,28 +1263,32 @@ test('HS2-M6VHW4 full browser shards build every canonical fixture package', ROO
   assert.ok(job.indexOf(build) < job.indexOf('name: Run shard '), 'build before real-server flows');
 });
 
-test('HS2-4DWH0H reserves the WebKit test deadline after bounded setup and fixture compilation', ROOT_TEST_OPTIONS, () => {
-  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-  const job = ci.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/u)?.[0] ?? '';
-  const jobMinutes = Number(job.match(/\n {4}timeout-minutes: (\d+)\n/u)?.[1]);
-  const steps = job.split(/\n {6}- /u);
-  const budgets = [
-    'Install native fixture build dependencies',
-    'Install Playwright WebKit and Linux dependencies',
-    'Build isolated browser fixtures',
-    'Verify popup anchor recovery in WebKit',
-  ].map((name) => {
-    const step = steps.find((entry) => entry.startsWith(`name: ${name}\n`)) ?? '';
-    const minutes = Number(step.match(/\n {8}timeout-minutes: (\d+)\n/u)?.[1]);
-    assert.ok(Number.isInteger(minutes) && minutes > 0, `${name} has an explicit finite budget`);
-    return minutes;
-  });
-  assert.equal(budgets[3], 10, 'setup must not expand the browser test deadline');
-  assert.ok(
-    jobMinutes >= budgets.reduce((total, minutes) => total + minutes, 0) + 10,
-    'the job allows every phase budget plus checkout, caches, npm and reporting overhead',
-  );
-});
+test(
+  'HS2-4DWH0H reserves the WebKit test deadline after bounded setup and fixture compilation',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+    const job = ci.match(/ {2}webkit-popup:[\s\S]*?(?=\n {2}check:)/u)?.[0] ?? '';
+    const jobMinutes = Number(job.match(/\n {4}timeout-minutes: (\d+)\n/u)?.[1]);
+    const steps = job.split(/\n {6}- /u);
+    const budgets = [
+      'Install native fixture build dependencies',
+      'Install Playwright WebKit and Linux dependencies',
+      'Build isolated browser fixtures',
+      'Verify popup anchor recovery in WebKit',
+    ].map((name) => {
+      const step = steps.find((entry) => entry.startsWith(`name: ${name}\n`)) ?? '';
+      const minutes = Number(step.match(/\n {8}timeout-minutes: (\d+)\n/u)?.[1]);
+      assert.ok(Number.isInteger(minutes) && minutes > 0, `${name} has an explicit finite budget`);
+      return minutes;
+    });
+    assert.equal(budgets[3], 10, 'setup must not expand the browser test deadline');
+    assert.ok(
+      jobMinutes >= budgets.reduce((total, minutes) => total + minutes, 0) + 10,
+      'the job allows every phase budget plus checkout, caches, npm and reporting overhead',
+    );
+  },
+);
 
 test(
   'HS2-MPS1DT shares Linux AVIF setup with each caller’s original package order and exit status',

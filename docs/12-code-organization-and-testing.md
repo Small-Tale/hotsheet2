@@ -1293,7 +1293,9 @@ fast for an idle client. Two rules follow:
   floor (`report --fail-under-lines`). The coverage job builds with debug line
   tables, excludes workspace build outputs from its dependency cache, and reports
   filesystem capacity around collection. The cache uses a fresh key so it cannot
-  restore earlier target archives (HS2-3SF6DQ).
+  restore earlier target archives (HS2-3SF6DQ). The `check` job's Rust tests build with the
+  same debug line tables and log filesystem and `target/` size before and after Nextest, after
+  a full-debug build exhausted the runner's disk mid-run (HS2-TRGXPQ).
   Fixtures that clear the environment of an instrumented native child pass only the
   runner's `LLVM_PROFILE_FILE` through the fixture's allowlist. Resolve a relative
   pattern from the test runner's directory before setting the child's working directory

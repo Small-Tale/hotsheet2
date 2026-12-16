@@ -127,6 +127,12 @@ jobs:
   check:
     name: fmt · clippy · test
     runs-on: ubuntu-latest
+    env:
+      # HS2-TRGXPQ: full debug info filled the runner's remaining ~109G during the test build;
+      # line tables keep panic and backtrace line numbers at a fraction of the size, as the
+      # coverage job (HS2-3SF6DQ) and the Platforms Linux targets (HS2-P9S2VT) already do.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v5
 
@@ -179,6 +185,14 @@ jobs:
 
       - name: Test
         run: |
+          # HS2-TRGXPQ: report capacity around the run so a later disk failure is diagnosable.
+          report_rust_test_capacity() {
+            echo "Rust test $1 filesystem capacity"
+            df -h / "$RUNNER_TEMP"
+            du -sh target 2>/dev/null || true
+          }
+          trap 'report_rust_test_capacity after || true' EXIT
+          report_rust_test_capacity before || true
           dbus-run-session -- bash .github/scripts/with-secret-service.sh cargo nextest run --all-features
 
       # Node side: the migrator + the cross-language conformance test (docs/12 §12.7).
