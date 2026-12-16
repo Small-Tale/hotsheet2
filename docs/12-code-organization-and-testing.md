@@ -2237,6 +2237,10 @@ Responsive inspector captures wait for the shipped rail's new `data-presentation
 and intended collapsed state before clicking Show Ticket Inspector. Desktop return
 also waits for the restored open preference. `setViewportSize` completing or an empty
 animation list alone does not establish those states (HS2-ZV9M6R, HS2-3HJP95).
+Geometry read across the phone breakpoint waits the same way. In Chromium the
+`resize` event that switches to the phone layout can land about 55 ms after
+`setViewportSize` resolves, so `tests/viewport-layout.ts` `resizeToLayout` waits for
+the shell's `data-mobile` to match the new width before a test measures (HS2-A2Y55Q).
 The separately named controlled-delivery regression holds one actual resize event
 until the first real readiness read, then invokes the registered application callbacks
 and verifies a positive delivery count. It changes no product state or attributes;

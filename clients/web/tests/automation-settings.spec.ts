@@ -9,6 +9,7 @@ import { isMobileViewport } from '../src/mobile-layout';
 import { openMockedProject } from './open-mocked-project';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { expectTrailingSwitch } from './switch-geometry';
+import { resizeToLayout } from './viewport-layout';
 
 /**
  * HS2-Q60S9A: Project Settings › Automation on a real isolated server. The built-in Group new
@@ -283,7 +284,8 @@ test('HS2-Q60S9A Automation keeps its list and dialog readable across widths and
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const [step, width] of [1440, 900, 390, 1440].entries()) {
-        await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+        // Measure the layout for this width, not the frames before the phone layout applies (HS2-A2Y55Q).
+        await resizeToLayout(page, { width, height: width === 390 ? 844 : 1000 });
         await expect(region).toBeVisible();
         const rows = region.locator('[data-automation-rule-row]');
         await expect(rows).toHaveCount(3);

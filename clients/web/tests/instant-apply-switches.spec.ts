@@ -9,6 +9,7 @@ import { expectProjectSidebarLayout } from './project-sidebar-layout';
 import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 import { expectTrailingSwitch } from './switch-geometry';
+import { resizeToLayout } from './viewport-layout';
 
 /**
  * HS2-1MSTXP: settings toggles that save the moment they change are Kerf switches, in the real app
@@ -117,7 +118,7 @@ async function acrossWidths(
     ['narrow', 390],
     ['wide-again', 1440],
   ] as const) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    await resizeToLayout(page, { width, height: width === 390 ? 844 : 1000 });
     await section.scrollIntoViewIfNeeded();
     await expect(section).toBeVisible();
     expect(await section.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
@@ -340,7 +341,7 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
       expect(await readValue()).toBe(startingValue);
 
       for (const [step, width] of [1440, 900, 390, 1440].entries()) {
-        await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+        await resizeToLayout(page, { width, height: width === 390 ? 844 : 1000 });
         await control.scrollIntoViewIfNeeded();
         await expect(control).toBeVisible();
         await expect(section.getByText(saveReason, { exact: true })).toBeVisible();
