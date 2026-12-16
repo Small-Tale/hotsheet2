@@ -70,6 +70,7 @@ interface Patch {
   blocked_reason?: string | null;
   note_id?: string;
   note?: string;
+  up_next?: boolean;
   expected_token?: string;
 }
 interface Note {
@@ -108,7 +109,7 @@ async function mockProject(page: Page) {
   let tokenSeq = 0;
   const full = (id: string) => ({
     store: 'git-local',
-    ...rows.find((item) => item.id === id),
+    ...server.items.find((item) => item.id === id),
     title: server.titles[id],
     details: server.details[id],
     blocked_reason: server.blocked[id],
@@ -153,6 +154,8 @@ async function mockProject(page: Page) {
       if (body.details !== undefined) server.details[ticket] = body.details;
       if (body.title !== undefined) server.titles[ticket] = body.title;
       if (body.blocked_reason !== undefined) server.blocked[ticket] = body.blocked_reason;
+      if (body.up_next !== undefined)
+        server.items = server.items.map((item) => (item.id === ticket ? { ...item, up_next: body.up_next! } : item));
       if (body.note_id !== undefined && body.note !== undefined)
         server.notes[ticket] = server.notes[ticket].map((item) =>
           item.id === body.note_id ? { ...item, text: body.note ?? item.text } : item,
@@ -450,6 +453,67 @@ test('page hide saves an open details edit; typing on after returning saves once
   expect(server.patches[1].expected_token).not.toBe('T0');
   expect(server.conflicts).toBe(0);
   await expect(page.locator('[data-component="ticket-field-conflict"]')).toHaveCount(0);
+});
+
+test('a direct pagehide saves an open details edit once and leaves no recovery copy (HS2-YHNKK0)', async ({ page }) => {
+  const server = await mockProject(page);
+  await openProject(page);
+  await ticketRow(page, 'HS2-EDIT').click();
+  const editor = await editDetails(page);
+  await editor.fill('Intro\n- saved as the page goes away');
+  await expect
+    .poll(() => storedDrafts(page))
+    .toEqual([{ base: 'Intro', draft: 'Intro\n- saved as the page goes away' }]);
+  expect(server.patches).toEqual([]);
+
+  // The browser fires pagehide (not visibilitychange) when the tab is closed or navigated away.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+  await expect.poll(() => server.details['01']).toBe('Intro\n- saved as the page goes away');
+  expect(server.patches).toHaveLength(1);
+  expect(server.patches[0]).toMatchObject({ id: '01', expected_token: 'T0' });
+  await expect.poll(() => storedDrafts(page)).toEqual([]);
+  expect(server.details['02']).toBe('Neighbour');
+});
+
+test('a rejected single-ticket change rolls back both the row and the open inspector (HS2-YHNKK0)', async ({
+  page,
+}) => {
+  const server = await mockProject(page);
+  const held = gate();
+  await openProject(page);
+  const edited = ticketRow(page, 'HS2-EDIT'),
+    neighbour = ticketRow(page, 'HS2-NEXT');
+  await edited.click();
+  const inspector = page.locator('#app-right-rail');
+  await expect(inspector.locator('[data-action="edit-ticket-title"]')).toContainText('Edited ticket');
+  const inspectorStar = inspector.getByRole('button', { name: /Up Next/ });
+  await expect(inspectorStar).toHaveAccessibleName('Add to Up Next');
+
+  let fail = true;
+  server.onPatch = async () => {
+    await held.opened;
+    return fail ? 503 : undefined;
+  };
+  await edited.getByRole('button', { name: 'Add to Up Next' }).click();
+  // Both projections show the change before the store answers.
+  await expect(edited.getByRole('button', { name: 'Remove from Up Next' })).toBeVisible();
+  await expect(inspectorStar).toHaveAccessibleName('Remove from Up Next');
+  await expect.poll(() => server.patches.length).toBe(1);
+  expect(server.patches[0]).toMatchObject({ id: '01', up_next: true });
+
+  held.open();
+  await expect(edited.getByRole('button', { name: 'Add to Up Next' })).toBeVisible();
+  await expect(inspectorStar).toHaveAccessibleName('Add to Up Next');
+  await expect(neighbour.getByRole('button', { name: 'Add to Up Next' })).toBeVisible();
+  expect(server.items.find((item) => item.id === '01')?.up_next).toBe(false);
+
+  // The same change succeeds on a retry and both projections keep it.
+  fail = false;
+  await edited.getByRole('button', { name: 'Add to Up Next' }).click();
+  await expect(edited.getByRole('button', { name: 'Remove from Up Next' })).toBeVisible();
+  await expect(inspectorStar).toHaveAccessibleName('Remove from Up Next');
+  await expect.poll(() => server.items.find((item) => item.id === '01')?.up_next).toBe(true);
+  await expect(neighbour.getByRole('button', { name: 'Add to Up Next' })).toBeVisible();
 });
 
 for (const order of ['before', 'after'] as const)

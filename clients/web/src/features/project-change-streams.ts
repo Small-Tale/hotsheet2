@@ -308,7 +308,8 @@ export function changeStreamWorkerReadyTimeoutMs(development = import.meta.env.D
   }
 }
 
-const createBundledChangeStreamWorker = (): ChangeStreamWorkerLike | undefined => {
+/** The page side of the shared change stream (HS2-NP7R42): heartbeat, lease timeout and pagehide disposal. */
+export const createBundledChangeStreamWorker = (): ChangeStreamWorkerLike | undefined => {
   if (changeStreamSharedWorkerEnabled() && typeof SharedWorker !== 'undefined') {
     try {
       const shared = new SharedWorker(new URL('../change-stream.shared-worker.ts', import.meta.url), {
