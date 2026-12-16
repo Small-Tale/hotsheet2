@@ -731,6 +731,10 @@ covers each client's local layer (HS2-PN848F):
 | OpenCode    | `opencode.json`           | None documented; project config is the highest standard file                                                                                                             | Prints a limitation notice                                                            |
 | Antigravity | `.agents/mcp_config.json` | None documented beside the global `~/.gemini/config/mcp_config.json`                                                                                                     | Prints a limitation notice                                                            |
 
+The setup report carries these as `shared_mcp_without_local_layer` notices, and a skipped Claude
+Code override as `mcp_local_override_skipped`. The CLI prints them, and the app shows each as a
+banner until it is dismissed once for the project ([06](06-clients.md), HS2-CATASJ).
+
 **Inside a Hot Sheet-launched session (HS2-JFE7JJ).** A shim whose environment names the
 server that launched its terminal (`HOTSHEET_SERVER` and `HOTSHEET_SECRET`) opens the
 project through that server, provided a live server with that route is recorded in the

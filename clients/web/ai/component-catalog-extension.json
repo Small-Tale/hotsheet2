@@ -1596,6 +1596,27 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "mcp-launch-notice-banner",
+      "name": "McpLaunchNoticeBanner",
+      "kind": "component",
+      "purpose": "An AI tool may not start Hot Sheet's MCP server when opened from the Dock or Finder; explains why and what to do, dismissed once per project.",
+      "useWhen": [
+        "Hot Sheet needs to tell the user an AI tool may not start its MCP server outside a shell in this checkout."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific McpLaunchNoticeBanner behavior."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/mcp-launch-notice-banner.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "milestone-card",
       "name": "milestoneCard",
       "kind": "component",

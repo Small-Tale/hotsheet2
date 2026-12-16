@@ -22,6 +22,7 @@ import {
 } from './hs1-backup';
 import { errorMessageOf, isRecord, parseJson, responseJson, responseJsonBody } from './json-value';
 import { hotsheetHome, hotsheetLegacyHome, type MachineHomeEnvironment, nonBlank } from './machine-home';
+import { type McpLaunchNotice, mcpLaunchNotice } from './mcp-launch-notices';
 import type { MigrationJob, MigrationProgress, MigrationResult } from './migration-progress';
 import { parseGitProgress, parseMigrationProgress, runMigrationProcess } from './migration-stream';
 import {
@@ -115,6 +116,8 @@ export interface ProjectSession {
    * cuts off their end (HS2-TJQFNS, HS2-XQPB6Q).
    */
   codexInstructionBudgetLow?: { path: string; value: number; needed: number };
+  /** AI tools that may not start Hot Sheet's MCP server from the Dock or Finder (HS2-CATASJ). */
+  mcpLaunchNotices?: McpLaunchNotice[];
   /**
    * The running machine server is not the build this pinned host selected and could not be
    * restarted yet (HS2-46BKH7). The project is fully usable through the running server.
@@ -519,6 +522,7 @@ export interface ProjectSetupRefreshResult {
   codexHooksChanged?: string;
   codexInstructionBudgetLow?: { path: string; value: number; needed: number };
   bundledGuidanceBlocked?: { path: string; section: string; installedVersion: number; bundledVersion: number }[];
+  mcpLaunchNotices?: McpLaunchNotice[];
 }
 
 export function setupRefreshNotices(report: unknown): ProjectSetupRefreshResult {
@@ -576,6 +580,9 @@ export function setupRefreshNotices(report: unknown): ProjectSetupRefreshResult 
           installedVersion: notice.installed_version,
           bundledVersion: notice.bundled_version,
         });
+      // HS2-CATASJ: an AI tool may not start Hot Sheet when launched from the Dock or Finder.
+      const launch = mcpLaunchNotice(notice);
+      if (launch) (result.mcpLaunchNotices ??= []).push(launch);
     }
   }
   return result;
@@ -592,6 +599,7 @@ export async function deliverProjectSetupNotice<T>(
   if (
     result.codexHooksChanged ||
     result.codexInstructionBudgetLow ||
+    result.mcpLaunchNotices?.length ||
     result.warning ||
     result.bundledGuidanceBlocked?.length
   )
@@ -2025,6 +2033,7 @@ async function openPreparedLocalProject(
     ...(setupResult.codexInstructionBudgetLow
       ? { codexInstructionBudgetLow: setupResult.codexInstructionBudgetLow }
       : {}),
+    ...(setupResult.mcpLaunchNotices?.length ? { mcpLaunchNotices: setupResult.mcpLaunchNotices } : {}),
     ...(serverBuildNotice ? { serverBuildNotice } : {}),
     needsTicketSetup: opened.checkout.sources.length === 0,
     needsHs1Migration: hs1DataPresent && !imported,

@@ -506,6 +506,46 @@ describe('project setup compatibility', () => {
       }),
     ).toEqual({});
   });
+  it('carries the MCP launch notices of every tool and ignores incomplete ones (HS2-CATASJ)', async () => {
+    const shared = { kind: 'shared_mcp_without_local_layer', tool: 'Codex', path: '.codex/config.toml' },
+      skipped = {
+        kind: 'mcp_local_override_skipped',
+        tool: 'Claude Code',
+        path: '.mcp.json',
+        local_path: '~/.claude.json',
+        reason: 'its local scope already defines a same-named server',
+      };
+    const result = setupRefreshNotices({
+      set_up: [
+        { tool: 'Codex', notices: [shared] },
+        {
+          tool: 'Claude Code',
+          notices: [skipped, { ...skipped, local_path: '' }, { ...shared, tool: 3 }, { kind: 'unknown_notice' }],
+        },
+      ],
+      removed: [],
+    });
+    expect(result).toEqual({
+      mcpLaunchNotices: [
+        { kind: 'shared_mcp_without_local_layer', tool: 'Codex', path: '.codex/config.toml' },
+        {
+          kind: 'mcp_local_override_skipped',
+          tool: 'Claude Code',
+          path: '.mcp.json',
+          localPath: '~/.claude.json',
+          reason: 'its local scope already defines a same-named server',
+        },
+      ],
+    });
+    // Like the other setup notices, they wait for an open that succeeds.
+    const pending = new Map<string, ProjectSetupRefreshResult>();
+    await expect(
+      deliverProjectSetupNotice('/work/code', result, () => Promise.reject(new Error('open failed')), pending),
+    ).rejects.toThrow('open failed');
+    expect(await deliverProjectSetupNotice('/work/code', {}, (opened) => Promise.resolve(opened), pending)).toEqual(
+      result,
+    );
+  });
   it('keeps a low Codex instruction budget for delivery after a failed open (HS2-XQPB6Q)', async () => {
     const pending = new Map<string, ProjectSetupRefreshResult>();
     const notice = { codexInstructionBudgetLow: { path: '.codex/config.toml', value: 40000, needed: 59768 } };

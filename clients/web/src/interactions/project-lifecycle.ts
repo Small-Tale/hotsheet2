@@ -5,6 +5,7 @@ import { dismissClientUpdateNotice } from '../client-update-notice';
 import { type ExternalProviderKind } from '../components/provider-setup-form';
 import { coalescedDraft } from '../draft-input-coalescing';
 import { PROJECT_LIFECYCLE_ACTIONS, PROJECT_LIFECYCLE_TARGETS } from '../interaction-attrs/project-lifecycle';
+import { dismissMcpLaunchNotices, mcpLaunchNoticeKey } from '../mcp-launch-notices';
 import { type MigrationJobClient } from '../migration-job-client';
 import { type MigrationJob } from '../migration-progress';
 import { dismissStaleSourceNotice } from '../source-stale-notice';
@@ -416,6 +417,21 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
       if (!current) return;
       projects.value = projects.value.map((item) =>
         item.id === current.id ? { ...item, codexHooksChanged: undefined } : item,
+      );
+    }),
+  );
+  lifetime.add(
+    // HS2-CATASJ: these conditions persist, so remember the dismissal for the project.
+    delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.dismissMcpLaunchNotice.selector, (_event, target) => {
+      const current = project(),
+        key = data(target).notice;
+      if (!current || !key) return;
+      const dismissed = (current.mcpLaunchNotices ?? []).filter((notice) => mcpLaunchNoticeKey(notice) === key);
+      dismissMcpLaunchNotices(localStorage, current.id, dismissed);
+      projects.value = projects.value.map((item) =>
+        item.id === current.id
+          ? { ...item, mcpLaunchNotices: item.mcpLaunchNotices?.filter((notice) => mcpLaunchNoticeKey(notice) !== key) }
+          : item,
       );
     }),
   );

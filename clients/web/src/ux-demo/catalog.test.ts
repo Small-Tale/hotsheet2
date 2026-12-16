@@ -226,6 +226,7 @@ describe('UX demo catalog', () => {
       'hs1-migration-banner',
       'codex-hooks-notice-banner',
       'codex-instruction-budget-banner',
+      'mcp-launch-notice-banner',
       'shell-banner',
       'project-setup-warning-banner',
       'remote-approval-reminder-banner',

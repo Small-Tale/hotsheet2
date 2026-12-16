@@ -175,6 +175,8 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/worker-columns.tsx#WorkerCard': [1, 'follow-up HS2-SXAJFJ'],
   'components/worker-columns.tsx#WorkerColumns': [6, 'follow-up HS2-SXAJFJ'],
   'components/worker-columns.tsx#WorkerCoverageSummary': [1, 'follow-up HS2-SXAJFJ'],
+  // HS2-CATASJ: at most one MCP launch notice per installed AI tool.
+  'features/hot-sheet-shell.tsx#HotSheetShell': [1, 'bounded'],
   'features/reader-layers-surface.tsx#readerLayersSurfaceProps': [1, 'bounded'],
   'theme-tile-art.tsx#mockup': [1, 'static'],
   'ux-demo/ai-conversation-demo.tsx#AIConversationDemo': [1, 'demo'],

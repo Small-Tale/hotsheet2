@@ -9003,6 +9003,71 @@
       }
     },
     {
+      "id": "mcp-launch-notice-banner",
+      "name": "McpLaunchNoticeBanner",
+      "kind": "component",
+      "purpose": "An AI tool may not start Hot Sheet's MCP server when opened from the Dock or Finder; explains why and what to do, dismissed once per project.",
+      "source": "src/components/mcp-launch-notice-banner.tsx",
+      "publicExports": [
+        {
+          "name": "McpLaunchNoticeBanner"
+        }
+      ],
+      "sourceLinks": ["src/components/mcp-launch-notice-banner.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/mcp-launch-notice-banner.tsx",
+        "composition": "src/components/mcp-launch-notice-banner.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "Hot Sheet needs to tell the user an AI tool may not start its MCP server outside a shell in this checkout."
+        ],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific McpLaunchNoticeBanner behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "shell-banner",
       "name": "ShellBanner",
       "kind": "component",

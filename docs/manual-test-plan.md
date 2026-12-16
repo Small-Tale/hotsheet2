@@ -296,7 +296,9 @@ Claude client (Dock or Finder, not a shell) and confirm the Hot Sheet tools appe
 paths. Move the `hotsheet-mcp` binary, reopen the project, and confirm the override
 follows it. For a shared Codex, OpenCode, or Antigravity config, confirm setup prints the
 limitation notice; a GUI-launched client then connects only if `hotsheet-mcp` is on its
-PATH and it starts in the checkout. Record each launch's PATH, working directory, and
+PATH and it starts in the checkout. Open that checkout in the app and confirm a matching
+**<Tool> May Not Start Hot Sheet Outside a Shell** banner; dismiss it, reopen the project and
+confirm it stays hidden (HS2-CATASJ). Record each launch's PATH, working directory, and
 result in the ticket.
 
 ### Installed AI-tool MCP setup (HS2-4PJNHM)

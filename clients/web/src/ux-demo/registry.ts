@@ -76,6 +76,7 @@ import { demoModule as listItem } from './list-item-demo';
 import { demoModule as manualModelDialog } from './manual-model-dialog-demo';
 import { demoModule as markdownEditor } from './markdown-editor-demo';
 import { demoModule as markdownPreview } from './markdown-preview-demo';
+import { demoModule as mcpLaunchNoticeBanner } from './mcp-launch-notice-banner-demo';
 import { demoModule as milestoneDialog } from './milestone-dialog-demo';
 import { demoModule as milestoneFocusStrip } from './milestone-focus-strip-demo';
 import { demoModule as milestoneInspector } from './milestone-inspector-demo';
@@ -250,6 +251,7 @@ export const demoModules: readonly DemoModule[] = [
   tabBarItem,
   codexHooksNoticeBanner,
   codexInstructionBudgetBanner,
+  mcpLaunchNoticeBanner,
   shellBanner,
   projectSetupWarningBanner,
   remoteProjectPlaceholder,

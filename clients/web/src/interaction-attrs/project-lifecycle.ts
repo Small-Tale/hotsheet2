@@ -38,6 +38,7 @@ export const PROJECT_LIFECYCLE_ACTIONS = {
   dismissProjectSetupWarning: action('dismiss-project-setup-warning'),
   dismissCodexHooksNotice: action('dismiss-codex-hooks-notice'),
   dismissCodexInstructionBudgetNotice: action('dismiss-codex-instruction-budget-notice'),
+  dismissMcpLaunchNotice: action('dismiss-mcp-launch-notice'),
   dismissServerBuildNotice: action('dismiss-server-build-notice'),
   dismissSourceStaleNotice: action('dismiss-source-stale-notice'),
   dismissRepositorySizeWarning: action('dismiss-repository-size-warning'),

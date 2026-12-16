@@ -5168,6 +5168,66 @@ test('explains a too-small Codex instruction budget and dismisses it per project
   await expect(page.locator('[data-component="codex-instruction-budget-banner"]')).toHaveCount(0);
 });
 
+test('explains why an AI tool may not start Hot Sheet and remembers each dismissal per project (HS2-CATASJ)', async ({
+  page,
+}) => {
+  await mockProject(page);
+  const shared = { kind: 'shared_mcp_without_local_layer', tool: 'Codex', path: '.codex/config.toml' };
+  const skipped = {
+    kind: 'mcp_local_override_skipped',
+    tool: 'Claude Code',
+    path: '.mcp.json',
+    localPath: '~/.claude.json',
+    reason: 'its local scope already defines a same-named server',
+  };
+  let notices: object[] = [shared, skipped];
+  await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+    route.fulfill({ status: 201, json: { ...project, mcpLaunchNotices: notices } }),
+  );
+  const banners = page.locator('[data-component="mcp-launch-notice-banner"]');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await expect(banners).toHaveCount(2);
+  const codex = banners.filter({ hasText: 'Codex May Not Start Hot Sheet Outside a Shell' });
+  await expect(codex).toContainText('.codex/config.toml is shared with other MCP servers');
+  await expect(codex).toContainText('start Codex from a shell in this checkout');
+  const claude = banners.filter({ hasText: 'Claude Code May Not Start Hot Sheet Outside a Shell' });
+  await expect(claude).toContainText('to ~/.claude.json because its local scope already defines a same-named server');
+  await expect(page.getByText('Use real project tickets').first()).toBeVisible();
+  for (const width of [1280, 900, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: width === 900 ? 'dark' : 'light' });
+    for (const banner of [codex, claude]) {
+      const bounds = await banner.boundingBox();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    // The scheme changes in place; capture after its color transitions settle.
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: test.info().outputPath(`mcp-launch-notices-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Dismissing one keeps the other.
+  await codex.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(codex).toHaveCount(0);
+  await expect(claude).toHaveCount(1);
+  // Setup reports the same conditions on every open; a dismissed one stays dismissed.
+  await page.reload();
+  await expect(page.getByText('Use real project tickets').first()).toBeVisible();
+  await expect(claude).toHaveCount(1);
+  await expect(codex).toHaveCount(0);
+  await claude.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(banners).toHaveCount(0);
+  // A notice for another tool is new and shows; the dismissed ones stay hidden.
+  notices = [shared, skipped, { ...shared, tool: 'OpenCode', path: 'opencode.json' }];
+  await page.reload();
+  await expect(page.getByText('Use real project tickets').first()).toBeVisible();
+  await expect(banners).toHaveCount(1);
+  await expect(banners).toContainText('OpenCode May Not Start Hot Sheet Outside a Shell');
+});
+
 test('clears a failed project-open error when retrying successfully', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mockProject(page);

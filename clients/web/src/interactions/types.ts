@@ -2,6 +2,7 @@ import { type FullTicket } from '../api';
 import { type CompatibilityAssessment } from '../compatibility';
 import { type AttachmentContextMenuKind } from '../components/attachment-context-menu';
 import { type TriggeredMenuState } from '../context-menu-position';
+import { type McpLaunchNotice } from '../mcp-launch-notices';
 
 export type { RepositoryDetailState } from '../repository-state';
 
@@ -39,6 +40,9 @@ export interface Project {
   codexHooksChanged?: string;
   /** The user's own Codex instruction budget truncates this project's instructions (HS2-XQPB6Q). */
   codexInstructionBudgetLow?: { path: string; value: number; needed: number };
+  /** AI tools that may not start Hot Sheet from the Dock or Finder; shown until dismissed once per
+   * project (HS2-CATASJ). */
+  mcpLaunchNotices?: McpLaunchNotice[];
   /** The shared machine server differs from this host's selected build; dismissible info (HS2-46BKH7). */
   serverBuildNotice?: string;
   /** The user dismissed that notice for this open; the next open re-evaluates it (HS2-46BKH7). */

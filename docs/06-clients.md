@@ -7319,6 +7319,26 @@ project needs ([05](05-ai-tool-plugins.md), HS2-TJQFNS), setup reports
 - **Delivery.** Like the hooks notice, a failed server/open step keeps the undelivered notice for the
   retry.
 
+### MCP launch notices (HS2-CATASJ)
+
+When a tool's MCP config is shared with other servers, setup keeps only the portable
+`hotsheet-mcp --project .` entry there, and a tool opened from the Dock or Finder may not start Hot
+Sheet ([05](05-ai-tool-plugins.md), HS2-PN848F). Setup reports `shared_mcp_without_local_layer`
+(`tool`, `path`) for a tool with no per-checkout local layer and `mcp_local_override_skipped`
+(`tool`, `path`, `local_path`, `reason`) when it could not register Claude Code's local override.
+The project-open bridge carries every complete one as `mcpLaunchNotices`; incomplete or unknown
+notices are ignored.
+
+- **Banner.** `McpLaunchNoticeBanner` is a warning shell banner per notice, titled **<Tool> May Not
+  Start Hot Sheet Outside a Shell**, with the CLI's wording. The banners sit after the Codex
+  instruction budget banner and have no application CSS.
+- **Dismiss once per project.** Setup reports these conditions on every refresh, so Dismiss remembers
+  that notice (its kind, tool and files, not its reason) for the project in this browser's local
+  storage. Later opens hide it; a notice for another tool or file shows. Each banner dismisses only
+  itself.
+- **Delivery.** Like the other setup notices, a failed server/open step keeps the undelivered notices
+  for the retry.
+
 ## 6.12 Feature areas: App Settings › Features (HS2-3GJZGG)
 
 **Status: shipped.** A person can turn each non-core part of Hot Sheet on or off.

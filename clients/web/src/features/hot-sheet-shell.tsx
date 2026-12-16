@@ -36,6 +36,7 @@ import { Hs1JobDetailsDialog } from '../components/hs1-job-details-dialog';
 import { Hs1MigrationBanner } from '../components/hs1-migration-banner';
 import { Hs1RegistrationRepairBanner } from '../components/hs1-registration-repair-banner';
 import { MainShell } from '../components/main-shell';
+import { McpLaunchNoticeBanner } from '../components/mcp-launch-notice-banner';
 import { MinimizedTicketsControl, type MinimizedTicketSummary } from '../components/minimized-tickets-control';
 import { type NotificationView, notificationViewTitle } from '../components/notification-navigation';
 import { NotificationsPausedBanner } from '../components/notifications-paused-banner';
@@ -102,6 +103,7 @@ import {
 import { featureOn } from '../feature-areas';
 import { projectAttentionLabel } from '../halted-sessions';
 import { type Project } from '../interactions/types';
+import { visibleMcpLaunchNotices } from '../mcp-launch-notices';
 import type { MigrationJob } from '../migration-progress';
 import { migrationPercent, migrationPhaseLabel } from '../migration-progress';
 import type { MobileTerminalFocusState } from '../mobile-terminal-focus';
@@ -1014,6 +1016,9 @@ export function createHotSheetShell(dependencies: HotSheetShellDependencies) {
             {current.codexInstructionBudgetLow && (
               <CodexInstructionBudgetBanner notice={current.codexInstructionBudgetLow} />
             )}
+            {visibleMcpLaunchNotices(localStorage, current.id, current.mcpLaunchNotices).map((notice) => (
+              <McpLaunchNoticeBanner notice={notice} />
+            ))}
             {showsStaleSourceNotice(current.compatibility) && <SourceStaleNoticeBanner />}
             {(serverToRebuild !== undefined || showsClientUpdateNotice()) && (
               <ClientUpdateNoticeBanner rebuildServerName={serverToRebuild} />
