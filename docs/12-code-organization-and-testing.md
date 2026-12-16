@@ -164,7 +164,9 @@ crate boundary preserves. Decision + rationale: [09](09-technology-decisions.md)
   root has no per-file rule override: Promise rejection values are typed `unknown`, and
   defensive checks that intentionally exceed a total static type use explained,
   single-next-line exceptions so new code remains subject to the full baseline
-  (HS2-W3RDCB). Childless JSX elements, native and custom alike, use the self-closing form
+  (HS2-W3RDCB). A keyed `Record<string, V>` read whose key may be absent goes through
+  `entryOf()` (`clients/web/src/record-entry.ts`), which returns `V | undefined`, instead
+  of such an exception (HS2-CPM8A5). Childless JSX elements, native and custom alike, use the self-closing form
   (`<wa-input … />`, not `<wa-input …></wa-input>`); `@stylistic/jsx-self-closing-comp`
   enforces it in `clients/web` and `spikes/kerf-webawesome`, and `--fix` rewrites violations
   (HS2-G5WBZ5, HS2-AHS3BV). Prettier owns web source layout: `// prettier-ignore` is a lint

@@ -388,6 +388,7 @@ import { createProjectWarmCache } from '../project-warm-cache';
 import { allowanceSummary } from '../provider-allowances';
 import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
 import { createRealtimeChannels } from '../realtime-channels';
+import { entryOf } from '../record-entry';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { formatRelativeTime } from '../relative-time';
 import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from '../remote-host-health';
@@ -2829,8 +2830,9 @@ export async function startHotSheetWebClient(
   }
   const hideVerifiedColumn = () => hideVerifiedByProject.value[selectedProjectId.value] ?? false;
   const canUpdateSelected = () =>
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
-    selectedTicket.value ? (providerCapabilities.value[selectedTicket.value.connection_id]?.update ?? true) : false;
+    selectedTicket.value
+      ? (entryOf(providerCapabilities.value, selectedTicket.value.connection_id)?.update ?? true)
+      : false;
   // Started phases are git-provider workflow state; a ticket's own project decides (HS2-ANRXAE).
   const canEditStartedPhaseFor = (projectId: string, connectionId: string) =>
     Boolean(
@@ -2852,8 +2854,7 @@ export async function startHotSheetWebClient(
   const canDeleteNotes = () => noteCapabilities()?.note_delete ?? canUpdateSelected();
   const canUseAttachments = () =>
     selectedTicket.value
-      ? // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
-        (providerCapabilities.value[selectedTicket.value.connection_id]?.attachments ?? true)
+      ? (entryOf(providerCapabilities.value, selectedTicket.value.connection_id)?.attachments ?? true)
       : false;
   // An append-only provider (GitHub's assets repository) adds and serves files but cannot edit
   // existing ones; servers that predate the capability edit whatever they can attach (HS2-HSA64D).
@@ -4237,14 +4238,12 @@ export async function startHotSheetWebClient(
       closeNotWorking(false);
       resetProgressiveTicketRendering();
       resetBoardColumnPages();
-      const rows = ticketRowsByProject.value[next],
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+      const rows = entryOf(ticketRowsByProject.value, next),
         cached = rows !== undefined,
-        projection = projectProjectionById.value[next],
+        projection = entryOf(projectProjectionById.value, next),
         stored = loadProjectWorkspaceSession(localStorage, next),
         generation = ++projectActivationGeneration,
         // A saved selection restores by key; a session saved before keys restores an unambiguous slug (HS2-0SB96H).
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         selection = restoreTicketSelection(rows ?? [], stored?.selectedTicketKeys ?? []),
         drawerActivation = terminalDrawerActivation(localStorage, next);
       // Resetting the old surface scheduled persistence. Keep this parked open intent while the
@@ -4278,7 +4277,6 @@ export async function startHotSheetWebClient(
           }
         }
         terminalDrawerSelected.value = drawerActivation.selectedId;
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         tickets.value = rows ?? [];
         const position = ticketCursorsByProject.value[next];
         ticketNextCursor.value = position?.cursor;
@@ -4287,19 +4285,13 @@ export async function startHotSheetWebClient(
         ticketPageQuery.value = position?.query ?? {};
         boardColumnPages.value = boardPagesByProject.value[next] ?? {};
         ticketCollectionState.value = undefined;
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         corruptTickets.value = projection?.corruptTickets ?? [];
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         repository.value = projection?.repository ?? null;
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         repositoryError.value = projection?.repositoryError ?? '';
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         commandDefinitions.value = projection?.commandDefinitions ?? [];
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         commandRuns.value = projection?.commandRuns ?? [];
         commandSettingsEditingId.value = undefined;
         selectedView.value =
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
           stored?.selectedView === 'errors' && !projection?.corruptTickets.length
             ? 'all'
             : (stored?.selectedView ?? 'all');
@@ -4308,7 +4300,6 @@ export async function startHotSheetWebClient(
         // The editor is shared across projects; restore it in the same frame as the project state.
         // Waiting for refreshActivatedProject leaves the previous project's text visible in the new one.
         replaceTicketSearch(workspaceSearchModel, stored?.searchQuery ?? '');
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
         searchMatchKeys.value = projection?.searchMatchKeys;
         selectedCorruptKey.value = undefined;
         selectedTicket.value = null;
@@ -5057,13 +5048,11 @@ export async function startHotSheetWebClient(
     return projectId === selectedProjectId.value ? tickets.value : (ticketRowsByProject.value[projectId] ?? []);
   }
   function projectTicketCounts(projectId: string) {
-    const exact = ticketCountsByProject.value[projectId];
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+    const exact = entryOf(ticketCountsByProject.value, projectId);
     if (exact) return exact;
     const rows = projectTabTicketRows(projectId),
       work = projectTabTicketState(rows),
-      carry = ticketTrendByProject.value[projectId],
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
+      carry = entryOf(ticketTrendByProject.value, projectId),
       completionTrend = carry ? [...carry.trend] : ticketCompletionTrend(rows);
     return {
       total: rows.length,
@@ -5076,7 +5065,6 @@ export async function startHotSheetWebClient(
       active: work.activeTicketCount,
       remote_active: work.remoteActiveTicketCount,
       started: rows.filter((ticket) => ticket.status === 'started').length,
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
       completed_today: carry ? carry.completedToday : (completionTrend.at(-1) ?? 0),
       completion_trend: completionTrend,
     };
@@ -5221,9 +5209,8 @@ export async function startHotSheetWebClient(
     const open = token ?? pendingTicketReaderControl.begin(match.slug, target.name);
     try {
       const ticket = (await new Api(target.apiPath).checkoutTicket(target.id, match.qualifiedId)).ticket,
-        capabilities = capabilitiesFor(ticket.connection_id);
+        capabilities = entryOf(providerCapabilities.value, ticket.connection_id);
       if (!pendingTicketReaderControl.isCurrent(open)) return;
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
       if (!capabilities) throw new Error(`Capabilities unavailable for ${ticket.connection_id}.`);
       const id = browserRandomId(),
         trigger = ticketLinkReturnFocus;
@@ -5884,27 +5871,22 @@ export async function startHotSheetWebClient(
       if (hasCommandSettingsConflict(current.id)) return;
       const { definitions, revision } = commandResult,
         groups = groupResult?.groups,
-        draft = commandSettingsDraftsByProject.value[current.id];
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- A project may not have opened the command settings editor yet. (HS2-X2A3C1)
+        draft = entryOf(commandSettingsDraftsByProject.value, current.id);
       if (draft === undefined || draft === previous)
         loadCommandRevisions(current.id, revision, groupResult?.revision ?? '*', writes);
       commandDefinitions.value = definitions;
       if (groups) loadCommandGroups(current.id, groups, writes);
-      const projection = projectProjectionById.value[current.id];
+      const projection = entryOf(projectProjectionById.value, current.id);
       projectProjectionById.value = {
         ...projectProjectionById.value,
         [current.id]: {
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
           corruptTickets: projection?.corruptTickets ?? corruptTickets.value,
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
           repository: projection?.repository ?? repository.value,
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
           repositoryError: projection?.repositoryError ?? repositoryError.value,
           commandDefinitions: definitions,
           commandRuns: runs,
         },
       };
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
       if (viewMode.value !== 'settings' || draft === undefined || draft === previous)
         setCommandSettingsDraft(current.id, JSON.stringify(definitions, null, 2));
       setCommandSettingsMessage(current.id, '');

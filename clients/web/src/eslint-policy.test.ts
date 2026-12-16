@@ -1047,8 +1047,9 @@ describe('web ESLint policy', () => {
       source.match(
         /eslint-disable-next-line @typescript-eslint\/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type\./g,
       ) ?? [];
-    expect(exceptions.length).toBeGreaterThan(0);
-    expect(exceptions.length).toBeLessThanOrEqual(50);
+    // HS2-CPM8A5 removed the last one: keyed record reads go through entryOf(). The count only decreases.
+    expect(exceptions).toEqual([]);
+    expect(source).toContain("import { entryOf } from '../record-entry';");
     expect(source).not.toContain('eslint-disable @typescript-eslint/no-unnecessary-condition');
     expect(source).not.toContain('use-unknown-in-catch-callback-variable');
   });

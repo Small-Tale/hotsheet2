@@ -575,9 +575,10 @@ test('HS2-FXF07C the Rust suppression scan reads every accepted reason form', RO
 // HS2-DJ4BX5: the same rule for ESLint. Every `eslint-disable`, `eslint-disable-line` and
 // `eslint-disable-next-line` directive (line, block and JSX comment forms) carries a `-- reason`
 // naming a ticket slug on the same comment; `eslint-enable` needs none. The cap is the current
-// per-file maximum (clients/web/src/app/runtime.tsx); it only decreases. Unused directives already
-// fail lint through `reportUnusedDisableDirectives`.
-const ESLINT_DISABLES_PER_FILE = 21;
+// per-file maximum (clients/web/src/features/ai-configuration.tsx and features/ticket-workflows.ts,
+// after HS2-CPM8A5 removed runtime.tsx's 21); it only decreases. Unused directives already fail
+// lint through `reportUnusedDisableDirectives`.
+const ESLINT_DISABLES_PER_FILE = 6;
 const ESLINT_SOURCES = ['*.ts', '*.tsx', '*.mts', '*.cts', '*.js', '*.jsx', '*.mjs', '*.cjs'];
 const ESLINT_DIRECTIVE = /(?:\/\/|\/\*)[ \t]*(eslint-disable(?:-next-line|-line)?)(?=[\s*]|$)([^\n]*)/g;
 
