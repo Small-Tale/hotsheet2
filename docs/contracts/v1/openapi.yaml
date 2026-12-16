@@ -10435,6 +10435,50 @@ paths:
         required: true
         schema:
           type: string
+  /checkouts/{reference}/corrupt-tickets/repair-attachment-names:
+    post:
+      operationId: repair_corrupt_ticket_attachment_names
+      description:
+        Rename unsafe attachment filenames in the Git ticket store holding one corrupt ticket whose error_code is
+        unsafe_attachment_filename, through the same transactional, idempotent repair as `hotsheet-cli doctor
+        --repair-attachment-names` (HS2-Z8X4XP, HS2-39CT3J).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CorruptTicketRepair'
+      responses:
+        '200':
+          description: The tickets the repair rewrote and those it left untouched.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentNameRepairResult'
+        '404':
+          description: The corrupt ticket is no longer present in this checkout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description: The ticket is damaged for another reason than an unsafe attachment filename.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
   /checkouts/{reference}/tickets/{id}:
     get:
       operationId: get_checkout_ticket
@@ -43555,6 +43599,58 @@ components:
           type: string
         error_code:
           type: string
+      additionalProperties: false
+    AttachmentNameRepairResult:
+      type: object
+      required:
+        - repaired
+        - refused
+      properties:
+        repaired:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - slug
+              - renames
+            properties:
+              id:
+                type: string
+              slug:
+                type: string
+              renames:
+                type: array
+                items:
+                  type: object
+                  required:
+                    - from
+                    - to
+                  properties:
+                    from:
+                      type: string
+                    to:
+                      type: string
+                  additionalProperties: false
+            additionalProperties: false
+        refused:
+          type: array
+          items:
+            type: object
+            required:
+              - reason
+            properties:
+              id:
+                type:
+                  - string
+                  - 'null'
+              slug:
+                type:
+                  - string
+                  - 'null'
+              reason:
+                type: string
+            additionalProperties: false
       additionalProperties: false
     CorruptTicketRepair:
       type: object

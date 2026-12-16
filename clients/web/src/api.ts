@@ -49,6 +49,7 @@ import {
   parseAiToolDefaults,
   parseAiToolDescriptor,
   parseAnnouncerAiSettings,
+  parseAttachmentNameRepairResult,
   parseAttachmentRepairResponse,
   parseAutomationRules,
   parseCalibrationReport,
@@ -1005,7 +1006,13 @@ export interface CorruptTicket {
   id?: string;
   slug?: string;
   error: string;
-  error_code?: 'invalid_ticket' | 'upgrade_required';
+  /** `unsafe_attachment_filename` is repairable in place (HS2-39CT3J); every other non-upgrade code is damage. */
+  error_code?: 'invalid_ticket' | 'upgrade_required' | 'unsafe_attachment_filename';
+}
+/** `POST /checkouts/{id}/corrupt-tickets/repair-attachment-names` (HS2-39CT3J). */
+export interface AttachmentNameRepairResult {
+  repaired: Array<{ id: string; slug: string; renames: Array<{ from: string; to: string }> }>;
+  refused: Array<{ id?: string | null; slug?: string | null; reason: string }>;
 }
 /** Result of notifying a session after a human note on a Started ticket (HS2-25TP3N). */
 export type FeedbackDelivery =
@@ -3458,6 +3465,13 @@ export class Api {
       method: 'POST',
       body: JSON.stringify({ path }),
     });
+  /** Run the attachment-name repair on the store holding one corrupt ticket (HS2-39CT3J). */
+  repairCorruptAttachmentNames = (checkout: string, path: string) =>
+    this.parsed(
+      parseAttachmentNameRepairResult,
+      `/checkouts/${encodeURIComponent(checkout)}/corrupt-tickets/repair-attachment-names`,
+      { method: 'POST', body: JSON.stringify({ path }) },
+    );
   checkoutTicket = (checkout: string, id: string) =>
     this.parsed(parseStoredTicket, `/checkouts/${encodeURIComponent(checkout)}/tickets/${encodeURIComponent(id)}`).then(
       (ticket) => ({ store: ticket.store, ticket }),

@@ -481,6 +481,14 @@ fn base_tools_list() -> Value {
             }, "required": ["checkout"] }
         },
         {
+            "name": "hotsheet_repair_attachment_names",
+            "description": "Rename unsafe attachment filenames in the Git ticket store that holds one corrupt ticket whose corrupt-listing error_code is unsafe_attachment_filename (HS2-39CT3J). Same transactional, idempotent repair as `hotsheet-cli doctor --repair-attachment-names` and POST /checkouts/{id}/corrupt-tickets/repair-attachment-names; it touches only tickets failing for that reason and returns {repaired: [{id, slug, renames: [{from, to}]}], refused: [{id, slug, reason}]}.",
+            "inputSchema": { "type": "object", "properties": {
+                "checkout": str_prop("checkout id, id prefix, alias, or path"),
+                "path": str_prop("the corrupt ticket's path, as the corrupt-ticket listing reports it")
+            }, "required": ["checkout", "path"] }
+        },
+        {
             "name": "hotsheet_sync_health",
             "description": "Read-only: each linked Git ticket store's sync health for a checkout (state, unpublished and incoming commits, last attempt and success, failure reason, next step, stranded saved writes). Computed locally without contacting the remote. Same JSON as GET /checkouts/{id}/repository/sync; `hotsheet-cli sync --status --json` prints one store's health.",
             "inputSchema": { "type": "object", "properties": {
@@ -1210,6 +1218,16 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                     encode_checkout_reference(&arg_str(args, "checkout")?)
                 ),
                 &[],
+            )
+            .map_err(be_msg),
+        "hotsheet_repair_attachment_names" => backend
+            .send(
+                "POST",
+                &format!(
+                    "/checkouts/{}/corrupt-tickets/repair-attachment-names",
+                    encode_checkout_reference(&arg_str(args, "checkout")?)
+                ),
+                &json!({ "path": arg_str(args, "path")? }),
             )
             .map_err(be_msg),
         // HS2-G7RTP4: ticket-store sync health, read-only.
@@ -3780,6 +3798,54 @@ mod core_backend {
     }
 
     impl CoreBackend {
+        /// The serverless counterpart of `POST /checkouts/{reference}/corrupt-tickets/
+        /// repair-attachment-names` (HS2-39CT3J): the same shared store decision on each of
+        /// the checkout's linked Git sources, in order.
+        fn repair_corrupt_attachment_names(
+            &self,
+            reference: &str,
+            body: &Value,
+        ) -> Result<Value, BackendError> {
+            let reference = decode_checkout_reference(reference)?;
+            let checkout = self
+                .checkout_registry
+                .resolve(&reference)
+                .map_err(checkout_err)?;
+            let path = str_field(body, "path").ok_or_else(|| bad_request("path is required"))?;
+            for source in checkout
+                .sources
+                .iter()
+                .filter(|source| source.provider == "git")
+            {
+                let store = open_source(Path::new(&source.locator))?;
+                match store
+                    .repair_corrupt_attachment_names(Path::new(&path), (self.now)())
+                    .map_err(store_err)?
+                {
+                    hotsheet_ticketing::CorruptAttachmentNameRepair::NotHere => {}
+                    hotsheet_ticketing::CorruptAttachmentNameRepair::OtherDamage => {
+                        return Err(BackendError {
+                            status: Some(409),
+                            message: "This ticket is not damaged by an unsafe attachment \
+                                      filename; use its other recovery."
+                                .into(),
+                        });
+                    }
+                    hotsheet_ticketing::CorruptAttachmentNameRepair::Repaired(report) => {
+                        return Ok(to_value(
+                            &hotsheet_ticketing::AttachmentNameRepairSummary::from(&report),
+                        ));
+                    }
+                }
+            }
+            Err(BackendError {
+                status: Some(404),
+                message: "The corrupt ticket is no longer present in this checkout.".into(),
+            })
+        }
+    }
+
+    impl CoreBackend {
         fn route(&self, method: &str, path: &str, body: &Value) -> Result<Value, BackendError> {
             if let Some(result) =
                 crate::job_tools::local_request(&self.checkout_registry, method, path, &[], body)
@@ -3788,6 +3854,14 @@ mod core_backend {
             }
             if let Some((reference, operation)) = crate::speculation_path(path) {
                 return self.speculation(method, reference, operation, body.clone());
+            }
+            // HS2-39CT3J: the attachment-name repair for one corrupt ticket, run on its store.
+            if method == "POST"
+                && let Some(reference) = path
+                    .strip_prefix("/checkouts/")
+                    .and_then(|rest| rest.strip_suffix("/corrupt-tickets/repair-attachment-names"))
+            {
+                return self.repair_corrupt_attachment_names(reference, body);
             }
             if is_path(path) {
                 return self.orchestration_request(method, path, body);
@@ -7748,6 +7822,97 @@ mod tests {
             return json!({ "error": text });
         }
         serde_json::from_str(text).unwrap_or_else(|_| json!({ "raw": text }))
+    }
+
+    /// HS2-39CT3J: the serverless tool runs the shared attachment-name repair on the
+    /// checkout source holding the named corrupt ticket, like the server route.
+    #[cfg(unix)]
+    #[test]
+    fn hs2_39ct3j_repair_attachment_names_tool_repairs_the_named_corrupt_ticket() {
+        let root = tempfile::tempdir().unwrap();
+        let checkout_root = root.path().join("code");
+        let store_root = root.path().join("store");
+        std::fs::create_dir_all(&checkout_root).unwrap();
+        let store = FsStore::init_git(&store_root, &StoreMetadata::new("TST")).unwrap();
+        let ticket = ops::create(
+            &store,
+            hotsheet_model::Ulid::new(),
+            "TST",
+            hotsheet_model::Timestamp::new("2026-12-16T00:00:00Z"),
+            ops::NewTicket {
+                title: "Synthetic names".into(),
+                ..ops::NewTicket::default()
+            },
+        )
+        .unwrap();
+        store
+            .write_attachment(
+                &ticket.id,
+                hotsheet_model::Ulid::new(),
+                hotsheet_model::Timestamp::new("2026-12-16T00:00:01Z"),
+                "proof.txt",
+                b"synthetic",
+            )
+            .unwrap();
+        let path = store.ticket_path(&ticket.id);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(
+            &path,
+            text.replace("filename: proof.txt", "filename: shots\\proof.txt"),
+        )
+        .unwrap();
+        let registry = hotsheet_ticketing::checkouts::CheckoutRegistry::new(
+            root.path().join("home/checkouts.json"),
+        );
+        registry
+            .register(
+                &checkout_root,
+                Some("names"),
+                None,
+                vec![store_root.clone()],
+            )
+            .unwrap();
+        let backend = CoreBackend::new(store).with_checkout_registry(registry);
+        let tools = tools_list();
+        assert!(
+            tools["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool["name"] == "hotsheet_repair_attachment_names")
+        );
+
+        let missing = call(
+            &backend,
+            "hotsheet_repair_attachment_names",
+            json!({ "checkout": "names", "path": store_root.join("tickets/none.md") }),
+        );
+        assert!(
+            missing["error"]
+                .as_str()
+                .unwrap()
+                .contains("no longer present")
+        );
+
+        let repaired = call(
+            &backend,
+            "hotsheet_repair_attachment_names",
+            json!({ "checkout": "names", "path": path }),
+        );
+        assert_eq!(repaired["refused"], json!([]), "{repaired}");
+        assert_eq!(repaired["repaired"][0]["slug"], ticket.slug);
+        assert_eq!(
+            repaired["repaired"][0]["renames"],
+            json!([{ "from": "shots\\proof.txt", "to": "proof.txt" }])
+        );
+        let reopened = FsStore::open(&store_root).unwrap();
+        assert!(
+            reopened
+                .list_tickets_resilient()
+                .unwrap()
+                .corrupt
+                .is_empty()
+        );
     }
 
     #[test]

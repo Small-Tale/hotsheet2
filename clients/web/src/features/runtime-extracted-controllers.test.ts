@@ -153,6 +153,56 @@ describe('runtime-extracted feature owners (HS2-K7SYHQ)', () => {
     expect(refreshProject).toHaveBeenCalledTimes(1);
   });
 
+  it('corrupt recovery: repairs unsafe attachment names once, reports refusals, and ignores other damage (HS2-39CT3J)', async () => {
+    const unsafe = {
+        store: 's',
+        path: 'tickets/unsafe.md',
+        error_code: 'unsafe_attachment_filename',
+      } as unknown as CorruptTicket,
+      other = { store: 's', path: 'tickets/other.md', error_code: 'invalid_ticket' } as unknown as CorruptTicket,
+      showToast = vi.fn(),
+      refreshProject = vi.fn(async () => undefined),
+      owner = createCorruptTicketRecoveryController({
+        project: () => project('a'),
+        corruptTickets: signal([unsafe, other]),
+        showToast,
+        refreshProject,
+      });
+    await owner.repairCorruptAttachmentNames(corruptTicketKey(other));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    const key = corruptTicketKey(unsafe);
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        repaired: [{ id: '01M4UNSAFE', slug: 'HS2-AAAAAA', renames: [{ from: 'shots\\a.png', to: 'a.png' }] }],
+        refused: [],
+      }),
+    );
+    const first = owner.repairCorruptAttachmentNames(key);
+    expect(owner.corruptRecovery.value[key]).toEqual({ pending: 'names' });
+    await owner.repairCorruptAttachmentNames(key);
+    await first;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/a/checkouts/a/corrupt-tickets/repair-attachment-names');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({ path: 'tickets/unsafe.md' });
+    expect(owner.corruptRecovery.value[key]).toEqual({});
+    expect(showToast).toHaveBeenCalledWith('Repaired attachment names in HS2-AAAAAA.');
+    expect(refreshProject).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ repaired: [], refused: [{ id: null, slug: 'HS2-BBBBBB', reason: 'the new names collide' }] }),
+    );
+    await owner.repairCorruptAttachmentNames(key);
+    expect(owner.corruptRecovery.value[key]).toEqual({ message: 'HS2-BBBBBB: the new names collide', failed: true });
+    expect(showToast).toHaveBeenCalledTimes(1);
+
+    fetchMock.mockResolvedValueOnce(new Response('{"error":"gone"}', { status: 404 }));
+    await owner.repairCorruptAttachmentNames(key);
+    expect(owner.corruptRecovery.value[key]).toEqual({ message: 'gone', failed: true });
+  });
+
   it('terminal names: keeps the local copy until the server accepts, and ignores echoes while pending', async () => {
     const terminalNames = signal<Record<string, string>>({}),
       terminalGroups = signal<TerminalDashboardGroup[]>([

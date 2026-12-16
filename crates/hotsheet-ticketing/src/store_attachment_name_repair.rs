@@ -63,6 +63,81 @@ pub struct AttachmentNameRepairReport {
     pub refused: Vec<RefusedAttachmentTicket>,
 }
 
+pub use hotsheet_model::format::UNSAFE_ATTACHMENT_FILENAME_CODE;
+
+/// The outcome of [`FsStore::repair_corrupt_attachment_names`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CorruptAttachmentNameRepair {
+    /// No corrupt ticket in this store has the named path.
+    NotHere,
+    /// The named ticket is corrupt for a reason this repair does not handle.
+    OtherDamage,
+    /// The store-wide repair ran.
+    Repaired(AttachmentNameRepairReport),
+}
+
+/// The JSON summary the server route and MCP tool return for a repair (HS2-39CT3J).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct AttachmentNameRepairSummary {
+    pub repaired: Vec<RepairedAttachmentSummary>,
+    pub refused: Vec<RefusedAttachmentSummary>,
+}
+
+/// One rewritten ticket in an [`AttachmentNameRepairSummary`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RepairedAttachmentSummary {
+    pub id: String,
+    pub slug: String,
+    pub renames: Vec<AttachmentRenameSummary>,
+}
+
+/// One renamed attachment in a [`RepairedAttachmentSummary`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct AttachmentRenameSummary {
+    pub from: String,
+    pub to: String,
+}
+
+/// One untouched ticket in an [`AttachmentNameRepairSummary`], with the reason.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct RefusedAttachmentSummary {
+    pub id: Option<String>,
+    pub slug: Option<String>,
+    pub reason: String,
+}
+
+impl From<&AttachmentNameRepairReport> for AttachmentNameRepairSummary {
+    fn from(report: &AttachmentNameRepairReport) -> Self {
+        Self {
+            repaired: report
+                .repaired
+                .iter()
+                .map(|ticket| RepairedAttachmentSummary {
+                    id: ticket.id.to_string(),
+                    slug: ticket.slug.clone(),
+                    renames: ticket
+                        .renames
+                        .iter()
+                        .map(|rename| AttachmentRenameSummary {
+                            from: rename.from.clone(),
+                            to: rename.to.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            refused: report
+                .refused
+                .iter()
+                .map(|ticket| RefusedAttachmentSummary {
+                    id: ticket.id.map(|id| id.to_string()),
+                    slug: ticket.slug.clone(),
+                    reason: ticket.reason.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
 /// A planned rename with its resolved payload move.
 struct PlannedRename {
     index: usize,
@@ -116,6 +191,32 @@ impl FsStore {
             }
             Ok(report)
         })
+    }
+
+    /// The repair for one corrupt ticket the app or MCP named by its path (HS2-39CT3J):
+    /// [`CorruptAttachmentNameRepair::NotHere`] when no corrupt ticket in this store has
+    /// that path, [`CorruptAttachmentNameRepair::OtherDamage`] when it is corrupt for any
+    /// other reason, otherwise the store-wide [`Self::repair_unsafe_attachment_names`]
+    /// result. The server route and the serverless MCP backend share this one decision.
+    pub fn repair_corrupt_attachment_names(
+        &self,
+        path: &Path,
+        now: Timestamp,
+    ) -> Result<CorruptAttachmentNameRepair, StoreError> {
+        let listing = self.list_tickets_resilient()?;
+        // A caller may spell the reported path differently (`/var` and `/private/var`).
+        let wanted = hotsheet_sync::paths::canonicalize(path).ok();
+        let Some(corrupt) = listing.corrupt.iter().find(|item| {
+            item.path == path
+                || wanted.is_some() && hotsheet_sync::paths::canonicalize(&item.path).ok() == wanted
+        }) else {
+            return Ok(CorruptAttachmentNameRepair::NotHere);
+        };
+        if corrupt.error_code != UNSAFE_ATTACHMENT_FILENAME_CODE {
+            return Ok(CorruptAttachmentNameRepair::OtherDamage);
+        }
+        self.repair_unsafe_attachment_names(now)
+            .map(CorruptAttachmentNameRepair::Repaired)
     }
 
     /// Repair one ticket file. The inner `Err` is a refusal reason; nothing was written.

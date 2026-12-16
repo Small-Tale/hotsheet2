@@ -4,6 +4,7 @@ import type {
   AiToolDefaults,
   AiToolDescriptor,
   AnnouncerAiSettings,
+  AttachmentNameRepairResult,
   AttachmentRepairBlob,
   AttachmentRepairPlan,
   AttachmentRepairResponse,
@@ -1210,6 +1211,17 @@ const attachmentRepairApplied = shape<Extract<AttachmentRepairResponse, { status
     result: shape('attachment repair heads', { old_head: isString, new_head: isString }).check,
   },
 );
+/** The attachment-name repair result (HS2-39CT3J). */
+export const parseAttachmentNameRepairResult = shape<AttachmentNameRepairResult>('attachment name repair', {
+  repaired: listOf(
+    shape('repaired attachment names', {
+      id: isString,
+      slug: isString,
+      renames: listOf(shape('attachment rename', { from: isString, to: isString }).check),
+    }).check,
+  ),
+  refused: listOf(shape('refused attachment names', { reason: isString }, { id: isString, slug: isString }).check),
+});
 export function parseAttachmentRepairResponse(value: unknown): AttachmentRepairResponse {
   if (!isRecord(value)) return invalid('attachment repair response');
   if (value.status === 'preview') return attachmentRepairPreview(value);

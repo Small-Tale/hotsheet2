@@ -102,12 +102,18 @@ pub enum ParseError {
     UnsafeAttachmentFilename { id: Ulid, reason: &'static str },
 }
 
+/// The [`ParseError::code`] of a ticket that only an unsafe attachment filename keeps
+/// from parsing; the attachment-name repair fixes it in place (HS2-Z8X4XP, HS2-39CT3J).
+pub const UNSAFE_ATTACHMENT_FILENAME_CODE: &str = "unsafe_attachment_filename";
+
 impl ParseError {
     /// Stable machine classification for callers that must distinguish a newer
     /// writer from damaged content. Never show an unsupported schema as corruption.
     pub fn code(&self) -> &'static str {
         match self {
             Self::UnsupportedSchema(_) => "upgrade_required",
+            // HS2-39CT3J: repairable in place by the attachment-name repair (HS2-Z8X4XP).
+            Self::UnsafeAttachmentFilename { .. } => UNSAFE_ATTACHMENT_FILENAME_CODE,
             _ => "invalid_ticket",
         }
     }
@@ -2033,7 +2039,7 @@ mod tests {
                 ),
                 "{bad:?}: {error}"
             );
-            assert_eq!(error.code(), "invalid_ticket");
+            assert_eq!(error.code(), UNSAFE_ATTACHMENT_FILENAME_CODE, "HS2-39CT3J");
             assert!(
                 error
                     .user_message()

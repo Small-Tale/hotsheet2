@@ -13163,6 +13163,143 @@ async fn checkout_ticket_feedback_prefix_projects_as_typed_needs_review_data() {
     assert!(requested["next_cursor"].is_null());
 }
 
+/// HS2-39CT3J: a synced backslash attachment name (HS2-Z8X4XP) is listed as the
+/// repairable `unsafe_attachment_filename` class, and the app can run the same repair as
+/// `hotsheet-cli doctor --repair-attachment-names` through the checkout route.
+#[cfg(unix)]
+#[tokio::test]
+async fn hs2_39ct3j_repairs_unsafe_attachment_names_through_the_checkout_route() {
+    let (primary, state) = state();
+    let checkout = tempfile::tempdir().unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    let app = app(state.with_checkout_registry(registry.path().join("checkouts.json")));
+    let registration = serde_json::json!({
+        "root": checkout.path(), "alias": "names", "stores": [primary.path()]
+    });
+    assert_eq!(
+        app.clone()
+            .oneshot(authed(
+                "POST",
+                "/checkouts",
+                Some(&registration.to_string())
+            ))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::CREATED
+    );
+    let created = body_json(
+        app.clone()
+            .oneshot(authed(
+                "POST",
+                "/checkouts/names/tickets",
+                Some(r#"{"title":"Synthetic names"}"#),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let id = created["qualified_id"].as_str().unwrap().to_string();
+    let uploaded = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/checkouts/names/tickets/{id}/attachments"))
+                .header("x-hotsheet-secret", SECRET)
+                .header("x-hotsheet-filename", "proof.txt")
+                .body(Body::from("synthetic"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(uploaded.status(), StatusCode::CREATED);
+    let ticket_file = walk_markdown(&primary.path().join("tickets"));
+    let text = std::fs::read_to_string(&ticket_file[0]).unwrap();
+    std::fs::write(
+        &ticket_file[0],
+        text.replace("filename: proof.txt", "filename: shots\\proof.txt"),
+    )
+    .unwrap();
+
+    let corrupt = body_json(
+        app.clone()
+            .oneshot(authed("GET", "/checkouts/names/corrupt-tickets", None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let corrupt = corrupt.as_array().unwrap();
+    assert_eq!(corrupt.len(), 1, "{corrupt:?}");
+    assert_eq!(corrupt[0]["error_code"], "unsafe_attachment_filename");
+    let body = serde_json::json!({ "path": corrupt[0]["path"] }).to_string();
+
+    let repair = app
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/checkouts/names/corrupt-tickets/repair-attachment-names",
+            Some(&body),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(repair.status(), StatusCode::OK);
+    let repair = body_json(repair).await;
+    assert_eq!(repair["refused"], serde_json::json!([]));
+    assert_eq!(repair["repaired"][0]["slug"], created["slug"]);
+    assert_eq!(
+        repair["repaired"][0]["renames"],
+        serde_json::json!([{ "from": "shots\\proof.txt", "to": "proof.txt" }])
+    );
+    let after = body_json(
+        app.clone()
+            .oneshot(authed("GET", "/checkouts/names/corrupt-tickets", None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(after, serde_json::json!([]));
+    let read = app
+        .clone()
+        .oneshot(authed(
+            "GET",
+            &format!("/checkouts/names/tickets/{id}"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(read.status(), StatusCode::OK);
+
+    // The repaired ticket is no longer corrupt; a repeated request names nothing present.
+    let again = app
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/checkouts/names/corrupt-tickets/repair-attachment-names",
+            Some(&body),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+
+    // Other damage keeps its own recovery: the route refuses and writes nothing.
+    std::fs::write(&ticket_file[0], "---\nnot a ticket\n").unwrap();
+    let other = app
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/checkouts/names/corrupt-tickets/repair-attachment-names",
+            Some(&body),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(other.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        std::fs::read_to_string(&ticket_file[0]).unwrap(),
+        "---\nnot a ticket\n"
+    );
+}
+
 /// HS2-SY15VS: a synced ticket file whose attachment filename escapes the attachment
 /// directory must not let the checkout attachment routes serve or delete the outside
 /// file, whether the ticket comes back from disk (parse refuses it) or from a cache

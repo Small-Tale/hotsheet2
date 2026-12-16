@@ -9,6 +9,8 @@ import { action } from 'kerfjs/actions';
 export const NAVIGATION_AND_TABS_ACTIONS = {
   revealCorruptTicket: action('reveal-corrupt-ticket'),
   repairCorruptTicket: action('repair-corrupt-ticket'),
+  /** Rename unsafe attachment filenames in the corrupt ticket's store (HS2-39CT3J). */
+  repairCorruptAttachmentNames: action('repair-corrupt-attachment-names'),
   selectCorruptTicket: action('select-corrupt-ticket'),
   setShellMode: action('set-shell-mode'),
   openProjectStats: action('open-project-stats'),

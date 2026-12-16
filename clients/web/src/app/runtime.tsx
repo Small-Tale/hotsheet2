@@ -608,14 +608,15 @@ export async function startHotSheetWebClient(
     developmentSaving = signal<Record<string, boolean>>({}),
     // HS2-N0KNHK: the integration policy that decides whether a selection needs an allowance first.
     integrationReports = signal<Record<string, IntegrationStrategyReport | undefined>>({});
-  const { corruptRecovery, revealCorruptTicket, queueCorruptTicketRepair } = createCorruptTicketRecoveryController({
-    project: () => project(),
-    corruptTickets,
-    showToast: (message) => {
-      showToast(message);
-    },
-    refreshProject: () => refreshProject({ showLoading: false }),
-  });
+  const { corruptRecovery, revealCorruptTicket, queueCorruptTicketRepair, repairCorruptAttachmentNames } =
+    createCorruptTicketRecoveryController({
+      project: () => project(),
+      corruptTickets,
+      showToast: (message) => {
+        showToast(message);
+      },
+      refreshProject: () => refreshProject({ showLoading: false }),
+    });
   const aiFeedbackDialog = signal<AiFeedbackDialogState | undefined>(undefined);
   // The shared in-app confirmation; the desktop webview shows no window.confirm (HS2-6S1346).
   const confirmation = createConfirmation();
@@ -9473,6 +9474,7 @@ export async function startHotSheetWebClient(
     focusDrawerTab,
     revealCorruptTicket,
     queueCorruptTicketRepair,
+    repairCorruptAttachmentNames,
     corruptTickets,
     selectedCorruptKey,
     selectedTicketKeys,

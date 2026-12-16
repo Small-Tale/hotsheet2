@@ -2956,8 +2956,10 @@ fn git_ok_paths(root: &Path, args: &[&str], paths: &[PathBuf]) -> bool {
 #[path = "store_attachment_name_repair.rs"]
 mod attachment_name_repair;
 pub use attachment_name_repair::{
-    AttachmentNameRepairReport, AttachmentRename, RefusedAttachmentTicket,
-    RepairedAttachmentTicket, RepairedPayload,
+    AttachmentNameRepairReport, AttachmentNameRepairSummary, AttachmentRename,
+    AttachmentRenameSummary, CorruptAttachmentNameRepair, RefusedAttachmentSummary,
+    RefusedAttachmentTicket, RepairedAttachmentSummary, RepairedAttachmentTicket, RepairedPayload,
+    UNSAFE_ATTACHMENT_FILENAME_CODE,
 };
 
 #[cfg(test)]

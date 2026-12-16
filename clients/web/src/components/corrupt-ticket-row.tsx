@@ -16,7 +16,7 @@ export function corruptTicketIdentity(ticket: CorruptTicket) {
 }
 
 export interface CorruptTicketRecoveryState {
-  pending?: 'reveal' | 'repair';
+  pending?: 'reveal' | 'repair' | 'names';
   message?: string;
   failed?: boolean;
 }

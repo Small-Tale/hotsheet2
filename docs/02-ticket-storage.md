@@ -270,7 +270,9 @@ project open skips an unparseable file (with a warning) instead of aborting. The
 counts the healthy tickets and surfaces primary-store corrupt files on `/health`
 (`corrupt[]`). For a checkout linked to one or more stores,
 `GET /checkouts/{reference}/corrupt-tickets` aggregates the same diagnostics with store
-attribution (`store`, `store_path`, `path`, optional `id`/`slug`, and `error`) so clients
+attribution (`store`, `store_path`, `path`, optional `id`/`slug`, `error`, and `error_code`:
+`invalid_ticket`, `upgrade_required`, or the in-place repairable `unsafe_attachment_filename`,
+17-ticket-file-format.md, HS2-39CT3J) so clients
 can show them for recovery rather than letting them silently vanish. When a previously
 healthy indexed ticket becomes unparseable, the watcher retains its last healthy cache
 row but still emits a replayable `changed` invalidation; the client's resilient refresh

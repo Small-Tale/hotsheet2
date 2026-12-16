@@ -188,7 +188,9 @@ pub fn regenerate_for_project(
     project_root: &Path,
     path: &Path,
 ) -> Result<usize, StoreError> {
-    let tickets = store.list_tickets()?;
+    // HS2-39CT3J: an unreadable ticket is reported by the corrupt listing, never by failing
+    // the worklist projection (and with it checkout registration or a write).
+    let tickets = store.list_tickets_resilient()?.tickets;
     regenerate_for_project_from_tickets(&tickets, path, project_root, [store.root()])
 }
 
@@ -212,7 +214,7 @@ fn regenerate_with_settings(
     path: &Path,
     settings: &Settings,
 ) -> Result<usize, StoreError> {
-    let tickets = store.list_tickets()?;
+    let tickets = store.list_tickets_resilient()?.tickets;
     regenerate_tickets_with_settings(&tickets, path, settings)
 }
 
@@ -246,7 +248,7 @@ pub fn regenerate_checkout(checkout: &Checkout) -> Result<usize, StoreError> {
         // HS2-726EXJ: only an admitted ticket source contributes to the worklist.
         let store =
             FsStore::open_admitted(&source.locator, crate::store_git::StoreRole::TicketSource)?;
-        for ticket in store.list_tickets()? {
+        for ticket in store.list_tickets_resilient()?.tickets {
             match by_id.get(&ticket.id) {
                 Some(existing) if existing.status != Status::Moved => {}
                 _ => {
@@ -413,6 +415,39 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = FsStore::init_git(dir.path(), &crate::store::StoreMetadata::new("HS")).unwrap();
         (dir, store)
+    }
+
+    /// HS2-39CT3J: one unreadable ticket never fails the worklist projection. Checkout
+    /// registration regenerates it, so a strict read made such a project impossible to open
+    /// and its repair impossible to reach.
+    #[test]
+    fn hs2_39ct3j_worklist_skips_an_unreadable_ticket() {
+        let (dir, store) = store();
+        let healthy = create(
+            &store,
+            Ulid::new(),
+            "HS",
+            ts("1"),
+            NewTicket {
+                title: "Healthy queued work".into(),
+                up_next: true,
+                ..NewTicket::default()
+            },
+        )
+        .unwrap();
+        let broken = store.ticket_path(&Ulid::new());
+        std::fs::create_dir_all(broken.parent().unwrap()).unwrap();
+        std::fs::write(&broken, "---\nnot a ticket\n").unwrap();
+        assert_eq!(store.list_tickets_resilient().unwrap().corrupt.len(), 1);
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let path = project.join(CHECKOUT_WORKLIST);
+        assert_eq!(regenerate_for_project(&store, &project, &path).unwrap(), 1);
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains(&healthy.slug)
+        );
     }
 
     #[test]

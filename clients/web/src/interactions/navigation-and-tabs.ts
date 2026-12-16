@@ -46,6 +46,7 @@ export interface NavigationAndTabInteractionsDependencies {
   readonly focusDrawerTab: (projectId: string, id: string) => void;
   readonly revealCorruptTicket: (key: string) => Promise<void>;
   readonly queueCorruptTicketRepair: (key: string) => Promise<void>;
+  readonly repairCorruptAttachmentNames: (key: string) => Promise<void>;
   readonly corruptTickets: Signal<CorruptTicket[]>;
   readonly selectedCorruptKey: Signal<string | undefined>;
   readonly selectedTicket: Signal<FullTicket | null>;
@@ -88,6 +89,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
     focusDrawerTab,
     revealCorruptTicket,
     queueCorruptTicketRepair,
+    repairCorruptAttachmentNames,
     corruptTickets,
     selectedCorruptKey,
     selectedTicket,
@@ -181,6 +183,17 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
     delegate(document.body, 'click', NAVIGATION_AND_TABS_ACTIONS.repairCorruptTicket.selector, (_event, target) => {
       void queueCorruptTicketRepair(data(target).corruptKey!);
     }),
+  );
+  lifetime.add(
+    delegate(
+      document.body,
+      'click',
+      NAVIGATION_AND_TABS_ACTIONS.repairCorruptAttachmentNames.selector,
+      (_event, target) => {
+        const key = data(target).corruptKey;
+        if (key) void repairCorruptAttachmentNames(key);
+      },
+    ),
   );
   lifetime.add(
     delegate(document.body, 'click', NAVIGATION_AND_TABS_ACTIONS.selectCorruptTicket.selector, (_event, target) => {

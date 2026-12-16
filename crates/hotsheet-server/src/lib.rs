@@ -177,8 +177,9 @@ use routes::checkouts::{
     get_checkout_ticket_usage, initialize_checkout_repository, list_checkout_corrupt_tickets,
     list_checkout_tickets, list_checkouts, open_checkout_code_review,
     open_checkout_repository_review, open_project, prewarm_corrupt_tickets, register_checkout,
-    relink_checkout_git_source, remove_checkout_route, remove_checkout_source, resolve_checkout,
-    set_checkout_default_source, set_checkout_source_color, set_checkout_source_ticket_prefix,
+    relink_checkout_git_source, remove_checkout_route, remove_checkout_source,
+    repair_corrupt_ticket_attachment_names, resolve_checkout, set_checkout_default_source,
+    set_checkout_source_color, set_checkout_source_ticket_prefix,
 };
 use routes::claims::{
     claim_checkout_next_ticket, claim_checkout_ticket, claim_next_ticket, claim_ticket,
@@ -2463,6 +2464,10 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/checkouts/{reference}/corrupt-tickets/repair",
             post(create_corrupt_ticket_repair),
+        )
+        .route(
+            "/checkouts/{reference}/corrupt-tickets/repair-attachment-names",
+            post(repair_corrupt_ticket_attachment_names),
         )
         .route(
             "/checkouts/{reference}/tickets/{id}",

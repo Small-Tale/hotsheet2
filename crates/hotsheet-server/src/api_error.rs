@@ -187,7 +187,7 @@ pub(crate) fn request_creator(
 /// HS2-Z8X4XP: a ticket whose stored attachment filename is not one safe path
 /// component. The stored state, not the request, is wrong, so it is a 409 the client
 /// can explain, naming the headless repair.
-pub(crate) const UNSAFE_ATTACHMENT_FILENAME_CODE: &str = "unsafe_attachment_filename";
+pub(crate) use hotsheet_ticketing::UNSAFE_ATTACHMENT_FILENAME_CODE;
 
 fn unsafe_attachment_filename(e: &StoreError) -> bool {
     matches!(

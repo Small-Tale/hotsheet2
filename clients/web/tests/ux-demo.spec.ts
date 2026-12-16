@@ -757,7 +757,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['connection-details-dialog', 1],
     // HS2-DBQSWB adds the targeted card a Show Request link focuses.
     ['notification-card', 7],
-    ['corrupt-ticket-inspector', 3],
+    ['corrupt-ticket-inspector', 4], // HS2-39CT3J added the unsafe attachment filename example
     ['halted-session-popup', 1],
     ['content-transition', 2],
     ['repository-status-popover', 1],

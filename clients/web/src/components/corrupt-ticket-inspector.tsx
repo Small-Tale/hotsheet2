@@ -8,7 +8,7 @@ import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { Row } from '@kerfjs/ui/row';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
-import { Bot, FileWarning, FolderOpen, RefreshCw } from 'lucide';
+import { Bot, FileWarning, FolderOpen, RefreshCw, Wrench } from 'lucide';
 
 import type { CorruptTicket } from '../api';
 import { hostActionsAvailableHere, hostOnlyDisabledReason } from '../host-only-actions';
@@ -35,6 +35,20 @@ function RecoveryActions({
   const key = corruptTicketKey(ticket);
   return (
     <>
+      {ticket.error_code === 'unsafe_attachment_filename' && (
+        <Button
+          tone={'danger'}
+          emphasis="primary"
+          size="compact"
+          type="button"
+          action={NAVIGATION_AND_TABS_ACTIONS.repairCorruptAttachmentNames.value}
+          disabled={Boolean(recovery?.pending)}
+          rootAttributes={{ 'data-corrupt-key': key }}
+          icon={<LucideIcon icon={Wrench} name="wrench" size="s" />}
+        >
+          {recovery?.pending === 'names' ? 'Repairing…' : 'Repair Attachment Names'}
+        </Button>
+      )}
       <Button
         tone={'danger'}
         emphasis="secondary"

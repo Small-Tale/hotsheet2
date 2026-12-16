@@ -289,6 +289,14 @@ The repair is idempotent: it finishes an interrupted repair whose payload alread
 a second run reports nothing to repair. The server maps the unsafe-name error to `409` with
 code `unsafe_attachment_filename` and the same fix, never a catch-all `500`.
 
+The corrupt-ticket listing reports such a ticket with `error_code: unsafe_attachment_filename`
+rather than `invalid_ticket` (HS2-39CT3J). The app's ticket recovery panel then offers
+**Repair Attachment Names**, which calls `POST /checkouts/{reference}/corrupt-tickets/repair-attachment-names`
+with the listed path. MCP `hotsheet_repair_attachment_names` does the same with or without a
+running server. Both run this same store-wide repair on the store holding that ticket, refuse a
+ticket corrupt for any other reason with `409`, and return each repaired ticket's renames and
+each refused ticket's reason.
+
 HS2-6FP1KT adds four optional, backward-compatible provenance fields: opaque `batch_id`,
 human-authored `batch_label`, `actor` (`identity`, `display_name`, and
 `role: human|ai|system|unknown`), and `purpose: problem_evidence|correctness_evidence|reference|other`.

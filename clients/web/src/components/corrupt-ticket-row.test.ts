@@ -43,6 +43,21 @@ describe('CorruptTicketRow', () => {
     expect(markup).toContain('data-component="corrupt-ticket-inspector-header"');
   });
 
+  it('offers the attachment-name repair only for that repairable class (HS2-39CT3J)', () => {
+    const unsafe = { ...corrupt, error_code: 'unsafe_attachment_filename' as const };
+    const markup = String(CorruptTicketInspector({ ticket: unsafe }));
+    expect(markup).toContain('data-action="repair-corrupt-attachment-names"');
+    expect(markup).toContain('Repair Attachment Names');
+    expect(markup).toContain('data-lucide="wrench"');
+    expect(markup).toContain('data-action="reveal-corrupt-ticket"');
+    expect(markup).toContain('Attempt AI repair');
+    expect(String(CorruptTicketInspector({ ticket: unsafe, recovery: { pending: 'names' } }))).toContain('Repairing…');
+    for (const code of [undefined, 'invalid_ticket', 'upgrade_required'] as const)
+      expect(String(CorruptTicketInspector({ ticket: { ...corrupt, error_code: code } }))).not.toContain(
+        'repair-corrupt-attachment-names',
+      );
+  });
+
   it('falls back through id, filename, and a generic label', () => {
     expect(corruptTicketIdentity({ ...corrupt, slug: undefined })).toBe('01M1');
     expect(corruptTicketIdentity({ ...corrupt, slug: undefined, id: undefined })).toBe('01M1.md');

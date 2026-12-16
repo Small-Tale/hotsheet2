@@ -8,7 +8,7 @@ mod removal;
 pub(crate) use attachment_repair::checkout_attachment_repair;
 pub(crate) use listing::{
     TRUNCATED_HEADER, create_corrupt_ticket_repair, list_checkout_corrupt_tickets,
-    list_checkout_tickets, prewarm_corrupt_tickets,
+    list_checkout_tickets, prewarm_corrupt_tickets, repair_corrupt_ticket_attachment_names,
 };
 pub(crate) use removal::remove_checkout_route;
 

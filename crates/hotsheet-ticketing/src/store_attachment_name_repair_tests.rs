@@ -409,3 +409,56 @@ fn hs2_z8x4xp_leaves_healthy_and_otherwise_corrupt_tickets_alone() {
         PAYLOAD
     );
 }
+
+/// HS2-39CT3J: the app and MCP name one corrupt ticket by its listed path. The listing
+/// classifies it, and the shared decision repairs only that class.
+#[test]
+fn hs2_39ct3j_repairs_a_named_unsafe_attachment_ticket_and_refuses_other_damage() {
+    let (_dir, store) = temp_store();
+    let (name, repaired_name) = movable_unsafe_name();
+    let path = sync_in(&store, vec![attachment(ATTACHMENT, &name)]);
+    put(&nested(&store, ATTACHMENT, &name), PAYLOAD);
+    let listing = store.list_tickets_resilient().unwrap();
+    assert_eq!(
+        listing.corrupt[0].error_code, UNSAFE_ATTACHMENT_FILENAME_CODE,
+        "the listing names the repairable class, not invalid_ticket"
+    );
+
+    assert_eq!(
+        store
+            .repair_corrupt_attachment_names(&store.root().join("tickets/elsewhere.md"), now())
+            .unwrap(),
+        CorruptAttachmentNameRepair::NotHere
+    );
+
+    let CorruptAttachmentNameRepair::Repaired(report) =
+        store.repair_corrupt_attachment_names(&path, now()).unwrap()
+    else {
+        panic!("the named unsafe-attachment ticket is repaired");
+    };
+    let summary = AttachmentNameRepairSummary::from(&report);
+    assert_eq!(summary.repaired.len(), 1);
+    assert_eq!(summary.repaired[0].renames[0].from, name);
+    assert_eq!(summary.repaired[0].renames[0].to, repaired_name);
+    assert!(summary.refused.is_empty());
+    assert!(store.list_tickets_resilient().unwrap().corrupt.is_empty());
+    let json = serde_json::to_value(&summary).unwrap();
+    assert_eq!(
+        json["repaired"][0]["slug"],
+        derive_slug(&ulid(TICKET), "HS")
+    );
+
+    // A repaired ticket is no longer corrupt, so naming it again finds nothing.
+    assert_eq!(
+        store.repair_corrupt_attachment_names(&path, now()).unwrap(),
+        CorruptAttachmentNameRepair::NotHere
+    );
+
+    // Damage of another kind is left to its own recovery, with no write.
+    fs::write(&path, "---\nnot a ticket\n").unwrap();
+    assert_eq!(
+        store.repair_corrupt_attachment_names(&path, now()).unwrap(),
+        CorruptAttachmentNameRepair::OtherDamage
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "---\nnot a ticket\n");
+}

@@ -23,7 +23,10 @@ use hotsheet_ticketing::corrupt_repair::{
 use hotsheet_ticketing::project_time_zone::{ProjectTimeZone, project_time_zone};
 use hotsheet_ticketing::search_expression::{CheckoutSearchContext, CommitReferences, SearchTerm};
 use hotsheet_ticketing::wire::TicketRow;
-use hotsheet_ticketing::{ProviderError, TicketProvider, auto_context, checkout_page};
+use hotsheet_ticketing::{
+    AttachmentNameRepairSummary, CorruptAttachmentNameRepair, ProviderError, TicketProvider,
+    auto_context, checkout_page,
+};
 use serde::{Deserialize, Serialize};
 use std::path::Path as FsPath;
 use std::sync::Arc;
@@ -694,6 +697,55 @@ fn repair_corrupt_ticket(
             ),
         };
         return Ok((status, Json(ticket)).into_response());
+    }
+    Err(ApiError::new(
+        StatusCode::NOT_FOUND,
+        "The corrupt ticket is no longer present in this checkout.",
+    ))
+}
+
+/// Run the headless `hotsheet-cli doctor --repair-attachment-names` workflow
+/// (HS2-Z8X4XP) on the Git ticket store holding one corrupt ticket whose only damage is
+/// an unsafe attachment filename (HS2-39CT3J). The repair is transactional and
+/// idempotent and touches only tickets that fail for that reason, so naming one ticket
+/// repairs every such ticket in its store.
+pub(crate) async fn repair_corrupt_ticket_attachment_names(
+    State(state): State<AppState>,
+    Path(reference): Path<String>,
+    Json(req): Json<CorruptTicketRepairReq>,
+) -> Result<Json<AttachmentNameRepairSummary>, ApiError> {
+    tokio::task::spawn_blocking(move || repair_attachment_names(&state, &reference, &req))
+        .await
+        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+        .map(Json)
+}
+
+fn repair_attachment_names(
+    state: &AppState,
+    reference: &str,
+    req: &CorruptTicketRepairReq,
+) -> Result<AttachmentNameRepairSummary, ApiError> {
+    for (_, entry) in checkout_entries(state, reference)? {
+        let report = match entry
+            .store
+            .repair_corrupt_attachment_names(FsPath::new(&req.path), now())?
+        {
+            CorruptAttachmentNameRepair::NotHere => continue,
+            CorruptAttachmentNameRepair::OtherDamage => {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "This ticket is not damaged by an unsafe attachment filename; use its other recovery.",
+                ));
+            }
+            CorruptAttachmentNameRepair::Repaired(report) => report,
+        };
+        // Each rewritten file is a normal ticket again; announce it like any update.
+        for ticket in &report.repaired {
+            if let Ok(updated) = entry.store.read_ticket(&ticket.id) {
+                state.changed_in(&entry, "updated", &updated);
+            }
+        }
+        return Ok(AttachmentNameRepairSummary::from(&report));
     }
     Err(ApiError::new(
         StatusCode::NOT_FOUND,

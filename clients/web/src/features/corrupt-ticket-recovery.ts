@@ -54,5 +54,24 @@ export function createCorruptTicketRecoveryController(dependencies: CorruptTicke
       setCorruptRecovery(key, { message: errorText(reason), failed: true });
     }
   }
-  return { corruptRecovery, revealCorruptTicket, queueCorruptTicketRepair };
+  /** Run the attachment-name repair a listed unsafe filename allows (HS2-39CT3J). */
+  async function repairCorruptAttachmentNames(key: string) {
+    const current = project(),
+      ticket = corruptTickets.value.find((item) => corruptTicketKey(item) === key),
+      recovery = corruptRecovery.peek();
+    if (!current || ticket?.error_code !== 'unsafe_attachment_filename') return;
+    if (Object.hasOwn(recovery, key) && recovery[key].pending) return;
+    setCorruptRecovery(key, { pending: 'names' });
+    try {
+      const result = await new Api(current.apiPath).repairCorruptAttachmentNames(current.id, ticket.path);
+      const refused = result.refused.map((item) => `${item.slug ?? item.id ?? 'A ticket'}: ${item.reason}`);
+      setCorruptRecovery(key, refused.length ? { message: refused.join(' '), failed: true } : {});
+      const repaired = result.repaired.map((item) => item.slug);
+      if (repaired.length) showToast(`Repaired attachment names in ${repaired.join(', ')}.`);
+      if (project()?.id === current.id) await refreshProject();
+    } catch (reason) {
+      setCorruptRecovery(key, { message: errorText(reason), failed: true });
+    }
+  }
+  return { corruptRecovery, revealCorruptTicket, queueCorruptTicketRepair, repairCorruptAttachmentNames };
 }

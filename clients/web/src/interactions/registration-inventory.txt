@@ -86,6 +86,7 @@ navigation-and-tabs	wireTabBars	document.body
 navigation-and-tabs	delegate	document.body	'keydown'	'[role="tab"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="reveal-corrupt-ticket"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="repair-corrupt-ticket"]'
+navigation-and-tabs	delegate	document.body	'click'	'[data-action="repair-corrupt-attachment-names"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="select-corrupt-ticket"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="set-shell-mode"]'
 navigation-and-tabs	delegate	document.body	'click'	'[data-action="select-terminal-rail-project"]'
