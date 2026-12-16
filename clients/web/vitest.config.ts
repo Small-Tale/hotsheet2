@@ -89,6 +89,10 @@ export default defineConfig({
         test: {
           name: 'dom-pilot',
           environment: 'jsdom',
+          // HS2-G17TP9: Node 25+ defines a global `localStorage` getter that is `undefined` without
+          // `--localstorage-file`, and it shadows jsdom's storage. Keep jsdom's on every Node; on the
+          // pinned Node 22 (`.nvmrc`) the flag is already the default.
+          execArgv: ['--no-experimental-webstorage'],
           include: ['src/**/*.dom.test.ts'],
           sequence: { groupOrder: 1 },
         },
