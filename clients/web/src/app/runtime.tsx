@@ -4901,8 +4901,12 @@ export async function startHotSheetWebClient(
     });
   });
   // HS2-J89JC7: the Orchestration view's timeline stream, selection, kick-off and run controls.
+  // HS2-MA5VQA, HS2-PYP3P1: the channels are created further down; the Orchestration view and the
+  // target lines ask only once a project opens or shows.
+  const realtimeChannelsRef: { current?: RealtimeChannels } = {};
   const orchestrationView = createOrchestrationViewController({
     project,
+    timelineChannel: (current) => realtimeChannelsRef.current?.get(current.apiPath, 'tickets'),
     viewMode,
     fallbackViewMode: () => ticketViewMode.value,
     orchestrationViewMode,
@@ -4948,7 +4952,6 @@ export async function startHotSheetWebClient(
   // HS2-S3FKJ7: a target project's List and Columns show the orchestration line of the tickets an
   // orchestration project on this machine plans, also when the project is a remote tab (HS2-3D8D6V).
   // HS2-PYP3P1: the channels are created further down; the lines follow them only once a project shows.
-  const realtimeChannelsRef: { current?: RealtimeChannels } = {};
   const orchestrationTargetLines = createOrchestrationTargetLines({
     shown: computed(() =>
       shellMode.value === 'project' && (viewMode.value === 'list' || viewMode.value === 'board')

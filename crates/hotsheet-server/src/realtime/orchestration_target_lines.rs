@@ -33,9 +33,6 @@ const REMOTE_WIRE_PREFIX: &str = "orchestration_remote_target_lines:";
 const PRIVATE_PREFIX: &str = "\0orchestration_target_lines:";
 const REMOTE_PRIVATE_PREFIX: &str = "\0orchestration_remote_target_lines:";
 
-/// What a scoped connection may follow on the `tickets` channel.
-pub(super) const AVAILABLE: &[&str] = &[TOPIC, REMOTE_TOPIC];
-
 /// How long one producer read waits for the lines to change. A reader whose last follower left
 /// ends after at most this wait.
 const READ_WAIT_MS: u64 = 15_000;
@@ -47,6 +44,20 @@ const LAST_RETRY: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Scope {
     checkout: String,
+}
+
+impl Scope {
+    /// The verified checkout id. HS2-MA5VQA's timeline follows the same scope.
+    pub(super) fn checkout(&self) -> &str {
+        &self.checkout
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test(checkout: &str) -> Self {
+        Self {
+            checkout: checkout.to_owned(),
+        }
+    }
 }
 
 pub(super) fn is_private(topic: &str) -> bool {

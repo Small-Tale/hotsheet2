@@ -7,7 +7,8 @@
 
 use super::{
     ChannelHub, ChannelName, ClientMessage, Cursor, Delta, REALTIME_PROTOCOL, ServerMessage,
-    Topics, host_notifications, host_permissions, orchestration_target_lines, systems_capacity,
+    Topics, host_notifications, host_permissions, orchestration_target_lines,
+    orchestration_timeline, systems_capacity,
 };
 use crate::{AppState, host_health};
 use axum::Extension;
@@ -89,13 +90,13 @@ pub(crate) async fn channel_socket(
     };
     let access = access.map(|Extension(access)| access);
     let capacity_scope = systems_capacity::scope(&state, channel, &params).await;
-    // HS2-PYP3P1: target lines are machine-local, so only this machine's secret follows them.
+    // HS2-PYP3P1, HS2-MA5VQA: target lines and the timeline are machine-local, so only this
+    // machine's secret follows them.
     let machine = local
         && !access
             .as_ref()
             .is_some_and(crate::tls::CertificateAccess::certified);
-    let target_lines_scope =
-        orchestration_target_lines::scope(&state, channel, &params, machine).await;
+    let target_lines_scope = tickets_checkout_scope(&state, channel, &params, machine).await;
     ws.on_upgrade(move |socket| async move {
         let remote = (!local).then_some(headers);
         // HS2-KY2BV7: a device certificate's socket ends once it is revoked or denied.
@@ -185,10 +186,15 @@ impl<'a> Connection<'a> {
     /// Follow `topics` from now on; producers see the change in the hub's demand.
     fn set_topics(&mut self, topics: Topics) {
         self.hub.demand().release(self.hub_topics.iter());
-        self.hub_topics = orchestration_target_lines::hub_topics(
-            scoped_topics(&topics, self.capacity_scope.as_deref()),
+        let checkout = self.target_lines_scope.as_ref();
+        self.hub_topics = orchestration_timeline::hub_topics(
+            orchestration_target_lines::hub_topics(
+                scoped_topics(&topics, self.capacity_scope.as_deref()),
+                &topics,
+                checkout,
+            ),
             &topics,
-            self.target_lines_scope.as_ref(),
+            checkout,
         );
         self.hub.demand().hold(self.hub_topics.iter());
         self.topics = topics;
@@ -245,8 +251,11 @@ impl<'a> Connection<'a> {
             self.recheck_remote()?;
         }
         self.set_topics(Topics::new(topics).map_err(refuse)?);
-        self.seen = orchestration_target_lines::hub_seen(
-            scoped_seen(seen, self.capacity_scope.as_deref()),
+        self.seen = orchestration_timeline::hub_seen(
+            orchestration_target_lines::hub_seen(
+                scoped_seen(seen, self.capacity_scope.as_deref()),
+                self.target_lines_scope.as_ref(),
+            ),
             self.target_lines_scope.as_ref(),
         );
         // Subscribe before reading, so a publish in between wakes the loop below.
@@ -284,7 +293,8 @@ impl<'a> Connection<'a> {
                     self.deliver(delta).await?;
                 }
                 changed = scoped_latest_wake.changed(), if wants_scoped_latest(&self.topics, self.capacity_scope.as_deref())
-                    || orchestration_target_lines::wanted(&self.topics, self.target_lines_scope.as_ref()) => {
+                    || orchestration_target_lines::wanted(&self.topics, self.target_lines_scope.as_ref())
+                    || orchestration_timeline::wanted(&self.topics, self.target_lines_scope.as_ref()) => {
                     if changed.is_err() {
                         return Ok(());
                     }
@@ -455,13 +465,34 @@ const CHECKOUT_HOST_TOPICS: &[&str] = &[
     host_health::SNAPSHOT_TOPIC,
 ];
 
+/// What a verified checkout's `tickets` connection may follow (HS2-PYP3P1, HS2-MA5VQA).
+const CHECKOUT_TICKETS_TOPICS: &[&str] = &[
+    orchestration_target_lines::TOPIC,
+    orchestration_target_lines::REMOTE_TOPIC,
+    orchestration_timeline::TOPIC,
+];
+
 fn available_topics(
     scope: Option<&str>,
     target_lines: Option<&orchestration_target_lines::Scope>,
 ) -> Option<&'static [&'static str]> {
     scope
         .map(|_| CHECKOUT_HOST_TOPICS)
-        .or_else(|| target_lines.map(|_| orchestration_target_lines::AVAILABLE))
+        .or_else(|| target_lines.map(|_| CHECKOUT_TICKETS_TOPICS))
+}
+
+/// HS2-PYP3P1's verified checkout scope on the `tickets` channel, which the target lines and the
+/// orchestration timeline (HS2-MA5VQA) share. A verified scope starts both demand-driven
+/// producers; each reads only while a follower wants one of its private topics.
+async fn tickets_checkout_scope(
+    state: &AppState,
+    channel: ChannelName,
+    params: &[(String, String)],
+    machine: bool,
+) -> Option<orchestration_target_lines::Scope> {
+    let scope = orchestration_target_lines::scope(state, channel, params, machine).await?;
+    orchestration_timeline::ensure_producer(state);
+    Some(scope)
 }
 
 async fn scope_ordered_events(state: &AppState, scope: Option<&str>, delta: Delta) -> Delta {
@@ -549,6 +580,8 @@ fn scoped_seen(mut seen: HashMap<String, u64>, scope: Option<&str>) -> HashMap<S
 fn public_latest_topic(private_topic: &str) -> Option<String> {
     if private_topic.starts_with(systems_capacity::PRIVATE_PREFIX) {
         Some(systems_capacity::TOPIC.to_owned())
+    } else if orchestration_timeline::is_private(private_topic) {
+        Some(orchestration_timeline::TOPIC.to_owned())
     } else if private_topic == host_health::PRIVATE_SNAPSHOT_TOPIC {
         Some(host_health::SNAPSHOT_TOPIC.to_owned())
     } else {
@@ -738,8 +771,7 @@ pub(crate) async fn channel_poll(
     let hub = state.realtime.hub(channel);
     let capacity_scope = systems_capacity::scope(&state, channel, &params).await;
     let machine = local && certificate.is_none();
-    let target_lines_scope =
-        orchestration_target_lines::scope(&state, channel, &params, machine).await;
+    let target_lines_scope = tickets_checkout_scope(&state, channel, &params, machine).await;
     if capacity_scope.is_some()
         && let Some(denial) = poll_denial(&state, &headers, local, access.as_ref())
     {
@@ -749,22 +781,39 @@ pub(crate) async fn channel_poll(
     let wants_capacity = wants_capacity(&request.topics, scope);
     let target_lines = target_lines_scope.as_ref();
     let wants_scoped_latest = wants_scoped_latest(&request.topics, scope)
-        || orchestration_target_lines::wanted(&request.topics, target_lines);
-    let topics = orchestration_target_lines::hub_topics(
-        scoped_topics(&request.topics, scope),
+        || orchestration_target_lines::wanted(&request.topics, target_lines)
+        || orchestration_timeline::wanted(&request.topics, target_lines);
+    let topics = orchestration_timeline::hub_topics(
+        orchestration_target_lines::hub_topics(
+            scoped_topics(&request.topics, scope),
+            &request.topics,
+            target_lines,
+        ),
         &request.topics,
         target_lines,
     );
-    let seen = orchestration_target_lines::hub_seen(scoped_seen(request.seen, scope), target_lines);
+    let seen = orchestration_timeline::hub_seen(
+        orchestration_target_lines::hub_seen(scoped_seen(request.seen, scope), target_lines),
+        target_lines,
+    );
     // A long poll has no connection between requests: its topics stay wanted for its wait.
     hub.demand().touch(request.topics.iter(), request.wait);
     let _capacity_demand = capacity_scope
         .as_ref()
         .filter(|_| wants_capacity)
         .map(|topic| systems_capacity::PollDemand::hold(hub.demand(), topic));
-    // HS2-PYP3P1: each followed target-lines topic keeps its reader for this poll plus the linger.
-    let target_lines_topics = orchestration_target_lines::private_topics(&topics);
-    let _target_lines_demand: Vec<_> = target_lines_topics
+    // HS2-PYP3P1, HS2-MA5VQA: each followed target-lines or timeline topic keeps its reader for
+    // this poll plus the linger.
+    let checkout_topics: Vec<String> = orchestration_target_lines::private_topics(&topics)
+        .into_iter()
+        .chain(
+            topics
+                .iter()
+                .filter(|topic| orchestration_timeline::is_private(topic))
+                .cloned(),
+        )
+        .collect();
+    let _checkout_demand: Vec<_> = checkout_topics
         .iter()
         .map(|topic| systems_capacity::PollDemand::hold(hub.demand(), topic))
         .collect();

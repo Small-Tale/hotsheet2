@@ -30,6 +30,8 @@ export function orchestrationRemoteTargetLinesTopic(registration: string, checko
 export function isOrchestrationTargetLinesTopic(topic: string): boolean {
   return topic === ORCHESTRATION_TARGET_LINES_TOPIC || topic.startsWith(`${ORCHESTRATION_REMOTE_TARGET_LINES_TOPIC}:`);
 }
+/** HS2-MA5VQA: the checkout-bound orchestration timeline on the `tickets` channel. */
+export const ORCHESTRATION_TIMELINE_TOPIC = 'orchestration_timeline';
 
 export type RealtimeChannelName = 'tickets' | 'host' | 'terminal';
 

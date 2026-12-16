@@ -243,7 +243,8 @@ describe('terminal WebSocket bridge', () => {
         () => undefined,
       ),
     ).resolves.toBeUndefined();
-    // HS2-PYP3P1: the tickets channel keeps the session's own checkout for its target lines; the terminal has none.
+    // HS2-PYP3P1, HS2-MA5VQA: the tickets channel keeps the session's own checkout for its target lines and
+    // orchestration timeline; the terminal has none.
     const session = () => 'ws://127.0.0.1:1/ws/sync?secret=server-only&checkout=p&client=tab';
     await expect(
       browserProjectWebSocketTarget('/__hotsheet/project-api/p/rt/tickets/ws?checkout=other', () => undefined, session),

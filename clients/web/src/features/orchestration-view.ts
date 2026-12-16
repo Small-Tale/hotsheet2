@@ -61,6 +61,7 @@ import {
 } from '../orchestration-templates';
 import type { OrchestrationTimeline } from '../orchestration-timeline';
 import { findTimelineItem } from '../orchestration-timeline-board';
+import { type OrchestrationTimelineChannel, startOrchestrationTimelineFeed } from '../orchestration-timeline-feed';
 import {
   type EventField,
   fixedInputsToSend,
@@ -287,25 +288,13 @@ export function createServerPlanner(options: {
   };
 }
 
-export interface OrchestrationTimelineClient {
-  orchestrationTimeline: (checkout: string, after?: string, signal?: AbortSignal) => Promise<OrchestrationTimeline>;
-}
+export type { OrchestrationTimelineClient } from '../orchestration-timeline-feed';
 
-/** One cursor long poll of a project's timeline. Failures back off; stopping aborts the open read. */
-export function startOrchestrationTimelineStream(options: {
-  client: OrchestrationTimelineClient;
-  checkout: string;
-  onTimeline: (timeline: OrchestrationTimeline) => void;
-  onError: (error: unknown) => void;
-  delay?: (ms: number, signal: AbortSignal) => Promise<void>;
-}): () => void {
-  return startVersionedLongPoll({
-    read: (after, signal) => options.client.orchestrationTimeline(options.checkout, after, signal),
-    onValue: options.onTimeline,
-    onError: options.onError,
-    delay: options.delay,
-  });
-}
+/**
+ * A project's timeline: the `tickets` channel's latest values where the host offers them (HS2-MA5VQA),
+ * otherwise one cursor long poll. Failures back off; stopping aborts the open read.
+ */
+export const startOrchestrationTimelineStream = startOrchestrationTimelineFeed;
 
 export interface OrchestrationViewDependencies {
   readonly project: () => Project | undefined;
@@ -346,6 +335,8 @@ export interface OrchestrationViewDependencies {
   readonly pendingOrchestratorRequests?: () => readonly PendingOrchestratorAsk[];
   /** HS2-JGFPG4 seam: the bounded backoff's wait between retries of a transient failure. */
   readonly delay?: BackoffDelay;
+  /** HS2-MA5VQA: the project's `tickets` channel, which pushes the timeline where its host offers it. */
+  readonly timelineChannel?: (project: Project) => OrchestrationTimelineChannel | undefined;
 }
 
 /** HS2-A4RVYA: how long typing in a template input pauses before the summary is read again. */
@@ -672,9 +663,11 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
         },
       });
       labelReader = reader;
+      const timelineChannel = dependencies.timelineChannel?.(current);
       streamStop = startOrchestrationTimelineStream({
         client: clientFor(current),
         checkout: current.id,
+        ...(timelineChannel ? { channel: timelineChannel } : {}),
         onTimeline: (view) => {
           if (run !== generation) return;
           batch(() => {

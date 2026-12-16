@@ -2,11 +2,14 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { expect, type Page, test } from '@playwright/test';
+import WebSocket from 'ws';
 
+import { isRecord, tryParseJson } from '../src/json-value';
+import { ORCHESTRATION_TIMELINE_TOPIC } from '../src/realtime-protocol';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { resizeTo, syntheticTool, visibleShare } from './orchestration-real-fixtures';
 import { setLeftRail } from './project-sidebar-layout';
-import { proxyFetch, realTicketServer } from './real-ticket-server';
+import { openUpstreamSocket, proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
 /**
@@ -1360,6 +1363,115 @@ test('HS2-EX594V the view warns while a multi-site project’s home site is unav
     });
     await expect(banners).toHaveCount(0, { timeout: 30_000 });
     await expect(view.locator(`[data-ticket-slug="${plan.first.slug}"]`)).toBeVisible();
+  } finally {
+    await server.stop(page);
+  }
+});
+
+/**
+ * HS2-MA5VQA: proxy the page's `tickets` channel socket to the real server with the project's checkout, as the
+ * project bridge does, counting connections and orchestration timeline frames.
+ */
+async function proxyTicketsChannel(page: Page, server: Server) {
+  const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+  const target = new URL('/rt/tickets/ws', server.url);
+  target.protocol = 'ws:';
+  target.searchParams.set('secret', server.secret);
+  target.searchParams.set('checkout', server.checkoutId);
+  const upstreams = new Set<WebSocket>();
+  let opened = 0;
+  let timelineFrames = 0;
+  await page.routeWebSocket(
+    (url) => url.pathname === `${apiPath}/rt/tickets/ws`,
+    (socket) => {
+      const peer = openUpstreamSocket(socket, target);
+      if (!peer) return;
+      opened++;
+      upstreams.add(peer);
+      socket.onMessage((message) => {
+        if (peer.readyState === WebSocket.OPEN) peer.send(message);
+        else if (peer.readyState === WebSocket.CONNECTING)
+          peer.once('open', () => {
+            peer.send(message);
+          });
+      });
+      peer.on('message', (message, isBinary) => {
+        if (isBinary || !Buffer.isBuffer(message)) return;
+        const text = message.toString('utf8');
+        const frame = tryParseJson(text);
+        if (isRecord(frame) && frame.type === 'latest' && frame.topic === ORCHESTRATION_TIMELINE_TOPIC)
+          timelineFrames++;
+        socket.send(text);
+      });
+      peer.on('close', () => upstreams.delete(peer));
+    },
+  );
+  return {
+    opened: () => opened,
+    timelineFrames: () => timelineFrames,
+    /** Drop every upstream connection, as a restarting bridge or a network change does. */
+    drop: () => {
+      for (const peer of upstreams) peer.terminate();
+    },
+  };
+}
+
+test('HS2-MA5VQA the open timeline follows the tickets channel without long polls, across a reconnect', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    await declareSelf(server);
+    await asOrchestrationProject(server);
+    const plan = await planAndDispatch(server);
+    await resizeTo(page, { width: 1440, height: 900 });
+    const timelineReads: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/orchestration/timeline')) timelineReads.push(url.search);
+    });
+    let channel: Awaited<ReturnType<typeof proxyTicketsChannel>> | undefined;
+    await openProject(page, server, 'Launch', async () => {
+      channel = await proxyTicketsChannel(page, server);
+    });
+    if (!channel) throw new Error('the tickets channel proxy is installed');
+    const tickets = channel;
+    await page.locator('[data-segment-value="orchestration"]').first().click();
+    const view = page.locator('[data-orchestration-view="true"]');
+    await expect(view).toHaveAttribute('data-phase', 'proposed');
+    await expect.poll(tickets.timelineFrames).toBeGreaterThan(0);
+    // Opening reads cover the channel's welcome; no versioned long poll follows them.
+    const longPolls = () => timelineReads.filter((search) => search.includes('after='));
+    expect(longPolls()).toEqual([]);
+    const opening = timelineReads.length;
+
+    // A dispatch reaches the open view as a pushed latest value.
+    const before = tickets.timelineFrames();
+    await plan.dispatch();
+    await expect(view).toHaveAttribute('data-phase', 'paused', { timeout: 30_000 });
+    expect(tickets.timelineFrames()).toBeGreaterThan(before);
+    expect(longPolls()).toEqual([]);
+    expect(timelineReads).toHaveLength(opening);
+
+    // The socket drops; the channel reconnects and the next change still arrives, still without HTTP reads.
+    tickets.drop();
+    await expect.poll(tickets.opened, { timeout: 30_000 }).toBeGreaterThan(1);
+    const third = await server.request<{ id: string; slug: string }>('/tickets', 'POST', {
+      title: 'Add the synthetic logout page',
+    });
+    await send(server, 'POST', `/checkouts/${server.checkoutId}/orchestration/readiness/define`, {
+      ticket: { native_id: plan.goal.id },
+      target_id: TARGET,
+      connection_id: plan.first.connection_id,
+      native_id: third.id,
+      prerequisites: [],
+      actor: scheduler,
+    });
+    await expect(view.locator(`[data-ticket-slug="${third.slug}"]`)).toBeVisible({ timeout: 30_000 });
+    expect(longPolls()).toEqual([]);
+    expect(timelineReads).toHaveLength(opening);
+    await capture(page, 'channel-1440', 'hs2-ma5vqa');
   } finally {
     await server.stop(page);
   }

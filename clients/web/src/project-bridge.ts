@@ -39,6 +39,7 @@ import {
   HOST_NOTIFICATIONS_TOPIC,
   HOST_PERMISSIONS_TOPIC,
   isOrchestrationTargetLinesTopic,
+  ORCHESTRATION_TIMELINE_TOPIC,
   SYSTEMS_CAPACITY_TOPIC,
 } from './realtime-protocol';
 import type { RegisteredProject } from './registered-projects-model';
@@ -2653,6 +2654,11 @@ export async function proxyProjectRequest(
   }
 }
 
+/** Whether a `tickets` poll topic reads this project's own checkout (HS2-PYP3P1, HS2-MA5VQA). */
+function isProjectCheckoutTicketsTopic(topic: string): boolean {
+  return isOrchestrationTargetLinesTopic(topic) || topic === ORCHESTRATION_TIMELINE_TOPIC;
+}
+
 /** Route project-owned settings through checkout-scoped server APIs. Ticket and host-wide
  * endpoints retain their existing paths; this boundary also works for source-free projects. */
 export function projectScopedServerPath(projectId: string, path: string): string {
@@ -2695,10 +2701,11 @@ export function projectScopedServerPath(projectId: string, path: string): string
     else params.delete('checkout');
     search = params.toString();
   }
-  // HS2-PYP3P1: the tickets channel's target lines belong to this project's own checkout.
+  // HS2-PYP3P1, HS2-MA5VQA: the tickets channel's target lines and orchestration timeline belong to
+  // this project's own checkout.
   if (pathname === '/rt/tickets/poll') {
     const params = new URLSearchParams(search);
-    if (params.getAll('topic').some(isOrchestrationTargetLinesTopic)) params.set('checkout', projectId);
+    if (params.getAll('topic').some(isProjectCheckoutTicketsTopic)) params.set('checkout', projectId);
     else params.delete('checkout');
     search = params.toString();
   }

@@ -1,6 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline on the `tickets` channel (§40.12). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -228,7 +228,7 @@ two event sources.
   consumer can be moved over unchanged.
 
 The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced long polls
-(stage 3) follow. `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
+(stage 3) follow. The orchestration timeline is the first long poll replaced (§40.12). `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
 because it still carries them.
 
 Before replacing the checkout change socket, carry HS2-5FSJYB's store verification hint to the
@@ -414,3 +414,37 @@ values on the `tickets` channel instead of holding the target-lines long polls.
   that fails keeps its last lines while the other follows.
 - **Kept.** Both HTTP routes keep their `after` and `wait_ms` long poll for the CLI, MCP and the
   client's fallback.
+
+## 40.12 Orchestration timeline (HS2-MA5VQA, stage 3)
+
+The open Orchestration view follows its project's timeline as a latest value on the `tickets`
+channel instead of holding the timeline's versioned long poll.
+
+- **Scope.** The timeline route is machine-local, so the topic shares the verified checkout scope of
+  §40.11: only a caller with this machine's secret from an allowed peer, naming one `checkout`
+  registered under exactly that id, gets it. A device certificate or remote browser session does
+  not. The `welcome` or poll reply then advertises `orchestration_timeline` beside the target-lines
+  topics in `available_topics`. An unscoped, wildcard, forged (repeated `checkout`) or
+  unknown-checkout follower gets nothing.
+- **Bridges.** The web host bridge keeps its session's checkout for the `tickets` channel socket
+  (`terminal-ws-bridge.ts`). The project bridge binds `/rt/tickets/poll` to its own checkout only
+  when the exact `orchestration_timeline` topic or a target-lines topic is asked for
+  (`project-bridge.ts`), so one poll for both keeps the one checkout.
+- **Producer** (`crates/hotsheet-server/src/realtime/orchestration_timeline.rs`). While any socket
+  holds the checkout's private topic, or a long poll asked for it within its wait and linger, one
+  reader per owner runs the route's own read (`routes::orchestration::read_value`). It reads the timeline, then waits up
+  to 15 seconds for its next version with the route's file watch and safety recheck. Each new
+  version is published as `{"state":"ready","timeline":…}`, the same shape as
+  `GET /checkouts/{owner}/orchestration/timeline`. A failed read publishes
+  `{"state":"unavailable"}` once and retries with the bounded backoff (1 second doubling to 30
+  seconds). The reader ends, and the retained value is dropped, once nobody follows the owner.
+- **Client** (`clients/web/src/orchestration-timeline-feed.ts`). The view makes one opening HTTP
+  read, which covers the wait for `welcome`. When the host advertises the topic, each pushed
+  version replaces the timeline and no long poll runs. A host that does not advertise it (an older
+  server, a remote route, a tab without a channel) keeps the versioned long poll. An
+  `unavailable` value or a malformed snapshot also switches to the long poll, whose HTTP errors carry
+  the plan-health codes the view shows (HS2-F1BKQ0). A later ready value switches back. Each version
+  is reported once across both paths.
+- **Kept.** `GET /checkouts/{owner}/orchestration/timeline?after=…&wait_ms=…` stays: the CLI
+  `timeline --after --wait-seconds` and MCP `timeline` with `version` and `wait_ms` use it, and
+  so does the client's fallback.

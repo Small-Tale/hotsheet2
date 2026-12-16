@@ -792,6 +792,24 @@ describe('projectScopedServerPath', () => {
       '/rt/tickets/poll?topic=store%3A*',
     );
   });
+  it('binds the exact orchestration timeline topic to the native checkout (HS2-MA5VQA)', () => {
+    expect(
+      projectScopedServerPath(
+        'native-checkout',
+        '/rt/tickets/poll?checkout=other&topic=orchestration_timeline&checkout=third',
+      ),
+    ).toBe('/rt/tickets/poll?checkout=native-checkout&topic=orchestration_timeline');
+    expect(projectScopedServerPath('native-checkout', '/rt/tickets/poll?checkout=other&topic=*')).toBe(
+      '/rt/tickets/poll?topic=*',
+    );
+    // HS2-PYP3P1, HS2-MA5VQA: one poll for the lines and the timeline keeps the one checkout.
+    expect(
+      projectScopedServerPath(
+        'native-checkout',
+        '/rt/tickets/poll?topic=orchestration_target_lines&topic=orchestration_timeline',
+      ),
+    ).toBe('/rt/tickets/poll?topic=orchestration_target_lines&topic=orchestration_timeline&checkout=native-checkout');
+  });
   it('scopes project settings independently of ticket sources and leaves host APIs alone', () => {
     expect(projectScopedServerPath('project one', '/commands')).toBe('/checkouts/project%20one/commands');
     // Kept (possibly empty) command groups live beside the project's commands (HS2-EZ5KMC).

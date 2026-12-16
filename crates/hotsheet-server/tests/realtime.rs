@@ -1213,7 +1213,11 @@ async fn hs2_pyp3p1_target_lines_follow_the_verified_checkout_on_the_tickets_cha
     let scoped =
         |checkout: &str| format!("ws://{addr}/rt/tickets/ws?secret={SECRET}&checkout={checkout}");
     let private = format!("\0{TOPIC}:{id}");
-    let available = json!([TOPIC, "orchestration_remote_target_lines"]);
+    let available = json!([
+        TOPIC,
+        "orchestration_remote_target_lines",
+        "orchestration_timeline"
+    ]);
 
     // No checkout, an unregistered one, or two of them: nothing advertised and nothing wanted.
     let mut unscoped = connect(addr, "tickets").await;
@@ -1377,4 +1381,135 @@ async fn hs2_pyp3p1_target_lines_follow_the_verified_checkout_on_the_tickets_cha
         before + 1,
         "no reader published after its demand left"
     );
+}
+
+/// HS2-MA5VQA: the orchestration timeline follows the verified checkout on the `tickets`
+/// channel, over the socket and the long-poll fallback, and stops being wanted without followers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_ma5vqa_orchestration_timeline_is_a_checkout_scoped_latest_value() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    let (dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let checkout = CheckoutRegistry::new(dir.path().join("home/checkouts.json"))
+        .register(&project, None, None, vec![dir.path().join("store")])
+        .unwrap()
+        .id;
+    let scoped = |id: &str| format!("ws://{addr}/rt/tickets/ws?secret={SECRET}&checkout={id}");
+    let private = format!("\0orchestration_timeline:{checkout}");
+    let realtime = state.realtime();
+
+    // Unscoped, wildcard and unknown-checkout followers are offered nothing private.
+    let mut unscoped = connect(addr, "tickets").await;
+    let welcome = hello(&mut unscoped, None, &["orchestration_timeline", "*"]).await;
+    assert!(welcome.get("available_topics").is_none());
+    let mut unknown = tokio_tungstenite::connect_async(scoped("synthetic-missing-0000"))
+        .await
+        .unwrap()
+        .0;
+    let welcome = hello(&mut unknown, None, &["orchestration_timeline", "marks"]).await;
+    assert!(welcome.get("available_topics").is_none());
+    assert!(!realtime.wanted(ChannelName::Tickets, &private));
+
+    // The exact checkout gets the current timeline at once.
+    let mut follower = tokio_tungstenite::connect_async(scoped(&checkout))
+        .await
+        .unwrap()
+        .0;
+    let welcome = hello(&mut follower, None, &["orchestration_timeline", "marks"]).await;
+    // HS2-PYP3P1's verified checkout scope offers the timeline beside the target lines.
+    let available = json!([
+        "orchestration_target_lines",
+        "orchestration_remote_target_lines",
+        "orchestration_timeline"
+    ]);
+    assert_eq!(welcome["available_topics"], available);
+    let first = next(&mut follower).await.unwrap();
+    assert_eq!(first["type"], "latest");
+    assert_eq!(first["topic"], "orchestration_timeline");
+    assert_eq!(first["data"]["state"], "ready");
+    assert_eq!(first["data"]["timeline"]["phase"], "no_projects");
+    assert!(realtime.wanted(ChannelName::Tickets, &private));
+
+    // A change the timeline shows arrives as its next latest value, to that follower only.
+    let (status, _) = http_json(
+        "POST",
+        &format!("http://{addr}/checkouts/{checkout}/orchestration/targets"),
+        Some(json!({"target_id":"01ARZ3NDEKTSV4RRFFQ69G5FS1","label":"Self","expected_revision":null})),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let changed = until(&mut follower, |message| {
+        message["topic"] == "orchestration_timeline"
+    })
+    .await
+    .pop()
+    .unwrap();
+    assert_eq!(changed["data"]["timeline"]["phase"], "no_plan");
+    assert_ne!(
+        changed["data"]["timeline"]["version"],
+        first["data"]["timeline"]["version"]
+    );
+    realtime.publish_latest(ChannelName::Tickets, "marks", json!("after-change"));
+    for message in until(&mut unscoped, |message| message["topic"] == "marks").await {
+        assert_ne!(message["topic"], "orchestration_timeline", "{message}");
+        assert!(!message.to_string().contains("no_plan"), "{message}");
+    }
+    for message in until(&mut unknown, |message| message["topic"] == "marks").await {
+        assert_ne!(message["topic"], "orchestration_timeline", "{message}");
+    }
+
+    // A reconnect that has seen the current version gets no resend; a quiet socket stays quiet.
+    let version = changed["version"].as_u64().unwrap();
+    follower.close(None).await.unwrap();
+    let mut again = tokio_tungstenite::connect_async(scoped(&checkout))
+        .await
+        .unwrap()
+        .0;
+    let marks_version = realtime.publish_latest(ChannelName::Tickets, "marks", json!("seen"));
+    send(
+        &mut again,
+        json!({"type":"hello","protocol":1,"resume":null,"topics":["orchestration_timeline","marks"],
+            "seen":{"orchestration_timeline":version,"marks":marks_version}}),
+    )
+    .await;
+    assert_eq!(next(&mut again).await.unwrap()["type"], "welcome");
+    realtime.publish_latest(ChannelName::Tickets, "marks", json!("quiet"));
+    let marks = next(&mut again).await.unwrap();
+    assert_eq!(marks["data"], "quiet", "only the unseen marker: {marks}");
+
+    // The long-poll fallback has the same scope and semantics.
+    let (status, reply) = tickets_poll(
+        addr,
+        &format!("protocol=1&checkout={checkout}&topic=orchestration_timeline"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(reply["available_topics"], available);
+    assert_eq!(reply["latest"][0]["topic"], "orchestration_timeline");
+    assert_eq!(reply["latest"][0]["data"]["timeline"]["phase"], "no_plan");
+    let (_, forged) = tickets_poll(
+        addr,
+        &format!("protocol=1&checkout={checkout}&checkout={checkout}&topic=orchestration_timeline"),
+    )
+    .await;
+    assert!(forged.get("available_topics").is_none());
+    assert_eq!(forged["latest"], json!([]));
+    let (_, unscoped_poll) =
+        tickets_poll(addr, "protocol=1&topic=orchestration_timeline&topic=*").await;
+    assert!(
+        !unscoped_poll.to_string().contains("no_plan"),
+        "{unscoped_poll}"
+    );
+
+    // Without followers the private topic stops being wanted once the poll linger passes.
+    again.close(None).await.unwrap();
+    let settled = async {
+        while realtime.wanted(ChannelName::Tickets, &private) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), settled)
+        .await
+        .expect("the timeline stops being wanted");
 }
