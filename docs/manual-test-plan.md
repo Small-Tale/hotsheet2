@@ -767,14 +767,23 @@ last project closure ends the control connection.
 
 ### Local production host over Tailscale Serve
 
-HS2-587N4D — run `HOTSHEET_BROWSER_AUTH_MODE=remote npm run prod:rebuild` in `clients/web`,
-then run `tailscale serve 4175` in another terminal. Open the HTTPS tailnet URL printed by
-Serve on a phone, request access, and approve its browser session on the host Mac. Confirm
+HS2-587N4D / HS2-747RTD — run `HOTSHEET_BROWSER_AUTH_MODE=remote npm run prod:rebuild` in `clients/web`,
+then run `hotsheet-cli remote serve start` in another terminal. Run it again to confirm it
+reports no change, and run `hotsheet-cli remote serve status` to confirm `added_by_hot_sheet`.
+Open the printed HTTPS tailnet URL on a phone, request access, and approve its browser session
+on the host Mac. Confirm
 the app loads quickly, a project opens, a terminal attaches and streams, and live ticket
 changes arrive. Open `http://127.0.0.1:4175/` on the Mac and confirm the local client
 behavior; this browser also needs pairing while remote auth mode is enabled. Stop the host
-with Ctrl-C and confirm the machine server keeps running. Automated coverage runs the real
-host on loopback only.
+with Ctrl-C and confirm the machine server keeps running. Run `hotsheet-cli remote serve stop`
+and confirm `tailscale serve status` no longer lists the route while any other routes remain.
+Restart the host without `HOTSHEET_BROWSER_AUTH_MODE` and confirm `remote serve start` refuses.
+
+HS2-747RTD direct TLS: issue a certificate with `tailscale cert <node>.ts.net`, start
+`HOTSHEET_BROWSER_AUTH_MODE=remote npm run prod -- --host 0.0.0.0 --tls-cert <node>.crt
+--tls-key <node>.key`, and open `https://<node>.ts.net:4175/` on a phone. Pair the phone, then
+confirm a terminal streams over WSS and that the session cookie is `Secure`. Automated coverage
+uses a self-signed certificate on loopback; the fake Tailscale CLI never touches the tailnet.
 
 HS2-EF4BGZ — run `npm run prod` in `clients/web`. On the printed loopback URL open
 `/ux-demo`, then `/ux-demo/?component=attachment-gallery`, and verify the catalog and

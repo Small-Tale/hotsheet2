@@ -2680,8 +2680,36 @@ recover a still-valid cookie from the durable catalog. No bearer or session
 token is placed in a URL, browser storage, telemetry or logs.
 
 The remote bridge can use an explicitly selected direct HTTP, HTTPS, or mTLS
-listener. HS2-747RTD adds Serve/direct TLS launch, and HS2-WSGZZY owns final
-cross-transport acceptance. The machine-wide `remote identity` and reviewed
+listener. HS2-WSGZZY owns final cross-transport acceptance.
+
+**Tailscale Serve launch (HS2-747RTD).** `hotsheet-cli remote serve start|status|stop
+[--port <host port, 4175>] [--https-port <tailnet port, 443>]` is the one headless workflow
+that scripts and any setup screen use to put the loopback browser host behind Tailscale Serve.
+
+- **`start`** checks, in order:
+  - Tailscale is installed: `HOTSHEET_TAILSCALE_BIN`, then `tailscale` on `PATH`, then the macOS
+    app's bundled CLI.
+  - The node is connected, has a MagicDNS name, and has HTTPS certificates enabled.
+  - The host answers on `127.0.0.1:<port>` with the `hotsheet-browser-auth` stamp `remote`.
+    Serve reaches the host from loopback, so a local-mode host would grant every tailnet browser
+    this machine's trust.
+  - No other route, raw TCP forward or Funnel uses the tailnet port.
+
+  Every failed check stops `start` before it changes anything and prints the exact next step.
+  `start` adds only `tailscale serve --bg --yes --https=<port> http://127.0.0.1:<port>`. It
+  records the route in `${HOTSHEET_HOME}/remote-access/tailscale-serve.json`, re-reads the
+  configuration to confirm, and prints the `https://<node>.ts.net[:port]/` URL. A repeat
+  changes nothing.
+
+- **`status`** reports the same checks, the route and whether Hot Sheet added it. It changes
+  nothing.
+- **`stop`** removes the route only when Hot Sheet recorded it and it is unchanged. An
+  identical route added by hand is reported, never removed. A route changed since `start` is
+  left alone and forgotten. Unrelated Serve configuration is never edited, and Funnel is never
+  enabled.
+
+Serve's TLS and tailnet membership are transport only. Every browser still pairs through the
+host-approved session above. The machine-wide `remote identity` and reviewed
 remote-server registry are separate from these browser device sessions.
 
 The trusted desktop host uses the same headless registry for HS2-BT4KN6:

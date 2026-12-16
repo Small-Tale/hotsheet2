@@ -389,8 +389,10 @@ HTTP (HS2-CD8YNK). Host revocation ends live streams
 promptly. A device certificate's change, real-time and terminal sockets are rechecked every
 second against the revocation list and its role, so a revoke, retirement or `deny` closes
 them and a read-only role ends a terminal attach (HS2-KY2BV7). The off-loopback default remains mTLS for existing deployments;
-HTTP never becomes the default. HS2-747RTD adds
-Serve/direct TLS launch, and HS2-WSGZZY owns their cross-transport acceptance.
+HTTP never becomes the default. The browser host offers Tailscale Serve
+(`hotsheet-cli remote serve`), direct TLS (`--tls-cert`/`--tls-key`) and explicit direct HTTP
+launch (HS2-747RTD; [06](06-clients.md) §6). HS2-WSGZZY owns their cross-transport
+acceptance.
 
 #### Session lifetime, renewal and reminders (HS2-4B0KSD)
 

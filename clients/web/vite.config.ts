@@ -44,6 +44,15 @@ export function stableDevHmr(environment: NodeJS.ProcessEnv = process.env): fals
 }
 
 /**
+ * Tailscale Serve forwards the browser's `<node>.ts.net` Host header, which Vite refuses by default.
+ * Only a dev host that requires remote sign-in (`HOTSHEET_BROWSER_AUTH_MODE=remote`) accepts tailnet
+ * names; a local-mode host stays loopback-only (HS2-747RTD).
+ */
+export function devAllowedHosts(environment: NodeJS.ProcessEnv = process.env): string[] | undefined {
+  return environment.HOTSHEET_BROWSER_AUTH_MODE === 'remote' ? ['.ts.net'] : undefined;
+}
+
+/**
  * Vite restarts its server whenever the config file or any module it imports changes, and a restart
  * closes the listener until the config is bundled again. A server that must keep one port answering
  * whatever happens in the working tree (the HS2-BJ00D1 identity fixture, which a mid-run source write
@@ -280,7 +289,13 @@ export default defineConfig(({ command, isSsrBuild }) => {
         : [browserAuthModePlugin(), clientBuildIdPlugin(developmentBuildId)],
     define: { 'import.meta.env.HOTSHEET_WEB_STABLE_DEV': JSON.stringify(process.env.HOTSHEET_WEB_STABLE_DEV === '1') },
     css: { postcss: { plugins: [remifyCss()] } },
-    server: { host: '127.0.0.1', port: 4175, strictPort: true, hmr: stableDevHmr() },
+    server: {
+      host: '127.0.0.1',
+      port: 4175,
+      strictPort: true,
+      hmr: stableDevHmr(),
+      allowedHosts: devAllowedHosts(),
+    },
     build: { sourcemap: true },
     // The local production host bundle (`npm run build:host`) serves `dist/`; it needs no public assets.
     publicDir: isSsrBuild ? false : 'public',

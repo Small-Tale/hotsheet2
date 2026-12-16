@@ -16,9 +16,10 @@ export function clientDiscoveryPath(home = hotsheetHome()): string {
   return resolve(home, 'client.json');
 }
 
-export function localClientUrl(host: string, port: number): string {
+/** A host started with `--tls-cert`/`--tls-key` publishes an `https` origin (HS2-747RTD). */
+export function localClientUrl(host: string, port: number, scheme: 'http' | 'https' = 'http'): string {
   const localHost = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '::1' : host;
-  return `http://${localHost.includes(':') ? `[${localHost}]` : localHost}:${port}`;
+  return `${scheme}://${localHost.includes(':') ? `[${localHost}]` : localHost}:${port}`;
 }
 
 /** Publish the active local web origin; cleanup removes only this host's record. */

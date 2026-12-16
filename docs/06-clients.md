@@ -978,9 +978,25 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   bootstrap store, `${HOTSHEET_HOME:-~/.hotsheet2}/server-bootstrap.hs2`) so the next project
   open starts the new binary, unless the production host owns that server (see pinned-server
   ownership below; `npm run server:rebuild -- --force` overrides); `dev:rebuild`
-  runs it and then serves the dev client on `127.0.0.1`. To reach that loopback
-  host from another device, set `HOTSHEET_BROWSER_AUTH_MODE=remote` on the host
-  and proxy it through Tailscale Serve. Both debug and release rebuild scripts first check the installed
+  runs it and then serves the dev client on `127.0.0.1`. **Remote launch (HS2-747RTD).** A
+  browser host reachable from another device runs with `HOTSHEET_BROWSER_AUTH_MODE=remote`, and
+  the server's explicit configuration picks one of three transports; none is a fallback for
+  another:
+  - **Tailscale Serve:** the host stays on loopback, and `hotsheet-cli remote serve start
+[--port 4175] [--https-port 443]` serves it privately over tailnet HTTPS. It prints the
+    `https://<node>.ts.net/` URL. `status` and `stop` complete the workflow (see
+    [04](04-core-server-cli.md) §4.6.1). The Vite dev host accepts `*.ts.net` Host names only
+    in remote mode, because Serve forwards the browser's Host header.
+  - **Direct TLS:** `npm run prod -- --host 0.0.0.0 --tls-cert <pem> --tls-key <pem>` serves
+    HTTPS and WSS from the host itself. Both files are required together, and only their paths
+    are reported. The published client URL and banner use `https`, so the server issues
+    `Secure` session cookies. A certificate from `tailscale cert <node>.ts.net` or any CA the
+    devices trust works; renew it and restart the host before it expires.
+  - **Direct HTTP:** `npm run prod -- --host 0.0.0.0`, unencrypted, by explicit choice only.
+
+  The host refuses any non-loopback listener without remote mode. Its HTML documents carry
+  their own stamped `Content-Length`, so a keep-alive proxy such as Serve stays in step
+  (HS2-B8V0NT). Both debug and release rebuild scripts first check the installed
   web dependencies against the committed lockfile; a stale install reports the `npm ci` fix
   before Rust installation or any server stop (HS2-R0XY7S). The production host prefers
   **release** binaries (HS2-D2JQ9A): when

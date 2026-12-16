@@ -49,6 +49,7 @@ pub(crate) mod screensaver;
 pub(crate) mod server;
 pub(crate) mod setup;
 pub(crate) mod store;
+pub(crate) mod tailscale_serve;
 pub(crate) mod terminal_brokers;
 pub(crate) mod terminal_relay;
 pub(crate) mod tickets;

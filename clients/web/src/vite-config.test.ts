@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   bundleClientBuildId,
   clientBuildIdPlugin,
+  devAllowedHosts,
   developmentClientBuildId,
   sourceWatchPlugin,
   stableDevHmr,
@@ -50,6 +51,12 @@ describe('Vite dependency isolation', () => {
   it('disables HMR only in the frozen stable-dev snapshot (HS2-8JV12R)', () => {
     expect(stableDevHmr({ HOTSHEET_WEB_STABLE_DEV: '1' })).toBe(false);
     expect(stableDevHmr({})).toBeUndefined();
+  });
+
+  it('accepts tailnet Host names only for a remote-mode dev host (HS2-747RTD)', () => {
+    expect(devAllowedHosts({ HOTSHEET_BROWSER_AUTH_MODE: 'remote' })).toEqual(['.ts.net']);
+    expect(devAllowedHosts({ HOTSHEET_BROWSER_AUTH_MODE: 'local' })).toBeUndefined();
+    expect(devAllowedHosts({})).toBeUndefined();
   });
 
   it('turns the source watcher off only when a server asks to keep its port through tree writes (HS2-1AYVAZ)', () => {

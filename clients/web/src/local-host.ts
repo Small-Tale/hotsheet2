@@ -25,6 +25,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import { createServer as createTlsServer, type Server as TlsServer } from 'node:https';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -66,7 +67,9 @@ import { useRemoteRegistryServer } from './remote-projects/host';
 import { installProjectWebSocketBridge } from './terminal-ws-bridge';
 
 export const LOCAL_HOST_DEFAULT_PORT = 4175;
-const clientDiscoveryCleanup = new WeakMap<Server, () => Promise<void>>();
+/** The browser host's listener: plain HTTP, or direct TLS (HS2-747RTD). */
+export type LocalHostServer = Server | TlsServer;
+const clientDiscoveryCleanup = new WeakMap<LocalHostServer, () => Promise<void>>();
 
 interface BinaryRevisionStatus {
   build_revision?: string | null;
@@ -606,9 +609,15 @@ export function createLocalHostApp(
   app.use('*', async (context, next) => {
     await next();
     if (context.req.method === 'HEAD' || !context.res.headers.get('content-type')?.includes('text/html')) return;
-    const headers = new Headers(context.res.headers);
+    const headers = new Headers(context.res.headers),
+      status = context.res.status,
+      html = stampBrowserAuthMode(await context.res.text());
     headers.delete('content-length');
-    context.res = new Response(stampBrowserAuthMode(await context.res.text()), { status: context.res.status, headers });
+    // Hono's `res` setter copies every header of the response it replaces, which restored the
+    // unstamped file's Content-Length; a keep-alive client (Tailscale Serve's proxy) then read the
+    // rest of the document as the next response. Clear it first (HS2-B8V0NT).
+    context.res = undefined;
+    context.res = new Response(html, { status, headers });
   });
   // HS2-CDSDSR: a pinned build that disappears while the host runs is reported, not answered with 404.
   app.use('*', missingBuildGuard(distRoot));
@@ -625,20 +634,56 @@ export function createLocalHostApp(
   return app;
 }
 
+/** A direct TLS listener's PEM certificate chain and private key (HS2-747RTD). */
+export interface LocalHostTls {
+  cert: Buffer;
+  key: Buffer;
+}
+
+/**
+ * Direct TLS for the browser host (HS2-747RTD): `--tls-cert <pem>` and `--tls-key <pem>` are given
+ * together or not at all. Only the paths are ever reported; the key never leaves this process.
+ */
+export function localHostTlsFrom(
+  certPath: string | undefined,
+  keyPath: string | undefined,
+  read: (path: string) => Buffer = (path) => readFileSync(path),
+): LocalHostTls | undefined {
+  const cert = nonBlank(certPath),
+    key = nonBlank(keyPath);
+  if (cert === undefined && key === undefined) return undefined;
+  if (cert === undefined || key === undefined)
+    throw new Error('Direct TLS needs both --tls-cert <certificate.pem> and --tls-key <key.pem>.');
+  const readPem = (path: string, what: string) => {
+    try {
+      return read(path);
+    } catch (error) {
+      const code = isRecord(error) && typeof error.code === 'string' ? ` (${error.code})` : '';
+      throw new Error(`Cannot read the TLS ${what} at ${path}${code}.`, { cause: error });
+    }
+  };
+  return { cert: readPem(cert, 'certificate'), key: readPem(key, 'private key') };
+}
+
 export function startLocalHost({
   host = '127.0.0.1',
   port = LOCAL_HOST_DEFAULT_PORT,
   distRoot = fileURLToPath(new URL('../dist', import.meta.url)),
-}: { host?: string; port?: number; distRoot?: string } = {}): Promise<Server> {
+  tls,
+}: { host?: string; port?: number; distRoot?: string; tls?: LocalHostTls } = {}): Promise<LocalHostServer> {
   if (!['127.0.0.1', '::1', 'localhost'].includes(host) && !remoteBrowserAuthRequired())
     throw new Error('A non-loopback browser host requires HOTSHEET_BROWSER_AUTH_MODE=remote.');
   // HS2-5NH6E4: the desktop bridge reads pairing credentials through its machine server, so a
   // rebuilt host asks for Keychain access once rather than once per CLI process.
   useRemoteRegistryServer(machineServerRequest);
   const listener = getRequestListener(createLocalHostApp(distRoot).fetch),
-    server = createServer((request, response) => {
+    handle = (request: Parameters<typeof listener>[0], response: Parameters<typeof listener>[1]) => {
       void listener(request, response);
-    });
+    },
+    // HS2-747RTD: a direct TLS listener serves HTTPS and WSS through the same app and bridges. Its
+    // origin is https, so the server issues Secure session cookies (remote_auth.rs).
+    server: LocalHostServer = tls ? createTlsServer({ cert: tls.cert, key: tls.key }, handle) : createServer(handle),
+    scheme = tls ? 'https' : 'http';
   const clientBuild = servedClientBuildId(distRoot);
   installProjectWebSocketBridge({ httpServer: server }, undefined, undefined, undefined, () => clientBuild);
   installPeerWebSocketGateway(server);
@@ -650,7 +695,7 @@ export function startLocalHost({
         reject(new Error('Hot Sheet client listener has no network address.'));
         return;
       }
-      void publishClientUrl(localClientUrl(address.address, address.port))
+      void publishClientUrl(localClientUrl(address.address, address.port, scheme))
         .then((dispose) => {
           clientDiscoveryCleanup.set(server, dispose);
           server.once('close', () => void dispose());
@@ -669,10 +714,14 @@ function argument(name: string): string | undefined {
   return index >= 0 ? process.argv[index + 1] : undefined;
 }
 
-// Started directly (`node dist-host/local-host.js [--host <address>] [--port <port>] [--feature <name>]…`).
+// Started directly (`node dist-host/local-host.js [--host <address>] [--port <port>]
+// [--tls-cert <pem> --tls-key <pem>] [--feature <name>]…`).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const host = argument('host') ?? '127.0.0.1',
-    port = Number(argument('port') ?? LOCAL_HOST_DEFAULT_PORT);
+    port = Number(argument('port') ?? LOCAL_HOST_DEFAULT_PORT),
+    // Read before any snapshot work, so a wrong path fails at once (HS2-747RTD).
+    tls = localHostTlsFrom(argument('tls-cert'), argument('tls-key')),
+    scheme = tls ? 'https' : 'http';
   // Validate legacy feature arguments before any snapshot work (HS2-EF4BGZ).
   parseHostFeatures(process.argv.slice(2), process.env);
   const bundledTicketSources = packagedTicketSources(import.meta.url, process.execPath);
@@ -706,9 +755,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     snapshot.environment,
     mcpBinaryEnvironment(developmentRepositoryRoot(), selected.HOTSHEET_SERVER_BIN),
   );
-  let server: Server;
+  let server: LocalHostServer;
   try {
-    server = await startLocalHost({ host, port, distRoot: snapshot.distRoot });
+    server = await startLocalHost({ host, port, distRoot: snapshot.distRoot, tls });
   } catch (error) {
     snapshot.dispose();
     throw error;
@@ -718,11 +767,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     listening = typeof address === 'object' && address ? address.port : port;
   const readyFile = clientReadyFile();
   if (readyFile !== undefined)
-    writeFileSync(readyFile, JSON.stringify({ url: localClientUrl(host, listening), pid: process.pid }), {
+    writeFileSync(readyFile, JSON.stringify({ url: localClientUrl(host, listening, scheme), pid: process.pid }), {
       mode: 0o600,
     });
-  console.log(`Hot Sheet production client on http://${host}:${listening}/`);
-  console.log(`UX component catalog on http://${host}:${listening}/ux-demo`);
+  console.log(`Hot Sheet production client on ${scheme}://${host}:${listening}/`);
+  console.log(`UX component catalog on ${scheme}://${host}:${listening}/ux-demo`);
   let stopping = false;
   const stop = () => {
     if (stopping) return;

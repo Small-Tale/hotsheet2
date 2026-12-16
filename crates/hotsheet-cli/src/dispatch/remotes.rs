@@ -104,6 +104,13 @@ enum RemoteCmd {
     /// (capacity is left out, with why, when the remote has no available project). Prints
     /// only the readings, never a session or credential; repeating it changes nothing.
     Machine(MachineArgs),
+    /// Serve this machine's loopback browser host privately over tailnet HTTPS through
+    /// Tailscale Serve: start, status and stop, without touching routes Hot Sheet did not add
+    /// (HS2-747RTD).
+    Serve {
+        #[command(subcommand)]
+        command: super::tailscale_serve::ServeCmd,
+    },
 }
 
 #[derive(Args)]
@@ -346,6 +353,7 @@ pub(crate) fn run(command: Cmd, context: &Ctx) -> Result<()> {
             let (reads, capacity_optional) = arguments.reads()?;
             runtime.machine(&arguments.id, &reads, capacity_optional)?
         }
+        RemoteCmd::Serve { command } => super::tailscale_serve::run(command, &home)?,
     };
     println!("{}", serde_json::to_string_pretty(&output)?);
     Ok(())

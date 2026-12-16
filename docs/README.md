@@ -43,9 +43,10 @@ uses a revocable server-side session with read-only or read-write access. The
 browser bridge does not inject its local server bearer for remote requests.
 Off-loopback listeners still default to mTLS, while HS2-W4JJJE adds explicit
 direct HTTP and certificate-free HTTPS modes backed by paired sessions. The
-machine bearer is accepted only from an actual loopback socket peer. Serve/direct
-TLS launch remains HS2-747RTD, followed by
-HS2-WSGZZY cross-transport acceptance. Sessions carry separate admin and local
+machine bearer is accepted only from an actual loopback socket peer. The browser
+host launches behind Tailscale Serve (`hotsheet-cli remote serve start|status|stop`), with
+direct TLS, or over explicit direct HTTP (HS2-747RTD, shipped); HS2-WSGZZY owns
+cross-transport acceptance. Sessions carry separate admin and local
 (host-trusted) grants instead of trusting the URL or peer: admin sessions and the
 local host manage devices from App Settings → Devices, and a local session gets
 host-only actions such as the folder chooser; pairing requests last 15 minutes

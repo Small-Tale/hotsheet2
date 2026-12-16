@@ -1,6 +1,8 @@
 import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { Agent, request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 
@@ -9,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
 import { CHANGE_WS_MUX_PATH } from './change-ws-mux';
+import { spawnSync } from './child-process';
 import { CLIENT_BUILD_META_NAME } from './client-build';
 import { DESKTOP_STORAGE_PATH } from './desktop-storage-contract';
 import { generationReferences, GENERATIONS_DIR } from './host-generations';
@@ -18,6 +21,7 @@ import {
   createLocalHostApp,
   desktopStorageDirectoryFrom,
   LOCAL_HOST_SNAPSHOTS_DIR,
+  localHostTlsFrom,
   mcpBinaryEnvironment,
   missingBuildGuard,
   pruneOrphanedLocalHostSnapshots,
@@ -281,6 +285,39 @@ describe('local host client build announcement (HS2-KPJWBK)', () => {
     expect(await announcedAfterStart()).toBeUndefined();
   });
 
+  it('HS2-B8V0NT HS2-747RTD sends the stamped document with its own length, so a keep-alive proxy stays in step', async () => {
+    await writeFile(resolve(dist, 'index.html'), '<!doctype html><head><title>Hot Sheet</title></head>');
+    const server = await startLocalHost({ port: 0, distRoot: dist });
+    // One connection for every request, like Tailscale Serve's reverse proxy.
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('missing host address');
+      const get = (path: string) =>
+        new Promise<{ length?: string; body: string }>((resolveRequest, reject) => {
+          const request = httpRequest(`http://127.0.0.1:${address.port}${path}`, { agent }, (response) => {
+            let body = '';
+            response.setEncoding('utf8');
+            response.on('data', (chunk: string) => (body += chunk));
+            response.on('end', () => {
+              resolveRequest({ length: response.headers['content-length'], body });
+            });
+          });
+          request.on('error', reject);
+          request.end();
+        });
+      for (const path of ['/', '/index.html', '/a/client/route', '/']) {
+        const { length, body } = await get(path);
+        expect(body).toContain('<meta name="hotsheet-browser-auth" content="local">');
+        if (length !== undefined) expect(Number(length)).toBe(Buffer.byteLength(body));
+      }
+    } finally {
+      agent.destroy();
+      server.closeAllConnections();
+      await new Promise((resolveClose) => server.close(resolveClose));
+    }
+  });
+
   it('HS2-VZDF1S binds a distinct port when another production host is already listening', async () => {
     const first = await startLocalHost({ port: 0, distRoot: dist });
     try {
@@ -302,6 +339,103 @@ describe('local host client build announcement (HS2-KPJWBK)', () => {
     } finally {
       await new Promise((resolveClose) => first.close(resolveClose));
     }
+  });
+});
+
+describe('direct TLS browser host (HS2-747RTD)', () => {
+  it('needs both PEM paths, reads them, and names only the path of an unreadable file', () => {
+    const read = (path: string) => {
+      if (path.endsWith('missing.pem')) throw Object.assign(new Error('secret-free'), { code: 'ENOENT' });
+      return Buffer.from(`pem:${path}`);
+    };
+    expect(localHostTlsFrom(undefined, undefined, read)).toBeUndefined();
+    expect(localHostTlsFrom(' ', '', read)).toBeUndefined();
+    expect(() => localHostTlsFrom('/c.pem', undefined, read)).toThrow('both --tls-cert');
+    expect(() => localHostTlsFrom(undefined, '/k.pem', read)).toThrow('both --tls-cert');
+    expect(() => localHostTlsFrom('/c.pem', '/missing.pem', read)).toThrow(
+      'Cannot read the TLS private key at /missing.pem (ENOENT).',
+    );
+    expect(localHostTlsFrom('/c.pem', '/k.pem', read)).toEqual({
+      cert: Buffer.from('pem:/c.pem'),
+      key: Buffer.from('pem:/k.pem'),
+    });
+  });
+
+  const openssl = spawnSync('openssl', ['version'], { encoding: 'utf8' });
+  describe.skipIf(openssl.status !== 0)('with a real certificate', () => {
+    let dist: string, home: string, certificate: Buffer, key: Buffer;
+    const previousHome = process.env.HOTSHEET_HOME;
+    beforeAll(async () => {
+      dist = await mkdtemp(resolve(tmpdir(), 'hs-local-host-tls-'));
+      home = await mkdtemp(resolve(tmpdir(), 'hs-local-host-tls-home-'));
+      process.env.HOTSHEET_HOME = home;
+      await writeFile(resolve(dist, 'index.html'), '<!doctype html><head><title>Hot Sheet</title></head>');
+      const made = spawnSync(
+        'openssl',
+        [
+          'req',
+          '-x509',
+          '-newkey',
+          'ec',
+          '-pkeyopt',
+          'ec_paramgen_curve:prime256v1',
+          '-nodes',
+          '-days',
+          '1',
+          '-subj',
+          '/CN=127.0.0.1',
+          '-addext',
+          'subjectAltName=IP:127.0.0.1',
+          '-keyout',
+          resolve(home, 'key.pem'),
+          '-out',
+          resolve(home, 'cert.pem'),
+        ],
+        { encoding: 'utf8' },
+      );
+      if (made.status !== 0) throw new Error(`openssl failed: ${String(made.stderr)}`);
+      ({ cert: certificate, key } = localHostTlsFrom(resolve(home, 'cert.pem'), resolve(home, 'key.pem'))!);
+    });
+    afterAll(async () => {
+      if (previousHome === undefined) delete process.env.HOTSHEET_HOME;
+      else process.env.HOTSHEET_HOME = previousHome;
+      await rm(dist, { recursive: true, force: true });
+      await rm(home, { recursive: true, force: true });
+    });
+
+    it('serves the document over HTTPS, upgrades WSS on the same port, and publishes an https origin', async () => {
+      const server = await startLocalHost({ port: 0, distRoot: dist, tls: { cert: certificate, key } });
+      try {
+        const address = server.address();
+        if (!address || typeof address === 'string') throw new Error('missing host address');
+        const origin = `https://127.0.0.1:${address.port}`;
+        const document = await new Promise<{ status?: number; body: string }>((resolveRequest, reject) => {
+          const request = httpsRequest(`${origin}/`, { ca: certificate }, (response) => {
+            let body = '';
+            response.setEncoding('utf8');
+            response.on('data', (chunk: string) => (body += chunk));
+            response.on('end', () => {
+              resolveRequest({ status: response.statusCode, body });
+            });
+          });
+          request.on('error', reject);
+          request.end();
+        });
+        expect(document.status).toBe(200);
+        expect(document.body).toContain('<meta name="hotsheet-browser-auth" content="local">');
+
+        const browser = new WebSocket(`wss://127.0.0.1:${address.port}${CHANGE_WS_MUX_PATH}`, { ca: certificate });
+        await once(browser, 'open');
+        browser.close();
+        await once(browser, 'close');
+
+        const published = JSON.parse(readFileSync(resolve(home, 'client.json'), 'utf8')) as { url: string };
+        expect(published.url).toBe(origin);
+      } finally {
+        server.closeAllConnections();
+        await new Promise((resolveClose) => server.close(resolveClose));
+      }
+    });
   });
 });
 
