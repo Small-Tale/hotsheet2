@@ -1998,7 +1998,9 @@ mod server_wrapper_tests {
         };
         assert!(about("provider-disable").contains("Temporarily disable"));
         assert!(!about("provider-disable").contains("Permanently remove"));
-        assert!(about("provider-remove").contains("Permanently remove"));
+        // HS2-RZP8TB: removal unlinks the connection but leaves the account signed in.
+        assert!(about("provider-remove").contains("Remove an external provider connection"));
+        assert!(about("provider-remove").contains("The account stays signed in"));
     }
 
     #[test]
