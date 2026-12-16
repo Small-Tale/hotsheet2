@@ -427,7 +427,13 @@ test('HS2-A482J0 shows the real Integrating handoff in the integrator column bef
     const integratorColumn = page.locator(`[data-worker-column="${integrator}"]`);
     const selector = `[data-worker-ticket="${ticket.connection_id}:${ticket.id}"]`;
     const inspector = page.locator('[data-component="ticket-inspector-header"]');
-    await workerColumn.getByRole('region', { name: 'Handed off Tickets' }).locator(selector).click();
+    // HS2-TRDFP4: click the ticket row, as a person does. The card wrapper passes Playwright's
+    // actionability checks while the row's incoming fade hides it under a click-through ghost.
+    await workerColumn
+      .getByRole('region', { name: 'Handed off Tickets' })
+      .locator(selector)
+      .getByRole('option')
+      .click();
     await expect(inspector).toHaveAttribute('data-ticket-slug', ticket.slug);
     await mark('integrating');
     const snapshot = await server.request<{
