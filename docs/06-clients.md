@@ -2924,7 +2924,9 @@ checkout name>`, where the host is the machine name the peer last reported on th
   showing the global loading indicator. Resetting the outgoing project's surfaces and restoring
   the incoming project's state, AI configuration, and claim clocks form one reactive transition
   that renders the application once, so the switch stays within the 100 ms interaction budget
-  on a slower machine (HS2-1FTH54). An authoritative refresh follows in the background,
+  on a slower machine (HS2-1FTH54). `npm run test:performance` enforces that budget as a
+  median of warm switches; the parallel suite pins the single render pass (HS2-P1HTNC).
+  An authoritative refresh follows in the background,
   but is not started until a task after that first browser paint, so request setup cannot
   delay the cached projection becoming visible. Project activation also resets the progressive
   ticket-row boundary, preventing a previously expanded large project from rebuilding every

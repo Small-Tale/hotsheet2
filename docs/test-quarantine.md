@@ -66,8 +66,9 @@ measures the runner as much as the app: the 138-ticket interaction profile paint
 The parallel suite therefore pins structure (every interaction reports its sample, render
 pass counts, no work inside the click), and `npm run test:performance` in `clients/web`
 enforces the budget on one worker as the median of repeated warm rounds, as the terminal
-grid does (HS2-9PDWMK). An interaction whose median misses the budget there is an app
-performance bug, not a test to loosen.
+grid does (HS2-9PDWMK) and the cached project switch does: it takes about 17 ms locally,
+measured 107-111 ms on a shard, and scales with CPU (HS2-P1HTNC). An interaction whose
+median misses the budget there is an app performance bug, not a test to loosen.
 
 ## Quarantined tests
 

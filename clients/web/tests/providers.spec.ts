@@ -40165,7 +40165,9 @@ test('drops files on another project tab to stage a new ticket in that project (
     ]);
 });
 
-test('switches already-open projects from cache within one frame and rejects stale refreshes', async ({ page }) => {
+test('switches already-open projects from cache within one frame and rejects stale refreshes', async ({
+  page,
+}, testInfo) => {
   const otherRow = {
     ...row,
     id: 'other-01',
@@ -40265,8 +40267,13 @@ test('switches already-open projects from cache within one frame and rejects sta
   await expect(projectTabs.filter({ hasText: 'other' }).locator('.project-tab__activity-ring')).toBeVisible();
   // A warm switch renders the app once: separately rendered resets and restores cost several frames on a
   // slower runner, so the pass count is pinned independently of the machine's speed (HS2-1FTH54).
+  // The 100 ms budget is wall-clock time to the next frame. A parallel CI shard measures its runner
+  // there as much as the app (a 17 ms local switch took 107-111 ms on a shard), so this run records
+  // the timings and `npm run test:performance` enforces the budget on one worker as the median of
+  // warm rounds (HS2-P1HTNC; docs/test-quarantine.md, Wall-clock budgets).
+  const switchTimings: Array<{ project: string; click_ms: number; frame_ms: number }> = [];
   const switchWithinFrame = async (name: string) => {
-    const { elapsed, passes } = await page.evaluate(async (label) => {
+    const { elapsed, click, passes } = await page.evaluate(async (label) => {
       const tab = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(
         (item) => item.querySelector('.kui-tab-bar-item__name')?.textContent === label,
       )!;
@@ -40274,15 +40281,17 @@ test('switches already-open projects from cache within one frame and rejects sta
       metrics.reset();
       const start = performance.now();
       tab.click();
+      const clicked = performance.now() - start;
       const rendered = metrics.snapshot().passes;
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => {
           resolve();
         }),
       );
-      return { elapsed: performance.now() - start, passes: rendered };
+      return { elapsed: performance.now() - start, click: clicked, passes: rendered };
     }, name);
     expect(passes).toBe(1);
+    switchTimings.push({ project: name, click_ms: click, frame_ms: elapsed });
     return elapsed;
   };
   const observeRefreshPaintOrder = () =>
@@ -40318,7 +40327,7 @@ test('switches already-open projects from cache within one frame and rejects sta
       });
     });
   await observeRefreshPaintOrder();
-  expect(await switchWithinFrame('demo')).toBeLessThan(100);
+  await switchWithinFrame('demo');
   await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
   await expect(page.locator('[data-ticket-slug="HS2-OTHER1"]')).toHaveCount(0);
   await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
@@ -40329,7 +40338,7 @@ test('switches already-open projects from cache within one frame and rejects sta
     ),
   ).toEqual([]);
   await observeRefreshPaintOrder();
-  expect(await switchWithinFrame('other')).toBeLessThan(100);
+  await switchWithinFrame('other');
   await expect(page.locator('[data-ticket-slug="HS2-OTHER1"]')).toBeVisible();
   await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toHaveCount(0);
   await expect.poll(() => pending.has('other')).toBe(true);
@@ -40351,6 +40360,28 @@ test('switches already-open projects from cache within one frame and rejects sta
   expect(terminalLimitReads).toHaveLength(1);
   await expect(projectTabs.filter({ hasText: 'demo' }).locator('.project-tab__work-count')).not.toContainText('≥');
   await expect(projectTabs.filter({ hasText: 'other' }).locator('.project-tab__work-count')).toHaveText('2');
+  if (process.env.HOTSHEET_WEB_PERFORMANCE_GATE === '1') {
+    // A warm-up round trip, then three measured ones: each direction's median meets the budget.
+    holdRefreshes = false;
+    const measured: Record<'demo' | 'other', number[]> = { demo: [], other: [] };
+    for (let round = 0; round < 4; round += 1)
+      for (const [name, slug] of [
+        ['demo', 'HS2-DEMO01'],
+        ['other', 'HS2-OTHER1'],
+      ] as const) {
+        const elapsed = await switchWithinFrame(name);
+        await expect(page.locator(`[data-ticket-slug="${slug}"]`)).toBeVisible();
+        await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
+        if (round > 0) measured[name].push(elapsed);
+      }
+    const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+    expect(median(measured.demo), `switch to demo ${JSON.stringify(measured.demo)}`).toBeLessThan(100);
+    expect(median(measured.other), `switch to other ${JSON.stringify(measured.other)}`).toBeLessThan(100);
+  }
+  await testInfo.attach('project-switch-timings', {
+    body: JSON.stringify(switchTimings),
+    contentType: 'application/json',
+  });
   await page.screenshot({ path: 'target/visual-captures/hs2-q8n2q4-instant-project-switch-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 600 });
   await page.screenshot({
