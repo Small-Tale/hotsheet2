@@ -556,6 +556,8 @@ mod tests {
         let state = state(root.path());
         let home = root.path().join("codex");
         std::fs::create_dir_all(&home).unwrap();
+        // The watch stores the canonical home (macOS temp dirs live under /private; HS2-TVYZNJ).
+        let home = hotsheet_sync::paths::canonicalize(&home).unwrap();
         let session = "00000000-0000-0000-0000-0000000000a1";
         let record = |terminal: &str, session: &str, home: &std::path::Path| {
             serde_json::json!({
@@ -779,6 +781,8 @@ mod tests {
         let state = state(root.path());
         let home = root.path().join("codex");
         std::fs::create_dir_all(&home).unwrap();
+        // The watch stores the canonical home (macOS temp dirs live under /private; HS2-TVYZNJ).
+        let home = hotsheet_sync::paths::canonicalize(&home).unwrap();
         let home_arg = home.to_str();
         let first = "00000000-0000-0000-0000-0000000000c1";
         let second = "00000000-0000-0000-0000-0000000000c2";
