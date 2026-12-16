@@ -744,8 +744,8 @@ no new storage.
   `GET /phase-report?since=&until=` (default store), by
   `GET /checkouts/{reference}/phase-report` (every git store the checkout links), and by the
   read-only MCP tool `hotsheet_phase_report` (optional `checkout`, `since`, `until`), with or
-  without a server. A malformed bound is a `400` naming the parameter. A web statistics panel
-  is not built yet (HS2-QYXMM7).
+  without a server. A malformed bound is a `400` naming the parameter. A project's web
+  statistics view shows it as the Phase durations panel ([06](06-clients.md), HS2-QYXMM7).
 
 Run against this repository's store for 2026-09-15 to 2026-10-16, the report reproduces
 the HS2-JS7E61 baseline (636 analyzing tickets at a 4.1 m median, integrating 330 at

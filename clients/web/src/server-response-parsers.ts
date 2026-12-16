@@ -93,6 +93,9 @@ import type {
   OrchestrationToolCapacity,
   OrchestrationToolCapacityRow,
   PermissionRequest,
+  PhaseDistribution,
+  PhaseReport,
+  PhaseStats,
   PollResponse,
   ProjectTicketRef,
   ProjectTypeView,
@@ -846,6 +849,27 @@ export const parseCalibrationReport = shape<CalibrationReport>('confidence repor
   bands: listOf(isObject),
   events: listOf(isObject),
 });
+
+const phaseDistribution = shape<PhaseDistribution>('phase distribution', {
+  median_ms: isNumber,
+  p75_ms: isNumber,
+  p90_ms: isNumber,
+  total_ms: isNumber,
+});
+const phaseStats = shape<PhaseStats>('phase row', {
+  phase: isString,
+  label: isString,
+  tickets: isNumber,
+  wall: phaseDistribution.check,
+  active: phaseDistribution.check,
+});
+/** `GET /checkouts/{id}/phase-report` (HS2-QYXMM7); the per-ticket drill-down passes through unread. */
+export const parsePhaseReport = shape<PhaseReport>(
+  'phase report',
+  { completed_tickets: isNumber, tickets_with_phases: isNumber, phases: listOf(phaseStats.check) },
+  {},
+  { since: isString, until: isString },
+);
 
 const numericMap: Check = (field) =>
   isObject(field) &&

@@ -6984,6 +6984,74 @@
       }
     },
     {
+      "key": "hotsheet-web:phase-report",
+      "package": "hotsheet-web",
+      "id": "phase-report",
+      "name": "PhaseReport",
+      "kind": "component",
+      "purpose": "A project's phase durations: per started phase, the tickets that recorded it and their wall and active time percentiles over a chosen date range.",
+      "publicExports": [
+        {
+          "name": "PhaseReport"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/phase-report.tsx"
+      ],
+      "source": "src/components/phase-report.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [
+          "phase-report"
+        ],
+        "publicTokens": [],
+        "placeableClasses": [
+          "phase-report"
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/phase-report.tsx",
+        "composition": "src/components/phase-report.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:project-close-dialog",
       "package": "hotsheet-web",
       "id": "project-close-dialog",

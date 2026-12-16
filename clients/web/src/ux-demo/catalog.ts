@@ -229,6 +229,7 @@ export const demoCatalog: DemoCategory[] = [
           cataloged('status-badge'),
           cataloged('confidence-badge'),
           cataloged('confidence-calibration', ['confidence-badge']),
+          cataloged('phase-report', ['text-field', 'state-banner']),
           cataloged('stats-dashboard', ['state-banner']),
           cataloged('stats-right-now', ['glance-gauge', 'glance-sparkline', 'stats-projects-table', 'list', 'text']),
           cataloged('stats-projects-table', ['button', 'text']),

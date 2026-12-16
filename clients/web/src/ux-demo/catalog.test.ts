@@ -130,6 +130,7 @@ describe('UX demo catalog', () => {
       'status-badge',
       'confidence-badge',
       'confidence-calibration',
+      'phase-report',
       'stats-dashboard',
       'stats-right-now',
       'stats-projects-table',

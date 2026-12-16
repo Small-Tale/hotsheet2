@@ -63,6 +63,7 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/command-settings-editor.tsx#CommandGroup': [1, 'settings'],
   'components/command-settings-editor.tsx#CommandSettingsEditor': [1, 'settings'],
   'components/confidence-calibration.tsx#ConfidenceCalibration': [2, 'view'],
+  'components/phase-report.tsx#Body': [1, 'view'],
   'components/desktop-remote-dialog.tsx#DesktopRemoteDialog': [2, 'dialog'],
   'components/development-strategy-settings.tsx#DevelopmentStrategySettings': [1, 'settings'],
   'components/feature-settings.tsx#rows': [1, 'settings'],

@@ -42,6 +42,8 @@ export const PROJECT_LIFECYCLE_ACTIONS = {
   dismissSourceStaleNotice: action('dismiss-source-stale-notice'),
   dismissRepositorySizeWarning: action('dismiss-repository-size-warning'),
   previewRepositoryCompaction: action('preview-repository-compaction'),
+  /** The Statistics phase-duration report's From/To days (HS2-QYXMM7); a form `change`. */
+  setPhaseReportRange: action('set-phase-report-range'),
   executeRepositoryCompaction: action('execute-repository-compaction'),
   dismissHs1Cleanup: action('dismiss-hs1-cleanup'),
   dismissTicketSourceSetup: action('dismiss-ticket-source-setup'),

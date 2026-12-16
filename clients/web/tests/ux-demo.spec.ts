@@ -2590,6 +2590,39 @@ test('round-trips ConfidenceCalibration states through reset and a post-reset ed
   await expect(panel).toHaveAttribute('data-state', 'empty');
 });
 
+test('round-trips PhaseReport states through reset and a post-reset edit (HS2-QYXMM7)', async ({ page }) => {
+  await page.goto('/ux-demo?component=phase-report');
+  const panel = page.locator('[data-catalog-example] [data-component="phase-report"]');
+  await expect(panel).toHaveAttribute('data-state', 'ready');
+  await expect(panel).toContainText('24 completed tickets, 21 with phase history.');
+  await expect(panel.locator('tbody tr')).toHaveCount(6);
+  await expect(panel.locator('tbody tr[data-phase="working"] td').nth(1)).toHaveText('48.0m');
+  await expect(panel.locator('tbody tr[data-phase="final_testing"] td').nth(3)).toHaveText('6.8h');
+  await expect(panel.getByLabel('From')).toHaveValue('2026-12-01');
+  await page.locator('[data-action="toggle-settings"]').first().click();
+  const inspector = page.getByRole('complementary', { name: 'PhaseReport Settings' });
+  const state = inspector.locator('kui-select[name="state"]');
+  const set = (value: string) =>
+    state.evaluate((node: HTMLElement & { value: string }, next) => {
+      node.value = next;
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+  await set('empty');
+  await expect(panel).toContainText('No Phase History');
+  await expect(panel.getByLabel('From')).toHaveValue('');
+  await set('loading');
+  await expect(panel).toHaveAttribute('data-state', 'loading');
+  await set('error');
+  await expect(panel).toHaveAttribute('data-state', 'error');
+  await expect(panel).toContainText('Phase durations are unavailable.');
+  await setDemoSettingsOpen(page, true);
+  await inspector.getByRole('button', { name: 'Reset' }).click();
+  await expect(state).toHaveJSProperty('value', 'ready');
+  await expect(panel).toHaveAttribute('data-state', 'ready');
+  await set('empty');
+  await expect(panel).toContainText('No Phase History');
+});
+
 test('round-trips RepositorySize states through reset and a post-reset edit at wide and narrow sizes (HS2-QF44T7)', async ({
   page,
 }) => {

@@ -2272,6 +2272,29 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "phase-report",
+      "name": "PhaseReport",
+      "kind": "component",
+      "purpose": "A project's phase durations: per started phase, the tickets that recorded it and their wall and active time percentiles over a chosen date range.",
+      "useWhen": [
+        "Hot Sheet needs a project's per-phase durations of completed tickets over a date range."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific PhaseReport behavior."
+      ],
+      "publicClasses": [
+        "phase-report"
+      ],
+      "publicTokens": [],
+      "source": "src/components/phase-report.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "project-close-dialog",
       "name": "ProjectCloseDialog",
       "kind": "component",

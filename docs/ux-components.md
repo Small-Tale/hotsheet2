@@ -1741,6 +1741,9 @@ longer contains HS2 store metadata are stale registrations, not user-facing part
     HS2-Q1WCCY): a project's per-band calibration table, with a reopen-rate bar and
     recent completions. Its `/ux-demo` entry exposes the report, empty, loading, and error
     states.
+  - `PhaseReport` — **built** (`components/phase-report.tsx`, HS2-QYXMM7): a project's
+    per-phase durations (tickets, wall and active median/p75/p90) with From/To date fields.
+    Its `/ux-demo` entry exposes the report, empty, loading, and error states.
   - `RepositorySize` — **built** (`components/repository-size.tsx`, HS2-QF44T7): git object
     and attachment sizes for a project's code repository and each ticket store against
     GitHub's limits. It composes `ListHeader`, `ValueTable`, `Badge`, and a warning or

@@ -106,6 +106,7 @@ import { demoModule as orchestrationToolbar } from './orchestration-toolbar-demo
 import { demoModule as pendingAttachmentPicker } from './pending-attachment-picker-demo';
 import { demoModule as permissionComponents } from './permission-components-demo';
 import { demoModule as permissionRulesSettings } from './permission-rules-settings-demo';
+import { demoModule as phaseReport } from './phase-report-demo';
 import { demoModule as projectDialog } from './project-dialog-demo';
 import { demoModule as projectGeneralSettings } from './project-general-settings-demo';
 import { demoModule as projectLiveSection } from './project-live-section-demo';
@@ -340,6 +341,7 @@ export const demoModules: readonly DemoModule[] = [
   tagChip,
   statusBadge,
   confidenceCalibration,
+  phaseReport,
   statsDashboard,
   repositorySize,
   repositorySizeBanner,

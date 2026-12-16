@@ -32341,6 +32341,114 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   ]);
 });
 
+test('shows phase durations in project Stats and reloads them for a chosen date range (HS2-QYXMM7)', async ({
+  page,
+}) => {
+  await mockProject(page);
+  const minute = 60_000,
+    distribution = (median: number, p75: number, p90: number) => ({
+      median_ms: median,
+      p75_ms: p75,
+      p90_ms: p90,
+      total_ms: median + p75 + p90,
+    });
+  // The server's `GET /checkouts/{id}/phase-report` shape (HS2-8N7QZ2), with its per-ticket drill-down.
+  const reports: Array<Record<string, string>> = [];
+  await page.route(/\/checkouts\/demo-checkout\/phase-report(?:\?.*)?$/, (route) => {
+    const query = Object.fromEntries(new URL(route.request().url()).searchParams);
+    reports.push(query);
+    const ranged = Boolean(query.since || query.until);
+    return route.fulfill({
+      json: {
+        ...(query.since ? { since: `${query.since}T00:00:00Z` } : {}),
+        ...(query.until ? { until: `${query.until}T00:00:00Z` } : {}),
+        completed_tickets: ranged ? 1 : 3,
+        tickets_with_phases: ranged ? 1 : 2,
+        phases: [
+          {
+            phase: 'working',
+            label: 'Working',
+            tickets: ranged ? 1 : 2,
+            wall: distribution(45_000, 12.5 * minute, 192 * minute),
+            active: distribution(30_000, 2 * minute, 90 * minute),
+          },
+          {
+            phase: 'final_testing',
+            label: 'Final testing',
+            tickets: 1,
+            wall: distribution(62 * minute, 62 * minute, 62 * minute),
+            active: distribution(0, 0, 0),
+          },
+        ],
+        tickets: [],
+      },
+    });
+  });
+  const sockets: import('@playwright/test').WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/__hotsheet\/project-api\/demo-checkout\/ws\/sync(?:\?|$)/u, (socket) => {
+    sockets.push(socket);
+  });
+  await page.route('**/checkouts/demo-checkout/confidence-report', (route) =>
+    route.fulfill({ json: { completions: 0, scored: 0, bands: [], events: [] } }),
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.locator('[data-component="project-summary"]').click();
+  const panel = page.locator('[data-component="phase-report"]'),
+    from = panel.getByLabel('From'),
+    to = panel.getByLabel('To'),
+    row = (phase: string) =>
+      panel
+        .locator(`tr[data-phase="${phase}"] td`)
+        .evaluateAll((cells) => cells.map((cell) => cell.textContent.trim()));
+  // Opening Statistics loads the open-ended report once.
+  await expect(panel).toHaveAttribute('data-state', 'ready');
+  expect(reports).toEqual([{}]);
+  await expect(panel).toContainText('3 completed tickets, 2 with phase history.');
+  await expect(panel.getByRole('heading', { name: 'Phase durations' })).toBeVisible();
+  await expect.poll(() => row('working')).toEqual(['2', '45s', '12.5m', '3.2h', '30s', '2.0m', '1.5h']);
+  await expect.poll(() => row('final_testing')).toEqual(['1', '1.0h', '1.0h', '1.0h', '0s', '0s', '0s']);
+  // From applies on change; To is inclusive, so the route's exclusive until is the next day.
+  await from.fill('2026-12-01');
+  await expect.poll(() => reports.length).toBe(2);
+  expect(reports[1]).toEqual({ since: '2026-12-01' });
+  await expect(panel).toContainText('1 completed ticket, 1 with phase history.');
+  await to.fill('2026-12-31');
+  await expect.poll(() => reports.length).toBe(3);
+  expect(reports[2]).toEqual({ since: '2026-12-01', until: '2027-01-01' });
+  await expect(from).toHaveValue('2026-12-01');
+  await expect(to).toHaveValue('2026-12-31');
+  // Clearing both returns to the open-ended report.
+  await from.fill('');
+  await to.fill('');
+  await expect.poll(() => reports.at(-1)).toEqual({});
+  await expect(panel).toContainText('3 completed tickets, 2 with phase history.');
+  const settled = reports.length;
+  // A ticket change on the project's stream reloads the open report for its range, keeping the table.
+  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await to.fill('2026-12-31');
+  await expect.poll(() => reports.length).toBe(settled + 1);
+  sockets.at(-1)!.send(
+    JSON.stringify({
+      cursor: 1,
+      ...ticketChangeEvent('changed', { connection_id: 'git-local', native_id: 'PHASE1', slug: 'HS2-PHASE1' }),
+    }),
+  );
+  await expect.poll(() => reports.length).toBe(settled + 2);
+  expect(reports.at(-1)).toEqual({ until: '2027-01-01' });
+  await expect(panel).toHaveAttribute('data-state', 'ready');
+  // On a phone the table scrolls inside the panel instead of widening the page.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel.locator('table')).toBeAttached();
+  const scroll = panel.locator('.phase-report__table-scroll');
+  await expect.poll(() => scroll.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // The page stayed idle through the resize: the report loads only on open, a range change and a
+  // stream event, never on a timer.
+  expect(reports.length).toBe(settled + 2);
+});
+
 test('keeps project Stats attached to the selected project until its tab returns to Columns View (HS2-JK3DXP)', async ({
   page,
 }) => {

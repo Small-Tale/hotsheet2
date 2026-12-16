@@ -64,6 +64,8 @@ export interface ProjectLifecycleInteractionsDependencies {
   readonly recoverUnhealthyProjectServer: () => Promise<void>;
   readonly previewRepositoryCompaction: (source: string) => Promise<void>;
   readonly executeRepositoryCompaction: (form: HTMLFormElement) => Promise<void>;
+  /** Reload the Statistics phase report for new From/To days (HS2-QYXMM7). */
+  readonly setPhaseReportRange: (range: { from?: string; to?: string }) => void;
   /** Flush unsaved edits through the page-hide path, then reload into the newer client (HS2-KPJWBK). */
   readonly reloadForClientUpdate: () => Promise<void>;
 }
@@ -127,8 +129,20 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
     recoverUnhealthyProjectServer,
     previewRepositoryCompaction,
     executeRepositoryCompaction,
+    setPhaseReportRange,
     reloadForClientUpdate,
   } = dependencies;
+  lifetime.add(
+    delegate(document.body, 'change', PROJECT_LIFECYCLE_ACTIONS.setPhaseReportRange.selector, (_event, target) => {
+      if (!(target instanceof HTMLFormElement)) return;
+      const values = new FormData(target),
+        day = (name: string) => {
+          const value = values.get(name);
+          return typeof value === 'string' && value ? value : undefined;
+        };
+      setPhaseReportRange({ from: day('from'), to: day('to') });
+    }),
+  );
   lifetime.add(
     delegate(document.body, 'click', PROJECT_LIFECYCLE_ACTIONS.addProject.selector, () => {
       openProjectPicker();

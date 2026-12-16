@@ -2629,6 +2629,7 @@ it('projects terminal/chat replacement, project switches and empty/refill withou
     shellMode,
     statsProjectId: signal<string | undefined>('b'),
     confidenceReportByProject: signal({}),
+    phaseReportByProject: signal({}),
     analyticsByProject: signal({}),
     repositorySizeByProject: signal({}),
     compactionByProject: signal({}),

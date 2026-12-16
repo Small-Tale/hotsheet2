@@ -115,6 +115,8 @@ export interface ProjectChangeStreamsDependencies {
   refreshCustomViews: (current?: Project) => Promise<unknown>;
   refreshRepositoryStatus: () => Promise<unknown>;
   loadConfidenceReport: (target: Project) => Promise<unknown>;
+  /** HS2-QYXMM7: reload an open Statistics phase report for its current range. */
+  loadPhaseReport?: (target: Project) => Promise<unknown>;
   loadAnalytics?: (target: Project) => Promise<unknown>;
   refreshClientNotifications?: (target: Project, announcedIds?: readonly string[]) => Promise<unknown>;
   removeClientNotifications?: (projectId: string) => void;
@@ -582,7 +584,10 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           dependencies.refreshMilestoneRegistry?.(current);
           await refreshProviderOutbox(current);
           // Ticket changes can complete, reopen, or verify: keep an open calibration current.
-          if (shellMode.peek() === 'stats' && statsProjectId.peek() === current.id) await loadConfidenceReport(current);
+          if (shellMode.peek() === 'stats' && statsProjectId.peek() === current.id) {
+            await loadConfidenceReport(current);
+            await dependencies.loadPhaseReport?.(current);
+          }
           if (shellMode.peek() === 'stats' && (!statsProjectId.peek() || statsProjectId.peek() === current.id))
             await loadAnalytics?.(current);
         });

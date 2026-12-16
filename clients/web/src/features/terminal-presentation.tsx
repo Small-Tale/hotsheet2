@@ -22,6 +22,7 @@ import { AIConversationSurface } from '../components/ai-conversation-surface';
 import { AIConversationToolbar } from '../components/ai-conversation-toolbar';
 import type { ConfidenceCalibrationState } from '../components/confidence-calibration';
 import { type GlobalWorkspaceSurfaceProps } from '../components/global-workspace-surface';
+import type { PhaseReportState } from '../components/phase-report';
 import { type ProjectTabBarMode } from '../components/project-tab-bar';
 import type { CompactionPreviewState, RepositorySizeState } from '../components/repository-size';
 import type { StatsDashboardState } from '../components/stats-dashboard';
@@ -49,6 +50,7 @@ export interface TerminalPresentationDependencies {
   statsProjectId: Signal<string | undefined>;
   /** Calibration report state per project for the stats view (HS2-Q1WCCY). */
   confidenceReportByProject: Signal<Record<string, ConfidenceCalibrationState>>;
+  phaseReportByProject: Signal<Record<string, PhaseReportState>>;
   analyticsByProject: Signal<Record<string, StatsDashboardState>>;
   /** Repository size state per project for the stats view (HS2-QF44T7). */
   repositorySizeByProject: Signal<Record<string, RepositorySizeState>>;
@@ -151,6 +153,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
     shellMode,
     statsProjectId,
     confidenceReportByProject,
+    phaseReportByProject,
     analyticsByProject,
     repositorySizeByProject,
     compactionByProject,
@@ -383,6 +386,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
             state: analyticsByProject.value[item.id] ?? { status: 'loading' },
           })),
       calibration: statsProject ? confidenceReportByProject.value[statsProject.id] : undefined,
+      phaseReport: statsProject ? phaseReportByProject.value[statsProject.id] : undefined,
       repositorySize: statsProject ? repositorySizeByProject.value[statsProject.id] : undefined,
       compaction: statsProject ? compactionByProject.value[statsProject.id] : undefined,
     };

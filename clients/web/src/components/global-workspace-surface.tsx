@@ -5,6 +5,7 @@ import { Text } from '@kerfjs/ui/text';
 
 import { featureOn } from '../feature-areas';
 import { ConfidenceCalibration, type ConfidenceCalibrationState } from './confidence-calibration';
+import { PhaseReport, type PhaseReportState } from './phase-report';
 import { type CompactionPreviewState, RepositorySize, type RepositorySizeState } from './repository-size';
 import { StatsDashboard, type StatsDashboardProps } from './stats-dashboard';
 import { StatsOvernight, type StatsOvernightProps } from './stats-overnight';
@@ -28,6 +29,8 @@ export type GlobalWorkspaceSurfaceProps =
       /** The Overnight swimlanes (HS2-9AN4DN). */
       overnight?: StatsOvernightProps;
       calibration?: ConfidenceCalibrationState;
+      /** Per-phase durations of completed tickets (HS2-QYXMM7). */
+      phaseReport?: PhaseReportState;
       /** Git object and attachment sizes against GitHub's limits (HS2-QF44T7). */
       repositorySize?: RepositorySizeState;
       compaction?: CompactionPreviewState;
@@ -50,6 +53,7 @@ export function GlobalWorkspaceSurface(props: GlobalWorkspaceSurfaceProps) {
           {props.thisMac && <StatsThisMac {...props.thisMac} />}
           <StatsDashboard projects={props.analytics} />
           {featureOn('confidence') && <ConfidenceCalibration state={props.calibration ?? { status: 'loading' }} />}
+          <PhaseReport state={props.phaseReport ?? { range: {}, status: 'loading' }} />
           <RepositorySize state={props.repositorySize ?? { status: 'loading' }} compaction={props.compaction} />
         </div>
       </Pane>

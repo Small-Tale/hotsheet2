@@ -6717,6 +6717,24 @@ completion summary) shows its completion-confidence calibration:
   changes while the view is open. It never polls.
 - **Narrow widths:** the table scrolls inside its own container.
 
+**Phase durations (HS2-QYXMM7).** Below the calibration, the statistics view shows the
+checkout's phase report (`GET /checkouts/{id}/phase-report`, HS2-8N7QZ2):
+
+- **Table:** one row per started phase that any ticket in the range recorded, in workflow
+  order. Each row gives the number of tickets and the median, p75 and p90 of their wall time
+  and their active time (only while a worker held the claim). Durations use the CLI's
+  compact form (`45s`, `12.5m`, `3.2h`). A summary names the completed tickets and how many
+  have phase history.
+- **Range:** From and To date fields (Kerf `TextField`) are inclusive UTC days, sent as
+  `since` and the day after To as `until`. A blank field is open-ended. A change applies
+  at once, with no Save. The range is kept per project while the app runs.
+- **Freshness:** the report loads when Statistics opens, when the range changes, and when
+  the project's change stream reports ticket changes; it never polls. A reload of the same
+  range keeps the last table visible; a new range shows loading.
+- **States:** loading, error (including a refused bound) and empty ("No Phase History") use
+  Kerf `EmptyState` / `StateBanner`, with the range fields still shown.
+- **Narrow widths:** the table scrolls inside its own container.
+
 **Ticket flow and usage (HS2-38RJMK).** Project Stats and Cross-Project Stats show
 current ticket totals, 14 days of completed-ticket throughput, current status and
 category distributions, average completed-ticket cycle time, recorded cost and

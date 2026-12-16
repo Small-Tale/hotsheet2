@@ -1,0 +1,55 @@
+/* Phase durations (HS2-QYXMM7). Kerf List, Row, Text and TextField own the stacks, headings, copy and
+   range fields; these rules cover the native numeric table, which no Kerf component expresses, plus
+   the panel's reading width, matching the confidence calibration table beside it. */
+
+/* The panel fills its pane up to a readable width. */
+.phase-report {
+  width: 100%;
+  max-width: remify(960px);
+  min-width: 0;
+}
+/* The wide table scrolls inside its own container instead of widening a narrow page. */
+.phase-report__table-scroll {
+  overflow-x: auto;
+}
+/* Collapsed rules and aligned digits for the numeric columns. */
+.phase-report__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+/* The caption names the table for assistive technology only (visually hidden). */
+.phase-report__caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Cells: right-aligned numbers separated by row rules. */
+.phase-report__table th,
+.phase-report__table td {
+  padding: var(--kui-space-xs) var(--kui-space-s);
+  border-bottom: 1px solid var(--wa-color-surface-border);
+  text-align: right;
+  white-space: nowrap;
+}
+/* Quiet column headings; the two time groups center over their three columns. */
+.phase-report__table thead th {
+  color: var(--wa-color-text-quiet);
+  font-size: var(--wa-font-size-xs);
+  font-weight: var(--wa-font-weight-semibold);
+  vertical-align: bottom;
+}
+.phase-report__table thead th[scope='colgroup'] {
+  text-align: center;
+}
+/* The phase column reads left-aligned; its row headers keep normal weight. */
+.phase-report__table th[scope='row'],
+.phase-report__table thead th:first-child {
+  text-align: left;
+}
+.phase-report__table th[scope='row'] {
+  font-weight: var(--wa-font-weight-normal);
+}

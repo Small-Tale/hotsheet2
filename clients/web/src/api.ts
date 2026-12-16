@@ -134,6 +134,7 @@ import {
   parsePermissionDecision,
   parsePermissionRequest,
   parsePermissionRule,
+  parsePhaseReport,
   parsePollResponse,
   parseProjectedTicketRows,
   parseProjectTypeView,
@@ -515,6 +516,29 @@ export interface CalibrationReport {
   scored: number;
   bands: CalibrationBand[];
   events: CalibrationEvent[];
+}
+/** One phase's per-ticket time distribution, in milliseconds (HS2-8N7QZ2). */
+export interface PhaseDistribution {
+  median_ms: number;
+  p75_ms: number;
+  p90_ms: number;
+  total_ms: number;
+}
+/** One started phase's row: tickets that recorded it, and their wall and claimed (active) time. */
+export interface PhaseStats {
+  phase: string;
+  label: string;
+  tickets: number;
+  wall: PhaseDistribution;
+  active: PhaseDistribution;
+}
+/** `GET /checkouts/{id}/phase-report?since=&until=` (HS2-8N7QZ2, shown by HS2-QYXMM7). */
+export interface PhaseReport {
+  since?: string;
+  until?: string;
+  completed_tickets: number;
+  tickets_with_phases: number;
+  phases: PhaseStats[];
 }
 /** Checkout-scoped analytics keep each Git store distinct so shared stores are counted once. */
 export interface TicketFlowSummary {
@@ -3223,6 +3247,15 @@ export class Api {
     } while (cursor !== undefined);
     return { items: rows, sourceErrors: [...sourceErrors] };
   }
+  /** Phase durations of tickets completed in `[since, until)` across the checkout's git stores; each
+   * bound is a `YYYY-MM-DD` UTC day or an RFC 3339 instant, open-ended when absent (HS2-QYXMM7). */
+  checkoutPhaseReport = (checkout: string, range: { since?: string; until?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (range.since) query.set('since', range.since);
+    if (range.until) query.set('until', range.until);
+    const suffix = query.size ? `?${query.toString()}` : '';
+    return this.parsed(parsePhaseReport, `/checkouts/${encodeURIComponent(checkout)}/phase-report${suffix}`);
+  };
   /** Completion-confidence calibration across the checkout's git stores (HS2-Q1WCCY). */
   checkoutConfidenceReport = (checkout: string) =>
     this.parsed(parseCalibrationReport, `/checkouts/${encodeURIComponent(checkout)}/confidence-report`);

@@ -128,6 +128,7 @@ import { OrchestrationTemplateDialog } from '../components/orchestration-templat
 import { OrchestrationTemplateEditor } from '../components/orchestration-template-editor';
 import { OrchestrationToolbar } from '../components/orchestration-toolbar';
 import { OrchestrationTriggerDialog } from '../components/orchestration-trigger-dialog';
+import { phaseReportQuery, type PhaseReportRange, type PhaseReportState } from '../components/phase-report';
 import { type ProjectCloseDialogState } from '../components/project-close-dialog';
 import { projectRestoreTabId } from '../components/project-restore-error';
 import { PROJECT_SIDEBAR_PAGED_VIEW_ID } from '../components/project-sidebar';
@@ -699,6 +700,8 @@ export async function startHotSheetWebClient() {
     statsProjectId = signal<string | undefined>(undefined),
     // Per-project completion-confidence calibration shown in the stats view (HS2-Q1WCCY).
     confidenceReportByProject = signal<Record<string, ConfidenceCalibrationState>>({}),
+    // Per-project phase-duration report and its chosen range, shown in the stats view (HS2-QYXMM7).
+    phaseReportByProject = signal<Record<string, PhaseReportState>>({}),
     analyticsByProject = signal<Record<string, StatsDashboardState>>({}),
     // Per-project repository size shown in the stats view, measured when it opens (HS2-QF44T7).
     repositorySizeByProject = signal<Record<string, RepositorySizeState>>({}),
@@ -785,6 +788,32 @@ export async function startHotSheetWebClient() {
     }
     confidenceReportByProject.value = { ...confidenceReportByProject.peek(), [target.id]: next };
   }
+  const phaseReportGeneration = new Map<string, number>();
+  /**
+   * Load a project's phase report for `range` (HS2-QYXMM7). The last report stays visible while the
+   * same range reloads; a new range shows loading. Only the newest request per project lands.
+   */
+  async function loadPhaseReport(target: Project, range?: PhaseReportRange) {
+    const previous = phaseReportByProject.peek()[target.id] as PhaseReportState | undefined,
+      wanted = range ?? previous?.range ?? {},
+      sameRange = previous?.range.from === wanted.from && previous?.range.to === wanted.to,
+      generation = (phaseReportGeneration.get(target.id) ?? 0) + 1;
+    phaseReportGeneration.set(target.id, generation);
+    if (previous?.status !== 'ready' || !sameRange)
+      phaseReportByProject.value = {
+        ...phaseReportByProject.peek(),
+        [target.id]: { range: wanted, status: 'loading' },
+      };
+    let next: PhaseReportState;
+    try {
+      const report = await new Api(target.apiPath).checkoutPhaseReport(target.id, phaseReportQuery(wanted));
+      next = { range: wanted, status: 'ready', report };
+    } catch (error) {
+      next = { range: wanted, status: 'error', message: error instanceof Error ? error.message : String(error) };
+    }
+    if (phaseReportGeneration.get(target.id) !== generation) return;
+    phaseReportByProject.value = { ...phaseReportByProject.peek(), [target.id]: next };
+  }
   async function loadAnalytics(target: Project) {
     const previous = analyticsByProject.peek()[target.id] as StatsDashboardState | undefined;
     if (previous?.status !== 'ready')
@@ -821,6 +850,7 @@ export async function startHotSheetWebClient() {
     // turning one load into a tight request loop (HS2-QF44T7).
     queueMicrotask(() => {
       void loadConfidenceReport(target);
+      void loadPhaseReport(target);
       // Size changes with commits rather than ticket events, so it refreshes on open only.
       void loadRepositorySize(target);
     });
@@ -6249,6 +6279,7 @@ export async function startHotSheetWebClient() {
     refreshCustomViews,
     refreshRepositoryStatus,
     loadConfidenceReport,
+    loadPhaseReport: (target: Project) => loadPhaseReport(target),
     loadAnalytics,
     refreshClientNotifications: clientNotifications.refresh,
     removeClientNotifications: clientNotifications.removeProject,
@@ -7823,6 +7854,7 @@ export async function startHotSheetWebClient() {
       shellMode,
       statsProjectId,
       confidenceReportByProject,
+      phaseReportByProject,
       analyticsByProject,
       repositorySizeByProject,
       compactionByProject,
@@ -9412,6 +9444,10 @@ export async function startHotSheetWebClient() {
     chooseProjectPath,
     recoverUnhealthyProjectServer,
     previewRepositoryCompaction,
+    setPhaseReportRange: (range: PhaseReportRange) => {
+      const target = projects.peek().find((item) => item.id === statsProjectId.peek());
+      if (target) void loadPhaseReport(target, range);
+    },
     executeRepositoryCompaction,
     reloadForClientUpdate,
     repository,

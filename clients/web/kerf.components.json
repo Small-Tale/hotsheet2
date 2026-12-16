@@ -3911,6 +3911,69 @@
       }
     },
     {
+      "id": "phase-report",
+      "name": "PhaseReport",
+      "kind": "component",
+      "purpose": "A project's phase durations: per started phase, the tickets that recorded it and their wall and active time percentiles over a chosen date range.",
+      "source": "src/components/phase-report.tsx",
+      "publicExports": [
+        {
+          "name": "PhaseReport"
+        }
+      ],
+      "sourceLinks": ["src/components/phase-report.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": ["phase-report"],
+        "publicTokens": [],
+        "placeableClasses": ["phase-report"]
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/phase-report.tsx",
+        "composition": "src/components/phase-report.tsx"
+      },
+      "selection": {
+        "useWhen": ["Hot Sheet needs a project's per-phase durations of completed tickets over a date range."],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific PhaseReport behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "announcer-overlay",
       "name": "AnnouncerOverlay",
       "kind": "component",

@@ -1,3 +1,4 @@
+project-lifecycle	delegate	document.body	'change'	'[data-action="set-phase-report-range"]'
 project-lifecycle	delegate	document.body	'click'	'[data-action="add-project"]'
 project-lifecycle	delegate	document.body	'click'	'[data-action="choose-local-project"]'
 project-lifecycle	delegate	document.body	'click'	'[data-action="choose-desktop-remote-project"]'
