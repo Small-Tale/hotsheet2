@@ -1,26 +1,32 @@
 /**
- * Milestone focus in ticket views (HS2-HC6CVE). The milestones a view focuses are a default set,
- * the three open milestones due soonest (HS2-P7VXRC), plus the viewer's eligible pinned milestones
- * (personal per project, HS2-VNQ4AS). They show in two places:
+ * Milestone focus in ticket views (HS2-HC6CVE, HS2-FTX6RC). The milestones a view focuses are a
+ * default set, the three open milestones due soonest (HS2-P7VXRC), plus the viewer's eligible pinned
+ * milestones (personal per project, HS2-VNQ4AS). Every ticket view (Queue, Backlog, Archive, Trash
+ * and custom views) shows them in both layouts:
  *
- * - Queue, Backlog and Archive in List View show one lane per shown milestone, then an Other
- *   Milestones lane holding tickets in other milestones and tickets with no milestone.
- * - Queue in Columns View shows a focus strip: All, Pinned (only when something is pinned), and one
- *   choice per shown milestone. Pinned is the union of the eligible pinned milestones only.
+ * - List View shows one lane per shown milestone, then an Other Milestones lane holding tickets in
+ *   other milestones and tickets with no milestone.
+ * - Both layouts show a focus strip above the board or lanes: All, Pinned (only when something is
+ *   pinned), and one choice per shown milestone. Pinned is the union of the eligible pinned
+ *   milestones only. In List View a choice keeps only its lanes; Other Milestones shows under All.
  *
  * Lanes and choices sort latest due date first; undated milestones come last, then by title
  * (maintainer answer 2026-12-07: "newest first" means the latest due date). A closed milestone can
- * stay pinned: Archive shows its lane, while Queue and Backlog hide it and its tickets fall into
- * Other Milestones.
+ * stay pinned: Archive, Trash and custom views, which can hold finished tickets, show its lane,
+ * while Queue and Backlog hide it and its tickets fall into Other Milestones. Each view remembers
+ * its own choice (maintainer answers 2026-12-16).
  */
 import type { MilestoneSearchSummary } from './api';
-import type { TicketScope } from './ticket-views';
+import { ALL_TICKETS_SCOPE, type TicketScope, type TicketView } from './ticket-views';
 
-/** The ticket views pinned milestones focus: Queue (`all`), Backlog, and Archive. */
-export type MilestoneFocusView = 'all' | 'backlog' | 'archive';
+/** The ticket views milestones focus: every sidebar ticket view except the parsing-errors list. */
+export type MilestoneFocusView = Exclude<TicketView, 'errors'>;
 
 export const isMilestoneFocusView = (view: TicketScope): view is MilestoneFocusView =>
-  view === 'all' || view === 'backlog' || view === 'archive';
+  view !== 'errors' && view !== ALL_TICKETS_SCOPE;
+
+/** Queue and Backlog hold work still to do, so a closed pinned milestone gets no lane or choice there. */
+const hidesClosedPins = (view: MilestoneFocusView) => view === 'all' || view === 'backlog';
 
 export type FocusMilestone = Pick<MilestoneSearchSummary, 'id' | 'title' | 'due_on' | 'state'>;
 
@@ -38,8 +44,8 @@ export function compareFocusMilestones(a: FocusMilestone, b: FocusMilestone): nu
 
 /**
  * The pinned milestones `view` focuses, in lane order. Pins whose milestone the registry no longer
- * lists are skipped; Queue and Backlog skip closed milestones, which Archive keeps. Any other view
- * (a custom view, Trash, All Tickets search) has no milestone focus.
+ * lists are skipped; Queue and Backlog skip closed milestones, which the other views keep. The
+ * parsing-errors list and the All Tickets search scope have no milestone focus.
  */
 export function pinnedFocusMilestones(
   milestones: readonly FocusMilestone[],
@@ -49,7 +55,7 @@ export function pinnedFocusMilestones(
   if (!isMilestoneFocusView(view) || pinnedIds.length === 0) return [];
   const pinned = new Set(pinnedIds);
   return milestones
-    .filter(({ id, state }) => pinned.has(id) && (view === 'archive' || state !== 'closed'))
+    .filter(({ id, state }) => pinned.has(id) && (!hidesClosedPins(view) || state !== 'closed'))
     .sort(compareFocusMilestones);
 }
 
@@ -130,7 +136,7 @@ export function milestoneLanes<Ticket extends { milestone?: string }>(
   return [...lanes, other];
 }
 
-/** The Columns View focus: every ticket, the pinned union, or one shown milestone. */
+/** A view's focus: every ticket, the pinned union, or one shown milestone. */
 export type MilestoneFocus = 'all' | 'pinned' | `milestone:${string}`;
 
 export const ALL_MILESTONES_FOCUS = 'all' satisfies MilestoneFocus;
@@ -178,6 +184,25 @@ export function milestoneFocusChoices({ shown, pinned }: FocusMilestones): Miles
   ];
 }
 
+/**
+ * The List View lanes `focus` keeps (HS2-FTX6RC): every lane under All, the pinned milestones' lanes
+ * under Pinned, or the one chosen milestone's lane. Other Milestones shows only under All.
+ */
+export function focusedMilestoneLanes<Lane extends { milestoneId?: string }>(
+  lanes: readonly Lane[],
+  focus: MilestoneFocus,
+  { pinned }: Pick<FocusMilestones, 'pinned'>,
+): Lane[] {
+  if (focus === 'all') return [...lanes];
+  return lanes.filter(({ milestoneId }) =>
+    milestoneId === undefined
+      ? false
+      : focus === 'pinned'
+        ? pinned.some(({ id }) => id === milestoneId)
+        : focus === `milestone:${milestoneId}`,
+  );
+}
+
 /** Whether `ticket` belongs in the board under `focus`, already resolved by effectiveMilestoneFocus. */
 export function matchesMilestoneFocus(
   ticket: { milestone?: string },
@@ -192,36 +217,55 @@ export function matchesMilestoneFocus(
 
 const FOCUS_STORAGE_KEY = 'hotsheet.milestone-focus';
 
-/** Each project's remembered Columns View focus, so a reload keeps it (HS2-HC6CVE). */
-export function loadMilestoneFocus(storage: Pick<Storage, 'getItem'>): Record<string, MilestoneFocus> {
+/** Each project's remembered focus per view (HS2-FTX6RC): project id, then view, then the choice. */
+export type RememberedMilestoneFocus = Partial<Record<string, Partial<Record<MilestoneFocusView, MilestoneFocus>>>>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Each project's remembered focus per view, so a reload keeps it (HS2-HC6CVE). Before HS2-FTX6RC a
+ * project kept one choice, made in Queue's Columns View, so a bare choice is read as Queue's.
+ */
+export function loadMilestoneFocus(storage: Pick<Storage, 'getItem'>): RememberedMilestoneFocus {
   let stored: unknown;
   try {
     stored = JSON.parse(storage.getItem(FOCUS_STORAGE_KEY) ?? '{}');
   } catch {
     return {};
   }
-  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
-  const focus: Record<string, MilestoneFocus> = {};
+  if (!isRecord(stored)) return {};
+  const remembered: RememberedMilestoneFocus = {};
   for (const [projectId, value] of Object.entries(stored)) {
-    const parsed = parseMilestoneFocus(value);
-    if (parsed && parsed !== 'all') focus[projectId] = parsed;
+    const views: Partial<Record<MilestoneFocusView, MilestoneFocus>> = {};
+    for (const [view, choice] of isRecord(value) ? Object.entries(value) : [['all', value] as const]) {
+      const parsed = parseMilestoneFocus(choice);
+      if (parsed && parsed !== 'all' && isMilestoneFocusView(view as TicketScope))
+        views[view as MilestoneFocusView] = parsed;
+    }
+    if (Object.keys(views).length) remembered[projectId] = views;
   }
-  return focus;
+  return remembered;
 }
 
-/** The remembered focus with `projectId` set to `focus`; All is the default and is not stored. */
+/** The remembered focus with `projectId`'s `view` set to `focus`; All is the default and is not stored. */
 export function withMilestoneFocus(
-  remembered: Readonly<Record<string, MilestoneFocus>>,
+  remembered: Readonly<RememberedMilestoneFocus>,
   projectId: string,
+  view: MilestoneFocusView,
   focus: MilestoneFocus,
-): Record<string, MilestoneFocus> {
+): RememberedMilestoneFocus {
+  const views = Object.fromEntries(
+    Object.entries(remembered[projectId] ?? {}).filter(([key]) => key !== view),
+  ) as Partial<Record<MilestoneFocusView, MilestoneFocus>>;
+  if (focus !== 'all') views[view] = focus;
   const others = Object.entries(remembered).filter(([id]) => id !== projectId);
-  return Object.fromEntries(focus === 'all' ? others : [...others, [projectId, focus]]);
+  return Object.fromEntries(Object.keys(views).length ? [...others, [projectId, views]] : others);
 }
 
 export function saveMilestoneFocus(
   storage: Pick<Storage, 'setItem'>,
-  remembered: Readonly<Record<string, MilestoneFocus>>,
+  remembered: Readonly<RememberedMilestoneFocus>,
 ): void {
   try {
     storage.setItem(FOCUS_STORAGE_KEY, JSON.stringify(remembered));

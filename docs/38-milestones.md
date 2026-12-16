@@ -579,8 +579,9 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   joins the shared order at once (HS2-81Z203). **Edit…** opens the same Edit Milestone dialog as the
   Milestones view (title, due date, description, integration branch, Close Milestone…). Pins and order
   are kept, and the saved title shows at once (HS2-ZVFBV6).
-- **Milestone focus in ticket views** (HS2-HC6CVE). Queue, Backlog and Archive focus on the
-  **shown milestones**: a default set plus the viewer's eligible pins. Other views are unchanged.
+- **Milestone focus in ticket views** (HS2-HC6CVE, HS2-FTX6RC). Every ticket view (Queue, Backlog,
+  Archive, Trash and custom views) focuses on the **shown milestones**: a default set plus the
+  viewer's eligible pins. The parsing-errors list and the All Tickets search scope are unchanged.
   - **Default set** (HS2-P7VXRC). Without any pin, a view still shows up to three open milestones:
     the open milestones with the earliest due dates, all of them when fewer than three are open.
     Dated milestones fill the set first. Undated milestones fill only the slots left when fewer than
@@ -592,16 +593,19 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
   - **Order.** Lanes and focus choices run latest due date first. Undated milestones come last,
     then by title (case-insensitive). The shared Settings order does not apply here: milestones have
     no creation time, so "newest first" means the latest due date (maintainer answer, 2026-12-07).
-  - **Closed pins.** Closing a milestone keeps its pin. Archive shows its lane; Queue and Backlog
-    hide it, and its tickets fall into Other Milestones there. A pin whose milestone was deleted is
-    ignored.
-  - **List View lanes.** With at least one shown milestone, Queue, Backlog and Archive in List View
-    lay their tickets out as board lanes: one per shown milestone, then **Other Milestones** with
+  - **Closed pins.** Closing a milestone keeps its pin. Archive, Trash and custom views, which can
+    hold finished tickets, show its lane and choice; Queue and Backlog hide it, and its tickets fall
+    into Other Milestones there (HS2-FTX6RC). A pin whose milestone was deleted is ignored.
+  - **List View lanes.** With at least one shown milestone, every ticket view in List View lays its
+    tickets out as board lanes under the focus strip (HS2-FTX6RC): one per shown milestone, then **Other Milestones** with
     tickets in every other milestone and tickets with no milestone. Each lane keeps the view's
     sort, ticket groups, selection and context menu. Lanes are not statuses, so a ticket dropped on
     a lane is not moved. The view's one Load More continues in the lane of the last loaded ticket,
     and lane counts read "at least" while more remain. Running jobs show in Other Milestones.
     With no milestone shown the view stays a list. Phones page through the lanes one at a time.
+    The strip's choice narrows the lanes: **All** keeps every lane, **Pinned** keeps the pinned
+    milestones' lanes, and a milestone choice keeps that milestone's lane alone. **Other
+    Milestones** shows only under All (maintainer answer, 2026-12-16).
   - **Focus follows a moved ticket (HS2-Z974RD).** A ticket whose milestone changes moves to its
     new lane as a newly drawn row. When it had keyboard focus, focus and selection follow it there,
     whether the change came from its menu (pointer or keyboard) or from elsewhere, so Cmd/Ctrl+Z
@@ -609,15 +613,17 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
     returns focus to the row when it closes. Focus stays wherever the person put it after leaving
     the row; focus that other code moves while the row is still settling into its lane, such as a
     reopened sidebar handing focus to its own control, does not count as leaving it.
-  - **Columns View focus strip.** Queue in Columns View shows a one-row strip above the status
-    columns: **All**, **Pinned**, and one choice per shown milestone. **Pinned** appears only while
+  - **Focus strip.** Every ticket view shows a one-row strip above its Columns View board and its
+    List View lanes (HS2-FTX6RC): **All**, **Pinned**, and one choice per shown milestone. **Pinned** appears only while
     the viewer has an eligible pin, and shows tickets in the pinned milestones only, not the default
     set (HS2-P7VXRC). A milestone choice shows that milestone alone. The status
     columns keep their pagination, and a focused column counts its loaded matches ("at least" while
     the status has more). The strip is centered while it fits and starts at its leading edge,
     scrolling sideways, when it does not. It sits at the board's top edge with an 8px space
-    below it, so it reads apart from the column headers (HS2-PNQX7K). Backlog and Archive keep their single column without a
-    strip. The browser remembers each project's choice across reloads. A choice whose milestone is no
+    below it, so it reads apart from the column headers (HS2-PNQX7K). Backlog, Archive and Trash
+    keep their single column, narrowed by the strip like Queue's status columns. The browser
+    remembers each project's choice per view across reloads, so focusing a milestone in Backlog
+    does not narrow Queue (HS2-FTX6RC); a choice saved before per-view memory applies to Queue. A choice whose milestone is no
     longer shown falls back to All, and returns once it is shown again; a remembered **Pinned** falls
     back to All while nothing eligible is pinned, and returns with the next pin.
   - **Freshness.** Opening one of these views reads the viewer's pins and the registry once per

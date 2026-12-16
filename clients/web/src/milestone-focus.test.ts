@@ -5,6 +5,7 @@ import {
   DEFAULT_FOCUS_MILESTONE_COUNT,
   defaultFocusMilestones,
   effectiveMilestoneFocus,
+  focusedMilestoneLanes,
   type FocusMilestone,
   focusMilestones,
   isMilestoneFocusView,
@@ -62,8 +63,10 @@ describe('pinned milestone order (HS2-HC6CVE)', () => {
 });
 
 describe('closed-milestone eligibility per view', () => {
-  it('keeps a closed pinned milestone in Archive and hides it in Queue and Backlog', () => {
-    expect(pinnedFocusMilestones(registry, allPins, 'archive').map(({ id }) => id)).toContain('m-shipped');
+  it('keeps a closed pinned milestone in Archive, Trash and custom views and hides it in Queue and Backlog', () => {
+    // HS2-FTX6RC (maintainer answer 2026-12-16): views that can hold finished tickets keep closed pins.
+    for (const view of ['archive', 'trash', 'custom:mine'] as const)
+      expect(pinnedFocusMilestones(registry, allPins, view).map(({ id }) => id)).toContain('m-shipped');
     expect(pinnedFocusMilestones(registry, allPins, 'all').map(({ id }) => id)).not.toContain('m-shipped');
     expect(pinnedFocusMilestones(registry, allPins, 'backlog').map(({ id }) => id)).not.toContain('m-shipped');
   });
@@ -91,12 +94,13 @@ describe('closed-milestone eligibility per view', () => {
     expect(pinnedFocusMilestones([], allPins, 'all')).toEqual([]);
   });
 
-  it('has no focus outside Queue, Backlog, and Archive', () => {
-    for (const view of ['trash', 'errors', 'custom:mine', 'all-tickets'] as const) {
+  it('focuses every ticket view but not the parsing-errors list or the All Tickets search (HS2-FTX6RC)', () => {
+    for (const view of ['errors', 'all-tickets'] as const) {
       expect(isMilestoneFocusView(view)).toBe(false);
       expect(pinnedFocusMilestones(registry, allPins, view)).toEqual([]);
     }
-    for (const view of ['all', 'backlog', 'archive'] as const) expect(isMilestoneFocusView(view)).toBe(true);
+    for (const view of ['all', 'backlog', 'archive', 'trash', 'custom:mine'] as const)
+      expect(isMilestoneFocusView(view)).toBe(true);
   });
 });
 
@@ -238,9 +242,19 @@ describe('shown milestones: the default set plus pins (HS2-P7VXRC)', () => {
     expect(ids(shown)).toEqual(['m-stable', 'm-api', 'm-docs']);
   });
 
-  it('shows nothing outside Queue, Backlog, and Archive', () => {
-    expect(focusMilestones(registry, allPins, 'trash')).toEqual({ shown: [], pinned: [] });
+  it('shows nothing in the parsing-errors list or the All Tickets search, or without milestones', () => {
+    expect(focusMilestones(registry, allPins, 'errors')).toEqual({ shown: [], pinned: [] });
+    expect(focusMilestones(registry, allPins, 'all-tickets')).toEqual({ shown: [], pinned: [] });
     expect(focusMilestones([], [], 'all')).toEqual({ shown: [], pinned: [] });
+  });
+
+  it('shows Trash and custom views the default set plus every pin, closed ones included (HS2-FTX6RC)', () => {
+    for (const view of ['trash', 'custom:mine'] as const) {
+      expect(focusMilestones(registry, ['m-shipped'], view)).toEqual(
+        focusMilestones(registry, ['m-shipped'], 'archive'),
+      );
+      expect(ids(focusMilestones(registry, ['m-shipped'], view).pinned)).toEqual(['m-shipped']);
+    }
   });
 });
 
@@ -336,15 +350,36 @@ describe('remembered focus', () => {
     };
   };
 
-  it('round-trips each project focus and stores nothing for All', () => {
+  it('round-trips each project and view focus and stores nothing for All (HS2-FTX6RC)', () => {
     const storage = memoryStorage();
-    let remembered = withMilestoneFocus({}, 'p1', 'pinned');
-    remembered = withMilestoneFocus(remembered, 'p2', 'milestone:m-next');
+    let remembered = withMilestoneFocus({}, 'p1', 'all', 'pinned');
+    remembered = withMilestoneFocus(remembered, 'p1', 'backlog', 'milestone:m-next');
+    remembered = withMilestoneFocus(remembered, 'p2', 'custom:mine', 'milestone:m-next');
     saveMilestoneFocus(storage, remembered);
-    expect(loadMilestoneFocus(storage)).toEqual({ p1: 'pinned', p2: 'milestone:m-next' });
-    remembered = withMilestoneFocus(remembered, 'p1', 'all');
+    expect(loadMilestoneFocus(storage)).toEqual({
+      p1: { all: 'pinned', backlog: 'milestone:m-next' },
+      p2: { 'custom:mine': 'milestone:m-next' },
+    });
+    // Choosing in one view leaves the project's other views alone.
+    remembered = withMilestoneFocus(remembered, 'p1', 'backlog', 'pinned');
+    expect(remembered.p1).toEqual({ all: 'pinned', backlog: 'pinned' });
+    remembered = withMilestoneFocus(remembered, 'p1', 'all', 'all');
     saveMilestoneFocus(storage, remembered);
-    expect(loadMilestoneFocus(storage)).toEqual({ p2: 'milestone:m-next' });
+    expect(loadMilestoneFocus(storage)).toEqual({
+      p1: { backlog: 'pinned' },
+      p2: { 'custom:mine': 'milestone:m-next' },
+    });
+    // A project whose last remembered view returns to All is dropped.
+    remembered = withMilestoneFocus(remembered, 'p2', 'custom:mine', 'all');
+    expect(remembered).toEqual({ p1: { backlog: 'pinned' } });
+  });
+
+  it('reads a project focus saved before HS2-FTX6RC as Queue focus', () => {
+    // The old format kept one choice per project, made in Queue's Columns View.
+    expect(loadMilestoneFocus(memoryStorage('{"p1":"pinned","p2":"milestone:m-next"}'))).toEqual({
+      p1: { all: 'pinned' },
+      p2: { all: 'milestone:m-next' },
+    });
   });
 
   it('ignores missing, malformed, and foreign stored values', () => {
@@ -352,7 +387,14 @@ describe('remembered focus', () => {
     expect(loadMilestoneFocus(memoryStorage('not json'))).toEqual({});
     expect(loadMilestoneFocus(memoryStorage('[1]'))).toEqual({});
     expect(loadMilestoneFocus(memoryStorage('null'))).toEqual({});
-    expect(loadMilestoneFocus(memoryStorage('{"p1":"pinned","p2":"bogus","p3":"all"}'))).toEqual({ p1: 'pinned' });
+    expect(loadMilestoneFocus(memoryStorage('{"p1":"pinned","p2":"bogus","p3":"all"}'))).toEqual({
+      p1: { all: 'pinned' },
+    });
+    expect(
+      loadMilestoneFocus(
+        memoryStorage('{"p1":{"trash":"pinned","errors":"pinned","all-tickets":"pinned","backlog":"bogus"},"p2":[1]}'),
+      ),
+    ).toEqual({ p1: { trash: 'pinned' } });
   });
 
   it('keeps the live focus when storage refuses the write', () => {
@@ -363,8 +405,38 @@ describe('remembered focus', () => {
             throw new Error('QuotaExceededError');
           },
         },
-        { p1: 'pinned' },
+        { p1: { all: 'pinned' } },
       );
     }).not.toThrow();
+  });
+});
+
+describe('List View lanes under a focus (HS2-FTX6RC)', () => {
+  const lanes = [
+    { id: 'milestone:m-later', milestoneId: 'm-later' },
+    { id: 'milestone:m-next', milestoneId: 'm-next' },
+    { id: 'milestone:m-stable', milestoneId: 'm-stable' },
+    { id: OTHER_MILESTONES_LANE_ID },
+  ];
+  const pinned = [later, next];
+  const laneIdsFor = (focus: MilestoneFocus) => focusedMilestoneLanes(lanes, focus, { pinned }).map(({ id }) => id);
+
+  it('keeps every lane, Other Milestones included, under All', () => {
+    expect(laneIdsFor('all')).toEqual(lanes.map(({ id }) => id));
+  });
+
+  it('keeps only the pinned milestones lanes under Pinned, without Other Milestones', () => {
+    expect(laneIdsFor('pinned')).toEqual(['milestone:m-later', 'milestone:m-next']);
+  });
+
+  it('keeps only the chosen milestone lane', () => {
+    expect(laneIdsFor('milestone:m-stable')).toEqual(['milestone:m-stable']);
+    expect(laneIdsFor('milestone:m-missing')).toEqual([]);
+  });
+
+  it('returns a copy, so the caller can never change the lanes it passed', () => {
+    const kept = focusedMilestoneLanes(lanes, 'all', { pinned });
+    expect(kept).not.toBe(lanes);
+    expect(kept).toEqual(lanes);
   });
 });

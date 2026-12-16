@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { MilestoneFocusStrip } from '../components/milestone-focus-strip';
-import type { MilestoneFocus } from '../milestone-focus';
+import type { MilestoneFocus, MilestoneFocusView } from '../milestone-focus';
 import { wireMilestoneFocus } from './milestone-focus';
 
 const choices = [
@@ -10,12 +10,21 @@ const choices = [
   { value: 'milestone:m1', label: '1.2' },
 ] as const;
 
-function mountStrip(projectId: string, current: () => string | undefined) {
+function mountStrip(
+  projectId: string,
+  current: () => string | undefined,
+  view: MilestoneFocusView = 'all',
+  currentView: () => string | undefined = () => view,
+) {
   const root = document.createElement('div');
-  root.innerHTML = String(MilestoneFocusStrip({ projectId, value: 'all', choices }));
+  root.innerHTML = String(MilestoneFocusStrip({ projectId, view, value: 'all', choices }));
   document.body.replaceChildren(root);
-  const chosen: MilestoneFocus[] = [];
-  const dispose = wireMilestoneFocus(root, { projectId: current, choose: (focus) => chosen.push(focus) });
+  const chosen: Array<MilestoneFocus | `${MilestoneFocus}@${MilestoneFocusView}`> = [];
+  const dispose = wireMilestoneFocus(root, {
+    projectId: current,
+    view: currentView,
+    choose: (focus, chosenView) => chosen.push(chosenView === 'all' ? focus : `${focus}@${chosenView}`),
+  });
   const pick = (value: string) => {
     const radio = root.querySelector<HTMLInputElement>(`input[value="${value}"]`)!;
     radio.checked = true;
@@ -57,10 +66,34 @@ describe('milestone focus strip wiring (HS2-HC6CVE)', () => {
     strip.dispose();
   });
 
-  it('gives each project its own radio group name', () => {
-    const one = String(MilestoneFocusStrip({ projectId: 'p1', value: 'all', choices }));
-    const two = String(MilestoneFocusStrip({ projectId: 'p2', value: 'all', choices }));
+  it('gives each project its own radio group name, the same in every view (HS2-FTX6RC)', () => {
+    const one = String(MilestoneFocusStrip({ projectId: 'p1', view: 'all', value: 'all', choices }));
+    const two = String(MilestoneFocusStrip({ projectId: 'p2', view: 'all', value: 'all', choices }));
+    const trash = String(MilestoneFocusStrip({ projectId: 'p1', view: 'trash', value: 'all', choices }));
     expect(one).toContain('name="milestone-focus:p1"');
     expect(two).toContain('name="milestone-focus:p2"');
+    expect(trash).toContain('name="milestone-focus:p1"');
+    expect(trash).toContain('data-milestone-focus-view="trash"');
+  });
+
+  it('reports the strip view with each choice and ignores a strip another view rendered (HS2-FTX6RC)', () => {
+    let currentView: string | undefined = 'custom:mine';
+    const strip = mountStrip(
+      'p1',
+      () => 'p1',
+      'custom:mine',
+      () => currentView,
+    );
+    strip.pick('pinned');
+    expect(strip.chosen).toEqual(['pinned@custom:mine']);
+    currentView = 'backlog';
+    strip.pick('milestone:m1');
+    currentView = undefined;
+    strip.pick('all');
+    expect(strip.chosen).toEqual(['pinned@custom:mine']);
+    currentView = 'custom:mine';
+    strip.pick('all');
+    expect(strip.chosen).toEqual(['pinned@custom:mine', 'all@custom:mine']);
+    strip.dispose();
   });
 });

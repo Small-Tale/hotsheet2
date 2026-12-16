@@ -1,7 +1,13 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
 import { TicketBoard, type TicketColumnProps } from '../components/ticket-board';
-import { focusMilestones, matchesMilestoneFocus, milestoneFocusChoices, milestoneLanes } from '../milestone-focus';
+import {
+  focusedMilestoneLanes,
+  focusMilestones,
+  matchesMilestoneFocus,
+  milestoneFocusChoices,
+  milestoneLanes,
+} from '../milestone-focus';
 import { DemoEvent } from './components/demo-event';
 import type { DemoModule } from './demo-module';
 import { demoFocusMilestones } from './milestone-focus-strip-demo';
@@ -19,6 +25,13 @@ const demoPins = focusMilestones(demoFocusMilestones, ['later', 'next'], 'all');
 
 export function TicketBoardDemo() {
   const tickets = collectionTickets.value;
+  const laneTickets = tickets.map((ticket) => ({ ...ticket, milestone: demoTicketMilestones[ticket.slug] }));
+  const laneColumn = ({ id, title, tickets: members }: { id: string; title: string; tickets: typeof laneTickets }) => ({
+    id,
+    title,
+    tickets: members,
+    droppable: false,
+  });
   const columns: TicketColumnProps[] = [
     {
       id: 'backlog',
@@ -60,21 +73,47 @@ export function TicketBoardDemo() {
               matchesMilestoneFocus({ milestone: demoTicketMilestones[ticket.slug] }, 'pinned', demoPins),
             ),
           }))}
-          focus={{ projectId: 'ticket-board-demo', value: 'pinned', choices: milestoneFocusChoices(demoPins) }}
+          focus={{
+            projectId: 'ticket-board-demo',
+            view: 'all',
+            value: 'pinned',
+            choices: milestoneFocusChoices(demoPins),
+          }}
           label="Focused status board"
         />
       </CatalogExample>
       <CatalogExample
         label="Milestone Lanes"
-        note="Queue, Backlog, and Archive in List View: one lane per shown milestone (the three open milestones due soonest plus pins), latest due date first, then Other Milestones with every other ticket."
+        note="Every ticket view in List View: the focus strip, then one lane per shown milestone (the three open milestones due soonest plus pins), latest due date first, then Other Milestones with every other ticket (HS2-FTX6RC)."
         viewport={{ width: 'full', height: 'app' }}
       >
         <TicketBoard
-          columns={milestoneLanes(
-            tickets.map((ticket) => ({ ...ticket, milestone: demoTicketMilestones[ticket.slug] })),
-            demoPins.shown,
-          ).map(({ id, title, tickets: members }) => ({ id, title, tickets: members, droppable: false }))}
+          columns={milestoneLanes(laneTickets, demoPins.shown).map(laneColumn)}
+          focus={{
+            projectId: 'ticket-board-lanes-demo',
+            view: 'backlog',
+            value: 'all',
+            choices: milestoneFocusChoices(demoPins),
+          }}
           label="Milestone lanes"
+        />
+      </CatalogExample>
+      <CatalogExample
+        label="Focused Milestone Lanes"
+        note="A milestone choice keeps only that milestone's lane; Pinned keeps the pinned milestones' lanes, and Other Milestones shows only under All (HS2-FTX6RC)."
+        viewport={{ width: 'full', height: 'app' }}
+      >
+        <TicketBoard
+          columns={focusedMilestoneLanes(milestoneLanes(laneTickets, demoPins.shown), 'pinned', demoPins).map(
+            laneColumn,
+          )}
+          focus={{
+            projectId: 'ticket-board-focused-lanes-demo',
+            view: 'trash',
+            value: 'pinned',
+            choices: milestoneFocusChoices(demoPins),
+          }}
+          label="Focused milestone lanes"
         />
       </CatalogExample>
       <CatalogExample label="Empty Search" viewport={{ width: 'full', height: 'tall' }}>

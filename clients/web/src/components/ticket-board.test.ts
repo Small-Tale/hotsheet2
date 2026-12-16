@@ -123,6 +123,7 @@ describe('TicketBoard', () => {
         columns,
         focus: {
           projectId: 'p1',
+          view: 'all',
           value: 'milestone:m1',
           choices: [
             { value: 'all', label: 'All' },

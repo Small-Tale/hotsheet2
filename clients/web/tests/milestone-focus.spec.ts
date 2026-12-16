@@ -6,10 +6,10 @@ import { proxyFetch, realTicketServer, routeProjectChangeSocket } from './real-t
 import { waitForSettledMotion } from './settled-motion';
 
 /**
- * HS2-HC6CVE: milestones focus ticket views. List View gives Queue, Backlog, and Archive one lane per
- * shown milestone (latest due date first) and Other Milestones; Queue in Columns View gets a focus
- * strip. The shown milestones are the three open milestones due soonest plus the viewer's pins
- * (HS2-P7VXRC). All data is synthetic.
+ * HS2-HC6CVE: milestones focus ticket views. List View gives each ticket view one lane per shown
+ * milestone (latest due date first) and Other Milestones; both layouts get a focus strip, and each
+ * view remembers its own choice (HS2-FTX6RC). The shown milestones are the three open milestones due
+ * soonest plus the viewer's pins (HS2-P7VXRC). All data is synthetic.
  */
 type Server = Awaited<ReturnType<typeof realTicketServer>>;
 
@@ -51,7 +51,7 @@ const laneIds = (page: Page) =>
     .evaluateAll((columns) => columns.map((column) => (column as HTMLElement).dataset.columnId));
 const inColumn = (page: Page, columnId: string, slug: string) =>
   page.locator(`[data-component="ticket-board-column"][data-column-id="${columnId}"] [data-ticket-slug="${slug}"]`);
-const selectView = (page: Page, view: 'all' | 'backlog' | 'archive') =>
+const selectView = (page: Page, view: string) =>
   page.locator(`[data-action="select-view"][data-item-id="${view}"]`).click();
 
 async function settings(page: Page) {
@@ -86,7 +86,7 @@ const stripSpacing = (group: Locator) =>
     return { above: Math.round(chips.top - top), below: Math.round(header.top - chips.bottom) };
   });
 
-test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and the Queue columns', async ({
+test('HS2-HC6CVE pinned milestones focus every ticket view in List and Columns View', async ({
   page,
   browserName,
 }, testInfo) => {
@@ -120,6 +120,9 @@ test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and t
     const loose = await ticket('Triage incoming reports');
     const parked = await ticket('Plan the 1.1 follow-up', next.id, 'backlog');
     const archived = await ticket('Publish the beta recap', beta.id, 'archive');
+    const trashed = await ticket('Drop the old 1.2 installer', later.id, 'deleted');
+    // HS2-FTX6RC: a custom view of the release tickets.
+    await server.request(`/views`, 'PUT', [{ id: 'release', name: 'Release work', query: 'the' }]);
     await server.request(`${checkout}/milestones/${beta.id}/close`, 'POST', { reason: 'completed' });
     // Pins are personal to this viewer; the closed Public Beta stays pinned.
     for (const pinned of [later, next, localization, accessibility, beta])
@@ -154,7 +157,11 @@ test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and t
           name: 'Select all Other Milestones tickets',
         }),
       ).toBeVisible();
-      await expect(page.locator('[data-component="milestone-focus-strip"]')).toHaveCount(0);
+      // HS2-FTX6RC: List View has the focus strip above the lanes too.
+      await expect(page.getByRole('radiogroup', { name: 'Milestone focus' })).toBeVisible();
+      await expect(
+        page.getByRole('radiogroup', { name: 'Milestone focus' }).getByRole('radio', { name: 'All', exact: true }),
+      ).toBeChecked();
       await capture('queue-list-1440');
     });
 
@@ -262,12 +269,80 @@ test('HS2-HC6CVE pinned milestones focus Queue, Backlog, and Archive lanes and t
       await expect(inColumn(page, 'started', nextWork.slug)).toBeVisible();
     });
 
-    await test.step('Archive in Columns View keeps its single column without a strip', async () => {
+    await test.step('Archive in Columns View focuses its column and remembers its own choice (HS2-FTX6RC)', async () => {
       await selectView(page, 'archive');
       await expect(page.locator('[data-component="ticket-board-column"][data-column-id="archive"]')).toBeVisible();
-      await expect(strip).toHaveCount(0);
-      await selectView(page, 'all');
       await expect(strip).toBeVisible();
+      // Archive keeps the closed pinned Public Beta, which Queue leaves out.
+      await expect(radio(beta.title)).toBeVisible();
+      await radio(beta.title).check();
+      await expect(inColumn(page, 'archive', archived.slug)).toBeVisible();
+      await capture('hs2-ftx6rc-archive-columns-1440');
+      await selectView(page, 'all');
+      await expect(radio('All')).toBeChecked();
+      await expect(radio(beta.title)).toHaveCount(0);
+      await expect(inColumn(page, 'not-started', laterWork.slug)).toBeVisible();
+      await selectView(page, 'archive');
+      await expect(radio(beta.title)).toBeChecked();
+    });
+
+    await test.step('List View: a choice keeps its lanes in Archive, Backlog, Trash, and a custom view (HS2-FTX6RC)', async () => {
+      await page.getByLabel('List View').click();
+      // Archive's remembered Public Beta carries over to its lanes: one lane, no Other Milestones.
+      await expect.poll(() => laneIds(page)).toEqual([lane(beta.id)]);
+      await expect(inColumn(page, lane(beta.id), archived.slug)).toBeVisible();
+      await radio('All').check();
+      await selectView(page, 'backlog');
+      await expect(radio('All')).toBeChecked();
+      await radio('1.2').check();
+      await expect.poll(() => laneIds(page)).toEqual([lane(later.id)]);
+      await radio('Pinned').check();
+      // Backlog leaves the closed Public Beta pin out; Other Milestones shows only under All.
+      await expect
+        .poll(() => laneIds(page))
+        .toEqual([lane(later.id), lane(localization.id), lane(stable.id), lane(accessibility.id)]);
+      await capture('hs2-ftx6rc-backlog-list-pinned-1440');
+      await selectView(page, 'custom:release');
+      await expect(strip).toBeVisible();
+      await radio(stable.title).check();
+      await expect.poll(() => laneIds(page)).toEqual([lane(stable.id)]);
+      await expect(inColumn(page, lane(stable.id), stableWork.slug)).toBeVisible();
+      await capture('hs2-ftx6rc-custom-list-1440');
+      await selectView(page, 'trash');
+      await expect(strip).toBeVisible();
+      await expect(radio('All')).toBeChecked();
+      await expect
+        .poll(() => laneIds(page))
+        .toEqual([
+          lane(later.id),
+          lane(localization.id),
+          lane(stable.id),
+          lane(accessibility.id),
+          lane(beta.id),
+          'milestone-other',
+        ]);
+      await expect(inColumn(page, lane(later.id), trashed.slug)).toBeVisible();
+      await capture('hs2-ftx6rc-trash-list-1440');
+    });
+
+    await test.step('Reload keeps each view its own choice (HS2-FTX6RC)', async () => {
+      await page.reload();
+      await expect(strip).toBeVisible({ timeout: 30_000 });
+      // Trash lists only itself in the sidebar; leave it through Queue, whose choice stayed All.
+      await selectView(page, 'all');
+      await expect(radio('All')).toBeChecked();
+      await selectView(page, 'custom:release');
+      await expect(radio(stable.title)).toBeChecked();
+      await expect.poll(() => laneIds(page)).toEqual([lane(stable.id)]);
+      await selectView(page, 'backlog');
+      await expect(radio('Pinned')).toBeChecked();
+      await radio('All').check();
+      await selectView(page, 'custom:release');
+      await radio('All').check();
+      await selectView(page, 'all');
+      await expect(radio('All')).toBeChecked();
+      await page.getByLabel('Columns View').click();
+      await expect(inColumn(page, 'not-started', laterWork.slug)).toBeVisible();
     });
 
     await test.step('Wide to medium to 390 to wide: the strip scrolls from its leading edge when it must', async () => {

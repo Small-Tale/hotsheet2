@@ -334,6 +334,8 @@ import {
   isMilestoneFocusView,
   loadMilestoneFocus,
   type MilestoneFocus,
+  type MilestoneFocusView,
+  type RememberedMilestoneFocus,
   saveMilestoneFocus,
   withMilestoneFocus,
 } from '../milestone-focus';
@@ -2960,10 +2962,10 @@ export async function startHotSheetWebClient() {
     // A ticket change can alter an inspector card without changing the roll-up (HS2-9WXBGF).
     if (isMilestoneWorkspaceOpen(target)) milestoneMemberRows.reload(target);
   };
-  // HS2-HC6CVE: pinned milestones save focus in Queue, Backlog, and Archive. Showing one of them reads
-  // the person's pins once per project; only a project with pins also reads the registry for each
-  // pinned milestone's title, due date, and state. Milestone change events refresh both.
-  const milestoneFocusChoice = signal<Record<string, MilestoneFocus>>(loadMilestoneFocus(localStorage));
+  // HS2-HC6CVE, HS2-FTX6RC: milestones focus every ticket view. Showing one of them reads the person's
+  // pins once per project; only a project with pins also reads the registry for each pinned
+  // milestone's title, due date, and state. Milestone change events refresh both.
+  const milestoneFocusChoice = signal<RememberedMilestoneFocus>(loadMilestoneFocus(localStorage));
   const milestoneFocusProject = computed(() =>
     (viewMode.value === 'list' || viewMode.value === 'board') && isMilestoneFocusView(selectedView.value)
       ? project()
@@ -2998,13 +3000,14 @@ export async function startHotSheetWebClient() {
         milestoneSettings.view(current).listing?.pinned_ids ?? [],
         scope,
       ),
-      focus: milestoneFocusChoice.value[current.id],
+      // Each view keeps its own choice (HS2-FTX6RC).
+      focus: isMilestoneFocusView(scope) ? milestoneFocusChoice.value[current.id]?.[scope] : undefined,
     };
   };
-  const chooseMilestoneFocus = (focus: MilestoneFocus) => {
+  const chooseMilestoneFocus = (focus: MilestoneFocus, view: MilestoneFocusView) => {
     const current = project();
     if (!current) return;
-    milestoneFocusChoice.value = withMilestoneFocus(milestoneFocusChoice.peek(), current.id, focus);
+    milestoneFocusChoice.value = withMilestoneFocus(milestoneFocusChoice.peek(), current.id, view, focus);
     saveMilestoneFocus(localStorage, milestoneFocusChoice.peek());
   };
   // The inspected milestone's member rows, for the inspector's shared ticket cards (HS2-TB9YAR). They
@@ -9061,6 +9064,7 @@ export async function startHotSheetWebClient() {
   });
   const disposeMilestoneFocus = wireMilestoneFocus(appRoot, {
     projectId: () => project()?.id,
+    view: () => selectedView.value,
     choose: chooseMilestoneFocus,
   });
   const disposeMilestones = wireMilestones(document.body, {

@@ -9,6 +9,7 @@ import {
   focusMilestones,
   type MilestoneFocus,
   milestoneFocusChoices,
+  type MilestoneFocusView,
 } from '../milestone-focus';
 import { DemoEvent } from './components/demo-event';
 import type { DemoModule } from './demo-module';
@@ -17,6 +18,14 @@ import type { DemoModule } from './demo-module';
 const UNPINNED_PROJECT = 'milestone-focus-demo-unpinned';
 const FITTING_PROJECT = 'milestone-focus-demo-fitting';
 const SCROLLING_PROJECT = 'milestone-focus-demo-scrolling';
+const ARCHIVE_PROJECT = 'milestone-focus-demo-archive';
+/** The view each example's strip focuses (HS2-FTX6RC). */
+const demoViews: Record<string, MilestoneFocusView> = {
+  [UNPINNED_PROJECT]: 'all',
+  [FITTING_PROJECT]: 'all',
+  [SCROLLING_PROJECT]: 'all',
+  [ARCHIVE_PROJECT]: 'archive',
+};
 
 /** Synthetic milestones, deliberately listed out of order: the strip sorts latest due first. */
 export const demoFocusMilestones: readonly FocusMilestone[] = [
@@ -35,6 +44,8 @@ const queuePins = focusMilestones(
 // HS2-P7VXRC: with no pins the strip still shows the three open milestones due soonest, without Pinned.
 const noPins = focusMilestones(demoFocusMilestones, [], 'all');
 const fewPins = focusMilestones(demoFocusMilestones, ['later'], 'all');
+// HS2-FTX6RC: Archive, Trash and custom views keep a closed pinned milestone, which Queue leaves out.
+const archivePins = focusMilestones(demoFocusMilestones, ['later', 'shipped'], 'archive');
 
 const focus = signal<MilestoneFocus>('all');
 const event = signal('Choose a focus.');
@@ -50,6 +61,7 @@ function MilestoneFocusStripDemo() {
       >
         <MilestoneFocusStrip
           projectId={UNPINNED_PROJECT}
+          view="all"
           value={effectiveMilestoneFocus(focus.value, noPins)}
           choices={milestoneFocusChoices(noPins)}
         />
@@ -61,6 +73,7 @@ function MilestoneFocusStripDemo() {
       >
         <MilestoneFocusStrip
           projectId={FITTING_PROJECT}
+          view="all"
           value={effectiveMilestoneFocus(focus.value, fewPins)}
           choices={milestoneFocusChoices(fewPins)}
         />
@@ -70,7 +83,24 @@ function MilestoneFocusStripDemo() {
         note="Too wide for a phone, the strip stays one row, starts at its leading edge, and scrolls sideways."
         viewport={{ width: 'compact' }}
       >
-        <MilestoneFocusStrip projectId={SCROLLING_PROJECT} value={value} choices={milestoneFocusChoices(queuePins)} />
+        <MilestoneFocusStrip
+          projectId={SCROLLING_PROJECT}
+          view="all"
+          value={value}
+          choices={milestoneFocusChoices(queuePins)}
+        />
+      </CatalogExample>
+      <CatalogExample
+        label="Archive Keeps Closed Pins"
+        note="Archive, Trash, and custom views can hold finished tickets, so a closed pinned milestone keeps its choice there. Each view remembers its own choice."
+        viewport={{ width: 'full' }}
+      >
+        <MilestoneFocusStrip
+          projectId={ARCHIVE_PROJECT}
+          view="archive"
+          value={effectiveMilestoneFocus(focus.value, archivePins)}
+          choices={milestoneFocusChoices(archivePins)}
+        />
       </CatalogExample>
       <DemoEvent>{event.value}</DemoEvent>
     </>
@@ -94,8 +124,8 @@ export const demoModule: DemoModule = {
       focus.value = next;
       event.value = `Focus: ${next}`;
     };
-    const disposers = [UNPINNED_PROJECT, FITTING_PROJECT, SCROLLING_PROJECT].map((id) =>
-      wireMilestoneFocus(root, { projectId: () => id, choose }),
+    const disposers = Object.entries(demoViews).map(([id, view]) =>
+      wireMilestoneFocus(root, { projectId: () => id, view: () => view, choose }),
     );
     return () => {
       for (const dispose of disposers) dispose();

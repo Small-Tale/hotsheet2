@@ -22,6 +22,7 @@ import { type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { type Project } from '../interactions/types';
 import {
   effectiveMilestoneFocus,
+  focusedMilestoneLanes,
   type FocusMilestones,
   isMilestoneFocusView,
   matchesMilestoneFocus,
@@ -100,7 +101,7 @@ export interface WorkspaceSurfaceDependencies {
   orchestrationView: () => OrchestrationTimelineViewProps;
   /**
    * HS2-HC6CVE: the milestones the selected project shows in `scope` (the default set plus eligible
-   * pins, HS2-P7VXRC) in lane order, the eligible pins among them, and its remembered Columns View focus.
+   * pins, HS2-P7VXRC) in lane order, the eligible pins among them, and the focus `scope` remembers.
    */
   milestoneFocus?: (scope: TicketScope) => FocusMilestones & { focus?: MilestoneFocus };
   jobs?: () => JobsListProps | undefined;
@@ -271,16 +272,16 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
         hideVerified = hideVerifiedColumn(),
         scope = searchScope(),
         groups = ticketBoardGroups(shown, scope, hideVerified),
-        // HS2-HC6CVE: Queue's focus strip narrows every status column to the chosen milestones: the
-        // default set plus pins (HS2-P7VXRC). Pagination still follows each column's whole status
-        // page, so Load more stays truthful.
-        focusState = scope === 'all' ? dependencies.milestoneFocus?.(scope) : undefined,
+        // HS2-HC6CVE, HS2-FTX6RC: a ticket view's focus strip narrows every column to the chosen
+        // milestones: the default set plus pins (HS2-P7VXRC). Pagination still follows each column's
+        // whole status page, so Load more stays truthful.
+        focusState = isMilestoneFocusView(scope) ? dependencies.milestoneFocus?.(scope) : undefined,
         milestones: FocusMilestones = { shown: focusState?.shown ?? [], pinned: focusState?.pinned ?? [] },
         focus = effectiveMilestoneFocus(focusState?.focus, milestones),
         focused = focus !== 'all',
         focusStrip =
-          current && milestones.shown.length
-            ? { projectId: current.id, value: focus, choices: milestoneFocusChoices(milestones) }
+          current && milestones.shown.length && isMilestoneFocusView(scope)
+            ? { projectId: current.id, view: scope, value: focus, choices: milestoneFocusChoices(milestones) }
             : undefined;
       // Per-column pagination (HS2-8NBGBX): each status column gets its own continuation from its own
       // cursor/loaded count, so a short column can load more independently of a long one. Single-column
@@ -332,13 +333,16 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
         board: { columns, label: 'Project board', emptyState, layout, focus: focusStrip, listKey: WORKSPACE_LIST_KEY },
       };
     }
-    // HS2-HC6CVE: with a shown milestone (the default set or a pin, HS2-P7VXRC), Queue, Backlog, and
-    // Archive in List View show one lane per shown milestone, then Other Milestones. The list's one cursor continues in the lane
-    // holding the last loaded ticket, as single-collection boards do.
+    // HS2-HC6CVE, HS2-FTX6RC: with a shown milestone (the default set or a pin, HS2-P7VXRC), every
+    // ticket view in List View shows one lane per shown milestone, then Other Milestones, under the
+    // view's focus strip: a choice keeps only its lanes, and Other Milestones shows under All. The
+    // list's one cursor continues in the lane holding the last loaded ticket, as single-collection
+    // boards do, or in the last lane the focus keeps.
     const scope = searchScope(),
-      lanes = isMilestoneFocusView(scope)
-        ? milestoneLanes(shown, dependencies.milestoneFocus?.(scope).shown ?? [])
-        : [];
+      focusState = isMilestoneFocusView(scope) ? dependencies.milestoneFocus?.(scope) : undefined,
+      milestones: FocusMilestones = { shown: focusState?.shown ?? [], pinned: focusState?.pinned ?? [] },
+      focus = effectiveMilestoneFocus(focusState?.focus, milestones),
+      lanes = focusedMilestoneLanes(milestoneLanes(shown, milestones.shown), focus, milestones);
     if (lanes.length) {
       const lastShown = shown.at(-1),
         continuationLane = hasMore
@@ -365,6 +369,10 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
           label: 'Milestone lanes',
           emptyState,
           layout: viewportMobile.value ? 'paged' : 'grid',
+          focus:
+            current && isMilestoneFocusView(scope)
+              ? { projectId: current.id, view: scope, value: focus, choices: milestoneFocusChoices(milestones) }
+              : undefined,
           listKey: WORKSPACE_LIST_KEY,
         },
       };

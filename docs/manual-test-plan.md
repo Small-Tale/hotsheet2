@@ -2575,7 +2575,7 @@ that the order persists after reload (HS2-V89JFR). Reload and switch checkouts
 and confirm each project's values. While Settings remains open, change the shared order from a
 second session. Confirm both sessions see the order while their authenticated viewer pins stay private.
 
-### Milestone focus in ticket views (HS2-HC6CVE)
+### Milestone focus in ticket views (HS2-HC6CVE, HS2-FTX6RC)
 
 Use synthetic milestones with distinct due dates, one undated milestone, and one closed milestone
 that stays pinned. Pin several of them in **Project Settings → Milestones**. In List View, check
@@ -2591,6 +2591,12 @@ With no pins in a fresh browser profile or a remote tab, check that Queue shows 
 Columns View strip for the three open milestones due soonest, an undated milestone stays out
 while three dated milestones are open, and the strip has no **Pinned** choice until something is
 pinned (HS2-P7VXRC).
+
+In Backlog, Archive, Trash and a custom view, in both List and Columns View, check the strip above
+the lanes or the board. Choose **Pinned** and one milestone in List View and check that only their
+lanes remain, without **Other Milestones**; check that Trash and the custom view offer a closed
+pin while Queue and Backlog do not. Choose a different milestone in each view, switch between the
+views and reload, and confirm each view keeps its own choice (HS2-FTX6RC).
 
 ### Ticket row focus across milestone lanes (HS2-Z974RD)
 
