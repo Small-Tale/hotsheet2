@@ -1,6 +1,7 @@
 import { signal } from 'kerfjs';
 
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { remoteFailureKind, remoteFailureText } from '../remote-session-lifetime';
 import type { CredentialAccessNotice } from './credential-access';
 import { remoteHostLabel, remoteProjectId, remoteProjectTabName } from './identity';
@@ -215,7 +216,7 @@ export function createRemoteReconnect(dependencies: RemoteReconnectDependencies)
     try {
       project = await dependencies.open(item.bindingId, item.checkoutId);
     } catch (reason) {
-      patch(new Set([item.id]), (current) => ({ ...current, error: errorMessage(reason) }));
+      patch(new Set([item.id]), (current) => ({ ...current, error: errorText(reason) }));
       return false;
     }
     const current = placeholders.peek().find((candidate) => candidate.id === item.id);
@@ -227,7 +228,7 @@ export function createRemoteReconnect(dependencies: RemoteReconnectDependencies)
     try {
       await dependencies.opened(current, project);
     } catch (reason) {
-      patch(new Set([item.id]), (value) => ({ ...value, error: errorMessage(reason) }));
+      patch(new Set([item.id]), (value) => ({ ...value, error: errorText(reason) }));
       return false;
     }
     remove(item.id);
@@ -396,8 +397,4 @@ export function wireRemoteReconnectWakeups(reconnect: Pick<RemoteReconnect, 'wak
     target.removeEventListener('online', wake);
     target.removeEventListener('focus', wake);
   };
-}
-
-function errorMessage(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason);
 }

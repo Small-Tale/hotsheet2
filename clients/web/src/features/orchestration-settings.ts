@@ -17,6 +17,7 @@ import type {
 } from '../api';
 import { ApiHttpError } from '../api';
 import type { Choose, Confirm } from '../confirmation';
+import { errorText } from '../json-value';
 import {
   projectCollapseKey,
   readCollapsedProjectGroups,
@@ -189,7 +190,6 @@ function browserStorage(): Pick<Storage, 'getItem' | 'setItem'> | undefined {
   }
 }
 
-const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 /**
  * A detail part's failure in words, by the refusal's code (HS2-Y3N3PH). Adding a project is the
  * consent to read it (HS2-XHQ1EH), so a read is refused only by the policy's limits, an unreachable
@@ -206,7 +206,7 @@ const readFailure = (reason: unknown) => {
     return REFUSALS[reason.code ?? ''] ?? `It was refused (${reason.code ?? 'forbidden'}).`;
   if (reason instanceof ApiHttpError && reason.status === 502)
     return `Its machine did not answer (${reason.code ?? 'unreachable'}).`;
-  return messageOf(reason);
+  return errorText(reason);
 };
 /** HS2-E9VVQF: a refused site in words, by the refusal's code; the server's own words otherwise. */
 const SITE_REFUSALS: Readonly<Record<string, string>> = {
@@ -218,7 +218,7 @@ const SITE_REFUSALS: Readonly<Record<string, string>> = {
   site_run_conflict: 'Two active runs would work on one ticket of the project.',
 };
 const siteFailure = (reason: unknown) =>
-  (reason instanceof ApiHttpError ? SITE_REFUSALS[reason.code ?? ''] : undefined) ?? messageOf(reason);
+  (reason instanceof ApiHttpError ? SITE_REFUSALS[reason.code ?? ''] : undefined) ?? errorText(reason);
 /**
  * HS2-D9KP86: the toast after Apply Policy. A policy that leaves placement on (or Auto) places sessions as
  * soon as a plan exists, so when the timeline then reads running the toast says sessions start. A failed
@@ -296,7 +296,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
       if (current(`type:${projectId}`, generation)) putType(projectId, { view, loading: false, message: '' });
     } catch (reason) {
       if (current(`type:${projectId}`, generation))
-        putType(projectId, { loading: false, message: `Could not read the project type. ${messageOf(reason)}` });
+        putType(projectId, { loading: false, message: `Could not read the project type. ${errorText(reason)}` });
     }
   }
 
@@ -325,7 +325,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
       putType(projectId, { view, saving: false });
       if (view.project_type === 'orchestration') void loadSettings(projectId);
     } catch (reason) {
-      putType(projectId, { saving: false, message: messageOf(reason) });
+      putType(projectId, { saving: false, message: errorText(reason) });
     }
   }
 
@@ -343,7 +343,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
         isRemoteProjectId(projectId)
           ? api.hostedOrchestrationProjects(projectId).then(
               (choices) => ({ choices, error: undefined }),
-              (reason: unknown) => ({ choices: undefined, error: messageOf(reason) }),
+              (reason: unknown) => ({ choices: undefined, error: errorText(reason) }),
             )
           : Promise.resolve(undefined),
       ]);
@@ -385,7 +385,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
       void loadStores(projectId);
     } catch (reason) {
       if (current(`settings:${projectId}`, generation))
-        put(projectId, { loading: false, message: `Could not read the orchestration settings. ${messageOf(reason)}` });
+        put(projectId, { loading: false, message: `Could not read the orchestration settings. ${errorText(reason)}` });
     }
   }
 
@@ -488,7 +488,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
         projectId,
         site
           ? `Could not add ${label} as a site of ${site.label}. ${siteFailure(reason)}`
-          : `Could not add ${label}. ${messageOf(reason)}`,
+          : `Could not add ${label}. ${errorText(reason)}`,
       );
     } finally {
       busy(projectId, 'add', false);
@@ -614,7 +614,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
         ownerId,
         site
           ? `Could not add ${choice.name} as a site of ${site.label}. ${siteFailure(reason)}`
-          : `Could not add ${choice.name}. ${messageOf(reason)}`,
+          : `Could not add ${choice.name}. ${errorText(reason)}`,
       );
     } finally {
       busy(ownerId, 'add', false);
@@ -717,7 +717,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
       if (selected.value[projectId] === targetId) closeDetail(projectId);
       await loadSettings(projectId);
     } catch (reason) {
-      failed(projectId, `Could not remove ${label}. ${messageOf(reason)}`);
+      failed(projectId, `Could not remove ${label}. ${errorText(reason)}`);
     } finally {
       busy(projectId, targetId, false);
     }
@@ -885,7 +885,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
       }
       put(projectId, { status: 'Session stopped.' });
     } catch (reason) {
-      failed(projectId, `Could not stop the session. ${messageOf(reason)}`);
+      failed(projectId, `Could not stop the session. ${errorText(reason)}`);
     } finally {
       busy(projectId, sessionId, false);
       const target = selected.value[projectId];
@@ -910,7 +910,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
       await api.takeOverOrchestrationSession(projectId, sessionId);
       put(projectId, { status: 'Session taken over.' });
     } catch (reason) {
-      failed(projectId, `Could not take over the session. ${messageOf(reason)}`);
+      failed(projectId, `Could not take over the session. ${errorText(reason)}`);
     } finally {
       busy(projectId, sessionId, false);
       const target = selected.value[projectId];
@@ -988,7 +988,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
       });
       void loadDetail(projectId, target);
     } catch (reason) {
-      const limitsMessage = `Could not save the limits. ${messageOf(reason)}`;
+      const limitsMessage = `Could not save the limits. ${errorText(reason)}`;
       putDetail(projectId, target, { limitsSaving: false, limitsMessage });
       // HS2-40CTDS: toasted like the save, and kept beside the limits until the next change.
       dependencies.notify?.(limitsMessage);
@@ -1017,7 +1017,7 @@ export function createOrchestrationSettings(dependencies: OrchestrationSettingsD
       const target = selected.value[projectId];
       if (target) syncLimits(projectId, target);
     } catch (reason) {
-      failed(projectId, `Could not save the policy. ${messageOf(reason)}`);
+      failed(projectId, `Could not save the policy. ${errorText(reason)}`);
     } finally {
       busy(projectId, 'policy', false);
     }

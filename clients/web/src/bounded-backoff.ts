@@ -5,6 +5,7 @@
  * on a fixed interval or at import time.
  */
 import { ApiHttpError } from './api';
+import { errorText } from './json-value';
 
 /** The wait before the next attempt after `failures` consecutive failures (1 s doubling to 30 s). */
 export const boundedBackoffMs = (failures: number): number =>
@@ -49,7 +50,7 @@ export const SERVER_UNREACHABLE = 'The Hot Sheet server could not be reached.';
  */
 export function describeRequestFailure(reason: unknown): string {
   if (reason instanceof TypeError) return SERVER_UNREACHABLE;
-  return reason instanceof Error ? reason.message : String(reason);
+  return errorText(reason);
 }
 
 /** How many consecutive transient failures a one-shot read retries before it reports the failure. */

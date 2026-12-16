@@ -12,6 +12,7 @@ import {
 import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/project-restore-error';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import type { DrawerAIChat } from '../project-drive';
 import { TERMINAL_DRAWER_RESIZE_END_EVENT } from '../terminal-viewport';
 
@@ -149,7 +150,7 @@ export function createProjectCloseController(dependencies: ProjectCloseDependenc
       queueMicrotask(presentNextProjectClose);
     } catch (reason) {
       if (projectCloseDialog.value?.projectId === state.projectId)
-        projectCloseDialog.value = { ...state, error: reason instanceof Error ? reason.message : String(reason) };
+        projectCloseDialog.value = { ...state, error: errorText(reason) };
     }
   }
   function restoreBorrowedProjectCloseTerminal(state: ProjectCloseDialogState | undefined) {

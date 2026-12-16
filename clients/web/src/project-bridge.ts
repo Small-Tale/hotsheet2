@@ -20,7 +20,7 @@ import {
   recordHs1Backup,
   requireHs1Backup,
 } from './hs1-backup';
-import { errorMessageOf, isRecord, parseJson, responseJson, responseJsonBody } from './json-value';
+import { errorMessageOf, errorText, isRecord, parseJson, responseJson, responseJsonBody } from './json-value';
 import { hotsheetHome, hotsheetLegacyHome, type MachineHomeEnvironment, nonBlank } from './machine-home';
 import { type McpLaunchNotice, mcpLaunchNotice } from './mcp-launch-notices';
 import type { MigrationJob, MigrationProgress, MigrationResult } from './migration-progress';
@@ -625,7 +625,7 @@ export async function refreshProjectSetupOnOpen(
   try {
     return (await refresh(root, store)) ?? {};
   } catch (reason) {
-    return { warning: reason instanceof Error ? reason.message : String(reason) };
+    return { warning: errorText(reason) };
   }
 }
 
@@ -734,7 +734,7 @@ export async function migrateHs1Project(
       phase: 'configure_tools',
       // Setup can succeed on a later attempt, so this warning offers Retry (HS2-22SYSB).
       warningActionable: true,
-      warning: `AI-tool setup needs attention: ${error instanceof Error ? error.message : String(error)}`,
+      warning: `AI-tool setup needs attention: ${errorText(error)}`,
     });
   }
   const canonicalStore = await realpath(ticketStore);
@@ -1094,7 +1094,7 @@ export type GitRemoteOperation = 'add' | 'push';
 /** Add actionable guidance for common Git-host failures while retaining Git's exact
  * diagnostic text. Unknown failures still keep both operation context and stderr. */
 export function describeGitRemoteFailure(error: unknown, operation: GitRemoteOperation): Error {
-  const detail = (error instanceof Error ? error.message : String(error)).trim() || 'Git did not report any details.';
+  const detail = errorText(error).trim() || 'Git did not report any details.';
   const lower = detail.toLowerCase();
   let guidance: string;
   if (/remote .* already exists/.test(lower))
@@ -1204,7 +1204,7 @@ export const SAVED_BACKUP_ORIGIN_KEY = 'hotsheet.backupOrigin';
 
 /** Say that the entered URL is kept when a step after saving it fails (HS2-8SEWHJ). */
 export function savedOriginError(remote: string, error: unknown): Error {
-  const detail = error instanceof Error ? error.message : String(error);
+  const detail = errorText(error);
   return new Error(`Saved ${remote} as the ticket repository’s origin. ${detail}`);
 }
 

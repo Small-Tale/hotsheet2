@@ -1,5 +1,6 @@
 import { signal } from 'kerfjs';
 
+import { errorText } from './json-value';
 import { type ResponseParser, ServerResponseShapeError } from './server-response-parsers';
 
 /**
@@ -162,7 +163,7 @@ export function createHostPollFeed<Frame extends { seq: number; status: HostCpuS
         }
       } catch (reason) {
         if (stopped()) return;
-        const error = reason instanceof Error ? reason.message : String(reason);
+        const error = errorText(reason);
         const current = state.peek();
         if (current.error !== error) state.value = { ...current, error };
         await wait(delay, abort);

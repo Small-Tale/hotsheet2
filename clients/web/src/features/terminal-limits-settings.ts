@@ -2,6 +2,7 @@ import { signal } from 'kerfjs';
 
 import type { TerminalLimits } from '../api';
 import { isRemoteClient } from '../client-origin';
+import { errorText } from '../json-value';
 import {
   applyTerminalLimits,
   isPhoneDevice,
@@ -52,7 +53,7 @@ export function createTerminalLimitsSettings(dependencies: TerminalLimitsSetting
       if (request === generation) accept(value);
     } catch (reason) {
       // An older server has no limits route: keep the conservative defaults already in effect.
-      if (request === generation) readError.value = reason instanceof Error ? reason.message : String(reason);
+      if (request === generation) readError.value = errorText(reason);
     }
   }
 
@@ -66,7 +67,7 @@ export function createTerminalLimitsSettings(dependencies: TerminalLimitsSetting
       if (request === generation) accept(value);
     } catch (reason) {
       if (request !== generation) return;
-      const failure = `Could not save terminal memory settings. ${reason instanceof Error ? reason.message : String(reason)}`;
+      const failure = `Could not save terminal memory settings. ${errorText(reason)}`;
       saveError.value = failure;
       dependencies.notify?.(failure);
       await refresh();

@@ -15,6 +15,7 @@ import {
   conversationSummaryMarkdown,
   conversationTranscriptMarkdown,
 } from './conversation-export';
+import { errorText } from './json-value';
 
 const FORMAT = 'hotsheet-conversation-export';
 const BUNDLE_SUFFIX = '.hotsheet-chat';
@@ -23,9 +24,6 @@ const MAX_TOTAL_ASSET_BYTES = 200 * 1024 * 1024;
 
 type FolderChooser = () => Promise<string | undefined>;
 
-function errorMessage(reason: unknown): string {
-  return reason instanceof Error ? reason.message : String(reason);
-}
 async function exists(path: string): Promise<boolean> {
   try {
     await stat(path);
@@ -256,7 +254,7 @@ export function createConversationExportBridge(
       try {
         structured = JSON.parse(await readFile(join(path, 'conversation.json'), 'utf8'));
       } catch (reason) {
-        throw new Error(`The saved conversation transcript could not be read: ${errorMessage(reason)}`, {
+        throw new Error(`The saved conversation transcript could not be read: ${errorText(reason)}`, {
           cause: reason,
         });
       }

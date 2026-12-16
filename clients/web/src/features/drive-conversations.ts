@@ -49,6 +49,7 @@ import {
   type TurnProviderLimit,
 } from '../first-turn-fallback';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { launchFallbackToast } from '../launch-fallback';
 import { createActivityRouter } from '../pending-activities';
 import {
@@ -439,8 +440,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
       showToast(`Sent the Hot Sheet instruction to ${aiToolLabel(tool)} session.`);
       return 'started';
     } catch (reason) {
-      if (showFailure && project()?.id === current.id)
-        error.value = reason instanceof Error ? reason.message : String(reason);
+      if (showFailure && project()?.id === current.id) error.value = errorText(reason);
       return 'failed';
     } finally {
       drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: false };
@@ -499,7 +499,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
         };
     } catch (reason) {
       firstTurns.forget(connectionId);
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       updateConversation(connectionId, (value) => ({
         ...value,
         activeAssistantId: undefined,
@@ -625,7 +625,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
           };
       } catch (reason) {
         firstTurns.forget(tab.connectionId);
-        const message = reason instanceof Error ? reason.message : String(reason);
+        const message = errorText(reason);
         updateConversation(tab.connectionId, (state) => ({
           ...state,
           activeAssistantId: undefined,
@@ -674,7 +674,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
         conversationComposers(document, prepared.id)[0]?.focus();
       });
     } catch (reason) {
-      if (project()?.id === current.id) error.value = reason instanceof Error ? reason.message : String(reason);
+      if (project()?.id === current.id) error.value = errorText(reason);
     } finally {
       drivePendingByProject.value = { ...drivePendingByProject.value, [current.id]: false };
     }
@@ -806,7 +806,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
         };
     } catch (reason) {
       firstTurns.forget(connectionId);
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       updateConversation(connectionId, (state) => ({
         ...state,
         activeAssistantId: undefined,
@@ -849,7 +849,7 @@ export function createDriveConversationsController(dependencies: DriveConversati
     } catch (reason) {
       updateConversation(connectionId, (state) => ({
         ...state,
-        error: reason instanceof Error ? reason.message : String(reason),
+        error: errorText(reason),
       }));
     }
   }

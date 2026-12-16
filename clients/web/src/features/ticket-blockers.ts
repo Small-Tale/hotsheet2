@@ -4,6 +4,7 @@ import { Api, type Capabilities, type FullTicket, type TicketRow } from '../api'
 import type { TicketBlockerDialogState } from '../components/ticket-blocker-dialog';
 import type { TicketBlockersProps } from '../components/ticket-blockers';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import {
   blockerAddedMessage,
   blockerAvailability,
@@ -210,7 +211,7 @@ export function createTicketBlockersController(dependencies: TicketBlockersDepen
       await writeBlockers(owner, (blockedBy) => withoutBlocker(blockedBy, nativeId));
       showToast(blockerRemovedMessage(ticket.slug, name));
     } catch (reason) {
-      showToast(`Could not remove ${name}: ${reason instanceof Error ? reason.message : String(reason)}`);
+      showToast(`Could not remove ${name}: ${errorText(reason)}`);
     } finally {
       removing.value = removing.value.filter((item) => item !== reference);
     }
@@ -326,7 +327,7 @@ export function createTicketBlockersController(dependencies: TicketBlockersDepen
         dialog.value = {
           ...active,
           submitting: false,
-          error: reason instanceof Error ? reason.message : String(reason),
+          error: errorText(reason),
         };
     }
   }

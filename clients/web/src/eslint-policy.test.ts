@@ -351,6 +351,16 @@ describe('web ESLint policy', () => {
         await eslint.lintText('export {};\n', { filePath: join(webRoot, 'src/trailing-task.test.ts') });
       }, 90_000);
 
+      it('HS2-2J1VE6 rejects the inline caught-value text idiom outside errorText()', async () => {
+        const idiom =
+          'export const text = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));\n';
+        const [elsewhere] = await eslint.lintText(idiom, { filePath: join(webRoot, 'src/server-busy.ts') });
+        expect(elsewhere.messages.map((message) => message.ruleId)).toContain('no-restricted-syntax');
+        const [helper] = await eslint.lintText(idiom, { filePath: join(webRoot, 'src/json-value.ts') });
+        expect(helper.messages.map((message) => message.ruleId)).not.toContain('no-restricted-syntax');
+        expect(readFileSync(join(webRoot, 'src/json-value.ts'), 'utf8')).toContain('export function errorText(');
+      });
+
       it('HS2-K5E2KF rejects imports of the trailing-task implementation', async () => {
         const [invalid] = await eslint.lintText(
           "import { createTrailingTaskInternal } from './trailing-task-internal';\n",

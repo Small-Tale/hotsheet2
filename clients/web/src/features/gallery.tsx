@@ -33,6 +33,7 @@ import {
 } from '../gallery-annotation-workflow';
 import { croppableImageHeader, projectGalleryAnnotations, restoreGalleryAnnotations } from '../gallery-crop';
 import type { AttachmentMenu, GallerySource, Project } from '../interactions/types';
+import { errorText } from '../json-value';
 
 export interface GalleryDependencies {
   project: () => Project | undefined;
@@ -569,7 +570,7 @@ export function createGalleryController(dependencies: GalleryDependencies) {
         if (!blob) throw new Error('Could not preview the crop.');
         attachmentGalleryPreviewUrl.value = URL.createObjectURL(blob);
       } catch (reason) {
-        error.value = reason instanceof Error ? reason.message : String(reason);
+        error.value = errorText(reason);
         return;
       }
     } else attachmentGalleryPreviewUrl.value = originalUrl;
@@ -624,7 +625,7 @@ export function createGalleryController(dependencies: GalleryDependencies) {
                 annotations,
               );
       } catch (reason) {
-        const failed = failGallerySave(annotationWorkflow, reason instanceof Error ? reason.message : String(reason));
+        const failed = failGallerySave(annotationWorkflow, errorText(reason));
         setAnnotationWorkflow(failed);
         error.value = failed.failure ?? '';
         attachmentGalleryMarkup.value = true;

@@ -10,6 +10,7 @@ import type {
   NotificationRule,
   NotifierList,
 } from '../api';
+import { errorText } from '../json-value';
 import {
   channelDraftFromForm,
   channelIdFrom,
@@ -64,8 +65,6 @@ export interface RuleEditorState {
   error?: string;
 }
 
-const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
-
 /**
  * App Settings → Notifications (HS2-DPBJJA): loads the installed notifiers, machine-wide channels and
  * rules, and recent deliveries, and runs every change through the same REST admin workflow the CLI
@@ -116,7 +115,7 @@ export function createNotificationSettings(dependencies: {
         })),
       );
     } catch (reason) {
-      if (request === generation) message.value = messageOf(reason);
+      if (request === generation) message.value = errorText(reason);
     }
   }
 
@@ -138,7 +137,7 @@ export function createNotificationSettings(dependencies: {
       return true;
     } catch (reason) {
       // The failure stays on the page until the next change, and is announced like a success.
-      message.value = messageOf(reason);
+      message.value = errorText(reason);
       dependencies.notify?.(message.value);
       return false;
     } finally {
@@ -156,8 +155,8 @@ export function createNotificationSettings(dependencies: {
     stillOpen: boolean,
     reason: unknown,
   ): T | undefined {
-    if (stillOpen && open) return { ...open, busy: false, error: messageOf(reason) };
-    dependencies.notify?.(messageOf(reason));
+    if (stillOpen && open) return { ...open, busy: false, error: errorText(reason) };
+    dependencies.notify?.(errorText(reason));
     return open;
   }
 

@@ -7,6 +7,7 @@ import type { InspectorTab } from '../components/ticket-inspector';
 import type { Confirm } from '../confirmation';
 import type { FeedbackResponseDrafts, FeedbackResponseScope } from '../feedback-response-drafts';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { closeAllConfirmation, type MinimizedDialogItem, type MinimizedDialogKind } from '../minimized-dialogs';
 import {
   addMinimizedReader,
@@ -293,7 +294,7 @@ export function createMinimizedReaders(dependencies: MinimizedReadersDependencie
     try {
       ticket = await fetchTicket(owner, entry.qualifiedId);
     } catch (reason) {
-      showToast(`Could not restore ${entry.slug}: ${reason instanceof Error ? reason.message : String(reason)}`);
+      showToast(`Could not restore ${entry.slug}: ${errorText(reason)}`);
       return undefined;
     }
     const capabilities = capabilitiesFor(ticket.connection_id);

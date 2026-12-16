@@ -11,7 +11,7 @@ import { featureOn } from '../feature-areas';
 import type { HostCpuFeed } from '../host-cpu-feed';
 import type { HostHealthChannel, HostHealthResourceState } from '../host-health-resource';
 import type { Project } from '../interactions/types';
-import { isRecord } from '../json-value';
+import { errorText, isRecord } from '../json-value';
 import type { LiveStateStore } from '../live-state';
 import { extendSegments, hourTicks, overnightFrom, type OvernightWindow, timelineLane } from '../overnight-timeline';
 import type { RealtimeChannel } from '../realtime-channel';
@@ -114,7 +114,7 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
         overnight.value = {
           ...overnight.peek(),
           status: 'error',
-          message: reason instanceof Error ? reason.message : String(reason),
+          message: errorText(reason),
         };
     }
   }

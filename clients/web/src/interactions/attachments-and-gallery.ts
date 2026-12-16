@@ -66,6 +66,7 @@ import {
   ATTACHMENTS_AND_GALLERY_TARGETS,
 } from '../interaction-attrs/attachments-and-gallery';
 import { INPUT_DIALOG_TARGETS } from '../interaction-attrs/input-dialogs';
+import { errorText } from '../json-value';
 import { ticketDraftKey } from '../ticket-draft-store';
 import { reconcileTicketReaderFrame, type TicketReaderFrame } from '../ticket-reader-stack';
 import { data } from './dom';
@@ -338,7 +339,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
       return true;
     } catch (reason) {
       // HS2-M4P3QM: the refusal is announced; the tab keeps its line.
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       attachmentMessage.value = `Update failed: ${message}`;
       showToast(`Could not update the attachment group. ${message}`);
       return false;
@@ -447,7 +448,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
     delegate(document.body, 'dblclick', ATTACHMENTS_AND_GALLERY_ACTIONS.openAttachmentRow.selector, (event, target) => {
       if ((event.target as Element).closest('button, input, a, wa-button')) return;
       openSelectedAttachment(data(target).attachmentActionId!, frameIdOf(target)).catch((reason: unknown) => {
-        error.value = reason instanceof Error ? reason.message : String(reason);
+        error.value = errorText(reason);
       });
     }),
   );
@@ -520,7 +521,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
               'open',
             )
             .catch((reason: unknown) => {
-              error.value = reason instanceof Error ? reason.message : String(reason);
+              error.value = errorText(reason);
             });
           return;
         }
@@ -528,7 +529,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
           void api()
             .checkoutAttachmentByNameAction(current.id, routedTicketId(ticket), name, 'open')
             .catch((reason: unknown) => {
-              error.value = reason instanceof Error ? reason.message : String(reason);
+              error.value = errorText(reason);
             });
       },
     ),
@@ -613,7 +614,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
               showToast('Attachment reference copied to clipboard.');
             })
             .catch((reason: unknown) => {
-              error.value = `Copy failed: ${reason instanceof Error ? reason.message : String(reason)}`;
+              error.value = `Copy failed: ${errorText(reason)}`;
             });
           return;
         }
@@ -627,7 +628,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
                 }),
             )
             .catch((reason: unknown) => {
-              error.value = reason instanceof Error ? reason.message : String(reason);
+              error.value = errorText(reason);
             });
           return;
         }
@@ -679,7 +680,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
               showToast(action === 'open' ? 'Opened attachment.' : 'Opened attachment location.');
             })
             .catch((reason: unknown) => {
-              error.value = reason instanceof Error ? reason.message : String(reason);
+              error.value = errorText(reason);
             });
       },
     ),
@@ -1534,7 +1535,7 @@ export function wireAttachmentAndGalleryInteractions(dependencies: AttachmentAnd
       showToast('Attachment removed.');
       await owner.refresh();
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       attachmentMessage.value = `Remove failed: ${message}`;
       showToast(`Could not remove the attachment. ${message}`);
     }

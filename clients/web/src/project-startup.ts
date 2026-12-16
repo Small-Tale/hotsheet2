@@ -1,7 +1,7 @@
 import { Api, type ProviderDescriptor } from './api';
 import { opensProjectsRemotely } from './client-origin';
 import type { Project, UnhealthyServerRecovery } from './interactions/types';
-import { isRecord } from './json-value';
+import { errorText, isRecord } from './json-value';
 import { localBridge, LocalBridgeHttpError, parseUnhealthyServerRecovery } from './local-bridge-client';
 
 export type ProjectOpenResult =
@@ -35,7 +35,7 @@ export async function openProjectFetch(
       const recovery = isRecord(reason.body) ? parseUnhealthyServerRecovery(reason.body.recovery) : undefined;
       return { ok: false, error: reason.message, ...(recovery ? { recovery } : {}) };
     }
-    return { ok: false, error: reason instanceof Error ? reason.message : String(reason) };
+    return { ok: false, error: errorText(reason) };
   }
 }
 

@@ -1,6 +1,7 @@
 import { signal } from 'kerfjs';
 
 import type { AdvisoryClaimEventInput, AdvisoryClaimStatus } from './api';
+import { errorText } from './json-value';
 
 export interface AdvisoryClaimTarget {
   checkout: string;
@@ -29,7 +30,6 @@ type Transport = {
 
 const targetKey = (target: AdvisoryClaimTarget) =>
   JSON.stringify([target.checkout, target.connection, target.nativeId, target.apiPath]);
-const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /** A live marker wins over a stale session retry id after reload. */
 export function activeAdvisoryOperationId(status: AdvisoryClaimStatus | undefined, worker: string, saved?: string) {
@@ -86,7 +86,7 @@ export function createAdvisoryClaimResource(transport: () => Transport) {
       if (read === generation) state.value = { target, status, loading: false, busy: false };
     } catch (reason) {
       // A failed remote read cannot be represented by a stale or empty projection.
-      if (read === generation) state.value = { target, loading: false, busy: false, error: message(reason) };
+      if (read === generation) state.value = { target, loading: false, busy: false, error: errorText(reason) };
     }
   }
 
@@ -107,7 +107,7 @@ export function createAdvisoryClaimResource(transport: () => Transport) {
         return status;
       }
     } catch (reason) {
-      if (write === generation) state.value = { target, loading: false, busy: false, error: message(reason) };
+      if (write === generation) state.value = { target, loading: false, busy: false, error: errorText(reason) };
     } finally {
       if (write === generation && refreshAfterWrite) {
         refreshAfterWrite = false;

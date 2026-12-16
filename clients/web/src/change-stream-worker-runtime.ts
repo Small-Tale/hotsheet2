@@ -11,6 +11,7 @@ import {
   parseChangeStreamMainMessage,
 } from './change-stream-worker-protocol';
 import { createChangeWebSocketMultiplexers } from './change-ws-mux';
+import { errorText } from './json-value';
 import { type ProjectChangeTransportOptions, runProjectChangeTransport } from './project-change-poll';
 import { createProjectChangeWake } from './project-change-poll';
 import { parsePollResponse } from './server-response-parsers';
@@ -157,7 +158,7 @@ export function createChangeStreamWorkerRuntime(options: ChangeStreamWorkerRunti
             type: 'error',
             project,
             generation,
-            message: reason instanceof Error ? reason.message : String(reason),
+            message: errorText(reason),
           });
         },
         sink: {

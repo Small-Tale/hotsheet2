@@ -37,6 +37,7 @@ import { routeFilePicker } from '../file-picker-routes';
 import { insideMilestoneSignals } from '../interaction-attrs/milestones';
 import { TICKET_GROUP_TARGETS } from '../interaction-attrs/ticket-groups';
 import { TICKET_SELECTION_ACTIONS, TICKET_SELECTION_TARGETS } from '../interaction-attrs/ticket-selection';
+import { errorText } from '../json-value';
 import { matchesShortcut, type ShortcutChord } from '../keyboard-shortcuts';
 import { shouldAutoOpenInspectorOnTap } from '../mobile-layout';
 import { type BulkTicketAction } from '../ticket-bulk-operations';
@@ -355,7 +356,7 @@ export function wireTicketSelectionInteractions(dependencies: TicketSelectionInt
               showToast(slugs.length === 1 ? `${slugs[0]} copied to clipboard.` : `${slugs.length} ticket IDs copied.`);
             })
             .catch((reason: unknown) => {
-              showToast(`Copy failed: ${reason instanceof Error ? reason.message : String(reason)}`);
+              showToast(`Copy failed: ${errorText(reason)}`);
             });
           return;
         }

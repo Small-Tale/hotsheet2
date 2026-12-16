@@ -18,6 +18,7 @@ import { withControlledOpen } from '../controlled-open';
 import { syncDesktopCursorHidden } from '../desktop-cursor';
 import { featureOn } from '../feature-areas';
 import type { HostHealthSnapshot } from '../host-health';
+import { errorText } from '../json-value';
 import {
   createStandbyCursor,
   createStandbyIdleTimer,
@@ -102,7 +103,6 @@ const browserWakeLock = (): WakeLockLike | undefined =>
 const desktopCursorHidden = (hidden: boolean) => {
   if (typeof window !== 'undefined') void syncDesktopCursorHidden(hidden);
 };
-const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /**
  * Standby (HS2-EQVZTZ, docs/34-glance-surfaces.md §34.5). It enters after the machine-wide idle
@@ -337,7 +337,7 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
       acceptSettings(value, enabledControl);
     } catch (reason) {
       // An older server has no standby route: idle entry stays off; the moon button still works.
-      if (request === generation) settingsReadError.value = message(reason);
+      if (request === generation) settingsReadError.value = errorText(reason);
     }
   }
 
@@ -406,7 +406,7 @@ export function createStandbyController(dependencies: StandbyControllerDependenc
       acceptSettings(value, enabledControl);
     } catch (reason) {
       if (request !== generation) return;
-      const failure = `Could not save Standby settings. ${message(reason)}`;
+      const failure = `Could not save Standby settings. ${errorText(reason)}`;
       settingsSaveError.value = failure;
       dependencies.notify?.(failure);
       if (enabledControl && settings.value) enabledControl.checked = settings.value.effective.enabled;

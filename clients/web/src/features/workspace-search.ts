@@ -36,6 +36,7 @@ import {
 } from '../inline-search';
 import { restoreInlineSearchCaret } from '../inline-search-caret';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { customViewSearch } from '../saved-views';
 import {
   createSearchProjection,
@@ -500,8 +501,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
         await countSearchView(client, current, selected, selectedSearch, state, first);
       } catch (reason) {
         updateSidebarSearchCount(state, selected);
-        if (activeSidebarSearchCount(state))
-          updateSearchPartialWarning(reason instanceof Error ? reason.message : String(reason));
+        if (activeSidebarSearchCount(state)) updateSearchPartialWarning(errorText(reason));
       }
     }
     if (!refreshEveryView || !activeSidebarSearchCount(state)) return;
@@ -519,8 +519,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
             await countSearchView(client, current, view, viewSearch, state);
           } catch (reason) {
             updateSidebarSearchCount(state, view);
-            if (activeSidebarSearchCount(state))
-              updateSearchPartialWarning(reason instanceof Error ? reason.message : String(reason));
+            if (activeSidebarSearchCount(state)) updateSearchPartialWarning(errorText(reason));
           }
         }),
     );
@@ -646,7 +645,7 @@ export function createWorkspaceSearchController(dependencies: WorkspaceSearchDep
       if (generation === searchGeneration) {
         searchMatchKeys.value = new Set();
         sidebarSearchCounts.value = undefined;
-        error.value = reason instanceof Error ? reason.message : String(reason);
+        error.value = errorText(reason);
       }
     }
   }

@@ -5,6 +5,7 @@
  * when a code in the server's error enums has no entry here.
  */
 import { type AdmissionRefusalDetail, ApiHttpError } from './api';
+import { errorText } from './json-value';
 
 /** One refusal in words: what happened, and what to do about it when the person can do something. */
 export interface RefusalText {
@@ -423,5 +424,5 @@ export function describeRefusal(reason: unknown, action?: string): string {
     if (text) return `${prefix}${joined(text)} (${reason.admission?.reason ?? reason.code})`;
     return `${prefix}${reason.message}`;
   }
-  return `${prefix}${reason instanceof Error ? reason.message : String(reason)}`;
+  return `${prefix}${errorText(reason)}`;
 }

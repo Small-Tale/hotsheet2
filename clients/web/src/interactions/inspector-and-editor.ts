@@ -43,6 +43,7 @@ import { HostOnlyActionError } from '../host-only-actions';
 import { inlineEditorEscape } from '../inline-editor-escape';
 import { ATTACHMENTS_AND_GALLERY_TARGETS } from '../interaction-attrs/attachments-and-gallery';
 import { INSPECTOR_AND_EDITOR_ACTIONS, INSPECTOR_AND_EDITOR_TARGETS } from '../interaction-attrs/inspector-and-editor';
+import { errorText } from '../json-value';
 import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import { manuallyResizedTicketEditorHeight, saveTicketEditorSize, ticketEditorKind } from '../ticket-editor-size';
 import { noteEditPatch, resolvedConflictPatch, type TicketFieldConflict } from '../ticket-field-reconciliation';
@@ -321,7 +322,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
           showToast(`${slug} copied to clipboard.`);
         })
         .catch((reason: unknown) => {
-          error.value = `Copy failed: ${reason instanceof Error ? reason.message : String(reason)}`;
+          error.value = `Copy failed: ${errorText(reason)}`;
         });
     }),
   );
@@ -1212,7 +1213,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
         return refreshProject();
       })
       .catch((reason: unknown) => {
-        error.value = reason instanceof Error ? reason.message : String(reason);
+        error.value = errorText(reason);
       });
   }
   lifetime.add(
@@ -1541,7 +1542,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
         clearFeedbackReplyState(noteId, frame.id);
       })
       .catch((reason: unknown) => {
-        error.value = reason instanceof Error ? reason.message : String(reason);
+        error.value = errorText(reason);
       });
   }
   function beginBlockedReasonEdit(reader = false, frame?: TicketReaderFrame) {
@@ -1791,7 +1792,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
             showToast(reason.message);
           } else if (project()?.id === current.id && selectedTicket.value?.id === ticket.id) {
             // HS2-M4P3QM: a refused open is announced; the panel keeps the reason.
-            const message = reason instanceof Error ? reason.message : String(reason);
+            const message = errorText(reason);
             codeReviewMessage.value = message;
             showToast(`Could not open the diff. ${message}`);
           }
@@ -1897,7 +1898,7 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
           setMessage('');
           showToast(reason.message);
         } else {
-          const message = reason instanceof Error ? reason.message : String(reason);
+          const message = errorText(reason);
           setMessage(message);
           showToast(`Could not open the diff. ${message}`);
         }

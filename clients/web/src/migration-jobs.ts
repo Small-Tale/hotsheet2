@@ -3,7 +3,7 @@ import { watch as watchFiles } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { isRecord, parseJson } from './json-value';
+import { errorText, isRecord, parseJson } from './json-value';
 import { acquireMigrationLock, type MigrationLock } from './migration-lock';
 import type { MigrationJob, MigrationProgress, MigrationResult } from './migration-progress';
 import { SharedDirectoryWatch, type WatchDirectory } from './shared-directory-watch';
@@ -287,7 +287,7 @@ export class MigrationJobs {
     } catch (error) {
       terminal.status = 'failed';
       terminal.progress = job.progress;
-      terminal.error = error instanceof Error ? error.message : String(error);
+      terminal.error = errorText(error);
     }
     terminal.childPid = job.childPid;
     terminal.warnings = job.warnings;
@@ -298,7 +298,7 @@ export class MigrationJobs {
       await this.save(terminal);
     } catch (error) {
       terminal.status = 'failed';
-      terminal.error = `Could not persist migration result: ${error instanceof Error ? error.message : String(error)}`;
+      terminal.error = `Could not persist migration result: ${errorText(error)}`;
       terminal.revision++;
       await this.save(terminal).catch(() => {});
     }

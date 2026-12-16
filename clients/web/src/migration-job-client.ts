@@ -1,5 +1,5 @@
 import { assertHostAction } from './host-only-actions';
-import { errorMessageOf, responseJson } from './json-value';
+import { errorMessageOf, errorText, responseJson } from './json-value';
 import { acceptMigrationJob, type MigrationJob, type MigrationStart } from './migration-progress';
 
 function validatedJob(value: unknown): MigrationJob {
@@ -61,7 +61,7 @@ export class MigrationJobClient {
           this.completed.add(accepted.attempt);
         })
         .catch((error: unknown) => {
-          this.disconnected(job.root, error instanceof Error ? error.message : String(error));
+          this.disconnected(job.root, errorText(error));
         })
         .finally(() => this.finishing.delete(accepted.attempt));
     }
@@ -120,7 +120,7 @@ export class MigrationJobClient {
       }
     })()
       .catch((error: unknown) => {
-        if (!controller.signal.aborted) this.disconnected(root, error instanceof Error ? error.message : String(error));
+        if (!controller.signal.aborted) this.disconnected(root, errorText(error));
       })
       .finally(() => {
         if (this.watchers.get(root) === controller) this.watchers.delete(root);

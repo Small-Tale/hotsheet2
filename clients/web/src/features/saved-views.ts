@@ -7,6 +7,7 @@ import { flushDraftInputs } from '../draft-input-coalescing';
 import { type InlineSearchToken, orderedSearchText } from '../inline-search';
 import { restoreInlineSearchCaret } from '../inline-search-caret';
 import type { Control, Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { customViewNameAvailable, customViewQueryText, uniqueCustomViewId } from '../saved-views';
 import { createTicketSearchModel, inlineSearchTokens, replaceTicketSearch } from '../ticket-search-model';
 import { customTicketViewId, customTicketViewKey, type TicketView } from '../ticket-views';
@@ -156,8 +157,7 @@ export function createSavedViewsController(dependencies: SavedViewsControllerDep
         selectTicketView(customTicketViewId(savedView.id));
         showToast(`${target ? 'Updated' : 'Created'} ${savedView.name}.`);
       } catch (reason) {
-        if (project()?.id === current.id)
-          savedViewError.value = reason instanceof Error ? reason.message : String(reason);
+        if (project()?.id === current.id) savedViewError.value = errorText(reason);
       } finally {
         if (project()?.id === current.id) savedViewBusy.value = false;
       }
@@ -200,8 +200,7 @@ export function createSavedViewsController(dependencies: SavedViewsControllerDep
       if (selectedView.value === customTicketViewId(targetId)) selectTicketView('all');
       showToast(`Deleted ${target.name}.`);
     } catch (reason) {
-      if (project()?.id === current.id)
-        savedViewDeleteError.value = reason instanceof Error ? reason.message : String(reason);
+      if (project()?.id === current.id) savedViewDeleteError.value = errorText(reason);
     } finally {
       if (project()?.id === current.id) savedViewDeleteBusy.value = false;
     }

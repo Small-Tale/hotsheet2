@@ -2,6 +2,7 @@ import type { Api } from '../api';
 import { ticketGroupMergeSources } from '../components/ticket-group-merge-dialog';
 import type { ConfirmationOptions } from '../confirmation';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import type { CheckoutGroupSummary } from '../server-response-parsers';
 import {
   ticketGroupMergeDialog,
@@ -33,7 +34,6 @@ export interface TicketGroupSettingsDependencies {
 
 export type TicketGroupSettingsController = ReturnType<typeof createTicketGroupSettingsController>;
 
-const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 const tickets = (count: number) => `${count} ticket${count === 1 ? '' : 's'}`;
 const quoted = (names: readonly string[]) => names.map((name) => `“${name}”`).join(', ');
 
@@ -79,7 +79,7 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
       })
       .catch((reason: unknown) => {
         if (latestRead.get(current.id) !== read) return;
-        store(current.id, { ...ticketGroupSettingsByProject.value[current.id], error: failureMessage(reason) });
+        store(current.id, { ...ticketGroupSettingsByProject.value[current.id], error: errorText(reason) });
       });
   }
 
@@ -91,7 +91,7 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
       showToast(await operation());
       return true;
     } catch (reason) {
-      showToast(`${title} failed: ${failureMessage(reason)}`);
+      showToast(`${title} failed: ${errorText(reason)}`);
       return false;
     } finally {
       ticketGroupOperation.value = undefined;
@@ -183,8 +183,8 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
         } catch (reason) {
           throw new Error(
             merged > 0
-              ? `${failureMessage(reason)} (${merged} of ${sources.length} groups were merged first)`
-              : failureMessage(reason),
+              ? `${errorText(reason)} (${merged} of ${sources.length} groups were merged first)`
+              : errorText(reason),
             { cause: reason },
           );
         }
@@ -253,8 +253,8 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
         } catch (reason) {
           throw new Error(
             deleted > 0
-              ? `${failureMessage(reason)} (${deleted} of ${groups.length} groups were deleted first)`
-              : failureMessage(reason),
+              ? `${errorText(reason)} (${deleted} of ${groups.length} groups were deleted first)`
+              : errorText(reason),
             { cause: reason },
           );
         }

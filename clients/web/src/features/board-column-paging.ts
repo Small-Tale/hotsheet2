@@ -11,6 +11,7 @@ import {
 } from '../board-pagination';
 import type { WorkspaceViewMode } from '../components/workspace-header';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import {
   appendUniqueTicketRows,
   BOARD_COLUMN_PAGE_SIZE,
@@ -202,7 +203,7 @@ export function createBoardColumnPaging(dependencies: BoardColumnPagingDependenc
       // in the other columns. The appended rows render within the current cap and grow via continueProgressiveTicketRendering.
       scheduleClaimLeaseExpiry();
     } catch (reason) {
-      const text = reason instanceof Error ? reason.message : String(reason);
+      const text = errorText(reason);
       // A rejected cursor restarts the board from its first pages instead of surfacing a dead end.
       if (isStaleTicketCursorError(text)) {
         if (project()?.id === current.id) void refreshProject({ showLoading: false });

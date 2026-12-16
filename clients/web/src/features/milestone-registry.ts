@@ -2,6 +2,7 @@ import { signal } from 'kerfjs';
 
 import type { Api, MilestoneListing } from '../api';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 
 type RegistryState = {
   listing?: MilestoneListing;
@@ -40,7 +41,7 @@ export function createMilestoneRegistry(client: (project: Project) => Pick<Api, 
             if (!invalidated.has(project.id))
               save(project.id, {
                 ...states.peek()[project.id],
-                error: reason instanceof Error ? reason.message : String(reason),
+                error: errorText(reason),
               });
           }
         } while (invalidated.has(project.id));

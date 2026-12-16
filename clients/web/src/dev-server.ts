@@ -11,7 +11,7 @@ import type { ConversationExportPayload } from './conversation-export';
 import { createConversationExportBridge } from './conversation-export-bridge';
 import { createDevLatencyLog } from './dev-latency-log';
 import { traceDevBridgeRequest } from './dev-request-timing';
-import { isRecord } from './json-value';
+import { errorText, isRecord } from './json-value';
 import { REMOTE_MIGRATION_JOBS_PATH, REMOTE_PROJECT_OPEN_PATH } from './local-bridge-client';
 import { type MigrationJobApi, migrationJobApi } from './migration-job-bridge';
 import type { MigrationStart } from './migration-progress';
@@ -615,7 +615,7 @@ export function createDevApp(
       await refuseRepositoryProjectUnderTest(isRecord(start) ? start.root : undefined);
       return context.json(await jobs.start(start), 202);
     } catch (error) {
-      return context.json({ error: error instanceof Error ? error.message : String(error) }, 409);
+      return context.json({ error: errorText(error) }, 409);
     }
   });
   const migrationStatus = async (context: Context, registeredOnly: boolean) => {
@@ -632,7 +632,7 @@ export function createDevApp(
         job: await jobs.watch(root, rawAfter === undefined ? undefined : Number(rawAfter), context.req.raw.signal),
       });
     } catch (error) {
-      return context.json({ error: error instanceof Error ? error.message : String(error) }, 400);
+      return context.json({ error: errorText(error) }, 400);
     }
   };
   app.get('/__hotsheet/projects/migration-jobs', (context) => migrationStatus(context, false));

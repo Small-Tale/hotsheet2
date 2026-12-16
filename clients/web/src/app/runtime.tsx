@@ -320,7 +320,7 @@ import type { DetailsFinishTask, NotWorkingTarget, PendingEvidence, Project } fr
 import { jobHasStarted } from '../job-presentation';
 import { findSelectedJob } from '../job-selection';
 import { collectionShowsJobs } from '../jobs-resource';
-import { stringArray, tryParseJson } from '../json-value';
+import { errorText, stringArray, tryParseJson } from '../json-value';
 import { isAppleShortcutPlatform, loadShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts';
 import { createLaunchAvailability } from '../launch-availability';
 import { LAUNCH_PHASE_THRESHOLD_MS } from '../launch-screen';
@@ -344,7 +344,7 @@ import { loadMinimizedReaders, type MinimizedReader } from '../minimized-readers
 import { isMobileViewport, isSidePanelPortal, MOBILE_BREAKPOINT } from '../mobile-layout';
 import { loadMobileTerminalColumns } from '../mobile-terminal-columns';
 import { INACTIVE_MOBILE_TERMINAL_FOCUS } from '../mobile-terminal-focus';
-import { sendSystemNotification, shouldUseSystemNotification } from '../native-notifications';
+import { presentClientNotification, sendSystemNotification } from '../native-notifications';
 import { type ProjectTicketSources, resolveNewTicketSource } from '../new-ticket-source';
 import { noteRepairTurn } from '../note-repair-conversation';
 import { previewNoteRepair } from '../note-repair-proposal';
@@ -571,7 +571,9 @@ interface TicketCursorPosition {
   query: CheckoutTicketQuery;
 }
 
-export async function startHotSheetWebClient() {
+export async function startHotSheetWebClient(
+  options: { desktopStorage?: { reportFailuresTo(reporter: (message: string) => void): void } } = {},
+) {
   const deferContainedListScrollRestore = defersContainedListScrollRestore(navigator.userAgent);
   const openingConversationStorage = openConversationStorage();
   await installDevelopmentDiagnostics();
@@ -725,7 +727,7 @@ export async function startHotSheetWebClient() {
       const plan = await new Api(target.apiPath).checkoutRepositoryCompaction(target.id, source);
       next = { status: 'ready', source, plan };
     } catch (error) {
-      next = { status: 'error', source, message: error instanceof Error ? error.message : String(error) };
+      next = { status: 'error', source, message: errorText(error) };
     }
     if (compactionRequests.get(target.id) === generation)
       compactionByProject.value = { ...compactionByProject.peek(), [target.id]: next };
@@ -772,7 +774,7 @@ export async function startHotSheetWebClient() {
         ...compactionByProject.peek(),
         [target.id]: {
           ...current,
-          execution: { status: 'error', message: error instanceof Error ? error.message : String(error) },
+          execution: { status: 'error', message: errorText(error) },
         },
       };
     }
@@ -786,7 +788,7 @@ export async function startHotSheetWebClient() {
     try {
       next = { status: 'ready', report: await new Api(target.apiPath).checkoutConfidenceReport(target.id) };
     } catch (error) {
-      next = { status: 'error', message: error instanceof Error ? error.message : String(error) };
+      next = { status: 'error', message: errorText(error) };
     }
     confidenceReportByProject.value = { ...confidenceReportByProject.peek(), [target.id]: next };
   }
@@ -811,7 +813,7 @@ export async function startHotSheetWebClient() {
       const report = await new Api(target.apiPath).checkoutPhaseReport(target.id, phaseReportQuery(wanted));
       next = { range: wanted, status: 'ready', report };
     } catch (error) {
-      next = { range: wanted, status: 'error', message: error instanceof Error ? error.message : String(error) };
+      next = { range: wanted, status: 'error', message: errorText(error) };
     }
     if (phaseReportGeneration.get(target.id) !== generation) return;
     phaseReportByProject.value = { ...phaseReportByProject.peek(), [target.id]: next };
@@ -826,7 +828,7 @@ export async function startHotSheetWebClient() {
     } catch (error) {
       analyticsByProject.value = {
         ...analyticsByProject.peek(),
-        [target.id]: { status: 'error', message: error instanceof Error ? error.message : String(error) },
+        [target.id]: { status: 'error', message: errorText(error) },
       };
     }
   }
@@ -839,7 +841,7 @@ export async function startHotSheetWebClient() {
     try {
       next = { status: 'ready', report: await new Api(target.apiPath).checkoutRepositorySize(target.id) };
     } catch (error) {
-      next = { status: 'error', message: error instanceof Error ? error.message : String(error) };
+      next = { status: 'error', message: errorText(error) };
     }
     repositorySizeByProject.value = { ...repositorySizeByProject.peek(), [target.id]: next };
   }
@@ -2356,7 +2358,7 @@ export async function startHotSheetWebClient() {
             [source]: {
               connectionId: source,
               name: sources.find((item) => item.connectionId === source)?.name ?? source,
-              message: reason instanceof Error ? reason.message : String(reason),
+              message: errorText(reason),
             },
           };
         });
@@ -2720,7 +2722,7 @@ export async function startHotSheetWebClient() {
       if (developmentReadVersions.get(id) !== version) return;
       developmentMessages.value = {
         ...developmentMessages.value,
-        [id]: error instanceof Error ? error.message : String(error),
+        [id]: errorText(error),
       };
     } finally {
       if (developmentReadVersions.get(id) === version) {
@@ -2810,7 +2812,7 @@ export async function startHotSheetWebClient() {
         allowed ? `${allowed} integration allowed and development strategy saved.` : 'Development strategy saved.',
       );
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error),
+      const detail = errorText(error),
         // An allowance that landed stays: the project is valid either way, and saving again only needs the strategy.
         reason = allowed
           ? `${allowed} integration is now allowed for this project, but the strategy was not saved. ${detail}`
@@ -3245,7 +3247,7 @@ export async function startHotSheetWebClient() {
       }
     } catch (error) {
       if (generation === guidanceUpdateGeneration && project()?.id === current.id)
-        guidanceUpdatesError.value = error instanceof Error ? error.message : String(error);
+        guidanceUpdatesError.value = errorText(error);
     } finally {
       if (generation === guidanceUpdateGeneration) guidanceUpdatesLoading.value = false;
     }
@@ -3261,8 +3263,7 @@ export async function startHotSheetWebClient() {
       const review = await new Api(current.apiPath).checkoutGuidanceReview(current.id, sourceId);
       if (project()?.id === current.id) guidanceReview.value = review;
     } catch (error) {
-      if (project()?.id === current.id)
-        guidanceReviewError.value = error instanceof Error ? error.message : String(error);
+      if (project()?.id === current.id) guidanceReviewError.value = errorText(error);
     } finally {
       guidanceReviewLoading.value = false;
     }
@@ -3301,7 +3302,7 @@ export async function startHotSheetWebClient() {
       if (generation === guidanceBatchGeneration && project()?.id === current.id) guidanceBatchReview.value = review;
     } catch (error) {
       if (generation === guidanceBatchGeneration && project()?.id === current.id)
-        guidanceBatchError.value = error instanceof Error ? error.message : String(error);
+        guidanceBatchError.value = errorText(error);
     } finally {
       guidanceBatchLoading.value = false;
     }
@@ -3388,8 +3389,7 @@ export async function startHotSheetWebClient() {
         }
       }
     } catch (error) {
-      if (generation === guidanceLoadGeneration)
-        guidanceMessage.value = error instanceof Error ? error.message : String(error);
+      if (generation === guidanceLoadGeneration) guidanceMessage.value = errorText(error);
     } finally {
       if (generation === guidanceLoadGeneration) guidanceLoading.value = false;
     }
@@ -3408,7 +3408,7 @@ export async function startHotSheetWebClient() {
         guidanceRecommendations.value = report;
     } catch (error) {
       if (generation === guidanceRecommendationsGeneration && project()?.id === current.id)
-        guidanceRecommendationsError.value = error instanceof Error ? error.message : String(error);
+        guidanceRecommendationsError.value = errorText(error);
     } finally {
       if (generation === guidanceRecommendationsGeneration) guidanceRecommendationsLoading.value = false;
     }
@@ -3423,7 +3423,7 @@ export async function startHotSheetWebClient() {
       if (generation === guidanceInterviewGeneration && project()?.id === current.id) guidanceInterview.value = review;
     } catch (error) {
       if (generation === guidanceInterviewGeneration && project()?.id === current.id)
-        guidanceInterviewError.value = error instanceof Error ? error.message : String(error);
+        guidanceInterviewError.value = errorText(error);
     } finally {
       if (generation === guidanceInterviewGeneration) guidanceInterviewLoading.value = false;
     }
@@ -3440,7 +3440,7 @@ export async function startHotSheetWebClient() {
       if (generation === guidanceInterviewGeneration && project()?.id === current.id) guidanceInterview.value = review;
     } catch (error) {
       if (generation === guidanceInterviewGeneration && project()?.id === current.id)
-        guidanceInterviewError.value = error instanceof Error ? error.message : String(error);
+        guidanceInterviewError.value = errorText(error);
     } finally {
       if (generation === guidanceInterviewGeneration) guidanceInterviewBusy.value = false;
     }
@@ -3453,7 +3453,7 @@ export async function startHotSheetWebClient() {
       // HS2-1K6122: an action's outcome is a toast, never the inline status line.
       showToast('Interview prompt copied. Share it with an AI tool you choose.');
     } catch (error) {
-      guidanceInterviewError.value = error instanceof Error ? error.message : String(error);
+      guidanceInterviewError.value = errorText(error);
     }
   }
   async function submitGuidanceInterview() {
@@ -3467,7 +3467,7 @@ export async function startHotSheetWebClient() {
         throw new Error('Paste the AI advisory JSON with an advice array.');
       answer = parsed as GuidanceInterviewReview['answer'];
     } catch (error) {
-      guidanceInterviewError.value = error instanceof Error ? error.message : String(error);
+      guidanceInterviewError.value = errorText(error);
       return;
     }
     const generation = ++guidanceInterviewGeneration;
@@ -3485,7 +3485,7 @@ export async function startHotSheetWebClient() {
       }
     } catch (error) {
       if (generation === guidanceInterviewGeneration && project()?.id === current.id)
-        guidanceInterviewError.value = error instanceof Error ? error.message : String(error);
+        guidanceInterviewError.value = errorText(error);
     } finally {
       if (generation === guidanceInterviewGeneration) guidanceInterviewBusy.value = false;
     }
@@ -3514,7 +3514,7 @@ export async function startHotSheetWebClient() {
       );
     } catch (error) {
       if (generation === guidanceRecommendationsGeneration && project()?.id === current.id)
-        guidanceRecommendationsError.value = error instanceof Error ? error.message : String(error);
+        guidanceRecommendationsError.value = errorText(error);
     } finally {
       if (generation === guidanceRecommendationsGeneration) recommendationDecisionBusy.value = '';
     }
@@ -3548,7 +3548,7 @@ export async function startHotSheetWebClient() {
     } catch (error) {
       if (generation === guidanceLoadGeneration) {
         // The failure also stays on the page until the next change (its persistent record).
-        guidanceMessage.value = error instanceof Error ? error.message : String(error);
+        guidanceMessage.value = errorText(error);
         showToast(`The guidance could not be changed. ${guidanceMessage.value}`);
       }
     } finally {
@@ -3577,7 +3577,7 @@ export async function startHotSheetWebClient() {
           source,
           rule,
           loading: false,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorText(error),
         };
     }
   }
@@ -3723,7 +3723,7 @@ export async function startHotSheetWebClient() {
     } catch (reason) {
       if (active()) {
         ticketCollectionState.value = { projectId: current.id, view, status: 'error' };
-        refreshError.value = reason instanceof Error ? reason.message : String(reason);
+        refreshError.value = errorText(reason);
       }
     }
   }
@@ -5045,7 +5045,7 @@ export async function startHotSheetWebClient() {
             : 'Local edit discarded.',
       );
     } catch (reason) {
-      showToast(reason instanceof Error ? reason.message : String(reason));
+      showToast(errorText(reason));
     }
   }
   const retryProviderOutbox = (connectionId: string, operationId: string) =>
@@ -5248,8 +5248,7 @@ export async function startHotSheetWebClient() {
         });
       });
     } catch (reason) {
-      if (pendingTicketReaderControl.isCurrent(open))
-        error.value = reason instanceof Error ? reason.message : String(reason);
+      if (pendingTicketReaderControl.isCurrent(open)) error.value = errorText(reason);
     } finally {
       pendingTicketReaderControl.finish(open);
     }
@@ -5741,7 +5740,7 @@ export async function startHotSheetWebClient() {
       resetProgressiveTicketRendering();
       scheduleClaimLeaseExpiry();
     } catch (reason) {
-      const text = reason instanceof Error ? reason.message : String(reason);
+      const text = errorText(reason);
       // A cursor the server no longer accepts cannot be repaired by retrying it; restart the visible
       // collection from page one instead of surfacing a dead-end error (HS2-38MPMC).
       if (isStaleTicketCursorError(text) && project()?.id === current.id && ticketNextCursor.value === cursor) {
@@ -5910,7 +5909,7 @@ export async function startHotSheetWebClient() {
         setCommandSettingsDraft(current.id, JSON.stringify(definitions, null, 2));
       setCommandSettingsMessage(current.id, '');
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       // Before the first read succeeds, the editor shows a failed-load state with Retry (HS2-BZKTDC).
       if (active() && !commandSettingsLoadFailed(current.id, message)) setCommandSettingsMessage(current.id, message);
     } finally {
@@ -5963,8 +5962,7 @@ export async function startHotSheetWebClient() {
       trashCleanupDaysByProject.value = { ...trashCleanupDaysByProject.value, [current.id]: value.trash_cleanup_days };
       showReadFeedback(false);
     } catch (reason) {
-      if (project()?.id === current.id)
-        showReadFeedback(false, reason instanceof Error ? reason.message : String(reason));
+      if (project()?.id === current.id) showReadFeedback(false, errorText(reason));
     }
   }
   // An open Select listbox or inspector status menu: Kerf popovers in the top layer (@kerfjs/ui beta.106).
@@ -5997,12 +5995,13 @@ export async function startHotSheetWebClient() {
   const clientNotifications = createClientNotifications({
     api: (current) => new Api(current.apiPath),
     present: (current, item) => {
-      if (notificationsPaused.value) return;
-      if (shouldUseSystemNotification(document.visibilityState === 'visible', document.hasFocus())) {
-        void sendSystemNotification(current, item).catch((reason: unknown) => {
-          console.error('System notification failed', reason);
-        });
-      } else showToast(`${current.name}: ${item.message}`);
+      presentClientNotification(current, item, {
+        paused: notificationsPaused.value,
+        visible: document.visibilityState === 'visible',
+        focused: document.hasFocus(),
+        sendSystem: sendSystemNotification,
+        toast: showToast,
+      });
     },
   });
   // Server-pushed per-store live state that glance surfaces bind to (HS2-JTTQMY).
@@ -7012,7 +7011,7 @@ export async function startHotSheetWebClient() {
           };
         showToast(`Queued ${created.slug} and notified ${aiToolLabel(updated.tool)}.`);
       } catch (reason) {
-        const message = reason instanceof Error ? reason.message : String(reason);
+        const message = errorText(reason);
         updateConversation(connection.id, (state) => ({
           ...state,
           activeAssistantId: undefined,
@@ -7030,7 +7029,7 @@ export async function startHotSheetWebClient() {
         recordLaunch(notifiedTool);
       }
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     } finally {
       await finishLocalCreation();
     }
@@ -7062,7 +7061,7 @@ export async function startHotSheetWebClient() {
       }
       showToast(aiCommandRunMessage(result, aiToolLabel));
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     } finally {
       await finishLocalCreation();
     }
@@ -7110,7 +7109,7 @@ export async function startHotSheetWebClient() {
         commandRuns.value = [run, ...commandRuns.value.filter((item) => item.id !== run.id)];
       }
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
   /** Add a shell or AI launch to the command's run history; the launch itself already happened (HS2-PWNPM2). */
@@ -7125,7 +7124,7 @@ export async function startHotSheetWebClient() {
       // An older server without launch records keeps the launch working. Any other failure is shown:
       // a silently dropped record left the history saying Never run (HS2-PWNPM2).
       if (reason instanceof ApiHttpError && reason.status === 404) return;
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
   async function openCommandHistory(commandId: string) {
@@ -7140,7 +7139,7 @@ export async function startHotSheetWebClient() {
       if (project()?.id === current.id)
         commandRuns.value = commandRuns.value.map((item) => (item.id === full.id ? full : item));
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
   // Unread AI chat messages per conversation; a chat is read while its dialog or drawer tab shows (HS2-59CXAC)
@@ -7685,7 +7684,7 @@ export async function startHotSheetWebClient() {
       noteMetadataDialog.value = undefined;
       showToast('Note details updated.');
     } catch (reason) {
-      noteMetadataDialog.value = { ...state, error: reason instanceof Error ? reason.message : String(reason) };
+      noteMetadataDialog.value = { ...state, error: errorText(reason) };
     }
   }
   async function beginNoteRepair(noteId: string, frame?: TicketReaderFrame) {
@@ -7736,7 +7735,7 @@ export async function startHotSheetWebClient() {
       );
       await sendConversationTurn();
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
       noteRepairSession.value = undefined;
     }
   }
@@ -10332,7 +10331,7 @@ export async function startHotSheetWebClient() {
         });
       }
     } catch (reason) {
-      showToast(`Could not open project link: ${reason instanceof Error ? reason.message : String(reason)}`);
+      showToast(`Could not open project link: ${errorText(reason)}`);
     }
   }
   const startupTicketDeepLink = parseTicketDeepLink(window.location.search);
@@ -10389,6 +10388,8 @@ export async function startHotSheetWebClient() {
       projectRestorePendingRoots.value = [];
     }
   })();
+  // A desktop preference save that fails after mount is shown, not only logged (HS2-2J1VE6).
+  options.desktopStorage?.reportFailuresTo(showToast);
   return {
     appRoot,
     disposeInteractions: () => {

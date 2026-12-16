@@ -3,6 +3,7 @@ import type { Signal } from 'kerfjs';
 import type { Api, Capabilities, TicketRow as WireTicketRow } from '../api';
 import { featureOn } from '../feature-areas';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import type { CheckoutGroupSummary } from '../server-response-parsers';
 import { type BulkTicketAction, ticketGroupDisabledReason } from '../ticket-bulk-operations';
 import {
@@ -48,7 +49,6 @@ type KnownTicketGroup = TicketGroupOption & Partial<Pick<CheckoutGroupSummary, '
 
 const byName = (left: TicketGroupOption, right: TicketGroupOption) =>
   left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }) || left.id.localeCompare(right.id);
-const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /**
  * Ticket group behavior shared by the menu, the dialog, the group header, and drag and drop
@@ -292,7 +292,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
       created = await api().createCheckoutGroup(dialog.projectId, name);
     } catch (reason) {
       if (openSession() === dialog.session)
-        ticketGroupDialog.value = { ...dialog, name: typed, busy: false, error: failureMessage(reason) };
+        ticketGroupDialog.value = { ...dialog, name: typed, busy: false, error: errorText(reason) };
       return;
     }
     if (openSession() === dialog.session) ticketGroupDialog.value = undefined;
@@ -356,7 +356,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
       await refreshGroups();
     } catch (reason) {
       if (openSession() === dialog.session)
-        ticketGroupDialog.value = { ...dialog, name: typed, busy: false, error: failureMessage(reason) };
+        ticketGroupDialog.value = { ...dialog, name: typed, busy: false, error: errorText(reason) };
     }
   }
   async function submitDialog(typed: string): Promise<void> {
@@ -386,7 +386,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
       await refreshGroups();
       showToast(`Ungrouped ${result.updated} ticket${result.updated === 1 ? '' : 's'} from “${name}”.`);
     } catch (failure) {
-      showToast(`Ungroup failed: ${failureMessage(failure)}`);
+      showToast(`Ungroup failed: ${errorText(failure)}`);
     }
   }
   /** The other listed groups whose display name has this flagged duplicate's name key (HS2-9KZSD4). */
@@ -425,7 +425,7 @@ export function createTicketGroupsController(dependencies: TicketGroupsControlle
       }
       showToast(`Merged ${merged} group${merged === 1 ? '' : 's'} into “${name}”.`);
     } catch (failure) {
-      showToast(`Merge failed: ${failureMessage(failure)}`);
+      showToast(`Merge failed: ${errorText(failure)}`);
     }
     await refreshProject({ showLoading: false });
     await refreshGroups();

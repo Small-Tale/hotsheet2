@@ -21,6 +21,7 @@ import { githubAttachmentSettings } from '../github-attachment-settings';
 import { githubSignInOrigin } from '../github-sign-in-origin';
 import { assertHostAction } from '../host-only-actions';
 import { type Control, type Project, type UnhealthyServerRecovery } from '../interactions/types';
+import { errorText } from '../json-value';
 import { localBridge, REMOTE_MIGRATION_JOBS_PATH } from '../local-bridge-client';
 import { type MigrationJobClient, MigrationJobClient as MigrationJobs } from '../migration-job-client';
 import { type MigrationJob } from '../migration-progress';
@@ -386,7 +387,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       else await activateOpenedProject(opened.project);
       return opened.project;
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       if (retainFailure) retainProjectRestoreFailure(root, message, unhealthyServerRecovery.value?.expected.pid);
       if (reportError) error.value = message;
       return false;
@@ -415,7 +416,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       const root = (form.querySelector('[name="project-root"]') as Control).value;
       await openProject(root);
     } catch (reason) {
-      projectDialogError.value = reason instanceof Error ? reason.message : String(reason);
+      projectDialogError.value = errorText(reason);
     } finally {
       unhealthyServerRecoveryBusy.value = false;
     }
@@ -426,7 +427,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     try {
       chosen = await localBridge.chooseFolder('Could not choose a ticket repository folder.');
     } catch (reason) {
-      hs1MigrationError.value = reason instanceof Error ? reason.message : String(reason);
+      hs1MigrationError.value = errorText(reason);
       return;
     }
     const input = document.querySelector<Control>('[name="hs1-ticket-store"]');
@@ -443,7 +444,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       await migrationJobs.start({ projectId: target.id, root: target.root, location, kind: 'import' });
       if (hs1MigrationProject.value?.id === target.id) hs1MigrationProject.value = undefined;
     } catch (reason) {
-      hs1MigrationError.value = reason instanceof Error ? reason.message : String(reason);
+      hs1MigrationError.value = errorText(reason);
     } finally {
       hs1MigrationBusy.value = false;
     }
@@ -492,7 +493,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
           : `Removed ${result.removed.length} old Hot Sheet 1 item${result.removed.length === 1 ? '' : 's'}; backups were kept.`,
       );
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
 
@@ -566,7 +567,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       };
       await dependencies.refreshProject();
     } catch (reason) {
-      ticketSourceSetupError.value = reason instanceof Error ? reason.message : String(reason);
+      ticketSourceSetupError.value = errorText(reason);
     } finally {
       providerSettingsBusy.value = false;
       loading.value = false;
@@ -595,7 +596,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       ticketSourceSetupProject.value = undefined;
       createdGitTicketStore.value = '';
     } catch (reason) {
-      ticketSourceRemoteError.value = reason instanceof Error ? reason.message : String(reason);
+      ticketSourceRemoteError.value = errorText(reason);
     } finally {
       ticketSourceRemoteBusy.value = false;
     }
@@ -606,12 +607,12 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
    * app toast announces it. Validation and read failures stay inline only.
    */
   function sourceActionFailed(summary: string, reason: unknown) {
-    const message = reason instanceof Error ? reason.message : String(reason);
+    const message = errorText(reason);
     providerSettingsError.value = message;
     dependencies.showToast(`${summary} ${message}`);
   }
   function accountActionFailed(summary: string, reason: unknown) {
-    const message = reason instanceof Error ? reason.message : String(reason);
+    const message = errorText(reason);
     providerAccountsError.value = message;
     dependencies.showToast(`${summary} ${message}`);
   }
@@ -626,8 +627,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       applyProviderDescriptors(current, descriptors);
       providerSettingsError.value = '';
     } catch (reason) {
-      if (dependencies.project()?.id === current.id)
-        providerSettingsError.value = reason instanceof Error ? reason.message : String(reason);
+      if (dependencies.project()?.id === current.id) providerSettingsError.value = errorText(reason);
     }
   }
 
@@ -1114,7 +1114,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
         githubAuth.value = {
           ...githubAuth.value,
           refreshing: false,
-          message: reason instanceof Error ? reason.message : String(reason),
+          message: errorText(reason),
         };
     }
   }
@@ -1197,7 +1197,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       providerAccounts.value = await new Api(current.apiPath, '', { trackBusy: false }).accounts();
       providerAccountsError.value = '';
     } catch (reason) {
-      providerAccountsError.value = reason instanceof Error ? reason.message : String(reason);
+      providerAccountsError.value = errorText(reason);
       return;
     }
     for (const account of providerAccounts.value)
@@ -1294,7 +1294,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       input.value = result.path;
       input.focus();
     } catch (reason) {
-      projectDialogError.value = reason instanceof Error ? reason.message : String(reason);
+      projectDialogError.value = errorText(reason);
     }
   }
 
@@ -1305,7 +1305,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       const result = await localBridge.chooseFolder();
       if (result.path) await openProject(result.path);
     } catch (reason) {
-      projectDialogError.value = reason instanceof Error ? reason.message : String(reason);
+      projectDialogError.value = errorText(reason);
       projectDialogOpen.value = true;
     }
   }
@@ -1352,8 +1352,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       const result = await load();
       if (desktopRemoteDialogRequest === request) apply(result);
     } catch (reason) {
-      if (desktopRemoteDialogRequest === request)
-        desktopRemoteError.value = reason instanceof Error ? reason.message : String(reason);
+      if (desktopRemoteDialogRequest === request) desktopRemoteError.value = errorText(reason);
     } finally {
       if (desktopRemoteDialogRequest === request) {
         desktopRemoteDialogRequest = undefined;
@@ -1459,7 +1458,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
     try {
       desktopRemoteDiscovery.value = await desktopRemoteDiscover(id);
     } catch (reason) {
-      desktopRemoteError.value = reason instanceof Error ? reason.message : String(reason);
+      desktopRemoteError.value = errorText(reason);
       desktopRemoteServers.value = await listDesktopRemoteServers().catch(() => desktopRemoteServers.value);
     } finally {
       desktopRemoteBusy.value = false;
@@ -1518,7 +1517,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       dependencies.startPermissionUpdates();
       dependencies.syncProjectChangeStreams();
     } catch (reason) {
-      desktopRemoteError.value = reason instanceof Error ? reason.message : String(reason);
+      desktopRemoteError.value = errorText(reason);
     } finally {
       desktopRemoteBusy.value = false;
     }
@@ -1576,7 +1575,7 @@ export function createProjectLifecycleController(dependencies: ProjectLifecycleD
       desktopRemoteServers.value = await listDesktopRemoteServers();
       if (desktopRemoteDiscovery.value?.remote.id === id) desktopRemoteDiscovery.value = undefined;
     } catch (reason) {
-      desktopRemoteError.value = reason instanceof Error ? reason.message : String(reason);
+      desktopRemoteError.value = errorText(reason);
     } finally {
       desktopRemoteBusy.value = false;
     }

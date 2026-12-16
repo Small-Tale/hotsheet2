@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import type { ClientNotification } from './api';
 import type { Project } from './interactions/types';
-import { sendSystemNotification } from './native-notifications';
+import { presentClientNotification, sendSystemNotification } from './native-notifications';
 
 const native = vi.hoisted(() => ({
   isPermissionGranted: vi.fn<() => Promise<boolean>>(),
@@ -77,4 +77,41 @@ it('shares one native permission attempt across projects in the same page (HS2-6
     title: 'Hot Sheet · Synthetic B',
     body: notice.message,
   });
+});
+
+it('presents a toast while focused, a system notice otherwise, and falls back to the toast when that fails (HS2-2J1VE6)', async () => {
+  const toast = vi.fn<(message: string) => void>();
+  const sendSystem = vi.fn<(project: Project, item: ClientNotification) => Promise<void>>();
+  const present = (overrides: Partial<{ paused: boolean; visible: boolean; focused: boolean }>) => {
+    presentClientNotification(project('alpha'), notice, {
+      paused: false,
+      visible: true,
+      focused: true,
+      sendSystem,
+      toast,
+      ...overrides,
+    });
+  };
+
+  present({});
+  expect(toast).toHaveBeenLastCalledWith('alpha: Synthetic attention');
+  expect(sendSystem).not.toHaveBeenCalled();
+
+  sendSystem.mockResolvedValueOnce(undefined);
+  present({ focused: false });
+  await Promise.resolve();
+  expect(sendSystem).toHaveBeenCalledTimes(1);
+  expect(toast).toHaveBeenCalledTimes(1);
+
+  sendSystem.mockRejectedValueOnce(new Error('denied by the platform'));
+  present({ visible: false });
+  await vi.waitFor(() => {
+    expect(toast).toHaveBeenCalledTimes(2);
+  });
+  expect(toast).toHaveBeenLastCalledWith('alpha: Synthetic attention');
+
+  present({ paused: true, visible: false });
+  present({ paused: true });
+  expect(sendSystem).toHaveBeenCalledTimes(2);
+  expect(toast).toHaveBeenCalledTimes(2);
 });

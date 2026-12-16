@@ -2,6 +2,7 @@ import { signal } from 'kerfjs';
 
 import { Api, type CodeReview, type RepositoryFile, type RepositoryStatus } from '../api';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import type { RepositoryDetailState, RepositorySetupStep, RepositoryStatusView } from '../repository-state';
 
 type RepositoryApi = Pick<
@@ -58,7 +59,7 @@ export function createRepositoryWorkflow({ project, api = (path) => new Api(path
     } catch (reason) {
       if (project()?.id === current.id) {
         repository.value = null;
-        repositoryError.value = reason instanceof Error ? reason.message : String(reason);
+        repositoryError.value = errorText(reason);
       }
       return false;
     } finally {
@@ -82,8 +83,7 @@ export function createRepositoryWorkflow({ project, api = (path) => new Api(path
       repositoryError.value = '';
       repositorySetupStep.value = 'remote';
     } catch (reason) {
-      if (project()?.id === current.id)
-        repositorySetupError.value = reason instanceof Error ? reason.message : String(reason);
+      if (project()?.id === current.id) repositorySetupError.value = errorText(reason);
     } finally {
       if (setupProjectId === current.id) {
         repositorySetupBusy.value = false;
@@ -111,8 +111,7 @@ export function createRepositoryWorkflow({ project, api = (path) => new Api(path
       repositorySetupStep.value = undefined;
       return true;
     } catch (reason) {
-      if (project()?.id === current.id)
-        repositorySetupError.value = reason instanceof Error ? reason.message : String(reason);
+      if (project()?.id === current.id) repositorySetupError.value = errorText(reason);
       return false;
     } finally {
       if (setupProjectId === current.id) {
@@ -185,7 +184,7 @@ export function createRepositoryWorkflow({ project, api = (path) => new Api(path
         view,
         loading: false,
         loaded: true,
-        error: reason instanceof Error ? reason.message : String(reason),
+        error: errorText(reason),
       };
     }
   }

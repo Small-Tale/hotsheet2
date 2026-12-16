@@ -3,6 +3,7 @@ import { type Signal, signal } from 'kerfjs';
 import { Api, type CodeReview, type FullTicket } from '../api';
 import type { TicketFollowUpLinkDialogState } from '../components/ticket-follow-up-link-dialog';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { duplicateTargetKey } from '../ticket-close';
 import {
   followUpEvidenceKeys,
@@ -174,7 +175,7 @@ export function createFollowUpLinkController(dependencies: FollowUpLinkDependenc
         dialog.value = {
           ...active,
           submitting: false,
-          error: reason instanceof Error ? reason.message : String(reason),
+          error: errorText(reason),
         };
     }
   }

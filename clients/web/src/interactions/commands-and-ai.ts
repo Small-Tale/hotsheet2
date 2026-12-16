@@ -59,6 +59,7 @@ import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { beginInteractionTiming } from '../interaction-performance';
+import { errorText } from '../json-value';
 import { saveShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts';
 import { loadLucideCatalog } from '../lucide-catalog';
 import {
@@ -859,7 +860,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
           commandStopConfirmation.value = false;
         })
         .catch((reason: unknown) => {
-          error.value = reason instanceof Error ? reason.message : String(reason);
+          error.value = errorText(reason);
         });
     }),
   );
@@ -1098,8 +1099,7 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
         releaseHeldNavigation();
       })
       .catch((reason: unknown) => {
-        if (project()?.id === current.id)
-          reportTrashSaveFailure(current.id, reason instanceof Error ? reason.message : String(reason));
+        if (project()?.id === current.id) reportTrashSaveFailure(current.id, errorText(reason));
       });
   }
   // Project Type, Settings → Orchestration and a project's detail share the demos' wire helper (HS2-W27N1D).

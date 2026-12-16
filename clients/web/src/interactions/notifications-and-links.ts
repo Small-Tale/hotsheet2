@@ -29,6 +29,7 @@ import {
   NOTIFICATIONS_AND_LINKS_ACTIONS,
   NOTIFICATIONS_AND_LINKS_TARGETS,
 } from '../interaction-attrs/notifications-and-links';
+import { errorText } from '../json-value';
 import { wireKeyboardContextMenu } from '../keyboard-context-menu';
 import {
   parsePermissionAutomation,
@@ -243,7 +244,7 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
         if (item.ticket) void selectLinkedTicket(item.ticket, current.id);
         if (!item.acknowledged)
           void clientNotifications.acknowledge(current, item.id).catch((reason: unknown) => {
-            error.value = reason instanceof Error ? reason.message : String(reason);
+            error.value = errorText(reason);
           });
       },
     ),
@@ -258,7 +259,7 @@ export function wireNotificationAndLinkInteractions(dependencies: NotificationAn
         const id = data(target).itemId;
         if (!current || !id) return;
         void clientNotifications.acknowledge(current, id).catch((reason: unknown) => {
-          error.value = reason instanceof Error ? reason.message : String(reason);
+          error.value = errorText(reason);
         });
       },
     ),

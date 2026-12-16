@@ -30,6 +30,7 @@ import { syncControlledOpen } from '../controlled-open';
 import { conversationTranscriptMarkdown } from '../conversation-export';
 import { pinConversationsAfterSend } from '../conversation-scroll';
 import type { Control, Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { compatibleAiEffort, type DrawerAIChat, keptEffort } from '../project-drive';
 
 export interface AiConfigurationDependencies {
@@ -425,7 +426,7 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
           : `Re-seeded ${aiToolLabel(providerId)} with the ${aiToolLabel(from.tool)} transcript.`,
       );
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       updateConversation(newConnectionId, (value) => ({
         ...value,
         activeAssistantId: undefined,
@@ -570,8 +571,7 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
       aiSettingsMessage.value = '';
     } catch (reason) {
       aiConfigurationProjectId = '';
-      if (project()?.id === current.id)
-        aiSettingsMessage.value = reason instanceof Error ? reason.message : String(reason);
+      if (project()?.id === current.id) aiSettingsMessage.value = errorText(reason);
     } finally {
       if (project()?.id === current.id) aiSettingsLoading.value = false;
     }
@@ -617,7 +617,7 @@ export function createAiConfigurationController(dependencies: AiConfigurationDep
       aiDefaults.value = saved;
     } catch (reason) {
       if (!currentEpoch()) return;
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       setAiSettingsSaveError(current.id, message);
       showToast(`Could not save AI defaults. ${message}`);
     } finally {

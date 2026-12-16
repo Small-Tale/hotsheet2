@@ -1,5 +1,6 @@
 import { signal } from 'kerfjs';
 
+import { errorText } from '../json-value';
 import {
   daysLeftPhrase,
   dueReminder,
@@ -149,7 +150,7 @@ export function createRemoteApprovalReminders(dependencies: RemoteApprovalRemind
         set(scope, entry.name, { ...lifetime, renewal_requested_at: lifetime.renewal_requested_at ?? now() });
       return true;
     } catch (reason) {
-      message.value = reason instanceof Error ? reason.message : String(reason);
+      message.value = errorText(reason);
       return false;
     }
   }

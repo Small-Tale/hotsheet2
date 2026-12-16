@@ -5,6 +5,7 @@ import { trySetStorageItem } from '../browser-storage';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import { loadDrawerTabOrder, orderedDrawerTabIds, saveDrawerTabOrder } from '../drawer-tab-order';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import type { DrawerAIChat } from '../project-drive';
 import { applyRememberedTabOrder } from '../tab-order';
 import { deriveAiConnectionStates } from '../terminal-ai-connection';
@@ -245,7 +246,7 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
       await refreshTerminalDashboard(true, current);
       if (!terminalSession(key)?.halt) showToast('Stopped state cleared.');
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
   /**
@@ -263,7 +264,7 @@ export function createTerminalDashboardController(dependencies: TerminalDashboar
       await refreshTerminalDashboard(true, current);
       showToast(feedbackPrimaryToast(command, session.title ?? session.id));
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
   /**

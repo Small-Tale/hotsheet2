@@ -26,3 +26,33 @@ export async function sendSystemNotification(project: Project, item: ClientNotif
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted')
     new Notification(title, { body, tag: item.id });
 }
+
+export interface ClientNotificationPresentation {
+  /** Notifications are paused; nothing is shown. */
+  paused: boolean;
+  visible: boolean;
+  focused: boolean;
+  sendSystem: (project: Project, item: ClientNotification) => Promise<void>;
+  toast: (message: string) => void;
+}
+
+/**
+ * Show one client notification: a system notice while the page is hidden or unfocused, otherwise
+ * an in-app toast. A system notice that fails falls back to the toast, so the person still sees it
+ * instead of the failure reaching only the console (HS2-2J1VE6).
+ */
+export function presentClientNotification(
+  project: Project,
+  item: ClientNotification,
+  presentation: ClientNotificationPresentation,
+): void {
+  if (presentation.paused) return;
+  const text = `${project.name}: ${item.message}`;
+  if (!shouldUseSystemNotification(presentation.visible, presentation.focused)) {
+    presentation.toast(text);
+    return;
+  }
+  void presentation.sendSystem(project, item).catch(() => {
+    presentation.toast(text);
+  });
+}

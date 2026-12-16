@@ -1,5 +1,7 @@
 import { signal } from 'kerfjs';
 
+import { errorText } from '../json-value';
+
 type SwitchProject = { id: string; apiPath: string };
 
 export type ProjectSwitchFeedback = {
@@ -21,8 +23,6 @@ type RequestState = {
   pending?: boolean;
   active?: Promise<void>;
 };
-
-const errorText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /** Project-scoped feedback and ordered writes for an instant-apply Settings switch. */
 export function createProjectSwitchSetting({ defaultChecked, read, write, notifyFailure }: Dependencies) {

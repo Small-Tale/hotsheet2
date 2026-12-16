@@ -2,6 +2,7 @@ import { signal } from 'kerfjs';
 
 import type { SettingProvenance, SettingScope } from '../api';
 import type { ConfirmationOptions } from '../confirmation';
+import { errorText } from '../json-value';
 import {
   AUTO_CONTEXT_KEY,
   findTicketGuidanceRow,
@@ -81,7 +82,6 @@ export interface TicketGuidanceSettingsDependencies {
   sharedWrite: () => void;
 }
 
-const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 const SCOPES: readonly SettingScope[] = ['global', 'shared', 'local'];
 const isScope = (value: unknown): value is SettingScope => SCOPES.includes(value as SettingScope);
 
@@ -128,7 +128,7 @@ export function createTicketGuidanceSettings(dependencies: TicketGuidanceSetting
       })
       .catch((reason: unknown) => {
         if (latestRead.get(projectId) !== version) return;
-        store(projectId, { ...view(projectId), error: failureMessage(reason), failed: 'read' });
+        store(projectId, { ...view(projectId), error: errorText(reason), failed: 'read' });
       });
   }
 
@@ -164,7 +164,7 @@ export function createTicketGuidanceSettings(dependencies: TicketGuidanceSetting
     try {
       await apply(projectId, plan);
     } catch (reason) {
-      store(projectId, { ...view(projectId), error: failureMessage(reason), failed: 'write' });
+      store(projectId, { ...view(projectId), error: errorText(reason), failed: 'write' });
       void refresh(projectId, true);
     }
   }
@@ -287,7 +287,7 @@ export function createTicketGuidanceSettings(dependencies: TicketGuidanceSetting
       });
       if (stillOpen(open.session)) dialog.value = undefined;
     } catch (reason) {
-      if (stillOpen(open.session)) dialog.value = { ...open, draft, busy: false, error: failureMessage(reason) };
+      if (stillOpen(open.session)) dialog.value = { ...open, draft, busy: false, error: errorText(reason) };
       void refresh(open.projectId, true);
     }
   }
@@ -301,7 +301,7 @@ export function createTicketGuidanceSettings(dependencies: TicketGuidanceSetting
       await apply(open.projectId, (fresh) => planTicketGuidanceRemove(fresh, open.kind, key));
       if (stillOpen(open.session)) dialog.value = undefined;
     } catch (reason) {
-      if (stillOpen(open.session)) dialog.value = { ...open, busy: false, error: failureMessage(reason) };
+      if (stillOpen(open.session)) dialog.value = { ...open, busy: false, error: errorText(reason) };
     }
   }
 

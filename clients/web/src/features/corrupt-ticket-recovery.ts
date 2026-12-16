@@ -4,6 +4,7 @@ import { signal } from 'kerfjs';
 import { Api, type CorruptTicket, revealCorruptTicketFile } from '../api';
 import { corruptTicketKey, type CorruptTicketRecoveryState } from '../components/corrupt-ticket-row';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 
 /** Live application bindings the corrupt-ticket recovery owner reads (HS2-K7SYHQ). */
 export interface CorruptTicketRecoveryDependencies {
@@ -35,7 +36,7 @@ export function createCorruptTicketRecoveryController(dependencies: CorruptTicke
       setCorruptRecovery(key, {});
       showToast('Opened the file location.');
     } catch (reason) {
-      setCorruptRecovery(key, { message: reason instanceof Error ? reason.message : String(reason), failed: true });
+      setCorruptRecovery(key, { message: errorText(reason), failed: true });
     }
   }
   async function queueCorruptTicketRepair(key: string) {
@@ -50,7 +51,7 @@ export function createCorruptTicketRecoveryController(dependencies: CorruptTicke
       showToast(`Queued ${created.slug} for AI repair.`);
       if (project()?.id === current.id) await refreshProject();
     } catch (reason) {
-      setCorruptRecovery(key, { message: reason instanceof Error ? reason.message : String(reason), failed: true });
+      setCorruptRecovery(key, { message: errorText(reason), failed: true });
     }
   }
   return { corruptRecovery, revealCorruptTicket, queueCorruptTicketRepair };

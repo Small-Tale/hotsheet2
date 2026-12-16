@@ -1,5 +1,6 @@
 import { computed, signal } from 'kerfjs';
 
+import { errorText } from '../json-value';
 import { bridgeErrorMessage } from '../local-bridge-client';
 import {
   parseRegisteredProjects,
@@ -11,8 +12,6 @@ import {
 
 /** Where App Settings → Projects stands: not shown, loading, or showing the list. */
 export type RegisteredProjectsState = 'idle' | 'loading' | 'ready';
-
-const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /**
  * App Settings → Projects (HS2-R806FZ): the projects registered with Hot Sheet on this computer.
@@ -46,7 +45,7 @@ export function createRegisteredProjects(
     } catch (reason) {
       if (current !== generation) return;
       state.value = list.value ? 'ready' : 'idle';
-      readError.value = `Could not load the project list. ${messageOf(reason)}`.trim();
+      readError.value = `Could not load the project list. ${errorText(reason)}`.trim();
     }
   }
 
@@ -81,7 +80,7 @@ export function createRegisteredProjects(
       await load();
       return true;
     } catch (reason) {
-      removalError.value = messageOf(reason);
+      removalError.value = errorText(reason);
       dependencies.notify?.(`Could not remove the project. ${removalError.value}`.trim());
       return false;
     } finally {

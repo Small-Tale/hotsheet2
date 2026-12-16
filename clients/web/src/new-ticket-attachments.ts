@@ -1,3 +1,5 @@
+import { errorText } from './json-value';
+
 export interface FailedNewTicketAttachment {
   name: string;
   reason: string;
@@ -24,7 +26,7 @@ export async function createTicketWithAttachments<T>(
     } catch (reason) {
       failed.push({
         name: file.name || '(unnamed file)',
-        reason: reason instanceof Error ? reason.message : String(reason),
+        reason: errorText(reason),
       });
     }
   }

@@ -230,7 +230,7 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
     expect(main.indexOf('const bootFailures = captureBootFailures(window);')).toBeGreaterThan(-1);
     expect(main.indexOf('const bootFailures = captureBootFailures(window);')).toBeLessThan(main.indexOf(watch));
     expect(main).toContain('bootFailures.fail(error);');
-    expect(main.indexOf('bootFailures.dispose();')).toBeGreaterThan(main.indexOf('await startHotSheetWebClient()'));
+    expect(main.indexOf('bootFailures.dispose();')).toBeGreaterThan(main.indexOf('await startHotSheetWebClient('));
     // HS2-EXADES, HS2-BMZV1D: the launch screen follows the server's start phases before the session check
     // can wait on the host, and the watch ends (its long poll aborted) however the start settles.
     expect(main.indexOf(watch)).toBeGreaterThan(-1);
@@ -244,15 +244,15 @@ describe('feature-owned interaction wiring (HS2-YWF98M)', () => {
     expect(main).toContain("import '@kerfjs/ui/surface-scaffold/register';");
     // Page-lifetime iOS keyboard root-scroll restore (HS2-BCA512).
     expect(main).toContain('installDocumentScrollRestore(window);');
-    expect(main).toContain('const { appRoot } = await startHotSheetWebClient();');
+    expect(main).toContain('const { appRoot } = await startHotSheetWebClient({ desktopStorage });');
     // HS2-RKZKX7: hydrate desktop state before application defaults inspect localStorage.
     expect(main).toContain("'__HOTSHEET_DESKTOP_STORAGE__' in window ? await initializeDesktopStorage() : undefined");
     // HS2-E0H7S0: native close callback becomes ready only after the real parent's recovery listeners.
     expect(main.indexOf('installDesktopClose(desktopStorage)')).toBeGreaterThan(
-      main.indexOf('await startHotSheetWebClient()'),
+      main.indexOf('await startHotSheetWebClient('),
     );
     expect(main.indexOf('await initializeDesktopStorage()')).toBeLessThan(
-      main.indexOf('await startHotSheetWebClient()'),
+      main.indexOf('await startHotSheetWebClient('),
     );
     // The single page-lifetime scroll-divider instance lives at the entry (HS2-TF76Z2).
     expect(main).toContain('void wireScrollDividers(appRoot, { targets: [TERMINAL_VISIBILITY_SCROLL_TARGET] });');

@@ -10,6 +10,7 @@ import {
   parseAutomaticGroupAssignments,
 } from '../automatic-ticket-group';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { ticketGroupNameKey, type TicketGroupOption } from '../ticket-groups';
 
 /** Connection ids of private Automatic turns start with this, so they never join a conversation. */
@@ -50,8 +51,6 @@ interface PendingTurn {
   output: string;
   finish: (outcome: { reason: string; message?: string }) => void;
 }
-
-const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /** Why one tool's attempt at one chunk did not produce usable assignments. */
 type AttemptFailure = { kind: 'turn' | 'reply'; label: string; message: string };
@@ -169,13 +168,13 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
       try {
         reply = await ask(driveClient(current), current, chosen, prompt, remaining);
       } catch (failure) {
-        failures.push({ kind: 'turn', label, message: failureMessage(failure) });
+        failures.push({ kind: 'turn', label, message: errorText(failure) });
         continue;
       }
       try {
         return parseAutomaticGroupAssignments(reply, chunk, known);
       } catch (failure) {
-        const detail = failure instanceof AutomaticGroupReplyError ? failure.message : failureMessage(failure);
+        const detail = failure instanceof AutomaticGroupReplyError ? failure.message : errorText(failure);
         failures.push({ kind: 'reply', label, message: detail });
       }
     }
@@ -255,7 +254,7 @@ export function createAutomaticTicketGrouping(dependencies: AutomaticTicketGroup
           const group = await assignNew(entry.name, entry.keys);
           applied.push(`${plural(entry.keys.length)} to new “${group.name}”`);
         } catch (failure) {
-          showToast(`Automatic grouping could not create “${entry.name}”: ${failureMessage(failure)}`);
+          showToast(`Automatic grouping could not create “${entry.name}”: ${errorText(failure)}`);
         }
       }
       if (applied.length === 0) return false;

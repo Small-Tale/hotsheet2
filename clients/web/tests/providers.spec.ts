@@ -25,6 +25,7 @@ import { CONVERSATION_DATABASE, CONVERSATION_RECORDS, type StoredConversation } 
 import { isFeedbackNeeded } from '../src/feedback-needed';
 import { HOST_CPU_TOPIC } from '../src/host-channel-feed';
 import type { HostCpuFrame } from '../src/host-cpu-feed';
+import { errorText } from '../src/json-value';
 import type { PermissionDecision, PermissionScope } from '../src/permission-notifications';
 import { PHONE_NAVIGATION_STATE_KEY } from '../src/phone-navigation-history';
 import { projectScopedServerPath } from '../src/project-bridge';
@@ -10884,7 +10885,7 @@ test('saves a non-contiguous chat selection with skipped-message markers and sho
     try {
       await route.fulfill({ json: await run() });
     } catch (reason) {
-      await route.fulfill({ status: 400, json: { error: reason instanceof Error ? reason.message : String(reason) } });
+      await route.fulfill({ status: 400, json: { error: errorText(reason) } });
     }
   };
   await page.route('**/__hotsheet/conversation-exports/destination', (route) =>

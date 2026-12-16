@@ -137,9 +137,13 @@ export async function initializeDesktopStorage(
     });
     return running;
   }
+  let report: ((message: string) => void) | undefined;
   const reportFailure = () => {
-    // Keep pending entries for the next mutation/pagehide; never log preference content.
-    console.error('Could not save desktop preferences. Pending changes will be retried.');
+    // Keep pending entries for the next mutation/pagehide; never report preference content. Before the
+    // application mounts there is no surface to show it on; afterwards it is a toast (HS2-2J1VE6).
+    const message = 'Could not save desktop preferences. Pending changes will be retried.';
+    if (report) report(message);
+    else console.error(message);
   };
   const save = () => {
     if (closeRequested && !nativeClosing) {
@@ -202,6 +206,10 @@ export async function initializeDesktopStorage(
   await flush().catch(reportFailure);
   return {
     flush,
+    /** Show later save failures to the person instead of only the console (HS2-2J1VE6). */
+    reportFailuresTo(reporter: (message: string) => void) {
+      report = reporter;
+    },
     async flushForNativeClose() {
       // HS2-E0H7S0: keep the native window/bridge alive until ordinary requests drain,
       // including revisions produced while an older request is in flight.

@@ -14,6 +14,7 @@ import {
   upsertAutomationRule,
 } from '../automation-rules';
 import type { ConfirmationOptions } from '../confirmation';
+import { errorText } from '../json-value';
 
 /** One project's rule list as Settings › Automation shows it. */
 export interface AutomationRulesView {
@@ -50,8 +51,6 @@ export interface AutomationRulesSettingsDependencies<P extends ControllerProject
   /** Defaults to `Math.random`; tests pin new ids. */
   random?: () => number;
 }
-
-const failureMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /**
  * Project Settings › Automation (HS2-Q60S9A): the project's ordered automation rules and the Edit
@@ -95,7 +94,7 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
       })
       .catch((reason: unknown) => {
         if (latestRead.get(current.id) !== version) return;
-        store(current.id, { ...view(current.id), error: failureMessage(reason), failed: 'read' });
+        store(current.id, { ...view(current.id), error: errorText(reason), failed: 'read' });
       });
   }
 
@@ -112,7 +111,7 @@ export function createAutomationRulesSettings<P extends ControllerProject>(
         store(current.id, { rules: saved });
         return undefined;
       } catch (reason) {
-        const message = failureMessage(reason);
+        const message = errorText(reason);
         store(current.id, { rules: before, error: message, failed: 'write' });
         return message;
       }

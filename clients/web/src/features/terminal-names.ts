@@ -4,6 +4,7 @@ import { Api, type TerminalInfo } from '../api';
 import { TERMINAL_NAMES_STORAGE_KEY, trySetStorageItem } from '../browser-storage';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import {
   createTerminalNameWriteQueue,
   reconcileLocalTerminalNames,
@@ -73,9 +74,7 @@ export function createTerminalNamesController(dependencies: TerminalNamesDepende
           supersedeTerminalSnapshots(projectId);
         },
         (reason: unknown) => {
-          showToast(
-            `The terminal name could not be saved: ${reason instanceof Error ? reason.message : String(reason)}`,
-          );
+          showToast(`The terminal name could not be saved: ${errorText(reason)}`);
         },
       ),
     );
@@ -98,9 +97,7 @@ export function createTerminalNamesController(dependencies: TerminalNamesDepende
           supersedeTerminalSnapshots(projectId);
         },
         (reason: unknown) => {
-          showToast(
-            `The terminal name could not be reset: ${reason instanceof Error ? reason.message : String(reason)}`,
-          );
+          showToast(`The terminal name could not be reset: ${errorText(reason)}`);
           if (terminalGroupLoaded(projectId)) void refreshTerminalDashboard();
         },
       ),

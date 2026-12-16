@@ -1,4 +1,5 @@
 import type { ConversationMessage } from './ai-conversation';
+import { errorText } from './json-value';
 import { type NoteRepairProposal, parseNoteRepairProposal } from './note-repair-proposal';
 
 /** What the repair conversation asks the person right now (HS2-YP9WXV). */
@@ -43,7 +44,7 @@ export function noteRepairTurn({
     try {
       return { show: true, proposal: parseNoteRepairProposal(reply.content, noteId) };
     } catch (reason) {
-      return { show: true, issue: reason instanceof Error ? reason.message : String(reason) };
+      return { show: true, issue: errorText(reason) };
     }
   });
   return attempts.find((attempt) => attempt.show && attempt.proposal) ?? attempts[0];

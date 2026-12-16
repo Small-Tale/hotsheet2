@@ -51,7 +51,7 @@ else {
     // The release shell marks this window; ordinary browser and Vite sessions keep their own storage.
     const desktopStorage =
       !remoteBrowser && '__HOTSHEET_DESKTOP_STORAGE__' in window ? await initializeDesktopStorage() : undefined;
-    const { appRoot } = await startHotSheetWebClient();
+    const { appRoot } = await startHotSheetWebClient({ desktopStorage });
     if (desktopStorage) installDesktopClose(desktopStorage);
     // iOS keyboard scrolls of the clipped app root are not user-recoverable; undo them on dismissal (HS2-BCA512).
     installDocumentScrollRestore(window);

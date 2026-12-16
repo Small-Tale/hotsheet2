@@ -127,6 +127,22 @@ export default tseslint.config(
     },
   },
   {
+    // HS2-2J1VE6: one conversion from a caught value to display text. Use `errorText()` from
+    // src/json-value.ts instead of re-spelling `reason instanceof Error ? reason.message : String(reason)`.
+    files: ['src/**/*.{ts,tsx,mts}', 'tests/**/*.{ts,tsx,mts}'],
+    ignores: ['src/json-value.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "ConditionalExpression[test.type='BinaryExpression'][test.operator='instanceof'][test.right.name='Error'][consequent.property.name='message'][alternate.callee.name='String']",
+          message: "Use errorText() from src/json-value.ts for a caught value's display text (HS2-2J1VE6).",
+        },
+      ],
+    },
+  },
+  {
     // HS2-ECT6FE: web APIs that do nothing in the Tauri desktop webview. Wry 0.57's WKWebView UI
     // delegate implements no JavaScript alert, confirm, or prompt panel, and wry creates no new
     // window unless the shell handles it; the desktop shell now routes new windows (HS2-0A7FWS). Use in-app dialogs.

@@ -2,6 +2,7 @@ import { signal } from 'kerfjs';
 
 import type { ChangeEvent } from './api';
 import { type HostHealthSnapshot, parseHostHealthSnapshot } from './host-health';
+import { errorText } from './json-value';
 import type { ProviderUsageSnapshot } from './provider-allowances';
 import type { RealtimeChannel } from './realtime-channel';
 import { HOST_HEALTH_SNAPSHOT_TOPIC } from './realtime-protocol';
@@ -15,8 +16,6 @@ export interface ChangeReadState<T> {
 export type HostHealthResourceState = ChangeReadState<HostHealthSnapshot>;
 
 type Transport = { hostHealth: () => Promise<HostHealthSnapshot> };
-
-const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 export type HostHealthChannel = Pick<RealtimeChannel, 'subscribe' | 'status' | 'topicAvailable'>;
 
@@ -100,7 +99,7 @@ export function createChangeReadResource<T>(load: () => Promise<T>, kind: string
       } catch (reason) {
         // Keep the last snapshot visible; the error says it may be stale.
         if (!disposed && version === snapshotVersion)
-          state.value = { snapshot: state.peek().snapshot, loading: false, error: message(reason) };
+          state.value = { snapshot: state.peek().snapshot, loading: false, error: errorText(reason) };
       }
       if (!repeat()) return;
     }

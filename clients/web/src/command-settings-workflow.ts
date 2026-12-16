@@ -7,6 +7,7 @@ import {
   reorderCommandsMultiple,
 } from './command-order';
 import { isScheduleAction } from './command-schedules';
+import { errorText } from './json-value';
 
 /** Parse the editor draft without losing the last loaded definitions to partial JSON. */
 export function commandDefinitionsFromDraft(
@@ -365,7 +366,7 @@ export class CommandSettingsSaves {
     if (reason instanceof ApiHttpError && reason.status === 409) {
       this.conflicts.add(projectId);
       message = 'Command settings changed elsewhere. Copy your draft, then reload to review the latest settings.';
-    } else message = reason instanceof Error ? reason.message : String(reason);
+    } else message = errorText(reason);
     this.port.setMessage(projectId, message);
     this.port.saveFailed?.(projectId, message);
   }

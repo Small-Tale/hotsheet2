@@ -2,6 +2,7 @@ import { signal } from 'kerfjs';
 
 import type { Api, ChangeEvent, JobFeedPage, JobsPage, JobView } from './api';
 import { followSelectedRow, jobRowOf, type SelectedJobRow } from './job-groups';
+import { errorText } from './json-value';
 import { responseDateMs, type ServerClocks, serverClocks } from './server-clock';
 
 export interface JobDetailsState {
@@ -31,7 +32,6 @@ export interface JobsResourceState {
   selectedRow?: SelectedJobRow;
 }
 type Transport = Pick<Api, 'jobs' | 'jobFeed' | 'cancelJob' | 'stopWatchingJob' | 'dismissJob'>;
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /**
  * HS2-JYXWZ1, HS2-XNTFMT: a feed is read only while a Job's details show (selected, or expanded in a
  * ticket) and its Output disclosure is open.
@@ -89,7 +89,7 @@ export function createJobsResource(
           const page = await transport.jobFeed(route, id, Math.max(0, job.feed.next_seq - 101));
           if (epoch === generation && readsOutput(state.peek(), id)) detail(id, { feed: page, loading: false });
         } catch (error) {
-          if (epoch === generation) detail(id, { loading: false, error: message(error) });
+          if (epoch === generation) detail(id, { loading: false, error: errorText(error) });
         }
       } while (active() && feedAgain.has(id));
     })().finally(() => {
@@ -133,7 +133,7 @@ export function createJobsResource(
           const next = state.peek();
           await Promise.all(page.jobs.filter((job) => readsOutput(next, job.id)).map((job) => feed(job.id)));
         } catch (error) {
-          if (active()) state.value = { ...state.peek(), loading: false, error: message(error) };
+          if (active()) state.value = { ...state.peek(), loading: false, error: errorText(error) };
         }
       } while (repeat());
     })().finally(() => {
@@ -194,7 +194,7 @@ export function createJobsResource(
         else await transport.dismissJob(route, id);
         await refresh();
       } catch (error) {
-        return message(error);
+        return errorText(error);
       } finally {
         detail(id, { busy: false });
       }

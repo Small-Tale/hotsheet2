@@ -15,6 +15,7 @@ import type { BoardColumnPage } from '../board-pagination';
 import { corruptTicketKey } from '../components/corrupt-ticket-row';
 import { pruneTicketSelection } from '../components/ticket-selection';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import type { ProjectTicketSources } from '../new-ticket-source';
 import { mergeRetainedCreatedRows, type PendingCreatedTickets } from '../pending-created-tickets';
 import { type BoardRefreshSpec, loadProjectTicketRefresh } from '../project-ticket-refresh';
@@ -231,7 +232,7 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
               .then((status) => ({ status, error: '' }))
               .catch((reason: unknown) => ({
                 status: null,
-                error: reason instanceof Error ? reason.message : String(reason),
+                error: errorText(reason),
               }))
           : Promise.resolve(undefined),
       ]);
@@ -350,7 +351,7 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
       }
       if (searchActive) void refreshTicketSearch();
     } catch (reason) {
-      if (active()) refreshError.value = reason instanceof Error ? reason.message : String(reason);
+      if (active()) refreshError.value = errorText(reason);
     } finally {
       // A quiet refresh that supersedes the same project's opening read owns its completion.
       if (active() && loadingProjectId === current.id) {

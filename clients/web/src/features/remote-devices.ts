@@ -1,6 +1,7 @@
 import { signal } from 'kerfjs';
 
 import { canManageRemoteDevices } from '../client-origin';
+import { errorText } from '../json-value';
 import { bridgeErrorMessage } from '../local-bridge-client';
 import {
   parseRemoteDeviceList,
@@ -35,8 +36,6 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
     );
   });
 }
-
-const messageOf = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /**
  * App Settings → Devices (HS2-DXM0YN): the host's paired and pending browser devices. While the
@@ -85,7 +84,7 @@ export function createRemoteDevices(
       return 'ok';
     } catch (reason) {
       if (abort.aborted) return 'aborted';
-      readError.value = `Could not load the device list. ${messageOf(reason)}`.trim();
+      readError.value = `Could not load the device list. ${errorText(reason)}`.trim();
       return 'failed';
     }
   }
@@ -165,7 +164,7 @@ export function createRemoteDevices(
       }
       return true;
     } catch (reason) {
-      const message = messageOf(reason);
+      const message = errorText(reason);
       writeError.value = message;
       dependencies.showToast?.(`${failure} ${message}`);
       return false;

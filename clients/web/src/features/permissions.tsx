@@ -19,7 +19,7 @@ import {
 } from '../components/permission-rules-settings';
 import { beginInteractionTiming } from '../interaction-performance';
 import type { Project } from '../interactions/types';
-import { isRecord } from '../json-value';
+import { errorText, isRecord } from '../json-value';
 import {
   loadNotificationsPaused,
   notificationsPausedFromStorageEvent,
@@ -186,7 +186,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
           projectId,
           sourceId,
           busy: false,
-          error: `Could not inspect legacy answers. ${reason instanceof Error ? reason.message : String(reason)}`,
+          error: `Could not inspect legacy answers. ${errorText(reason)}`,
         };
     }
   }
@@ -216,7 +216,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
         legacyDiscard.value = {
           ...review,
           busy: false,
-          error: `Could not discard legacy answers. ${reason instanceof Error ? reason.message : String(reason)}`,
+          error: `Could not discard legacy answers. ${errorText(reason)}`,
         };
     }
   }
@@ -409,7 +409,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
         item,
         settling: false,
         allowed: true,
-        error: `Could not remember the rule. ${reason instanceof Error ? reason.message : String(reason)}`,
+        error: `Could not remember the rule. ${errorText(reason)}`,
       };
     }
     permissionRevision.value += 1;
@@ -966,7 +966,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
         outcome = { status: 'locked' };
       } else {
         setUnrefreshedPermissionRules(project.id, true);
-        outcome = { status: 'failed', reason: reason instanceof Error ? reason.message : String(reason) };
+        outcome = { status: 'failed', reason: errorText(reason) };
       }
       reportPermissionRulesLoad(project.id, outcome);
       settledPermissionRules.set(project.id, { seq, outcome });
@@ -1047,10 +1047,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       if (selectedProjectId.value === projectId)
         showToast?.(`Answer set to ${decision === 'allow' ? 'Allow' : 'Disallow'}.`);
     } catch (reason) {
-      failPermissionRuleAction(
-        projectId,
-        `Could not change the answer. ${reason instanceof Error ? reason.message : String(reason)}`,
-      );
+      failPermissionRuleAction(projectId, `Could not change the answer. ${errorText(reason)}`);
     } finally {
       revokingPermissionRules.value = revokingPermissionRules.value.filter((value) => value !== key);
     }
@@ -1082,10 +1079,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       if (selectedProjectId.value === projectId)
         showToast?.(`Answer set to ${scope === 'always' ? 'Persistent' : 'Until Hot Sheet restarts'}.`);
     } catch (reason) {
-      failPermissionRuleAction(
-        projectId,
-        `Could not change how long the answer is remembered. ${reason instanceof Error ? reason.message : String(reason)}`,
-      );
+      failPermissionRuleAction(projectId, `Could not change how long the answer is remembered. ${errorText(reason)}`);
     } finally {
       revokingPermissionRules.value = revokingPermissionRules.value.filter((value) => value !== key);
     }
@@ -1108,7 +1102,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       const editor = permissionRuleEditor.value;
       if (editor?.projectId === projectId && editor.ruleKey === key) permissionRuleEditor.value = undefined;
     } catch (reason) {
-      const message = `Could not update the match. ${reason instanceof Error ? reason.message : String(reason)}`;
+      const message = `Could not update the match. ${errorText(reason)}`;
       failPermissionRuleAction(projectId, message);
       const editor = permissionRuleEditor.value;
       if (editor?.projectId === projectId && editor.ruleKey === key)
@@ -1138,10 +1132,7 @@ export function createPermissionsController(dependencies: PermissionsDependencie
       };
       if (selectedProjectId.value === projectId) showToast?.('Remembered answer revoked.');
     } catch (reason) {
-      failPermissionRuleAction(
-        projectId,
-        `Could not revoke the rule. ${reason instanceof Error ? reason.message : String(reason)}`,
-      );
+      failPermissionRuleAction(projectId, `Could not revoke the rule. ${errorText(reason)}`);
     } finally {
       const dialog = permissionRulesDialog.value;
       if (dialog?.projectId === projectId)

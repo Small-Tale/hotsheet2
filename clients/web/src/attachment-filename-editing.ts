@@ -1,6 +1,7 @@
 import type { Signal } from 'kerfjs';
 
 import { createFocusLossAutosave } from './debounced-autosave';
+import { errorText } from './json-value';
 import {
   captureTicketDraft,
   clearTicketDraft,
@@ -44,7 +45,7 @@ export function createAttachmentFilenameEditor(
         editing.value = undefined;
         return true;
       } catch (reason) {
-        editing.value = { ...edit, saving: false, message: reason instanceof Error ? reason.message : String(reason) };
+        editing.value = { ...edit, saving: false, message: errorText(reason) };
         return false;
       }
     },

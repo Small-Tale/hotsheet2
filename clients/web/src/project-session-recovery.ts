@@ -22,6 +22,7 @@
  */
 
 import { boundedBackoffMs } from './bounded-backoff';
+import { errorText } from './json-value';
 import { isRemoteProjectId, parseRemoteProjectId } from './remote-projects/identity';
 
 /** The bridge's answer for a project id it holds no session for. Shared by the bridge and the page. */
@@ -105,7 +106,7 @@ export function createProjectSessionRecovery<P extends { id: string; root: strin
     try {
       outcome = await options.reopen(project);
     } catch (reason) {
-      outcome = { ok: false, error: reason instanceof Error ? reason.message : String(reason) };
+      outcome = { ok: false, error: errorText(reason) };
     } finally {
       reopening.delete(project.id);
     }

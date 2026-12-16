@@ -58,6 +58,7 @@ import { syncFocusedDraftControl } from '../focused-draft-sync';
 import { TICKET_SELECTION_TARGETS } from '../interaction-attrs/ticket-selection';
 import { beginInteractionTiming } from '../interaction-performance';
 import type { Control, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import type { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
 import { createTicketWithAttachments, describeNewTicketAttachmentFailures } from '../new-ticket-attachments';
 import {
@@ -380,7 +381,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           : 'The AI session was notified.',
       );
     } catch (reason) {
-      showToast(reason instanceof Error ? reason.message : String(reason));
+      showToast(errorText(reason));
     }
   }
   /** The person dismissed the prompt; the note stays on the ticket for the AI's next read. */
@@ -849,7 +850,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           publishOptimisticTicketRows(current.id);
           if (rollbackSelected && selectedTicket.value?.qualified_id === key && (!responseAppend || ownsDrafts()))
             selectedTicket.value = rollbackSelected;
-          error.value = reason instanceof Error ? reason.message : String(reason);
+          error.value = errorText(reason);
           reportMutationTiming({
             slug,
             optimistic_ms: optimistic,
@@ -1190,7 +1191,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     (value: string[]) => updateSelectedTracked({ tags: value }),
     undefined,
     (reason) => {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     },
   );
   function linkedReaderFrame(target: Element) {
@@ -1215,7 +1216,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         message: '',
       });
     } catch (reason) {
-      setReview({ loading: false, message: reason instanceof Error ? reason.message : String(reason) });
+      setReview({ loading: false, message: errorText(reason) });
     }
   }
   async function updateLinkedReader(frameId: string, patch: Record<string, unknown>, dismissedRequestId?: string) {
@@ -1309,7 +1310,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         return true;
       }
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
       return false;
     }
   }
@@ -1703,7 +1704,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             failures.push({
               key: operation.key,
               slug: operation.slug,
-              message: reason instanceof Error ? reason.message : String(reason),
+              message: errorText(reason),
             });
           }
           updateProgress.advance(updated.length + failures.length);
@@ -1772,7 +1773,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         if (project()?.id === current.id && selectedBefore && keys.has(selectedBefore.qualified_id))
           selectedTicket.value = selectedBefore;
       });
-      reportBulkFailure(current, reason instanceof Error ? reason.message : String(reason));
+      reportBulkFailure(current, errorText(reason));
       reportMutationTiming({
         count: operations.length,
         optimistic_ms: projectionMs,
@@ -1803,7 +1804,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         await api.restoreCheckoutTicket(current.id, row.qualified_id);
         restored += 1;
       } catch (reason) {
-        firstFailure ??= { slug: row.slug, message: reason instanceof Error ? reason.message : String(reason) };
+        firstFailure ??= { slug: row.slug, message: errorText(reason) };
       }
     }
     if (firstFailure) {
@@ -1936,7 +1937,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       if (!projects.value.some((item) => item.id === current.id)) return;
       setProjectTicketRows(current.id, beforeRows);
       ticketCountsByProject.value = { ...ticketCountsByProject.value, [current.id]: beforeCounts };
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       if (project()?.id === current.id) {
         selectTicketView('trash', { refresh: false });
         await refreshTicketCollection('trash');
@@ -2023,7 +2024,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         void navigator.clipboard?.writeText(text).catch(() => undefined);
       })
       .catch((reason: unknown) => {
-        error.value = reason instanceof Error ? reason.message : String(reason);
+        error.value = errorText(reason);
       });
   }
   async function patchTransferTickets(client: Api, checkout: string, changes: Array<{ id: string; status: string }>) {
@@ -2084,7 +2085,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     } catch (reason) {
       for (const ticket of created)
         await destinationApi.updateCheckoutTicket(current.id, ticket.id, { status: 'deleted' }).catch(() => undefined);
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
       await refreshProject();
     }
   }
@@ -2145,7 +2146,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         await destinationApi
           .updateCheckoutTicket(destination.id, ticket.id, { status: 'deleted' })
           .catch(() => undefined);
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
       if (project()?.id === destination.id) await refreshProject();
     }
   }
@@ -2350,7 +2351,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       if (screened.readable.length)
         showToast(`${screened.readable.length} attachment${screened.readable.length === 1 ? '' : 's'} added.`);
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       attachmentMessage.value = `Attachment failed: ${message}`;
       showToast(`Could not add the attachment. ${message}`);
     } finally {
@@ -2383,7 +2384,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       if (screened.readable.length)
         showToast(`${screened.readable.length} attachment${screened.readable.length === 1 ? '' : 's'} added.`);
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       attachmentMessage.value = `Attachment failed: ${message}`;
       showToast(`Could not add the attachment. ${message}`);
     }
@@ -2630,7 +2631,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         return result.ticket;
       })
       .catch((reason: unknown) => {
-        if (!cached) error.value = reason instanceof Error ? reason.message : String(reason);
+        if (!cached) error.value = errorText(reason);
         return undefined;
       });
     return cached ? Promise.resolve(cached.ticket) : refresh;
@@ -2827,7 +2828,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         ticketCloseDialog.value = {
           ...active,
           submitting: false,
-          error: reason instanceof Error ? reason.message : String(reason),
+          error: errorText(reason),
         };
     }
   }
@@ -2859,9 +2860,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           try {
             target = await dependencies.openRemoteHostCheckout(sourceRemote.bindingId, reference.project_id);
           } catch (reason) {
-            showToast(
-              `Could not open that project on ${host}. ${reason instanceof Error ? reason.message : String(reason)}`,
-            );
+            showToast(`Could not open that project on ${host}. ${errorText(reason)}`);
             return;
           }
         } else {
@@ -2889,7 +2888,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           status: ticket.status,
         });
       } catch (reason) {
-        error.value = reason instanceof Error ? reason.message : String(reason);
+        error.value = errorText(reason);
       }
       return;
     }
@@ -3153,9 +3152,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
                 `@${origin.id}/${created.qualified_id}`,
               );
             } catch (reason) {
-              showToast(
-                `${created.slug} was created, but its source link still needs repair: ${reason instanceof Error ? reason.message : String(reason)}`,
-              );
+              showToast(`${created.slug} was created, but its source link still needs repair: ${errorText(reason)}`);
             }
           }
           if (source)
@@ -3245,7 +3242,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       }
     } catch (reason) {
       if (!active()) return;
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       composerAttachmentMessage.value = `Ticket creation failed: ${message}`;
       composerAttachmentError.value = true;
       composerSubmitting.value = false;
@@ -3335,7 +3332,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       notWorkingTarget.value = target;
       notWorkingNote.value = note;
       notWorkingFiles.value = files;
-      notWorkingError.value = reason instanceof Error ? reason.message : String(reason);
+      notWorkingError.value = errorText(reason);
       notWorkingSubmitting.value = false;
       scheduleProjectSessionPersistence();
       presentNotWorkingDialog();

@@ -1,3 +1,5 @@
+import { errorText } from './json-value';
+
 export interface NotWorkingSubmission {
   note: string;
   files: readonly File[];
@@ -22,7 +24,7 @@ export async function submitNotWorkingReport(
   try {
     await workflow.report(note, submission.files);
   } catch (cause) {
-    const detail = cause instanceof Error ? cause.message : String(cause);
+    const detail = errorText(cause);
     throw new NotWorkingSubmissionError(detail);
   }
 }

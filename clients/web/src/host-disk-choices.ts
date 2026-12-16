@@ -1,5 +1,7 @@
 import { signal } from 'kerfjs';
 
+import { errorText } from './json-value';
+
 type Transport = {
   setHostHealthDisk: (id: string, monitor: boolean) => Promise<unknown>;
   addHostHealthDisk: (path: string) => Promise<unknown>;
@@ -14,8 +16,6 @@ export interface AddHostDiskDialogState {
   message: string;
   busy: boolean;
 }
-
-const reasonText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /**
  * Disk choices for host health (HS2-NHK8V8, HS2-KBVZV1): include or ignore a detected disk, add one by
@@ -57,7 +57,7 @@ export function createHostDiskChoices(
     } catch (reason) {
       if (pendingByDisk.get(id) === request) feedback.restore?.();
       if (request === generation) {
-        const detail = reasonText(reason);
+        const detail = errorText(reason);
         message.value = detail;
         notify?.(`${feedback.failure} ${detail}`.trim());
       }
@@ -111,7 +111,7 @@ export function createHostDiskChoices(
       try {
         await transport().addHostHealthDisk(path);
       } catch (reason) {
-        const detail = reasonText(reason);
+        const detail = errorText(reason);
         const active = dialog.peek();
         if (dialogGeneration === openDialog && active) {
           dialog.value = { ...active, busy: false, message: detail };

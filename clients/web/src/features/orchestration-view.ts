@@ -23,6 +23,7 @@ import type { OrchestrationTriggerDialogState } from '../components/orchestratio
 import type { WorkspaceViewMode } from '../components/workspace-controls';
 import type { ConfirmationOptions } from '../confirmation';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { parseBuiltAhead } from '../orchestration-built-ahead';
 import { parsePlanHealth, PLAN_FAILURE_CODES, type PlanHealth } from '../orchestration-plan-health';
 import { parseProgressSummary, type ProgressSummaryView } from '../orchestration-progress';
@@ -411,8 +412,6 @@ export function editTriggerForm(form: TriggerForm, field: string, value: unknown
   }
 }
 
-const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
-
 /** The selected run's records as the inspector shows them; an unread record leaves its part absent. */
 /** HS2-GD3NNK: a review gate's state in the review's own words; other gates keep theirs. */
 function gateState(kind: string | undefined, state: string, reason?: string): string {
@@ -700,7 +699,7 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
           if (run !== generation) return;
           batch(() => {
             loading.value = false;
-            error.value = message(reason);
+            error.value = errorText(reason);
           });
           // HS2-F1BKQ0: a plan that cannot be read says why, with the steps involved.
           const code = (reason as { code?: string } | undefined)?.code;
@@ -1057,7 +1056,7 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
       };
     } catch (reason) {
       const shown = openDecisions();
-      if (shown) decisionsDialog.value = { ...shown, loading: false, error: message(reason) };
+      if (shown) decisionsDialog.value = { ...shown, loading: false, error: errorText(reason) };
     }
   }
 

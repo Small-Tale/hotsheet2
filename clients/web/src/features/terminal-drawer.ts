@@ -16,6 +16,7 @@ import {
   selectedDrawerInput,
 } from '../drawer-tab-order';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { DEFAULT_LAUNCH_TOOL, launchFallbackToast } from '../launch-fallback';
 import { automaticInputFocusAllowed } from '../mobile-layout';
 import {
@@ -495,7 +496,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
         pendingPrevious.delete(pending.tab.id);
         if (selected) focusDrawerTab(current.id, created.id);
       } catch (reason) {
-        const message = reason instanceof Error ? reason.message : String(reason);
+        const message = errorText(reason);
         pendingTerminalFocus = undefined;
         terminalDashboardMessage.value = message;
         terminalDashboardLoading.value = false;
@@ -533,7 +534,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
         await refreshTerminalDashboard();
       } catch (reason) {
         pendingTerminalFocus = undefined;
-        terminalDashboardMessage.value = reason instanceof Error ? reason.message : String(reason);
+        terminalDashboardMessage.value = errorText(reason);
         terminalDashboardLoading.value = false;
       }
     });
@@ -625,7 +626,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
       setTerminalDrawerVisible(true);
       return tab;
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : String(reason);
+      const message = errorText(reason);
       if (options.quietFailure) {
         if (terminalDrawerSelected.value === pending.tab.id)
           selectDrawerItem(openDrawerItemOr(current.id, pending.previous, pending.tab.id), false);
@@ -709,7 +710,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
         await refreshTerminalDashboard();
       } catch (reason) {
         markClosing(current.id, closingTerminals, false);
-        terminalDashboardMessage.value = reason instanceof Error ? reason.message : String(reason);
+        terminalDashboardMessage.value = errorText(reason);
         terminalDashboardLoading.value = false;
         // The tab stays open, so return to it unless the person has moved on meanwhile.
         if (selectionChanges && terminalDrawerSelected.value === nextSelected)
@@ -750,7 +751,7 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
         pause ? 'Taken over and paused. The orchestrator leaves it alone.' : 'Taken over from the orchestrator.',
       );
     } catch (reason) {
-      showToast(`Could not take over the session. ${reason instanceof Error ? reason.message : String(reason)}`);
+      showToast(`Could not take over the session. ${errorText(reason)}`);
     }
     await refreshTerminalDashboard();
   }
@@ -914,7 +915,7 @@ export function handBackError(reason: unknown): string {
     if (reason.code === 'policy_denied') return "The orchestration policy doesn't allow this session. It stays yours.";
     if (reason.code !== undefined && reason.code.startsWith('session_')) return handBackRefusal(reason.code);
   }
-  return `Could not hand the session back. ${reason instanceof Error ? reason.message : String(reason)}`;
+  return `Could not hand the session back. ${errorText(reason)}`;
 }
 
 export function terminalSessionMessageError(reason: unknown): string {

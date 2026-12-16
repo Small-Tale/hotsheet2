@@ -1,5 +1,6 @@
 import type { Api, CheckoutTicketCounts, CheckoutTicketQuery, CorruptTicket, TicketRow } from './api';
 import { applyBoardColumnFetch, type BoardColumnPage } from './board-pagination';
+import { errorText } from './json-value';
 
 export interface ProjectTicketRefresh {
   corruptTickets?: CorruptTicket[];
@@ -113,8 +114,6 @@ export function appendUniqueTicketRows(current: readonly TicketRow[], incoming: 
   return [...current, ...appended];
 }
 
-const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
-
 /** Board-mode refresh input: the status columns to load independently, plus rows already loaded per status. */
 export interface BoardRefreshSpec {
   columns: readonly BoardColumnSpec[];
@@ -185,10 +184,10 @@ export async function loadProjectTicketRefresh(
             ...(columns.value.sourceErrors.length ? { sourceErrors: columns.value.sourceErrors } : {}),
             ...(columns.value.sourceErrors.length ? { ticketsError: columns.value.sourceErrors.join(' · ') } : {}),
           }
-        : { ticketsError: message(columns.reason) }),
+        : { ticketsError: errorText(columns.reason) }),
       ...(corruptTickets.status === 'fulfilled'
         ? { corruptTickets: corruptTickets.value }
-        : { corruptTicketsError: message(corruptTickets.reason) }),
+        : { corruptTicketsError: errorText(corruptTickets.reason) }),
     };
   }
   const [tickets, corruptTickets] = await Promise.allSettled([
@@ -210,10 +209,10 @@ export async function loadProjectTicketRefresh(
           ...(ticketPage?.source_errors?.length ? { sourceErrors: ticketPage.source_errors } : {}),
           ...(ticketPage?.source_errors?.length ? { ticketsError: ticketPage.source_errors.join(' · ') } : {}),
         }
-      : { ticketsError: message(tickets.reason) }),
+      : { ticketsError: errorText(tickets.reason) }),
     ...(corruptTickets.status === 'fulfilled'
       ? { corruptTickets: corruptTickets.value }
-      : { corruptTicketsError: message(corruptTickets.reason) }),
+      : { corruptTicketsError: errorText(corruptTickets.reason) }),
   };
 }
 

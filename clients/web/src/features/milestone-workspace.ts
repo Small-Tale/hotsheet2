@@ -2,6 +2,7 @@ import { signal } from 'kerfjs';
 
 import type { Api, MilestoneCloseReason, MilestoneDraft, MilestoneListing, MilestoneSummary } from '../api';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 
 export type MilestoneDialogKind = 'new' | 'edit' | 'due' | 'close' | 'move' | 'delete';
 
@@ -118,8 +119,7 @@ export function createMilestoneWorkspace({ project, client, listing, refresh }: 
       }
       if (dialog.peek()?.session === state.session) dialog.value = undefined;
     } catch (reason) {
-      if (dialog.peek()?.session === state.session)
-        dialog.value = { ...state, error: reason instanceof Error ? reason.message : String(reason) };
+      if (dialog.peek()?.session === state.session) dialog.value = { ...state, error: errorText(reason) };
     } finally {
       await refresh(current);
     }
@@ -132,8 +132,7 @@ export function createMilestoneWorkspace({ project, client, listing, refresh }: 
       await client(current).reopenMilestone(current.id, id);
       await refresh(current);
     } catch (reason) {
-      if (project()?.id === current.id)
-        operationError.value = reason instanceof Error ? reason.message : String(reason);
+      if (project()?.id === current.id) operationError.value = errorText(reason);
     }
   }
   function reset() {

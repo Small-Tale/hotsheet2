@@ -5,6 +5,7 @@ import { dismissClientUpdateNotice } from '../client-update-notice';
 import { type ExternalProviderKind } from '../components/provider-setup-form';
 import { coalescedDraft } from '../draft-input-coalescing';
 import { PROJECT_LIFECYCLE_ACTIONS, PROJECT_LIFECYCLE_TARGETS } from '../interaction-attrs/project-lifecycle';
+import { errorText } from '../json-value';
 import { dismissMcpLaunchNotices, mcpLaunchNoticeKey } from '../mcp-launch-notices';
 import { type MigrationJobClient } from '../migration-job-client';
 import { type MigrationJob } from '../migration-progress';
@@ -382,7 +383,7 @@ export function wireProjectLifecycleInteractions(dependencies: ProjectLifecycleI
           .catch((reason: unknown) => {
             migrationConnectionErrors.value = {
               ...migrationConnectionErrors.value,
-              [target.root]: reason instanceof Error ? reason.message : String(reason),
+              [target.root]: errorText(reason),
             };
           });
     }),

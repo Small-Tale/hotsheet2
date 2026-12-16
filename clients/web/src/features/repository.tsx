@@ -13,6 +13,7 @@ import {
 import { RepositoryStatusSurface } from '../components/repository-status-surface';
 import { type CodeReviewComparison } from '../components/ticket-code-review';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { createRepositoryWorkflow } from './repository-workflow';
 
 export interface RepositoryDependencies {
@@ -127,7 +128,7 @@ export function createRepositoryController(dependencies: RepositoryDependencies)
     } catch (reason) {
       if (project()?.id === current.id && selectedTicket.value?.id === ticket.id) {
         codeReview.value = undefined;
-        codeReviewMessage.value = reason instanceof Error ? reason.message : String(reason);
+        codeReviewMessage.value = errorText(reason);
       }
     } finally {
       if (project()?.id === current.id && selectedTicket.value?.id === ticket.id) codeReviewLoading.value = false;

@@ -1,4 +1,5 @@
 import type { CheckoutTicketRows, TicketRow } from './api';
+import { errorText } from './json-value';
 import { type DuplicateTarget, duplicateTargetKey, prioritizeExactDuplicateTargets } from './ticket-close';
 
 /** One open project the ticket-reference picker searches. */
@@ -47,7 +48,7 @@ export async function searchTicketReferences<P extends TicketReferenceSearchProj
     errors: string[] = [];
   for (const result of results) {
     if (result.status === 'rejected') {
-      errors.push(result.reason instanceof Error ? result.reason.message : String(result.reason));
+      errors.push(errorText(result.reason));
       continue;
     }
     if (result.value.result.partial || result.value.result.truncated)

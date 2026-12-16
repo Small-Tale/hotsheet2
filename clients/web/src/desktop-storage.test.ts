@@ -114,6 +114,25 @@ describe('desktop browser storage (HS2-RKZKX7)', () => {
     error.mockRestore();
     persistence.dispose();
   });
+  it('reports later save failures to the mounted app instead of the console (HS2-2J1VE6)', async () => {
+    const host = browser(),
+      { saved, fetcher } = transport(),
+      persistence = await initializeDesktopStorage(host, fetcher),
+      shown: string[] = [];
+    persistence.reportFailuresTo((message) => shown.push(message));
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    host.localStorage.setItem('hotsheet.layout', 'list');
+    await vi.waitFor(() => {
+      expect(shown).toEqual(['Could not save desktop preferences. Pending changes will be retried.']);
+    });
+    expect(error).not.toHaveBeenCalled();
+    expect(shown.join()).not.toContain('list');
+    await persistence.flush();
+    expect(saved.get('hotsheet.layout')).toBe('list');
+    error.mockRestore();
+    persistence.dispose();
+  });
   it('starts queued small keepalive writes during pagehide while an older write is pending', async () => {
     const host = browser(),
       { fetcher } = transport(),

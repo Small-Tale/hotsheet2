@@ -8,6 +8,7 @@ import {
   parseHostCpuFrame,
 } from './host-cpu-feed';
 import { type HostHardwareFrame, parseHostHardwareFrame } from './host-hardware-feed';
+import { errorText } from './json-value';
 import type { RealtimeChannel } from './realtime-channel';
 import type { ResponseParser } from './server-response-parsers';
 
@@ -53,7 +54,7 @@ function createChannelHostFeed<Frame extends HostFrame>(
     try {
       frame = parseFrame(data);
     } catch (reason) {
-      state.value = { ...state.peek(), error: reason instanceof Error ? reason.message : String(reason) };
+      state.value = { ...state.peek(), error: errorText(reason) };
       return;
     }
     // A restarted server numbers its frames from the start again; the newest value always wins.

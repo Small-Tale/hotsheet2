@@ -25,6 +25,7 @@ import {
   selectedConversationMessagesFor,
 } from '../conversation-selection';
 import type { Project } from '../interactions/types';
+import { errorText } from '../json-value';
 import { localBridge } from '../local-bridge-client';
 import { type DrawerAIChat } from '../project-drive';
 import { hideNewTerminalInNamedGroups, type TerminalVisibilityState } from '../terminal-visibility';
@@ -120,7 +121,7 @@ export function createConversationArchiveController(dependencies: ConversationAr
         `${messages.length} ${fromSelection ? 'selected ' : ''}message${messages.length === 1 ? '' : 's'} copied to clipboard.`,
       );
     } catch (reason) {
-      error.value = `Copy failed: ${reason instanceof Error ? reason.message : String(reason)}`;
+      error.value = `Copy failed: ${errorText(reason)}`;
     }
   }
 
@@ -206,7 +207,7 @@ export function createConversationArchiveController(dependencies: ConversationAr
         conversationExportDialog.value = {
           ...current,
           busy: false,
-          error: reason instanceof Error ? reason.message : String(reason),
+          error: errorText(reason),
         };
     }
   }
@@ -240,7 +241,7 @@ export function createConversationArchiveController(dependencies: ConversationAr
         conversationExportDialog.value = {
           ...current,
           busy: false,
-          error: reason instanceof Error ? reason.message : String(reason),
+          error: errorText(reason),
         };
     }
   }
@@ -293,7 +294,7 @@ export function createConversationArchiveController(dependencies: ConversationAr
           };
           readOnly = !created.actions?.includes('send_turn');
         } catch (reason) {
-          resumeError = reason instanceof Error ? reason.message : String(reason);
+          resumeError = errorText(reason);
         }
       }
       const tab: DrawerAIChat = {
@@ -332,7 +333,7 @@ export function createConversationArchiveController(dependencies: ConversationAr
           : 'Opened saved conversation; you can continue it.',
       );
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
 

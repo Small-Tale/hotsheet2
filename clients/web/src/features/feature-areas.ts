@@ -10,6 +10,7 @@ import {
   type FeatureSettingsView,
   restoreFeatureDefaults,
 } from '../feature-areas';
+import { errorText } from '../json-value';
 
 /** The server calls App Settings › Features makes (HS2-3GJZGG). */
 export interface FeatureAreasApi {
@@ -29,8 +30,6 @@ type WriteFeedback = { success: string; failure: string; control?: FeatureSwitch
 
 /** The change event kind that announces a feature-settings change. */
 export const FEATURE_SETTINGS_EVENT = 'feature_settings';
-
-const message = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
 /**
  * Keeps the shared `featureSettings` signal current (HS2-3GJZGG). It reads once when a project opens,
@@ -57,7 +56,7 @@ export function createFeatureAreasController(dependencies: FeatureAreasControlle
       readError.value = '';
     } catch (reason) {
       // An older server has no feature route: every feature keeps its registered default.
-      if (request === generation) readError.value = message(reason);
+      if (request === generation) readError.value = errorText(reason);
     }
   }
 
@@ -117,7 +116,7 @@ export function createFeatureAreasController(dependencies: FeatureAreasControlle
       // Another control can own the latest toast while this refused switch still needs restoring.
       if (control && pendingSwitches.get(control.id) === control) control.restore?.(featureOn(control.id));
       if (write !== writeGeneration) return;
-      const detail = message(reason);
+      const detail = errorText(reason);
       saveError.value = detail;
       dependencies.notify?.(`${feedback.failure} ${detail}`.trim());
       if (request === generation) await refresh();

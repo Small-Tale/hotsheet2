@@ -20,6 +20,7 @@ import { HostOnlyActionError } from '../host-only-actions';
 import { ATTACHMENT_REPAIR_ACTIONS } from '../interaction-attrs/attachment-repair';
 import { REPOSITORY_ACTIONS, REPOSITORY_TARGETS } from '../interaction-attrs/repository';
 import { SYNC_REPAIR_ACTIONS } from '../interaction-attrs/sync-repair';
+import { errorText } from '../json-value';
 import { wireAttachmentRepairDialog } from './attachment-repair';
 import { data } from './dom';
 import { type Control, type Project, type RepositoryDetailState } from './types';
@@ -203,7 +204,7 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
             showToast(`${values.length === 1 ? 'Path' : `${values.length} paths`} copied.`);
           })
           .catch((reason: unknown) => {
-            error.value = `Copy failed: ${reason instanceof Error ? reason.message : String(reason)}`;
+            error.value = `Copy failed: ${errorText(reason)}`;
           });
       },
     }),
@@ -216,7 +217,7 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
       await new Api(current.apiPath).repositoryFileAction(current.id, path, action);
       showToast(action === 'open' ? 'Opened file.' : 'Opened file location.');
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
   async function openRepositoryFileDiff(paths: string[], area: 'staged' | 'unstaged') {
@@ -229,7 +230,7 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
         `Opened ${paths.length === 1 ? `${area} file diff` : `${paths.length} ${area} files in one diff`} in ${repository.value?.difftool ?? 'the configured diff tool'}.`,
       );
     } catch (reason) {
-      error.value = reason instanceof Error ? reason.message : String(reason);
+      error.value = errorText(reason);
     }
   }
   lifetime.add(
@@ -243,7 +244,7 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
           showToast(`Opened in ${repository.value?.difftool ?? 'the configured diff tool'}.`);
         })
         .catch((reason: unknown) => {
-          error.value = reason instanceof Error ? reason.message : String(reason);
+          error.value = errorText(reason);
         });
     }),
   );
@@ -288,7 +289,7 @@ export function wireRepositoryInteractions(dependencies: RepositoryInteractionsD
           showToast(reason.message);
         } else if (project()?.id === current.id && selectedTicket.value?.id === ticket.id) {
           // HS2-M4P3QM: a refused open is announced; the panel keeps the reason.
-          const message = reason instanceof Error ? reason.message : String(reason);
+          const message = errorText(reason);
           codeReviewMessage.value = message;
           showToast(`Could not open the diff. ${message}`);
         }

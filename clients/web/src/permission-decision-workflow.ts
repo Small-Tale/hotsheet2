@@ -3,6 +3,7 @@ import { signal } from 'kerfjs';
 
 import { Api, ApiHttpError } from './api';
 import type { Project } from './interactions/types';
+import { errorText } from './json-value';
 import {
   permissionBelongsToProject,
   type PermissionDecision,
@@ -257,7 +258,7 @@ export function createPermissionDecisionWorkflow(dependencies: PermissionDecisio
       if (!noLongerPending)
         permissionResolutionErrors.value = {
           ...permissionResolutionErrors.value,
-          [item.key]: `Could not send the permission decision. ${reason instanceof Error ? reason.message : String(reason)}`,
+          [item.key]: `Could not send the permission decision. ${errorText(reason)}`,
         };
       if (!noLongerPending) {
         updateTimer();
