@@ -2968,6 +2968,11 @@ interruption needs:
   worked and released between two reads, so the run never saw it `dispatched`
   (HS2-ZNET66). Each read records the ticket's `claim_count` with what it observed;
   a run with no count recorded before the read keeps waiting.
+- A claim count never falls, so a read with fewer claims than the run recorded comes
+  from a replica that has not caught up, such as a sync replay briefly rewriting the
+  ticket file as it was. A `dispatched` run concludes nothing from such a read, and
+  the read never replaces the run's observation. Claiming a returned correction for
+  its session records the claim's own answer, count included (HS2-Z7A303).
 
 After alignment the run gets a **disposition**:
 

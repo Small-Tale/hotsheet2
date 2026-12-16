@@ -260,6 +260,14 @@ pub struct RunObservation {
 }
 
 impl RunObservation {
+    /// HS2-Z7A303: this read has seen fewer claims than `newer` did. Claim counts never
+    /// fall, so it is an older replica's state, whenever it was read.
+    pub fn claim_count_behind(&self, newer: &Self) -> bool {
+        self.claim_count
+            .zip(newer.claim_count)
+            .is_some_and(|(this, newer)| this < newer)
+    }
+
     /// The same facts, whenever they were read.
     pub fn same_facts(&self, other: &Self) -> bool {
         self.status == other.status
@@ -737,11 +745,12 @@ impl RunRegistry {
         if let Some(cancel) = update.cancel_requested {
             run.cancel_requested = cancel && !run.state.is_terminal();
         }
+        // HS2-Z7A303: a ticket's claim count never falls, so a read with a lower one
+        // is from a replica that has not caught up; it never replaces a newer record.
         if let Some(observed) = update.observed
-            && run
-                .observed
-                .as_ref()
-                .is_none_or(|current| observed.at_ms >= current.at_ms)
+            && run.observed.as_ref().is_none_or(|current| {
+                observed.at_ms >= current.at_ms && !observed.claim_count_behind(current)
+            })
         {
             run.observed = Some(observed);
         }

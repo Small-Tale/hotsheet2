@@ -1149,6 +1149,22 @@ fn hs2_znet66_a_claim_taken_and_released_between_two_reads_intervenes_a_queued_r
                         let aligned = align(&run, &read, NOW);
                         let moved = now.zip(seen).is_some_and(|(now, seen)| now > seen);
                         let free = matches!(claim, Claim::Free | Claim::OursLapsed);
+                        // HS2-Z7A303: a dispatched run read from a replica behind its own
+                        // record (fewer claims) is left as it is, unless the read already
+                        // shows its worker's claim.
+                        let behind = now.zip(seen).is_some_and(|(now, seen)| now < seen);
+                        if state == RunState::Dispatched && behind && claim != Claim::Ours {
+                            assert!(aligned.is_none(), "{label}");
+                            assert_eq!(
+                                assess(&run, &target(read.clone()), NOW)
+                                    .finding(ExternalSource::TargetClaim)
+                                    .unwrap()
+                                    .reason,
+                                None,
+                                "{label}"
+                            );
+                            continue;
+                        }
                         if state != Queued || !free || !moved {
                             // Everything else aligns exactly as it would without counts,
                             // and a finished run never moves.
@@ -1234,4 +1250,84 @@ fn hs2_znet66_a_queued_run_follows_reads_before_during_and_after_a_claim() {
     assert!(align(&run, &read(Claim::Free, 3), NOW).is_none());
     let unobserved = bench.run(Queued, DispatchMode::Dispatcher);
     assert!(align(&unobserved, &read(Claim::Free, 3), NOW).is_none());
+}
+
+/// HS2-Z7A303: a correction claimed for its session (the run records the claim's count),
+/// then a read from a replica that has not caught up with the claim, then the real
+/// release. Only the release intervenes the run.
+#[test]
+fn hs2_z7a303_a_read_behind_the_runs_own_claim_does_not_release_it() {
+    use RunState::{Dispatched, Intervened};
+    let mut bench = Bench::new();
+    let read = |claim, count| {
+        let mut seen = facts("started", claim);
+        seen.claim_count = Some(count);
+        seen
+    };
+    let run = bench.run(Dispatched, DispatchMode::Dispatcher);
+    // The claim's own answer: the second claim this ticket has seen.
+    let run = observed_with(&mut bench, &run, Some(2));
+    // A sync replay briefly shows the file as it was after the first claim's release.
+    for stale in [
+        read(Claim::Free, 1),
+        read(Claim::OursLapsed, 1),
+        read(Claim::Other, 1),
+    ] {
+        assert!(align(&run, &stale, NOW).is_none(), "{stale:?}");
+        assert_eq!(
+            assess(&run, &target(stale.clone()), NOW)
+                .finding(ExternalSource::TargetClaim)
+                .unwrap()
+                .reason,
+            None
+        );
+    }
+    // The caught-up read shows the claim; nothing changes.
+    assert!(align(&run, &read(Claim::Ours, 2), NOW).is_none());
+    // A read without counts (another provider) is judged as before.
+    let mut uncounted = read(Claim::Free, 0);
+    uncounted.claim_count = None;
+    assert_eq!(align(&run, &uncounted, NOW).to, Some(Intervened));
+    // The worker's real release keeps the count, so it intervenes the run.
+    let aligned = align(&run, &read(Claim::Free, 2), NOW);
+    assert_eq!(
+        (aligned.to, aligned.reason),
+        (Some(Intervened), Some("claim_released"))
+    );
+    // So does someone else's later claim, which counts higher.
+    let aligned = align(&run, &read(Claim::Other, 3), NOW);
+    assert_eq!(
+        (aligned.to, aligned.reason),
+        (Some(Intervened), Some("claim_taken"))
+    );
+}
+
+/// HS2-Z7A303: a stored observation is never replaced by a read with fewer claims,
+/// even one taken later; an equal or higher count replaces it as before.
+#[test]
+fn hs2_z7a303_a_later_read_with_fewer_claims_never_replaces_the_observation() {
+    let mut bench = Bench::new();
+    let run = bench.run(RunState::Dispatched, DispatchMode::Dispatcher);
+    let run = observed_with(&mut bench, &run, Some(2));
+    let later = |count: Option<u32>, at_ms: u64| RunUpdate {
+        observed: Some(RunObservation {
+            at_ms,
+            status: "started".into(),
+            started_phase: None,
+            claimed_by: None,
+            lease_expires_at_ms: None,
+            claim_count: count,
+        }),
+        ..RunUpdate::default()
+    };
+    let kept = bench.update(&run, later(Some(1), NOW + 5)).unwrap();
+    assert_eq!(kept.observed.as_ref().unwrap().claim_count, Some(2));
+    assert_eq!(kept.observed.as_ref().unwrap().at_ms, NOW);
+    // A read without a count says nothing about claims, so its time decides.
+    let uncounted = bench.update(&kept, later(None, NOW + 6)).unwrap();
+    assert_eq!(uncounted.observed.as_ref().unwrap().at_ms, NOW + 6);
+    let equal = bench.update(&uncounted, later(Some(2), NOW + 7)).unwrap();
+    assert_eq!(equal.observed.as_ref().unwrap().at_ms, NOW + 7);
+    let higher = bench.update(&equal, later(Some(3), NOW + 8)).unwrap();
+    assert_eq!(higher.observed.as_ref().unwrap().claim_count, Some(3));
 }

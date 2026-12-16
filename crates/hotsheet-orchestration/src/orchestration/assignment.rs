@@ -16,7 +16,7 @@ use hotsheet_ticketing::orchestration::{
 };
 use serde::Serialize;
 
-use super::runs::field_ms;
+use super::runs::{field_ms, target_observation};
 use super::sessions::{HostedRoles, HostedSessionList};
 use super::site_pool::{
     HostedPoolAssignment, HostedPoolMember, HostedPoolReply, MAX_MEMBER_LEASE_SECONDS,
@@ -986,6 +986,11 @@ impl OrchestrationRuntime {
                     worker_id: Some(assignment.worker_id.clone()),
                     lease_expires_at_ms: Some(field_ms(&hosted.ticket, "claim_lease_expires_at")),
                     actor_id: actor.id.clone(),
+                    // HS2-Z7A303: the claim's own answer is the newest read of the target.
+                    // Its claim count lets a later read from a replica that has not seen
+                    // this claim yet (a sync replay rewriting the file) be told apart from
+                    // a release.
+                    observed: Some(target_observation(&hosted.ticket, tx.clock.now_ms())),
                     ..RunUpdate::default()
                 },
                 tx,

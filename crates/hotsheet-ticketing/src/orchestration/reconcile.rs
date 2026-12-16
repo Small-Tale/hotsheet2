@@ -249,6 +249,7 @@ pub fn align(run: &Run, facts: &TargetFacts, now_ms: u64) -> Alignment {
             lease_expires_at_ms: lease.filter(|lease| *lease != run.lease_expires_at_ms),
             ..Alignment::default()
         },
+        (RunState::Dispatched, _) if claims_behind_run(run, facts) => Alignment::default(),
         (RunState::Dispatched, _) => Alignment::step(
             RunState::Intervened,
             if live.is_some() {
@@ -444,6 +445,16 @@ fn ticket_verdict(facts: &TargetFacts) -> Result<(), &'static str> {
 /// HS2-ZNET66: a claim was taken and let go between two reads of the ticket. No
 /// holder is left to see, but its claim count moved past what the run last observed.
 /// Unknown on either side (an older record, a provider without counts) is never.
+/// HS2-Z7A303: the target has seen fewer claims than the run already recorded, so this
+/// read is from a replica that has not caught up (a sync replay can briefly show a
+/// ticket file as it was before the run's own claim). Nothing is concluded from it.
+fn claims_behind_run(run: &Run, facts: &TargetFacts) -> bool {
+    facts
+        .claim_count
+        .zip(run.observed.as_ref().and_then(|seen| seen.claim_count))
+        .is_some_and(|(now, seen)| now < seen)
+}
+
 fn claimed_meanwhile(run: &Run, facts: &TargetFacts) -> bool {
     facts
         .claim_count
@@ -455,7 +466,7 @@ fn claim_verdict(run: &Run, facts: &TargetFacts, now_ms: u64) -> Result<(), &'st
     let live = facts.live_holder(now_ms);
     let ours = live.is_some() && live == run.worker_id.as_deref();
     match (run.state, run.mode) {
-        (RunState::Dispatched, _) if ours => Ok(()),
+        (RunState::Dispatched, _) if ours || claims_behind_run(run, facts) => Ok(()),
         (RunState::Dispatched, _) if live.is_some() => Err("claim_taken"),
         (RunState::Dispatched, _) => Err("claim_released"),
         (RunState::Queued, _) if live.is_some() => Err("assigned_by_dispatcher"),

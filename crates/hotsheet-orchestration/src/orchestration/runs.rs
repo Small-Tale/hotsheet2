@@ -153,6 +153,26 @@ pub(super) fn text<'a>(ticket: &'a Value, key: &str) -> Option<&'a str> {
     ticket.get(key).and_then(Value::as_str)
 }
 
+/// How many claims a wire ticket has seen, when its provider counts them.
+pub(super) fn claim_count(ticket: &Value) -> Option<u32> {
+    ticket
+        .get("claim_count")
+        .and_then(Value::as_u64)
+        .and_then(|count| u32::try_from(count).ok())
+}
+
+/// What one successful read of a wire target ticket says, for the run's record.
+pub(super) fn target_observation(ticket: &Value, at_ms: u64) -> RunObservation {
+    RunObservation {
+        at_ms,
+        status: text(ticket, "status").unwrap_or_default().into(),
+        started_phase: text(ticket, "started_phase").map(Into::into),
+        claimed_by: text(ticket, "claimed_by").map(Into::into),
+        lease_expires_at_ms: field_ms(ticket, "claim_lease_expires_at"),
+        claim_count: claim_count(ticket),
+    }
+}
+
 impl OrchestrationRuntime {
     // ---- Hosted half ----
 
@@ -1101,10 +1121,7 @@ impl OrchestrationRuntime {
             let holder = text(&ticket, "claimed_by");
             let lease = field_ms(&ticket, "claim_lease_expires_at");
             let status = text(&ticket, "status").unwrap_or_default();
-            let claim_count = ticket
-                .get("claim_count")
-                .and_then(Value::as_u64)
-                .and_then(|count| u32::try_from(count).ok());
+            let claim_count = claim_count(&ticket);
             // HS2-WBREDM: the alignment rules live in the pure core, shared with
             // reconciliation.
             let aligned = align(
@@ -1143,14 +1160,7 @@ impl OrchestrationRuntime {
                 run_id,
                 RunUpdate {
                     actor_id: actor_id.clone(),
-                    observed: Some(RunObservation {
-                        at_ms: tx.clock.now_ms(),
-                        status: status.into(),
-                        started_phase: text(&ticket, "started_phase").map(Into::into),
-                        claimed_by: holder.map(Into::into),
-                        lease_expires_at_ms: lease,
-                        claim_count,
-                    }),
+                    observed: Some(target_observation(&ticket, tx.clock.now_ms())),
                     unreachable: Some(None),
                     from_target: true,
                     ..update

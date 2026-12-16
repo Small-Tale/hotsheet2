@@ -6543,6 +6543,11 @@ hs2_awb7bx` follows a remote target through the peer's wait and ends on a peer
   and a higher count becomes `intervened` (`claim_released`), once, and everything
   else aligns as it would without counts. The sequences cover a claim seen live, one
   missed between two reads, an unchanged count, and no recorded count.
+- `reconcile_tests.rs # hs2_z7a303`: a `dispatched` run read with fewer claims than it
+  recorded (free, lapsed or someone else's) is left alone and assessed without a
+  finding. A read without counts, the real release at the same count, and a higher
+  count's new claim still intervene it. A later observation with fewer claims never
+  replaces the stored one.
   `tests/runs.rs # hs2_znet66` drives `run sync` against a real store through a claim
   and release between two reads.
 
