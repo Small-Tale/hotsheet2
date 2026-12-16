@@ -25,6 +25,7 @@ import { hotsheetHome, hotsheetLegacyHome, type MachineHomeEnvironment, nonBlank
 import { type McpLaunchNotice, mcpLaunchNotice } from './mcp-launch-notices';
 import type { MigrationJob, MigrationProgress, MigrationResult } from './migration-progress';
 import { parseGitProgress, parseMigrationProgress, runMigrationProcess } from './migration-stream';
+import { pinnedHostLive } from './pinned-host-lease';
 import {
   type CliCompatibility,
   cliCompatibilitySchema,
@@ -1489,10 +1490,15 @@ export const PINNED_SERVER_LAUNCHER = 'local-host-snapshot';
  * Whether this host may restart or replace the running machine server (HS2-9AWEX5). Only a server
  * owned by the pinned production host is protected, and only from hosts that are not themselves
  * pinned: a dev host attaches to it as is, while another pinned host keeps reconciling as before.
- * A server that reports no launcher (an older build) is not protected.
+ * A server that reports no launcher (an older build) is not protected, and neither is one whose
+ * pinned host no longer holds a live lease (HS2-FDTZX3).
  */
-export function mayReplaceServer(hostLauncher: string, serverLauncher: string | null | undefined): boolean {
-  return serverLauncher !== PINNED_SERVER_LAUNCHER || hostLauncher === PINNED_SERVER_LAUNCHER;
+export function mayReplaceServer(
+  hostLauncher: string,
+  serverLauncher: string | null | undefined,
+  pinnedHostRunning: boolean,
+): boolean {
+  return serverLauncher !== PINNED_SERVER_LAUNCHER || hostLauncher === PINNED_SERVER_LAUNCHER || !pinnedHostRunning;
 }
 
 /**
@@ -1780,6 +1786,8 @@ export interface ServerBuildReconciliationPlatform {
    * server, and a pinned host also restarts a same-build server another host launched so it owns it.
    */
   hostLauncher?: string;
+  /** Whether a pinned host still holds a live lease (HS2-FDTZX3); reads the machine home's lease. */
+  pinnedHostLive?: () => boolean;
 }
 
 /**
@@ -1808,7 +1816,11 @@ export async function reconcileSelectedServerBuild(
     instance: running,
     metadata: server,
   });
-  if (host !== undefined && !mayReplaceServer(host, metadata?.launcher)) return deferred('owned_by_pinned_host');
+  if (
+    host !== undefined &&
+    !mayReplaceServer(host, metadata?.launcher, (platform.pinnedHostLive ?? (() => pinnedHostLive(hotsheetHome())))())
+  )
+    return deferred('owned_by_pinned_host');
   if (!supportsSafeRestart(metadata)) return deferred('unsupported');
   const now = platform.now ?? Date.now,
     attempts = platform.attempts ?? serverBuildRestartAttempts,
@@ -1972,7 +1984,8 @@ async function openPreparedLocalProject(
     supportsSafeRestart(metadata)
   ) {
     // A dev host never replaces the pinned production host's server (HS2-9AWEX5); say who owns it.
-    if (!mayReplaceServer(hostLauncher, metadata?.launcher)) throw new ServerOwnedByPinnedHostError(metadata);
+    if (!mayReplaceServer(hostLauncher, metadata?.launcher, pinnedHostLive(hotsheetHome())))
+      throw new ServerOwnedByPinnedHostError(metadata);
     retarget(await restartForUpgrade(plan.serverStore, target, instance));
     metadata = await serverRequest(target, '/compatibility', parseServerCompatibility).catch(() => undefined);
     compatibility = assessCompatibility(metadata, undefined, selectedRevision);

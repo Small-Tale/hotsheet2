@@ -2337,6 +2337,7 @@ describe('pinned server ownership (HS2-9AWEX5)', () => {
     refresh: vi.fn().mockResolvedValue(server('selected', PINNED_SERVER_LAUNCHER)),
     attempts: new Map(),
     now: () => 1_000,
+    pinnedHostLive: () => true,
     ...overrides,
   });
   const hosts = ['dev-bridge', 'stable-dev', 'cli', PINNED_SERVER_LAUNCHER];
@@ -2345,13 +2346,16 @@ describe('pinned server ownership (HS2-9AWEX5)', () => {
     // Transition matrix: host launcher x server launcher (including older servers without one).
     for (const host of hosts)
       for (const serverLauncher of [undefined, null, 'dev-bridge', 'stable-dev', 'cli', 'unspecified']) {
-        expect(mayReplaceServer(host, serverLauncher)).toBe(true);
+        for (const pinnedHostRunning of [true, false])
+          expect(mayReplaceServer(host, serverLauncher, pinnedHostRunning)).toBe(true);
         expect(serverNeedsOwnership(host, server('x', serverLauncher))).toBe(
           host === PINNED_SERVER_LAUNCHER && typeof serverLauncher === 'string',
         );
       }
     for (const host of hosts) {
-      expect(mayReplaceServer(host, PINNED_SERVER_LAUNCHER)).toBe(host === PINNED_SERVER_LAUNCHER);
+      expect(mayReplaceServer(host, PINNED_SERVER_LAUNCHER, true)).toBe(host === PINNED_SERVER_LAUNCHER);
+      // HS2-FDTZX3: a pinned server whose host is gone is replaceable like any other.
+      expect(mayReplaceServer(host, PINNED_SERVER_LAUNCHER, false)).toBe(true);
       expect(serverNeedsOwnership(host, server('x', PINNED_SERVER_LAUNCHER))).toBe(false);
     }
     expect(serverNeedsOwnership(PINNED_SERVER_LAUNCHER, undefined)).toBe(false);
@@ -2389,6 +2393,18 @@ describe('pinned server ownership (HS2-9AWEX5)', () => {
         ),
       ).resolves.toMatchObject({ outcome: 'matched' });
     }
+  });
+
+  it('restarts a pinned server from a dev host once its pinned host is gone (HS2-FDTZX3)', async () => {
+    const dev = platform({ hostLauncher: 'dev-bridge', pinnedHostLive: () => false });
+    const result = await reconcileSelectedServerBuild(
+      '/store',
+      { instance: running, metadata: server('pinned', PINNED_SERVER_LAUNCHER) },
+      'selected',
+      dev,
+    );
+    expect(dev.restart).toHaveBeenCalledWith(running);
+    expect(result.outcome).not.toBe('deferred');
   });
 
   it('keeps reconciling between two pinned hosts as before', async () => {

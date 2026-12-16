@@ -56,6 +56,7 @@ import {
 import { isRecord, parseJson } from './json-value';
 import { hotsheetHome, type MachineHomeEnvironment, nonBlank } from './machine-home';
 import { installPeerWebSocketGateway, peerGateway } from './peer-gateway';
+import { holdPinnedHostLease } from './pinned-host-lease';
 import {
   developmentRepositoryRoot,
   LOCAL_HOST_SNAPSHOT_ENV,
@@ -755,10 +756,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     snapshot.environment,
     mcpBinaryEnvironment(developmentRepositoryRoot(), selected.HOTSHEET_SERVER_BIN),
   );
+  // HS2-FDTZX3: this pinned host protects its machine server only while it holds a live lease.
+  const releaseLease = holdPinnedHostLease(hotsheetHome());
   let server: LocalHostServer;
   try {
     server = await startLocalHost({ host, port, distRoot: snapshot.distRoot, tls });
   } catch (error) {
+    releaseLease();
     snapshot.dispose();
     throw error;
   }
@@ -782,6 +786,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const finish = async () => {
       clearTimeout(deadline);
       await clientDiscoveryCleanup.get(server)?.();
+      releaseLease();
       snapshot.dispose();
       process.exit(0);
     };

@@ -816,7 +816,7 @@ The server's life is **decoupled from any client's** (maintainer requirement,
   shutdown preserves broker-hosted terminals by default; the project-scoped destructive
   variant is `hotsheet serve --stop --kill-all-terminals`. A server launched by the pinned
   production host (`launcher` = `local-host-snapshot`) is refused by an ordinary stop and
-  needs `--force` (HS2-9AWEX5).
+  needs `--force` while that host runs (HS2-9AWEX5, HS2-FDTZX3).
 - **On iOS** there is no local server to auto-start (background-execution limits
   make an independent daemon impractical); iOS connects to a _remote_ server on a
   Mac. See [06-clients.md](06-clients.md) §6.4.
@@ -1049,7 +1049,10 @@ records.
 
 **Ownership-aware stop (HS2-9AWEX5).** `lifecycle::stop_decision` makes an explicit stop
 refuse a server whose registration names the pinned launcher `local-host-snapshot` (the
-production local host): `hotsheet-server --stop` and `hotsheet-cli serve --stop` exit non-zero
+production local host) while a pinned host holds a live owner lease (`instances/pinned-host.json`,
+`lifecycle::PinnedHostLease`: unexpired and its pid alive; HS2-FDTZX3). Once that host has exited,
+an ordinary stop stops the server and prints that its pinned production host is no longer running.
+While the host runs, `hotsheet-server --stop` and `hotsheet-cli serve --stop` exit non-zero
 without signalling, print the owner's pid and build plus the deliberate alternatives, and skip
 `--kill-all-terminals` cleanup. `--force` (which requires `--stop`) stops it anyway, for
 deliberate relaunches such as `npm run prod:rebuild`. Servers launched by `cli`,

@@ -2,7 +2,8 @@
 
 //! Real `hotsheet-server` binaries: an explicit `--stop` leaves a machine server owned by
 //! the pinned production host (`--launcher local-host-snapshot`) running unless `--force`,
-//! while servers launched by dev hosts or the CLI stop as before (HS2-9AWEX5).
+//! while servers launched by dev hosts or the CLI stop as before (HS2-9AWEX5). The protection
+//! holds only while the pinned host's lease is live (HS2-FDTZX3).
 
 use std::fs;
 use std::os::unix::process::CommandExt;
@@ -10,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use hotsheet_server::lifecycle::InstanceInfo;
+use hotsheet_server::lifecycle::{InstanceInfo, PINNED_HOST_LEASE, PinnedHostLease};
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 
 #[path = "../../test-support/first_launch.rs"]
@@ -104,6 +105,48 @@ impl Drop for Server {
     }
 }
 
+/// A stand-in pinned production host: a live process holding an unexpired lease under `home`,
+/// as `clients/web/src/local-host.ts` writes it (HS2-FDTZX3).
+struct PinnedHost(Child);
+
+impl PinnedHost {
+    fn start(home: &Path) -> Self {
+        let child = Command::new("sleep").arg("60").spawn().unwrap();
+        let expires_at_ms = u64::try_from(
+            (std::time::SystemTime::now() + Duration::from_secs(600))
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
+        let lease = PinnedHostLease {
+            pid: child.id(),
+            expires_at_ms,
+        };
+        let instances = home.join("instances");
+        fs::create_dir_all(&instances).unwrap();
+        fs::write(
+            instances.join(PINNED_HOST_LEASE),
+            serde_json::to_string(&lease).unwrap(),
+        )
+        .unwrap();
+        Self(child)
+    }
+
+    /// The host exits without removing its lease, as a crash would.
+    fn exit(&mut self) {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+impl Drop for PinnedHost {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 fn stop_command(home: &Path, store: &Path, extra: &[&str]) -> Output {
     Command::new(server_binary())
         .arg("-C")
@@ -118,6 +161,7 @@ fn stop_command(home: &Path, store: &Path, extra: &[&str]) -> Output {
 #[test]
 fn a_pinned_server_survives_an_ordinary_stop_and_stops_when_forced() {
     let mut server = Server::start("local-host-snapshot");
+    let _host = PinnedHost::start(&server.home);
     let registered = server.ready();
     for attempt in 0..2 {
         let refused = server.stop(&[]);
@@ -151,6 +195,46 @@ fn a_pinned_server_survives_an_ordinary_stop_and_stops_when_forced() {
     let after = server.stop(&[]);
     assert!(after.status.success());
     assert!(String::from_utf8_lossy(&after.stdout).contains("no running server"));
+}
+
+/// HS2-FDTZX3: once its pinned host has exited, an ordinary stop stops the server it left
+/// behind and says why.
+#[test]
+fn a_pinned_server_stops_without_force_once_its_host_has_exited() {
+    let mut server = Server::start("local-host-snapshot");
+    let mut host = PinnedHost::start(&server.home);
+    let registered = server.ready();
+    assert!(
+        !server.stop(&[]).status.success(),
+        "refused while the host runs"
+    );
+    assert!(!server.exited_within(Duration::from_millis(300)));
+    host.exit();
+    let stopped = server.stop(&[]);
+    let stdout = String::from_utf8_lossy(&stopped.stdout);
+    assert!(stopped.status.success(), "{stdout}");
+    assert!(
+        stdout.contains(&format!("pid={}", registered.pid)),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("pinned production host is no longer running"),
+        "{stdout}"
+    );
+    assert!(server.exited_within(Duration::from_secs(15)));
+}
+
+/// HS2-FDTZX3: a pinned server that never had a live host (no lease) is not protected.
+#[test]
+fn a_pinned_server_without_a_host_lease_stops_without_force() {
+    let mut server = Server::start("local-host-snapshot");
+    let stopped = server.stop(&[]);
+    assert!(
+        stopped.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
+    assert!(server.exited_within(Duration::from_secs(15)));
 }
 
 #[test]

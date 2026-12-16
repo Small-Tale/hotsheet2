@@ -964,6 +964,24 @@ it(
       expect((await machineServer(home))?.build_revision).toBe(revision);
       expect(await expectFixtureBroker(home, owned, expect)).toEqual(pinnedBroker);
       await freshOpenOnPinnedHost('after a dev rebuild', 'hs2-9awex5-pinned-after-dev-rebuild');
+
+      // (d) HS2-FDTZX3: the protection lasts only while the pinned host runs. It holds a lease
+      // naming itself; once it exits, an ordinary stop stops the server it left behind.
+      const leasePath = resolve(home, 'instances', 'pinned-host.json');
+      expect(JSON.parse(await readFile(leasePath, 'utf8')).pid).toBe(pinned.pid);
+      const pinnedExited = new Promise((resolveExit) => pinned.once('exit', resolveExit));
+      pinned.kill('SIGTERM');
+      await pinnedExited;
+      await expect(readFile(leasePath, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await machineServer(home))?.pid).toBe(owned.pid);
+      const afterOwnerExit = await run(
+        workingTreeBinaries.HOTSHEET_CLI_BIN,
+        ['serve', '-C', resolve(home, 'server-bootstrap.hs2'), '--stop'],
+        { env },
+      );
+      expect(String(afterOwnerExit.stdout)).toContain(`pid=${owned.pid}`);
+      expect(String(afterOwnerExit.stdout)).toContain('pinned production host is no longer running');
+      await expect.poll(() => machineServer(home), { timeout: 30_000 }).toBeUndefined();
     } finally {
       await browser?.close();
       for (const host of [dev, pinned]) {

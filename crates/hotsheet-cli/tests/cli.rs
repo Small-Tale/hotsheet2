@@ -336,6 +336,21 @@ fn hs2_b14hyw_control_commands_ignore_startup_owner_sentinel() {
     }))
     .unwrap();
     std::fs::write(&instance, &registration).unwrap();
+    // HS2-FDTZX3: the refusal holds only while a pinned host holds a live lease; this test
+    // process stands in for that host (and for the server, so the stop must never signal it).
+    let expires_at_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        + 600_000;
+    std::fs::write(
+        instances.join("pinned-host.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "pid": std::process::id(), "expires_at_ms": u64::try_from(expires_at_ms).unwrap()
+        }))
+        .unwrap(),
+    )
+    .unwrap();
     for _ in 0..2 {
         stop.assert().failure().stderr(
             predicate::str::contains("refusing to stop")

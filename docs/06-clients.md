@@ -1045,7 +1045,12 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   above. `server:rebuild`, `server:rebuild:release`, and `dev:rebuild` end with an ordinary
   `serve --stop`, which the server refuses for a pinned owner with a message naming its pid and
   build; `prod:rebuild` is the production host's own deliberate relaunch and passes
-  `--force`. A pinned server whose production host has exited stays protected until a forced stop.
+  `--force`. The protection lasts only while a pinned host runs (HS2-FDTZX3): the host holds an
+  owner lease, `<HOTSHEET_HOME>/instances/pinned-host.json` (`pid`, `expires_at_ms`), written at
+  start, renewed every 60 s with a 180 s lifetime, and removed on a clean exit only while it still
+  names that host. A restarted pinned host that adopts a same-build server writes its own lease.
+  A lease is live while it is unexpired and its pid runs; with no live lease, an ordinary stop stops
+  the server the host left behind (and says so), and a dev host may restart or replace it.
   That selected revision stays pinned for the host's lifetime: at startup the host copies
   its client bundle into a private snapshot under the machine home
   (`<HOTSHEET_HOME>/local-host-snapshots/host-*`) and serves from it. It launches its selected

@@ -82,6 +82,36 @@ pub fn is_pinned_launcher(launcher: Option<&str>) -> bool {
     launcher == Some(PINNED_LAUNCHER)
 }
 
+/// HS2-FDTZX3: the pinned production host's owner lease, `pinned-host.json` in the instances
+/// directory. The host (`clients/web/src/local-host.ts`) writes it at start, renews it while it
+/// runs and removes it on a clean exit; a restarted host that adopts a same-build server writes
+/// its own. A pinned server is protected only while some pinned host holds a live lease.
+pub const PINNED_HOST_LEASE: &str = "pinned-host.json";
+
+/// The lease's contents (HS2-FDTZX3): the host's pid and when the lease lapses unless renewed,
+/// in Unix milliseconds.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub struct PinnedHostLease {
+    pub pid: u32,
+    pub expires_at_ms: u64,
+}
+
+impl PinnedHostLease {
+    /// Live while its host process runs and it has not expired. The expiry bounds pid reuse after
+    /// a host crash; the pid check lets a host that exited release protection at once.
+    pub fn is_live(&self, now_ms: u64, alive: impl Fn(u32) -> bool) -> bool {
+        self.expires_at_ms > now_ms && alive(self.pid)
+    }
+}
+
+fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
 /// What an explicit `--stop` does with the registered server for a store (HS2-9AWEX5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StopDecision {
@@ -89,16 +119,24 @@ pub enum StopDecision {
     NotRunning,
     /// Signal this server.
     Stop(InstanceInfo),
-    /// The server belongs to a pinned host and `--force` was not given: leave it running.
+    /// The server belongs to a pinned host that is still running, and `--force` was not
+    /// given: leave it running.
     RefusePinned(InstanceInfo),
 }
 
-/// Decide an explicit stop. Only a pinned server without `force` is refused; a forced stop is
-/// a deliberate relaunch (for example `npm run prod:rebuild`).
-pub fn stop_decision(running: Option<InstanceInfo>, force: bool) -> StopDecision {
+/// Decide an explicit stop. Only a pinned server whose pinned host still holds a live lease
+/// (HS2-FDTZX3) is refused without `force`; a forced stop is a deliberate relaunch (for
+/// example `npm run prod:rebuild`), and a server its host left behind stops as any other.
+pub fn stop_decision(
+    running: Option<InstanceInfo>,
+    force: bool,
+    pinned_host_live: bool,
+) -> StopDecision {
     match running {
         None => StopDecision::NotRunning,
-        Some(info) if !force && is_pinned_launcher(info.launcher.as_deref()) => {
+        Some(info)
+            if !force && pinned_host_live && is_pinned_launcher(info.launcher.as_deref()) =>
+        {
             StopDecision::RefusePinned(info)
         }
         Some(info) => StopDecision::Stop(info),
@@ -110,9 +148,9 @@ pub fn pinned_stop_refusal(info: &InstanceInfo, store_path: &Path) -> String {
     format!(
         "refusing to stop the Hot Sheet server for {store}: it belongs to the pinned production \
          host (launcher={launcher} pid={pid} build={build}). Stopping it would let another host \
-         replace it with a different build. Stop the production host first, relaunch it \
-         deliberately with `npm run prod:rebuild`, or rerun with --force if that host is no \
-         longer running.",
+         replace it with a different build. Stop the production host first (an ordinary stop \
+         works once it has exited), relaunch it deliberately with `npm run prod:rebuild`, or \
+         rerun with --force.",
         store = store_path.display(),
         launcher = info.launcher.as_deref().unwrap_or("unknown"),
         pid = info.pid,
@@ -174,6 +212,19 @@ impl InstanceRegistry {
             .join(format!("{}.lock", project_id(store_path)))
     }
 
+    /// The pinned host's owner lease, when one is recorded and readable (HS2-FDTZX3).
+    pub fn pinned_host_lease(&self) -> Option<PinnedHostLease> {
+        let text = std::fs::read_to_string(self.instances_dir.join(PINNED_HOST_LEASE)).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    /// Whether a pinned host still protects its server (HS2-FDTZX3). A missing, unreadable,
+    /// expired or dead-host lease does not.
+    pub fn pinned_host_live(&self) -> bool {
+        self.pinned_host_lease()
+            .is_some_and(|lease| lease.is_live(unix_now_ms(), pid_alive))
+    }
+
     /// Find a **live** server serving `store_path`, if any. A stale file left by a crashed
     /// server (its pid no longer alive) returns `None`.
     pub fn find_instance(&self, store_path: &Path) -> Option<InstanceInfo> {
@@ -218,7 +269,11 @@ impl InstanceRegistry {
     /// left running unless `force`. Returns the decision; only [`StopDecision::Stop`]
     /// signals, and only the exact pid that was decided on.
     pub fn request_stop(&self, store_path: &Path, force: bool) -> StopDecision {
-        let decision = stop_decision(self.find_instance(store_path), force);
+        let decision = stop_decision(
+            self.find_instance(store_path),
+            force,
+            self.pinned_host_live(),
+        );
         if let StopDecision::Stop(info) = &decision
             && !signal(info.pid, "TERM")
         {
@@ -719,7 +774,8 @@ mod tests {
     }
 
     /// HS2-9AWEX5 transition matrix: (no server | unlabelled | dev launchers | pinned) ×
-    /// (force off | on). Only a pinned server without force is refused.
+    /// (force off | on) × (pinned host live | gone, HS2-FDTZX3). Only a pinned server whose
+    /// host still runs, without force, is refused.
     #[test]
     fn stop_decision_refuses_only_an_unforced_pinned_server() {
         let store = Path::new("/stores/bootstrap.hs2");
@@ -728,8 +784,11 @@ mod tests {
             build_revision: Some("source-sha256:abc".into()),
             ..info(4242, store)
         };
-        for force in [false, true] {
-            assert_eq!(stop_decision(None, force), StopDecision::NotRunning);
+        for (force, host_live) in [(false, true), (true, true), (false, false), (true, false)] {
+            assert_eq!(
+                stop_decision(None, force, host_live),
+                StopDecision::NotRunning
+            );
             for launcher in [
                 None,
                 Some("cli"),
@@ -740,18 +799,22 @@ mod tests {
             ] {
                 let running = labelled(launcher);
                 assert_eq!(
-                    stop_decision(Some(running.clone()), force),
+                    stop_decision(Some(running.clone()), force, host_live),
                     StopDecision::Stop(running),
-                    "{launcher:?} force={force}"
+                    "{launcher:?} force={force} host_live={host_live}"
                 );
             }
             let pinned = labelled(Some(PINNED_LAUNCHER));
-            let expected = if force {
+            let expected = if force || !host_live {
                 StopDecision::Stop(pinned.clone())
             } else {
                 StopDecision::RefusePinned(pinned.clone())
             };
-            assert_eq!(stop_decision(Some(pinned), force), expected);
+            assert_eq!(
+                stop_decision(Some(pinned), force, host_live),
+                expected,
+                "force={force} host_live={host_live}"
+            );
         }
         let refusal = pinned_stop_refusal(&labelled(Some(PINNED_LAUNCHER)), store);
         for expected in [
@@ -770,11 +833,125 @@ mod tests {
         );
     }
 
+    /// HS2-FDTZX3: a lease is live only while unexpired and its host process runs.
+    #[test]
+    fn pinned_host_lease_is_live_only_unexpired_with_a_running_host() {
+        let lease = PinnedHostLease {
+            pid: 7,
+            expires_at_ms: 1_000,
+        };
+        assert!(lease.is_live(999, |pid| pid == 7));
+        assert!(!lease.is_live(1_000, |_| true), "expired at its instant");
+        assert!(!lease.is_live(5_000, |_| true), "expired");
+        assert!(!lease.is_live(999, |_| false), "its host exited");
+    }
+
+    fn write_lease(registry: &InstanceRegistry, text: &str) {
+        std::fs::create_dir_all(registry.dir()).unwrap();
+        std::fs::write(registry.dir().join(PINNED_HOST_LEASE), text).unwrap();
+    }
+
+    fn lease_json(pid: u32, expires_at_ms: u64) -> String {
+        serde_json::to_string(&PinnedHostLease { pid, expires_at_ms }).unwrap()
+    }
+
+    /// HS2-FDTZX3: the registry reads the host's lease file; anything but a live lease leaves
+    /// the pinned server unprotected.
+    #[test]
+    fn pinned_host_live_reads_the_lease_file() {
+        let (_home, registry) = isolated_registry();
+        assert!(!registry.pinned_host_live(), "no lease");
+        let future = unix_now_ms() + 60_000;
+        write_lease(&registry, &lease_json(std::process::id(), future));
+        assert!(registry.pinned_host_live());
+        assert_eq!(
+            registry.pinned_host_lease(),
+            Some(PinnedHostLease {
+                pid: std::process::id(),
+                expires_at_ms: future
+            })
+        );
+        write_lease(
+            &registry,
+            &lease_json(std::process::id(), unix_now_ms() - 1),
+        );
+        assert!(!registry.pinned_host_live(), "expired");
+        let mut exited = std::process::Command::new("true").spawn().unwrap();
+        let gone = exited.id();
+        exited.wait().unwrap();
+        write_lease(&registry, &lease_json(gone, future));
+        assert!(!registry.pinned_host_live(), "host exited");
+        write_lease(&registry, "{not json");
+        assert!(!registry.pinned_host_live(), "unreadable");
+        write_lease(&registry, &lease_json(std::process::id(), future));
+        assert!(registry.pinned_host_live(), "a new lease protects again");
+    }
+
+    /// HS2-FDTZX3: once the pinned host is gone (its lease lapsed), an ordinary stop signals
+    /// the server it left behind; a new host's lease protects the next one again.
+    #[test]
+    fn request_stop_signals_a_pinned_server_whose_host_is_gone() {
+        let (_home, registry) = isolated_registry();
+        let store = tempfile::tempdir().unwrap();
+        let start = || {
+            std::process::Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .unwrap()
+        };
+        let mut host = start();
+        write_lease(&registry, &lease_json(host.id(), unix_now_ms() + 600_000));
+        let mut child = start();
+        let pinned = InstanceInfo {
+            launcher: Some(PINNED_LAUNCHER.into()),
+            ..info(child.id(), store.path())
+        };
+        let _g = registry.register_instance(&pinned, store.path()).unwrap();
+        assert_eq!(
+            registry.request_stop(store.path(), false),
+            StopDecision::RefusePinned(pinned.clone())
+        );
+        // The host exits without removing its lease (a crash): protection lapses anyway.
+        host.kill().unwrap();
+        host.wait().unwrap();
+        assert_eq!(
+            registry.request_stop(store.path(), false),
+            StopDecision::Stop(pinned)
+        );
+        child.wait().unwrap();
+
+        // A restarted host's own lease protects the server it adopts.
+        let mut adopted = start();
+        let next = InstanceInfo {
+            launcher: Some(PINNED_LAUNCHER.into()),
+            ..info(adopted.id(), store.path())
+        };
+        let _g2 = registry.register_instance(&next, store.path()).unwrap();
+        write_lease(
+            &registry,
+            &lease_json(std::process::id(), unix_now_ms() + 600_000),
+        );
+        assert_eq!(
+            registry.request_stop(store.path(), false),
+            StopDecision::RefusePinned(next.clone())
+        );
+        assert_eq!(
+            registry.request_stop(store.path(), true),
+            StopDecision::Stop(next)
+        );
+        adopted.wait().unwrap();
+    }
+
     /// HS2-9AWEX5: `request_stop` leaves a live pinned server running without force, then
     /// signals it with force; an unlabelled live server stops on an ordinary request.
     #[test]
     fn request_stop_protects_a_live_pinned_server_until_forced() {
         let (_home, registry) = isolated_registry();
+        // This test process stands in for the running pinned host (HS2-FDTZX3).
+        write_lease(
+            &registry,
+            &lease_json(std::process::id(), unix_now_ms() + 600_000),
+        );
         let store = tempfile::tempdir().unwrap();
         assert_eq!(
             registry.request_stop(store.path(), false),

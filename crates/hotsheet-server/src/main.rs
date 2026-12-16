@@ -261,6 +261,12 @@ async fn main() -> Result<()> {
             }
             StopDecision::Stop(running) => {
                 println!("stopped the running server for {}", cli.path.display());
+                if !cli.force
+                    && hotsheet_server::lifecycle::is_pinned_launcher(running.launcher.as_deref())
+                {
+                    // HS2-FDTZX3: its pinned host no longer holds a live lease.
+                    println!("  its pinned production host is no longer running");
+                }
                 println!(
                     "  pid={} launcher={} build={}",
                     running.pid,
