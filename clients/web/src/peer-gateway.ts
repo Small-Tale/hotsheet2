@@ -15,6 +15,7 @@ import type { Duplex } from 'node:stream';
 import type { MiddlewareHandler } from 'hono';
 import { WebSocket, WebSocketServer } from 'ws';
 
+import { dropHopByHopHeaders } from './hop-by-hop-headers';
 import { bootstrapServerUrl, remoteBrowserAuthRequired } from './project-bridge';
 import { closeLikeUpstream } from './ws-close-relay';
 
@@ -98,7 +99,7 @@ export const PEER_GATEWAY_PREFIXES = [
 ] as const;
 
 const PREFIXES = new Set<string>(PEER_GATEWAY_PREFIXES);
-const STRIPPED_HEADERS = ['host', 'x-hotsheet-secret', 'authorization', 'connection', 'upgrade', 'content-length'];
+const STRIPPED_HEADERS = ['host', 'x-hotsheet-secret', 'authorization'];
 
 export function isPeerGatewayPath(pathname: string): boolean {
   const first = /^\/([^/?#]+)/.exec(pathname)?.[1];
@@ -115,7 +116,7 @@ export function peerGatewayUrl(serverUrl: string, requestUrl: string): URL {
 
 /** The caller's own headers minus anything that could claim this host's machine authority. */
 export function peerGatewayHeaders(headers: Headers): Headers {
-  const forwarded = new Headers(headers);
+  const forwarded = dropHopByHopHeaders(new Headers(headers));
   for (const name of STRIPPED_HEADERS) forwarded.delete(name);
   return forwarded;
 }

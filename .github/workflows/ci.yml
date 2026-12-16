@@ -833,6 +833,7 @@ jobs:
         run: >-
           npx vitest run --project binaries
           src/remote-auth-server-integration.test.ts
+          src/remote-auth-transports.test.ts
           src/remote-auth-lifecycle-integration.test.ts
           src/checkouts-server-integration.test.ts
           src/migration-server-integration.test.ts

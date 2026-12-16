@@ -9,6 +9,7 @@ import { CHANGE_MUX_PATH } from './change-mux-bridge';
 import { spawn } from './child-process';
 import { restoreLegacyCodexHookCli } from './codex-hook-compat';
 import { assessCompatibility, type CompatibilityAssessment, type ServerCompatibility } from './compatibility';
+import { dropHopByHopHeaders } from './hop-by-hop-headers';
 import {
   type BackupGit,
   backupGit,
@@ -2243,7 +2244,7 @@ export async function watchStartupCredentialAccess(
 export async function browserAuthRequest(path: string, request: Request, owner = false): Promise<Response> {
   const store = await bootstrapStore();
   const instance = await ensureServer(store);
-  const headers = new Headers(request.headers);
+  const headers = dropHopByHopHeaders(new Headers(request.headers));
   headers.delete('host');
   headers.delete('x-hotsheet-secret');
   headers.delete('x-hotsheet-bridge-credential');
@@ -2567,7 +2568,7 @@ export async function proxyProjectRequest(
       return Response.json({ error: 'Remote server is unavailable or its approval changed.' }, { status: 503 });
     }
   }
-  const headers = new Headers(request.headers);
+  const headers = dropHopByHopHeaders(new Headers(request.headers));
   headers.delete('x-hotsheet-secret');
   // HS2-5NH6E4: only the bridge itself may ask the server for a pairing credential.
   headers.delete('x-hotsheet-bridge-credential');

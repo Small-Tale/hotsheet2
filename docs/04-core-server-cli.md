@@ -2680,7 +2680,19 @@ recover a still-valid cookie from the durable catalog. No bearer or session
 token is placed in a URL, browser storage, telemetry or logs.
 
 The remote bridge can use an explicitly selected direct HTTP, HTTPS, or mTLS
-listener. HS2-WSGZZY owns final cross-transport acceptance.
+listener. **Cross-transport acceptance (HS2-WSGZZY).** One remote-mode host is checked over real
+sockets three ways: direct HTTP, a TLS-terminating proxy that keeps the browser's Host and adds
+`X-Forwarded-*` as Tailscale Serve does, and direct TLS. Each path must:
+
+- refuse a request with no session, a spoofed machine secret, Tailscale identity headers, or a
+  forwarded loopback address;
+- pair only after host approval, and redeem once;
+- set `HttpOnly`, `SameSite=Strict` cookies that are `Secure` exactly on HTTPS;
+- refuse reads, writes and WebSockets from a missing or foreign Origin;
+- close a revoked session's open stream within 3 s.
+
+The bridge derives the CSRF token from the session cookie for a same-origin write, so the paired
+Origin is its browser-facing guard. Forwarded requests drop hop-by-hop headers (HS2-GJMDQN).
 
 **Tailscale Serve launch (HS2-747RTD).** `hotsheet-cli remote serve start|status|stop
 [--port <host port, 4175>] [--https-port <tailnet port, 443>]` is the one headless workflow

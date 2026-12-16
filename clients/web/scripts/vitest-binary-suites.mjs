@@ -19,6 +19,7 @@ export const BINARY_SUITES = [
   'src/migration-server-integration.test.ts',
   'src/remote-auth-lifecycle-integration.test.ts',
   'src/remote-auth-server-integration.test.ts',
+  'src/remote-auth-transports.test.ts',
   'src/remote-project-parity.test.ts',
   'src/remote-discovery-integration.test.ts',
 ];
