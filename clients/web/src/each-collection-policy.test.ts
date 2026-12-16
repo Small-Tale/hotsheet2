@@ -79,7 +79,8 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/hs1-job-details-dialog.tsx#Hs1JobDetailsDialog': [1, 'dialog'],
   'components/integration-policy-settings.tsx#IntegrationPolicySettings': [1, 'settings'],
   'components/job-details-body.tsx#JobDetailsBody': [3, 'dialog'],
-  'components/jobs-list.tsx#JobsList': [2, 'follow-up HS2-SXAJFJ'],
+  // HS2-SXAJFJ: at most 64 Jobs per checkout measured 3.2-3.6 ms per unrelated pass at 4x CPU.
+  'components/jobs-list.tsx#JobsList': [2, 'bounded'],
   'components/keyboard-settings.tsx#KeyboardSettings': [2, 'settings'],
   'components/milestone-dialog.tsx#MilestoneDialog': [1, 'dialog'],
   'components/milestone-inspector.tsx#stats': [1, 'bounded'],
@@ -173,9 +174,11 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   // HS2-0BGD46: 40 entries measured about 0.4 ms per template pass in jsdom and render only on this tab.
   'components/ticket-timeline.tsx#TicketTimeline': [2, 'view'],
   'components/view-navigation.tsx#ViewNavigation': [1, 'static'],
-  'components/worker-columns.tsx#WorkerCard': [1, 'follow-up HS2-SXAJFJ'],
-  'components/worker-columns.tsx#WorkerColumns': [6, 'follow-up HS2-SXAJFJ'],
-  'components/worker-columns.tsx#WorkerCoverageSummary': [1, 'follow-up HS2-SXAJFJ'],
+  // HS2-SXAJFJ: one claim per worker plus at most 128 planned rows measured 12-14 ms per unrelated
+  // pass at 4x CPU (3 ms unthrottled); tool steps no longer render the app (HS2-BWXC69).
+  'components/worker-columns.tsx#WorkerCard': [1, 'bounded'],
+  'components/worker-columns.tsx#WorkerColumns': [6, 'bounded'],
+  'components/worker-columns.tsx#WorkerCoverageSummary': [1, 'bounded'],
   // HS2-CATASJ: at most one MCP launch notice per installed AI tool.
   'features/hot-sheet-shell.tsx#HotSheetShell': [1, 'bounded'],
   'features/reader-layers-surface.tsx#readerLayersSurfaceProps': [1, 'bounded'],

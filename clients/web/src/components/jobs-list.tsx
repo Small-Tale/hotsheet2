@@ -25,7 +25,7 @@ export function JobsList({ projectId, state, now, presentation = 'row', selectab
     return <></>;
   const groups = groupJobsByRun(state.page?.jobs ?? []);
   // HS2-0NYXW7: per-commit CI watches on one run read as one Job, led by the newest.
-  // Mapped, not a keyed each(), until HS2-SXAJFJ measures the list's pass cost (HS2-7PRNC5).
+  // Mapped, not a keyed each(): at most 64 Jobs measured a few ms per pass (HS2-SXAJFJ, HS2-7PRNC5).
   const rows = groups.map(({ lead, members }) => (
     <JobSummary
       projectId={projectId}

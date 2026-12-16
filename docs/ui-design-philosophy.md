@@ -246,7 +246,8 @@ Kerf closed KF-46KCJQ as works-as-designed instead of adding a memoized subtree 
   `file#function` with its count and one of those reasons, or a `follow-up HS2-…` slug. A new
   site fails the test until it gets an `each()` or a recorded reason.
 - Open conversions: the AI conversation transcript (HS2-P5FKWX), ticket notes, timeline and
-  attachments (HS2-0BGD46), and the Workers columns and Jobs list (HS2-SXAJFJ). Kerf's `each()`
+  attachments (HS2-0BGD46). The Workers columns and Jobs list were measured and stay `.map()` as
+  `bounded` by their caps (HS2-SXAJFJ, docs/22-ui-responsiveness-profile.md). Kerf's `each()`
   replaces a changed row's node instead of morphing it (KF-QA5GRS), so a keyed row that changes
   every pass, or that holds focus, needs measuring and focus checks before it converts.
 

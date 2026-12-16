@@ -790,8 +790,8 @@ top-30 cutoff (54-57 ms). It did not ship:
 - Replacing rows still lost focus on a selected message and broke the composer's clearance after a
   turn in the conversation Playwright suites.
 
-HS2-P5FKWX implements the transcript conversion below, and HS2-SXAJFJ covers the Workers
-columns and Jobs list. HS2-0BGD46 measured 40 timeline entries at about 0.4 ms per
+HS2-P5FKWX implements the transcript conversion below. HS2-SXAJFJ measured the Workers columns
+and Jobs list and kept them on `.map()` as bounded (see its section below). HS2-0BGD46 measured 40 timeline entries at about 0.4 ms per
 jsdom template pass. The timeline renders only on its own tab and keeps its existing renderer.
 
 ### Ticket notes during a streamed turn (HS2-0BGD46)
@@ -876,6 +876,43 @@ values are sampled inclusive CPU over each run.
 `ai-conversation-keyed-rows.dom.test.ts` pins stable history across a draft change and an equal
 rebuild, focus after message selection and disclosure, and the same latest response element across
 turn completion. The real drawer and dialog tests cover selection and composer clearance.
+
+## Workers columns and Jobs list per unrelated pass (HS2-SXAJFJ)
+
+HS2-7PRNC5's collection inventory left two view-scoped collections on plain `.map()`. They are
+`WorkerColumns`, every worker's grouped tickets, and `JobsList`, the Job groups. While the Workers
+view or a Jobs list is open, every app pass rebuilds and morphs them.
+
+Measured 2026-12-10 with the opt-in `tests/collection-pass-profile.spec.ts`
+(`HOTSHEET_TYPING_PROFILE=1`), on the Vite dev build in real Chromium. The spec mounts the
+production component with synthetic data next to one unrelated signal. It then times 60 passes
+that change only that signal, the shape of an AI turn's tool step (HS2-BWXC69), after one warm-up
+run. Each time is the synchronous render plus morph. The empty baseline is 0.0-0.1 ms.
+
+| View (per pass)                                 | DOM nodes | 4x CPU p50 / p90  | 1x CPU p50 / p90 |
+| ----------------------------------------------- | --------- | ----------------- | ---------------- |
+| Workers 6 x 3 (realistic)                       | 809       | 2.3 / 3.0 ms      | 0.5 / 0.8 ms     |
+| Workers 12 x 10                                 | 4,721     | 10.7 / 12.8 ms    | 2.5 / 3.0 ms     |
+| Workers 16 x 9 (about the next-plan cap)        | 5,701     | 12.0-13.7 / 15 ms | 2.9 / 3.2 ms     |
+| Workers 20 x 20 (beyond the cap, not reachable) | 15,265    | 30.8 / 32.2 ms    | 7.1 / 7.3 ms     |
+| Jobs 8 (realistic)                              | 125       | 0.6 / 1.0 ms      | 0.1 / 0.2 ms     |
+| Jobs 64 (per-checkout cap)                      | 965       | 3.2-3.6 / 4.4 ms  | 0.8 / 1.0 ms     |
+
+Both collections have caps:
+
+- Jobs: a checkout keeps at most 64 Jobs (`max_jobs` in `crates/hotsheet-jobs/src/store.rs`).
+- Workers: tickets come from one claim per worker plus the coordinator's next plan, which holds at
+  most 128 rows (`MAX_PLAN` in `crates/hotsheet-coordination/src/coordination/next_plan.rs`).
+
+At realistic sizes, either costs a few milliseconds a pass at 4x and under 1 ms unthrottled. At
+their caps the Jobs list stays under 5 ms at 4x. The Workers view reaches about 12-14 ms at 4x
+(3 ms unthrottled). That is close to what the 400-row ticket list cost before HS2-49RW6Q.
+
+Since HS2-BWXC69, tool steps no longer render the app, so a streaming turn rarely makes these
+passes. The decision is to keep both on `.map()`, recorded as bounded (Jobs ≤ 64, Workers ≤ 128
+planned plus one claim per worker). A keyed `each()` would also replace a changed row's node
+(KF-QA5GRS) inside a view that keeps a selected ticket. Re-run the spec if the plan cap rises or
+the Workers view starts rendering on frequent events.
 
 ## Server CPU on the maintainer host (HS2-MWZWGZ)
 
