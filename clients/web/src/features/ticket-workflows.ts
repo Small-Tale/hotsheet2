@@ -284,7 +284,10 @@ export interface TicketWorkflowDependencies {
    */
   contextTicketRows?: (projectId: string) => WireTicketRow[];
   /** HS2-9WXBGF: a bulk change touched context rows; reload them, since local edits skip the change stream. */
-  contextTicketRowsChanged?: (project: Project) => void;
+  contextTicketRowsChanged?: (project: Project, keys: ReadonlySet<string>) => void;
+  /** HS2-HJC6ZW: selection keys the open view shows outside the list (Workers' tickets), kept when a
+   * change prunes the selection to visible rows. */
+  viewOnlySelectionKeys?: () => ReadonlySet<string>;
   projectTicketCounts: (projectId: string) => CheckoutTicketCounts;
   suppressBulkTicketMotion: (count: number) => void;
   beginBulkBoardRefill: (
@@ -477,6 +480,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     projectTabTicketRows,
     contextTicketRows,
     contextTicketRowsChanged,
+    viewOnlySelectionKeys,
     projectTicketCounts,
     suppressBulkTicketMotion,
     beginBulkBoardRefill,
@@ -1543,7 +1547,11 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   function pruneSelectionForCurrentView() {
     const projectId = project()?.id;
     pruneSelectionSavingEdits({
-      visibleSelection: () => selectionVisibleInView(tickets.value, selectedTicketKeys.value, selectedView.value),
+      visibleSelection: () => {
+        const shown = viewOnlySelectionKeys?.();
+        const listed = new Set(selectionVisibleInView(tickets.value, selectedTicketKeys.value, selectedView.value));
+        return selectedTicketKeys.value.filter((key) => listed.has(key) || shown?.has(key));
+      },
       selectedKeys: () => selectedTicketKeys.value,
       selectedTicketKey: () => selectedTicket.value?.qualified_id,
       flushSelectedTicketEdits,
@@ -1776,7 +1784,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       updateProgress?.finish();
       releaseRefresh();
       if (contextTicketRows?.(current.id).some((row) => keys.has(row.qualified_id)))
-        contextTicketRowsChanged?.(current);
+        contextTicketRowsChanged?.(current, keys);
       await finishBulkBoardRefill(current.id);
     }
   }

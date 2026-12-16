@@ -2997,6 +2997,15 @@ export async function startHotSheetWebClient() {
     const milestone = milestoneWorkspace.selectedMilestone(projectId);
     return milestone ? Object.values(milestoneMemberRows.rowsFor(projectId, milestone.id) ?? {}) : [];
   };
+  /** Rows ticket actions resolve beyond the loaded list: an inspected milestone's members and, in
+   * Workers, the worker tickets' loaded details, so the selected worker ticket's Up Next and More
+   * actions act on it by its qualified id (HS2-HJC6ZW). */
+  const ticketActionContextRows = (projectId: string): WireTicketRow[] => {
+    const rows = milestoneContextRows(projectId);
+    return viewMode.value === 'workers' && project()?.id === projectId
+      ? [...rows, ...Object.values(workerDetails.value).filter((ticket) => ticket !== undefined)]
+      : rows;
+  };
   const advisoryClaimResource = createAdvisoryClaimResource(api);
   // Created on first advisory use, never at startup: a page whose random source fails must
   // still boot and show its other surfaces (HS2-2MZWZT broke HS2-3ZBQDG by minting it eagerly).
@@ -6582,9 +6591,12 @@ export async function startHotSheetWebClient() {
     ticketSnapshot,
     visibleTickets,
     projectTabTicketRows,
-    contextTicketRows: milestoneContextRows,
-    contextTicketRowsChanged: (target) => {
+    contextTicketRows: ticketActionContextRows,
+    viewOnlySelectionKeys: () => new Set(viewMode.value === 'workers' ? Object.keys(workerDetails.value) : []),
+    contextTicketRowsChanged: (target, keys) => {
       milestoneMemberRows.reload(target);
+      if (project()?.id === target.id)
+        for (const key of keys) if (workerDetails.value[key]) workerDetailRefresh?.reload(key);
     },
     projectTicketCounts,
     suppressBulkTicketMotion,
@@ -7883,7 +7895,7 @@ export async function startHotSheetWebClient() {
     tickets,
     contextTicketRows: () => {
       const current = project();
-      return current ? milestoneContextRows(current.id) : [];
+      return current ? ticketActionContextRows(current.id) : [];
     },
     ticketGroups: () => ticketGroups.groups(),
     ticketGroupName: (group) => ticketGroups.displayName(group),
@@ -9564,7 +9576,7 @@ export async function startHotSheetWebClient() {
     tickets,
     contextTicketRows: () => {
       const current = project();
-      return current ? milestoneContextRows(current.id) : [];
+      return current ? ticketActionContextRows(current.id) : [];
     },
     openNotWorking,
     openTicketClose,

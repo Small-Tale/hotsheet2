@@ -46,6 +46,10 @@ export function createWorkerTicketRefresh(options: {
       desired.set(qualifiedId, cursor);
       void refresh(qualifiedId);
     },
+    /** Re-read a ticket after a local change without a new worker cursor (HS2-HJC6ZW). */
+    reload(qualifiedId: string) {
+      if (!disposed) void refresh(qualifiedId);
+    },
     /** In-flight reads retry after the write barrier settles, even without another worker cursor. */
     invalidate() {
       mutationGeneration += 1;

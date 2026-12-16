@@ -586,6 +586,14 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   A ticket whose details are not loaded keeps its place after the sorted ones. Workers
   remembers its own sort (default Recently Updated, newest first) beside List's and
   Columns', and re-sorting re-renders the loaded columns without a refetch.
+  **Selection actions (HS2-HJC6ZW).** With a Workers ticket selected, the toolbar's
+  Up Next star and More (…) actions, and the star in the narrow overflow menu, act
+  on that ticket as they do in List and Columns. The star shows and toggles its Up
+  Next state. More opens the same selected-ticket menu, with no worker launch, stop,
+  or message entries. Both are disabled with no selection, and an unsupported source
+  keeps its disabled reason. The selection resolves by source-qualified id, so a
+  slug shared across sources acts only on the selected ticket. A change keeps the
+  selection and re-reads that ticket's details.
   **Search (HS2-N7T4HV).** The workspace ticket search, with the same field, syntax,
   and help as List and Columns, is enabled on Workers in the toolbar and the overflow
   menu. Its query filters the tickets inside each worker group and updates each group's

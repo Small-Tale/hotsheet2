@@ -36,6 +36,37 @@ function owner() {
   return { barrier, load, publish, refresh };
 }
 
+describe('HS2-HJC6ZW worker detail reload after a local change', () => {
+  it('re-reads without a new cursor, after the write barrier, and not once disposed', async () => {
+    const { barrier, load, publish, refresh } = owner();
+    load.mockResolvedValue(ticket());
+    refresh.request('other:01', 'c1');
+    await vi.waitFor(() => {
+      expect(publish).toHaveBeenCalledTimes(1);
+    });
+    // A local write is in flight: the reload waits for it before reading.
+    const release = barrier.begin();
+    load.mockResolvedValue(ticket('other:01', 'starred'));
+    refresh.reload('other:01');
+    await Promise.resolve();
+    expect(load).toHaveBeenCalledTimes(1);
+    release();
+    await vi.waitFor(() => {
+      expect(publish).toHaveBeenLastCalledWith(ticket('other:01', 'starred'));
+    });
+    expect(load).toHaveBeenCalledTimes(2);
+    // Reloading again re-reads again; after dispose nothing reads.
+    refresh.reload('other:01');
+    await vi.waitFor(() => {
+      expect(load).toHaveBeenCalledTimes(3);
+    });
+    refresh.dispose();
+    refresh.reload('other:01');
+    await Promise.resolve();
+    expect(load).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('HS2-J118P3 authoritative worker detail publication', () => {
   it('publishes changed cursors once and does not request on idle repeated snapshots', async () => {
     const { load, publish, refresh } = owner();

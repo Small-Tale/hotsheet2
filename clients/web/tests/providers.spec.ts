@@ -956,6 +956,103 @@ test('sorts the tickets inside each Workers group from the toolbar and overflow 
   await expect.poll(order).toEqual(['git-local:WSB', 'git-local:WSC', 'git-local:WSA']);
 });
 
+test('stars and opens More for the selected Workers ticket by its qualified id at wide and narrow widths (HS2-HJC6ZW)', async ({
+  page,
+}) => {
+  await mockProject(page);
+  await page.setViewportSize({ width: 1440, height: 844 });
+  // Two worker tickets that share a slug stay distinct by their source-qualified ids.
+  await mockWorkerColumnTickets(page, [
+    { id: 'WUA', title: 'Alpha worker ticket', priority: 'high', updated_at: '2026-10-30T01:00:03Z' },
+    { id: 'WUB', title: 'Bravo worker ticket', priority: 'high', updated_at: '2026-10-30T01:00:02Z' },
+  ]);
+  const upNext = new Map<string, boolean>();
+  for (const id of ['WUA', 'WUB'])
+    await page.route(`**/checkouts/demo-checkout/tickets/git-local%3A${id}`, (route) =>
+      route.fulfill({
+        json: {
+          store: 'git-local',
+          ...full,
+          id,
+          native_id: id,
+          qualified_id: `git-local:${id}`,
+          slug: 'HS2-SAME',
+          title: id === 'WUA' ? 'Alpha worker ticket' : 'Bravo worker ticket',
+          status: 'started',
+          up_next: upNext.get(id) ?? false,
+        },
+      }),
+    );
+  const batches: Array<Array<Record<string, unknown>>> = [];
+  await page.route('**/checkouts/demo-checkout/batch', async (route) => {
+    const updates = (route.request().postDataJSON() as { updates: Array<Record<string, unknown>> }).updates;
+    batches.push(updates);
+    for (const update of updates)
+      if (typeof update.up_next === 'boolean') upNext.set(String(update.id).replace(/^git-local:/, ''), update.up_next);
+    await route.fulfill({
+      json: updates.map((update) => {
+        const id = String(update.id).replace(/^git-local:/, '');
+        return {
+          store: 'git-local',
+          ...full,
+          id,
+          native_id: id,
+          qualified_id: `git-local:${id}`,
+          slug: 'HS2-SAME',
+          status: 'started',
+          up_next: upNext.get(id) ?? false,
+          concurrency_token: 'committed',
+        };
+      }),
+    });
+  });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Workers' }).click();
+  const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]'),
+    star = toolbar.getByRole('button', { name: 'Toggle Up Next for Selected Tickets' }),
+    more = toolbar.getByRole('button', { name: 'More Actions for Selected Tickets' }),
+    cards = page.locator('.worker-columns [data-worker-ticket]'),
+    bravo = page.locator('.worker-columns [data-worker-ticket="git-local:WUB"]');
+  await expect(cards).toHaveCount(2);
+  // Nothing selected: both selection actions are off.
+  await expect(star).toBeDisabled();
+  await expect(more).toBeDisabled();
+  await bravo.getByRole('option').click();
+  await expect(bravo.getByRole('option')).toHaveAttribute('aria-selected', 'true');
+  await expect(star).toBeEnabled();
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await expect(more).toBeEnabled();
+  await star.click();
+  await expect.poll(() => batches.length).toBe(1);
+  // Only the selected ticket changes: resolved by its qualified id, not the shared slug, and sent
+  // with its native id like a List Up Next change.
+  expect(batches[0].map((update) => update.id)).toEqual(['WUB']);
+  expect(batches[0][0].up_next).toBe(true);
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  // More opens the selected-ticket menu: the List and Columns ticket actions, no worker controls.
+  await more.click();
+  const menu = page.getByRole('menu', { name: 'Ticket Actions' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Change Status' })).toBeVisible();
+  for (const control of ['Launch', 'Stop Worker', 'Message'])
+    await expect(menu.getByRole('menuitem', { name: control })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  // The narrow overflow menu offers the same toggle, enabled for the selection, and turns it off again.
+  await page.setViewportSize({ width: 1024, height: 700 });
+  const overflow = toolbar.locator('[data-workspace-overflow]');
+  await expect(overflow).toBeVisible();
+  await overflow.getByRole('button', { name: 'More Workspace Controls' }).click();
+  const overflowStar = overflow.locator('[data-workspace-overflow-action="toggle-selected-up-next"]');
+  await expect(overflowStar).toBeEnabled();
+  await overflowStar.click();
+  await expect.poll(() => batches.length).toBe(2);
+  expect(batches[1]).toMatchObject([{ id: 'WUB', up_next: false }]);
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('filters the Workers columns with the workspace ticket search at wide and narrow widths (HS2-N7T4HV)', async ({
   page,
 }) => {

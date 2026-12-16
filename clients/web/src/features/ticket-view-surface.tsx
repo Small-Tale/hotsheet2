@@ -158,8 +158,9 @@ export function createTicketViewSurface(dependencies: TicketViewSurfaceDependenc
     if (menu) {
       // HS2-9WXBGF: a menu opened on an inspector card acts on that ticket alone, which the ticket
       // list may not have loaded; the selection and list-only entries do not apply to it.
+      // Workers' selected ticket is a context row too, so its More menu finds it (HS2-HJC6ZW).
       const standalone = menu.qualifiedId !== undefined,
-        rows = standalone ? withContextRows(tickets.value, dependencies.contextTicketRows?.() ?? []) : tickets.value,
+        rows = withContextRows(tickets.value, dependencies.contextTicketRows?.() ?? []),
         // Menu targets are selection keys (source-qualified ids), never bare slugs (HS2-0SB96H).
         ticket = rows.find((item) => item.qualified_id === menu.ticketKey),
         keys = !standalone && selectedTicketKeys.value.length ? selectedTicketKeys.value : [menu.ticketKey],

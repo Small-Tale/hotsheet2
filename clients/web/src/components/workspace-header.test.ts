@@ -157,7 +157,36 @@ describe('WorkspaceHeader', () => {
     },
   );
 
-  it('HS2-YCYXQ3 enables the Workers sort in the toolbar and overflow, without Status or selection actions', () => {
+  it('HS2-HJC6ZW enables the Workers selection actions for a selected ticket, in the toolbar and overflow', () => {
+    const selectionButtons = (markup: string) =>
+        markup.match(/<button[^>]*data-action="(?:toggle-selected-up-next|open-selected-ticket-actions)"[^>]*>/g) ?? [],
+      overflowStar = (markup: string) =>
+        /<button[^>]*data-workspace-overflow-action="toggle-selected-up-next"[^>]*>/.exec(markup)?.[0] ?? '',
+      selected = String(
+        WorkspaceControls({ mode: 'workers', selectedTicketCount: 1, selectedTicketsUpNextEligible: true }),
+      );
+    expect(selectionButtons(selected)).toHaveLength(2);
+    for (const button of selectionButtons(selected)) expect(button).not.toMatch(/\sdisabled/);
+    expect(overflowStar(selected)).not.toMatch(/\sdisabled|aria-disabled="true"/);
+    // No selection, an immutable source and an unavailable project each turn them off.
+    for (const markup of [
+      String(WorkspaceControls({ mode: 'workers', selectedTicketCount: 0, selectedTicketsUpNextEligible: true })),
+      String(WorkspaceControls({ mode: 'workers', unavailableReason: 'Offline', selectedTicketCount: 1 })),
+    ])
+      for (const button of selectionButtons(markup)) expect(button).toMatch(/\sdisabled/);
+    const immutable = String(
+      WorkspaceControls({
+        mode: 'workers',
+        selectedTicketCount: 1,
+        selectedTicketsUpNextEligible: true,
+        selectedTicketsMutable: false,
+      }),
+    );
+    expect(selectionButtons(immutable)[0]).toMatch(/\sdisabled/);
+    expect(selectionButtons(immutable)[1]).not.toMatch(/\sdisabled/);
+  });
+
+  it('HS2-YCYXQ3 enables the Workers sort in the toolbar and overflow, without Status', () => {
     const markup = String(
         WorkspaceControls({ mode: 'workers', sort: 'title', sortDirection: 'ascending', selectedTicketCount: 1 }),
       ),
@@ -174,11 +203,6 @@ describe('WorkspaceHeader', () => {
       'title',
     ]);
     for (const item of sortItems) expect(item).not.toMatch(/\sdisabled|aria-disabled="true"/);
-    // The selection actions keep their own ticket; they stay disabled on Workers.
-    expect(
-      (toolbar.match(/disabled[^>]*data-action="(?:toggle-selected-up-next|open-selected-ticket-actions)"/g) ?? [])
-        .length,
-    ).toBe(2);
     // An unavailable project still disables the Workers sort.
     expect(String(WorkspaceControls({ mode: 'workers', unavailableReason: 'Offline' }))).toMatch(
       /<kui-select[^>]*name="workspace-sort"[^>]*disabled/,

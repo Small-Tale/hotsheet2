@@ -467,9 +467,11 @@ export function WorkspaceControls({
   const searchDisabled =
     unavailable || (projectActionsDisabled && !guidanceSearch && mode !== 'workers') || mode === 'orchestration';
   const visibleSearchOpen = searchOpen && !searchDisabled;
-  // Workers sorts the tickets inside each worker group (HS2-YCYXQ3); its selection actions stay off.
-  const sortDisabled = projectActionsDisabled && !(mode === 'workers' && !unavailable);
-  const selectedActionsDisabled = projectActionsDisabled || selectedTicketCount === 0;
+  // Workers sorts the tickets inside each worker group (HS2-YCYXQ3), and its selected ticket takes the
+  // same Up Next and More actions as List and Columns (HS2-HJC6ZW).
+  const workersActive = mode === 'workers' && !unavailable;
+  const sortDisabled = projectActionsDisabled && !workersActive;
+  const selectedActionsDisabled = (projectActionsDisabled && !workersActive) || selectedTicketCount === 0;
   const ticketActionsDisabled = selectedActionsDisabled || !selectedTicketsMutable;
   // Columns and Workers have no Status sort: a column is a status, and worker tickets are all Started.
   const visibleSortOptions =
