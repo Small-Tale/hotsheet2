@@ -81,3 +81,8 @@ export function showsStaleSourceNotice(
 ): assessment is CompatibilityAssessment {
   return isStaleSourceOnly(assessment) && !dismissed.includes(staleSourceNoticeKey(assessment!));
 }
+
+/** Re-read the dismissed stale-source notices from storage, as at import (HS2-K40115). */
+export function resetStaleSourceNoticeState(): void {
+  staleSourceNoticeDismissed.value = readDismissed(browserStorage());
+}

@@ -10,6 +10,7 @@ import {
   computeServerBusyBarCount,
   describeServerRequest,
   endServerRequest,
+  resetServerBusy,
   serverBusy,
   serverBusyMessage,
   serverInFlightCount,
@@ -183,5 +184,29 @@ describe('serverBusyMessage', () => {
       /\.server-busy-message \{[^}]*color: var\(--hs-ticket-state-up-next-on\);[^}]*background: var\(--hs-ticket-state-up-next\);/,
     );
     expect(css).not.toContain('--wa-color-warning-on-normal');
+  });
+});
+
+describe('resetServerBusy (HS2-K40115)', () => {
+  it('returns to idle at once and cancels the pending idle linger', () => {
+    vi.useFakeTimers();
+    try {
+      beginServerRequest('Loading tickets');
+      endServerRequest();
+      beginServerRequest('Saving');
+      resetServerBusy();
+      expect(serverInFlightCount()).toBe(0);
+      expect(serverBusy.value).toBe(false);
+      expect(serverBusyMessage.value).toBe('');
+      beginServerRequest('Again');
+      vi.advanceTimersByTime(1000);
+      expect(serverBusy.value).toBe(true);
+      endServerRequest();
+      vi.advanceTimersByTime(1000);
+      expect(serverBusy.value).toBe(false);
+    } finally {
+      resetServerBusy();
+      vi.useRealTimers();
+    }
   });
 });

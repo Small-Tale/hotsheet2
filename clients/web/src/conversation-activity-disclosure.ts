@@ -34,3 +34,8 @@ export function toggleActivityGroup(connectionId: string | undefined, groupId: s
 export function activityGroupExpanded(connectionId: string | undefined, groupId: string): boolean {
   return expandedActivityGroups.value.has(activityGroupKey(connectionId, groupId));
 }
+
+/** Collapse every activity group again (HS2-K40115). */
+export function resetActivityGroupDisclosure(): void {
+  expandedActivityGroups.value = new Set();
+}

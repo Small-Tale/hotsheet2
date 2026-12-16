@@ -4,6 +4,7 @@ import {
   activityGroupExpanded,
   activityGroupKey,
   expandedActivityGroups,
+  resetActivityGroupDisclosure,
   toggleActivityGroup,
   toggledActivityGroups,
 } from './conversation-activity-disclosure';
@@ -40,5 +41,14 @@ describe('conversation activity disclosure (HS2-Y3SGH3)', () => {
     expect([...before]).toEqual([activityGroupKey('c', 'x')]);
     expect(after.has(activityGroupKey('c', 'y'))).toBe(true);
     expect(toggledActivityGroups(after, activityGroupKey('c', 'x')).has(activityGroupKey('c', 'x'))).toBe(false);
+  });
+});
+
+describe('resetActivityGroupDisclosure (HS2-K40115)', () => {
+  it('collapses every expanded group', () => {
+    toggleActivityGroup('connection', 'group');
+    expect(expandedActivityGroups.value.size).toBe(1);
+    resetActivityGroupDisclosure();
+    expect(expandedActivityGroups.value.size).toBe(0);
   });
 });

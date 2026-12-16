@@ -493,6 +493,15 @@ The UX demo catalog uses the same scope for its delegated listeners (HS2-J26QXQ)
 group teardowns into one page-lifetime teardown that the runtime returns as
 `disposeInteractions`, so no delegate disposer is discarded (HS2-NZT3MT).
 
+Every module-scope signal has a reset (HS2-K40115). A `signal(...)` declared at the top
+level of a web module is created at import and outlives every mount and test, so the module
+exports `reset*` functions that, together, assign each such signal its import state (storage-backed
+preferences are read again). `clients/web/src/signal-reset-policy.test.ts` enforces this structurally.
+Signals created inside the application runtime or a feature controller factory are reset by
+construction, and project switches restore them through `activateOpenProject` and
+`createProjectTeardown`. Entry modules (`main.tsx`) and the `/ux-demo` route are exempt, each with a
+pinned reason.
+
 Delegated selectors are Kerf `attr()`/`action()` specs, never literal `[name="value"]`
 strings. Each interaction domain owns one module under `src/interaction-attrs/`
 (for example `PROJECT_LIFECYCLE_ACTIONS` for `data-action` values and

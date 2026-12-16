@@ -44,6 +44,12 @@ modules) and rejects any reachable Node built-in or Node-only package with its i
 chain; a synthetic fixture covers static, multi-line, re-export, lazy and worker edges
 and type-only imports.
 
+HS2-K40115: `clients/web/src/signal-reset-policy.test.ts` parses non-test web source and
+requires each top-level `signal(...)` to be assigned by one of its module's exported `reset*`
+functions, with pinned `entry` and `demo` exemptions that must stay current. A synthetic sample
+covers exported, private, `let`, multi-declarator and function-scoped signals. Each new reset has a
+sibling unit test that changes the signal and restores its import state.
+
 HS2-7PRNC5: `clients/web/src/each-collection-policy.test.ts` pins every JSX `.map()`
 collection in non-test `.tsx` source per `file#function`, with its exact count and a reason
 code or a `follow-up HS2-…` slug, and requires that slug at the follow-up site. A synthetic

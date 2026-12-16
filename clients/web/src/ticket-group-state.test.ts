@@ -1,11 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   collapsedTicketGroupKeys,
   collapsedTicketGroups,
+  projectGroupRegistrySync,
   projectTicketGroupName,
   projectTicketGroups,
   readCollapsedTicketGroups,
+  resetTicketGroupState,
   resetTicketGroupSurfaces,
   TICKET_GROUP_BUSY_REASON,
   ticketGroupBusyReason,
@@ -13,7 +15,10 @@ import {
   ticketGroupDialog,
   ticketGroupDropTarget,
   ticketGroupMatchesSearch,
+  ticketGroupMergeDialog,
+  ticketGroupOperation,
   ticketGroupSearchNames,
+  ticketGroupSettingsByProject,
   toggleTicketGroupCollapsed,
 } from './ticket-group-state';
 
@@ -143,5 +148,39 @@ describe('ticketGroupBusyReason (HS2-1S8MTK)', () => {
     expect(ticketGroupBusyReason({ projectId: 'alpha', title: 'Deleting x' }, 'beta')).toBe(
       'Wait for the group change in another project to finish.',
     );
+  });
+});
+
+describe('resetTicketGroupState (HS2-K40115)', () => {
+  it('returns every group signal to its import state, rereading collapse preferences', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null });
+    try {
+      stored.set('hotsheet.ticket-groups.collapsed', JSON.stringify(['p\u0000all\u0000g']));
+      collapsedTicketGroups.value = new Set(['other']);
+      ticketGroupDropTarget.value = { projectId: 'p', group: 'g' } as unknown as typeof ticketGroupDropTarget.value;
+      ticketGroupDialog.value = { projectId: 'p' } as unknown as typeof ticketGroupDialog.value;
+      projectTicketGroups.value = { p: [] };
+      projectGroupRegistrySync.value = { p: {} } as unknown as typeof projectGroupRegistrySync.value;
+      ticketGroupSettingsByProject.value = { p: {} };
+      ticketGroupMergeDialog.value = { busy: true } as unknown as typeof ticketGroupMergeDialog.value;
+      ticketGroupOperation.value = { projectId: 'p', groupIds: [] } as unknown as typeof ticketGroupOperation.value;
+
+      resetTicketGroupState();
+
+      expect([...collapsedTicketGroups.value]).toEqual(['p\u0000all\u0000g']);
+      expect(ticketGroupDropTarget.value).toBeUndefined();
+      expect(ticketGroupDialog.value).toBeUndefined();
+      expect(projectTicketGroups.value).toEqual({});
+      expect(projectGroupRegistrySync.value).toEqual({});
+      expect(ticketGroupSettingsByProject.value).toEqual({});
+      expect(ticketGroupMergeDialog.value).toBeUndefined();
+      expect(ticketGroupOperation.value).toBeUndefined();
+      stored.delete('hotsheet.ticket-groups.collapsed');
+      resetTicketGroupState();
+      expect(collapsedTicketGroups.value.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

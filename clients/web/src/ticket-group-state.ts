@@ -187,3 +187,20 @@ export function resetTicketGroupSurfaces(): void {
   ticketGroupDialog.value = undefined;
   if (!ticketGroupMergeDialog.value?.busy) ticketGroupMergeDialog.value = undefined;
 }
+
+/**
+ * Return every module-scope group signal to its initial state: collapse preferences re-read from
+ * storage, no cached groups, sync, settings or running operation, and no open surface (HS2-K40115).
+ * Unlike `resetTicketGroupSurfaces`, this also drops a busy merge dialog. It is for tests and a
+ * client that lost its server, not for view changes.
+ */
+export function resetTicketGroupState(): void {
+  collapsedTicketGroups.value = readCollapsedTicketGroups(browserStorage());
+  ticketGroupDropTarget.value = undefined;
+  ticketGroupDialog.value = undefined;
+  projectTicketGroups.value = {};
+  projectGroupRegistrySync.value = {};
+  ticketGroupSettingsByProject.value = {};
+  ticketGroupMergeDialog.value = undefined;
+  ticketGroupOperation.value = undefined;
+}

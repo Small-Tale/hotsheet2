@@ -6,6 +6,7 @@ import {
   isTicketDropTarget,
   markTicketDropTarget,
   NEW_TICKET_LAUNCHER_DROP_KEY,
+  resetTicketDropTarget,
   ticketDropTarget,
   viewTicketDropKey,
 } from './ticket-drop-target';
@@ -42,5 +43,14 @@ describe('ticketDropTarget (HS2-G8EK08)', () => {
     clearTicketDropTarget();
     markTicketDropTarget('column:completed');
     expect(ticketDropTarget.value).toBe('column:completed');
+  });
+});
+
+describe('resetTicketDropTarget (HS2-K40115)', () => {
+  it('clears the marked ticket', () => {
+    markTicketDropTarget('key');
+    expect(ticketDropTarget.value).toBe('key');
+    resetTicketDropTarget();
+    expect(ticketDropTarget.value).toBeUndefined();
   });
 });

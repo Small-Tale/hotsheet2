@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clientUpdateAvailable,
@@ -8,6 +8,7 @@ import {
   dismissClientUpdateNotice,
   hostClientBuild,
   noteHostClientBuild,
+  resetClientUpdateNoticeState,
   showsClientUpdateNotice,
 } from './client-update-notice';
 
@@ -93,4 +94,24 @@ it('keeps protocol notices separate by project route and channel (HS2-WY8QZX)', 
   expect(notices.requiresRebuild('/peer')).toBe(true);
   notices.report('/peer', 'tickets', false);
   expect(notices.requiresRebuild('/peer')).toBe(false);
+});
+
+describe('resetClientUpdateNoticeState (HS2-K40115)', () => {
+  it('forgets the host build and rereads the stored dismissal', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null });
+    try {
+      hostClientBuild.value = 'served';
+      clientUpdateNoticeDismissed.value = 'stale';
+      stored.set('hotsheet.client-update-notice.dismissed', 'stored');
+      resetClientUpdateNoticeState();
+      expect(hostClientBuild.value).toBeUndefined();
+      expect(clientUpdateNoticeDismissed.value).toBe('stored');
+      stored.delete('hotsheet.client-update-notice.dismissed');
+      resetClientUpdateNoticeState();
+      expect(clientUpdateNoticeDismissed.value).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

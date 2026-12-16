@@ -17,3 +17,8 @@ export function conversationContextMessageIds(
 ): readonly string[] {
   return selectedMessageIds.includes(messageId) ? selectedMessageIds : [messageId];
 }
+
+/** Close the conversation context menu (HS2-K40115). */
+export function resetConversationContextMenu(): void {
+  conversationContextMenu.value = undefined;
+}

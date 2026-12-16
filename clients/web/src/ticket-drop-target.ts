@@ -31,3 +31,8 @@ export function clearTicketDropTarget(key?: string): void {
 
 /** Whether the target named `key` is the drag's current drop target. */
 export const isTicketDropTarget = (key: string) => ticketDropTarget.value === key;
+
+/** Clear any ticket drop target (HS2-K40115). */
+export function resetTicketDropTarget(): void {
+  ticketDropTarget.value = undefined;
+}

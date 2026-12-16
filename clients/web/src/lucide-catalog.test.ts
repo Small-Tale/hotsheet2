@@ -3,8 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   isLucideCatalogLoaded,
   loadLucideCatalog,
+  lucideCatalogEntries,
+  lucideCatalogVersion,
   lucideIconNode,
   lucidePascalToKebab,
+  resetLucideCatalog,
   searchLucideCatalog,
 } from './lucide-catalog';
 
@@ -34,5 +37,19 @@ describe('loadLucideCatalog', () => {
     expect(results.some((entry) => entry.name === 'git-branch')).toBe(true);
     // An unknown query returns nothing.
     expect(searchLucideCatalog('definitely-not-an-icon-zzz')).toEqual([]);
+  });
+});
+
+describe('resetLucideCatalog (HS2-K40115)', () => {
+  it('forgets the loaded catalog and loads it again on demand', async () => {
+    await loadLucideCatalog();
+    expect(isLucideCatalogLoaded()).toBe(true);
+    resetLucideCatalog();
+    expect(isLucideCatalogLoaded()).toBe(false);
+    expect(lucideCatalogEntries()).toEqual([]);
+    expect(lucideCatalogVersion.value).toBe(0);
+    await loadLucideCatalog();
+    expect(isLucideCatalogLoaded()).toBe(true);
+    expect(lucideCatalogVersion.value).toBe(1);
   });
 });

@@ -53,3 +53,8 @@ export function projectTabDropKind(projectId: string): ProjectTabDropKind | unde
   const current = projectTabDropTarget.value;
   return current?.projectId === projectId ? current.kind : undefined;
 }
+
+/** Clear any project tab drop target (HS2-K40115). */
+export function resetProjectTabDropTarget(): void {
+  projectTabDropTarget.value = undefined;
+}

@@ -88,3 +88,12 @@ export function computeServerBusyBarCount(width: number, barWidth = 3, gap = 2):
   if (!Number.isFinite(width) || width <= 0) return 0;
   return Math.floor((width + gap) / (barWidth + gap));
 }
+
+/** Return to idle: no requests in flight, no pending idle linger and no label (HS2-K40115). */
+export function resetServerBusy(): void {
+  if (idleTimer !== undefined) clearTimeout(idleTimer);
+  idleTimer = undefined;
+  inFlight.value = 0;
+  serverBusy.value = false;
+  serverBusyMessage.value = '';
+}

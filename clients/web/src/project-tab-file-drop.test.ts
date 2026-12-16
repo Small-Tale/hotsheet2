@@ -7,6 +7,7 @@ import {
   projectTabDropKind,
   projectTabDroppedFiles,
   projectTabDropTarget,
+  resetProjectTabDropTarget,
 } from './project-tab-file-drop';
 
 describe('project tab file drops (HS2-Z2KY20)', () => {
@@ -52,6 +53,15 @@ describe('project tab file drops (HS2-Z2KY20)', () => {
     expect(projectTabDropTarget.value).toBeUndefined();
     markProjectTabDropTarget('other', 'ticket');
     clearProjectTabDropTarget();
+    expect(projectTabDropTarget.value).toBeUndefined();
+  });
+});
+
+describe('resetProjectTabDropTarget (HS2-K40115)', () => {
+  it('clears the marked tab', () => {
+    markProjectTabDropTarget('project', 'file');
+    expect(projectTabDropTarget.value).toBeDefined();
+    resetProjectTabDropTarget();
     expect(projectTabDropTarget.value).toBeUndefined();
   });
 });

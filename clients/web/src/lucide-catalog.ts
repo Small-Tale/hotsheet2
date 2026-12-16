@@ -84,3 +84,11 @@ export function searchLucideCatalog(query: string, limit = 80): LucideCatalogEnt
   }
   return [...starts, ...contains].slice(0, limit);
 }
+
+/** Forget the loaded catalog so the next `loadLucideCatalog` loads it again (HS2-K40115). */
+export function resetLucideCatalog(): void {
+  catalog = undefined;
+  entries = undefined;
+  loading = undefined;
+  lucideCatalogVersion.value = 0;
+}

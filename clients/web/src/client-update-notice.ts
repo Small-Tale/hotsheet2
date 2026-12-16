@@ -93,3 +93,9 @@ export function createServerProtocolNotices() {
     },
   };
 }
+
+/** Forget the host's build and re-read the dismissal from storage, as at import (HS2-K40115). */
+export function resetClientUpdateNoticeState(): void {
+  hostClientBuild.value = undefined;
+  clientUpdateNoticeDismissed.value = readDismissed(browserStorage());
+}

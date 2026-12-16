@@ -4,6 +4,7 @@ import { assessCompatibility, type CompatibilityAssessment } from './compatibili
 import {
   dismissStaleSourceNotice,
   isStaleSourceOnly,
+  resetStaleSourceNoticeState,
   showsStaleSourceNotice,
   staleSourceNoticeDismissed,
   staleSourceNoticeKey,
@@ -112,5 +113,23 @@ describe('stale-source notice (HS2-B84P1S)', () => {
       },
     });
     expect(restored.showsStaleSourceNotice(assessment)).toBe(false);
+  });
+});
+
+describe('resetStaleSourceNoticeState (HS2-K40115)', () => {
+  it('rereads the stored dismissals', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null });
+    try {
+      staleSourceNoticeDismissed.value = ['changed'];
+      stored.set('hotsheet.source-stale-notice.dismissed', JSON.stringify(['stored']));
+      resetStaleSourceNoticeState();
+      expect(staleSourceNoticeDismissed.value).toEqual(['stored']);
+      stored.delete('hotsheet.source-stale-notice.dismissed');
+      resetStaleSourceNoticeState();
+      expect(staleSourceNoticeDismissed.value).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
