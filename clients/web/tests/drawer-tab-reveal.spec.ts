@@ -5,10 +5,10 @@ import { openMockedProject } from './open-mocked-project';
 import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture, project } from './terminal-feedback-fixture';
 
-// HS2-R7ATJS: the drawer strip snaps to tab starts, so a selected tab must be revealed at its own snap
-// position. A nearest-edge reveal asks for a position that is not a snap point, and the browser then
-// settled on an earlier tab's start, leaving the selected tab partly or wholly cut off. Long synthetic
-// names make the full-width tabs (HS2-MDJCV9) overflow the strip at every size below.
+// HS2-R7ATJS: a selected drawer tab is revealed whole after selection, resize and strip scroll. HS2-6CY096
+// turned whole-tab snapping off, so the strip scrolls freely and a clipped tab is revealed at its nearest
+// edge, never jumped to the strip start. Long synthetic names make the full-width tabs (HS2-MDJCV9)
+// overflow the strip at every size below.
 const terminals = [
   { id: 'build', name: 'Build watcher for the synthetic app' },
   { id: 'logs', name: 'Log tail of the synthetic service' },
@@ -33,15 +33,20 @@ async function installNames(page: Page) {
   });
 }
 
-/** Whether the tab lies wholly inside its strip's visible box, with the geometry for a failure message. */
+/**
+ * Whether the tab lies wholly inside its strip's visible box, with the geometry for a failure message.
+ * Kerf's non-snap reveal measures the strip's border box, so a revealed tab can sit up to the 1 px border
+ * past the scrollport (KF-6YXHHD, HS2-6CY096); the tolerance allows that border and nothing more.
+ */
 function visibility(tab: Locator) {
   return tab.evaluate((element) => {
     const strip = element.parentElement!,
       left = strip.getBoundingClientRect().left + strip.clientLeft,
       right = left + strip.clientWidth,
-      box = element.getBoundingClientRect();
+      box = element.getBoundingClientRect(),
+      tolerance = strip.clientLeft + 0.5;
     return {
-      whole: box.left >= left - 0.5 && box.right <= right + 0.5,
+      whole: box.left >= left - tolerance && box.right <= right + tolerance,
       overflows: strip.scrollWidth > strip.clientWidth,
       tab: [Math.round(box.left - left), Math.round(box.right - left)],
       strip: Math.round(strip.clientWidth),
@@ -89,7 +94,7 @@ test('HS2-R7ATJS reveals the selected drawer tab whole after selection, resize a
   await page.setViewportSize({ width: 1000, height: 900 });
   await expect.poll(() => visibility(last), '1000 px before strip scroll').toMatchObject(wholeInOverflowingStrip);
   await page.screenshot({ path: `target/visual-captures/hs2-r7atjs-${browserName}-1000-selected-last.png` });
-  // Scroll the strip back to its start, then to its end: the snap end room lets the last tab land whole.
+  // Scroll the strip back to its start, then to its end: the last tab lands whole at the strip end.
   await strip.hover();
   await page.mouse.wheel(-2000, 0);
   await expect
@@ -104,6 +109,90 @@ test('HS2-R7ATJS reveals the selected drawer tab whole after selection, resize a
     .toBeLessThanOrEqual(1);
   await expect.poll(() => visibility(last), '1000 px after strip scroll').toMatchObject(wholeInOverflowingStrip);
   await page.screenshot({ path: `target/visual-captures/hs2-r7atjs-${browserName}-1000-scrolled-end.png` });
+});
+
+// HS2-6CY096: the strip has no whole-tab snapping. A scroll stays exactly where the user leaves it,
+// selecting a tab already wholly in view never scrolls, and a clipped tab moves only to its nearest edge
+// instead of jumping to the strip start.
+test('HS2-6CY096 keeps the drawer strip where the user scrolls it and never jumps a selected tab to the start', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await installNames(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
+  const drawer = page.locator('[data-component="terminal-drawer"]'),
+    items = drawer.locator('[data-tab-kind="terminal"]'),
+    strip = items.first().locator('xpath=..');
+  await expect(items).toHaveCount(terminals.length);
+  await drawer.getByRole('button', { name: 'Project Grid' }).click();
+  await waitForSettledMotion(page);
+  await expect(strip).not.toHaveAttribute('data-snap-tabs', /.*/);
+  expect(await strip.evaluate((element) => getComputedStyle(element).scrollSnapType)).toBe('none');
+  const scrollLeft = () => strip.evaluate((element) => Math.round(Math.abs(element.scrollLeft)));
+  /** Resolves after a few frames, long enough for a mandatory snap to settle. */
+  const frames = () =>
+    page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          let left = 6;
+          const step = () => {
+            if (--left === 0) resolve();
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+  // A partial scroll that lands between tab starts stays exactly where the user leaves it.
+  await strip.evaluate((element) => {
+    element.scrollLeft = 37;
+  });
+  await frames();
+  expect(await scrollLeft(), 'free scroll position').toBe(37);
+  /** A tab the strip shows wholly, or the one its trailing edge cuts, with a point on its visible part. */
+  const find = (kind: 'whole' | 'clipped') =>
+    strip.evaluate((element, wanted) => {
+      const left = element.getBoundingClientRect().left + element.clientLeft,
+        right = left + element.clientWidth;
+      for (const item of element.querySelectorAll<HTMLElement>('[data-tab-kind="terminal"]')) {
+        const box = item.getBoundingClientRect(),
+          whole = box.left >= left - 0.5 && box.right <= right + 0.5,
+          clipped = box.left < right - 24 && box.right > right + 4;
+        if (wanted === 'whole' ? whole : clipped)
+          return {
+            id: item.dataset.terminalId!,
+            x: (box.left + Math.min(box.right, right)) / 2,
+            y: box.top + box.height / 2,
+          };
+      }
+      return undefined;
+    }, kind);
+  // Selecting a tab already wholly in view leaves the scroll alone.
+  const whole = await find('whole');
+  expect(whole, 'a wholly visible drawer tab').toBeDefined();
+  await page.mouse.click(whole!.x, whole!.y);
+  await expect(drawer.locator(`[data-tab-kind="terminal"][data-terminal-id="${whole!.id}"]`)).toHaveAttribute(
+    'data-selected',
+    'true',
+  );
+  await frames();
+  expect(await scrollLeft(), 'selecting a visible tab does not scroll').toBe(37);
+  // Selecting a tab cut by the trailing edge reveals it whole at that edge, not at the strip start.
+  const clipped = await find('clipped');
+  expect(clipped, 'a drawer tab cut by the trailing edge').toBeDefined();
+  const pressed = drawer.locator(`[data-tab-kind="terminal"][data-terminal-id="${clipped!.id}"]`);
+  await page.mouse.click(clipped!.x, clipped!.y);
+  await expect(pressed).toHaveAttribute('data-selected', 'true');
+  await expect.poll(() => visibility(pressed)).toMatchObject(wholeInOverflowingStrip);
+  const gaps = await pressed.evaluate((element) => {
+    const container = element.parentElement!,
+      left = container.getBoundingClientRect().left + container.clientLeft,
+      box = element.getBoundingClientRect();
+    return { start: Math.round(box.left - left), end: Math.round(left + container.clientWidth - box.right) };
+  });
+  expect(gaps.end, 'revealed at its nearest (trailing) edge').toBeLessThanOrEqual(1.5);
+  expect(gaps.start, 'not jumped to the strip start').toBeGreaterThan(1);
 });
 
 // HS2-BS7N4T: Kerf's focus reveal once scrolled a partly hidden drawer tab away from the pointer on

@@ -146,9 +146,10 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
 - Project tabs and terminal drawer tabs never ellipsize to make room (HS2-MDJCV9, maintainer
   decision). Each tab takes the width its name and icons need through Kerf's public
   `TabBarItem nameOverflow="visible"` with no `labelMaxWidth` or `nameTruncate`, and the strip
-  scrolls with its edge marks and snap. A clipped selected drawer tab is revealed at its own
-  snap position, not its nearest edge, so the snap never settles on an earlier tab (HS2-R7ATJS,
-  interim for Kerf gap KF-10VP2S). The drawer strip uses Kerf's `TabBar allocation="content"`
+  scrolls freely with its edge marks. Neither the project nor the drawer strip uses Kerf
+  `snapTabs` (maintainer, HS2-6CY096): snapping felt choppy, snapped a scroll back, and jumped a
+  selected tab to the strip start. A clipped selected tab is revealed at its nearest edge, and
+  a wholly visible one never moves the strip (HS2-R7ATJS). The drawer strip uses Kerf's `TabBar allocation="content"`
   (KF-NC70QT), so a drawer tab wider than its whole strip keeps its width and pans
   (HS2-RDF0YF); the project strip does too (HS2-JS47HP). `kerf-ui-profile.test.ts # HS2-MDJCV9`,
   `# HS2-RDF0YF` and `# HS2-JS47HP` pin the rule.

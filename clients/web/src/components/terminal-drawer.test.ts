@@ -300,8 +300,8 @@ describe('TerminalDrawer', () => {
     expect(markup).toContain('data-tab-bar-id="terminal-drawer"');
     expect(markup).toContain('data-tab-activation="manual"');
     expect(markup).toContain('data-trailing-placement="adjacent"');
-    // Kerf beta.99 keeps snap end room inside the strip, so whole-tab snapping is on (HS2-3P7TZV).
-    expect(markup).toContain('data-snap-tabs="true"');
+    // The strip scrolls freely; whole-tab snapping is off (HS2-6CY096).
+    expect(markup).not.toContain('data-snap-tabs');
     expect(markup).toContain('aria-label="Project Grid"');
     expect(markup).toContain('data-lucide="layout-grid"');
     expect(markup).not.toContain('data-lucide="grid-3x3"');

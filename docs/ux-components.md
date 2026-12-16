@@ -2262,9 +2262,8 @@ connected rows in its create menu (HS2-4Y6SM9).
 When the tab strip overflows (for example at a 390 px phone width), its Kerf `TabBar`
 scrolls horizontally beside the fixed Project grid control in its leading zone (Kerf beta.123
 removed pinned tabs, `KF-K6GKN3`, HS2-T8SPNP). The trailing tab, Project grid control,
-and creation action remain reachable. Whole-tab snapping keeps its end room inside the strip
-(HS2-3P7TZV, Kerf `KF-3Q98FJ`). The end room survives the drawer's opening re-render
-(HS2-7DJRA0, Kerf `KF-NNSAT8`).
+and creation action remain reachable. The strip scrolls freely without whole-tab snapping
+(maintainer, HS2-6CY096; it retires HS2-3P7TZV's snap and its end room).
 On mobile, focusing the active dedicated xterm temporarily replaces that drawer chrome with a
 full visual-viewport terminal and one Exit pill. The terminal tracks the visual viewport's
 offset and height while the software keyboard opens, so it never extends underneath the keyboard.
@@ -3138,7 +3137,8 @@ keyboard, focus, and disabled cues. Hot Sheet keeps its existing component APIs 
 checks the upgrade with Kerf UI doctor and browser flows. Beta.90 still pushes a
 twelve-tab drawer strip 115px past its rail when `snapTabs` is enabled, so Hot Sheet
 kept that option disabled until Kerf beta.99 (KF-3Q98FJ) kept the snap end room inside
-the strip; HS2-3P7TZV re-enabled `snapTabs` on the terminal drawer TabBar.
+the strip; HS2-3P7TZV re-enabled `snapTabs` on the terminal drawer TabBar. HS2-6CY096 later
+turned `snapTabs` off on both the drawer and project strips at the maintainer's request.
 
 Beta.80's component-style doctor checks recognize explicit classes matching five application
 component roots: AppLoadingIndicator, SettingsWorkspace, TicketRowContextMenu,

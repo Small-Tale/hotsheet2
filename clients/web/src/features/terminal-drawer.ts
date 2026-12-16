@@ -27,7 +27,7 @@ import {
 } from '../orchestration-hand-back';
 import type { PendingOrchestratorAsk } from '../orchestration-validation-steps';
 import { type DrawerAIChat, projectConnections } from '../project-drive';
-import { revealSnapTab } from '../snap-tab-reveal';
+import { revealClippedTab } from '../tab-reveal';
 import type { TerminalFocusRequest } from '../terminal-viewport';
 import { hideNewTerminalInNamedGroups, type parseTerminalVisibilityState } from '../terminal-visibility';
 
@@ -305,8 +305,8 @@ export function createTerminalDrawerController(dependencies: TerminalDrawerDepen
               : [...(drawer?.querySelectorAll<HTMLElement>('[data-tab-id]') ?? [])]
                   .find((item) => item.dataset.tabId === id)
                   ?.querySelector<HTMLElement>('[role="tab"]');
-        // The strip snaps to tab starts; align this tab's start rather than its nearest edge (HS2-R7ATJS).
-        revealSnapTab(tab);
+        // Scroll a clipped tab only as far as its nearest edge; a visible tab stays put (HS2-6CY096).
+        revealClippedTab(tab);
         if (drawerTabFocusRequestStillOwned(scheduled, document.activeElement, document.body)) tab?.focus();
       }),
     );

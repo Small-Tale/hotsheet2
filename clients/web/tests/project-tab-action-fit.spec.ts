@@ -126,12 +126,12 @@ test('HS2-B0RJBY folds the dashboards before the launcher compacts and keeps Sys
   }
 });
 
-// HS2-3PKQM2: an overflowing project strip settles at whole-tab starts (Kerf `snapTabs`), so selecting a
-// later tab never leaves an earlier one clipped at the strip's start edge (its name and close control cut
-// away, only its Up Next badge showing), across desktop resizes (narrower widths use the mobile project Select).
-// Kerf keeps a partial tab at the trailing edge as its documented overflow cue; its opt-in whole-tab mode
-// (KF-77PCKT) is a separate decision (HS2-3PKQM2 follow-up).
-test('HS2-3PKQM2 never clips a project tab at the strip start after selecting a later tab', async ({
+// HS2-3PKQM2, HS2-6CY096: selecting a project tab in an overflowing strip shows it whole across desktop
+// resizes (narrower widths use the mobile project Select). The strip scrolls freely with no whole-tab
+// snapping (maintainer, HS2-6CY096). A tab already wholly in view never moves the strip, and a clipped tab
+// scrolls only to its nearest edge, never jumping to the strip start. A partly cut tab at either edge
+// is the ordinary overflow cue, which replaces HS2-3PKQM2's start-edge snap.
+test('HS2-3PKQM2 HS2-6CY096 reveals a selected project tab whole without snapping or jumping it to the start', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -156,20 +156,16 @@ test('HS2-3PKQM2 never clips a project tab at the strip start after selecting a 
     await page.getByRole('button', { name: 'Local Project' }).click();
     await expect(tabs).toHaveCount(count + 1);
   }
-  /**
-   * How far the strip's start edge cuts into a tab: 0 when every tab is either wholly inside the strip
-   * from that edge or wholly scrolled out past it.
-   */
-  const startClip = () =>
-    tabStrip.evaluate((element) => {
-      const edge = element.getBoundingClientRect().left;
-      let clip = 0;
-      for (const tab of element.querySelectorAll<HTMLElement>('[data-tab-kind="project"]')) {
-        const box = tab.getBoundingClientRect();
-        if (box.left < edge - 0.5 && box.right > edge + 0.5) clip = Math.max(clip, box.right - edge);
-      }
-      return Math.round(clip);
+  await expect(tabStrip).not.toHaveAttribute('data-snap-tabs', /.*/);
+  /** Whether the nth project tab lies wholly inside the strip's visible box. */
+  const wholeInStrip = (index: number) =>
+    tabs.nth(index).evaluate((tab) => {
+      const element = tab.closest<HTMLElement>('[data-kui-tab-list]')!,
+        left = element.getBoundingClientRect().left + element.clientLeft,
+        box = tab.getBoundingClientRect();
+      return box.left >= left - 0.5 && box.right <= left + element.clientWidth + 0.5;
     });
+  const scrollLeft = () => tabStrip.evaluate((element) => Math.round(Math.abs(element.scrollLeft)));
   for (const [width, label] of [
     [1024, 'medium'],
     [1280, 'medium-wide'],
@@ -178,9 +174,24 @@ test('HS2-3PKQM2 never clips a project tab at the strip start after selecting a 
   ] as const) {
     await page.setViewportSize({ width, height: 768 });
     for (const index of [1, 2, 3]) {
-      await tabs.nth(index).click();
+      const visibleBefore = await wholeInStrip(index),
+        scrollBefore = await scrollLeft();
+      // Press the tab's visible part where it is, without Playwright scrolling it into view first. The
+      // press lands near that part's trailing end, clear of the leading close button. A tab showing too
+      // little to press is clicked through Playwright, which scrolls it in.
+      const box = await tabs.nth(index).evaluate((tab) => {
+        const element = tab.closest<HTMLElement>('[data-kui-tab-list]')!,
+          bounds = tab.getBoundingClientRect(),
+          stripLeft = element.getBoundingClientRect().left + element.clientLeft,
+          left = Math.max(bounds.left, stripLeft),
+          right = Math.min(bounds.right, stripLeft + element.clientWidth);
+        return right - left >= 48 ? { x: right - 12, y: bounds.top + bounds.height / 2 } : undefined;
+      });
+      if (box) await page.mouse.click(box.x, box.y);
+      else await tabs.nth(index).click();
       await expect(tabs.nth(index)).toHaveAttribute('data-selected', 'true');
-      await expect.poll(startClip, `${label} tab ${index}`).toBe(0);
+      if (visibleBefore)
+        expect(await scrollLeft(), `${label} tab ${index} already visible: no scroll`).toBe(scrollBefore);
       // The selected tab itself settles wholly inside the strip.
       await expect
         .poll(

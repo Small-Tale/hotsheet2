@@ -12829,8 +12829,11 @@ test('keeps drawer creation and hide actions reachable with twelve terminal tabs
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();
   const drawer = page.locator('[data-component="terminal-drawer"]');
   await drawer.locator('[data-tab-kind="terminal"]').first().click();
-  // Whole-tab snapping is on again; its end room must stay inside the strip (HS2-3P7TZV).
-  await expect(drawer.locator('.terminal-drawer__views .kui-tab-bar__tabs')).toHaveAttribute('data-snap-tabs', 'true');
+  // The strip scrolls freely without whole-tab snapping (HS2-6CY096).
+  await expect(drawer.locator('.terminal-drawer__views .kui-tab-bar__tabs')).not.toHaveAttribute(
+    'data-snap-tabs',
+    /.*/,
+  );
   for (const width of [1440, 760]) {
     await page.setViewportSize({ width, height: 900 });
     const geometry = await drawer.evaluate((element) => {

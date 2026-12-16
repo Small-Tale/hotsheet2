@@ -1272,7 +1272,7 @@ test('keeps every tab strip horizontally scrollable only (HS2-QG4K9W)', async ({
   }
 });
 
-test('keeps overflowing phone drawer tabs and actions reachable with whole-tab snap (HS2-3P7TZV)', async ({
+test('keeps overflowing phone drawer tabs and actions reachable with free scrolling (HS2-3P7TZV, HS2-6CY096)', async ({
   browser,
 }, testInfo) => {
   const context = await browser.newContext({
@@ -1293,34 +1293,32 @@ test('keeps overflowing phone drawer tabs and actions reachable with whole-tab s
     gridTab = drawer.getByRole('button', { name: 'Project Grid' }),
     peers = drawer.locator('.terminal-drawer__views [data-tab-kind="terminal"]');
   await expect(peers).toHaveCount(3);
-  await expect(strip).toHaveAttribute('data-snap-tabs', 'true');
+  await expect(strip).not.toHaveAttribute('data-snap-tabs', /.*/);
   // The expanded drawer and `transitioning=true` render together, so a later `false` is the end of the motion.
   const shell = page.locator('[data-component="app-shell"]');
   await expect(page.locator('#app-bottom-drawer')).toHaveAttribute('data-collapsed', 'false');
   await expect(shell).toHaveAttribute('data-terminal-drawer-transitioning', 'false');
   expect(await strip.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeGreaterThan(0);
-  // HS2-Z6FWZ8: the last tab can reach snap start as soon as the drawer settles.
-  await expect
-    .poll(() =>
-      peers.last().evaluate((tab) => {
-        const tabStrip = tab.closest<HTMLElement>('[data-kui-tab-list]')!;
-        const tabBounds = tab.getBoundingClientRect();
-        const stripBounds = tabStrip.getBoundingClientRect();
-        const scrollPadding = Number.parseFloat(getComputedStyle(tabStrip).scrollPaddingLeft) || 0;
-        const snapStart = tabBounds.left - stripBounds.left - tabStrip.clientLeft - scrollPadding + tabStrip.scrollLeft;
-        const maximumScroll = tabStrip.scrollWidth - tabStrip.clientWidth;
-        return {
-          needsEndRoom: tabBounds.width < tabStrip.clientWidth - scrollPadding,
-          canReachSnapStart: snapStart <= maximumScroll + 1,
-        };
-      }),
-    )
-    .toEqual({ needsEndRoom: true, canReachSnapStart: true });
   const createBox = await drawer.locator('[data-terminal-drawer-create]').boundingBox();
   expect((createBox?.x ?? Infinity) + (createBox?.width ?? 0)).toBeLessThanOrEqual(390);
   await peers.last().tap();
   await expect(peers.last()).toHaveAttribute('data-selected', 'true');
   await expect.poll(() => strip.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+  // Without snap end room the last tab is still revealed (HS2-6CY096): whole when it fits, or from its start
+  // when it is wider than the strip (content allocation, HS2-RDF0YF). The tolerance is the 1 px strip
+  // border Kerf's non-snap reveal measures from (KF-6YXHHD).
+  await expect
+    .poll(() =>
+      peers.last().evaluate((tab) => {
+        const tabStrip = tab.closest<HTMLElement>('[data-kui-tab-list]')!,
+          left = tabStrip.getBoundingClientRect().left + tabStrip.clientLeft,
+          box = tab.getBoundingClientRect();
+        const tolerance = tabStrip.clientLeft + 0.5;
+        if (box.width > tabStrip.clientWidth) return Math.abs(box.left - left) <= tolerance;
+        return box.left >= left - tolerance && box.right <= left + tabStrip.clientWidth + tolerance;
+      }),
+    )
+    .toBe(true);
   await strip.screenshot({ path: testInfo.outputPath('hs2-6y8hsh-strip-after-reveal-390.png') });
   await drawer.getByRole('button', { name: 'New Drawer Item' }).tap();
   await expect(drawer.locator('[data-terminal-drawer-create] > .kui-popup-menu__trigger')).toHaveAttribute(

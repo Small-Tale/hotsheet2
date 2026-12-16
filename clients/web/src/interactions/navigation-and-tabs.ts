@@ -12,8 +12,8 @@ import { statsOpenerEnabled } from '../feature-areas';
 import { NAVIGATION_AND_TABS_ACTIONS, NAVIGATION_AND_TABS_TARGETS } from '../interaction-attrs/navigation-and-tabs';
 import { TERMINALS_ACTIONS } from '../interaction-attrs/terminals';
 import { saveProjectTabOrder } from '../project-tab-order';
-import { revealSnapTab } from '../snap-tab-reveal';
 import type { TabDropPosition } from '../tab-order';
+import { revealClippedTab } from '../tab-reveal';
 import { type TicketView } from '../ticket-views';
 import { data } from './dom';
 import { type Control, type Project } from './types';
@@ -129,8 +129,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
       },
       // A narrower drawer (a window resize, or rail actions such as terminal search, HS2-TWZSZF) can
       // scroll the selected drawer tab out of its strip; Kerf reports each fit change, so bring the
-      // selected tab back into view without moving focus. The strip snaps to tab starts, so the tab is
-      // aligned at its own snap position; a nearest-edge scroll would settle on an earlier tab (HS2-R7ATJS).
+      // selected tab back into view without moving focus, scrolling only as far as its nearest edge (HS2-6CY096).
       onFitChange: (fit) => {
         // The project strip sizes its launcher from the same public fit report (HS2-A2CSNB).
         onTabBarFit(fit);
@@ -138,7 +137,7 @@ export function wireNavigationAndTabInteractions(dependencies: NavigationAndTabI
         for (const tab of document.querySelectorAll<HTMLElement>(
           `[data-tab-bar-id="${TERMINAL_DRAWER_TAB_BAR_ID}"] [role="tab"][aria-selected="true"]`,
         ))
-          revealSnapTab(tab);
+          revealClippedTab(tab);
       },
     }),
   );

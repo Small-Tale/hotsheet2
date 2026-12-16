@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { revealSnapTab } from './snap-tab-reveal';
+import { revealClippedTab } from './tab-reveal';
 
 function rect(left: number, width: number) {
   return { left, right: left + width, width, top: 0, bottom: 20, height: 20, x: left, y: 0 } as DOMRect;
@@ -30,32 +30,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('HS2-R7ATJS aligns a clipped tab start with the snap edge instead of the nearest edge', () => {
+it('HS2-6CY096 scrolls a tab clipped at the strip end only to its nearest edge, never to the strip start', () => {
   const { button, scroll } = mountStrip(330, 120);
-  revealSnapTab(button);
-  expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'start' });
+  revealClippedTab(button);
+  expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'nearest' });
 });
 
-it('HS2-R7ATJS reveals a tab clipped at the strip start', () => {
+it('HS2-6CY096 reveals a tab clipped at the strip start at its nearest edge', () => {
   const { item, scroll } = mountStrip(60, 120);
-  revealSnapTab(item);
-  expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'start' });
+  revealClippedTab(item);
+  expect(scroll).toHaveBeenCalledExactlyOnceWith({ block: 'nearest', inline: 'nearest' });
 });
 
-it('HS2-R7ATJS leaves a wholly visible tab and the user scroll alone', () => {
+it('HS2-6CY096 leaves a wholly visible tab and the user scroll alone', () => {
   const { button, scroll } = mountStrip(200, 120);
-  revealSnapTab(button);
+  revealClippedTab(button);
   expect(scroll).not.toHaveBeenCalled();
 });
 
-it('HS2-R7ATJS ignores a missing tab or one outside a tab item', () => {
+it('HS2-6CY096 ignores a missing tab or one outside a tab item', () => {
   expect(() => {
-    revealSnapTab(undefined);
+    revealClippedTab(undefined);
   }).not.toThrow();
   const loose = document.createElement('button');
   document.body.append(loose);
   const scroll = vi.fn();
   loose.scrollIntoView = scroll;
-  revealSnapTab(loose);
+  revealClippedTab(loose);
   expect(scroll).not.toHaveBeenCalled();
 });

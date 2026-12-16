@@ -26,6 +26,12 @@ describe('ProjectTabBar actions (HS2-402AXQ, HS2-PNCDAE)', () => {
     expect(tab()).not.toMatch(/data-drop-target|data-dragging-/);
   });
 
+  it('HS2-6CY096 lets the desktop and phone project strips scroll freely without whole-tab snapping', () => {
+    const tabs = [{ id: 'demo', name: 'demo', location: 'local' as const, selected: true }];
+    expect(String(ProjectTabBar({ tabs }))).not.toContain('data-snap-tabs');
+    expect(String(ProjectTabBar({ tabs, mobile: true }))).not.toContain('data-snap-tabs');
+  });
+
   it('leaves the far-edge zone to ticket actions after the announcer moves to the sidebar (HS2-6PZ35D)', () => {
     const tabs = [{ id: 'demo', name: 'demo', location: 'local' as const, selected: true }];
     const desktop = String(ProjectTabBar({ tabs }));

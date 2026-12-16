@@ -8316,7 +8316,7 @@ test('operates the project tab bar across pointer, keyboard, and responsive stat
   // Workspace-action variant: + stays beside the last tab while Kerf's TabBar `end` zone pins the
   // workspace action at the far edge of the bar (HS2-NE8JBS, KF-A59SC4, HS2-T44PFW).
   const withAction = page.getByRole('navigation', { name: 'Open Projects with Workspace Action' });
-  // Kerf recomputes snap end room on a resize animation frame (HS2-G01M5P).
+  // Kerf recomputes the strip fit on a resize animation frame (HS2-G01M5P).
   await expect(async () => {
     const actionGeometry = await withAction.evaluate((bar) => {
       const tabs = bar.querySelector('.kui-tab-bar__tabs')!.getBoundingClientRect(),

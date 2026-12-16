@@ -827,10 +827,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   (HS2-B0RJBY). Tabs scrolled out of view are marked by a divider on each strip edge they hide
   beyond, which follows the scroll position and clears once every tab fits: the strip is Kerf's
   trackless `rail` TabBar, whose overflow dividers `wireScrollDividers` drives (HS2-19VRFW).
-  An overflowing strip settles at whole-tab starts (Kerf `snapTabs`), so selecting a later tab
-  never leaves an earlier one clipped at the start edge, and the selected tab is always wholly
-  inside the strip; only an unselected tab can be cut at the trailing edge, under its divider
-  (HS2-3PKQM2, KF-729NM1, KF-2WNNHE).
+  An overflowing strip scrolls freely, with no whole-tab snapping: a scroll stays where the user
+  leaves it (maintainer, HS2-6CY096, which retires HS2-3PKQM2's snap). Selecting a tab that is
+  already wholly in view never scrolls the strip. A clipped tab scrolls only to its nearest edge,
+  so it is wholly inside the strip and never jumps to the strip start. An unselected tab can be
+  partly cut at either edge, under its divider (KF-729NM1, KF-2WNNHE).
   One project at 1024px with the inspector open keeps the full `New ticket…` label. Settings → Commands' `Add group…` and `Add command…` pills shorten to their
   compact `Group…` and `Command…` form under the same rule, so at medium widths such as 1100px with
   both rails open the project tab keeps its label (HS2-MQPY61). Because project tabs keep their
@@ -5256,12 +5257,12 @@ Tapping the terminal while the bar is open keeps it; another terminal starts wit
 the desktop layout ends full screen, and a search typed in the bar continues in the rail's field with
 the focus. Tablets and desktops keep the rail field, where a long query can wrap. Kerf
 keeps the end zone fitted to the field and the other controls as the query grows
-(`KF-X9A8X9`). Whenever the drawer tab strip's fit changes (a resize, or the extra rail controls), the selected drawer tab is scrolled back into view through Kerf's `onFitChange` report. The strip snaps to tab starts, so a clipped selected tab is aligned at its own start (its snap position) rather than its nearest edge, which the snap would otherwise settle on an earlier tab and leave the selected one cut off (HS2-R7ATJS, Kerf gap `KF-10VP2S`). A drawer tab wider than the whole strip (an AI chat at phone width, beside its model control, Save and Hide) keeps its natural width through Kerf's `TabBar allocation="content"`: the strip reveals the tab's start (icon and the start of its name) and the user pans through the rest, so the tab is never cut to a nameless sliver (HS2-RDF0YF, Kerf `KF-NC70QT`). Whether the rail yields room when the selected tab is short is open (HS2-H7XHE4). Its grid tab
+(`KF-X9A8X9`). Whenever the drawer tab strip's fit changes (a resize, or the extra rail controls), the selected drawer tab is scrolled back into view through Kerf's `onFitChange` report. The strip scrolls freely without whole-tab snapping, so a clipped selected tab is scrolled only to its nearest edge and a wholly visible one stays put (HS2-R7ATJS, HS2-6CY096). A drawer tab wider than the whole strip (an AI chat at phone width, beside its model control, Save and Hide) keeps its natural width through Kerf's `TabBar allocation="content"`: the strip reveals the tab's start (icon and the start of its name) and the user pans through the rest, so the tab is never cut to a nameless sliver (HS2-RDF0YF, Kerf `KF-NC70QT`). Whether the rail yields room when the selected tab is short is open (HS2-H7XHE4). Its grid tab
 never shrinks when terminal tabs consume the available width. The shared Kerf tab strip sizes to
 its tabs until the rail is exhausted, then scrolls horizontally; its growing trailing slot keeps
 the explicit quiet pill-shaped plus action immediately after the last tab and the drawer action
-at the far edge. Whole-tab snapping keeps its end room inside the terminal strip
-(HS2-3P7TZV). The room survives the phone drawer's opening re-render (HS2-7DJRA0). A newly created selected tab is
+at the far edge. The terminal strip scrolls freely without whole-tab snapping (HS2-6CY096,
+which retires HS2-3P7TZV's snap end room). A newly created selected tab is
 revealed without stealing the dedicated xterm's one-shot input focus; plus
 opens Kerf PopupMenu choices for Terminal (the default shell, renamed by HS2-92C6AR), AI shell, AI chat, and saved conversations.
 The AI shell entry follows the installed providers (HS2-3HT4PA): with one it is named for that

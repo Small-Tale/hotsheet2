@@ -6,7 +6,7 @@ import { waitForSettledMotion } from './settled-motion';
 import { installTerminalFixture, project } from './terminal-feedback-fixture';
 
 // HS2-MDJCV9: project tabs and terminal drawer tabs never ellipsize to make room. Each tab takes the width
-// its name and icons need, and the strip scrolls (with its edge marks and whole-tab snap) instead.
+// its name and icons need, and the strip scrolls freely (with its edge marks; no snapping, HS2-6CY096) instead.
 // Both strips use Kerf's content allocation (KF-NC70QT; drawer HS2-RDF0YF, project HS2-JS47HP): a tab
 // wider than its whole strip keeps its full width, the strip reveals its start and pans through it.
 // Synthetic names only.
@@ -120,8 +120,8 @@ for (const scheme of ['light', 'dark'] as const)
           .poll(() => insideStrip(page.locator(projectTabs).first()), `${label} project tab inside its strip`)
           .toMatchObject(width < 1440 ? { startInside: true } : { inside: true });
       await page.screenshot({ path: `target/visual-captures/hs2-mdjcv9-${browserName}-${scheme}-${label}-grid.png` });
-      // Selecting the last drawer tab scrolls it into view; no tab shrinks to make room. The short-snap
-      // reveal in wider overflowing strips is pinned in drawer-tab-reveal.spec.ts (HS2-R7ATJS).
+      // Selecting the last drawer tab scrolls it into view; no tab shrinks to make room. The nearest-edge
+      // reveal in wider overflowing strips is pinned in drawer-tab-reveal.spec.ts (HS2-R7ATJS, HS2-6CY096).
       const last = drawer.locator('[data-tab-kind="terminal"][data-terminal-id="deploy"]');
       await last.getByRole('tab').click();
       await expect(last).toHaveAttribute('data-selected', 'true');

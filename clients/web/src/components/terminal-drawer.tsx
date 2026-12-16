@@ -535,8 +535,7 @@ export function TerminalDrawer({
               // Terminal selection replaces the controlled tab nodes and changes a live work surface.
               // Keep arrow-key navigation focus-only; Enter/Space performs the explicit activation.
               activation="manual"
-              // Kerf beta.99 keeps snap end room inside the strip (KF-3Q98FJ, HS2-3P7TZV).
-              snapTabs
+              // Free scrolling, without `snapTabs`, as on the project strip (maintainer, HS2-6CY096).
               // Every tab keeps its natural width (icon, full name, status, close) even when it is wider
               // than the whole strip; the strip reveals the selected tab's start and pans through it.
               // Intrinsic allocation fit such a tab to the strip, so a phone chat tab lost its name
