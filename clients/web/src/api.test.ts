@@ -49,9 +49,12 @@ describe('HS2-M6VHW4 question delivery outcomes', () => {
     ] as const) {
       const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status }));
       try {
-        expect(await new Api('/api').answerTerminalQuestion('t/1', question, { 'Synthetic choice?': 'Alpha' })).toBe(
-          outcome,
-        );
+        expect(
+          await new Api('/api').answerTerminalQuestion('t/1', question, {
+            byTitle: { 'Synthetic choice?': 'Alpha' },
+            inOrder: ['Alpha'],
+          }),
+        ).toBe(outcome);
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(urlOf(fetchMock.mock.calls[0][0])).toBe('/api/terminals/t%2F1/question/answer');
         const body = fetchMock.mock.calls[0][1]?.body;
@@ -60,6 +63,8 @@ describe('HS2-M6VHW4 question delivery outcomes', () => {
           tool_use_id: 'item',
           at: 'synthetic-time',
           answers: { 'Synthetic choice?': 'Alpha' },
+          // HS2-56T9X6: the ordered answers a Codex question reads by position.
+          answer_list: ['Alpha'],
         });
       } finally {
         fetchMock.mockRestore();
@@ -87,7 +92,10 @@ describe('HS2-M6VHW4 question delivery outcomes', () => {
       });
       fetchMock.mockRejectedValueOnce(new TypeError('Synthetic disconnected request'));
       await expect(
-        new Api('/api').answerTerminalQuestion('t', question, { 'Synthetic choice?': 'Alpha' }),
+        new Api('/api').answerTerminalQuestion('t', question, {
+          byTitle: { 'Synthetic choice?': 'Alpha' },
+          inOrder: ['Alpha'],
+        }),
       ).rejects.toThrow('Synthetic disconnected request');
       expect(fetchMock).toHaveBeenCalledTimes(2);
     } finally {

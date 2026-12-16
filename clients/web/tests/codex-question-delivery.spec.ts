@@ -139,3 +139,87 @@ test('keeps an unconfirmed Codex answer visible across reconnect without resendi
     await app.stop();
   }
 });
+
+// HS2-56T9X6: a Codex prompt may ask two questions with the same title. Each keeps its own answer:
+// the in-app prompt submits both, and the real answer route accepts them by position. Synthetic only.
+test('answers a Codex prompt that repeats a question title (HS2-56T9X6)', async ({ context, baseURL }) => {
+  test.setTimeout(120_000);
+  const terminal = 'synthetic-repeated-titles',
+    session = '00000000-0000-7000-8000-0000000000e5',
+    suffix = process.platform === 'win32' ? '.exe' : '',
+    repo = fileURLToPath(new URL('../../../', import.meta.url)),
+    fixture = resolve(repo, process.env.CARGO_TARGET_DIR ?? 'target', `debug/hs-fake-agent${suffix}`);
+  const app = await desktopApp(context, baseURL!, {
+    seed: async ({ root, env }) => {
+      const bin = join(root, 'synthetic-tools');
+      await mkdir(bin);
+      await copyFile(fixture, join(bin, `codex${suffix}`));
+      const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH';
+      env[pathKey] = `${bin}${delimiter}${env[pathKey] ?? ''}`;
+    },
+  });
+  try {
+    const home = join(app.server.root, 'synthetic-codex-home'),
+      day = join(home, 'sessions/2026/12/17'),
+      rollout = join(day, `rollout-2026-12-17T00-00-00-${session}.jsonl`),
+      line = (value: unknown) => `${JSON.stringify(value)}\n`,
+      now = () => new Date().toISOString();
+    await mkdir(day, { recursive: true });
+    await writeFile(rollout, line({ timestamp: now(), type: 'session_meta', payload: { id: session } }));
+    await app.server.request('/terminals', 'POST', {
+      id: terminal,
+      connect: 'codex',
+      ...printThenEcho(''),
+      cwd: app.server.root,
+    });
+    const report = await fetch(`${app.server.url}/terminals/${terminal}/ai-connection`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'X-Hotsheet-Secret': app.server.secret },
+      body: JSON.stringify({ agent: 'codex', session_id: session, codex_home: home }),
+    });
+    expect(report.status).toBe(204);
+    const page = await app.launch();
+    await openMockedProject(page);
+    const title = 'Which synthetic option fits this step?';
+    await appendFile(
+      rollout,
+      line({
+        timestamp: now(),
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: {
+            type: 'AgentMessage',
+            id: 'item_repeated',
+            delivery: 'async',
+            questions: [
+              { title, options: ['Alpha', 'Beta'] },
+              { title, options: ['Alpha', 'Beta'] },
+            ],
+          },
+        },
+      }),
+    );
+    const popup = page.locator('[data-component="halted-session-popup"]');
+    await expect(popup).toBeVisible({ timeout: 30_000 });
+    const groups = popup.getByRole('radiogroup');
+    await expect(groups).toHaveCount(2);
+    await groups.nth(0).getByRole('radio', { name: 'Alpha', exact: true }).check();
+    await groups.nth(1).getByRole('radio', { name: 'Beta', exact: true }).check();
+    const request = page.waitForRequest(
+      (request) => request.method() === 'POST' && request.url().endsWith(`/terminals/${terminal}/question/answer`),
+    );
+    const response = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' && response.url().endsWith(`/terminals/${terminal}/question/answer`),
+    );
+    await popup.getByRole('button', { name: 'Send Answer', exact: true }).click();
+    expect((await request).postDataJSON()).toMatchObject({ answer_list: ['Alpha', 'Beta'] });
+    // The fixture's queue exits without confirming, so delivery is accepted but unconfirmed.
+    expect((await response).status()).toBe(202);
+    await expect(popup).toContainText('Answer delivery unconfirmed');
+    await expect(popup.locator('.halted-session-popup__answer-error')).toBeHidden();
+  } finally {
+    await app.stop();
+  }
+});

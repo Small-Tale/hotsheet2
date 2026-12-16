@@ -178,6 +178,7 @@ import {
   type ResponseParser,
 } from './server-response-parsers';
 import { parseStandbySettings, type StandbySettingsView } from './standby';
+import type { TerminalQuestionAnswers } from './terminal-question-answer';
 import type { TicketCloseReason } from './ticket-close';
 import { completionDayStarts } from './ticket-completion-trend';
 import type { ProjectedTicketRow } from './ticket-row-response-schema';
@@ -4242,7 +4243,7 @@ export class Api {
   answerTerminalQuestion = async (
     id: string,
     question: TerminalQuestion,
-    answers?: Record<string, string>,
+    answers?: TerminalQuestionAnswers,
   ): Promise<TerminalQuestionAnswerResult> => {
     let result: TerminalQuestionAnswerResult = 'uncertain';
     await this.parsed(
@@ -4253,7 +4254,8 @@ export class Api {
         body: JSON.stringify({
           tool_use_id: question.tool_use_id,
           at: question.at,
-          ...(answers ? { answers } : { native: true }),
+          // HS2-56T9X6: the ordered list lets a Codex prompt repeat a title; Claude reads `answers`.
+          ...(answers ? { answers: answers.byTitle, answer_list: answers.inOrder } : { native: true }),
         }),
       },
       true,

@@ -14,7 +14,7 @@ import {
   synchronizeHaltedSessionSeen,
 } from '../halted-sessions';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
-import { terminalQuestionAnswers } from '../terminal-question-answer';
+import { type TerminalQuestionAnswers, terminalQuestionAnswers } from '../terminal-question-answer';
 import { TOP_LAYER_PRESENTED_EVENT } from '../top-layer-overlay';
 import { trackReactiveRead } from '../track-reactive-read';
 import { focusMinimizedControl, nextFrames } from './minimized-dialogs';
@@ -31,7 +31,7 @@ export function createHaltedSessionsController(dependencies: {
   open: (episode: HaltedSessionEpisode) => void;
   /** HS2-NAR3Y0: continue a limit halt on `episode.continueWith`; never automatic. */
   continueElsewhere?: (episode: HaltedSessionEpisode) => void;
-  answer: (episode: HaltedSessionEpisode, answers?: Record<string, string>) => Promise<TerminalQuestionAnswerResult>;
+  answer: (episode: HaltedSessionEpisode, answers?: TerminalQuestionAnswers) => Promise<TerminalQuestionAnswerResult>;
 }) {
   let storage: Storage | undefined;
   try {
@@ -165,7 +165,10 @@ export function createHaltedSessionsController(dependencies: {
           error = form.querySelector<HTMLElement>('.halted-session-popup__answer-error'),
           submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
         if (!episode || !questions || !error || !submit || withAttempt(episode).question?.delivery) return;
-        const answers = terminalQuestionAnswers(questions, new FormData(form));
+        // A Codex question identifies each question by position, so it may repeat a title (HS2-56T9X6).
+        const answers = terminalQuestionAnswers(questions, new FormData(form), {
+          repeatedTitles: episode.question?.agent !== undefined,
+        });
         if (!answers) {
           error.textContent = 'Answer every question, including any selected Other option.';
           error.hidden = false;

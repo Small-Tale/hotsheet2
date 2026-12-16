@@ -226,6 +226,11 @@ pub(crate) struct TerminalQuestionAnswerReq {
     at: String,
     #[serde(default)]
     answers: serde_json::Value,
+    /// One answer per question in the order asked (HS2-56T9X6). A Codex prompt may repeat a
+    /// title, which the title-keyed `answers` cannot represent; Codex identifies each question
+    /// by its position, so this list is authoritative for a Codex question when present.
+    #[serde(default)]
+    answer_list: Option<Vec<String>>,
     #[serde(default)]
     native: bool,
 }
@@ -380,32 +385,48 @@ fn record_question_answer(
         .questions
         .as_array()
         .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "question options unavailable"))?;
-    let answers = body
-        .answers
-        .as_object()
-        .ok_or_else(|| ApiError::new(StatusCode::BAD_REQUEST, "answers must be an object"))?;
-    if expected.is_empty()
-        || expected.len() > 4
-        || answers.len() != expected.len()
-        || expected.iter().any(|question| {
-            question
-                .get("question")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|text| answers.get(text))
-                .and_then(serde_json::Value::as_str)
-                .is_none_or(|answer| answer.trim().is_empty() || answer.len() > 2000)
-        })
-    {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "incomplete question answers",
-        ));
+    let incomplete = || ApiError::new(StatusCode::BAD_REQUEST, "incomplete question answers");
+    let usable = |answer: &str| !answer.trim().is_empty() && answer.len() <= 2000;
+    if expected.is_empty() || expected.len() > 4 {
+        return Err(incomplete());
     }
+    // HS2-56T9X6: a Codex question takes its answers by position when the client sends them,
+    // so two questions with the same title keep their own answers. A Claude hook reads the
+    // title-keyed object, which stays required and validated as before.
+    let ordered = match (&current.agent, &body.answer_list) {
+        (Some(_), Some(list)) => {
+            if list.len() != expected.len() || !list.iter().all(|answer| usable(answer)) {
+                return Err(incomplete());
+            }
+            list.iter().map(|answer| answer.trim().to_owned()).collect()
+        }
+        _ => {
+            let answers = body.answers.as_object().ok_or_else(|| {
+                ApiError::new(StatusCode::BAD_REQUEST, "answers must be an object")
+            })?;
+            if answers.len() != expected.len() {
+                return Err(incomplete());
+            }
+            expected
+                .iter()
+                .map(|question| {
+                    question
+                        .get("question")
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(|text| answers.get(text))
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|answer| usable(answer))
+                        .map(|answer| answer.trim().to_owned())
+                        .ok_or_else(incomplete)
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        }
+    };
     // No hook waits on a Codex question; marking it answered first keeps a second submission
     // from queueing it twice.
     let queued = current.agent.is_some().then(|| {
         (
-            codex_answer_text(current, expected, answers),
+            codex_answer_text(current, expected, &ordered),
             CodexAnswerIdentity {
                 session_id: current.session_id.clone(),
                 codex_home: current.codex_home.clone(),
@@ -414,7 +435,13 @@ fn record_question_answer(
             },
         )
     });
-    current.answer = Some(body.answers);
+    // A Claude hook polls the title-keyed object; a Codex answer only needs to be marked, so it
+    // keeps the positional answers it was delivered with.
+    current.answer = Some(if current.agent.is_some() && body.answer_list.is_some() {
+        serde_json::json!(ordered)
+    } else {
+        body.answers
+    });
     if queued.is_some() {
         current.delivery = Some(super::QuestionDelivery::Pending);
     }
@@ -428,21 +455,19 @@ fn record_question_answer(
 }
 
 /// The user input that answers a Codex question (HS2-D0QTGB): each question with its answer,
-/// in the order asked.
+/// in the order asked. `answers` holds one trimmed answer per question by position
+/// (HS2-56T9X6), so a repeated title keeps its own answer.
 fn codex_answer_text(
     current: &TerminalQuestion,
     expected: &[serde_json::Value],
-    answers: &serde_json::Map<String, serde_json::Value>,
+    answers: &[String],
 ) -> String {
-    let replies = expected.iter().filter_map(|question| {
+    let replies = expected.iter().zip(answers).map(|(question, answer)| {
         let title = question
             .get("question")
-            .and_then(serde_json::Value::as_str)?;
-        let answer = answers
-            .get(title)
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default();
-        Some((title, answer.trim()))
+        (title, answer.as_str())
     });
     if current.structured_codex_reply
         && let Some(reply) = hotsheet_aitools::session_push::codex_question_reply(
@@ -2308,7 +2333,30 @@ mod codex_question_tests {
                 tool_use_id: question.tool_use_id.clone(),
                 at: question.at.clone(),
                 answers,
+                answer_list: None,
                 native,
+            }),
+        )
+        .await
+    }
+
+    /// An in-app answer with the positional list a current client sends (HS2-56T9X6).
+    async fn answer_list(
+        state: &AppState,
+        terminal: &str,
+        question: &TerminalQuestion,
+        answers: serde_json::Value,
+        list: &[&str],
+    ) -> Result<StatusCode, ApiError> {
+        answer_terminal_question(
+            State(state.clone()),
+            Path(terminal.to_owned()),
+            Json(TerminalQuestionAnswerReq {
+                tool_use_id: question.tool_use_id.clone(),
+                at: question.at.clone(),
+                answers,
+                answer_list: Some(list.iter().map(|answer| (*answer).to_owned()).collect()),
+                native: false,
             }),
         )
         .await
@@ -2383,6 +2431,107 @@ mod codex_question_tests {
                 .is_err()
         );
         assert_eq!(sent.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn hs2_56t9x6_repeated_codex_titles_keep_their_own_answers_by_position() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        let sent = push(&state, "t1", false);
+        let mut repeated = asked("item_1");
+        repeated.questions[1].title = "Synthetic choice?".into();
+        repeated.structured_reply = true;
+        record_codex_question(&state, "t1", "session-1", None, repeated);
+        let question = current(&state, "t1").unwrap();
+        // The title-keyed object cannot hold both answers, so it alone is refused.
+        assert!(
+            answer(
+                &state,
+                "t1",
+                &question,
+                serde_json::json!({"Synthetic choice?":"Beta"}),
+                false
+            )
+            .await
+            .is_err()
+        );
+        // A list of the wrong length or with an empty answer is refused, and nothing is queued.
+        for list in [&["Beta"][..], &["Beta", "  "], &["Beta", "x", "y"]] {
+            assert!(
+                answer_list(&state, "t1", &question, serde_json::json!({}), list)
+                    .await
+                    .is_err(),
+                "{list:?} must be refused"
+            );
+        }
+        assert!(sent.lock().unwrap().is_empty());
+        assert_eq!(
+            answer_list(
+                &state,
+                "t1",
+                &question,
+                serde_json::json!({"Synthetic choice?":" Second "}),
+                &["Beta", " Second "]
+            )
+            .await
+            .unwrap(),
+            StatusCode::NO_CONTENT
+        );
+        let sent = sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        let reply = sent[0]
+            .strip_prefix("<send_user_message_question_reply>\n")
+            .and_then(|rest| rest.strip_suffix("\n</send_user_message_question_reply>"))
+            .expect("a structured Codex reply");
+        let reply: serde_json::Value = serde_json::from_str(reply).unwrap();
+        assert_eq!(
+            reply,
+            serde_json::json!([
+                {"questionItemId":"[\"request_user_input_async\",\"item_1\",0]","question":"Synthetic choice?","answer":"Beta"},
+                {"questionItemId":"[\"request_user_input_async\",\"item_1\",1]","question":"Synthetic choice?","answer":"Second"},
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn hs2_56t9x6_a_claude_question_keeps_its_title_keyed_answers() {
+        let root = tempfile::tempdir().unwrap();
+        let state = state(root.path());
+        record_codex_question(&state, "t1", "session-1", None, asked("item_1"));
+        // A Claude question has no agent: its hook reads the title-keyed object.
+        state
+            .terminal_questions
+            .lock_or_recover()
+            .get_mut("t1")
+            .unwrap()
+            .agent = None;
+        let question = current(&state, "t1").unwrap();
+        // The list never replaces a Claude question's object, which must still be complete.
+        assert!(
+            answer_list(
+                &state,
+                "t1",
+                &question,
+                serde_json::json!({"Synthetic choice?":"Beta"}),
+                &["Beta", "Detail"]
+            )
+            .await
+            .is_err()
+        );
+        let answers = serde_json::json!({"Synthetic choice?":"Beta","Synthetic detail?":"Detail"});
+        assert_eq!(
+            answer_list(
+                &state,
+                "t1",
+                &question,
+                answers.clone(),
+                &["Beta", "Detail"]
+            )
+            .await
+            .unwrap(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(current(&state, "t1").unwrap().answer, Some(answers));
     }
 
     #[tokio::test]

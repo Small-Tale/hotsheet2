@@ -2710,6 +2710,10 @@ from 0.177.0 onward, the queued input uses Codex's native reply envelope with th
 agent-message ID and zero-based question position (HS2-VETYKA). Once Codex delivers that
 input, a compatible terminal can retire the matching question and preserve unrelated ones.
 Older or unidentified rollout versions and oversized encoded replies use plain text. A
+Codex prompt may repeat a question title: the app sends the answers in the order asked
+(`answer_list`) beside the title-keyed `answers`, and the server takes a Codex question's answers
+by position, so each repeated title keeps its own answer (HS2-56T9X6). A Claude question keeps
+the title-keyed `answers` its hook reads, so it still refuses repeated titles. A
 second submission cannot queue it again, and an
 unreachable session returns 502 and leaves the question open for the terminal. “Answer in
 terminal” only clears the notice. A later `UserMessage` item in the same session (an answer
