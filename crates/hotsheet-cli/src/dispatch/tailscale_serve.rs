@@ -371,7 +371,7 @@ fn write_ownership(home: &Path, ownership: &Ownership) -> Result<()> {
     std::fs::create_dir_all(parent)?;
     let temporary = parent.join(format!("{OWNERSHIP_FILE}.{}.tmp", std::process::id()));
     std::fs::write(&temporary, serde_json::to_vec_pretty(ownership)?)?;
-    std::fs::rename(&temporary, &path)?;
+    hotsheet_sync::files::replace(&temporary, &path)?;
     Ok(())
 }
 
