@@ -647,7 +647,12 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
    * share a slug, so the optimistic row, rollback, token chaining and per-ticket queue all key by it;
    * the slug only names the ticket in timings.
    */
-  async function applyTicketPatch(key: string, patch: TicketPatch, dismissedRequestId?: string) {
+  async function applyTicketPatch(
+    key: string,
+    patch: TicketPatch,
+    dismissedRequestId?: string,
+    onSaved?: (replaced: TicketSnapshot) => void,
+  ) {
     const current = project(),
       ticket = tickets.value.find((item) => item.qualified_id === key),
       // A response appends a new note; its draft must never rebase as an edit of the prompt (HS2-VBFSZJ).
@@ -846,6 +851,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           row: ticketRowFromFull(confirmed.row, updated),
           full: updated,
         }));
+        if (saved.replaced) onSaved?.({ ...(saved.replaced.full ?? saved.replaced.row) });
         if (!newest()) {
           // The newer edits stay shown on the copy this edit saved.
           showSettled(saved);
@@ -917,7 +923,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   function history(projectId = project()?.id ?? '') {
     let value = histories.get(projectId);
     if (!value) {
-      value = new TicketHistory(ticketSnapshot, applyTicketPatch);
+      value = new TicketHistory(ticketSnapshot, (key, patch, saved) => applyTicketPatch(key, patch, undefined, saved));
       histories.set(projectId, value);
     }
     return value;

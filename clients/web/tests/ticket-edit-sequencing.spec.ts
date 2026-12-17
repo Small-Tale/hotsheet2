@@ -1058,7 +1058,7 @@ type PatchAnswer = 'ok' | 'fail';
 async function heldEditServer(
   page: import('@playwright/test').Page,
   answers: PatchAnswer[],
-  { externalWrite = false } = {},
+  { externalWrite = false, sameField = false } = {},
 ) {
   const server = { priority: 'default', category: 'feature', token: externalWrite ? 'T1' : 'T0', seq: 1 };
   let presented = false,
@@ -1173,18 +1173,21 @@ async function heldEditServer(
   const priority = page.locator(loadedInspectorPriority),
     category = page.locator(loadedInspectorPriority.replace('inspector-priority', 'inspector-category'));
   await expect(priority).toBeVisible();
-  // Edit A (priority) goes out and is held; edit B (category) is made while A is pending.
+  // Edit A (priority) goes out and is held; edit B (category, or priority again) is made while A is pending.
   await priority.evaluate((node: HTMLElement & { value: string }) => {
     node.value = 'high';
     node.dispatchEvent(new Event('change', { bubbles: true }));
   });
   await expect.poll(() => patches).toBe(1);
-  await category.evaluate((node: HTMLElement & { value: string }) => {
-    node.value = 'bug';
-    node.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await expect(priority).toHaveJSProperty('value', 'high');
-  await expect(category).toHaveJSProperty('value', 'bug');
+  await (sameField ? priority : category).evaluate(
+    (node: HTMLElement & { value: string }, value) => {
+      node.value = value;
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    sameField ? 'low' : 'bug',
+  );
+  await expect(priority).toHaveJSProperty('value', sameField ? 'low' : 'high');
+  await expect(category).toHaveJSProperty('value', sameField ? 'feature' : 'bug');
   release();
   return { server, priority, category, appError: page.locator('[data-component="app-error"]') };
 }
@@ -1210,4 +1213,16 @@ test('HS2-1YA4BP an older failed edit stays reported when the newer edit saves',
   await expect(category).toHaveJSProperty('value', 'bug');
   await expect(priority).toHaveJSProperty('value', 'default');
   await expect(appError).toContainText('Synthetic save failure 1');
+});
+
+test('HS2-SSGSR9 undo after a failed edit and a saved same-field edit restores the saved value', async ({ page }) => {
+  const { server, priority, appError } = await heldEditServer(page, ['fail', 'ok'], { sameField: true });
+  await expect.poll(() => server.priority).toBe('low');
+  await expect(appError).toContainText('Synthetic save failure 1');
+  await expect(priority).toHaveJSProperty('value', 'low');
+  // Undo B returns to what B replaced, the saved 'default', never A's unsaved 'high'.
+  await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => server.priority).toBe('default');
+  await expect(priority).toHaveJSProperty('value', 'default');
 });

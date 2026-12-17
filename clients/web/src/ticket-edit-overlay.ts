@@ -20,6 +20,11 @@ export interface TicketEditSettlement<C> {
   readonly pending: readonly TicketPatch[];
   /** Whether another edit to the ticket failed while this one was pending; its error must stay shown. */
   readonly failedMeanwhile: boolean;
+  /**
+   * For a confirmation, the confirmed copy this edit replaced: what the server held just before it
+   * saved. Undo restores these values, never an earlier edit's unsaved one (HS2-SSGSR9).
+   */
+  readonly replaced?: C;
 }
 
 interface PendingEdit {
@@ -75,8 +80,9 @@ export class TicketEditOverlay<C> {
   confirm(key: string, id: number, update: (confirmed: C) => C): TicketEditSettlement<C> {
     const entry = this.entries.get(key);
     if (!entry) return { confirmed: undefined, pending: [], failedMeanwhile: false };
+    const replaced = entry.confirmed;
     entry.confirmed = update(entry.confirmed);
-    return this.settle(key, entry, id, false);
+    return { ...this.settle(key, entry, id, false), replaced };
   }
 
   /**

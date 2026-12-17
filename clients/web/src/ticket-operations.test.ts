@@ -8,6 +8,45 @@ import {
 } from './ticket-operations';
 
 describe('ticket operation history', () => {
+  it('undoes to the value a save replaced, not an older unsaved edit (HS2-SSGSR9)', async () => {
+    // Edit A (high) is still unsettled when edit B (low) starts, so the shown priority is A's value.
+    const shown: TicketSnapshot = { slug: 'HS2-ONE', priority: 'high' };
+    let server = 'default';
+    const applied: unknown[] = [];
+    const history = new TicketHistory(
+      () => shown,
+      (_key, patch, saved) => {
+        applied.push(patch.priority);
+        // A failed; B saves over the confirmed 'default' and reports it.
+        saved?.({ slug: 'HS2-ONE', priority: server });
+        server = String(patch.priority);
+        Object.assign(shown, patch);
+        return Promise.resolve(true);
+      },
+    );
+    expect(await history.execute('git-local:1', { priority: 'low' })).toBe(true);
+    expect(await history.undo()).toBe(true);
+    expect(applied).toEqual(['low', 'default']);
+    expect(await history.redo()).toBe(true);
+    expect(applied).toEqual(['low', 'default', 'low']);
+  });
+  it('keeps the start-time value of a field the save did not report (HS2-SSGSR9)', async () => {
+    const shown: TicketSnapshot = { slug: 'HS2-ONE', details: 'shown', milestone: 'M1' };
+    const applied: unknown[] = [];
+    const history = new TicketHistory(
+      () => shown,
+      (_key, patch, saved) => {
+        applied.push(patch);
+        // The report carries a row without details; a cleared milestone is absent, which means none.
+        saved?.({ slug: 'HS2-ONE' });
+        Object.assign(shown, patch);
+        return Promise.resolve(true);
+      },
+    );
+    await history.execute('git-local:1', { details: 'new', milestone: 'M2' });
+    await history.undo();
+    expect(applied.at(-1)).toEqual({ details: 'shown', milestone: null });
+  });
   it('waits for in-flight edits before undo and redo instead of dropping them (HS2-K90QHF)', async () => {
     const ticket: TicketSnapshot = { slug: 'HS2-ONE', status: 'started' };
     const releases: Array<() => void> = [];

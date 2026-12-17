@@ -26,7 +26,15 @@ export class TicketHistory {
   private pending: Promise<unknown> = Promise.resolve();
   constructor(
     private readonly read: (key: string) => TicketSnapshot | undefined,
-    private readonly apply: (key: string, patch: TicketPatch) => Promise<boolean>,
+    /**
+     * Save `patch`. On success it may report the confirmed copy the save replaced, which becomes the
+     * change's undo values (HS2-SSGSR9).
+     */
+    private readonly apply: (
+      key: string,
+      patch: TicketPatch,
+      saved?: (replaced: TicketSnapshot) => void,
+    ) => Promise<boolean>,
   ) {}
   /** Apply and record `patch` for the ticket whose source-qualified id is `key`. */
   async execute(key: string, patch: TicketPatch): Promise<boolean> {
@@ -53,7 +61,21 @@ export class TicketHistory {
         : [];
     });
     if (changes.length !== operations.length) return false;
-    for (const change of changes) if (!(await this.apply(change.key, change.after))) return false;
+    for (const change of changes) {
+      // The shown ticket can still carry an older unsettled edit to the same field, so the values read
+      // above are provisional: the save reports what it actually replaced (HS2-SSGSR9).
+      const saved = (replaced: TicketSnapshot) => {
+        change.before = Object.fromEntries(
+          Object.keys(change.after).map((field) => [
+            field,
+            field in replaced || field === 'milestone' || field === 'due_on'
+              ? ticketSnapshotValue(replaced, field)
+              : change.before[field],
+          ]),
+        );
+      };
+      if (!(await this.apply(change.key, change.after, saved))) return false;
+    }
     this.record({ kind: 'fields', changes });
     return true;
   }

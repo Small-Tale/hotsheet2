@@ -96,6 +96,16 @@ describe('TicketEditOverlay (HS2-1YA4BP)', () => {
     expect(overlay.confirm(KEY, b, (copy) => ({ ...copy, status: 'started' })).failedMeanwhile).toBe(false);
   });
 
+  it('reports the confirmed copy a confirmed edit replaced (HS2-SSGSR9)', () => {
+    const overlay = new TicketEditOverlay<Copy>();
+    const a = overlay.begin(KEY, { priority: 'high' }, () => ({ priority: 'medium' }));
+    const b = overlay.begin(KEY, { priority: 'low' }, () => ({}));
+    expect(overlay.reject(KEY, a).replaced).toBeUndefined();
+    const saved = overlay.confirm(KEY, b, () => ({ priority: 'low' }));
+    // B replaced the confirmed 'medium', never A's unsaved 'high'.
+    expect(saved.replaced).toEqual({ priority: 'medium' });
+  });
+
   it('reads the confirmed copy again once every edit settled', () => {
     const overlay = new TicketEditOverlay<Copy>();
     const a = overlay.begin(KEY, { priority: 'high' }, () => ({ priority: 'medium' }));
