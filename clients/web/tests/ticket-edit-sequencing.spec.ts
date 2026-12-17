@@ -1050,3 +1050,158 @@ test('an open details edit survives a bulk change that moves its ticket out of v
     .toBe(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-41keqd-edit-survives-bulk-prune.png' });
 });
+
+// HS2-1YA4BP: a newer edit to the same ticket must never make an older one silently disappear. The
+// first PATCH is held while the second edit is made, so the older edit settles while the newer one is
+// already on screen.
+type PatchAnswer = 'ok' | 'fail';
+async function heldEditServer(
+  page: import('@playwright/test').Page,
+  answers: PatchAnswer[],
+  { externalWrite = false } = {},
+) {
+  const server = { priority: 'default', category: 'feature', token: externalWrite ? 'T1' : 'T0', seq: 1 };
+  let presented = false,
+    patches = 0,
+    release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const full = (token = server.token) => ({
+    store: 'git-local',
+    ...listRow,
+    priority: server.priority,
+    category: server.category,
+    details: externalWrite && token !== 'T0' ? 'external' : '',
+    blocked_reason: null,
+    notes: [],
+    attachments: [],
+    concurrency_token: token,
+  });
+  await page.route(appRequests, async (route) => {
+    const request = route.request(),
+      url = new URL(request.url()),
+      path = url.pathname.replace(/\/tickets\/git-local%3A(?=[^/]+)/i, '/tickets/'),
+      method = request.method();
+    if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) return route.fulfill({ status: 201, json: project });
+    if (path.endsWith('/providers'))
+      return route.fulfill({
+        json: [
+          {
+            connection_id: 'git-local',
+            provider: 'git',
+            display_name: 'Hot Sheet Git',
+            locator: '/tickets',
+            default: true,
+            capabilities,
+          },
+        ],
+      });
+    if (/\/tickets\/01$/.test(path) && method === 'PATCH') {
+      const index = patches++;
+      if (index === 0) await released;
+      const body = request.postDataJSON() as { priority?: string; category?: string; expected_token?: string };
+      if (body.expected_token && body.expected_token !== server.token)
+        return route.fulfill({
+          status: 409,
+          json: { error: "ticket 'HS2-EDIT' changed since it was read", code: 'ticket_changed' },
+        });
+      if ((answers.shift() ?? 'ok') === 'fail')
+        return route.fulfill({ status: 500, json: { error: `Synthetic save failure ${String(index + 1)}` } });
+      if (body.priority !== undefined) server.priority = body.priority;
+      if (body.category !== undefined) server.category = body.category;
+      server.seq += 1;
+      server.token = `T${String(server.seq)}`;
+      return route.fulfill({ json: full() });
+    }
+    if (/\/tickets\/01$/.test(path) && method === 'GET') {
+      // The selection reads the ticket as it was before an external write moved its token.
+      if (!presented) {
+        presented = true;
+        return route.fulfill({ json: full('T0') });
+      }
+      return route.fulfill({ json: full() });
+    }
+    if (path.endsWith('/tickets') && method === 'GET')
+      return route.fulfill({
+        json: {
+          items: [{ ...listRow, priority: server.priority, category: server.category }],
+          counts: {
+            total: 1,
+            queued: 1,
+            backlog: 0,
+            archive: 0,
+            open: 1,
+            up_next: 0,
+            active: 1,
+            started: 1,
+            completed_today: 0,
+            completion_trend: [0, 0, 0, 0, 0, 0, 0],
+          },
+        },
+      });
+    if (path.endsWith('/repository/status'))
+      return route.fulfill({
+        json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
+      });
+    if (path.endsWith('/ws/poll')) {
+      if (url.searchParams.get('since') === null)
+        return route.fulfill({ json: { cursor: 1, events: [], overflow: false } });
+      return;
+    }
+    if (
+      path.endsWith('/terminals') ||
+      path.endsWith('/connections') ||
+      path.endsWith('/commands') ||
+      path.endsWith('/command-runs') ||
+      path.endsWith('/views') ||
+      path.endsWith('/corrupt-tickets')
+    )
+      return route.fulfill({ json: [] });
+    return route.continue();
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]').click();
+  const priority = page.locator(loadedInspectorPriority),
+    category = page.locator(loadedInspectorPriority.replace('inspector-priority', 'inspector-category'));
+  await expect(priority).toBeVisible();
+  // Edit A (priority) goes out and is held; edit B (category) is made while A is pending.
+  await priority.evaluate((node: HTMLElement & { value: string }) => {
+    node.value = 'high';
+    node.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect.poll(() => patches).toBe(1);
+  await category.evaluate((node: HTMLElement & { value: string }) => {
+    node.value = 'bug';
+    node.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await expect(priority).toHaveJSProperty('value', 'high');
+  await expect(category).toHaveJSProperty('value', 'bug');
+  release();
+  return { server, priority, category, appError: page.locator('[data-component="app-error"]') };
+}
+
+test('HS2-1YA4BP a superseded edit that meets a 409 still saves its own field', async ({ page }) => {
+  const { server, priority, category } = await heldEditServer(page, [], { externalWrite: true });
+  await expect.poll(() => [server.priority, server.category]).toEqual(['high', 'bug']);
+  await expect(priority).toHaveJSProperty('value', 'high');
+  await expect(category).toHaveJSProperty('value', 'bug');
+});
+
+test('HS2-1YA4BP two failed edits restore the saved values and report the failure', async ({ page }) => {
+  const { server, priority, category, appError } = await heldEditServer(page, ['fail', 'fail']);
+  await expect(appError).toContainText('Synthetic save failure');
+  await expect(priority).toHaveJSProperty('value', 'default');
+  await expect(category).toHaveJSProperty('value', 'feature');
+  expect([server.priority, server.category]).toEqual(['default', 'feature']);
+});
+
+test('HS2-1YA4BP an older failed edit stays reported when the newer edit saves', async ({ page }) => {
+  const { server, priority, category, appError } = await heldEditServer(page, ['fail', 'ok']);
+  await expect.poll(() => server.category).toBe('bug');
+  await expect(category).toHaveJSProperty('value', 'bug');
+  await expect(priority).toHaveJSProperty('value', 'default');
+  await expect(appError).toContainText('Synthetic save failure 1');
+});

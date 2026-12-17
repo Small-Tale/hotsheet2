@@ -105,6 +105,7 @@ import {
   type TicketDraftField,
   ticketDraftKey,
 } from '../ticket-draft-store';
+import { TicketEditOverlay, type TicketEditSettlement } from '../ticket-edit-overlay';
 import {
   conflictedEditorQueue,
   isTicketConcurrencyConflict,
@@ -634,6 +635,13 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     }
     return { patch: next, recorded: { ...patch, ...adoptMergedDrafts(patch, next) }, merged };
   }
+  /** The confirmed list row and, when it was open, the detail of a ticket with unsettled edits. */
+  interface ConfirmedTicket {
+    row: WireTicketRow;
+    full: FullTicket | null;
+  }
+  // This client's unsettled edits per ticket over the server-confirmed copy (HS2-1YA4BP).
+  const editOverlay = new TicketEditOverlay<ConfirmedTicket>();
   /**
    * Apply `patch` to the ticket whose source-qualified id is `key` (HS2-1QXSGE). Two linked sources can
    * share a slug, so the optimistic row, rollback, token chaining and per-ticket queue all key by it;
@@ -662,9 +670,20 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     const selectedBefore = selectedTicket.value?.qualified_id === key ? selectedTicket.value : null,
       started = performance.now(),
       generation = (mutationGenerations.get(key) ?? 0) + 1;
-    let rollbackRow = ticket,
-      rollbackSelected = selectedBefore;
     mutationGenerations.set(key, generation);
+    // Every exit settles this edit on its own (HS2-1YA4BP): the ticket shown is the confirmed copy with the
+    // still-unsettled edits re-applied, so a rollback restores only this edit's fields and never another
+    // edit's unsaved value.
+    const editId = editOverlay.begin(key, patch, () => ({ row: ticket, full: selectedBefore }));
+    const showSettled = ({ confirmed, pending }: TicketEditSettlement<ConfirmedTicket>) => {
+      if (!confirmed) return;
+      const row = pending.reduce(projectTicketPatch, confirmed.row);
+      tickets.value = tickets.value.map((item) => (item.qualified_id === key ? row : item));
+      publishOptimisticTicketRows(current.id);
+      if (confirmed.full && selectedTicket.value?.qualified_id === key && (!responseAppend || ownsDrafts()))
+        selectedTicket.value = pending.reduce(projectTicketPatch, confirmed.full);
+    };
+    const newest = () => mutationGenerations.get(key) === generation;
     batch(() => {
       tickets.value = tickets.value.map((item) => (item.qualified_id === key ? projectTicketPatch(item, patch) : item));
       publishOptimisticTicketRows(current.id);
@@ -697,12 +716,10 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             ? { patch, recorded: patch, merged: [] as string[] }
             : rebaseDraftPatch(patch, base);
         if (rebased.conflict) {
-          if (mutationGenerations.get(key) === generation) {
-            tickets.value = tickets.value.map((item) =>
-              item.qualified_id === key ? ticketRowFromFull(item, base) : item,
-            );
-            publishOptimisticTicketRows(current.id);
-            if (selectedTicket.value?.qualified_id === key) selectedTicket.value = base;
+          // The conflict is shown against the server's current copy, not the one this edit started from.
+          editOverlay.rebase(key, (confirmed) => ({ row: ticketRowFromFull(confirmed.row, base), full: base }));
+          showSettled(editOverlay.reject(key, editId, { reported: false }));
+          if (newest()) {
             showFieldConflict(rebased.conflict);
             reportMutationTiming({
               slug,
@@ -776,17 +793,25 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
             const remote = (await client.checkoutTicket(current.id, ticket.qualified_id)).ticket,
               reconciled = reconcileTicketPatch(base, remote, pending);
             committedTickets.set(key, remote);
-            rollbackRow = ticketRowFromFull(ticket, remote);
-            if (!responseAppend) rollbackSelected = remote;
-            if (mutationGenerations.get(key) !== generation) return true;
-            tickets.value = tickets.value.map((item) =>
-              item.qualified_id === key ? ticketRowFromFull(item, remote) : item,
-            );
-            publishOptimisticTicketRows(current.id);
-            if (!responseAppend && selectedTicket.value?.qualified_id === key) reconcileRefreshedSelected(base, remote);
+            // The refetch is the confirmed copy now. A superseded edit no longer reports success without
+            // saving (HS2-1YA4BP): it retries its own fields below like any edit, while the newer edits
+            // stay shown on top of the refetched copy.
+            const rebasedView = editOverlay.rebase(key, (confirmed) => ({
+              row: ticketRowFromFull(confirmed.row, remote),
+              full: responseAppend ? confirmed.full : remote,
+            }));
+            if (newest()) {
+              tickets.value = tickets.value.map((item) =>
+                item.qualified_id === key ? ticketRowFromFull(item, remote) : item,
+              );
+              publishOptimisticTicketRows(current.id);
+              if (!responseAppend && selectedTicket.value?.qualified_id === key)
+                reconcileRefreshedSelected(base, remote);
+            } else showSettled(rebasedView);
             const conflict = reconciled.conflicts[0];
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Defensive runtime boundary intentionally exceeds its total static type. (HS2-W3RDCB)
             if (conflict) {
+              showSettled(editOverlay.reject(key, editId, { reported: false }));
               showFieldConflict(conflict);
               reportMutationTiming({
                 slug,
@@ -797,7 +822,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
               });
               return false;
             }
-            if (!responseAppend && ownsDrafts())
+            // The open drafts belong to the newest edit; an older edit's retry leaves them alone.
+            if (!responseAppend && ownsDrafts() && newest())
               recorded = { ...recorded, ...adoptMergedDrafts(pending, reconciled.retry) };
             for (const field of reconciled.merged) mergedFields.add(field);
             if (
@@ -816,7 +842,13 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         // Record the committed token even when this edit is stale for UI purposes: its server write advanced
         // the token, so the next queued edit must base off it.
         committedTickets.set(key, updated);
-        if (mutationGenerations.get(key) !== generation) {
+        const saved = editOverlay.confirm(key, editId, (confirmed) => ({
+          row: ticketRowFromFull(confirmed.row, updated),
+          full: updated,
+        }));
+        if (!newest()) {
+          // The newer edits stay shown on the copy this edit saved.
+          showSettled(saved);
           reportMutationTiming({
             slug,
             optimistic_ms: optimistic,
@@ -833,7 +865,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         if (selectedTicket.value?.qualified_id === key && (!responseAppend || ownsDrafts()))
           selectedTicket.value = updated;
         if (!responseAppend && ownsDrafts()) recordCommittedDraftBases(recorded);
-        error.value = updated.warnings?.join('\n') ?? '';
+        // A failure of an older edit to this ticket while this one was pending stays shown (HS2-1YA4BP).
+        if (!saved.failedMeanwhile) error.value = updated.warnings?.join('\n') ?? '';
         if (mergedFields.size) showToast(mergedEditNotice([...mergedFields]));
         reportMutationTiming({
           slug,
@@ -844,20 +877,17 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         });
         return true;
       } catch (reason) {
-        if (mutationGenerations.get(key) === generation) {
-          tickets.value = tickets.value.map((item) => (item.qualified_id === key ? rollbackRow : item));
-          publishOptimisticTicketRows(current.id);
-          if (rollbackSelected && selectedTicket.value?.qualified_id === key && (!responseAppend || ownsDrafts()))
-            selectedTicket.value = rollbackSelected;
-          error.value = errorText(reason);
-          reportMutationTiming({
-            slug,
-            optimistic_ms: optimistic,
-            request_ms: performance.now() - started,
-            queue_ms: queueWait,
-            outcome: 'rolled_back',
-          });
-        }
+        // Every failed edit is rolled back and reported, superseded or not; only its own fields return to
+        // the confirmed copy, and newer edits stay shown (HS2-1YA4BP).
+        showSettled(editOverlay.reject(key, editId));
+        error.value = errorText(reason);
+        reportMutationTiming({
+          slug,
+          optimistic_ms: optimistic,
+          request_ms: performance.now() - started,
+          queue_ms: queueWait,
+          outcome: 'rolled_back',
+        });
         return false;
       } finally {
         if (mutationGenerations.get(key) === generation) mutationGenerations.delete(key);

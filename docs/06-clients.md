@@ -1267,7 +1267,12 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   token, so a user's own rapid sequential edits (e.g. setting a priority then the
   description right after creating a ticket) are last-write-wins and never self-conflict,
   while a genuine concurrent external write to the same field still surfaces the
-  reconciliation surface (HS2-K9SG2R). Background refresh also leaves
+  reconciliation surface (HS2-K9SG2R). Each pending edit also settles on its own over the
+  last server-confirmed copy (`ticket-edit-overlay.ts`, HS2-1YA4BP): an older edit that meets
+  a stale-token 409 after a newer edit was made still retries and saves its own fields; a
+  failed edit, superseded or not, rolls back only its own fields to the confirmed copy while
+  newer edits stay shown, and its error stays reported even when a newer edit to that ticket
+  then saves. Background refresh also leaves
   an in-flight or queued autosave draft alone; the write response and token retry path
   distinguish this client's earlier partial save from a genuinely competing edit.
   Every project refresh — event-driven or direct, such as the one after an attachment
