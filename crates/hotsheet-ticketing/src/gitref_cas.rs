@@ -222,10 +222,6 @@ impl GitRefCas {
             .map(str::to_owned))
     }
 
-    fn marker_at(&self, refname: &str, oid: &str) -> Result<RefMarker, CasError> {
-        parse_marker(refname, &self.commit_message_at(refname, oid)?)
-    }
-
     pub(crate) fn commit_message_at(&self, refname: &str, oid: &str) -> Result<String, CasError> {
         if self
             .git(&["cat-file", "-e", &format!("{oid}^{{commit}}")])
@@ -247,18 +243,37 @@ impl GitRefCas {
 
     /// Every marker under `prefix` (a ref namespace ending in `/`), by ref name.
     pub fn list(&self, prefix: &str) -> Result<Vec<(String, RefMarker)>, CasError> {
+        let listing = self.remote_listing(prefix)?;
+        self.markers_in(&listing)
+    }
+
+    /// The `ls-remote` lines of every ref under `prefix`.
+    pub(crate) fn remote_listing(&self, prefix: &str) -> Result<String, CasError> {
         let pattern = format!("{prefix}*");
-        let out = self
+        Ok(self
             .git(&["ls-remote", &self.remote, &pattern])
             .map_err(|error| unreachable(&error))?
-            .stdout_lossy();
+            .stdout_lossy())
+    }
+
+    /// The markers of an `ls-remote` listing (HS2-PW4JZJ). Each is read through the
+    /// re-listing read (HS2-3M2CQN): a marker released after the listing is left out and a
+    /// rewritten one is read at its new commit. Any other failure, such as a remote that stops
+    /// answering after the listing, fails the whole list with its typed error, so a partial
+    /// list is never returned as complete. Only a commit that was read but is not a marker is
+    /// skipped.
+    pub(crate) fn markers_in(&self, listing: &str) -> Result<Vec<(String, RefMarker)>, CasError> {
         let mut markers = Vec::new();
-        for line in out.lines() {
+        for line in listing.lines() {
             let mut parts = line.split_whitespace();
             let (Some(oid), Some(refname)) = (parts.next(), parts.next()) else {
                 continue;
             };
-            if let Ok(marker) = self.marker_at(refname, oid) {
+            let Some((_, message)) = self.read_listed_message(refname, Some(oid.to_owned()))?
+            else {
+                continue;
+            };
+            if let Ok(marker) = parse_marker(refname, &message) {
                 markers.push((refname.to_owned(), marker));
             }
         }

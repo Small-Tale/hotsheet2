@@ -546,6 +546,11 @@ gate as that attempt's own (HS2-JPW9DZ).
   at the listed commit reports the failure. A concurrent release therefore never reads as
   an unreachable remote that would take the offline path. Paired attempt records
   (§36.14 release) are read the same way (HS2-3M2CQN).
+- **List** reads every marker under a prefix through the same read: a marker released
+  after the listing is left out and a rewritten one is read at its new commit. Any other
+  failure, such as a remote that stops answering partway, fails the whole list as
+  unreachable (`backend_unreachable`, or the provisional fallback), so a partial list is
+  never presented as complete. Only a commit that is not a marker is skipped (HS2-PW4JZJ).
 - **Renew** rewrites the claim's own marker under the same lease check.
 - **Release** deletes the marker under the same lease check, so it never removes a
   claim that replaced the one being released. Releasing a lapsed claim still deletes its

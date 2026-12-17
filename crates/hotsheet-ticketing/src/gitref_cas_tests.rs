@@ -415,3 +415,70 @@ fn hs2_3m2cqn_a_rewritten_ref_is_read_at_its_current_commit() {
         marker
     );
 }
+
+const PREFIX: &str = "refs/hotsheet/resource-claims/vm/";
+
+fn two_markers(a: &Path) -> GitRefCas {
+    let a = GitRefCas::new(a, "origin");
+    won(a
+        .acquire(REF, RefMarker::new("w-a", "c1", 1_000, 60_000), 1_000)
+        .unwrap());
+    won(a
+        .acquire(
+            &format!("{PREFIX}other"),
+            RefMarker::new("w-a", "c2", 1_000, 60_000),
+            1_000,
+        )
+        .unwrap());
+    a
+}
+
+/// HS2-PW4JZJ: a remote that stops answering after `ls-remote` fails the whole list as
+/// unreachable instead of returning the markers this clone happened to have, and the list is
+/// complete again once the remote answers.
+#[test]
+fn hs2_pw4jzj_a_remote_lost_mid_list_fails_the_list_as_unreachable() {
+    let (dir, a, b) = repos();
+    two_markers(&a);
+    let cas = GitRefCas::new(&b, "origin");
+    // B has already read one marker, so only the other needs a fetch.
+    assert_eq!(cas.read(REF).unwrap().unwrap().1.claim_id, "c1");
+    let listing = cas.remote_listing(PREFIX).unwrap();
+    assert_eq!(listing.lines().count(), 2);
+    let url = crate::git::run_at(&b, &["config", "remote.origin.url"])
+        .unwrap()
+        .stdout_lossy();
+    set_config(
+        &b,
+        "remote.origin.url",
+        dir.path().join("missing.git").to_str().unwrap(),
+    );
+    assert!(matches!(
+        cas.markers_in(&listing),
+        Err(CasError::Unreachable(_))
+    ));
+    assert!(matches!(cas.list(PREFIX), Err(CasError::Unreachable(_))));
+    set_config(&b, "remote.origin.url", url.trim());
+    let listed: Vec<_> = cas
+        .list(PREFIX)
+        .unwrap()
+        .into_iter()
+        .map(|(_, marker)| marker.claim_id)
+        .collect();
+    assert_eq!(listed, ["c2", "c1"]);
+}
+
+/// HS2-PW4JZJ: a marker released between the listing and its read is left out; the rest of the
+/// list is complete.
+#[test]
+fn hs2_pw4jzj_a_marker_released_mid_list_is_left_out() {
+    let (_dir, a, b) = repos();
+    let a = two_markers(&a);
+    let cas = GitRefCas::new(&b, "origin");
+    let listing = cas.remote_listing(PREFIX).unwrap();
+    assert!(a.release(REF, "c1").unwrap());
+    let listed = cas.markers_in(&listing).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].0, format!("{PREFIX}other"));
+    assert_eq!(listed[0].1.claim_id, "c2");
+}
