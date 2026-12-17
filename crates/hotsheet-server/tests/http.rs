@@ -18421,6 +18421,126 @@ async fn notifications_route_dedupe_ack_and_emit_live_events() {
     );
 }
 
+/// HS2-6PDA6C: two clients that read the same ticket cannot both replace its assignees. The
+/// second, stale assignment is refused with `ticket_changed` and drops nothing, on the default,
+/// checkout and provider assign routes; a stale review removal removes nothing; a current token
+/// and an omitted one still write.
+#[tokio::test]
+async fn hs2_6pda6c_a_stale_assignment_cannot_drop_a_concurrent_assignee() {
+    let (store, st) = state();
+    let checkout = tempfile::tempdir().unwrap();
+    let registry_home = tempfile::tempdir().unwrap();
+    let app = app(st.with_checkout_registry(registry_home.path().join("checkouts.json")));
+    let registration =
+        serde_json::json!({"root":checkout.path(),"alias":"assign","stores":[store.path()]})
+            .to_string();
+    app.clone()
+        .oneshot(authed("POST", "/checkouts", Some(&registration)))
+        .await
+        .unwrap();
+    let send = |method: &'static str, path: String, body: serde_json::Value| {
+        let app = app.clone();
+        async move {
+            let response = app
+                .oneshot(authed(method, &path, Some(&body.to_string())))
+                .await
+                .unwrap();
+            let status = response.status();
+            (status, body_json(response).await)
+        }
+    };
+    let (_, created) = send(
+        "POST",
+        "/checkouts/assign/tickets".into(),
+        serde_json::json!({"title":"Synthetic assignment race"}),
+    )
+    .await;
+    let qualified_id = created["qualified_id"].as_str().unwrap().to_owned();
+    let native_id = created["id"].as_str().unwrap().to_owned();
+    let connection = qualified_id.split_once(':').unwrap().0.to_owned();
+    let routes = [
+        format!("/tickets/{native_id}/assign"),
+        format!("/checkouts/assign/tickets/{qualified_id}/assign"),
+        format!("/providers/{connection}/tickets/{native_id}/assign"),
+    ];
+    for (round, route) in routes.iter().enumerate() {
+        let (status, base) = send(
+            "POST",
+            route.clone(),
+            serde_json::json!({
+                "assignees":["dana@example.com"],
+                "reviews":[{"who":"rev@example.com","kind":"review"}]
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{route}: {base}");
+        let read = base["updated_at"].as_str().unwrap().to_owned();
+        // Client B writes first with the token both clients read.
+        let (status, b) = send(
+            "POST",
+            route.clone(),
+            serde_json::json!({"assignees":["dana@example.com","sam@example.com"],"expected_token":read}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{route} round {round}: {b}");
+        // Client A's assignment, made from the same read, is now stale.
+        let (status, a) = send(
+            "POST",
+            route.clone(),
+            serde_json::json!({"assignees":["dana@example.com","alex@example.com"],"expected_token":read}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{route}: {a}");
+        assert_eq!(a["code"], "ticket_changed", "{route}: {a}");
+        let (status, stale_removal) = send(
+            "POST",
+            route.clone(),
+            serde_json::json!({"remove_reviews":["rev@example.com"],"expected_token":read}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{route}: {stale_removal}");
+        let (_, now) = send(
+            "GET",
+            format!("/tickets/{native_id}"),
+            serde_json::json!({}),
+        )
+        .await;
+        assert_eq!(
+            now["assignees"],
+            serde_json::json!(["dana@example.com", "sam@example.com"]),
+            "{route}: the concurrent assignee survives"
+        );
+        assert_eq!(
+            now["review_requests"].as_array().unwrap().len(),
+            1,
+            "{route}"
+        );
+        // A current token applies, including a removal.
+        let current = now["updated_at"].as_str().unwrap().to_owned();
+        let (status, removed) = send(
+            "POST",
+            route.clone(),
+            serde_json::json!({"remove_reviews":["rev@example.com"],"expected_token":current}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{route}: {removed}");
+        assert!(
+            removed["review_requests"]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+            "{route}: {removed}"
+        );
+        // Omitting the token keeps today's last-writer behavior.
+        let (status, reset) =
+            send("POST", route.clone(), serde_json::json!({"assignees":[]})).await;
+        assert_eq!(status, StatusCode::OK, "{route}: {reset}");
+        assert!(
+            reset["assignees"].as_array().is_none_or(Vec::is_empty),
+            "{route}: {reset}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn assign_endpoint_emits_recipient_payloads_and_targeted_notifications() {
     let (_d, st) = state();

@@ -386,6 +386,10 @@ pub(crate) struct AssignReq {
     /// Removals apply before `reviews` are added.
     #[serde(default)]
     pub(crate) remove_reviews: Vec<String>,
+    /// The ticket's `updated_at` as the caller read it (HS2-6PDA6C). A stale token is refused
+    /// with `ticket_changed` before anything is replaced or removed; absent skips the check.
+    #[serde(default)]
+    pub(crate) expected_token: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 pub(crate) struct ReviewInput {
@@ -412,13 +416,24 @@ pub(crate) fn do_assign(
             requested_by: None,
         })
         .collect();
-    let ticket = ops::assign_changes(
+    // Compared with the ticket read under the ticket transaction (HS2-6PDA6C, HS2-W3JD5K).
+    let expected_token = req.expected_token.as_deref();
+    let ticket = ops::assign_if(
         &entry.store,
         &before.id,
         at,
         req.assignees,
         reviews,
         &req.remove_reviews,
+        |current| {
+            if expected_token.is_some_and(|token| token != current.updated_at.as_str()) {
+                return Err(ApiError::ticket_changed(format!(
+                    "ticket '{}' changed since it was read",
+                    current.slug
+                )));
+            }
+            Ok(())
+        },
     )?;
     let newly_assigned = ticket
         .assignees

@@ -3232,11 +3232,36 @@ pub fn assign_changes(
     id: &Ulid,
     now: Timestamp,
     set_assignees: Option<Vec<String>>,
-    mut add_reviews: Vec<ReviewRequest>,
+    add_reviews: Vec<ReviewRequest>,
     remove_reviews: &[String],
 ) -> Result<Ticket, StoreError> {
+    assign_if(
+        store,
+        id,
+        now,
+        set_assignees,
+        add_reviews,
+        remove_reviews,
+        |_| Ok::<(), StoreError>(()),
+    )
+}
+
+/// [`assign_changes`] that first checks `precondition` on the ticket read under the ticket
+/// transaction, writing nothing when it refuses (HS2-6PDA6C). Routes pass the caller's
+/// `expected_token` this way, so a stale assignment cannot replace an assignee set or remove
+/// a review request that changed since it was read.
+pub fn assign_if<E: From<StoreError>>(
+    store: &FsStore,
+    id: &Ulid,
+    now: Timestamp,
+    set_assignees: Option<Vec<String>>,
+    mut add_reviews: Vec<ReviewRequest>,
+    remove_reviews: &[String],
+    precondition: impl FnOnce(&Ticket) -> Result<(), E>,
+) -> Result<Ticket, E> {
     store.with_ticket_transaction(|| {
         let mut t = store.read_ticket(id)?;
+        precondition(&t)?;
         if !remove_reviews.is_empty() {
             t.review_requests.retain(|request| {
                 !remove_reviews
@@ -8919,6 +8944,60 @@ mod tests {
         );
         assert!(tomb.moved_at.is_some());
         assert_eq!(out.tombstone.status, Status::Moved);
+    }
+
+    /// HS2-6PDA6C: a refused precondition writes nothing (no assignee replaced, no review
+    /// request removed, `updated_at` unchanged); a passing one applies the whole change.
+    #[test]
+    fn hs2_6pda6c_assign_if_writes_nothing_when_its_precondition_refuses() {
+        use hotsheet_model::{ReviewKind, ReviewRequest};
+        let (_d, store) = store();
+        let id = Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FAV").unwrap();
+        create(&store, id, "HS", ts("t0"), NewTicket::default()).unwrap();
+        let base = assign(
+            &store,
+            &id,
+            ts("t1"),
+            Some(vec!["dana@x.co".into()]),
+            vec![ReviewRequest {
+                who: "rev@x.co".into(),
+                kind: ReviewKind::Review,
+                by: Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5FB0").unwrap(),
+                at: ts("t1"),
+                requested_by: None,
+            }],
+        )
+        .unwrap();
+        let refused = assign_if(
+            &store,
+            &id,
+            ts("t2"),
+            Some(vec!["alex@x.co".into()]),
+            Vec::new(),
+            &["rev@x.co".to_owned()],
+            |current| {
+                assert_eq!(current.updated_at, base.updated_at);
+                Err(StoreError::from(std::io::Error::other("stale")))
+            },
+        );
+        assert!(refused.is_err());
+        let unchanged = store.read_ticket(&id).unwrap();
+        assert_eq!(unchanged.assignees, ["dana@x.co"]);
+        assert_eq!(unchanged.review_requests.len(), 1);
+        assert_eq!(unchanged.updated_at, base.updated_at);
+        let applied = assign_if(
+            &store,
+            &id,
+            ts("t3"),
+            Some(vec!["dana@x.co".into(), "alex@x.co".into()]),
+            Vec::new(),
+            &["rev@x.co".to_owned()],
+            |_| Ok::<(), StoreError>(()),
+        )
+        .unwrap();
+        assert_eq!(applied.assignees, ["dana@x.co", "alex@x.co"]);
+        assert!(applied.review_requests.is_empty());
+        assert_eq!(applied.updated_at, ts("t3"));
     }
 
     /// HS2-GWT24J: review requests are removed explicitly, by request id or by email; the

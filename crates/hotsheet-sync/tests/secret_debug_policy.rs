@@ -43,6 +43,12 @@ const NOT_SECRET: &[(&str, &str, &str, &str)] = &[
         "optimistic-concurrency version, not a credential",
     ),
     (
+        "hotsheet-server/src/routes/ticket_writes.rs",
+        "AssignReq",
+        "expected_token",
+        "optimistic-concurrency version, not a credential (HS2-6PDA6C)",
+    ),
+    (
         "hotsheet-ticketing/src/provider.rs",
         "ProviderPatch",
         "expected_token",

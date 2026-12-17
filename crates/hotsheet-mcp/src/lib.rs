@@ -412,6 +412,7 @@ fn base_tools_list() -> Value {
                 "assignees": { "type": "array", "items": { "type": "string" } },
                 "reviews": { "type": "array", "items": { "type": "object", "properties": { "who": str_prop("git email"), "kind": str_prop("feedback|review|fyi|work") }, "required": ["who","kind"] } },
                 "remove_reviews": { "type": "array", "items": str_prop("review request id, or a git email to remove every request for that person") },
+                "expected_token": str_prop("optional opaque concurrency token from the current ticket; a stale one is refused and nothing changes"),
                 "checkout": str_prop("optional checkout id/alias/path"), "connection": str_prop("optional ticket-provider connection id")
             }, "required": ["id"] }
         },
@@ -4570,15 +4571,33 @@ mod core_backend {
                         .filter(|v| !v.is_null())
                         .map(|_| str_vec(body, "remove_reviews"))
                         .unwrap_or_default();
-                    let assigned = ops::assign_changes(
+                    // HS2-6PDA6C: the token is compared under the ticket transaction, as on
+                    // the HTTP route, so a stale assignment writes nothing.
+                    let expected_token = str_field(body, "expected_token");
+                    let assigned = ops::assign_if(
                         &self.store,
                         &t.id,
                         now,
                         assignees,
                         reviews,
                         &remove_reviews,
+                        |current| {
+                            if expected_token
+                                .as_deref()
+                                .is_some_and(|token| token != current.updated_at.as_str())
+                            {
+                                return Err(AssignRefusal::Changed(current.slug.clone()));
+                            }
+                            Ok(())
+                        },
                     )
-                    .map_err(store_err)?;
+                    .map_err(|error| match error {
+                        AssignRefusal::Changed(slug) => BackendError {
+                            status: Some(409),
+                            message: format!("ticket '{slug}' changed since it was read"),
+                        },
+                        AssignRefusal::Store(error) => store_err(error),
+                    })?;
                     self.api(&assigned)
                 }
                 "PATCH" if ticket_id(path).is_some() => {
@@ -5525,6 +5544,17 @@ mod core_backend {
         BackendError {
             status: Some(error.status()),
             message: error.to_string(),
+        }
+    }
+
+    /// Why a serverless assignment wrote nothing (HS2-6PDA6C).
+    enum AssignRefusal {
+        Changed(String),
+        Store(StoreError),
+    }
+    impl From<StoreError> for AssignRefusal {
+        fn from(error: StoreError) -> Self {
+            Self::Store(error)
         }
     }
 
@@ -8782,6 +8812,67 @@ mod tests {
 
     /// HS2-GWT24J: `remove_reviews` clears review requests by email or id without a server,
     /// and the schema names the field.
+    /// HS2-6PDA6C: the serverless assign tool refuses a stale token under the ticket
+    /// transaction: the concurrent assignee survives and a stale removal removes nothing.
+    #[test]
+    fn hs2_6pda6c_serverless_assign_refuses_a_stale_token() {
+        let (_d, backend) = core();
+        let created = call(
+            &backend,
+            "hotsheet_create",
+            json!({"title":"Synthetic race"}),
+        );
+        let id = created["id"].as_str().unwrap();
+        let base = call(
+            &backend,
+            "hotsheet_assign",
+            json!({"id":id,"assignees":["dana@example.com"],
+                "reviews":[{"who":"rev@example.com","kind":"review"}]}),
+        );
+        let read = base["updated_at"].as_str().unwrap();
+        let first = call(
+            &backend,
+            "hotsheet_assign",
+            json!({"id":id,"assignees":["dana@example.com","sam@example.com"],"expected_token":read}),
+        );
+        assert_eq!(first["assignees"].as_array().unwrap().len(), 2, "{first}");
+        let stale = call(
+            &backend,
+            "hotsheet_assign",
+            json!({"id":id,"assignees":["dana@example.com","alex@example.com"],"expected_token":read}),
+        );
+        assert!(
+            stale["error"]
+                .as_str()
+                .unwrap()
+                .contains("changed since it was read"),
+            "{stale}"
+        );
+        let stale_removal = call(
+            &backend,
+            "hotsheet_assign",
+            json!({"id":id,"remove_reviews":["rev@example.com"],"expected_token":read}),
+        );
+        assert!(stale_removal["error"].is_string(), "{stale_removal}");
+        let now = call(&backend, "hotsheet_get", json!({"id":id}));
+        assert_eq!(
+            now["assignees"],
+            json!(["dana@example.com", "sam@example.com"])
+        );
+        assert_eq!(now["review_requests"].as_array().unwrap().len(), 1);
+        let removed = call(
+            &backend,
+            "hotsheet_assign",
+            json!({"id":id,"remove_reviews":["rev@example.com"],"expected_token":now["updated_at"]}),
+        );
+        assert!(
+            removed["review_requests"]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+            "{removed}"
+        );
+    }
+
     #[test]
     fn hs2_gwt24j_assign_tool_removes_review_requests() {
         let (_d, backend) = core();
@@ -8826,6 +8917,7 @@ mod tests {
             .cloned()
             .unwrap();
         assert!(schema["inputSchema"]["properties"]["remove_reviews"].is_object());
+        assert!(schema["inputSchema"]["properties"]["expected_token"].is_object());
     }
 
     #[test]

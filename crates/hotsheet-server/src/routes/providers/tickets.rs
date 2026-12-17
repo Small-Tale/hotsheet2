@@ -1056,7 +1056,20 @@ pub(crate) async fn assign_provider_ticket(
             requested_by: None,
         })
         .collect();
-    provider_for_assignment(&state, &connection_id)?
+    let provider = provider_for_assignment(&state, &connection_id)?;
+    // HS2-6PDA6C: a stale token is refused on a fresh read before anything is written.
+    if let Some(token) = req.expected_token.as_deref()
+        && provider
+            .get(&id)
+            .map_err(provider_transfer_error)?
+            .updated_at
+            != token
+    {
+        return Err(ApiError::ticket_changed(
+            hotsheet_ticketing::provider::TICKET_CHANGED_SINCE_READ,
+        ));
+    }
+    provider
         .assign_changes(&id, at, req.assignees, reviews, req.remove_reviews)
         .map_err(provider_transfer_error)
         .map(|ticket| announced_provider_write(&state, &connection_id, ticket))

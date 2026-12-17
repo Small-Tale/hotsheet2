@@ -141,6 +141,15 @@ distributed/team case:
   expire; it's a durable "this person owns the outcome." The write-conflict guard
   (which protects against two _simultaneous editors_) still applies regardless of
   who's assigned.
+- **Assignment writes take the same guard (HS2-6PDA6C).** `POST …/assign` (the
+  default, store, checkout and provider routes) and MCP `hotsheet_assign` accept an
+  optional `expected_token`, the ticket's `updated_at` as the caller read it. Because
+  the assignee list is replaced as a whole, two people adding different assignees
+  from the same read would otherwise drop the first addition silently. A stale token
+  is refused with the typed `ticket_changed` 409 before anything is replaced or
+  removed, including review removals. The Git store compares it under the ticket
+  transaction; the provider route compares it on a fresh read. Omitting it keeps the
+  last-writer behavior, as `PATCH` does.
 
 ## 10.5 Decisions & remaining questions (HS2-20)
 
