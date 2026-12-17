@@ -79,8 +79,9 @@ describe('QuickTicketComposer', () => {
     expect(toggle(none)).toContain('aria-label="Add new ticket to Up Next"');
     expect(toggle(none)).toContain('data-lucide="star"');
     expect(none).toContain('Choose Destination');
-    // HS2-9A4ABT: the visible control is one Kerf split with a quiet, named icon toggle.
-    expect(none).toMatch(/data-component="split-button"[^>]*data-emphasis="plain"[^>]*data-icon-only\b/u);
+    // HS2-9A4ABT: the visible control is one Kerf split with a named icon toggle, outlined like the
+    // category select beside it (HS2-BYSAKP).
+    expect(none).toMatch(/data-component="split-button"[^>]*data-emphasis="secondary"[^>]*data-icon-only\b/u);
     expect(checked(none, 'up-next')).toBe('true');
     expect(checked(none, 'backlog')).toBe('false');
 

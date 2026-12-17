@@ -198,7 +198,8 @@ function NewTicketDestinationControl({
         optionsExpanded={optionsOpen}
         optionsDisabled={disabled}
         rootAttributes={{ 'data-new-ticket-destination': shown }}
-        emphasis="plain"
+        // Outlined like the category select beside it (HS2-BYSAKP, KF-VQ8CQ8).
+        emphasis="secondary"
         tone="neutral"
         pressed={active}
         disabled={disabled || Boolean(unavailable)}
