@@ -240,6 +240,7 @@ export function rootTestReadStage(changes, fixtures = ROOT_TEST_FIXTURES) {
 export const WEB_SPEC_POLICY_TESTS = ['src/playwright-config.test.ts', 'src/eslint-policy.test.ts'];
 
 const JSX_COLLECTION_POLICY = 'src/each-collection-policy.test.ts';
+const SOURCE_SCANNER_REASON = 'HS2-768QX4: a production web source changed and these tests walk the source tree';
 
 function scansJsxCollections(path) {
   return /^src\/.+\.tsx$/u.test(path) && !/\.(?:test|spec)\.tsx$/u.test(path);
@@ -250,6 +251,22 @@ function webTestProject(path) {
   if (path === 'src/eslint-policy.test.ts') return 'eslint-policy';
   if (path.endsWith('.dom.test.ts')) return 'dom-pilot';
   return 'unit';
+}
+
+/**
+ * HS2-768QX4: a web test that walks a source tree with `readdirSync` checks every file under it
+ * without naming any (for example `instant-apply-switch-policy`, `signal-reset-policy`), so a
+ * name match can never reach it. A test is such a scanner when one of its `readdirSync` calls
+ * walks anything other than the `tests` spec directory (spec walkers keep the spec rule).
+ */
+export function walksSourceTree(source) {
+  const calls = [...source.matchAll(/\breaddirSync\(\s*([^,)]*)/gu)];
+  return calls.some(([, target]) => !/\btests\b/u.test(target));
+}
+
+/** A production web source file (not a test, spec or demo fixture under `tests/`). */
+function isProductionWebSource(path) {
+  return /^src\/.+\.(?:ts|tsx|css)$/u.test(path) && !/\.(?:test|spec)\.tsx?$/u.test(path);
 }
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -283,12 +300,15 @@ export function webTestReads(source, changed) {
 export function webPolicyTestStage(changes, tests, binary = []) {
   const selected = new Set();
   const reasons = [];
-  const web = changes.filter((path) => path.startsWith('clients/web/')).map((path) => path.slice('clients/web/'.length));
+  const web = changes
+    .filter((path) => path.startsWith('clients/web/'))
+    .map((path) => path.slice('clients/web/'.length));
   if (web.some((path) => path.startsWith('tests/'))) {
     for (const path of WEB_SPEC_POLICY_TESTS) selected.add(path);
     reasons.push('a Playwright spec changed');
   }
   const jsxInventoryChanged = web.some(scansJsxCollections);
+  const productionSourceChanged = web.some(isProductionWebSource);
   const readsFiles = (source) => /\breaddirSync\(|\breadFileSync\(/u.test(source);
   for (const { path, source } of tests) {
     if (binary.includes(path) || !/^src\/.+\.test\.ts$/u.test(path)) continue;
@@ -296,7 +316,10 @@ export function webPolicyTestStage(changes, tests, binary = []) {
       selected.add(path);
       reasons.push('HS2-VDYCMQ: the production JSX collection inventory changed');
     } else if (web.includes(path) && readsFiles(source)) selected.add(path);
-    else if (web.some((changed) => changed !== path && webTestReads(source, changed))) selected.add(path);
+    else if (productionSourceChanged && walksSourceTree(source)) {
+      selected.add(path);
+      if (!reasons.includes(SOURCE_SCANNER_REASON)) reasons.push(SOURCE_SCANNER_REASON);
+    } else if (web.some((changed) => changed !== path && webTestReads(source, changed))) selected.add(path);
   }
   if (selected.size === 0) return null;
   const files = [...selected].sort();
@@ -331,7 +354,10 @@ export function rustSourcePolicyStage(changes) {
   const sources = changes.filter(
     (path) =>
       /^crates\/.+\.rs$/u.test(path) &&
-      path.split('/').slice(1, -1).every((part) => part !== 'target' && !part.startsWith('.')),
+      path
+        .split('/')
+        .slice(1, -1)
+        .every((part) => part !== 'target' && !part.startsWith('.')),
   );
   // HS2-RVDN7V: the snapshot policy walks Rust files below every crates/ directory,
   // including integration tests and hidden folders, and excludes target descendants.

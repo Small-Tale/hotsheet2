@@ -22,6 +22,7 @@ import {
   stageGroup,
   WEB_SPEC_POLICY_TESTS,
   webPolicyTestStage,
+  walksSourceTree,
   rustSourcePolicyStage,
   webTestReads,
 } from './gate-plan.mjs';
@@ -118,86 +119,98 @@ test('HS2-TSP3J8 classifies the exact developer guide and preserves its declared
   assert.deepEqual(unknown.fallback, ['src/runner.ts: unclassified path']);
 });
 
-test('HS2-21E0KN narrows only exact attribution input changes and keeps their real readers mandatory', ROOT_TEST_OPTIONS, () => {
-  const parser = 'scripts/ci-failure-parse.mjs';
-  const attribution = 'scripts/ci-failure-attribution.mjs';
-  const e2eLog = 'scripts/fixtures/ci-failure-attribution/e2e.log';
-  const preload = 'node --test --import ./scripts/root-test-reads-preload.mjs';
-  for (const [path, tests] of [
-    [parser, ['ci-failure-parse', 'ci-failure-attribution', 'platform-failure-report']],
-    [attribution, ['ci-failure-attribution']],
-    // HS2-MQ5MMQ: the cleanup policy scans both test source files.
-    ['scripts/ci-failure-parse.test.mjs', ['ci-failure-parse', 'script-test-temp-cleanup']],
-    ['scripts/ci-failure-attribution.test.mjs', ['ci-failure-attribution', 'script-test-temp-cleanup']],
-    [e2eLog, ['ci-failure-attribution']],
-    ['scripts/fixtures/ci-failure-attribution/attempt-1.log', ['ci-failure-parse', 'ci-failure-attribution']],
-    ['scripts/fixtures/ci-failure-attribution/attempt-2.log', ['ci-failure-parse', 'ci-failure-attribution']],
-  ]) {
-    assert.deepEqual(selectedGroups([path], ROOT_TEST_FIXTURES), { mode: 'selected', groups: ['always', 'tooling'] });
-    const floor = rootTestReadStage([path]);
-    assert.ok(staticCheckStage(floor), path);
-    const command = `${preload} ${tests.map((name) => `scripts/${name}.test.mjs`).join(' ')}`;
-    assert.equal(floor.command, command, path);
-    const selected = plan({ stages, changes: [path] });
-    assert.equal(selected.stages.find((stage) => stage.group === 'tooling').command, command, path);
-    assert.ok(selected.stages.filter((stage) => stage.group === 'always').every((stage) => stage.selected), path);
-  }
-  for (const unrelated of [
-    'scripts/ci-first-attribution.mjs',
-    'scripts/ci-bisect.mjs',
-    'scripts/root-test-fixtures.json',
-    'scripts/fixtures/ci-failure-attribution/new.log',
-    '.github/workflows/ci.yml',
-  ])
-    assert.equal(plan({ stages, changes: [parser, unrelated] }).mode, 'full', unrelated);
-  assert.equal(plan({ stages, changes: [parser], fixtures: noFixtures }).mode, 'full');
-  const unknownReader = { directories: {}, fixtures: { [parser]: ['missing-root-test'] } };
-  assert.equal(plan({ stages, changes: [parser], fixtures: unknownReader }).mode, 'full');
-  assert.equal(plan({ stages, changes: [parser], fallback: ['explicit full local gate'] }).mode, 'full');
-  assert.deepEqual(selectedGroups([parser, 'docs/TEST-COVERAGE.md'], ROOT_TEST_FIXTURES), {
-    mode: 'selected', groups: ['always', 'tooling', 'web'],
-  });
-});
+test(
+  'HS2-21E0KN narrows only exact attribution input changes and keeps their real readers mandatory',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const parser = 'scripts/ci-failure-parse.mjs';
+    const attribution = 'scripts/ci-failure-attribution.mjs';
+    const e2eLog = 'scripts/fixtures/ci-failure-attribution/e2e.log';
+    const preload = 'node --test --import ./scripts/root-test-reads-preload.mjs';
+    for (const [path, tests] of [
+      [parser, ['ci-failure-parse', 'ci-failure-attribution', 'platform-failure-report']],
+      [attribution, ['ci-failure-attribution']],
+      // HS2-MQ5MMQ: the cleanup policy scans both test source files.
+      ['scripts/ci-failure-parse.test.mjs', ['ci-failure-parse', 'script-test-temp-cleanup']],
+      ['scripts/ci-failure-attribution.test.mjs', ['ci-failure-attribution', 'script-test-temp-cleanup']],
+      [e2eLog, ['ci-failure-attribution']],
+      ['scripts/fixtures/ci-failure-attribution/attempt-1.log', ['ci-failure-parse', 'ci-failure-attribution']],
+      ['scripts/fixtures/ci-failure-attribution/attempt-2.log', ['ci-failure-parse', 'ci-failure-attribution']],
+    ]) {
+      assert.deepEqual(selectedGroups([path], ROOT_TEST_FIXTURES), { mode: 'selected', groups: ['always', 'tooling'] });
+      const floor = rootTestReadStage([path]);
+      assert.ok(staticCheckStage(floor), path);
+      const command = `${preload} ${tests.map((name) => `scripts/${name}.test.mjs`).join(' ')}`;
+      assert.equal(floor.command, command, path);
+      const selected = plan({ stages, changes: [path] });
+      assert.equal(selected.stages.find((stage) => stage.group === 'tooling').command, command, path);
+      assert.ok(
+        selected.stages.filter((stage) => stage.group === 'always').every((stage) => stage.selected),
+        path,
+      );
+    }
+    for (const unrelated of [
+      'scripts/ci-first-attribution.mjs',
+      'scripts/ci-bisect.mjs',
+      'scripts/root-test-fixtures.json',
+      'scripts/fixtures/ci-failure-attribution/new.log',
+      '.github/workflows/ci.yml',
+    ])
+      assert.equal(plan({ stages, changes: [parser, unrelated] }).mode, 'full', unrelated);
+    assert.equal(plan({ stages, changes: [parser], fixtures: noFixtures }).mode, 'full');
+    const unknownReader = { directories: {}, fixtures: { [parser]: ['missing-root-test'] } };
+    assert.equal(plan({ stages, changes: [parser], fixtures: unknownReader }).mode, 'full');
+    assert.equal(plan({ stages, changes: [parser], fallback: ['explicit full local gate'] }).mode, 'full');
+    assert.deepEqual(selectedGroups([parser, 'docs/TEST-COVERAGE.md'], ROOT_TEST_FIXTURES), {
+      mode: 'selected',
+      groups: ['always', 'tooling', 'web'],
+    });
+  },
+);
 
-test('HS2-FCCRCK falls back to the full gate for gate, config, lock, toolchain, guidance and unknown paths', ROOT_TEST_OPTIONS, () => {
-  for (const path of [
-    'scripts/check.sh',
-    'scripts/gate-plan.mjs',
-    'scripts/gate-budget.json',
-    '.githooks/pre-push',
-    '.github/workflows/ci.yml',
-    'Cargo.lock',
-    'Cargo.toml',
-    'rust-toolchain.toml',
-    '.cargo/config.toml',
-    'clients/web/package.json',
-    'clients/web/package-lock.json',
-    'migrator/package-lock.json',
-    'package.json',
-    'AGENTS.md',
-    '.rulesync/rules/project-local.md',
-    'guidance/ai-playbook.lock.json',
-    'clients/web/src-tauri/src/main.rs',
-    'clients/web/scripts/format-sources.mjs',
-    '.gitignore',
-    'Makefile',
-  ]) {
-    const { groups, reason } = classifyPath(path);
-    assert.equal(groups, 'full', path);
-    const result = plan({ stages, changes: ['clients/web/src/app.ts', path] });
-    assert.equal(result.mode, 'full', path);
-    assert.ok(
-      result.stages.every((stage) => stage.selected),
-      path,
-    );
-    assert.ok(
-      result.fallback.some((line) => line.startsWith(`${path}: ${reason}`)),
-      path,
-    );
-  }
-  assert.equal(plan({ stages, changes: [] }).mode, 'full', 'no changes cannot justify omitting anything');
-  assert.equal(plan({ stages, changes: ['crates/x.rs'], fallback: ['base cannot be resolved'] }).mode, 'full');
-});
+test(
+  'HS2-FCCRCK falls back to the full gate for gate, config, lock, toolchain, guidance and unknown paths',
+  ROOT_TEST_OPTIONS,
+  () => {
+    for (const path of [
+      'scripts/check.sh',
+      'scripts/gate-plan.mjs',
+      'scripts/gate-budget.json',
+      '.githooks/pre-push',
+      '.github/workflows/ci.yml',
+      'Cargo.lock',
+      'Cargo.toml',
+      'rust-toolchain.toml',
+      '.cargo/config.toml',
+      'clients/web/package.json',
+      'clients/web/package-lock.json',
+      'migrator/package-lock.json',
+      'package.json',
+      'AGENTS.md',
+      '.rulesync/rules/project-local.md',
+      'guidance/ai-playbook.lock.json',
+      'clients/web/src-tauri/src/main.rs',
+      'clients/web/scripts/format-sources.mjs',
+      '.gitignore',
+      'Makefile',
+    ]) {
+      const { groups, reason } = classifyPath(path);
+      assert.equal(groups, 'full', path);
+      const result = plan({ stages, changes: ['clients/web/src/app.ts', path] });
+      assert.equal(result.mode, 'full', path);
+      assert.ok(
+        result.stages.every((stage) => stage.selected),
+        path,
+      );
+      assert.ok(
+        result.fallback.some((line) => line.startsWith(`${path}: ${reason}`)),
+        path,
+      );
+    }
+    assert.equal(plan({ stages, changes: [] }).mode, 'full', 'no changes cannot justify omitting anything');
+    assert.equal(plan({ stages, changes: ['crates/x.rs'], fallback: ['base cannot be resolved'] }).mode, 'full');
+  },
+);
 
 test('HS2-FCCRCK lists every omitted stage with its reason and keeps repository-wide checks', ROOT_TEST_OPTIONS, () => {
   const result = plan({ stages, changes: ['clients/web/src/app.ts'], fixtures: noFixtures });
@@ -267,71 +280,78 @@ test('HS2-3ZJBRM scopes web lint and script-local tests by declared inputs', ROO
 
 // HS2-WC74CR: gate-edge-plan.test.mjs reads crates/hotsheet-cli/src/broken_pipe.rs as a live fixture, and a
 // change to that file selected the Rust, web and migrator groups but not the root tooling tests (HS2-3RTF0G).
-test('HS2-WC74CR selects the root tooling tests for a repository file they read as a fixture', ROOT_TEST_OPTIONS, () => {
-  const tooling = stages.find((stage) => stageGroup(stage) === 'tooling');
-  assert.ok(tooling);
-  assert.match(tooling.command, /^node --test --import \.\/scripts\/root-test-reads-preload\.mjs /);
-  assert.ok(
-    (ROOT_TEST_FIXTURES.fixtures['crates/hotsheet-cli/src/broken_pipe.rs'] ?? []).includes('gate-edge-plan'),
-    'the recorded manifest names the fixture gate-edge-plan.test.mjs reads',
-  );
-  const real = plan({ stages, changes: ['crates/hotsheet-cli/src/broken_pipe.rs'] });
-  assert.equal(real.mode, 'selected');
-  const stage = real.stages.find((entry) => entry.group === 'tooling' && entry.command.includes('--import'));
-  assert.equal(stage.selected, true);
-  // Only the test files that read the changed fixture run.
-  const readers = ROOT_TEST_FIXTURES.fixtures['crates/hotsheet-cli/src/broken_pipe.rs'];
-  assert.equal(
-    stage.command,
-    `node --test --import ./scripts/root-test-reads-preload.mjs ${ROOT_TOOLING_TESTS.filter((name) =>
-      readers.includes(name),
-    )
-      .map((name) => `scripts/${name}.test.mjs`)
-      .join(' ')}`,
-  );
-  assert.match(
-    stage.reasons.join('\n'),
-    /gate-edge-plan\.test\.mjs[^\n]* read it \(scripts\/root-test-fixtures\.json\)/,
-  );
-  assert.deepEqual(selectedGroups(['crates/hotsheet-cli/src/broken_pipe.rs'], ROOT_TEST_FIXTURES).groups, [
-    'always',
-    'migrator',
-    'rust',
-    'tooling',
-    'web',
-  ]);
+test(
+  'HS2-WC74CR selects the root tooling tests for a repository file they read as a fixture',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const tooling = stages.find((stage) => stageGroup(stage) === 'tooling');
+    assert.ok(tooling);
+    assert.match(tooling.command, /^node --test --import \.\/scripts\/root-test-reads-preload\.mjs /);
+    assert.ok(
+      (ROOT_TEST_FIXTURES.fixtures['crates/hotsheet-cli/src/broken_pipe.rs'] ?? []).includes('gate-edge-plan'),
+      'the recorded manifest names the fixture gate-edge-plan.test.mjs reads',
+    );
+    const real = plan({ stages, changes: ['crates/hotsheet-cli/src/broken_pipe.rs'] });
+    assert.equal(real.mode, 'selected');
+    const stage = real.stages.find((entry) => entry.group === 'tooling' && entry.command.includes('--import'));
+    assert.equal(stage.selected, true);
+    // Only the test files that read the changed fixture run.
+    const readers = ROOT_TEST_FIXTURES.fixtures['crates/hotsheet-cli/src/broken_pipe.rs'];
+    assert.equal(
+      stage.command,
+      `node --test --import ./scripts/root-test-reads-preload.mjs ${ROOT_TOOLING_TESTS.filter((name) =>
+        readers.includes(name),
+      )
+        .map((name) => `scripts/${name}.test.mjs`)
+        .join(' ')}`,
+    );
+    assert.match(
+      stage.reasons.join('\n'),
+      /gate-edge-plan\.test\.mjs[^\n]* read it \(scripts\/root-test-fixtures\.json\)/,
+    );
+    assert.deepEqual(selectedGroups(['crates/hotsheet-cli/src/broken_pipe.rs'], ROOT_TEST_FIXTURES).groups, [
+      'always',
+      'migrator',
+      'rust',
+      'tooling',
+      'web',
+    ]);
 
-  // A change with other tooling readers adds their files; one that reaches the whole group keeps the stage.
-  const two = plan({
-    stages,
-    changes: ['crates/hotsheet-cli/src/broken_pipe.rs', 'clients/web/playwright.config.ts'],
-  }).stages.find((entry) => entry.group === 'tooling' && entry.selected);
-  assert.match(two.command, /scripts\/gate-edge-plan\.test\.mjs/);
-  assert.match(two.command, /scripts\/browser-engines\.test\.mjs/);
-  assert.doesNotMatch(two.command, /scripts\/test-quiet\.test\.mjs/);
-  const whole = plan({ stages, changes: ['crates/hotsheet-cli/src/broken_pipe.rs', 'scripts/gate-plan.mjs'] });
-  assert.equal(whole.mode, 'full');
-  assert.ok(whole.stages.some((entry) => entry.command === tooling.command && entry.selected));
-  assert.equal(narrowedToolingCommand(new Set(['not-a-root-test'])), null);
+    // A change with other tooling readers adds their files; one that reaches the whole group keeps the stage.
+    const two = plan({
+      stages,
+      changes: ['crates/hotsheet-cli/src/broken_pipe.rs', 'clients/web/playwright.config.ts'],
+    }).stages.find((entry) => entry.group === 'tooling' && entry.selected);
+    assert.match(two.command, /scripts\/gate-edge-plan\.test\.mjs/);
+    assert.match(two.command, /scripts\/browser-engines\.test\.mjs/);
+    assert.doesNotMatch(two.command, /scripts\/test-quiet\.test\.mjs/);
+    const whole = plan({ stages, changes: ['crates/hotsheet-cli/src/broken_pipe.rs', 'scripts/gate-plan.mjs'] });
+    assert.equal(whole.mode, 'full');
+    assert.ok(whole.stages.some((entry) => entry.command === tooling.command && entry.selected));
+    assert.equal(narrowedToolingCommand(new Set(['not-a-root-test'])), null);
 
-  const fixtures = {
-    directories: { 'docs/indexed/': ['browser-engines'] },
-    fixtures: { 'docs/synthetic.md': ['local-gate'], 'scripts/x.mjs': ['local-gate'] },
-  };
-  assert.deepEqual(classifyPath('docs/synthetic.md', fixtures).groups, ['web', 'tooling']);
-  assert.deepEqual(classifyPath('docs/other.md', fixtures).groups, ['web'], 'an unread file keeps its package edges');
-  assert.equal(classifyPath('scripts/x.mjs', fixtures).groups, 'full', 'a full-fallback path stays full');
-  assert.equal(classifyPath('unknown/input.txt', { fixtures: { 'unknown/input.txt': ['local-gate'] } }).groups, 'full');
-  // A declared directory covers a file added after the manifest was recorded.
-  assert.deepEqual(classifyPath('docs/indexed/new.md', fixtures).readers, ['browser-engines']);
-  const added = plan({ stages, changes: ['clients/web/src/new-module-hs2-wc74cr.ts'] }).stages.find(
-    (entry) => entry.group === 'tooling' && entry.selected,
-  );
-  assert.equal(
-    added?.command,
-    'node --test --import ./scripts/root-test-reads-preload.mjs scripts/local-gate.test.mjs',
-  );
-});
+    const fixtures = {
+      directories: { 'docs/indexed/': ['browser-engines'] },
+      fixtures: { 'docs/synthetic.md': ['local-gate'], 'scripts/x.mjs': ['local-gate'] },
+    };
+    assert.deepEqual(classifyPath('docs/synthetic.md', fixtures).groups, ['web', 'tooling']);
+    assert.deepEqual(classifyPath('docs/other.md', fixtures).groups, ['web'], 'an unread file keeps its package edges');
+    assert.equal(classifyPath('scripts/x.mjs', fixtures).groups, 'full', 'a full-fallback path stays full');
+    assert.equal(
+      classifyPath('unknown/input.txt', { fixtures: { 'unknown/input.txt': ['local-gate'] } }).groups,
+      'full',
+    );
+    // A declared directory covers a file added after the manifest was recorded.
+    assert.deepEqual(classifyPath('docs/indexed/new.md', fixtures).readers, ['browser-engines']);
+    const added = plan({ stages, changes: ['clients/web/src/new-module-hs2-wc74cr.ts'] }).stages.find(
+      (entry) => entry.group === 'tooling' && entry.selected,
+    );
+    assert.equal(
+      added?.command,
+      'node --test --import ./scripts/root-test-reads-preload.mjs scripts/local-gate.test.mjs',
+    );
+  },
+);
 
 function repository(t) {
   const repo = mkdtempSync(join(tmpdir(), 'hs2-fccrck-plan-'));
@@ -355,27 +375,31 @@ function repository(t) {
   return { repo, git, write };
 }
 
-test('HS2-FCCRCK collects committed, staged, unstaged, deleted and untracked changes and marks a dirty tree', ROOT_TEST_OPTIONS, (t) => {
-  const { repo, git, write } = repository(t);
-  write('clients/web/src/app.ts', 'export const app = 2;\n');
-  git('commit', '--quiet', '-am', 'committed web change');
-  const clean = collect(repo);
-  assert.deepEqual(clean.changes, ['clients/web/src/app.ts']);
-  assert.equal(clean.dirty, false);
-  write('docs/new.md', 'untracked\n');
-  git('rm', '--quiet', 'crates/hotsheet-cli/src/lib.rs');
-  const dirty = collect(repo);
-  assert.deepEqual(dirty.changes, ['clients/web/src/app.ts', 'crates/hotsheet-cli/src/lib.rs', 'docs/new.md']);
-  assert.equal(dirty.dirty, true);
-  const logs = [];
-  main(['--json'], { repo, log: (line) => logs.push(line) });
-  const report = JSON.parse(logs.join('\n'));
-  assert.equal(report.verifiedTree, null, 'a dirty plan is never labelled as the verified HEAD tree');
-  assert.ok(
-    report.stages.find((stage) => stage.command === 'cargo lint').selected,
-    'the deleted Rust file selects Rust',
-  );
-});
+test(
+  'HS2-FCCRCK collects committed, staged, unstaged, deleted and untracked changes and marks a dirty tree',
+  ROOT_TEST_OPTIONS,
+  (t) => {
+    const { repo, git, write } = repository(t);
+    write('clients/web/src/app.ts', 'export const app = 2;\n');
+    git('commit', '--quiet', '-am', 'committed web change');
+    const clean = collect(repo);
+    assert.deepEqual(clean.changes, ['clients/web/src/app.ts']);
+    assert.equal(clean.dirty, false);
+    write('docs/new.md', 'untracked\n');
+    git('rm', '--quiet', 'crates/hotsheet-cli/src/lib.rs');
+    const dirty = collect(repo);
+    assert.deepEqual(dirty.changes, ['clients/web/src/app.ts', 'crates/hotsheet-cli/src/lib.rs', 'docs/new.md']);
+    assert.equal(dirty.dirty, true);
+    const logs = [];
+    main(['--json'], { repo, log: (line) => logs.push(line) });
+    const report = JSON.parse(logs.join('\n'));
+    assert.equal(report.verifiedTree, null, 'a dirty plan is never labelled as the verified HEAD tree');
+    assert.ok(
+      report.stages.find((stage) => stage.command === 'cargo lint').selected,
+      'the deleted Rust file selects Rust',
+    );
+  },
+);
 
 test('HS2-21E0KN keeps renamed and deleted attribution inputs on full fallback', ROOT_TEST_OPTIONS, (t) => {
   const { repo, git, write } = repository(t);
@@ -397,51 +421,62 @@ test('HS2-21E0KN keeps renamed and deleted attribution inputs on full fallback',
   const deleted = collect(repo);
   assert.deepEqual(deleted.changes, [parser]);
   assert.equal(plan({ stages, ...deleted }).mode, 'full');
-  assert.ok(deleted.fallback.some((reason) => reason.startsWith(`${parser}:`)), 'the missing known input fails closed');
+  assert.ok(
+    deleted.fallback.some((reason) => reason.startsWith(`${parser}:`)),
+    'the missing known input fails closed',
+  );
 });
 
-test('HS2-FCCRCK uses the merge base, and an unknown or unrelated base forces the full gate', ROOT_TEST_OPTIONS, (t) => {
-  const { repo, git, write } = repository(t);
-  const base = git('rev-parse', 'HEAD');
-  git('checkout', '--quiet', '-b', 'feature');
-  write('clients/web/src/app.ts', 'export const app = 3;\n');
-  git('commit', '--quiet', '-am', 'feature change');
-  git('checkout', '--quiet', 'main');
-  write('crates/hotsheet-cli/src/lib.rs', 'pub fn moved() {}\n');
-  git('commit', '--quiet', '-am', 'main moved on');
-  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  git('checkout', '--quiet', 'feature');
-  const state = collect(repo);
-  assert.equal(state.base, base, 'the plan is relative to the merge base, not the moved main');
-  assert.deepEqual(state.changes, ['clients/web/src/app.ts']);
-  const missing = collect(repo, 'refs/remotes/origin/absent');
-  assert.equal(missing.base, null);
-  assert.equal(plan({ stages, changes: missing.changes, fallback: missing.fallback }).mode, 'full');
-  const verified = [];
-  main(['--json'], { repo, log: (line) => verified.push(line) });
-  assert.equal(JSON.parse(verified.join('\n')).verifiedTree, git('rev-parse', 'HEAD^{tree}'));
-});
+test(
+  'HS2-FCCRCK uses the merge base, and an unknown or unrelated base forces the full gate',
+  ROOT_TEST_OPTIONS,
+  (t) => {
+    const { repo, git, write } = repository(t);
+    const base = git('rev-parse', 'HEAD');
+    git('checkout', '--quiet', '-b', 'feature');
+    write('clients/web/src/app.ts', 'export const app = 3;\n');
+    git('commit', '--quiet', '-am', 'feature change');
+    git('checkout', '--quiet', 'main');
+    write('crates/hotsheet-cli/src/lib.rs', 'pub fn moved() {}\n');
+    git('commit', '--quiet', '-am', 'main moved on');
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git('checkout', '--quiet', 'feature');
+    const state = collect(repo);
+    assert.equal(state.base, base, 'the plan is relative to the merge base, not the moved main');
+    assert.deepEqual(state.changes, ['clients/web/src/app.ts']);
+    const missing = collect(repo, 'refs/remotes/origin/absent');
+    assert.equal(missing.base, null);
+    assert.equal(plan({ stages, changes: missing.changes, fallback: missing.fallback }).mode, 'full');
+    const verified = [];
+    main(['--json'], { repo, log: (line) => verified.push(line) });
+    assert.equal(JSON.parse(verified.join('\n')).verifiedTree, git('rev-parse', 'HEAD^{tree}'));
+  },
+);
 
-test('HS2-FCCRCK execution runs selected stages in order and propagates the first failure or signal', ROOT_TEST_OPTIONS, () => {
-  const selected = [
-    { cwd: '.', command: 'first' },
-    { cwd: '.', command: 'second' },
-    { cwd: '.', command: 'third' },
-  ];
-  const seen = [];
-  const failing = execute(selected, {
-    runner: (stage) => {
-      seen.push(stage.command);
-      return { status: stage.command === 'second' ? 3 : 0 };
-    },
-  });
-  assert.equal(failing.status, 3);
-  assert.deepEqual(seen, ['first', 'second'], 'no stage runs after a failure');
-  const interrupted = execute(selected, { runner: () => ({ status: null, signal: 'SIGINT' }) });
-  assert.equal(interrupted.status, 128);
-  assert.equal(interrupted.results.length, 1);
-  assert.equal(execute(selected, { runner: () => ({ status: 0 }) }).status, 0);
-});
+test(
+  'HS2-FCCRCK execution runs selected stages in order and propagates the first failure or signal',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const selected = [
+      { cwd: '.', command: 'first' },
+      { cwd: '.', command: 'second' },
+      { cwd: '.', command: 'third' },
+    ];
+    const seen = [];
+    const failing = execute(selected, {
+      runner: (stage) => {
+        seen.push(stage.command);
+        return { status: stage.command === 'second' ? 3 : 0 };
+      },
+    });
+    assert.equal(failing.status, 3);
+    assert.deepEqual(seen, ['first', 'second'], 'no stage runs after a failure');
+    const interrupted = execute(selected, { runner: () => ({ status: null, signal: 'SIGINT' }) });
+    assert.equal(interrupted.status, 128);
+    assert.equal(interrupted.results.length, 1);
+    assert.equal(execute(selected, { runner: () => ({ status: 0 }) }).status, 0);
+  },
+);
 
 test('HS2-6PH6EV shadow execution reports only the executable and launch error code', ROOT_TEST_OPTIONS, (t) => {
   const { repo } = repository(t);
@@ -525,55 +560,59 @@ test('HS2-E6NFF6 CI runs every root policy and tooling test the local gate runs'
 
 // HS2-H03GBF: a changed root tooling test, or one a changed fixture reaches, runs under the read-tracking
 // preload as a static floor stage, so the CI First budget never defers its undeclared-read check.
-test('HS2-H03GBF a changed root test or fixture runs its tests under the preload as an undeferrable floor', ROOT_TEST_OPTIONS, () => {
-  const fixtures = {
-    directories: { 'clients/web/src/': ['local-gate'] },
-    fixtures: { 'docs/13-drive-transport-interface.md': ['platform-matrix'] },
-  };
-  const preload = 'node --test --import ./scripts/root-test-reads-preload.mjs';
-  // The 2026-12-10 escape: only the test changed.
-  const changedTest = rootTestReadStage(['scripts/platform-matrix.test.mjs'], fixtures);
-  assert.equal(changedTest.command, `${preload} scripts/platform-matrix.test.mjs`);
-  assert.equal(changedTest.group, 'always');
-  assert.equal(changedTest.force, true);
-  assert.ok(staticCheckStage(changedTest), 'it runs with the static checks, before any suite');
-  // A declared file and a declared directory reach their readers, in gate order.
-  assert.equal(
-    rootTestReadStage(['clients/web/src/app.ts', 'docs/13-drive-transport-interface.md'], fixtures).command,
-    `${preload} scripts/local-gate.test.mjs scripts/platform-matrix.test.mjs`,
-  );
-  // Policy tests run in the always stage already; other scripts and unrelated paths reach no test.
-  for (const changes of [
-    ['scripts/instruction-policy.test.mjs'],
-    ['scripts/gate-plan.mjs'],
-    ['crates/hotsheet-cli/src/lib.rs'],
-    ['scripts/not-a-root-tooling.test.mjs'],
-    [],
-  ])
-    assert.equal(rootTestReadStage(changes, fixtures), null, changes.join(', '));
+test(
+  'HS2-H03GBF a changed root test or fixture runs its tests under the preload as an undeferrable floor',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const fixtures = {
+      directories: { 'clients/web/src/': ['local-gate'] },
+      fixtures: { 'docs/13-drive-transport-interface.md': ['platform-matrix'] },
+    };
+    const preload = 'node --test --import ./scripts/root-test-reads-preload.mjs';
+    // The 2026-12-10 escape: only the test changed.
+    const changedTest = rootTestReadStage(['scripts/platform-matrix.test.mjs'], fixtures);
+    assert.equal(changedTest.command, `${preload} scripts/platform-matrix.test.mjs`);
+    assert.equal(changedTest.group, 'always');
+    assert.equal(changedTest.force, true);
+    assert.ok(staticCheckStage(changedTest), 'it runs with the static checks, before any suite');
+    // A declared file and a declared directory reach their readers, in gate order.
+    assert.equal(
+      rootTestReadStage(['clients/web/src/app.ts', 'docs/13-drive-transport-interface.md'], fixtures).command,
+      `${preload} scripts/local-gate.test.mjs scripts/platform-matrix.test.mjs`,
+    );
+    // Policy tests run in the always stage already; other scripts and unrelated paths reach no test.
+    for (const changes of [
+      ['scripts/instruction-policy.test.mjs'],
+      ['scripts/gate-plan.mjs'],
+      ['crates/hotsheet-cli/src/lib.rs'],
+      ['scripts/not-a-root-tooling.test.mjs'],
+      [],
+    ])
+      assert.equal(rootTestReadStage(changes, fixtures), null, changes.join(', '));
 
-  // Under CI First the full fallback a scripts/ change selects keeps the stage as a mandatory floor,
-  // ordered ahead of the whole tooling stage and every suite.
-  const result = plan({ stages, changes: ['scripts/platform-matrix.test.mjs'], fixtures });
-  assert.equal(result.mode, 'full');
-  const budgeted = selectBudget({
-    stages: [changedTest, ...result.stages],
-    changes: ['scripts/platform-matrix.test.mjs'],
-    history: { stages: {} },
-    budgetMs: 60_000,
-    tier: 'T1',
-    full: true,
-    bestEffort: true,
-  });
-  const order = budgeted.stages.map((stage) => stage.command);
-  const floor = budgeted.stages.find((stage) => stage.command === changedTest.command);
-  assert.equal(floor.selected, true);
-  assert.ok(staticCheckStage(floor));
-  const tooling = order.findIndex((command) => command.startsWith(`${preload} scripts/test-quiet.test.mjs`));
-  const nextest = order.indexOf('cargo nextest run --all-features --status-level leak');
-  assert.ok(order.indexOf(changedTest.command) < tooling, 'before the whole tooling stage');
-  assert.ok(order.indexOf(changedTest.command) < nextest, 'before the Rust suite');
-});
+    // Under CI First the full fallback a scripts/ change selects keeps the stage as a mandatory floor,
+    // ordered ahead of the whole tooling stage and every suite.
+    const result = plan({ stages, changes: ['scripts/platform-matrix.test.mjs'], fixtures });
+    assert.equal(result.mode, 'full');
+    const budgeted = selectBudget({
+      stages: [changedTest, ...result.stages],
+      changes: ['scripts/platform-matrix.test.mjs'],
+      history: { stages: {} },
+      budgetMs: 60_000,
+      tier: 'T1',
+      full: true,
+      bestEffort: true,
+    });
+    const order = budgeted.stages.map((stage) => stage.command);
+    const floor = budgeted.stages.find((stage) => stage.command === changedTest.command);
+    assert.equal(floor.selected, true);
+    assert.ok(staticCheckStage(floor));
+    const tooling = order.findIndex((command) => command.startsWith(`${preload} scripts/test-quiet.test.mjs`));
+    const nextest = order.indexOf('cargo nextest run --all-features --status-level leak');
+    assert.ok(order.indexOf(changedTest.command) < tooling, 'before the whole tooling stage');
+    assert.ok(order.indexOf(changedTest.command) < nextest, 'before the Rust suite');
+  },
+);
 
 test('HS2-WGY9E1 runs the browser shard policy before budgeted suites', ROOT_TEST_OPTIONS, () => {
   const command = 'node --test scripts/verify-playwright-shards.test.mjs';
@@ -599,61 +638,135 @@ test('HS2-WGY9E1 runs the browser shard policy before budgeted suites', ROOT_TES
 
 // HS2-FR24AC: the web counterpart of HS2-H03GBF. A changed spec, or a web file a policy test reads,
 // selects those cheap Vitest files as an always-run floor stage the CI First clock never defers.
-test('HS2-FR24AC a changed spec or a file a web test reads selects its policy tests as an undeferrable floor', ROOT_TEST_OPTIONS, () => {
-  const tests = [
-    { path: 'src/playwright-config.test.ts', source: "readdirSync(new URL('../tests/', import.meta.url))" },
-    { path: 'src/eslint-policy.test.ts', source: "readFileSync(new URL('../tests/ticket-groups.spec.ts', import.meta.url))" },
-    { path: 'src/components/app-shell-components.test.ts', source: "readFileSync(new URL('./app-shell.css', import.meta.url))" },
-    { path: 'src/components/ticket-row.test.ts', source: "readFileSync(resolve(import.meta.dirname, 'ticket-row.css'))" },
-    { path: 'src/components/menu.dom.test.ts', source: "readFileSync(new URL('./app-shell.css', import.meta.url))" },
-    { path: 'src/components/app-shell.test.ts', source: "import { AppShell } from './app-shell';" },
-    { path: 'src/server-integration.test.ts', source: "readFileSync(new URL('./components/app-shell.css', import.meta.url))" },
-  ];
-  const binary = ['src/server-integration.test.ts'];
+test(
+  'HS2-FR24AC a changed spec or a file a web test reads selects its policy tests as an undeferrable floor',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const tests = [
+      { path: 'src/playwright-config.test.ts', source: "readdirSync(new URL('../tests/', import.meta.url))" },
+      {
+        path: 'src/eslint-policy.test.ts',
+        source: "readFileSync(new URL('../tests/ticket-groups.spec.ts', import.meta.url))",
+      },
+      {
+        path: 'src/components/app-shell-components.test.ts',
+        source: "readFileSync(new URL('./app-shell.css', import.meta.url))",
+      },
+      {
+        path: 'src/components/ticket-row.test.ts',
+        source: "readFileSync(resolve(import.meta.dirname, 'ticket-row.css'))",
+      },
+      { path: 'src/components/menu.dom.test.ts', source: "readFileSync(new URL('./app-shell.css', import.meta.url))" },
+      { path: 'src/components/app-shell.test.ts', source: "import { AppShell } from './app-shell';" },
+      {
+        path: 'src/server-integration.test.ts',
+        source: "readFileSync(new URL('./components/app-shell.css', import.meta.url))",
+      },
+    ];
+    const binary = ['src/server-integration.test.ts'];
 
-  const spec = webPolicyTestStage(['clients/web/tests/milestones.spec.ts'], tests, binary);
-  assert.deepEqual(WEB_SPEC_POLICY_TESTS, ['src/playwright-config.test.ts', 'src/eslint-policy.test.ts']);
-  assert.equal(spec.cwd, 'clients/web');
-  assert.equal(spec.group, 'always');
-  assert.ok(staticCheckStage(spec), 'the CI First clock never defers it');
-  assert.equal(
-    spec.command,
-    'npx vitest run --project eslint-policy --project unit src/eslint-policy.test.ts src/playwright-config.test.ts',
-  );
-  assert.match(spec.reasons[0], /HS2-FR24AC: .*a Playwright spec changed/);
+    const spec = webPolicyTestStage(['clients/web/tests/milestones.spec.ts'], tests, binary);
+    assert.deepEqual(WEB_SPEC_POLICY_TESTS, ['src/playwright-config.test.ts', 'src/eslint-policy.test.ts']);
+    assert.equal(spec.cwd, 'clients/web');
+    assert.equal(spec.group, 'always');
+    assert.ok(staticCheckStage(spec), 'the CI First clock never defers it');
+    assert.equal(
+      spec.command,
+      'npx vitest run --project eslint-policy --project unit src/eslint-policy.test.ts src/playwright-config.test.ts',
+    );
+    assert.match(spec.reasons[0], /HS2-FR24AC: .*a Playwright spec changed/);
 
-  // A source a policy test reads, by a relative URL or by name; a dom test joins its own project. An
-  // import names the module without its extension and selects nothing; a binary suite never runs here.
-  const css = webPolicyTestStage(['clients/web/src/components/app-shell.css'], tests, binary);
-  assert.equal(
-    css.command,
-    'npx vitest run --project dom-pilot --project unit src/components/app-shell-components.test.ts src/components/menu.dom.test.ts',
-  );
-  assert.equal(webPolicyTestStage(['clients/web/src/components/app-shell.tsx'], tests, binary), null);
-  assert.equal(
-    webPolicyTestStage(['clients/web/src/components/ticket-row.css'], tests, binary).command,
-    'npx vitest run --project unit src/components/ticket-row.test.ts',
-  );
-  // A changed test that reads files runs itself; changes outside the web client reach nothing.
-  assert.equal(
-    webPolicyTestStage(['clients/web/src/playwright-config.test.ts'], tests, binary).command,
-    'npx vitest run --project unit src/playwright-config.test.ts',
-  );
-  assert.equal(webPolicyTestStage(['docs/README.md', 'crates/hotsheet-cli/src/lib.rs'], tests, binary), null);
-  assert.equal(webPolicyTestStage([], tests, binary), null);
+    // A source a policy test reads, by a relative URL or by name; a dom test joins its own project. An
+    // import names the module without its extension and selects nothing; a binary suite never runs here.
+    const css = webPolicyTestStage(['clients/web/src/components/app-shell.css'], tests, binary);
+    assert.equal(
+      css.command,
+      'npx vitest run --project dom-pilot --project unit src/components/app-shell-components.test.ts src/components/menu.dom.test.ts',
+    );
+    assert.equal(webPolicyTestStage(['clients/web/src/components/app-shell.tsx'], tests, binary), null);
+    assert.equal(
+      webPolicyTestStage(['clients/web/src/components/ticket-row.css'], tests, binary).command,
+      'npx vitest run --project unit src/components/ticket-row.test.ts',
+    );
+    // A changed test that reads files runs itself; changes outside the web client reach nothing.
+    assert.equal(
+      webPolicyTestStage(['clients/web/src/playwright-config.test.ts'], tests, binary).command,
+      'npx vitest run --project unit src/playwright-config.test.ts',
+    );
+    assert.equal(webPolicyTestStage(['docs/README.md', 'crates/hotsheet-cli/src/lib.rs'], tests, binary), null);
+    assert.equal(webPolicyTestStage([], tests, binary), null);
 
-  assert.ok(webTestReads("new URL('../tests/', import.meta.url)", 'tests/a.spec.ts'));
-  assert.ok(!webTestReads("new URL('../tests/', import.meta.url)", 'src/a.ts'));
-  assert.ok(webTestReads("'src/a.ts'", 'src/a.ts'));
-  assert.ok(!webTestReads("'./a-b.css'", 'src/b.css'), 'a longer name that ends the same is another file');
-});
+    assert.ok(webTestReads("new URL('../tests/', import.meta.url)", 'tests/a.spec.ts'));
+    assert.ok(!webTestReads("new URL('../tests/', import.meta.url)", 'src/a.ts'));
+    assert.ok(webTestReads("'src/a.ts'", 'src/a.ts'));
+    assert.ok(!webTestReads("'./a-b.css'", 'src/b.css'), 'a longer name that ends the same is another file');
+  },
+);
+
+// HS2-768QX4: a policy test that walks the source tree names no file, so a new Checkbox action in a
+// component reached no policy test and turned main CI 49989980140 red. Any production web source change
+// now selects every source-walking scanner; spec walkers, binary suites and non-source changes do not.
+test(
+  'HS2-768QX4 a production web source change selects the source-tree scanners that name no file',
+  ROOT_TEST_OPTIONS,
+  () => {
+    const tests = [
+      {
+        path: 'src/components/instant-apply-switch-policy.test.ts',
+        source:
+          "const SRC = resolve(__dirname, '..');\nfor (const entry of readdirSync(dir, { withFileTypes: true })) {}",
+      },
+      { path: 'src/signal-reset-policy.test.ts', source: 'readdirSync(directory, { withFileTypes: true })' },
+      {
+        path: 'src/playwright-config.test.ts',
+        source: "readdirSync(tests, { recursive: true, encoding: 'utf8' }); readdirSync(tests)",
+      },
+      { path: 'src/local-host.test.ts', source: 'readdirSync(resolve(home, LOCAL_HOST_SNAPSHOTS_DIR))' },
+      {
+        path: 'src/components/guidance-settings.test.ts',
+        source: "import { GuidanceSettings } from './guidance-settings';",
+      },
+    ];
+    const binary = ['src/local-host.test.ts'];
+    const stage = webPolicyTestStage(['clients/web/src/components/guidance-settings.tsx'], tests, binary);
+    assert.equal(
+      stage.command,
+      'npx vitest run --project unit src/components/instant-apply-switch-policy.test.ts src/signal-reset-policy.test.ts',
+    );
+    assert.match(stage.reasons[0], /HS2-768QX4: a production web source changed/);
+    assert.ok(staticCheckStage(stage), 'the CI First clock never defers it');
+    // A plain module and a stylesheet are production sources too.
+    for (const changed of ['clients/web/src/api.ts', 'clients/web/src/components/app-shell.css']) {
+      assert.match(webPolicyTestStage([changed], tests, binary).command, /instant-apply-switch-policy/, changed);
+    }
+    // Tests, specs, docs and other packages reach no source scanner.
+    for (const changed of [
+      'clients/web/src/components/guidance-settings.test.ts',
+      'clients/web/tests/guidance.spec.ts',
+      'docs/README.md',
+      'crates/hotsheet-cli/src/lib.rs',
+    ]) {
+      assert.ok(
+        !(webPolicyTestStage([changed], tests, binary)?.command ?? '').includes('signal-reset-policy'),
+        changed,
+      );
+    }
+    assert.ok(walksSourceTree('readdirSync(dir, { withFileTypes: true })'));
+    assert.ok(!walksSourceTree('readdirSync(tests, { recursive: true }); readdirSync(tests)'));
+    assert.ok(!walksSourceTree("readFileSync(new URL('./a.css', import.meta.url))"));
+  },
+);
 
 test('HS2-VDYCMQ source inventories match new, moved and unrelated inputs', ROOT_TEST_OPTIONS, () => {
   const jsx = { path: 'src/each-collection-policy.test.ts', source: 'readFileSync(readdirSync(sourceRoot)[0]);' };
   const names = ['clients/web/src/old-row.tsx', 'clients/web/src/new/renamed-row.tsx'];
   assert.match(webPolicyTestStage(names, [jsx]).command, /each-collection-policy/);
   assert.equal(webPolicyTestStage(names, [jsx], [jsx.path]), null, 'binary suites stay out of the web floor');
-  for (const unrelated of ['clients/web/src/row.spec.tsx', 'clients/web/src/row.test.tsx', 'clients/web/tests/row.tsx']) {
+  for (const unrelated of [
+    'clients/web/src/row.spec.tsx',
+    'clients/web/src/row.test.tsx',
+    'clients/web/tests/row.tsx',
+  ]) {
     assert.equal(webPolicyTestStage([unrelated], [jsx])?.command.includes(jsx.path) ?? false, false, unrelated);
   }
 
@@ -695,10 +808,7 @@ test('HS2-1KB0SX keeps the launch source policy mandatory for the actual scanned
   for (const path of ['crates/hotsheet-cli/tests/cli.rs', 'crates/hotsheet-notify/src/lib.rs']) {
     assert.equal(rustSourcePolicyStage([path]).command, spelling, path);
   }
-  for (const path of [
-    'docs/29-affected-local-verification.md',
-    'crates/hotsheet-cli/src/target/generated.rs',
-  ]) {
+  for (const path of ['docs/29-affected-local-verification.md', 'crates/hotsheet-cli/src/target/generated.rs']) {
     assert.equal(rustSourcePolicyStage([path]), null, path);
   }
 

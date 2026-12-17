@@ -590,7 +590,12 @@ modifier in a WebKit spec (HS2-5YZBPA), and a moved pinned literal reached main.
 
 **Source inventories run in the same floor (HS2-VDYCMQ).** A non-test TSX change in
 `clients/web/src/` selects the documented JSX collection inventory even when the policy
-test never names the file. A Rust source change under `crates/` selects the cross-crate
+test never names the file. Any production web source change (`.ts`, `.tsx` or `.css` under
+`clients/web/src/`, not a test) also selects every non-binary web test that walks a source
+tree with `readdirSync`, other than the spec walkers that read `tests/` (HS2-768QX4). A
+new Checkbox action in a component reached no name-matched test, so the instant-apply
+policy first failed in main CI 49989980140. The selected scanners took about 7 seconds
+together on macOS arm64 (17 files, 330 tests). A Rust source change under `crates/` selects the cross-crate
 path spelling policy. A production Rust change under `crates/hotsheet-ticketing/src/` also
 selects the error-preserving Git execution inventory, subject to that test's excluded
 files. The scrubbed process-launch assertion also runs when Rust under the AI tools, CLI,
