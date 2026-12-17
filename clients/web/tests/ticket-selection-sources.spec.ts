@@ -141,7 +141,7 @@ async function installSources(page: Page, rows: Fixture[]): Promise<Recorded> {
       const body = request.postDataJSON() as { updates: Array<{ id: string; status?: string }> };
       recorded.batches.push(body.updates);
       const updated = body.updates.map((update) => {
-        const index = rows.findIndex((item) => item.id === update.id),
+        const index = rows.findIndex((item) => qualified(item) === update.id),
           item = rows[index];
         if (update.status) item.status = update.status;
         return full(item, index);
@@ -284,7 +284,7 @@ test('selects, bulk-archives, and menus only the chosen source of a shared slug 
   await expect(archive).toBeVisible();
   await archive.click();
   await expect.poll(() => recorded.batches.length).toBe(1);
-  expect(recorded.batches[0].map((update) => update.id).sort()).toEqual(['alpha-8', 'beta-7']);
+  expect(recorded.batches[0].map((update) => update.id).sort()).toEqual(['alpha:8', 'beta:7']);
   expect(rows.find((item) => item.id === 'alpha-7')?.status).toBe('not_started');
   await expect(rowFor(page, 'beta:7')).toHaveCount(0);
   await expect(rowFor(page, 'alpha:8')).toHaveCount(0);
@@ -302,7 +302,7 @@ test('a context menu on an unselected same-slug row targets only that source (HS
   await expectSelected(page, ['beta:7']);
   await page.locator('[data-context-menu="ticket"] [data-context-action="Archive ticket"]').click();
   await expect.poll(() => recorded.batches.length).toBe(1);
-  expect(recorded.batches[0].map((update) => update.id)).toEqual(['beta-7']);
+  expect(recorded.batches[0].map((update) => update.id)).toEqual(['beta:7']);
   await expect(rowFor(page, 'beta:7')).toHaveCount(0);
   await expect(rowFor(page, 'alpha:7')).toBeVisible();
 });

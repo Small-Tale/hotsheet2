@@ -139,16 +139,16 @@ async function mockBulkProject(page: Page, { conflictFirst = false }: { conflict
         return route.fulfill({ status: 409, json: { error: 'Ticket modified concurrently by another client.' } });
       }
       const stale = updates.find(
-        (update) => rows.find((row) => row.id === update.id)?.updated_at !== update.expected_token,
+        (update) => rows.find((row) => row.qualified_id === update.id)?.updated_at !== update.expected_token,
       );
       if (stale) return route.fulfill({ status: 409, json: { error: `Ticket ${stale.id} modified concurrently.` } });
       const token = `2026-09-11T01:0${batches.length}:00Z`;
       rows = rows.map((row) => {
-        const update = updates.find((item) => item.id === row.id);
+        const update = updates.find((item) => item.id === row.qualified_id);
         return update ? { ...row, status: update.status, updated_at: token } : row;
       });
       const changed = updates.map((update) => ({
-        ...rows.find((row) => row.id === update.id)!,
+        ...rows.find((row) => row.qualified_id === update.id)!,
         store: 'git-local',
         details: '',
         blocked_reason: null,
@@ -454,7 +454,13 @@ async function mockMixedProject(page: Page, { hold, failBatch = false }: { hold:
     if (path.endsWith('/tickets') && request.method() === 'GET')
       return route.fulfill({ json: ticketsJson(request, rows) });
     if (path.endsWith('/batch') && request.method() === 'POST') {
-      const updates = request.postDataJSON().updates as Array<{ id: string; expected_token?: string }>;
+      // Atomic updates name each ticket by its source-qualified ID (HS2-MKR1CZ).
+      const updates = (request.postDataJSON().updates as Array<{ id: string; expected_token?: string }>).map(
+        (update) => {
+          expect(update.id).toMatch(/^git-local:/);
+          return { ...update, id: update.id.replace(/^git-local:/, '') };
+        },
+      );
       events.push(`batch ${updates.map((update) => update.expected_token).join(',')}`);
       // The batch commits when it is released, as a slow server would, so a write that lands
       // meanwhile moves the token it was read with.

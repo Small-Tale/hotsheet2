@@ -1615,7 +1615,6 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   interface BulkOperation {
     key: string;
     slug: string;
-    id: string;
     patch: TicketPatch;
   }
   interface BulkApplyResult {
@@ -1773,7 +1772,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         updated.push(
           ...(await client.batchUpdateCheckoutTickets(
             current.id,
-            requestOperations.map(({ id, patch }) => ({ id, patch })),
+            requestOperations.map(({ key, patch }) => ({ id: key, patch })),
           )),
         );
       else if (!queuedBatch) {
@@ -1971,9 +1970,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       }
       const operations: BulkOperation[] = selected.flatMap((ticket) => {
         const patch = bulkTicketPatch(ticket, action);
-        // The atomic reopen route must also distinguish archived tickets copied across Git sources.
-        const id = action.kind === 'reopen' ? ticket.qualified_id : ticket.id;
-        return patch ? [{ key: ticket.qualified_id, slug: ticket.slug, id, patch }] : [];
+        return patch ? [{ key: ticket.qualified_id, slug: ticket.slug, patch }] : [];
       });
       if (operations.length === 0) return true;
       const result = await applyBulkOperations(requestedProject, operations);
@@ -1985,7 +1982,6 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           return {
             key: operation.key,
             slug: operation.slug,
-            id: operation.id,
             patch: Object.fromEntries(
               // Undo must explicitly clear an optional field omitted by the original response.
               [...keys].map((key) => [
