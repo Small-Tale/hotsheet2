@@ -13,7 +13,10 @@
 > reconcile fast path (§3.4), the `tags`/`assignees`/`reviews` facet tables (`blocked_by`
 > is stored on the ticket row as `blocked_by_json`, not a facet table), and
 > **keyset paging** (`page_after` cursor) + `me` identity resolution (§3.5, HS2-TCDTCH).
-> **Not yet:** no-server incremental index maintenance (HS2-8XXZBV). The watcher's
+> **No server (HS2-8XXZBV):** direct CLI writes and external file changes reach the
+> persistent index incrementally on the next indexed read (`open_reconciled` keeps valid
+> rows and re-reads only the changed delta), files stay authoritative, and a corrupt
+> index file is rebuilt; the serverless MCP backend reads files and never the index. The watcher's
 > git-diff fast path is built. SQLite + FTS5 is the recommendation; §3.7.
 
 ## 3.1 Why an index at all

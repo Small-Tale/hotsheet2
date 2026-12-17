@@ -4423,6 +4423,119 @@ fn read_http_request(stream: &mut std::net::TcpStream) -> String {
     }
 }
 
+/// HS2-8XXZBV: with no server, direct CLI writes and external file changes reach the
+/// machine-local persistent index incrementally on the next indexed read, and a corrupt
+/// index file is rebuilt from the authoritative ticket files.
+#[test]
+fn hs2_8xxzbv_serverless_cli_keeps_the_persistent_index_current() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let cli = || {
+        let mut command = hs(root);
+        command.env("HOTSHEET_HOME", home.path());
+        command
+    };
+    let listed = || {
+        String::from_utf8(
+            cli()
+                .args(["ls"])
+                .assert()
+                .success()
+                .get_output()
+                .stdout
+                .clone(),
+        )
+        .unwrap()
+    };
+    cli().args(["init", "--prefix", "HS"]).assert().success();
+    let created = |title: &str| {
+        let out = cli().args(["new", "--title", title]).assert().success();
+        let stdout = String::from_utf8(out.get_output().stdout.clone()).unwrap();
+        let slug = stdout.split_whitespace().nth(1).unwrap().to_string();
+        let file = stdout
+            .split_once('(')
+            .and_then(|(_, rest)| rest.trim().strip_suffix(')'))
+            .map(std::path::PathBuf::from)
+            .unwrap();
+        (
+            slug,
+            if file.is_absolute() {
+                file
+            } else {
+                root.join(file)
+            },
+        )
+    };
+
+    // Create: the index picks up both new tickets.
+    let (first, _) = created("Synthetic first ticket");
+    let (second, second_file) = created("Synthetic second ticket");
+    let index_path = hotsheet_index::default_index_path(
+        home.path(),
+        hotsheet_ticketing::FsStore::open(root).unwrap().root(),
+    )
+    .unwrap();
+    let after_create = listed();
+    assert!(
+        after_create.contains(&first) && after_create.contains(&second),
+        "{after_create}"
+    );
+    assert!(
+        index_path.exists(),
+        "the serverless read wrote the persistent index"
+    );
+
+    // A CLI edit, then slug resolution and `ls` read the new title.
+    cli()
+        .args(["edit", &first, "--title", "Synthetic renamed ticket"])
+        .assert()
+        .success();
+    assert!(listed().contains("Synthetic renamed ticket"));
+    cli()
+        .args(["show", &first])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("Synthetic renamed ticket"));
+
+    // An external edit the CLI never saw is reconciled from the file.
+    let text = std::fs::read_to_string(&second_file).unwrap();
+    assert!(text.contains("Synthetic second ticket"), "{text}");
+    std::fs::write(
+        &second_file,
+        text.replace("Synthetic second ticket", "Synthetic external edit"),
+    )
+    .unwrap();
+    let after_external = listed();
+    assert!(
+        after_external.contains("Synthetic external edit"),
+        "{after_external}"
+    );
+    assert!(
+        !after_external.contains("Synthetic second ticket"),
+        "{after_external}"
+    );
+
+    // An external deletion drops the row.
+    std::fs::remove_file(&second_file).unwrap();
+    let after_delete = listed();
+    assert!(!after_delete.contains(&second), "{after_delete}");
+    assert!(after_delete.contains(&first), "{after_delete}");
+
+    // A corrupt index file is rebuilt from the ticket files, not trusted or fatal.
+    std::fs::write(&index_path, b"not a sqlite database").unwrap();
+    let after_corrupt = listed();
+    assert!(
+        after_corrupt.contains("Synthetic renamed ticket"),
+        "{after_corrupt}"
+    );
+    assert!(!after_corrupt.contains(&second), "{after_corrupt}");
+    assert_ne!(
+        std::fs::read(&index_path).unwrap(),
+        b"not a sqlite database"
+    );
+}
+
 /// Create a ticket and return its slug (parsed from `Created <slug> (<path>)`).
 fn new_ticket(dir: &Path, title: &str) -> String {
     let out = hs(dir).args(["new", "--title", title]).assert().success();
