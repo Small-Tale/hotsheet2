@@ -536,6 +536,10 @@ impl Settings {
         if key == crate::project_time_zone::TIME_ZONE_SETTING {
             *value = crate::project_time_zone::validate_time_zone_write(value, scope)?;
         }
+        if key == crate::digest_schedule::DIGEST_SCHEDULE_SETTING {
+            // HS2-0JTWR2: every writer gets the same schedule refusal.
+            crate::digest_schedule::parse(value).map_err(|reason| invalid_value(key, &reason))?;
+        }
         if key == crate::automation::SETTING && !value.is_null() {
             // HS2-1G8WY3: every writer stores the normalized rule list, as
             // `PUT /automation-rules` does: a legacy `triage` rule is stored as `instructions`

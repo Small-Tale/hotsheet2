@@ -178,6 +178,8 @@ pub async fn spawn_notification_router(state: AppState) -> tokio::task::JoinHand
                     crate::live_state::refresh_all(&state);
                     // HS2-MZM988: the minute tick also keeps the screen saver's snapshot vouched for.
                     crate::standby_saver::write(&state);
+                    // HS2-0JTWR2: the same local tick sends any project digest that is due.
+                    crate::digest_delivery::send_due(&state, time::OffsetDateTime::now_utc());
                 }
             }
         }
@@ -409,7 +411,7 @@ pub(crate) fn live_activity(state: &AppState, store: &str, at: OffsetDateTime) -
         .live(store, at)
 }
 
-fn deliver(
+pub(crate) fn deliver(
     state: &AppState,
     config: &NotificationConfig,
     messages: Vec<Message>,

@@ -323,12 +323,13 @@ every server write and every store-watcher change, including CLI and MCP writes 
 the server runs. It routes each event on a blocking worker, so a slow channel never
 delays the bus:
 
-| Bus event                              | Notification event                                                                                               |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| ticket `created`/`updated`/`changed`/… | `ticket.status_changed`, `ticket.feedback_needed`, `ticket.blocked`, each only on the transition into that state |
-| `permission_asked`                     | `permission.requested` (warning; dedupe per request)                                                             |
-| `notification` (`POST /notifications`) | `notification`: first line as title, the rest as body, severity and dedupe key carried                           |
-| `jobs_changed` (Job watcher)           | `job.finished` on a move into `succeeded`; `job.failed` on a move into `failed` or `lost` (HS2-FCBYC8)           |
+| Bus event                              | Notification event                                                                                                |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| ticket `created`/`updated`/`changed`/… | `ticket.status_changed`, `ticket.feedback_needed`, `ticket.blocked`, each only on the transition into that state  |
+| `permission_asked`                     | `permission.requested` (warning; dedupe per request)                                                              |
+| `notification` (`POST /notifications`) | `notification`: first line as title, the rest as body, severity and dedupe key carried                            |
+| `jobs_changed` (Job watcher)           | `job.finished` on a move into `succeeded`; `job.failed` on a move into `failed` or `lost` (HS2-FCBYC8)            |
+| router minute tick + `digest.schedule` | `digest`: a project's activity digest for its due window, only when the window had activity (HS2-0JTWR2, docs/15) |
 
 The bus carries ids, not before/after states. Transitions are found by comparing the
 changed ticket with a snapshot that is seeded from each store's index when the router

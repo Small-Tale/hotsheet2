@@ -5,7 +5,7 @@
 //! The same digest backs `hotsheet-cli digest` and the scheduled delivery (HS2-0JTWR2), so a
 //! person can always pull exactly what would have been sent.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -26,7 +26,7 @@ pub enum DigestError {
 }
 
 /// A ticket named in a digest section.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DigestItem {
     pub slug: String,
     pub title: String,
@@ -34,7 +34,7 @@ pub struct DigestItem {
 }
 
 /// A decision answered in the window: a `Selected choice:` note on a ticket.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DigestDecision {
     pub slug: String,
     pub title: String,
@@ -44,7 +44,7 @@ pub struct DigestDecision {
 }
 
 /// One window of a store's activity, sections in reading order.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Digest {
     pub since: String,
     pub until: String,

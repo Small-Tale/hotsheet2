@@ -61,6 +61,12 @@ pub const REGISTRY: &[SettingSpec] = &[
         scopes: ALL,
         default_scope: Scope::Shared,
     },
+    // Project activity digest (HS2-0JTWR2): one schedule per project, shared by its clones.
+    SettingSpec {
+        key: crate::digest_schedule::DIGEST_SCHEDULE_SETTING,
+        scopes: SHARED_ONLY,
+        default_scope: Scope::Shared,
+    },
     SettingSpec {
         key: crate::milestone_rollup::THRESHOLDS_SETTING,
         scopes: SHARED_ONLY,

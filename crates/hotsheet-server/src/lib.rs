@@ -43,6 +43,7 @@ pub mod commands;
 mod credential_access;
 mod credential_cache;
 mod custom_views;
+pub mod digest_delivery;
 pub mod dist_work_loop;
 mod dto;
 mod events;

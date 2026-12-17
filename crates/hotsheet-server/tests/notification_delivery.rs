@@ -1440,3 +1440,110 @@ async fn the_router_ends_when_the_server_stops_hs2_sddd2a() {
         .expect("the notification router stops with the server")
         .unwrap();
 }
+
+/// HS2-0JTWR2: a project's `digest.schedule` sends its activity digest through the rules'
+/// channels once per due window: the first look only records a baseline, activity in a due
+/// window sends one digest, a repeat tick sends nothing, and a quiet window sends nothing
+/// while still advancing. The record keeps the sent digest for the Digest view.
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_0jtwr2_a_scheduled_digest_is_sent_once_per_due_window() {
+    hotsheet_aitools::enable_test_permission_vault();
+    let dir = tempfile::tempdir().unwrap();
+    let store_root = dir.path().join("digest.hs2");
+    let store = FsStore::init_git(&store_root, &StoreMetadata::new("HS")).unwrap();
+    let home = dir.path().join("machine-home");
+    let registry_path = home.join("checkouts.json");
+    let code = dir.path().join("code");
+    std::fs::create_dir_all(&code).unwrap();
+    let registry = hotsheet_ticketing::checkouts::CheckoutRegistry::new(&registry_path);
+    let checkout = registry
+        .register(
+            &code,
+            Some("Synthetic Digest"),
+            None,
+            vec![store_root.clone()],
+        )
+        .unwrap();
+    checkout
+        .settings()
+        .set(
+            hotsheet_ticketing::digest_schedule::DIGEST_SCHEDULE_SETTING,
+            json!({"every": "1h"}),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    let (tx, mut received) = tokio::sync::mpsc::unbounded_channel();
+    let http = Arc::new(SignallingHttp {
+        sent: Mutex::new(tx),
+        return_gate: Mutex::new(None),
+    });
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_default_codex_home(dir.path().join("no-codex-home"))
+        .with_machine_home(&home)
+        .with_checkout_registry(&registry_path)
+        .with_notifiers(vec![Arc::new(Ntfy::with_transport(http))]);
+    let router = app(state.clone());
+    configure(&router, json!(["digest"])).await;
+    let send = |at: time::OffsetDateTime| {
+        let state = state.clone();
+        async move {
+            tokio::task::spawn_blocking(move || {
+                hotsheet_server::digest_delivery::send_due(&state, at).len()
+            })
+            .await
+            .unwrap()
+        }
+    };
+    let record = || hotsheet_server::digest_delivery::read_record(&home, &checkout.id);
+
+    let start = time::OffsetDateTime::now_utc() - time::Duration::minutes(1);
+    assert_eq!(send(start).await, 0, "the first look records a baseline");
+    assert!(record().last_sent.is_some());
+    let (status, body) = call(
+        &router,
+        "POST",
+        "/tickets",
+        Some(json!({"title": "Synthetic digest ticket"})),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    assert_eq!(
+        send(start + time::Duration::minutes(30)).await,
+        0,
+        "not due yet"
+    );
+    let due = start + time::Duration::hours(2);
+    assert_eq!(send(due).await, 1, "one digest for the due window");
+    let request = tokio::time::timeout(Duration::from_secs(20), received.recv())
+        .await
+        .expect("the digest reached the channel")
+        .expect("the transport stayed open");
+    assert!(
+        request
+            .headers
+            .iter()
+            .any(|(name, value)| name == "Title" && value == "Activity digest: Synthetic Digest"),
+        "{request:?}"
+    );
+    let body = String::from_utf8_lossy(&request.body);
+    assert!(body.contains("Created: 1"), "{body}");
+    assert_eq!(record().recent.len(), 1);
+    assert_eq!(record().recent[0].created_count, 1);
+
+    assert_eq!(send(due).await, 0, "a repeat tick sends nothing");
+    // A later window without activity advances quietly.
+    let quiet = due + time::Duration::hours(2);
+    assert_eq!(send(quiet).await, 0);
+    assert_eq!(record().recent.len(), 1);
+    assert_eq!(
+        record().last_sent.as_deref(),
+        Some(
+            quiet
+                .format(&time::format_description::well_known::Rfc3339)
+                .unwrap()
+                .as_str()
+        )
+    );
+    assert!(received.try_recv().is_err(), "nothing else was sent");
+}

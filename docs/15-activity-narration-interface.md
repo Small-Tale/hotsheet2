@@ -93,11 +93,36 @@ A window with no activity is empty (`Digest::is_empty`), even when work waits or
 overdue, so a scheduled digest is not sent for it. `hotsheet-cli -C <store> digest --since
 <24h | 7d | YYYY-MM-DD | RFC 3339> [--until …] [--json]` prints it as text or JSON.
 
+**Schedule and delivery (HS2-0JTWR2).** Each project sets its own schedule in the shared
+setting `digest.schedule`. It is absent by default, which means no digest, or one of:
+
+- `{"every": "24h"}`: hours or days, at least one hour;
+- `{"daily": "09:00"}`;
+- `{"weekly": {"day": "mon", "at": "09:00"}}`;
+- `{"monthly": {"day": 1, "at": "09:00"}}`: a day past the month's end means its last day.
+
+Calendar times read in the project `time_zone`. A wall time that a daylight-saving gap
+skips still yields that day's digest. Every writer validates the value
+(`hotsheet-cli settings set digest.schedule '<json>'`), and only the shared scope is
+accepted.
+
+The notification router's existing once-a-minute local tick checks each hosted store's
+linked checkouts; there is no other timer and no network polling.
+
+- **First look:** only records a baseline.
+- **When due:** builds the digest for `[last_sent, now)` and dispatches it as the `digest`
+  notification event. Notification rules select it like any other event. A digest missed
+  while the server was down goes out once, covering the whole gap.
+- **No activity:** nothing is sent, and `last_sent` still advances.
+
+`last_sent` and the last 10 sent digests per checkout are stored in the machine home
+(`digests/<checkout>.json`). They are written before dispatch, so a crash skips one digest
+rather than repeating it.
+
 Not built yet:
 
-- main CI outcomes and policy changes in the digest;
-- one digest per project with its own schedule, delivered through notification channels
-  (HS2-0JTWR2);
+- main CI outcomes, policy changes, and every option of a multi-question answer
+  (HS2-JK134R);
 - the in-app Digest view (HS2-5C5JC6).
 
 ## 15.5 How it composes with the other seams
