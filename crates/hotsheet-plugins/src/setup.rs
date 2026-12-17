@@ -4662,12 +4662,30 @@ fn create_dirs_beneath(project: &Path, dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Whether `path` is a Git directory's `info/exclude`, the only Git admin file setup edits
+/// ([`project_exclude_file`]).
+fn is_git_exclude_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == "exclude")
+        && path
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|name| name == "info")
+}
+
 fn write_file(project: &Path, path: &Path, contents: &str) -> Result<(), SetupError> {
     if std::fs::read(path).is_ok_and(|existing| existing == contents.as_bytes()) {
         return Ok(());
     }
     if let Some(parent) = path.parent() {
-        create_dirs_beneath(project, parent).map_err(|source| SetupError::Io {
+        // HS2-2JEWJE with HS2-070XT5: the checkout's Git exclude file was resolved when the
+        // plan was made. Only `info/` is created, inside a Git directory that still exists,
+        // so a Git directory removed since then is never rebuilt to hold it.
+        let created = if is_git_exclude_file(path) {
+            hotsheet_ticketing::merge_driver::create_git_admin_dir(parent)
+        } else {
+            create_dirs_beneath(project, parent)
+        };
+        created.map_err(|source| SetupError::Io {
             path: parent.display().to_string(),
             source,
         })?;
@@ -9430,6 +9448,50 @@ args = []
         ensure_local_git_exclude(&mut fs, &project, ".codex/config.toml").unwrap();
         apply_operations(&project, fs.final_operations(&project)).unwrap();
 
+        assert_eq!(
+            std::fs::read_to_string(git_dir.join("info/exclude")).unwrap(),
+            "/.codex/config.toml\n"
+        );
+    }
+
+    /// HS2-2JEWJE with HS2-070XT5: setup resolves the exclude file when it plans. A Git
+    /// directory removed before the plan is applied is not rebuilt to hold `info/exclude`,
+    /// whether it sat inside the checkout or behind a `gitdir:` pointer; a Git directory
+    /// that still exists gains only its missing `info/`.
+    #[test]
+    fn hs2_2jewje_setup_never_recreates_a_removed_git_directory_for_its_exclude() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        let git_dir = root.path().join("worktree-git");
+        std::fs::create_dir(&project).unwrap();
+        std::fs::create_dir(&git_dir).unwrap();
+        std::fs::write(project.join(".git"), "gitdir: ../worktree-git\n").unwrap();
+        let mut fs = PlanFs::default();
+        ensure_local_git_exclude(&mut fs, &project, ".codex/config.toml").unwrap();
+        let operations = fs.final_operations(&project);
+        std::fs::remove_dir(&git_dir).unwrap();
+        assert!(apply_operations(&project, operations).is_err());
+        assert!(
+            !git_dir.exists(),
+            "a removed Git directory must stay removed"
+        );
+
+        let inner = root.path().join("inner");
+        std::fs::create_dir_all(inner.join(".git")).unwrap();
+        let mut fs = PlanFs::default();
+        ensure_local_git_exclude(&mut fs, &inner, ".codex/config.toml").unwrap();
+        let operations = fs.final_operations(&inner);
+        std::fs::remove_dir(inner.join(".git")).unwrap();
+        assert!(apply_operations(&inner, operations).is_err());
+        assert!(
+            !inner.join(".git").exists(),
+            "a removed .git must stay removed"
+        );
+
+        std::fs::create_dir(&git_dir).unwrap();
+        let mut fs = PlanFs::default();
+        ensure_local_git_exclude(&mut fs, &project, ".codex/config.toml").unwrap();
+        apply_operations(&project, fs.final_operations(&project)).unwrap();
         assert_eq!(
             std::fs::read_to_string(git_dir.join("info/exclude")).unwrap(),
             "/.codex/config.toml\n"

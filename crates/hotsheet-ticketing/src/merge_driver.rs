@@ -280,12 +280,72 @@ fn git_config(store: &Path, key: &str, value: &str) -> bool {
 /// a store removed since then must stay removed. Recreating the parents here wrote
 /// `.git/info/attributes` back into a deleted store, which the store watcher then filled
 /// with an empty `tickets/` folder (HS2-070XT5).
-pub(crate) fn create_git_admin_dir(dir: &Path) -> io::Result<()> {
+///
+/// # Errors
+///
+/// `dir`'s parent no longer exists, or `dir` could not be created as a directory.
+pub fn create_git_admin_dir(dir: &Path) -> io::Result<()> {
     match std::fs::create_dir(dir) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists && dir.is_dir() => Ok(()),
         Err(error) => Err(error),
     }
+}
+
+/// Edit a file Git reads while Hot Sheet may write it (`info/exclude`, `info/attributes`).
+///
+/// HS2-2JEWJE: an in-place `std::fs::write` truncates the live file before writing it, so
+/// a concurrent `git status` read an empty or partial exclude file and died with "cannot
+/// use .git/info/exclude as an exclude file". This reads the file and publishes a complete
+/// sibling through [`hotsheet_sync::files::replace`] (HS2-13KK94), so a reader sees the
+/// whole previous file or the whole new one. It takes no lock and leaves no lock file in
+/// the Git directory; [`edit_git_admin_file_locked`] adds one.
+///
+/// `edit` receives the current text (empty when the file is missing) and returns the new
+/// text, or `None` to leave the file unchanged. The file's directory must already exist;
+/// callers create it with [`create_git_admin_dir`] so a removed Git directory stays removed
+/// (HS2-070XT5). Returns whether the file was replaced.
+///
+/// # Errors
+///
+/// The file exists but is not readable UTF-8 text (it is then left unchanged), or the
+/// replacement failed.
+pub(crate) fn edit_git_admin_file(
+    path: &Path,
+    edit: impl FnOnce(&str) -> Option<String>,
+) -> io::Result<bool> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(error),
+    };
+    let Some(updated) = edit(&text) else {
+        return Ok(false);
+    };
+    if updated == text {
+        return Ok(false);
+    }
+    crate::store::write_file_atomically(path, updated.as_bytes())?;
+    Ok(true)
+}
+
+/// [`edit_git_admin_file`] under `<file>.hotsheet.lock`, re-reading the file under the
+/// lock, so concurrent registrations never lose each other's lines (HS2-5XEKZ8).
+///
+/// # Errors
+///
+/// The lock could not be taken, or [`edit_git_admin_file`] failed.
+pub(crate) fn edit_git_admin_file_locked(
+    path: &Path,
+    edit: impl FnOnce(&str) -> Option<String>,
+) -> io::Result<bool> {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(path.with_extension("hotsheet.lock"))?;
+    let _lock = crate::FileLock::acquire(lock)?;
+    edit_git_admin_file(path, edit)
 }
 
 /// Add a local rule if absent, preserving concurrent registrations at the common path.
@@ -298,29 +358,20 @@ pub(crate) fn append_info_attribute(
     if let Some(dir) = attributes.parent() {
         create_git_admin_dir(dir)?;
     }
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(attributes.with_extension("hotsheet.lock"))?;
-    let _lock = crate::FileLock::acquire(lock)?;
-    let mut text = match std::fs::read_to_string(attributes) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error),
-    };
-    if text.lines().any(|existing| existing.trim() == line) {
-        return Ok(false);
-    }
-    if !text.is_empty() && !text.ends_with('\n') {
+    edit_git_admin_file_locked(attributes, |text| {
+        if text.lines().any(|existing| existing.trim() == line) {
+            return None;
+        }
+        let mut text = text.to_owned();
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(comment);
         text.push('\n');
-    }
-    text.push_str(comment);
-    text.push('\n');
-    text.push_str(line);
-    text.push('\n');
-    crate::store::write_file_atomically(attributes, text.as_bytes())?;
-    Ok(true)
+        text.push_str(line);
+        text.push('\n');
+        Some(text)
+    })
 }
 
 #[cfg(test)]

@@ -348,13 +348,9 @@ fn write_worklist_at(path: &Path, body: &str, root: Root) -> io::Result<()> {
         let Some((ignore, pattern)) = local_git_exclude(checkout) else {
             return std::fs::write(path, body);
         };
-        let mut contents = std::fs::read_to_string(&ignore).unwrap_or_default();
-        if !contents.lines().any(|line| line.trim() == pattern) {
-            if !contents.is_empty() && !contents.ends_with('\n') {
-                contents.push('\n');
-            }
-            contents.push_str(&pattern);
-            contents.push('\n');
+        let excluded = |contents: &str| contents.lines().any(|line| line.trim() == pattern);
+        // The common case: the rule is already present and nothing is written.
+        if !std::fs::read_to_string(&ignore).is_ok_and(|contents| excluded(&contents)) {
             if let Some(parent) = ignore.parent() {
                 if root == Root::Existing {
                     // HS2-070XT5: a refresh creates only `info/` inside a Git directory
@@ -364,7 +360,28 @@ fn write_worklist_at(path: &Path, body: &str, root: Root) -> io::Result<()> {
                     std::fs::create_dir_all(parent)?;
                 }
             }
-            std::fs::write(ignore, contents)?;
+            // HS2-2JEWJE: Git reads this file concurrently, so it is replaced atomically,
+            // never truncated in place. No lock file is left in the Git directory; two
+            // refreshes racing here append the same rule.
+            let appended = crate::merge_driver::edit_git_admin_file(&ignore, |contents| {
+                if excluded(contents) {
+                    return None;
+                }
+                let mut contents = contents.to_owned();
+                if !contents.is_empty() && !contents.ends_with('\n') {
+                    contents.push('\n');
+                }
+                contents.push_str(&pattern);
+                contents.push('\n');
+                Some(contents)
+            });
+            match appended {
+                Ok(_) => {}
+                // An exclude file that is not UTF-8 text is the user's; it is left as it
+                // is rather than replaced with only the worklist rule.
+                Err(error) if error.kind() == io::ErrorKind::InvalidData => {}
+                Err(error) => return Err(error),
+            }
         }
         return std::fs::write(path, body);
     }
@@ -885,6 +902,107 @@ mod tests {
         );
         write_worklist_at(&path, "# Worklist\n", Root::Create).unwrap();
         assert!(git_dir.join("info/exclude").is_file());
+    }
+
+    /// HS2-2JEWJE: Git reads `.git/info/exclude` while a worklist refresh adds its rule. An
+    /// in-place write exposed an empty or partial file, and a concurrent `git status` died
+    /// with "cannot use .git/info/exclude as an exclude file". Many readers race repeated
+    /// refreshes; every read is the whole file before the rule or the whole file after it.
+    #[test]
+    fn hs2_2jewje_readers_never_see_a_partial_exclude_file_during_refreshes() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let parent = tempfile::tempdir().unwrap();
+        let checkout = parent.path().join("checkout");
+        std::fs::create_dir_all(checkout.join(".git/info")).unwrap();
+        let exclude = checkout.join(".git/info/exclude");
+        // Large enough that a truncating write is visible to a reader mid-write.
+        let old: String = (0..20_000)
+            .map(|line| format!("/synthetic-user-rule-{line}\n"))
+            .collect();
+        let new = format!("{old}{CHECKOUT_WORKLIST}\n");
+        crate::store::write_file_atomically(&exclude, old.as_bytes()).unwrap();
+        let path = checkout.join(CHECKOUT_WORKLIST);
+        let done = AtomicBool::new(false);
+        let reads = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        let seen = std::fs::read_to_string(&exclude).unwrap();
+                        assert!(
+                            seen == old || seen == new,
+                            "a reader saw a partial exclude file ({} of {} or {} bytes)",
+                            seen.len(),
+                            old.len(),
+                            new.len()
+                        );
+                        reads.fetch_add(1, Ordering::Relaxed);
+                    }
+                });
+            }
+            for _ in 0..200 {
+                write_worklist_at(&path, "# Worklist\n", Root::Existing).unwrap();
+                assert_eq!(std::fs::read_to_string(&exclude).unwrap(), new);
+                // The refresh writes only when the rule is missing; restore the old file.
+                crate::store::write_file_atomically(&exclude, old.as_bytes()).unwrap();
+            }
+            done.store(true, Ordering::Relaxed);
+        });
+        assert!(reads.load(Ordering::Relaxed) > 0);
+        // A refresh leaves nothing else in the user's Git directory, such as a lock file.
+        let mut entries: Vec<_> = std::fs::read_dir(checkout.join(".git/info"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        entries.sort();
+        assert_eq!(entries, ["exclude"]);
+    }
+
+    /// HS2-2JEWJE: locked writers of one Git admin file (`info/attributes` registration)
+    /// serialize on its lock and re-read under it, so no writer's line is lost.
+    #[test]
+    fn hs2_2jewje_concurrent_git_admin_edits_keep_every_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let exclude = dir.path().join("exclude");
+        std::thread::scope(|scope| {
+            for writer in 0..8 {
+                let exclude = &exclude;
+                scope.spawn(move || {
+                    for line in 0..25 {
+                        let rule = format!("/writer-{writer}-rule-{line}");
+                        crate::merge_driver::edit_git_admin_file_locked(exclude, |text| {
+                            Some(format!("{text}{rule}\n"))
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+        });
+        let text = std::fs::read_to_string(&exclude).unwrap();
+        assert_eq!(text.lines().count(), 200);
+        for writer in 0..8 {
+            for line in 0..25 {
+                let rule = format!("/writer-{writer}-rule-{line}");
+                assert!(text.lines().any(|existing| existing == rule), "{rule}");
+            }
+        }
+    }
+
+    /// HS2-2JEWJE: an exclude file that is not UTF-8 text belongs to the user. A refresh
+    /// leaves it byte-identical instead of replacing it with only the worklist rule, and
+    /// still writes the worklist.
+    #[test]
+    fn hs2_2jewje_a_refresh_leaves_a_non_utf8_exclude_file_unchanged() {
+        let parent = tempfile::tempdir().unwrap();
+        let checkout = parent.path().join("checkout");
+        std::fs::create_dir_all(checkout.join(".git/info")).unwrap();
+        let exclude = checkout.join(".git/info/exclude");
+        let bytes = b"/synthetic-\xff-rule\n".to_vec();
+        std::fs::write(&exclude, &bytes).unwrap();
+        let path = checkout.join(CHECKOUT_WORKLIST);
+        write_worklist_at(&path, "# Worklist\n", Root::Existing).unwrap();
+        assert_eq!(std::fs::read(&exclude).unwrap(), bytes);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# Worklist\n");
     }
 
     #[test]

@@ -2951,6 +2951,14 @@ file the same way. It owns one delimited block:
   (HS2-9EGWC4).
 - AI-tool MCP configs owned wholly by Hot Sheet stay in `.git/info/exclude` (§4.4 setup),
   and a ticket store's own `.gitignore` is maintained by the store.
+- Git reads `info/exclude` and `info/attributes` while Hot Sheet edits them. Each edit
+  replaces the whole file atomically, so a concurrent `git status` never reads a partial
+  file. Attribute registration also holds a lock and re-reads the file before writing, so
+  it never loses another registration's line; worklist refreshes leave no lock file in
+  the user's Git directory (their racing writers append the same rule). A writer creates only
+  `info/` inside a Git directory that still exists, never a removed Git directory
+  (HS2-2JEWJE, HS2-070XT5). An exclude file that is not UTF-8 text is left unchanged by a
+  worklist refresh.
 
 Checkout-owned settings remain available when a project has zero ticket sources and have
 one identity when it has several. Older `hotsheet-settings.json` and

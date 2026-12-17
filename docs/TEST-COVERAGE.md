@@ -2513,6 +2513,19 @@ directory absent instead of rebuilding `info/exclude` (HS2-070XT5). In `crates/h
 that is gone. The browser fixture's `stop()` (`clients/web/tests/real-ticket-server.ts`) waits for
 any `hotsheet-cli` process that names its directory, before and after removing it.
 
+HS2-2JEWJE covers Git admin files that Git reads while Hot Sheet writes them. In
+`crates/hotsheet-ticketing/src/worklist.rs`,
+`hs2_2jewje_readers_never_see_a_partial_exclude_file_during_refreshes` runs eight readers
+against 200 worklist refreshes of a 0.5 MB `.git/info/exclude`. Every read is either the
+whole old file or the whole new file; the earlier in-place write fails this test on its
+first refreshes, and the refreshes leave no lock file beside it.
+`hs2_2jewje_concurrent_git_admin_edits_keep_every_line` shows locked writers (attribute
+registration) keeping all 200 lines. `hs2_2jewje_a_refresh_leaves_a_non_utf8_exclude_file_unchanged`
+keeps the user's file byte-identical. In `crates/hotsheet-plugins/src/setup.rs`,
+`hs2_2jewje_setup_never_recreates_a_removed_git_directory_for_its_exclude` shows setup
+leaving a Git directory removed after planning absent, whether it was linked or inside the
+checkout.
+
 HS2-61ZMVA covers the managed project `.gitignore` block in
 `crates/hotsheet-ticketing/src/project_gitignore_tests.rs`: missing, trailing-blank,
 unterminated, CRLF, legacy-line, hand-written-equivalent, edited, duplicated, and
