@@ -97,15 +97,16 @@
   inset: 0;
   transition: border-color 0.12s ease;
 }
-/* Keyboard focus anywhere in the work area shows its ring. */
-.app-shell__work-area:focus,
-.app-shell__work-area:focus-within {
+/* Keyboard focus on the work area or anywhere in it shows its ring; a mouse click never rings the
+   pane, although WebKit focuses the work area itself on any row click (HS2-MR4P4X). */
+.app-shell__work-area:focus-visible,
+.app-shell__work-area:has(:focus-visible) {
   z-index: 1;
   outline: 2px solid var(--wa-color-focus);
 }
 /* The inner border follows the same focus state. */
-.app-shell__work-area:focus::after,
-.app-shell__work-area:focus-within::after {
+.app-shell__work-area:focus-visible::after,
+.app-shell__work-area:has(:focus-visible)::after {
   border-color: var(--wa-color-focus);
 }
 /* A top-layer overlay hosted by the work area (the magnified terminal) owns focus; the ring would

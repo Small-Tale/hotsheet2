@@ -2969,6 +2969,8 @@ test('round-trips AppShell presentation and work-area focus-ring settings (HS2-8
     await expect(shell).toHaveAttribute('data-presentation', 'framed');
     await expect(workArea).toHaveAttribute('data-focus-ring', 'true');
     await workArea.focus();
+    // The ring follows keyboard focus only (HS2-MR4P4X): Reset was a mouse click.
+    await page.keyboard.press('ArrowDown');
     await expect(workArea).not.toHaveCSS('outline-color', 'rgba(0, 0, 0, 0)');
     // Edit again after the reset.
     await overlay.click();

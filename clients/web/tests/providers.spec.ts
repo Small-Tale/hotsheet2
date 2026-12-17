@@ -40044,11 +40044,28 @@ test('previews rows with a border-only outline and keeps column cards borderless
   await page.screenshot({ path: 'target/visual-captures/hs2-2n2tcr-column-border-after.png', fullPage: true });
   const workArea = page.locator('.app-shell__work-area');
   const focusColor = await resolvedColor(workArea, 'var(--wa-color-focus)');
-  await expect
-    .poll(() => workArea.evaluate((node) => getComputedStyle(node, '::after').borderTopColor))
-    .toBe(focusColor);
+  const ring = () =>
+    workArea.evaluate((node) => ({
+      inner: getComputedStyle(node, '::after').borderTopColor,
+      outline: getComputedStyle(node).outlineColor,
+      outlineStyle: getComputedStyle(node).outlineStyle,
+    }));
+  // HS2-MR4P4X: a mouse click never rings the pane, though focus is inside it (and in WebKit on it).
+  expect(await workArea.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  const clicked = await ring();
+  expect(clicked.inner).toBe('rgba(0, 0, 0, 0)');
+  expect(clicked.outlineStyle === 'none' || clicked.outline !== focusColor, JSON.stringify(clicked)).toBe(true);
+  await page.screenshot({ path: 'target/visual-captures/hs2-mr4p4x-work-area-after-click.png', fullPage: true });
+  // Keyboard focus inside the work area shows the ring (HS2-2RN2HH inner border above scrolling content).
+  await workArea.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await ring()).inner).toBe(focusColor);
+  expect(await ring()).toMatchObject({ outline: focusColor, outlineStyle: 'solid' });
   expect(await workArea.evaluate((node) => getComputedStyle(node, '::after').zIndex)).toBe('20');
   await page.screenshot({ path: 'target/visual-captures/hs2-2rn2hh-work-area-focus-after.png', fullPage: true });
+  // A later mouse click on another card clears it again.
+  await page.locator('[data-column-id="not-started"] [data-ticket-slug]').first().click();
+  await expect.poll(async () => (await ring()).inner).toBe('rgba(0, 0, 0, 0)');
 });
 
 test('drops selected tickets on another project tab to copy them there', async ({ page }) => {
@@ -40922,9 +40939,11 @@ test('scopes ticket clipboard shortcuts to the focused work area and preserves n
   const workArea = page.locator('.app-shell__work-area'),
     ticket = page.locator('[data-component="summary-row"][data-ticket-slug="HS2-DEMO01"]'),
     focusColor = await resolvedColor(workArea, 'var(--wa-color-focus)');
+  const focusInside = () => workArea.evaluate((node) => node.contains(document.activeElement));
   await ticket.click();
-  await expect(workArea).toHaveCSS('outline-width', '2px');
-  await expect(workArea).toHaveCSS('outline-color', focusColor);
+  await expect.poll(focusInside).toBe(true);
+  // HS2-MR4P4X: a mouse click focuses the work area without ringing it.
+  await expect(workArea).not.toHaveCSS('outline-color', focusColor);
   await page.keyboard.press(`${shortcut}+c`);
   await expect
     .poll(() =>
@@ -40967,7 +40986,7 @@ test('scopes ticket clipboard shortcuts to the focused work area and preserves n
   await page.getByRole('button', { name: 'Clear search' }).click();
   await page.evaluate(() => getSelection()?.removeAllRanges());
   await workArea.focus();
-  await expect(workArea).toHaveCSS('outline-width', '2px');
+  await expect.poll(focusInside).toBe(true);
   await page.keyboard.press(`${shortcut}+v`);
   await expect(
     page.locator('[data-component="summary-row"]', { hasText: 'Use real project tickets (Copy)' }),
@@ -40976,7 +40995,7 @@ test('scopes ticket clipboard shortcuts to the focused work area and preserves n
   await page.screenshot({ path: 'target/visual-captures/hs2-rg612c-work-area-focus-wide.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await workArea.focus();
-  await expect(workArea).toHaveCSS('outline-width', '2px');
+  await expect.poll(focusInside).toBe(true);
   await page.screenshot({ path: 'target/visual-captures/hs2-rg612c-work-area-focus-narrow.png', fullPage: true });
 });
 

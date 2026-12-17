@@ -399,12 +399,16 @@ describe('application shell components', () => {
   });
   it('draws one continuous focus outline around the ticket work area', () => {
     const css = readFileSync(new URL('./app-shell.css', import.meta.url), 'utf8');
-    expect(css).toContainSource('.app-shell__work-area:focus, .app-shell__work-area:focus-within');
-    expect(css).toMatch(/app-shell__work-area:focus-within \{[^}]*outline: 2px solid var\(--wa-color-focus\)/);
+    // HS2-MR4P4X: keyboard focus only; a mouse click never rings the pane.
+    expect(css).toContainSource('.app-shell__work-area:focus-visible, .app-shell__work-area:has(:focus-visible)');
+    expect(css).not.toMatch(/app-shell__work-area:focus(-within)?[ ,{]/);
+    expect(css).toMatch(/app-shell__work-area:has\(:focus-visible\) \{[^}]*outline: 2px solid var\(--wa-color-focus\)/);
     expect(css).toMatch(
       /app-shell__work-area::after \{[^}]*z-index: 20[^}]*border: 2px solid transparent[^}]*pointer-events: none/,
     );
-    expect(css).toMatch(/app-shell__work-area:focus-within::after \{[^}]*border-color: var\(--wa-color-focus\)/);
+    expect(css).toMatch(
+      /app-shell__work-area:has\(:focus-visible\)::after \{[^}]*border-color: var\(--wa-color-focus\)/,
+    );
     // The magnified terminal's owner turns the ring off through a prop; the shell never inspects the
     // dashboard's markup (HS2-DR549A).
     expect(css).toContainSource(

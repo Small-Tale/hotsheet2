@@ -124,6 +124,9 @@ retain their own backgrounds where they do not cover the Pane's work surface.
 - **`workAreaFocusRing`** (default `true`). The runtime turns it off while a magnified terminal, a
   top-layer overlay hosted inside the work area, owns focus, so the ring never shows through that
   overlay's scrim.
+  The ring follows keyboard focus only: it shows while the work area or a control inside it
+  matches `:focus-visible`, never after a mouse click, although WebKit focuses the work area
+  itself on any row click (HS2-MR4P4X). A row's own focus ring is unaffected.
 - **Demo settings (HS2-8ZJMCE).** The AppShell UX demo's settings expose both props: a
   Presentation select (Framed / Viewport) and a "Top-layer overlay open" checkbox that turns the
   work-area focus ring off, with Reset restoring the framed, ring-on defaults.
