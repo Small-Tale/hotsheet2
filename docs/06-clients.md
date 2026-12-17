@@ -1278,6 +1278,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   ticket with a single-ticket edit still in flight, sends only after that edit commits and
   with the token it committed, so a drop into a column followed at once by a drop into one
   of its groups keeps both changes instead of the second being refused as stale (HS2-55RC78).
+  The other order holds too (HS2-KFRRYD): a bulk write reserves each of its tickets in the
+  single-edit queue, so an edit made while it is in flight is sent after it with the token it
+  committed. Each bulk operation is a pending edit over the confirmed copy, so a saved response
+  becomes that copy and the next edit's base, and a failed bulk write returns each ticket to
+  that copy with any newer edit still shown, never to the rows it captured before.
   Background refresh also leaves
   an in-flight or queued autosave draft alone; the write response and token retry path
   distinguish this client's earlier partial save from a genuinely competing edit.

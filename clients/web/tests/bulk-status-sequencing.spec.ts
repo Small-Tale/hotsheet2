@@ -386,3 +386,214 @@ test('keeps archived tickets hidden when a refresh was already in flight (HS2-91
     fullPage: true,
   });
 });
+
+// HS2-KFRRYD: a bulk change and a single-ticket edit to the same ticket used to be sent independently.
+// A single edit made while a bulk write was in flight carried the pre-bulk token, so whichever
+// committed second was refused as stale and rolled back, and a failed bulk restored its captured rows
+// over the newer edit. Both kinds of write now share the ticket's queue and its confirmed copy.
+type MixedHold = 'batch' | 'patch' | 'none';
+async function mockMixedProject(page: Page, { hold, failBatch = false }: { hold: MixedHold; failBatch?: boolean }) {
+  let rows = ['01', '02'].map((id) => ({
+    ...base,
+    native_id: id,
+    qualified_id: `git-local:${id}`,
+    id,
+    slug: `HS2-MIX0${id.slice(1)}`,
+    title: `Mixed edit ticket ${id}`,
+  }));
+  let seq = 0,
+    release!: () => void;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const events: string[] = [];
+  const full = (row: (typeof rows)[number]) => ({
+    store: 'git-local',
+    ...row,
+    details: '',
+    blocked_reason: null,
+    notes: [],
+    attachments: [],
+    concurrency_token: row.updated_at,
+  });
+  const commit = (id: string, patch: Record<string, unknown>) => {
+    seq += 1;
+    rows = rows.map((row) =>
+      row.id === id ? { ...row, ...patch, updated_at: `2026-09-11T02:0${String(seq)}:00Z` } : row,
+    );
+    return rows.find((row) => row.id === id)!;
+  };
+  await page.route(appRequests, async (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname.replace(/\/tickets\/git-local%3A(?=[^/]+)/i, '/tickets/');
+    if (!path.startsWith('/__hotsheet/')) return route.continue();
+    if (/^\/__hotsheet\/(?:remote\/)?projects\/open$/.test(path)) return route.fulfill({ status: 201, json: project });
+    if (path.endsWith('/providers'))
+      return route.fulfill({
+        json: [
+          {
+            connection_id: 'git-local',
+            provider: 'git',
+            display_name: 'Hot Sheet Git',
+            locator: '/work/demo.hs2',
+            default: true,
+            capabilities: {
+              create: true,
+              update: true,
+              close: true,
+              notes: true,
+              attachments: true,
+              up_next: true,
+              atomic_batch: true,
+              watch: true,
+              query_fields: [],
+            },
+          },
+        ],
+      });
+    if (path.endsWith('/tickets') && request.method() === 'GET')
+      return route.fulfill({ json: ticketsJson(request, rows) });
+    if (path.endsWith('/batch') && request.method() === 'POST') {
+      const updates = request.postDataJSON().updates as Array<{ id: string; expected_token?: string }>;
+      events.push(`batch ${updates.map((update) => update.expected_token).join(',')}`);
+      // The batch commits when it is released, as a slow server would, so a write that lands
+      // meanwhile moves the token it was read with.
+      if (hold === 'batch') await released;
+      if (failBatch) return route.fulfill({ status: 500, json: { error: 'Synthetic batch failure' } });
+      const stale = updates.find(
+        (update) => rows.find((row) => row.id === update.id)?.updated_at !== update.expected_token,
+      );
+      if (stale)
+        return route.fulfill({
+          status: 409,
+          json: { error: `ticket '${stale.id}' changed since it was read`, code: 'ticket_changed' },
+        });
+      return route.fulfill({
+        json: updates.map((update) => {
+          const patch: Record<string, unknown> = { ...update };
+          delete patch.id;
+          delete patch.expected_token;
+          return full(commit(update.id, patch));
+        }),
+      });
+    }
+    const single = /\/tickets\/(\d+)$/.exec(path);
+    if (single && request.method() === 'PATCH') {
+      const { expected_token: token, ...patch } = request.postDataJSON() as Record<string, unknown>;
+      events.push(`patch ${String(token)}`);
+      if (hold === 'patch') await released;
+      if (token !== rows.find((row) => row.id === single[1])?.updated_at)
+        return route.fulfill({
+          status: 409,
+          json: { error: `ticket '${single[1]}' changed since it was read`, code: 'ticket_changed' },
+        });
+      return route.fulfill({ json: full(commit(single[1], patch)) });
+    }
+    if (single && request.method() === 'GET')
+      return route.fulfill({ json: full(rows.find((row) => row.id === single[1])!) });
+    if (
+      path.endsWith('/permissions') ||
+      path.endsWith('/connections') ||
+      path.endsWith('/commands') ||
+      path.endsWith('/terminals') ||
+      path.endsWith('/corrupt-tickets')
+    )
+      return route.fulfill({ json: [] });
+    if (path.endsWith('/repository/status'))
+      return route.fulfill({
+        json: { branch: 'main', ahead: 0, behind: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, clean: true },
+      });
+    if (path.endsWith('/terminal-settings')) return route.fulfill({ json: { inherit_global_shell_history: false } });
+    if (path.endsWith('/ws/poll')) return route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
+    return route.fulfill({ status: 404, json: { error: 'not mocked' } });
+  });
+  await routeEmptyJobs(page);
+  return { events, release, rows: () => rows };
+}
+
+const loadedInspectorPriority =
+  '[data-component="ticket-inspector-body"]:not([data-content-loading]) ' +
+  '[data-component="ticket-info-panel"]:not([data-placeholder]) [name="inspector-priority"]';
+
+async function setInspectorPriority(page: Page, value: string) {
+  const priority = page.locator(loadedInspectorPriority);
+  await expect(priority).toBeVisible();
+  await priority.evaluate((node: HTMLElement & { value: string }, next) => {
+    node.value = next;
+    node.dispatchEvent(new Event('change', { bubbles: true }));
+  }, value);
+}
+
+async function verifyBoth(page: Page) {
+  const menu = page.locator('[data-context-menu="ticket"]'),
+    first = page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-MIX01"]'),
+    second = page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-MIX02"]');
+  await first.click();
+  await second.click({ modifiers: ['Meta'] });
+  await first.click({ button: 'right' });
+  await menu.locator('[data-context-action="Verify ticket"]').click();
+}
+
+test('HS2-KFRRYD a single edit made while a bulk change is in flight waits for it', async ({ page }) => {
+  const mock = await mockMixedProject(page, { hold: 'batch' });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openBulkProject(page);
+  await verifyBoth(page);
+  await expect.poll(() => mock.events).toEqual(['batch 2026-09-11T01:00:00Z,2026-09-11T01:00:00Z']);
+  await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-MIX01"]').click();
+  await setInspectorPriority(page, 'high');
+  mock.release();
+  // The single edit waited for the bulk write: it was sent after it, with the token the bulk committed,
+  // instead of racing it with the pre-bulk token.
+  await expect
+    .poll(() => mock.events)
+    .toEqual(['batch 2026-09-11T01:00:00Z,2026-09-11T01:00:00Z', 'patch 2026-09-11T02:01:00Z']);
+  await expect
+    .poll(() => mock.rows().map((row) => `${row.status}/${row.priority}`))
+    .toEqual(['verified/high', 'verified/default']);
+  const first = page.locator('[data-column-id="verified"] [data-ticket-slug="HS2-MIX01"]');
+  await expect(first.locator('[aria-label="high priority"]')).toBeVisible();
+  await expect(page.locator('[data-column-id="verified"] [data-ticket-slug]')).toHaveCount(2);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('HS2-KFRRYD a bulk change made while a single edit is in flight sends its committed token', async ({ page }) => {
+  const mock = await mockMixedProject(page, { hold: 'patch' });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openBulkProject(page);
+  await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-MIX01"]').click();
+  await setInspectorPriority(page, 'high');
+  await expect.poll(() => mock.events).toEqual(['patch 2026-09-11T01:00:00Z']);
+  await verifyBoth(page);
+  mock.release();
+  // The batch waited for the single edit and carries the token that edit committed.
+  await expect
+    .poll(() => mock.events)
+    .toEqual(['patch 2026-09-11T01:00:00Z', 'batch 2026-09-11T02:01:00Z,2026-09-11T01:00:00Z']);
+  await expect
+    .poll(() => mock.rows().map((row) => `${row.status}/${row.priority}`))
+    .toEqual(['verified/high', 'verified/default']);
+  const first = page.locator('[data-column-id="verified"] [data-ticket-slug="HS2-MIX01"]');
+  await expect(first.locator('[aria-label="high priority"]')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('HS2-KFRRYD a failed bulk change keeps the newer single edit shown and saves it', async ({ page }) => {
+  const mock = await mockMixedProject(page, { hold: 'batch', failBatch: true });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openBulkProject(page);
+  await verifyBoth(page);
+  await expect.poll(() => mock.events).toHaveLength(1);
+  await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-MIX01"]').click();
+  await setInspectorPriority(page, 'high');
+  mock.release();
+  await expect(page.getByRole('alert')).toContainText('Synthetic batch failure');
+  // The bulk status rolls back; the newer priority edit stays shown and is saved on the old token.
+  const first = page.locator('[data-column-id="completed"] [data-ticket-slug="HS2-MIX01"]');
+  await expect(first.locator('[aria-label="high priority"]')).toBeVisible();
+  await expect(page.locator('[data-column-id="completed"] [data-ticket-slug]')).toHaveCount(2);
+  await expect
+    .poll(() => mock.rows().map((row) => `${row.status}/${row.priority}`))
+    .toEqual(['completed/high', 'completed/default']);
+  expect(mock.events.at(-1)).toBe('patch 2026-09-11T01:00:00Z');
+});

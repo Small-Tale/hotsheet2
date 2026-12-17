@@ -1662,6 +1662,35 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     finishTiming();
     const projectionMs = performance.now() - projectionStarted,
       requestStarted = performance.now();
+    // HS2-KFRRYD: hold each ticket's place in the single-edit queue until this write settles, so an edit
+    // made meanwhile is sent after it, with the token it committed, and can never race it. Reserved after
+    // `inFlight` is read, so this write never waits on its own reservation.
+    let releaseReservation!: () => void;
+    const reservation = new Promise<void>((resolve) => {
+      releaseReservation = resolve;
+    });
+    for (const key of keys) void singleTicketMutationSequencer.enqueue(key, () => reservation);
+    // Each operation is also a pending edit over its ticket's confirmed copy (HS2-1YA4BP), so whatever
+    // settles first, the ticket shows its confirmed copy with every unsettled edit re-applied.
+    const bulkEditIds = new Map<string, number>();
+    for (const operation of operations) {
+      const row = before.find((item) => item.qualified_id === operation.key);
+      if (row)
+        bulkEditIds.set(
+          operation.key,
+          editOverlay.begin(operation.key, operation.patch, () => ({
+            row,
+            full: selectedBefore?.qualified_id === operation.key ? selectedBefore : null,
+          })),
+        );
+    }
+    /** The row and selected ticket to show for a ticket once its bulk edit settled. */
+    const settledBulk = (settlement: TicketEditSettlement<ConfirmedTicket>) =>
+      settlement.confirmed && {
+        row: settlement.pending.reduce(projectTicketPatch, settlement.confirmed.row),
+        full: settlement.confirmed.full && settlement.pending.reduce(projectTicketPatch, settlement.confirmed.full),
+      };
+    const settledByKey = new Map<string, { row: WireTicketRow; full: FullTicket | null }>();
     let updateProgress: BulkUpdateHandle | undefined;
     try {
       if (inFlight) await inFlight;
@@ -1752,13 +1781,35 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         });
       const updatedByKey = new Map(updated.map((ticket) => [ticket.qualified_id, ticket]));
       const succeeded = new Set(updatedByKey.keys());
+      // A saved ticket's response is its confirmed copy, and the base of the next edit to it (HS2-KFRRYD).
+      for (const [key, ticket] of updatedByKey) {
+        committedTickets.set(key, ticket);
+        const id = bulkEditIds.get(key);
+        const settled =
+          id === undefined
+            ? undefined
+            : settledBulk(
+                editOverlay.confirm(key, id, (confirmed) => ({
+                  row: ticketRowFromFull(confirmed.row, ticket),
+                  full: ticket,
+                })),
+              );
+        if (settled) settledByKey.set(key, settled);
+      }
+      for (const failure of failures) {
+        const id = bulkEditIds.get(failure.key);
+        const settled = id === undefined ? undefined : settledBulk(editOverlay.reject(failure.key, id));
+        if (settled) settledByKey.set(failure.key, settled);
+      }
       let next = projectTabTicketRows(current.id).map((ticket) => {
+        const settled = settledByKey.get(ticket.qualified_id);
+        if (settled) return settled.row;
         const match = updatedByKey.get(ticket.qualified_id);
         return match ? ticketRowFromFull(ticket, match) : ticket;
       });
       if (failures.length)
         next = next.map((ticket) =>
-          failures.some((item) => item.key === ticket.qualified_id)
+          failures.some((item) => item.key === ticket.qualified_id) && !settledByKey.has(ticket.qualified_id)
             ? (before.find((item) => item.qualified_id === ticket.qualified_id) ?? ticket)
             : ticket,
         );
@@ -1775,8 +1826,11 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       batch(() => {
         setProjectTicketRows(current.id, next, actualCounts);
         if (project()?.id === current.id) {
-          const selectedUpdate = selectedTicket.value && updatedByKey.get(selectedTicket.value.qualified_id);
-          if (selectedUpdate) selectedTicket.value = selectedUpdate;
+          const selectedKey = selectedTicket.value?.qualified_id,
+            selectedSettled = selectedKey === undefined ? undefined : settledByKey.get(selectedKey)?.full,
+            selectedUpdate = selectedKey === undefined ? undefined : updatedByKey.get(selectedKey);
+          if (selectedSettled) selectedTicket.value = selectedSettled;
+          else if (selectedUpdate) selectedTicket.value = selectedUpdate;
           else if (selectedBefore && failures.some((item) => item.key === selectedBefore.qualified_id))
             selectedTicket.value = selectedBefore;
           pruneSelectionForCurrentView();
@@ -1795,17 +1849,26 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       });
       return { complete: failures.length === 0, succeeded };
     } catch (reason) {
+      // Each ticket returns to its confirmed copy with any newer edit to it still shown (HS2-KFRRYD), not
+      // to the rows captured before this write.
+      for (const [key, id] of bulkEditIds) {
+        const settled = settledBulk(editOverlay.reject(key, id));
+        if (settled) settledByKey.set(key, settled);
+      }
       suppressBulkTicketMotion(operations.length);
       batch(() => {
         setProjectTicketRows(
           current.id,
           projectTabTicketRows(current.id).map(
-            (ticket) => before.find((item) => item.qualified_id === ticket.qualified_id) ?? ticket,
+            (ticket) =>
+              settledByKey.get(ticket.qualified_id)?.row ??
+              before.find((item) => item.qualified_id === ticket.qualified_id) ??
+              ticket,
           ),
           beforeCounts,
         );
         if (project()?.id === current.id && selectedBefore && keys.has(selectedBefore.qualified_id))
-          selectedTicket.value = selectedBefore;
+          selectedTicket.value = settledByKey.get(selectedBefore.qualified_id)?.full ?? selectedBefore;
       });
       reportBulkFailure(current, errorText(reason));
       reportMutationTiming({
@@ -1816,6 +1879,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       });
       return { complete: false, succeeded: new Set<string>() };
     } finally {
+      releaseReservation();
       updateProgress?.finish();
       releaseRefresh();
       if (contextTicketRows?.(current.id).some((row) => keys.has(row.qualified_id)))
