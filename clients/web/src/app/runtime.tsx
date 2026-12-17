@@ -263,6 +263,7 @@ import {
   type ProjectRefreshOptions,
   sameTicketQuery,
 } from '../features/project-refresh';
+import { leaveProjectTicketEdits } from '../features/project-switch-edits';
 import { createProjectSwitchSetting } from '../features/project-switch-setting';
 import { createProjectTeardown } from '../features/project-teardown';
 import { createProjectTimeZoneSettings } from '../features/project-time-zone-settings';
@@ -4355,6 +4356,17 @@ export async function startHotSheetWebClient(
   function activateOpenProject(next: string): { project: Project; generation: number; cached: boolean } | undefined {
     const nextProject = projects.value.find((item) => item.id === next);
     if (!nextProject) return;
+    // Save or keep the outgoing ticket's open edit while its project and ticket are still active
+    // (HS2-6DN83Q).
+    if (next !== selectedProjectId.value)
+      void leaveProjectTicketEdits({
+        flushSelectedTicketEdits,
+        captureTicketDraftRecovery,
+        cancelTicketDrafts,
+        report: (reason) => {
+          console.warn('Could not keep a recovery copy of the open ticket edit.', reason);
+        },
+      });
     const finishTiming = beginInteractionTiming('project-change', { project: next });
     // Each reset, restore and clock write below would otherwise render the whole app on its own; one
     // batch paints a warm switch in a single pass within the 100 ms interaction budget (HS2-1FTH54).

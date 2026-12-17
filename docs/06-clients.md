@@ -1452,7 +1452,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   undo or redo) that moves the open ticket out of the current view follows the same rule:
   an edit typed while the change was in flight is saved to that ticket before the selection
   prune deselects it, never cancelled; with nothing unsaved the prune is immediate
-  (HS2-41KEQD).
+  (HS2-41KEQD). Switching project tabs follows the same rule: before the next project
+  becomes active, the open ticket's unsaved edits are sent to that ticket in its own
+  project, a recovery copy is kept of text typed while a save was already in flight, and
+  the queued saves are cancelled, so nothing is dropped and nothing is written into the
+  next project (`clients/web/src/features/project-switch-edits.ts`, HS2-6DN83Q).
   The freeform blocked reason uses the same silent blur-flush path and is the single source
   of truth for blocked presentation: a non-empty reason persists and shows the badge/rail,
   an empty edit sends `null` to clear it, and the authoritative response exits

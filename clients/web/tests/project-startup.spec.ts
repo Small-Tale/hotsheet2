@@ -75,6 +75,8 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
   const projects = new Map(['alpha', 'beta', 'gamma'].map((name) => [name, projectFor(name)]));
   const ticketGates = new Map<string, ReturnType<typeof gate>>();
   const fullTicketGates = new Map<string, ReturnType<typeof gate>>();
+  const titles = new Map<string, string>(),
+    patches: Array<{ project: string; body: Record<string, unknown> }> = [];
   await page.addInitScript(
     ({ roots, active, sessions }) => {
       if (!localStorage.getItem('startup-test-seeded')) {
@@ -168,7 +170,7 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
         connection_id: 'git-local',
         qualified_id: `git-local:${name}-ticket`,
         slug: remoteFixture ? 'HS2-DEMO' : `HS2-${name.toUpperCase()}`,
-        title: remoteFixture ? 'Workspace restored work' : `${name} restored work`,
+        title: remoteFixture ? 'Workspace restored work' : (titles.get(name) ?? `${name} restored work`),
         status: name === 'beta' ? 'backlog' : 'started',
         up_next: true,
         feedback_needed: false,
@@ -210,6 +212,44 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
         },
       });
     }
+    // One ticket per project, read and edited by its source-qualified id (HS2-6DN83Q).
+    const single = /^\/__hotsheet\/project-api\/([^/]+)(?:\/checkouts\/[^/]+)?\/tickets\/git-local%3A[^/]+$/i.exec(
+      path,
+    );
+    if (single && ['GET', 'PATCH'].includes(request.method())) {
+      const name = single[1];
+      if (request.method() === 'PATCH') {
+        const body = request.postDataJSON() as Record<string, unknown>;
+        patches.push({ project: name, body });
+        if (typeof body.title === 'string') titles.set(name, body.title);
+      }
+      return route.fulfill({
+        json: {
+          store: 'git-local',
+          id: `${name}-ticket`,
+          native_id: `${name}-ticket`,
+          connection_id: 'git-local',
+          qualified_id: `git-local:${name}-ticket`,
+          slug: `HS2-${name.toUpperCase()}`,
+          title: titles.get(name) ?? `${name} restored work`,
+          category: 'feature',
+          priority: 'default',
+          status: 'started',
+          up_next: true,
+          feedback_needed: false,
+          tags: [],
+          blocked_by: [],
+          claim_count: 0,
+          created_at: '2026-09-01T00:00:00Z',
+          updated_at: `2026-09-14T00:00:0${String(patches.length)}Z`,
+          details: '',
+          blocked_reason: null,
+          notes: [],
+          attachments: [],
+          concurrency_token: `token-${String(patches.length)}`,
+        },
+      });
+    }
     if (path.endsWith('/repository/status'))
       return route.fulfill({
         json: {
@@ -238,7 +278,7 @@ async function startupFixture(page: Page, roots: string[], active: string | unde
       return route.fulfill({ json: [] });
     return route.fulfill({ status: 404, json: { error: `No fixture for ${path}` } });
   });
-  return { attempts, calls, openBodies, pending, unavailable, projects, ticketGates, fullTicketGates };
+  return { attempts, calls, openBodies, pending, unavailable, projects, ticketGates, fullTicketGates, patches };
 }
 const heavyCalls = (calls: string[]) =>
   calls.filter((path) => /\/(tickets|commands|command-runs|views)(\?|$)/.test(path));
@@ -840,6 +880,31 @@ test('HS2-XXP9MM switches projects when browser storage rejects workspace writes
     .poll(() => page.evaluate(() => localStorage.getItem('hotsheet.workspace.active-project-root.v1')))
     .toBe('/work/alpha');
   expect(errors).toEqual([]);
+});
+
+test('switching project tabs mid-edit saves the edit to its own project and nothing to the next (HS2-6DN83Q)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const fixture = await startupFixture(page, ['alpha', 'beta'], 'alpha', false);
+  await page.goto('/');
+  await page.getByText('alpha restored work', { exact: true }).click();
+  const inspector = page.locator('#app-right-rail');
+  await inspector.locator('[data-action="edit-ticket-title"]').dblclick();
+  const title = inspector.getByRole('textbox', { name: 'Ticket Title' });
+  await expect(title).toHaveValue('alpha restored work');
+  await title.fill('alpha renamed before switching');
+  // The keyboard switch keeps focus in the title field, so no focus loss saves it first.
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+ArrowRight');
+  await expect(projectTab(page, 'beta')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('beta restored work', { exact: true })).toBeVisible();
+  await expect.poll(() => fixture.patches.length).toBe(1);
+  expect(fixture.patches[0]).toMatchObject({ project: 'alpha', body: { title: 'alpha renamed before switching' } });
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+ArrowLeft');
+  await expect(projectTab(page, 'alpha')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('alpha renamed before switching', { exact: true }).first()).toBeVisible();
+  expect(fixture.patches.map((patch) => patch.project)).toEqual(['alpha']);
 });
 
 test('HS2-86ES0B Retry project follows a checkout relocated after its restore failed', async ({ page }) => {
