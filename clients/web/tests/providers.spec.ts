@@ -1027,8 +1027,8 @@ test('stars and opens More for the selected Workers ticket by its qualified id a
   await star.click();
   await expect.poll(() => batches.length).toBe(1);
   // Only the selected ticket changes: resolved by its qualified id, not the shared slug, and sent
-  // with its native id like a List Up Next change.
-  expect(batches[0].map((update) => update.id)).toEqual(['WUB']);
+  // with that qualified id like every atomic bulk change (HS2-MKR1CZ).
+  expect(batches[0].map((update) => update.id)).toEqual(['git-local:WUB']);
   expect(batches[0][0].up_next).toBe(true);
   await expect(star).toHaveAttribute('aria-pressed', 'true');
   // More opens the selected-ticket menu: the List and Columns ticket actions, no worker controls.
@@ -1049,7 +1049,7 @@ test('stars and opens More for the selected Workers ticket by its qualified id a
   await expect(overflowStar).toBeEnabled();
   await overflowStar.click();
   await expect.poll(() => batches.length).toBe(2);
-  expect(batches[1]).toMatchObject([{ id: 'WUB', up_next: false }]);
+  expect(batches[1]).toMatchObject([{ id: 'git-local:WUB', up_next: false }]);
   await page.setViewportSize({ width: 1440, height: 844 });
   await expect(star).toHaveAttribute('aria-pressed', 'false');
 });
