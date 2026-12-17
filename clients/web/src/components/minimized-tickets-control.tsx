@@ -7,7 +7,12 @@ import { createScope } from 'kerfjs/scope';
 import { Layers2, X } from 'lucide';
 
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
-import { closableItems, type MinimizedDialogItem } from '../minimized-dialogs';
+import {
+  closableItems,
+  type MinimizedDialogItem,
+  minimizedItemAccessibleDescription,
+  minimizedItemName,
+} from '../minimized-dialogs';
 
 /**
  * One minimized dialog as the floating control lists it: a ticket reader (HS2-Q8WF64) or another
@@ -28,7 +33,8 @@ const MINIMIZED_ICON = <LucideIcon icon={Layers2} name="layers-2" />;
  * project tab's minimized dialogs (ticket readers, HS2-Q8WF64; the new-ticket composer, HS2-3JR0ZH)
  * and every minimized AI question or permission request, as one button in the workspace's floating control cluster beside the
  * Terminal Drawer button. One minimized item restores on click. Several show a corner count and
- * open a menu that lists each item with its draft indicator, then Restore All and Close All….
+ * open a menu that lists each item, a reader's title on a second line, with its draft indicator,
+ * then Restore All and Close All….
  * Renders nothing while nothing is minimized.
  */
 export function MinimizedTicketsControl({ tickets }: MinimizedTicketsControlProps) {
@@ -43,7 +49,7 @@ export function MinimizedTicketsControl({ tickets }: MinimizedTicketsControlProp
           data-minimized-item-id={only.id}
           data-minimized-kind={only.kind}
           data-minimized-tickets-control="single"
-          aria-label={`Restore ${only.label}${only.draft ? ` (${only.draft})` : ''}`}
+          aria-label={`Restore ${minimizedItemName(only)}${only.draft ? ` (${only.draft})` : ''}`}
           title={`Restore ${only.shortLabel}`}
         >
           {MINIMIZED_ICON}
@@ -55,6 +61,9 @@ export function MinimizedTicketsControl({ tickets }: MinimizedTicketsControlProp
     { kind: 'heading', label: 'Minimized' },
     ...tickets.map((ticket): PopupMenuEntry => ({
       label: ticket.label,
+      // A reader's title is the row's second line; focus announces it with the draft badge (HS2-E7AR4S).
+      description: ticket.description,
+      accessibleDescription: minimizedItemAccessibleDescription(ticket),
       action: INSPECTOR_AND_EDITOR_ACTIONS.restoreMinimizedTicket.value,
       icon: <LucideIcon icon={ticket.icon.icon} name={ticket.icon.name} />,
       details: ticket.draft ? (

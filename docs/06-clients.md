@@ -3138,8 +3138,11 @@ checkout name>`, where the host is the machine name the peer last reported on th
   workspace's floating cluster: inside the terminal drawer's restore corner, before the Terminal
   Drawer button, while the drawer is collapsed, and alone at the work area's bottom-end corner while
   it is open. One minimized ticket restores on click; several show a corner `Badge` count and open a
-  `PopupMenu` listing each ticket (category icon, number, title, and a draft `Badge`: _Unsaved
-  edit_, _Unsent note_, or _Reply in progress_), then **Restore All** and **Close All**. Close All
+  `PopupMenu` listing each ticket (category icon, number, the title as a quiet second line, and a
+  draft `Badge`: _Unsaved edit_, _Unsent note_, or _Reply in progress_), then **Restore All** and
+  **Close All**. A reader row is named by its number; its title, then any draft, is the row's
+  accessible description, so focus announces both (Kerf `PopupMenu` item `description` and
+  `accessibleDescription`, HS2-E7AR4S). Close All
   asks first (and shows an ellipsis) only when a draft would be lost. Minimizing and restoring
   animate an app-owned stand-in card between the reader and the control for 200 ms; under
   `prefers-reduced-motion` it cross-fades in place. The list survives a reload or restart: each
@@ -3239,7 +3242,8 @@ checkout name>`, where the host is the machine name the peer last reported on th
 
   **Minimized dialog kinds (HS2-3JR0ZH).** Readers and the composer each implement
   `MinimizedDialogKind` (`minimized-dialogs.ts`): a kind id; its items for one project tab (id,
-  label, short label, Lucide icon, draft indicator, and minimize time); `restore(ids)`;
+  label, optional description shown as the menu row's second line, short label, Lucide icon, draft
+  indicator, and minimize time); `restore(ids)`;
   `discard(ids)`, which closes them after the caller confirmed; and `dispose(projectIds)` for
   closed tabs. An item marked `keepOnCloseAll` (AI prompts) is left out of Close All. Each kind owns its records and persistence (`loadMinimizedRecords` /
   `saveMinimizedRecords` with its own versioned key). `features/minimized-dialogs.ts` merges the

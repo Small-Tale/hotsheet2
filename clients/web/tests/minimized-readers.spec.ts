@@ -388,10 +388,17 @@ test('HS2-Q8WF64 lists several minimized tickets with draft indicators, restores
   await trigger.click();
   const menu = page.getByRole('menu', { name: '3 Minimized' });
   await expect(menu).toBeVisible();
-  const demo = menu.getByRole('menuitem', { name: /HS2-DEMO01 Keep reader drafts/ });
+  // HS2-E7AR4S: the slug names each reader row, its title is the second line, and focus announces
+  // the title with the draft badge as the accessible description.
+  const demo = menu.getByRole('menuitem', { name: 'HS2-DEMO01', exact: true });
   await expect(demo).toContainText('Unsent note');
-  await expect(menu.getByRole('menuitem', { name: /HS2-START02/ })).toContainText('Reply in progress');
-  await expect(menu.getByRole('menuitem', { name: /HS2-NEXT01/ })).not.toContainText('Unsent');
+  await expect(demo).toHaveAccessibleDescription('Keep reader drafts when switching projects, Unsent note');
+  const start = menu.getByRole('menuitem', { name: 'HS2-START02', exact: true });
+  await expect(start).toContainText('Reply in progress');
+  await expect(start).toHaveAccessibleDescription('Retry a failed attachment upload, Reply in progress');
+  const next = menu.getByRole('menuitem', { name: 'HS2-NEXT01', exact: true });
+  await expect(next).not.toContainText('Unsent');
+  await expect(next).toHaveAccessibleDescription('Show CI run duration in the ticket timeline');
   await expect(menu.getByRole('menuitem', { name: 'Close All…' })).toBeVisible();
 
   // Restore one from the list; the other two stay minimized.
@@ -486,6 +493,112 @@ test('HS2-Q8WF64 minimizes and restores from the keyboard', async ({ page }) => 
   await page.keyboard.press('ControlOrMeta+Alt+Shift+KeyM');
   await expect(page.getByRole('dialog', { name: /^Read and edit HS2-DEMO01 in / })).toBeVisible();
   await expect(minimizedControl(page)).toHaveCount(0);
+});
+
+test('HS2-E7AR4S restores a described reader row chosen from the keyboard, also after a reload', async ({ page }) => {
+  await mockProjects(page);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await openProjects(page);
+  const first = await openReader(page, 'HS2-DEMO01');
+  await writeNote(first, 'Unsent synthetic note');
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+KeyM');
+  await expect(page.locator('dialog[data-reader-dialog][open]')).toHaveCount(0);
+  await openReader(page, 'HS2-NEXT01');
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+KeyM');
+  await expect(page.locator('dialog[data-reader-dialog][open]')).toHaveCount(0);
+
+  await page.reload();
+  await expect(projectTab(page, 'Alpha Work')).toBeVisible();
+  await projectTab(page, 'Alpha Work').click();
+  const trigger = page.getByRole('button', { name: '2 Minimized' });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: '2 Minimized' });
+  const demo = menu.getByRole('menuitem', { name: 'HS2-DEMO01', exact: true });
+  // The reloaded reader keeps its described row: focus lands on it with title and draft announced.
+  await expect(demo).toBeFocused();
+  await expect(demo).toHaveAccessibleDescription('Keep reader drafts when switching projects, Unsent note');
+  await expect(demo).toContainText('Keep reader drafts when switching projects');
+  await page.keyboard.press('ArrowDown');
+  const next = menu.getByRole('menuitem', { name: 'HS2-NEXT01', exact: true });
+  await expect(next).toBeFocused();
+  await expect(next).toHaveAccessibleDescription('Show CI run duration in the ticket timeline');
+  await page.keyboard.press('ArrowUp');
+  await expect(demo).toBeFocused();
+  await page.keyboard.press('Enter');
+  const restored = page.getByRole('dialog', { name: /^Read and edit HS2-DEMO01 in / });
+  await expect(restored).toBeVisible();
+  await expect(restored.getByRole('textbox', { name: 'New note' })).toHaveValue('Unsent synthetic note');
+  // The other reader stays minimized as the single control, named by its number and title.
+  await expect(
+    page.getByRole('button', { name: 'Restore HS2-NEXT01 Show CI run duration in the ticket timeline', exact: true }),
+  ).toBeVisible();
+});
+
+test('HS2-E7AR4S shows reader titles as second lines beside an unchanged composer row at every width', async ({
+  page,
+}, testInfo) => {
+  await mockProjects(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openProjects(page);
+  const first = await openReader(page, 'HS2-DEMO01');
+  await writeNote(first, 'Unsent synthetic note');
+  await first.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
+  const second = await openReader(page, 'HS2-START02');
+  await second.getByRole('textbox', { name: 'Feedback response' }).fill('Synthetic reply in progress');
+  await second.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
+  const third = await openReader(page, 'HS2-NEXT01');
+  await third.getByRole('button', { name: 'Minimize Ticket Reader' }).click();
+  const composer = await openComposer(page);
+  await composer.getByRole('textbox', { name: 'Ticket Title' }).fill('Synthetic composer draft');
+  await composer.getByRole('button', { name: 'Minimize New Ticket' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  const titles: Record<string, string> = {
+    'HS2-DEMO01': 'Keep reader drafts when switching projects',
+    'HS2-START02': 'Retry a failed attachment upload',
+    'HS2-NEXT01': 'Show CI run duration in the ticket timeline',
+  };
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    // Wide to narrow and back to wide, reopening the menu at each width.
+    for (const [step, [width, height]] of (
+      [
+        [1440, 900],
+        [1024, 768],
+        [390, 844],
+        [1440, 900],
+      ] as const
+    ).entries()) {
+      await page.setViewportSize({ width, height });
+      const trigger = page.getByRole('button', { name: '4 Minimized' });
+      await expect(trigger).toBeInViewport({ ratio: 1 });
+      await trigger.click();
+      const menu = page.getByRole('menu', { name: '4 Minimized' });
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      for (const [slug, title] of Object.entries(titles)) {
+        const row = menu.getByRole('menuitem', { name: slug, exact: true });
+        const label = await row.getByText(slug, { exact: true }).boundingBox();
+        const second = await row.getByText(title, { exact: true }).boundingBox();
+        // The title is its own line under the number, inside the row.
+        expect(second!.y, `${slug} at ${width}`).toBeGreaterThanOrEqual(label!.y + label!.height - 1);
+        expect(Math.abs(second!.x - label!.x), `${slug} at ${width}`).toBeLessThanOrEqual(1);
+        await expect(row).toBeInViewport({ ratio: 1 });
+      }
+      // The composer row is unchanged: one line named with its title and its draft badge.
+      const composerRow = menu.getByRole('menuitem', { name: /^New ticket: Synthetic composer draft/ });
+      await expect(composerRow).toContainText('Unsaved ticket');
+      await expect(composerRow).not.toHaveAttribute('aria-description');
+      expect(await menu.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+      await page.screenshot({
+        path: testInfo.outputPath(`hs2-e7ar4s-${scheme}-${step + 1}-${width}.png`),
+        animations: 'disabled',
+      });
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+    }
+  }
 });
 
 test('HS2-Q8WF64 minimize and restore animate a stand-in, and cross-fade under reduced motion', async ({ page }) => {

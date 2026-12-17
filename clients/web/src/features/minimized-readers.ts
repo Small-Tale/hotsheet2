@@ -448,7 +448,9 @@ export function createMinimizedReaders(dependencies: MinimizedReadersDependencie
       return {
         id: entry.id,
         kind: MINIMIZED_READER_KIND,
-        label: `${entry.slug} ${entry.title}`.trim(),
+        // The menu shows the title as the row's second line (HS2-E7AR4S).
+        label: entry.slug,
+        description: entry.title.trim() || undefined,
         shortLabel: entry.slug,
         icon: presentation
           ? { icon: presentation.icon, name: presentation.iconName }

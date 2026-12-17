@@ -1470,7 +1470,8 @@ with search disabled in Notifications (HS2-TNSD4K).
   `FloatingToolbar`. AppShell's `minimizedTickets` slot places it in the terminal drawer's
   restore corner while the drawer is collapsed and in its own bottom-end `FloatingToolbar`
   otherwise. One ticket restores on click; several use a `PopupMenu` trigger with a corner
-  `Badge` count, one item per ticket with a draft `Badge`, then Restore All and Close All. The app
+  `Badge` count, one item per ticket (its number, the title as the item's `description`, HS2-E7AR4S)
+  with a draft `Badge`, then Restore All and Close All. The app
   handles its delegated actions; its demo shows none, one, three, and four tickets with and
   without drafts.
 

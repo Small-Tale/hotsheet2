@@ -16,12 +16,13 @@ import type { DemoModule, FormControl } from './demo-module';
 import { DemoSettingsForm } from './demo-settings-form';
 import { syncSettingsControls } from './settings-controls';
 
-/** Synthetic minimized tickets, including a long title and each draft indicator. */
+/** Synthetic minimized tickets, each title a second line (HS2-E7AR4S), with a long title and each draft indicator. */
 const FIXTURES: readonly MinimizedTicketSummary[] = [
   {
     id: 'demo-1',
     kind: 'ticket-reader',
-    label: 'HS2-DEMO01 Keep reader drafts when switching projects',
+    label: 'HS2-DEMO01',
+    description: 'Keep reader drafts when switching projects',
     shortLabel: 'HS2-DEMO01',
     icon: { icon: Sparkles, name: 'sparkles' },
     draft: 'Unsent note',
@@ -29,7 +30,8 @@ const FIXTURES: readonly MinimizedTicketSummary[] = [
   {
     id: 'demo-2',
     kind: 'ticket-reader',
-    label: 'HS2-START02 Retry a failed attachment upload',
+    label: 'HS2-START02',
+    description: 'Retry a failed attachment upload',
     shortLabel: 'HS2-START02',
     icon: { icon: Bug, name: 'bug' },
     draft: 'Reply in progress',
@@ -37,14 +39,16 @@ const FIXTURES: readonly MinimizedTicketSummary[] = [
   {
     id: 'demo-3',
     kind: 'ticket-reader',
-    label: 'HS2-NEXT01 Show CI run duration in the ticket timeline',
+    label: 'HS2-NEXT01',
+    description: 'Show CI run duration in the ticket timeline',
     shortLabel: 'HS2-NEXT01',
     icon: { icon: ListChecks, name: 'list-checks' },
   },
   {
     id: 'demo-4',
     kind: 'ticket-reader',
-    label: 'HS2-EDIT04 Summarize a long investigation',
+    label: 'HS2-EDIT04',
+    description: 'Summarize a long investigation',
     shortLabel: 'HS2-EDIT04',
     icon: { icon: Search, name: 'search' },
     draft: 'Unsaved edit',
@@ -139,7 +143,7 @@ export function MinimizedTicketsControlDemo() {
   return (
     <CatalogExample
       label="In the Floating Control Cluster"
-      note="One minimized ticket restores on click. Several show a count and open a list with each ticket's draft indicator, Restore All, and Close All…, which asks first only when a draft would be lost. A minimized New Ticket composer joins the same list, and so do minimized AI questions and permission requests, which show Needs answer and stay through Close All. Restoring removes the ticket from this fixture."
+      note="One minimized ticket restores on click. Several show a count and open a list with each ticket's number, its title on a second line, and its draft indicator, Restore All, and Close All…, which asks first only when a draft would be lost. A minimized New Ticket composer joins the same list, and so do minimized AI questions and permission requests, which show Needs answer and stay through Close All. Restoring removes the ticket from this fixture."
       viewport={{ width: 'full', minHeight: 'short', surface: 'lowered' }}
     >
       <FloatingToolbar label="Minimized" position="bottom-end">

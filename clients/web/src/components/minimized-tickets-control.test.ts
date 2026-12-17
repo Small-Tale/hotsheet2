@@ -13,7 +13,8 @@ const reader = (
 ): MinimizedTicketSummary => ({
   id,
   kind: 'ticket-reader',
-  label: `${slug} ${title}`,
+  label: slug,
+  description: title,
   shortLabel: slug,
   icon,
   draft,
@@ -60,6 +61,7 @@ describe('MinimizedTicketsControl (HS2-Q8WF64)', () => {
     for (const ticket of tickets) {
       expect(markup).toContain(`data-minimized-item-id="${ticket.id}"`);
       expect(markup).toContain(ticket.label);
+      expect(markup).toContain(ticket.description);
     }
     expect(markup.match(/data-action="restore-minimized-ticket"/g)).toHaveLength(3);
     expect(markup).toContain('>Unsent note</span>');
@@ -89,6 +91,38 @@ describe('MinimizedTicketsControl (HS2-Q8WF64)', () => {
     expect(markup).toContain('data-minimized-kind="ticket-reader"');
     expect(markup).toContain('data-lucide="plus"');
     expect(markup).toContain('>Unsaved ticket</span>');
+  });
+
+  it("shows a reader's title as the row's second line and announces it with the draft (HS2-E7AR4S)", () => {
+    const markup = String(MinimizedTicketsControl({ tickets }));
+    const row = (id: string) => {
+      const start = markup.lastIndexOf('<button', markup.indexOf(`data-minimized-item-id="${id}"`));
+      return markup.slice(start, markup.indexOf('</button>', start));
+    };
+    // The slug stays the accessible name; the title and draft badge stay separate on screen.
+    expect(row('frame-1')).toContain('aria-label="HS2-DEMO01"');
+    expect(row('frame-1')).toContain('aria-description="Keep reader drafts, Unsent note"');
+    expect(row('frame-1')).toContain('>Unsent note</span>');
+    expect(row('frame-2')).toContain('aria-description="Retry a failed upload, Reply in progress"');
+    // Without a draft the title alone is the description.
+    expect(row('frame-3')).toContain('aria-label="HS2-NEXT01"');
+    expect(row('frame-3')).toContain('aria-description="Show CI run duration"');
+  });
+
+  it('keeps composer and AI prompt rows on one line with their badges in the name (HS2-E7AR4S)', () => {
+    const prompt: MinimizedTicketSummary = {
+      id: 'question:k',
+      kind: 'ai-prompt',
+      label: 'Question · Claude',
+      shortLabel: 'question from Claude',
+      icon: { icon: Plus, name: 'plus' },
+      draft: 'Needs answer',
+      keepOnCloseAll: true,
+    };
+    const markup = String(MinimizedTicketsControl({ tickets: [composer, prompt] }));
+    expect(markup).not.toContain('aria-description');
+    expect(markup).toContain('New ticket: Draft a release note');
+    expect(markup).toContain('>Needs answer</span>');
   });
 
   it('drops the ellipsis from Close All when no draft would be lost', () => {

@@ -240,12 +240,14 @@ describe('minimizing a linked reader (HS2-Q8WF64)', () => {
     });
     expect(minimized.frame).toEqual({ ...top, open: false });
     expect(h.stored().map((item) => item.id)).toEqual([top.id]);
-    // Summaries are minimized dialog items (HS2-3JR0ZH): a reader's label is its slug and title.
+    // Summaries are minimized dialog items (HS2-3JR0ZH): a reader's label is its slug, and its
+    // title is the description the menu shows as a second line (HS2-E7AR4S).
     expect(h.controller.summaries()).toEqual([
       {
         id: top.id,
         kind: 'ticket-reader',
-        label: 'HS2-B Synthetic b',
+        label: 'HS2-B',
+        description: 'Synthetic b',
         shortLabel: 'HS2-B',
         icon: { icon: Sparkles, name: 'sparkles' },
         draft: MINIMIZED_DRAFT_LABELS.unsentNote,

@@ -23,8 +23,13 @@ export interface MinimizedDialogItem {
   id: string;
   /** The kind id of the `MinimizedDialogKind` that owns the item. */
   kind: string;
-  /** The full name, such as "HS2-ABC123 Title" or "New ticket: Title". */
+  /** The primary name, such as a reader's "HS2-ABC123" or "New ticket: Title". */
   label: string;
+  /**
+   * Secondary text, such as a reader's ticket title: the control's menu shows it as the row's
+   * second line (Kerf PopupMenu `description`, HS2-E7AR4S), and the full name follows the label with it.
+   */
+  description?: string;
   /** The short name the single-item button's tooltip uses: "Restore <shortLabel>". */
   shortLabel: string;
   icon: MinimizedDialogIcon;
@@ -51,6 +56,21 @@ export interface MinimizedDialogKind {
   discard(ids: readonly string[]): void;
   /** Closing project tabs drops the items that belong to them (HS2-BSSWGV teardown). */
   dispose(projectIds: readonly string[]): void;
+}
+
+/** An item's full name: its label, then its description when it has one ("HS2-ABC123 Title"). */
+export function minimizedItemName(item: Pick<MinimizedDialogItem, 'label' | 'description'>): string {
+  return item.description ? `${item.label} ${item.description}` : item.label;
+}
+
+/**
+ * What a described menu row announces after its name: the description, then the draft indicator
+ * the row shows as a trailing badge (HS2-E7AR4S), or `undefined` when the description alone says it.
+ */
+export function minimizedItemAccessibleDescription(
+  item: Pick<MinimizedDialogItem, 'description' | 'draft'>,
+): string | undefined {
+  return item.description && item.draft ? `${item.description}, ${item.draft}` : undefined;
 }
 
 /** Every kind's minimized items of one project tab, oldest first (ties keep kind order). */

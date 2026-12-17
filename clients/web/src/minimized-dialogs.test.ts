@@ -6,6 +6,8 @@ import {
   loadMinimizedRecords,
   type MinimizedDialogItem,
   type MinimizedDialogKind,
+  minimizedItemAccessibleDescription,
+  minimizedItemName,
   minimizedItemsForTab,
   restoreAllPlan,
   saveMinimizedRecords,
@@ -84,6 +86,25 @@ describe('minimized dialog items (HS2-3JR0ZH)', () => {
       title: 'Close the minimized ticket?',
       message: 'It has unsent text that will be discarded.',
     });
+  });
+});
+
+describe('described minimized items (HS2-E7AR4S)', () => {
+  it('names an item by its label, then its description when it has one', () => {
+    expect(minimizedItemName({ label: 'HS2-ABC123', description: 'Synthetic title' })).toBe(
+      'HS2-ABC123 Synthetic title',
+    );
+    expect(minimizedItemName({ label: 'New ticket: Synthetic' })).toBe('New ticket: Synthetic');
+    expect(minimizedItemName({ label: 'HS2-ABC123', description: '' })).toBe('HS2-ABC123');
+  });
+
+  it('announces the description with the draft only when a described item has a draft', () => {
+    expect(minimizedItemAccessibleDescription({ description: 'Synthetic title', draft: 'Unsent note' })).toBe(
+      'Synthetic title, Unsent note',
+    );
+    expect(minimizedItemAccessibleDescription({ description: 'Synthetic title' })).toBeUndefined();
+    // An undescribed row keeps its badge in its accessible name, as before.
+    expect(minimizedItemAccessibleDescription({ draft: 'Unsaved ticket' })).toBeUndefined();
   });
 });
 

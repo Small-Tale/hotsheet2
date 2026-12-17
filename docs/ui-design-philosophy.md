@@ -66,9 +66,9 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   tickets everywhere. Pressing Minimize keeps an unsent note as a draft instead of finishing it,
   the one exception to the note composer's finish-on-blur. Motion is an app-owned stand-in card,
   because the reader dialog is Kerf's and lives in the top layer. ⌥⇧⌘M minimizes or restores,
-  since ⌘M is the OS window's. Interim decision waiting on Kerf `KF-HZTE26`:
-  `PopupMenu` items have no second line, so a long title wraps at phone width. See
-  [06-clients.md](06-clients.md) §6.3.
+  since ⌘M is the OS window's. Each reader's menu row is its ticket number, with the title as
+  the item's `description` and the title plus draft as its `accessibleDescription`
+  (HS2-E7AR4S). See [06-clients.md](06-clients.md) §6.3.
 - Permission decisions remain visible across projects. Their automatic timers are
   explicit per-project choices and pause when hidden. See
   [05-ai-tool-plugins.md](05-ai-tool-plugins.md) §5.7.
