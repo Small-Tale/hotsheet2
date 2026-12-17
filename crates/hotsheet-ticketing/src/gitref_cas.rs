@@ -109,6 +109,11 @@ pub fn millis(at: &Timestamp) -> u64 {
     })
 }
 
+fn parse_marker(refname: &str, message: &str) -> Result<RefMarker, CasError> {
+    serde_json::from_str(message.trim())
+        .map_err(|error| CasError::Git(format!("unreadable claim marker {refname}: {error}")))
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CasError {
     /// Connection to the remote failed. A push may have published before it failed.
@@ -163,9 +168,46 @@ impl GitRefCas {
 
     /// The current marker of `refname` and the oid it points at, read from the remote.
     pub fn read(&self, refname: &str) -> Result<Option<(String, RefMarker)>, CasError> {
-        self.remote_oid(refname)?
-            .map(|oid| self.marker_at(refname, &oid).map(|marker| (oid, marker)))
+        self.read_message(refname)?
+            .map(|(oid, message)| parse_marker(refname, &message).map(|marker| (oid, marker)))
             .transpose()
+    }
+
+    /// The commit message `refname` points at on the remote, with that oid (HS2-3M2CQN).
+    pub(crate) fn read_message(&self, refname: &str) -> Result<Option<(String, String)>, CasError> {
+        let listed = self.remote_oid(refname)?;
+        self.read_listed_message(refname, listed)
+    }
+
+    /// Read the message of the commit `refname` was listed at. Listing and fetching are two
+    /// network steps, and another worker can release, renew or rewrite the ref between them:
+    /// the fetch then finds no remote ref, or brings a newer commit than the listed one. Rather
+    /// than report that as an unreachable remote or a local storage error, list the ref again:
+    /// a deleted ref reads as absent and a moved one is read at its new oid, a bounded number of
+    /// times. Only a failure while the ref still points at the listed oid is reported.
+    pub(crate) fn read_listed_message(
+        &self,
+        refname: &str,
+        listed: Option<String>,
+    ) -> Result<Option<(String, String)>, CasError> {
+        let Some(mut oid) = listed else {
+            return Ok(None);
+        };
+        let mut attempt = 1;
+        loop {
+            let error = match self.commit_message_at(refname, &oid) {
+                Ok(message) => return Ok(Some((oid, message))),
+                Err(error) => error,
+            };
+            match self.remote_oid(refname)? {
+                None => return Ok(None),
+                Some(current) if current != oid && attempt < ATTEMPTS => {
+                    oid = current;
+                    attempt += 1;
+                }
+                Some(_) => return Err(error),
+            }
+        }
     }
 
     pub(crate) fn remote_oid(&self, refname: &str) -> Result<Option<String>, CasError> {
@@ -181,8 +223,7 @@ impl GitRefCas {
     }
 
     fn marker_at(&self, refname: &str, oid: &str) -> Result<RefMarker, CasError> {
-        serde_json::from_str(self.commit_message_at(refname, oid)?.trim())
-            .map_err(|error| CasError::Git(format!("unreadable claim marker {refname}: {error}")))
+        parse_marker(refname, &self.commit_message_at(refname, oid)?)
     }
 
     pub(crate) fn commit_message_at(&self, refname: &str, oid: &str) -> Result<String, CasError> {

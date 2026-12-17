@@ -331,3 +331,87 @@ fn hs2_j1fhym_release_drops_the_fetched_local_marker_ref() {
     ));
     assert!(other.read(REF).unwrap().is_none());
 }
+
+/// HS2-3M2CQN: worker B lists the ref, then worker A releases it before B fetches. B reads it as
+/// absent, not as an unreachable remote, so a claim gate takes the free ticket exclusively.
+#[test]
+fn hs2_3m2cqn_a_release_between_listing_and_fetching_reads_as_absent() {
+    let (_dir, a, b) = repos();
+    let (a, b) = (GitRefCas::new(&a, "origin"), GitRefCas::new(&b, "origin"));
+    won(a
+        .acquire(REF, RefMarker::new("w-a", "c1", 1_000, 60_000), 1_000)
+        .unwrap());
+    let listed = b.remote_oid(REF).unwrap();
+    assert!(listed.is_some());
+    assert!(a.release(REF, "c1").unwrap());
+    assert!(b.read_listed_message(REF, listed).unwrap().is_none());
+    // The next reads and a fresh acquire see the free ref.
+    assert!(b.read(REF).unwrap().is_none());
+    assert_eq!(
+        won(b
+            .acquire(REF, RefMarker::new("w-b", "c2", 2_000, 60_000), 2_000)
+            .unwrap())
+        .claim_id,
+        "c2"
+    );
+}
+
+/// HS2-3M2CQN: worker A renews the claim between B's listing and fetching. B reads the renewed
+/// marker at its new oid instead of failing to show the commit it listed.
+#[test]
+fn hs2_3m2cqn_a_renewal_between_listing_and_fetching_reads_the_new_marker() {
+    let (_dir, a, b) = repos();
+    let (a, b) = (GitRefCas::new(&a, "origin"), GitRefCas::new(&b, "origin"));
+    won(a
+        .acquire(REF, RefMarker::new("w-a", "c1", 1_000, 5_000), 1_000)
+        .unwrap());
+    let listed = b.remote_oid(REF).unwrap();
+    let renewed = a.renew(REF, "c1", 50_000).unwrap().unwrap();
+    let current = a.remote_oid(REF).unwrap().unwrap();
+    assert_ne!(listed.as_deref(), Some(current.as_str()));
+    let (oid, message) = b.read_listed_message(REF, listed).unwrap().unwrap();
+    assert_eq!(oid, current);
+    let marker: RefMarker = serde_json::from_str(message.trim()).unwrap();
+    assert_eq!(marker, renewed);
+    assert_eq!(marker.expiry_ms(), 50_000);
+}
+
+/// HS2-3M2CQN: re-listing never hides a real outage. When the remote cannot be reached after
+/// listing, the read still reports it as unreachable.
+#[test]
+fn hs2_3m2cqn_an_outage_after_listing_is_still_unreachable() {
+    let (dir, a, b) = repos();
+    won(GitRefCas::new(&a, "origin")
+        .acquire(REF, RefMarker::new("w-a", "c1", 1_000, 60_000), 1_000)
+        .unwrap());
+    let cas = GitRefCas::new(&b, "origin");
+    let listed = cas.remote_oid(REF).unwrap();
+    set_config(
+        &b,
+        "remote.origin.url",
+        dir.path().join("missing.git").to_str().unwrap(),
+    );
+    assert!(matches!(
+        cas.read_listed_message(REF, listed),
+        Err(CasError::Unreachable(_))
+    ));
+}
+
+/// HS2-3M2CQN: a listed commit that is gone by the time it is fetched (the ref was rewritten in
+/// between) is not reported as a storage error: the read follows the ref to its current commit.
+#[test]
+fn hs2_3m2cqn_a_rewritten_ref_is_read_at_its_current_commit() {
+    let (_dir, a, b) = repos();
+    let marker = won(GitRefCas::new(&a, "origin")
+        .acquire(REF, RefMarker::new("w-a", "c1", 1_000, 60_000), 1_000)
+        .unwrap());
+    let cas = GitRefCas::new(&b, "origin");
+    // An oid no clone or remote holds stands in for the rewritten-away commit.
+    let gone = "0".repeat(40);
+    let (oid, message) = cas.read_listed_message(REF, Some(gone)).unwrap().unwrap();
+    assert_eq!(Some(oid), cas.remote_oid(REF).unwrap());
+    assert_eq!(
+        serde_json::from_str::<RefMarker>(message.trim()).unwrap(),
+        marker
+    );
+}

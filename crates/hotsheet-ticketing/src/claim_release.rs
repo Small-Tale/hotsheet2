@@ -83,10 +83,10 @@ fn read_record(
     identity: ClaimAttempt,
 ) -> Result<Option<(String, AttemptRecord)>, CasError> {
     let name = identity.refname();
-    let Some(oid) = cas.remote_oid(&name)? else {
+    // HS2-3M2CQN: a record rewritten or removed between listing and fetching is listed again.
+    let Some((oid, message)) = cas.read_message(&name)? else {
         return Ok(None);
     };
-    let message = cas.commit_message_at(&name, &oid)?;
     let record: AttemptRecord = serde_json::from_str(&message)
         .map_err(|_| CasError::Git("invalid ticket claim attempt record".into()))?;
     if record.version != 1

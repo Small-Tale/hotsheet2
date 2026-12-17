@@ -539,6 +539,13 @@ gate as that attempt's own (HS2-JPW9DZ).
   deletes its own marker if the remote holds it and reads the ref back before reporting,
   and it never falls back to a local `provisional` grant then: only a failure before any
   push (the remote could not even be read) takes the offline path (HS2-Q9HWQC).
+- **Read** lists the ref, then fetches the listed commit when it is not local. Another
+  worker can release, renew or rewrite the ref between those two steps, so after a failed
+  fetch or read of the listed commit the ref is listed again: a deleted ref reads as absent,
+  a moved ref is read at its new commit (a bounded number of times), and only a ref still
+  at the listed commit reports the failure. A concurrent release therefore never reads as
+  an unreachable remote that would take the offline path. Paired attempt records
+  (§36.14 release) are read the same way (HS2-3M2CQN).
 - **Renew** rewrites the claim's own marker under the same lease check.
 - **Release** deletes the marker under the same lease check, so it never removes a
   claim that replaced the one being released. Releasing a lapsed claim still deletes its
