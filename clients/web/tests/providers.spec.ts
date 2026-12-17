@@ -41595,7 +41595,17 @@ test('auto-allows during an Always review, then remembers the rule before showin
   ];
   const answers: Array<Record<string, unknown>> = [];
   let remembered = 0;
-  await page.route('**/permissions', (route) => route.fulfill({ json: pending }));
+  // HS2-AV2HAV: the countdown starts when the popup first shows and then follows page time. Hold
+  // the pending list until page time is paused, so the popup's first value stays on screen however
+  // long a slow runner takes to reach the assertion.
+  let showPending!: () => void;
+  const pendingShown = new Promise<void>((resolve) => {
+    showPending = resolve;
+  });
+  await page.route('**/permissions', async (route) => {
+    await pendingShown;
+    await route.fulfill({ json: pending });
+  });
   await page.route('**/permissions/1', (route) => {
     answers.push(route.request().postDataJSON() as Record<string, unknown>);
     pending = pending.filter((item) => item.id !== 1);
@@ -41618,9 +41628,13 @@ test('auto-allows during an Always review, then remembers the rule before showin
   });
   await openMockedProject(page);
   const popup = page.locator('[data-component="permission-request-popup"]');
+  await expect(popup).toHaveCount(0);
+  // A few seconds ahead of page time, so the pause never lands in the past on a slow runner.
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 5_000));
+  showPending();
   await expect(popup).toContainText('npm test');
-  await expect(popup).toContainText('Auto-allow in');
-  await expect(popup.locator('.permission-request-card__countdown')).toContainText('1:00');
+  await expect(popup.locator('.permission-request-card__countdown')).toContainText('Auto-allow in 1:00');
+  await page.clock.resume();
   await popup.getByRole('button', { name: 'Always Allow', exact: true }).click();
   await expect(popup).toContainText('Review the rule to remember');
   await page.clock.runFor(65_000);
