@@ -19,8 +19,11 @@
 //! resolution emits one `tracing` audit event naming the reference, strategy, consumer and
 //! outcome, never the value.
 //!
-//! This is the contract slice. Existing consumers (GitHub's connection token path, keychain
-//! static keys, live tiers) move onto it in follow-up work, keeping their own origin checks.
+//! Consumers (HS2-77WFZ4): pasted provider keys read through the [`KeyRegistry`] (Jira,
+//! GitLab and installed-source credential references) resolve as [`Strategy::Static`]
+//! references through [`resolve_registry_key`], and each provider kind declares its
+//! strategies in [`provider_capabilities`]. GitHub's device sign-in bundle keeps its own
+//! refresh path until the contract can persist a minted access token (`docs/04` §4.7.1).
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
@@ -28,7 +31,7 @@ use std::sync::Mutex;
 use hotsheet_sync::LockExt;
 use hotsheet_sync::secret::SecretString;
 
-use crate::secrets::{SecretError, SecretStore};
+use crate::secrets::{KeyRegistry, SecretError, SecretStore};
 
 /// A static value is re-read after this many seconds.
 pub const STATIC_TTL: i64 = 300;
@@ -324,6 +327,132 @@ impl<S: SecretStore> Resolver<S> {
                 })
             }
         }
+    }
+}
+
+/// The credential strategies each provider kind supports (HS2-77WFZ4). GitHub accepts a
+/// pasted token or a device sign-in whose access token is minted from a refresh token; Jira,
+/// GitLab and installed-source kinds accept pasted keys only, until their OAuth sign-ins
+/// (HS2-HP35HT, HS2-TQJBTF) add a strategy here.
+pub fn provider_capabilities(provider: &str) -> Capabilities {
+    match provider {
+        "github" => Capabilities::of(&[Strategy::Static, Strategy::OAuthRefresh]),
+        _ => Capabilities::of(&[Strategy::Static]),
+    }
+}
+
+/// How a registry key is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegistryRead {
+    /// [`KeyRegistry::get`]: an explicit `HOTSHEET_API_KEY_*` override wins over the stored value.
+    WithEnvironment,
+    /// [`KeyRegistry::get_exact`]: the stored value only (package-bound credentials).
+    Exact,
+}
+
+/// Why a registry key did not resolve. A storage failure keeps its original [`SecretError`],
+/// so callers render it exactly as they did before the key went through the resolver.
+#[derive(Debug, thiserror::Error)]
+pub enum KeyReadError {
+    #[error(transparent)]
+    Secret(#[from] SecretError),
+    #[error(transparent)]
+    Credential(#[from] CredentialError),
+}
+
+/// Resolve the pasted key `name` as a [`Strategy::Static`] reference for a `provider` kind,
+/// emitting the resolver's audit event for `consumer` (HS2-77WFZ4).
+///
+/// The resolver lives for this one read, so a replaced key takes effect on the next read
+/// exactly as a direct registry read did; no value is cached across reads. A missing key
+/// fails as [`SecretError::NotFound`] and any other storage failure is returned unchanged;
+/// a provider whose declared strategies exclude `static` fails as
+/// [`CredentialError::Unsupported`] without reading the store.
+pub fn resolve_registry_key<S: SecretStore>(
+    keys: &KeyRegistry<S>,
+    read: RegistryRead,
+    provider: &str,
+    name: &str,
+    consumer: &str,
+) -> Result<String, KeyReadError> {
+    resolve_key_with(keys, read, provider_capabilities(provider), name, consumer)
+}
+
+fn resolve_key_with<S: SecretStore>(
+    keys: &KeyRegistry<S>,
+    read: RegistryRead,
+    capabilities: Capabilities,
+    name: &str,
+    consumer: &str,
+) -> Result<String, KeyReadError> {
+    let failure = Mutex::new(None);
+    let mut resolver = Resolver::new(
+        RegistryReads {
+            keys,
+            read,
+            failure: &failure,
+        },
+        Box::new(SystemClock),
+    );
+    let reference = CredentialRef(name.to_owned());
+    resolver.register(
+        reference.clone(),
+        Source::Static {
+            account: name.to_owned(),
+        },
+        capabilities,
+    );
+    let resolved = resolver.resolve(&reference, consumer);
+    drop(resolver);
+    match resolved {
+        Ok(resolved) => Ok(resolved.value),
+        Err(CredentialError::Missing(_)) => Err(SecretError::NotFound(name.to_owned()).into()),
+        Err(error) => Err(match failure.lock_or_recover().take() {
+            Some(original) => original.into(),
+            None => error.into(),
+        }),
+    }
+}
+
+#[cfg(test)]
+#[path = "credential_resolution/registry_tests.rs"]
+mod registry_tests;
+
+/// A read-only [`SecretStore`] view of a [`KeyRegistry`] for one static resolution. A storage
+/// failure is kept aside so [`resolve_registry_key`] can return it with its original type.
+struct RegistryReads<'a, S> {
+    keys: &'a KeyRegistry<S>,
+    read: RegistryRead,
+    failure: &'a Mutex<Option<SecretError>>,
+}
+
+impl<S: SecretStore> SecretStore for RegistryReads<'_, S> {
+    fn set(&self, _: &str, _: &str) -> Result<(), SecretError> {
+        Err(SecretError::Unavailable(
+            "a static credential read never writes".into(),
+        ))
+    }
+
+    fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+        let value = match self.read {
+            RegistryRead::WithEnvironment => self.keys.get(account),
+            RegistryRead::Exact => self.keys.get_exact(account),
+        };
+        match value {
+            Ok(value) => Ok(Some(value)),
+            Err(SecretError::NotFound(_)) => Ok(None),
+            Err(error) => {
+                let shown = SecretError::Backend(error.to_string());
+                *self.failure.lock_or_recover() = Some(error);
+                Err(shown)
+            }
+        }
+    }
+
+    fn delete(&self, _: &str) -> Result<bool, SecretError> {
+        Err(SecretError::Unavailable(
+            "a static credential read never deletes".into(),
+        ))
     }
 }
 

@@ -3218,9 +3218,24 @@ never the value; `Resolved` prints its value as `<redacted>`. `credential_resolu
 provides a fake clock, a scripted token endpoint, a fake vault and an in-memory secret store
 for consumers' tests.
 
-Existing consumers have not moved onto it yet: GitHub's connection-token path (which keeps
-its origin and read-fence checks), keychain static keys, and the live tiers. That
-migration is a follow-up.
+**Consumers (HS2-77WFZ4).** Each provider kind declares its strategies in
+`provider_capabilities`: `github` accepts `static` and `oauth_refresh`; `jira`, `gitlab` and
+installed-source kinds accept `static` only, until their OAuth sign-ins (HS2-HP35HT,
+HS2-TQJBTF) add one.
+
+- Pasted keys resolve as `static` references through `resolve_registry_key`: the Jira and
+  GitLab token read in `connection_access_token` (which still honors the
+  `HOTSHEET_API_KEY_*` override) and installed-source credential references (read exactly,
+  without the override). The resolver lives for one read, so a replaced key applies on the
+  next read as before; no value is cached across reads. A missing key still fails as "no API
+  key registered", and any other storage failure keeps its original type, so routes render
+  it as before. Each read emits the `hotsheet::credentials` audit event, consumer named by
+  the provider kind (`installed-source` for packages).
+- GitHub's device sign-in bundle has not moved. It keeps the access token, `obtained_at`
+  and the refresh token together in one keychain item, reused across CLI processes until it
+  is due, and the contract's `oauth_refresh` source keeps only a refresh token and an
+  in-memory cache. Moving it needs a contract decision (CHOICE on HS2-77WFZ4, follow-up
+  HS2-BTPA9Q). GitHub personal tokens read through the same bundle path stay put until then.
 
 ## 4.8 Implementation decisions
 

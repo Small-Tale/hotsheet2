@@ -10,6 +10,7 @@ use hotsheet_plugin_host::{
 };
 use hotsheet_plugin_protocol::{ticket_source, v1};
 use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+use hotsheet_ticketing::credential_resolution::{RegistryRead, resolve_registry_key};
 use hotsheet_ticketing::{
     KeyRegistry, ProviderCapabilities, ProviderConfigRegistry, ProviderConnection,
     ProviderDescriptor, ProviderError, SecretStore, generate_connection_id,
@@ -225,13 +226,19 @@ impl<'a, S: SecretStore> InstalledTicketSources<'a, S> {
             .credential_refs
             .into_iter()
             .map(|(field, reference)| {
-                self.keys
-                    .get_exact(&reference)
-                    .map(|value| (field, value))
-                    .map_err(|_| ProviderError::Authentication {
-                        connection_id: row.id.clone(),
-                        message: "a declared credential reference could not be resolved".into(),
-                    })
+                // HS2-77WFZ4: a package credential is a static reference, read exactly.
+                resolve_registry_key(
+                    self.keys,
+                    RegistryRead::Exact,
+                    &row.provider,
+                    &reference,
+                    "installed-source",
+                )
+                .map(|value| (field, value))
+                .map_err(|_| ProviderError::Authentication {
+                    connection_id: row.id.clone(),
+                    message: "a declared credential reference could not be resolved".into(),
+                })
             })
             .collect::<Result<_, _>>()?;
         Ok(v1::TicketSourceConfigureRequest {

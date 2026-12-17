@@ -3,6 +3,9 @@
 
 use hotsheet_sync::secret::SecretString;
 use hotsheet_ticketing::connection_removal::MANAGED_CREDENTIAL_PREFIX;
+use hotsheet_ticketing::credential_resolution::{
+    CredentialError, KeyReadError, RegistryRead, resolve_registry_key,
+};
 use hotsheet_ticketing::{
     KeyMetadata, KeyRegistry, ProviderConnection, ProviderError, SecretError, SecretStore,
 };
@@ -34,6 +37,17 @@ pub enum GitHubCredentialError {
     Expired,
     #[error("GitHub authorization could not be refreshed; sign in again: {0}")]
     Refresh(#[from] GitHubDeviceError),
+    #[error(transparent)]
+    Credential(#[from] CredentialError),
+}
+
+impl From<KeyReadError> for GitHubCredentialError {
+    fn from(error: KeyReadError) -> Self {
+        match error {
+            KeyReadError::Secret(error) => Self::Secret(error),
+            KeyReadError::Credential(error) => Self::Credential(error),
+        }
+    }
 }
 
 pub fn store_device_authorization<S: SecretStore>(
@@ -184,10 +198,18 @@ fn connection_token_with<S: SecretStore>(
         }
         require_labeled_origin(read.keys, reference, expected)?;
     }
-    let raw = read.keys.get(reference)?;
     if connection.provider != "github" {
-        return Ok(raw);
+        // HS2-77WFZ4: a pasted key (Jira, GitLab) resolves as a static reference.
+        let key = resolve_registry_key(
+            read.keys,
+            RegistryRead::WithEnvironment,
+            &connection.provider,
+            reference,
+            &connection.provider,
+        )?;
+        return Ok(key);
     }
+    let raw = read.keys.get(reference)?;
     let origin = match serde_json::from_str::<Value>(&raw)
         .ok()
         .filter(|stored| stored.get("kind").and_then(Value::as_str) == Some("github_app"))
@@ -471,6 +493,80 @@ mod tests {
             keys.list().unwrap()[0].site.as_deref(),
             Some("https://github.com")
         );
+    }
+
+    /// HS2-77WFZ4: Jira and GitLab pasted keys resolve through the credential resolver as
+    /// static references, are audited without their value, and fail exactly as before.
+    #[test]
+    fn hs2_77wfz4_pasted_provider_keys_resolve_as_audited_static_references() {
+        #[derive(Clone, Default)]
+        struct Capture(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Capture {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock_or_recover().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let home = tempfile::tempdir().unwrap();
+        let keys = KeyRegistry::new(home.path(), MemorySecrets::default());
+        keys.set("synthetic-jira-key", "jira-pasted-value").unwrap();
+        keys.set("synthetic-gitlab-key", r#"{"kind":"github_app"}"#)
+            .unwrap();
+        let registry = ProviderConfigRegistry::new(home.path().join("providers.json"));
+        let connection = |provider: &str, secret: &str| ProviderConnection {
+            id: format!("{provider}-main"),
+            provider: provider.into(),
+            locator: "SYN".into(),
+            name: None,
+            default: false,
+            settings: json!({"credential":{"secret":secret}}),
+            disabled: false,
+        };
+        let capture = Capture::default();
+        let writer = capture.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let jira = connection("jira", "synthetic-jira-key");
+            let read = ConnectionRead::capture(&registry, &jira, &keys).unwrap();
+            assert_eq!(
+                connection_access_token(&read, 0).unwrap(),
+                "jira-pasted-value"
+            );
+            // A non-GitHub key is passed through verbatim, even when it looks like a bundle.
+            let gitlab = connection("gitlab", "synthetic-gitlab-key");
+            let read = ConnectionRead::capture(&registry, &gitlab, &keys).unwrap();
+            assert_eq!(
+                connection_access_token(&read, 0).unwrap(),
+                r#"{"kind":"github_app"}"#
+            );
+            let missing = connection("gitlab", "synthetic-absent");
+            let read = ConnectionRead::capture(&registry, &missing, &keys).unwrap();
+            assert!(matches!(
+                connection_access_token(&read, 0),
+                Err(GitHubCredentialError::Secret(SecretError::NotFound(name)))
+                    if name == "synthetic-absent"
+            ));
+            // The public-API path still refuses a non-GitHub source before any read.
+            let read = ConnectionRead::capture(&registry, &jira, &keys).unwrap();
+            assert!(matches!(
+                public_connection_access_token(&read, 0),
+                Err(GitHubCredentialError::Endpoint(EndpointError::Conflict))
+            ));
+        });
+        let log = String::from_utf8(capture.0.lock_or_recover().clone()).unwrap();
+        assert_eq!(log.matches("credential resolved").count(), 2, "{log}");
+        assert_eq!(log.matches("credential not resolved").count(), 1, "{log}");
+        assert!(
+            log.contains("consumer=\"jira\"") && log.contains("consumer=\"gitlab\""),
+            "{log}"
+        );
+        assert!(!log.contains("jira-pasted-value"), "{log}");
     }
 
     #[test]
