@@ -5,6 +5,7 @@ import { type MenuTrigger, menuTriggerAnchor, viewportSafePointerPosition } from
 import { insideMilestoneSignals } from '../interaction-attrs/milestones';
 import { TICKET_SELECTION_ACTIONS } from '../interaction-attrs/ticket-selection';
 import { wireKeyboardContextMenu } from '../keyboard-context-menu';
+import { requireData } from '../required-data';
 import { insideOrchestrationView } from './orchestration-timeline-interactions';
 import {
   adjacentTicketSlug,
@@ -245,7 +246,7 @@ export function wireTicketCollection(root: HTMLElement, bindings: TicketCollecti
       if (!menu) return;
       const keys = menuTargets(menu);
       bindings.setContextMenu(undefined);
-      bindings.onContextAction((target as HTMLElement).dataset.contextAction!, keys, menu.ticketKey);
+      bindings.onContextAction(requireData(target, 'contextAction'), keys, menu.ticketKey);
     }),
   );
   lifetime.add(

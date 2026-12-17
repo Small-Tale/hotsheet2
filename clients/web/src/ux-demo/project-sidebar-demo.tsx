@@ -22,6 +22,7 @@ import { wireInputDialogs } from '../input-dialog-interactions';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { loadLucideCatalog } from '../lucide-catalog';
 import { type HostCallout, projectLiveSummary } from '../project-live-summary';
+import { requireData } from '../required-data';
 import { DemoEvent } from './components/demo-event';
 import { DEMO_ACTIONS } from './demo-actions';
 import type { DemoModule, FormControl } from './demo-module';
@@ -418,7 +419,7 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
   );
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.selectView.selector, (_event, target) => {
-      const id = (target as HTMLElement).dataset.itemId!;
+      const id = requireData(target, 'itemId');
       selectedViewId.value = id;
       sidebarEvent.value = `${sidebarViews.find((view) => view.id === id)?.label ?? 'View'} selected.`;
     }),
@@ -441,7 +442,7 @@ function wireProjectSidebarDemo(root: HTMLElement): () => void {
   );
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.runCommand.selector, (_event, target) => {
-      const id = (target as HTMLElement).dataset.itemId!;
+      const id = requireData(target, 'itemId');
       runningCommandId.value = runningCommandId.value === id ? undefined : id;
       sidebarEvent.value = runningCommandId.value
         ? `${sidebarCommands.find((command) => command.id === id)?.label ?? 'Command'} started.`

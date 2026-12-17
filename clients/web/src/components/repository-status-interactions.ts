@@ -131,9 +131,9 @@ export function wireRepositoryBrowser(root: HTMLElement, bindings: RepositoryBro
     ),
   );
   function visibleFilePaths(target: Element) {
-    return [...(target.closest('[data-repository-file-list]')?.querySelectorAll<HTMLElement>(fileSelector) ?? [])]
-      .map((item) => item.dataset.itemId!)
-      .filter(Boolean);
+    return [
+      ...(target.closest('[data-repository-file-list]')?.querySelectorAll<HTMLElement>(fileSelector) ?? []),
+    ].flatMap((item) => (item.dataset.itemId ? [item.dataset.itemId] : []));
   }
   function selectFile(target: Element, event: MouseEvent | KeyboardEvent) {
     const path = datasetOf(target).itemId;

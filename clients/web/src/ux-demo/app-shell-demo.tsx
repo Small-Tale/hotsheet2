@@ -38,6 +38,7 @@ import { phoneReaderViewKey } from '../phone-navigation';
 import { hostCallouts, projectLiveSummary } from '../project-live-summary';
 import type { ProjectUnavailableCause } from '../project-unavailable-cause';
 import { unavailableProjectShell } from '../project-unavailable-shell';
+import { requireData } from '../required-data';
 import { DemoEvent } from './components/demo-event';
 import { tabContextMenu } from './components/demo-state';
 import {
@@ -687,7 +688,7 @@ function wireAppShellDemo(root: HTMLElement): () => void {
   );
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.selectProjectTab.selector, (_event, target) => {
-      selectProjectTab(target.closest<HTMLElement>('[data-tab-kind="project"]')!.dataset.projectId!);
+      selectProjectTab(requireData(target.closest('[data-tab-kind="project"]'), 'projectId'));
     }),
   );
   demoListeners.add(
@@ -698,17 +699,17 @@ function wireAppShellDemo(root: HTMLElement): () => void {
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.closeProjectTab.selector, (event, target) => {
       event.stopPropagation();
-      closeProjectTab(target.closest<HTMLElement>('[data-project-id]')!.dataset.projectId!);
+      closeProjectTab(requireData(target.closest('[data-project-id]'), 'projectId'));
     }),
   );
   demoListeners.add(
     delegate(root, 'click', TERMINALS_ACTIONS.minimizeProjectTab.selector, (_event, target) => {
-      minimizeDemoProjectTab((target as HTMLElement).dataset.projectId!);
+      minimizeDemoProjectTab(requireData(target, 'projectId'));
     }),
   );
   demoListeners.add(
     delegate(root, 'click', TERMINALS_ACTIONS.restoreMinimizedProject.selector, (_event, target) => {
-      selectProjectTab((target as HTMLElement).dataset.projectId!);
+      selectProjectTab(requireData(target, 'projectId'));
     }),
   );
   demoListeners.add(
@@ -720,7 +721,7 @@ function wireAppShellDemo(root: HTMLElement): () => void {
       tabContextMenu.value = {
         x: pointer.clientX,
         y: pointer.clientY,
-        projectId: (target as HTMLElement).dataset.projectId!,
+        projectId: requireData(target, 'projectId'),
         restoreFailure: (target as HTMLElement).dataset.restoreFailure === 'true',
         ...(waitingSession ? { waitingSession } : {}),
       };
@@ -729,7 +730,7 @@ function wireAppShellDemo(root: HTMLElement): () => void {
   demoListeners.add(
     delegate(root, 'click', DEMO_ACTIONS.projectTabContextAction.selector, (_event, target) => {
       const element = target as HTMLElement;
-      const id = element.dataset.projectId!;
+      const id = requireData(element, 'projectId');
       if (element.dataset.tabAction === 'minimize') minimizeDemoProjectTab(id);
       if (element.dataset.tabAction === 'close') closeProjectTab(id);
       if (element.dataset.tabAction === 'close-others') closeOtherProjectTabs(id);

@@ -39,6 +39,7 @@ import {
   markProjectTabDropTarget,
   projectTabDroppedFiles,
 } from '../project-tab-file-drop';
+import { requireData } from '../required-data';
 import { SETTINGS_SELECTION_MENU_SURFACE, settingsSelectionMenu } from '../settings-selection-state';
 import { cycleTabId } from '../tab-cycle';
 import { terminalClearKeyTarget } from '../terminal-clear';
@@ -1063,7 +1064,7 @@ export function wireShellAndGlobalInteractions(dependencies: ShellAndGlobalInter
       const target = (event.target as Element).closest<HTMLElement>('[data-action="run-command"]');
       if (!target) return;
       dependencies.commandLongPressFired = false;
-      commandHold.press(target.dataset.itemId!, event.timeStamp);
+      commandHold.press(requireData(target, 'itemId'), event.timeStamp);
     },
     { signal: lifetime.signal },
   );

@@ -13,6 +13,7 @@ import {
   updateTicketSelection,
 } from '../components/ticket-selection';
 import { copyText } from '../copy-text';
+import { requireData } from '../required-data';
 import { DemoEvent } from './components/demo-event';
 import { contextMenu, selectDemo, selectedId } from './components/demo-state';
 import { openDemoTicketReader } from './content-components-demo';
@@ -355,7 +356,7 @@ function wireTicketCollectionsDemo(root: HTMLElement): () => void {
       },
       selectionOrder: (row) =>
         [...(row.closest('[data-ticket-selection-root]') ?? root).querySelectorAll<HTMLElement>(rowSelector)].map(
-          (item) => item.dataset.ticketSlug!,
+          (item) => requireData(item, 'ticketSlug'),
         ),
       select: (slug, intent, _ordered, row, event) => {
         if (usesCollectionState()) {
@@ -458,7 +459,7 @@ function wireTicketCollectionsDemo(root: HTMLElement): () => void {
   demoListeners.add(
     wireTicketRowUpNextToggle(root, (row) => {
       if (usesCollectionState()) {
-        toggleCollectionTicketUpNext(row.dataset.ticketSlug!);
+        toggleCollectionTicketUpNext(requireData(row, 'ticketSlug'));
         return;
       }
       ticketRowSettings.upNext.value = !ticketRowSettings.upNext.value;

@@ -40,6 +40,7 @@ import { keyboardMenuTrigger, wireKeyboardContextMenu } from '../keyboard-contex
 import { isAppleShortcutPlatform } from '../keyboard-shortcuts';
 import { type MobileTerminalFocusState } from '../mobile-terminal-focus';
 import { type DrawerAIChat } from '../project-drive';
+import { requireData } from '../required-data';
 import {
   loadTerminalBulkDraft,
   storeTerminalBulkDraft,
@@ -305,7 +306,7 @@ export function wireTerminalInteractions(dependencies: TerminalInteractionsDepen
     delegate(document.body, 'focusin', '.terminal-session:not([hidden]) .xterm-helper-textarea', (_event, target) => {
       const viewport = target.closest<HTMLElement>('[data-terminal-id]');
       if (!viewport?.closest('[data-component="terminal-drawer"][data-mode="dedicated"]')) return;
-      enterMobileTerminalFocus(viewport.dataset.terminalId!);
+      enterMobileTerminalFocus(requireData(viewport, 'terminalId'));
     }),
   );
   // HS2-RDF0YF: as with a terminal, a mobile drawer AI chat takes text only full screen, so focusing its
