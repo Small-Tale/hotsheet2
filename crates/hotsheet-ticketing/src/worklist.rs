@@ -291,6 +291,16 @@ pub fn regenerate_checkout_from_tickets(
     checkout: &Checkout,
     tickets: &[Ticket],
 ) -> Result<usize, StoreError> {
+    regenerate_registered(checkout, tickets, || {})
+}
+
+/// [`regenerate_checkout_from_tickets`], running `after_root_check` once the root has been
+/// found, so a test can remove it in exactly the window HS2-3B02AM describes.
+fn regenerate_registered(
+    checkout: &Checkout,
+    tickets: &[Ticket],
+    after_root_check: impl FnOnce(),
+) -> Result<usize, StoreError> {
     let entries = auto_context::effective(&checkout.settings())
         .map_err(|e| StoreError::Io(io::Error::new(io::ErrorKind::InvalidData, e)))?;
     let n = tickets
@@ -304,6 +314,7 @@ pub fn regenerate_checkout_from_tickets(
     if !root.is_dir() {
         return Ok(n);
     }
+    after_root_check();
     let body = render_with_auto_context(tickets, &entries);
     // HS2-7WVW4B: a root removed after the check above is not recreated either.
     write_worklist_at(&root.join(CHECKOUT_WORKLIST), &body, Root::Existing)?;
@@ -854,6 +865,59 @@ mod tests {
         std::fs::create_dir(&project).unwrap();
         assert_eq!(regenerate_checkout(&checkout).unwrap(), 2);
         assert!(project.join(CHECKOUT_WORKLIST).is_file());
+    }
+
+    /// HS2-3B02AM: a registered checkout's root removed after `regenerate_checkout_from_tickets`
+    /// found it (the window before its `.hotsheet2` write) stays removed. The refresh still
+    /// counts the queue, writes nothing, and a root that comes back gets its worklist again.
+    #[test]
+    fn hs2_3b02am_a_registered_root_removed_after_its_check_stays_removed() {
+        let parent = tempfile::tempdir().unwrap();
+        let project = parent.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let checkout = Checkout {
+            id: "project-3b02am".into(),
+            root: project.to_string_lossy().into_owned(),
+            alias: "project".into(),
+            repository: None,
+            stores: Vec::new(),
+            sources: Vec::new(),
+            store_instance_ids: Default::default(),
+            unverified_store_sources: Default::default(),
+            source_colors: Default::default(),
+            default_source: None,
+            default_source_cleared: false,
+            permission_vault_registered: false,
+        };
+        let mut queued = Ticket::new(
+            Ulid::from_string("01ARZ3NDEKTSV4RRFFQ69G5AAA").unwrap(),
+            "HS-3B02",
+            "synthetic queued work",
+            "task",
+            ts("0"),
+            ts("0"),
+        );
+        queued.up_next = true;
+        let tickets = [queued];
+
+        let mut checked = false;
+        let count = regenerate_registered(&checkout, &tickets, || {
+            checked = true;
+            std::fs::remove_dir_all(&project).unwrap();
+        })
+        .unwrap();
+        assert!(checked, "the root was found before it was removed");
+        assert_eq!(count, 1, "the queue is still counted");
+        assert!(!project.exists(), "a removed root must not be resurrected");
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+
+        std::fs::create_dir(&project).unwrap();
+        assert_eq!(
+            regenerate_checkout_from_tickets(&checkout, &tickets).unwrap(),
+            1
+        );
+        let body = std::fs::read_to_string(project.join(CHECKOUT_WORKLIST)).unwrap();
+        assert!(body.contains("synthetic queued work"), "{body}");
     }
 
     /// HS2-7WVW4B: an ad-hoc refresh (no registered checkout, so the worklist goes under the

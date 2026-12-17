@@ -2519,6 +2519,13 @@ directory absent instead of rebuilding `info/exclude` (HS2-070XT5). In `crates/h
 that is gone. The browser fixture's `stop()` (`clients/web/tests/real-ticket-server.ts`) waits for
 any `hotsheet-cli` process that names its directory, before and after removing it.
 
+HS2-3B02AM covers the registered-checkout path of that race. In
+`crates/hotsheet-ticketing/src/worklist.rs`,
+`hs2_3b02am_a_registered_root_removed_after_its_check_stays_removed` removes a registered
+checkout's root right after `regenerate_checkout_from_tickets` found it. The refresh still counts
+the queue, leaves the root removed and its parent empty, and writes the worklist again once
+the root comes back.
+
 HS2-2JEWJE covers Git admin files that Git reads while Hot Sheet writes them. In
 `crates/hotsheet-ticketing/src/worklist.rs`,
 `hs2_2jewje_readers_never_see_a_partial_exclude_file_during_refreshes` runs eight readers
