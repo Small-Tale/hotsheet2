@@ -256,6 +256,12 @@ On the JSON transport the error is the JSON-RPC `error` object. Its `code` is
     `${HOTSHEET_HOME}/plugins/approvals.json`.
   - The digest is re-checked before every spawn; a mismatch refuses to start.
   - Re-trust is explicit: `hotsheet-cli plugin trust <id>` or the REST equivalent.
+  - Approval records exactly the digest consent showed (HS2-CVX05G). `plugin trust`
+    approves the shown digest, as `POST /plugins/{id}/trust` does with its reviewed
+    `digest`. `plugin install` refuses a source that no longer has the shown digest and
+    checks the copy before it replaces an earlier install. Files changed while the
+    prompt waits are refused with "changed after it was shown … nothing was trusted",
+    and nothing is installed or trusted.
   - The host resolves the approved executable to an absolute path before
     changing the child's working directory and applying its environment
     (HS2-KCYTG1).

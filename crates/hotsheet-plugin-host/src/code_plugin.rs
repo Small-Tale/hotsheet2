@@ -86,6 +86,28 @@ pub fn describe(manifest: &CodePluginManifest, dir: &Path, trust: Option<&str>) 
     describe_reviewed(manifest, dir, trust, &digest, "third-party (unsigned)")
 }
 
+/// The disclosure for `dir` together with the digest it names, hashed once (HS2-CVX05G). The
+/// caller approves exactly that digest, so files changed while the person reads the
+/// disclosure are never trusted.
+pub fn review(
+    manifest: &CodePluginManifest,
+    dir: &Path,
+    trust: Option<&str>,
+) -> Result<(String, String)> {
+    let digest = TrustStore::digest(dir).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let disclosure = describe_reviewed(manifest, dir, trust, &digest, "third-party (unsigned)");
+    Ok((disclosure, digest))
+}
+
+/// The refusal when a package's files differ from the digest the person was shown
+/// (HS2-CVX05G).
+pub fn changed_after_review(id: &str, reviewed: &str, current: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "plugin '{id}' changed after it was shown (reviewed {reviewed}, now {current}); \
+         nothing was trusted. Review it again."
+    )
+}
+
 /// Format the same disclosure for an already hashed package.
 pub fn describe_reviewed(
     manifest: &CodePluginManifest,
@@ -164,8 +186,10 @@ pub fn read_source(src: &Path) -> Result<CodePluginManifest> {
 }
 
 /// Copies `src` into `dest_root/<id>` (replacing an earlier install of the same plugin)
-/// and records its approval. The caller has shown the disclosure and has consent.
-pub fn install(src: &Path, dest_root: &Path, store: &TrustStore) -> Result<String> {
+/// and records its approval. The caller has shown the disclosure naming `reviewed` and has
+/// consent: a source or copy whose digest is not `reviewed` is refused and nothing is
+/// installed or trusted (HS2-CVX05G).
+pub fn install(src: &Path, dest_root: &Path, store: &TrustStore, reviewed: &str) -> Result<String> {
     let manifest = read_source(src)?;
     let id = manifest.id.clone();
     if hotsheet_plugins::builtin_plugins()
@@ -186,7 +210,10 @@ pub fn install(src: &Path, dest_root: &Path, store: &TrustStore) -> Result<Strin
         .map_err(anyhow::Error::msg)
         .context("the plugin cannot run here")?;
     // Bounded like approval itself: too many files or bytes is refused before copying.
-    TrustStore::digest(src).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let source = TrustStore::digest(src).map_err(|e| anyhow::anyhow!("{e}"))?;
+    if source != reviewed {
+        return Err(changed_after_review(&id, reviewed, &source));
+    }
     validate_package_files(src)?;
 
     std::fs::create_dir_all(dest_root)
@@ -203,14 +230,26 @@ pub fn install(src: &Path, dest_root: &Path, store: &TrustStore) -> Result<Strin
         .resolve_program(&staging)
         .map_err(anyhow::Error::msg)
         .context("the installed copy cannot run")?;
+    // The source can change while it is copied: the copy itself must be what was reviewed
+    // before it replaces an earlier install.
+    let copied = TrustStore::digest(&staging).map_err(|e| anyhow::anyhow!("{e}"))?;
+    if copied != reviewed {
+        let _ = std::fs::remove_dir_all(&staging); // reason: the refusal below is the outcome; a leftover staging dir is cleared by the next install
+        return Err(changed_after_review(&id, reviewed, &copied));
+    }
     if dest.exists() {
         std::fs::remove_dir_all(&dest).with_context(|| format!("replacing {}", dest.display()))?;
     }
     std::fs::rename(&staging, &dest)
         .with_context(|| format!("installing into {}", dest.display()))?;
     store
-        .approve(&id, &dest)
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
+        .approve_reviewed(&id, &dest, reviewed)
+        .map_err(|e| match e {
+            crate::TrustError::Changed {
+                approved, current, ..
+            } => changed_after_review(&id, &approved, &current),
+            other => anyhow::anyhow!("{other}"),
+        })?;
     Ok(id)
 }
 

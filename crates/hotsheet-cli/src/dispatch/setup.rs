@@ -1652,14 +1652,16 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
                 // HS2-XY0VTN: consent to install is the approval of these exact files.
                 let m = code_plugin::read_source(&dir)?;
                 println!("About to install and trust this plugin:");
-                println!("{}", code_plugin::describe(&m, &dir, None));
+                // HS2-CVX05G: approve exactly the digest shown here.
+                let (disclosure, reviewed) = code_plugin::review(&m, &dir, None)?;
+                println!("{disclosure}");
                 if !yes && !confirm("Install and trust this plugin? [y/N] ")? {
                     println!("Aborted.");
                     return Ok(());
                 }
                 let store = TrustStore::new(&hotsheet_plugins::hotsheet_home());
                 let dest = machine_plugins_dir();
-                let id = code_plugin::install(&dir, &dest, &store)?;
+                let id = code_plugin::install(&dir, &dest, &store, &reviewed)?;
                 println!(
                     "Installed and trusted plugin '{id}' in {}",
                     dest.join(&id).display()
@@ -1701,14 +1703,21 @@ pub(crate) fn cmd_plugin(cmd: PluginCmd) -> Result<()> {
                 .with_context(|| format!("no installed code-bearing plugin '{id}'"))?;
             let store = TrustStore::new(&hotsheet_plugins::hotsheet_home());
             let trust = code_plugin::trust_state(&store, &id, &dir);
-            println!("{}", code_plugin::describe(&m, &dir, Some(&trust)));
+            // HS2-CVX05G: approve exactly the digest shown, as `POST /plugins/{id}/trust` does.
+            let (disclosure, reviewed) = code_plugin::review(&m, &dir, Some(&trust))?;
+            println!("{disclosure}");
             if !yes && !confirm("Trust this plugin as it is now? [y/N] ")? {
                 println!("Aborted.");
                 return Ok(());
             }
             let digest = store
-                .approve(&id, &dir)
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
+                .approve_reviewed(&id, &dir, &reviewed)
+                .map_err(|e| match e {
+                    hotsheet_plugin_host::TrustError::Changed {
+                        approved, current, ..
+                    } => code_plugin::changed_after_review(&id, &approved, &current),
+                    other => anyhow::anyhow!("{other}"),
+                })?;
             println!("Trusted plugin '{id}' at {digest}");
         }
     }

@@ -304,3 +304,93 @@ fn hs2_xy0vtn_install_refuses_unsafe_or_invalid_plugin_directories() {
         "nothing half-installed"
     );
 }
+
+/// Run `hotsheet-cli` interactively: wait for its `[y/N]` prompt, run `between` (the files
+/// change while the person reads the disclosure), then answer `y`.
+fn answer_after(home: &Path, args: &[&str], between: impl FnOnce()) -> Output {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+    let mut child = Command::new(workspace_bin::path("hotsheet-cli"))
+        .env("HOTSHEET_HOME", home)
+        .env("HOTSHEET_NATIVE_SECRETS", "deny")
+        .env_remove("HOTSHEET_ACTOR_ROLE")
+        .env_remove("HOTSHEET_ACTOR_ID")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn hotsheet-cli");
+    let mut stdout = child.stdout.take().expect("stdout");
+    let mut shown = Vec::new();
+    let mut byte = [0u8; 1];
+    while !shown.ends_with(b"[y/N] ") {
+        let read = stdout.read(&mut byte).expect("read prompt");
+        assert_ne!(read, 0, "no prompt:\n{}", String::from_utf8_lossy(&shown));
+        shown.push(byte[0]);
+    }
+    between();
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(b"y\n")
+        .expect("answer");
+    let mut rest = Vec::new();
+    stdout.read_to_end(&mut rest).expect("rest");
+    let mut output = child.wait_with_output().expect("wait");
+    shown.extend(rest);
+    output.stdout = shown;
+    output
+}
+
+/// HS2-CVX05G: `plugin install` and `plugin trust` approve exactly the digest they showed.
+/// Files changed between the disclosure and the answer are refused and nothing is trusted;
+/// an unchanged interactive answer still trusts.
+#[test]
+fn hs2_cvx05g_trust_and_install_refuse_files_changed_after_they_were_shown() {
+    let root = tempfile::tempdir().expect("temp");
+    let home = root.path().join("home");
+    let src = source_plugin(root.path(), "diagnostics");
+    let src_arg = src.to_str().expect("utf8");
+
+    let out = answer_after(&home, &["plugin", "install", src_arg], || {
+        std::fs::write(src.join("README.md"), "swapped after review\n").expect("edit");
+    });
+    let (stdout, stderr) = text(&out);
+    assert!(!out.status.success(), "{stdout}\n{stderr}");
+    assert!(
+        stderr.contains("changed after it was shown") && stderr.contains("nothing was trusted"),
+        "{stderr}"
+    );
+    assert!(!home.join("plugins/diag").exists(), "nothing is installed");
+    let approvals =
+        std::fs::read_to_string(home.join("plugins/approvals.json")).unwrap_or_default();
+    assert!(!approvals.contains("\"diag\""), "{approvals}");
+
+    // Unchanged files install and trust as before.
+    let out = cli(&home, &["plugin", "install", src_arg, "--yes"]);
+    assert!(out.status.success(), "{:?}", text(&out));
+    let installed = home.join("plugins/diag");
+    std::fs::write(installed.join("README.md"), "first edit\n").expect("edit");
+
+    // `trust` shows the first edit; a second edit before the answer is refused.
+    let out = answer_after(&home, &["plugin", "trust", "diag"], || {
+        std::fs::write(installed.join("README.md"), "second edit nobody reviewed\n").expect("edit");
+    });
+    let (stdout, stderr) = text(&out);
+    assert!(!out.status.success(), "{stdout}\n{stderr}");
+    assert!(stderr.contains("changed after it was shown"), "{stderr}");
+    let (list, _) = text(&cli(&home, &["plugin", "list"]));
+    assert!(
+        list.lines()
+            .any(|l| l.starts_with("diag ") && l.contains("changed")),
+        "{list}"
+    );
+
+    let out = answer_after(&home, &["plugin", "trust", "diag"], || {});
+    let (stdout, stderr) = text(&out);
+    assert!(out.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains("Trusted plugin 'diag' at"), "{stdout}");
+    assert!(cli(&home, &["plugin", "verify", "diag"]).status.success());
+}
