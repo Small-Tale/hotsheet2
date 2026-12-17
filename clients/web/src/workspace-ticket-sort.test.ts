@@ -83,4 +83,18 @@ describe('workspace ticket sorting', () => {
       [...rows].sort((a, b) => compareWorkspaceTickets(a, b, 'priority', 'descending')).map((row) => row.slug),
     ).toEqual(['older-high', 'newer-low']);
   });
+
+  it('HS2-EH1Y35 orders updated times by instant when the server trims trailing fraction zeros', () => {
+    // 390 ms is written as `.39`, which sorts after `.39331` as text; the slugs make the
+    // slug tie break disagree with time order too.
+    const older = updatedTicket('HS2-ZZZZZ1', '2026-12-10T10:53:14.39Z'),
+      newer = updatedTicket('HS2-AAAAA1', '2026-12-10T10:53:14.39331Z');
+    const order = (sort: 'updated' | 'status', direction: 'ascending' | 'descending') =>
+      [older, newer].sort((a, b) => compareWorkspaceTickets(a, b, sort, direction)).map((row) => row.slug);
+    expect(order('updated', 'descending')).toEqual(['HS2-AAAAA1', 'HS2-ZZZZZ1']);
+    expect(order('updated', 'ascending')).toEqual(['HS2-ZZZZZ1', 'HS2-AAAAA1']);
+    // The recent-first secondary order under an equal primary key.
+    expect(order('status', 'ascending')).toEqual(['HS2-AAAAA1', 'HS2-ZZZZZ1']);
+    expect(order('status', 'descending')).toEqual(['HS2-AAAAA1', 'HS2-ZZZZZ1']);
+  });
 });

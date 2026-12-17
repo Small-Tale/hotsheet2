@@ -1158,6 +1158,10 @@ test('HS2-XX6HHA a Shift range across a collapsed group takes its hidden members
     await expect(searchGroup.locator('[data-ticket-slug]')).toHaveCount(0);
     const from = tickets['Onboarding checklist copy review'].slug,
       to = tickets['Terminal drawer remembers last tab'].slug;
+    // HS2-EH1Y35: collapsing the group slides every row below it up (ticket motion). A row is held at
+    // its first keyframe until its animation starts, so a click can aim at `to` there and land in the
+    // space it has just left. Click once the rows are at rest.
+    await settle(page);
     await rowOf(view, from).click();
     await rowOf(view, to).click({ modifiers: ['Shift'] });
     // Three drawn rows plus the two hidden members.
@@ -1172,6 +1176,7 @@ test('HS2-XX6HHA a Shift range across a collapsed group takes its hidden members
 
     // The keyboard range does the same: Shift+Down from the row above the collapsed group.
     await toggleSearch.click();
+    await settle(page);
     await rowOf(view, from).click();
     await page.keyboard.press('Shift+ArrowDown');
     await expect(inspector).toContainText('4 items selected');
@@ -1202,6 +1207,7 @@ test('HS2-XX6HHA a Shift range across a collapsed group takes its hidden members
       };
     });
     expect(expected.hidden).toBeGreaterThan(0);
+    await settle(page);
     await rowOf(notStarted, expected.first).click();
     await rowOf(notStarted, expected.last).click({ modifiers: ['Shift'] });
     await expect(inspector).toContainText(`${expected.count} items selected`);

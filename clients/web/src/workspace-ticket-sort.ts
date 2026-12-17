@@ -1,3 +1,4 @@
+import { compareTimestamps } from './timestamp-order';
 import {
   applyWorkspaceSortDirection,
   type WorkspaceSort,
@@ -36,7 +37,7 @@ export function compareWorkspaceTickets(
   direction: WorkspaceSortDirection,
 ): number {
   if (sort === 'updated') {
-    const comparison = (left.updated_at ?? '').localeCompare(right.updated_at ?? '');
+    const comparison = compareTimestamps(left.updated_at, right.updated_at);
     return applyWorkspaceSortDirection(comparison || left.slug.localeCompare(right.slug), direction);
   }
 
@@ -51,6 +52,6 @@ export function compareWorkspaceTickets(
 
   // Within equal status, priority, or title groups, the most recently touched work is
   // always the most relevant, independent of the selected primary direction.
-  const recentFirst = (right.updated_at ?? '').localeCompare(left.updated_at ?? '');
+  const recentFirst = compareTimestamps(right.updated_at, left.updated_at);
   return recentFirst || left.slug.localeCompare(right.slug);
 }
