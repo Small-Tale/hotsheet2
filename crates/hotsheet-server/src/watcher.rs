@@ -4462,9 +4462,13 @@ mod freshness_tests {
     }
 
     fn create(store: &FsStore, title: &str) -> hotsheet_model::Ticket {
+        create_with_id(store, Ulid::new(), title)
+    }
+
+    fn create_with_id(store: &FsStore, id: Ulid, title: &str) -> hotsheet_model::Ticket {
         ops::create(
             store,
-            Ulid::new(),
+            id,
             "HS",
             Timestamp::new("2026-10-16T00:00:00Z"),
             NewTicket {
@@ -5053,8 +5057,17 @@ mod freshness_tests {
                 .join(&id[..2])
                 .join(format!("{id}.md"))
         };
-        for removal_first in [true, false] {
-            let ticket = create(&store, &format!("migrated, removal first {removal_first}"));
+        // HS2-XSEQ4Z: fixed ids. Current ULIDs start with `01`, so a random id ending in
+        // `01` (1 in 1024) has one shard path for both layouts and nothing to migrate.
+        for (removal_first, raw_id) in [
+            (true, "01MA20RE9YS11GHNW5DPGY5R7Z"),
+            (false, "01MA20RE9YS11GHNW5DPGY5RK4"),
+        ] {
+            let ticket = create_with_id(
+                &store,
+                Ulid::from_string(raw_id).unwrap(),
+                &format!("migrated, removal first {removal_first}"),
+            );
             let suffix = store.ticket_path(&ticket.id);
             let legacy = prefix_path(&ticket.id);
             assert_ne!(suffix, legacy, "the two layouts differ for this id");
@@ -5089,6 +5102,20 @@ mod freshness_tests {
             assert!(super::handle_path_change(&target, &suffix));
             assert_eq!(indexed(&ticket.id), None);
         }
+        // HS2-XSEQ4Z: the id class that failed. Both layouts name one file, which is
+        // indexed while it exists and deleted once it is gone.
+        let ticket = create_with_id(
+            &store,
+            Ulid::from_string("01MA20RE9YS11GHNW5DPGY5R01").unwrap(),
+            "one path for both layouts",
+        );
+        let path = store.ticket_path(&ticket.id);
+        assert_eq!(path, prefix_path(&ticket.id), "both layouts coincide");
+        assert!(super::handle_path_change(&target, &path));
+        assert!(indexed(&ticket.id).is_some());
+        std::fs::remove_file(&path).unwrap();
+        assert!(super::handle_path_change(&target, &path));
+        assert_eq!(indexed(&ticket.id), None);
     }
 
     /// HS2-5WD1NP: within the five-second echo window, a ticket reverted to bytes the
