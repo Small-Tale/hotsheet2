@@ -23,13 +23,13 @@ import { wireTextFields } from '@kerfjs/ui/wire-text-fields';
 
 import { startHotSheetWebClient } from './app/runtime';
 import { captureBootFailures } from './boot-failure';
-import { ensureRemoteBrowserSession } from './components/remote-auth-screen';
 import { TERMINAL_VISIBILITY_SCROLL_TARGET } from './components/terminal-visibility-dialog';
 import { installDesktopClose } from './desktop-close';
 import { initializeDesktopStorage } from './desktop-storage';
 import { installDocumentScrollRestore } from './document-scroll-restore';
 import { isUxDemoPath } from './host-features';
 import { watchServerStartPhases } from './launch-screen';
+import { ensureRemoteBrowserSession } from './remote-browser-session';
 import { regionCommitRoutes } from './resizable-region-commits';
 import { bootUxDemo } from './ux-demo-entry';
 

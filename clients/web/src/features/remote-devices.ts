@@ -3,6 +3,7 @@ import { signal } from 'kerfjs';
 import { canManageRemoteDevices } from '../client-origin';
 import { errorText } from '../json-value';
 import { bridgeErrorMessage } from '../local-bridge-client';
+import { remoteAuthAccessDenied } from '../remote-auth-client';
 import {
   parseRemoteDeviceList,
   type RemoteDeviceChange,
@@ -72,7 +73,7 @@ export function createRemoteDevices(
   async function read(path: string, abort: AbortSignal): Promise<'ok' | 'forbidden' | 'failed' | 'aborted'> {
     try {
       const response = await request(path, { credentials: 'same-origin', signal: abort });
-      if (response.status === 401 || response.status === 403) return 'forbidden';
+      if (remoteAuthAccessDenied(response.status)) return 'forbidden';
       const body: unknown = await response.json().catch(() => undefined);
       if (!response.ok) throw new Error(bridgeErrorMessage(body) ?? 'Could not load the device list.');
       const next = parseRemoteDeviceList(body);

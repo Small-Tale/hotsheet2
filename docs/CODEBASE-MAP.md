@@ -1599,8 +1599,11 @@ and `/ws/poll` only to the machine host or an admin session, and
 `clients/web/src/features/pairing-requests.ts` re-reads `/remote-auth/owner` to count the
 waiting requests on the Settings view-mode choice (`components/workspace-controls.tsx`) and
 the Devices category (`components/settings-navigation.tsx`). In the browser,
-`clients/web/src/components/remote-auth-screen.tsx` gates startup, proposes a device
-name (`device-name.ts`) and records the session grants in `client-origin.ts`, which
+`clients/web/src/remote-browser-session.tsx` gates startup with the
+`components/remote-auth-screen.tsx` screen, proposes a device name (`device-name.ts`),
+calls the bridge only through `remote-auth-client.ts` (session, renewal, pairing,
+redeem and one status mapping, HS2-D2J7X7) and records the session grants in
+`client-origin.ts`, which
 decides same-device from the local grant on a remote-mode host;
 `dev-server.ts` `remoteRouteKind`/`remoteSessionGrants` gate host-only routes on the
 local grant and device management on the admin grant;

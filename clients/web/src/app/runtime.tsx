@@ -391,6 +391,7 @@ import { createRealtimeChannels } from '../realtime-channels';
 import { entryOf } from '../record-entry';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { formatRelativeTime } from '../relative-time';
+import { requestBrowserRenewal } from '../remote-auth-client';
 import { createRemoteHostHealth, createRemoteProviderUsage, projectHostHealth } from '../remote-host-health';
 import { allProjectLiveStates, createRemoteLiveStates, projectLiveStates, projectStoreId } from '../remote-live-states';
 import {
@@ -2432,10 +2433,9 @@ export async function startHotSheetWebClient(
   const approvalReminders = createRemoteApprovalReminders({
     requestRenewal: async (scope) => {
       if (scope === BROWSER_APPROVAL_SCOPE) {
-        const response = await fetch('/__hotsheet/remote-auth/renewal', { method: 'POST', credentials: 'same-origin' });
-        const body: unknown = await response.json().catch(() => undefined);
-        if (!response.ok) throw new Error('The host did not accept the renewal request. Try again.');
-        return sessionLifetimeOf(body);
+        const renewal = await requestBrowserRenewal();
+        if (!renewal.ok) throw new Error('The host did not accept the renewal request. Try again.');
+        return sessionLifetimeOf(renewal.body);
       }
       const answer = await desktopRemoteRenew(scope);
       if (answer.failure) throw new Error(remoteFailureText(answer.failure));

@@ -2,6 +2,7 @@ import { signal } from 'kerfjs';
 
 import type { ChangeEvent } from '../api';
 import { canManageRemoteDevices } from '../client-origin';
+import { remoteAuthAccessDenied } from '../remote-auth-client';
 import {
   type ClientCertificate,
   parseRemoteDeviceList,
@@ -148,7 +149,7 @@ export function createPairingRequests(dependencies: PairingRequestsDependencies 
   async function readOnce(): Promise<void> {
     try {
       const response = await request(REMOTE_DEVICES_PATH, { credentials: 'same-origin' });
-      if (response.status === 401 || response.status === 403) {
+      if (remoteAuthAccessDenied(response.status)) {
         clear();
         dependencies.onForbidden?.();
         return;

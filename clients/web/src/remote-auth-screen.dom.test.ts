@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { resetBrowserSessionGrants } from './client-origin';
-import { ensureRemoteBrowserSession } from './components/remote-auth-screen';
+import { ensureRemoteBrowserSession } from './remote-browser-session';
 
 const requestAccess = () => document.querySelector<HTMLButtonElement>('[data-remote-action="request"]');
 const continueAfterApproval = () => document.querySelector<HTMLButtonElement>('[data-remote-action="continue"]');
@@ -92,6 +92,8 @@ it('HS2-Y38B9H keeps Request Access usable after malformed pairing success and p
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ label: 'Synthetic browser' }),
+      // HS2-D2J7X7: the screen's requests abort when it finishes.
+      signal: expect.any(AbortSignal) as AbortSignal,
     };
     expect(fetcher.mock.calls).toEqual([
       ['/__hotsheet/remote-auth/me', { credentials: 'same-origin' }],
