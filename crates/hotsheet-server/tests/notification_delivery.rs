@@ -1508,6 +1508,27 @@ async fn hs2_0jtwr2_a_scheduled_digest_is_sent_once_per_due_window() {
     )
     .await;
     assert!(status.is_success(), "{body}");
+    // HS2-JK134R: a finished main CI run the linked checkout reported joins the digest.
+    let millis = |at: time::OffsetDateTime| (at.unix_timestamp_nanos() / 1_000_000) as i64;
+    let report = |workflow: &str, status: &str, finished: time::OffsetDateTime| {
+        json!({
+            "status": status,
+            "branch": "main",
+            "sha": "0123456789abcdef",
+            "workflow": workflow,
+            "started_at_ms": millis(finished - time::Duration::minutes(5)),
+            "finished_at_ms": millis(finished),
+        })
+    };
+    let ci_route = format!("/checkouts/{}/ci-status", checkout.id);
+    let (status, body) = call(
+        &router,
+        "POST",
+        &ci_route,
+        Some(report("CI", "failure", start + time::Duration::minutes(60))),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
     assert_eq!(
         send(start + time::Duration::minutes(30)).await,
         0,
@@ -1528,11 +1549,27 @@ async fn hs2_0jtwr2_a_scheduled_digest_is_sent_once_per_due_window() {
     );
     let body = String::from_utf8_lossy(&request.body);
     assert!(body.contains("Created: 1"), "{body}");
+    assert!(body.contains("Main CI (1)"), "{body}");
+    assert!(body.contains("CI on main failed for 0123456789"), "{body}");
     assert_eq!(record().recent.len(), 1);
     assert_eq!(record().recent[0].created_count, 1);
+    assert_eq!(record().recent[0].main_ci.len(), 1);
+    assert_eq!(record().recent[0].main_ci[0].status, "failure");
 
     assert_eq!(send(due).await, 0, "a repeat tick sends nothing");
-    // A later window without activity advances quietly.
+    // A later window without activity advances quietly, even with a main CI run in it.
+    let (status, body) = call(
+        &router,
+        "POST",
+        &ci_route,
+        Some(report(
+            "Nightly",
+            "success",
+            due + time::Duration::minutes(30),
+        )),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
     let quiet = due + time::Duration::hours(2);
     assert_eq!(send(quiet).await, 0);
     assert_eq!(record().recent.len(), 1);

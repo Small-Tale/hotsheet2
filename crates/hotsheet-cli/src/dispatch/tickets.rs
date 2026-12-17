@@ -1504,6 +1504,43 @@ fn digest_bound(flag: &str, raw: &str, now: time::OffsetDateTime) -> Result<time
         .with_context(|| format!("{flag} is not a valid day or instant: {raw}"))
 }
 
+/// HS2-JK134R: the finished main CI runs in `[since, until)` that checkouts linking the store
+/// reported, read from the server's machine-local CI status cache (never from a provider).
+/// No cache, or no linked checkout, lists none.
+fn cached_main_ci(
+    store_root: &Path,
+    since: time::OffsetDateTime,
+    until: time::OffsetDateTime,
+) -> Vec<hotsheet_index::digest::DigestCiRun> {
+    let home = hotsheet_ticketing::machine_home::hotsheet_home();
+    let Ok(bytes) = std::fs::read(home.join("ci-status.json")) else {
+        return Vec::new();
+    };
+    let cache = hotsheet_index::digest::parse_ci_cache(&bytes);
+    let canonical =
+        |path: &Path| hotsheet_sync::paths::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let store = canonical(store_root);
+    let registry =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"));
+    let linked: Vec<String> = registry
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|checkout| {
+            checkout
+                .sources
+                .iter()
+                .filter(|source| source.provider == "git")
+                .map(|source| source.locator.as_str())
+                .chain(checkout.stores.iter().map(String::as_str))
+                .chain(std::iter::once(checkout.root.as_str()))
+                .any(|path| canonical(Path::new(path)) == store)
+        })
+        .map(|checkout| checkout.id)
+        .collect();
+    hotsheet_index::digest::main_ci_runs(&cache, &linked, since, until)
+}
+
 /// `hotsheet-cli digest` (HS2-D33WPH): the store's activity digest for `[since, until)`.
 pub(crate) fn cmd_digest(path: &Path, since: &str, until: Option<&str>, json: bool) -> Result<()> {
     let now = time::OffsetDateTime::now_utc();
@@ -1517,7 +1554,8 @@ pub(crate) fn cmd_digest(path: &Path, since: &str, until: Option<&str>, json: bo
     }
     let store = FsStore::open(path)?;
     let index = hotsheet_index::Index::open_reconciled(&default_index_path(&store)?, &store)?;
-    let digest = hotsheet_index::digest::build(&index, &store, since, until)?;
+    let mut digest = hotsheet_index::digest::build(&index, &store, since, until)?;
+    digest.main_ci = cached_main_ci(store.root(), since, until);
     if json {
         println!("{}", serde_json::to_string_pretty(&digest)?);
     } else {

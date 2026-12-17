@@ -63,6 +63,32 @@ fn rfc3339(instant: OffsetDateTime) -> String {
     instant.format(&Rfc3339).unwrap_or_default()
 }
 
+/// HS2-JK134R: the server's stored CI runs in the shape the digest reads.
+fn cached_ci_runs(
+    runs: &crate::ci_status::CiRunsByCheckout,
+) -> hotsheet_index::digest::CachedCiRuns {
+    runs.iter()
+        .map(|(checkout, runs)| {
+            let cached = runs
+                .iter()
+                .map(|run| hotsheet_index::digest::CachedCiRun {
+                    status: serde_json::to_value(run.status)
+                        .ok()
+                        .and_then(|value| value.as_str().map(str::to_owned))
+                        .unwrap_or_default(),
+                    branch: run.branch.clone(),
+                    sha: run.sha.clone(),
+                    run_url: run.run_url.clone(),
+                    workflow: run.workflow.clone(),
+                    finished_at_ms: run.finished_at_ms,
+                    reported_at_ms: run.reported_at_ms,
+                })
+                .collect();
+            (checkout.clone(), cached)
+        })
+        .collect()
+}
+
 /// Send every digest due at `now`. Returns the deliveries, for tests and logs.
 pub fn send_due(state: &AppState, now: OffsetDateTime) -> Vec<DeliveryRecord> {
     let home = state.machine_home().to_path_buf();
@@ -108,13 +134,21 @@ pub fn send_due(state: &AppState, now: OffsetDateTime) -> Vec<DeliveryRecord> {
                 let index = entry.index.lock_or_recover();
                 hotsheet_index::digest::build(&index, &entry.store, since, now)
             };
-            let digest = match built {
+            let mut digest = match built {
                 Ok(digest) => digest,
                 Err(error) => {
                     tracing::warn!(checkout = checkout.id, %error, "could not build the digest");
                     continue;
                 }
             };
+            // HS2-JK134R: main CI runs every checkout linking the store reported.
+            let linked: Vec<String> = crate::notification_router::linked(state, &root)
+                .into_iter()
+                .map(|linked| linked.id)
+                .collect();
+            digest.main_ci = state.ci_reports.with_runs(&home, |runs| {
+                hotsheet_index::digest::main_ci_runs(&cached_ci_runs(runs), &linked, since, now)
+            });
             record.last_sent = Some(rfc3339(now));
             if !digest.is_empty() {
                 record.recent.insert(0, digest.clone());

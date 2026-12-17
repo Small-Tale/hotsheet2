@@ -83,14 +83,32 @@ the index and the notes of tickets updated in the window:
 
 - **What happened:** tickets created (count), completed and verified in the window, and new
   bugs.
-- **Decisions to re-review:** notes created in the window that record a `Selected choice:`,
-  with the first chosen option's label.
+- **Decisions to re-review:** notes created in the window that record selected choices,
+  with every answered question and every chosen option (HS2-JK134R). The digest reads the
+  shapes the reply composer writes: one or more `Selected choice:` / `Selected choices:`
+  blocks (a bold question line just before a block names it), and a multi-question reply
+  (a note answering a feedback request) that opens with `**Question?**` lines, each followed
+  by its chosen options. An option that opens with a bold label reads as that label. JSON
+  keeps `choice`, the first option, beside `answers: [{question, options}]`.
+- **Main CI (HS2-JK134R):** finished runs (`success`, `failure`, `cancelled`) on `main` or
+  `master` that a checkout linking the store reported, whose finish time (or, without one,
+  the report of the finished run) falls in the window, oldest first; a run two checkouts
+  reported is listed once. They come only from the machine-local CI status cache
+  (`<machine home>/ci-status.json`, `docs/32-notifier-plugins.md` §32.8.5): the scheduled
+  digest reads the server's runs, and the CLI reads the same file with the checkout registry.
+  Nothing is fetched. The cache keeps only the newest run per checkout, branch and workflow,
+  so a window with several runs of one workflow lists only the newest (HS2-MBJKR9). Without a
+  cache or a linked checkout the section is absent.
 - **Now:** open tickets waiting on you (feedback needed), and started work under a live
   claim whose ETA has passed by the window's end. An expired lease is not counted as
   overdue.
 
+Policy changes (integration strategy allow and withdraw, development strategy, guidance
+sections) are not listed: no durable, timestamped local record of them exists yet
+(HS2-D0FNH1).
+
 A window with no activity is empty (`Digest::is_empty`), even when work waits or is
-overdue, so a scheduled digest is not sent for it. `hotsheet-cli -C <store> digest --since
+overdue or main CI ran, so a scheduled digest is not sent for it. `hotsheet-cli -C <store> digest --since
 <24h | 7d | YYYY-MM-DD | RFC 3339> [--until …] [--json]` prints it as text or JSON.
 
 **Schedule and delivery (HS2-0JTWR2).** Each project sets its own schedule in the shared

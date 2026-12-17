@@ -4951,6 +4951,20 @@ fn hs2_d33wph_digest_sections_follow_the_window() {
         "Selected choice:\n- **A (recommended).**".into(),
     )
     .unwrap();
+    // HS2-JK134R: a multi-question reply lists every question and every chosen option.
+    ops::add_note_with_metadata(
+        &store,
+        &waiting.id,
+        ulid("01ARZ3NDEKTSV4RRFFQ69G5FC3"),
+        at(8),
+        NoteKind::Regular,
+        ops::NoteMetadataInput {
+            response_to: Some("01ARZ3NDEKTSV4RRFFQ69G5FC0".into()),
+            ..Default::default()
+        },
+        "**Synthetic first?**\n- **Yes.** Because.\n\n**Synthetic second?**\n- X\n- Y".into(),
+    )
+    .unwrap();
     // A decision recorded before the window is not repeated.
     ops::add_note(
         &store,
@@ -4976,7 +4990,7 @@ fn hs2_d33wph_digest_sections_follow_the_window() {
     let instant = |raw: &str| {
         time::OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339).unwrap()
     };
-    let digest = digest::build(
+    let mut digest = digest::build(
         &index,
         &store,
         instant("2026-08-19T00:00:00Z"),
@@ -4990,24 +5004,76 @@ fn hs2_d33wph_digest_sections_follow_the_window() {
     assert_eq!(slugs(&digest.completed), ["Synthetic old task"]);
     assert!(digest.verified.is_empty());
     assert_eq!(slugs(&digest.overdue), ["Synthetic late work"]);
-    assert_eq!(digest.decisions.len(), 1);
+    assert_eq!(digest.decisions.len(), 2);
     assert_eq!(digest.decisions[0].title, "Synthetic question");
     assert_eq!(digest.decisions[0].choice, "A (recommended).");
+    let multi = &digest.decisions[1];
+    assert_eq!(multi.choice, "Yes.");
+    let answers = multi
+        .answers
+        .iter()
+        .map(|answer| (answer.question.as_deref(), answer.options.clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        answers,
+        [
+            (Some("Synthetic first?"), vec!["Yes.".to_owned()]),
+            (
+                Some("Synthetic second?"),
+                vec!["X".to_owned(), "Y".to_owned()]
+            ),
+        ]
+    );
+    assert!(digest.main_ci.is_empty());
     assert!(!digest.is_empty());
+    // HS2-JK134R: main CI runs from the cache join the digest built for the same window.
+    let mut cache = digest::CachedCiRuns::new();
+    cache.insert(
+        "checkout-a".into(),
+        vec![digest::CachedCiRun {
+            status: "failure".into(),
+            branch: Some("main".into()),
+            sha: Some("0123456789abcdef".into()),
+            run_url: None,
+            workflow: Some("CI".into()),
+            finished_at_ms: Some(
+                (instant("2026-08-19T09:00:00Z").unix_timestamp_nanos() / 1_000_000) as i64,
+            ),
+            reported_at_ms: 0,
+        }],
+    );
+    digest.main_ci = digest::main_ci_runs(
+        &cache,
+        &["checkout-a".to_owned()],
+        instant("2026-08-19T00:00:00Z"),
+        instant("2026-08-19T12:00:00Z"),
+    );
+    assert_eq!(digest.main_ci.len(), 1);
     let text = digest::render_text(&digest, "synthetic");
     assert!(
-        text.contains("Completed (1)") && text.contains("Decisions (1)"),
+        text.contains("Completed (1)") && text.contains("Decisions (2)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  Synthetic second? X; Y\n")
+            && text.contains(
+                "Main CI (1)\n- CI on main failed for 0123456789 at 2026-08-19T09:00:00Z"
+            ),
         "{text}"
     );
 
     // A later window with no activity is empty apart from live state.
-    let quiet = digest::build(
+    let mut quiet = digest::build(
         &index,
         &store,
         instant("2026-08-19T12:00:00Z"),
         instant("2026-08-19T18:00:00Z"),
     )
     .unwrap();
+    // HS2-JK134R: a main CI run alone never makes a digest worth sending.
+    quiet.main_ci = digest.main_ci.clone();
+    assert!(quiet.is_empty());
+    quiet.main_ci.clear();
     assert_eq!(quiet.created_count, 0);
     assert!(quiet.completed.is_empty() && quiet.decisions.is_empty() && quiet.new_bugs.is_empty());
     // Live state still reads, but alone it never makes a digest worth sending.

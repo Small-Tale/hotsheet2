@@ -690,6 +690,9 @@ public URL is needed, and the source is independent of the ticket provider.
   each run becomes a one-run list and active runs are hidden until a watch confirms them. A `version` 2
   active row with a legacy report-only deadline also stays hidden. The next write saves `version` 2.
   An unreadable file or one of another version is ignored, and the stores start as `unavailable`.
+  The activity digest's Main CI section (HS2-JK134R, [15](15-activity-narration-interface.md)
+  §15.4.1) reads the finished `main`/`master` runs here: the server from memory, and
+  `hotsheet-cli digest` from this file, read-only.
 - **Reporters (HS2-W4BC5Q).** `node scripts/ci-gate.mjs status`, which integrators run while
   a ticket waits in `final_testing`, reports the branch's newest full `CI` run (any status:
   queued, running, passed, failed, or cancelled; GitHub conclusions such as `timed_out` count

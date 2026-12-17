@@ -4600,6 +4600,127 @@ fn hs2_d33wph_digest_cli_reports_a_window() {
     }
 }
 
+/// HS2-JK134R: `digest` lists every option of every answered question, and the finished main
+/// CI runs that a checkout linking the store reported, read from the machine-local CI status
+/// cache. Without a cache it lists none. Synthetic data only.
+#[test]
+fn hs2_jk134r_digest_cli_lists_every_answer_and_main_ci() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("store");
+    let home = dir.path().join("machine");
+    let code = dir.path().join("code");
+    std::fs::create_dir_all(&code).unwrap();
+    let cli = || {
+        let mut cmd = hs(&root);
+        cmd.env("HOTSHEET_HOME", &home);
+        cmd
+    };
+    cli().args(["init", "--prefix", "HS"]).assert().success();
+    let slug = new_ticket(&root, "Synthetic digest question");
+    cli()
+        .args([
+            "edit",
+            &slug,
+            "--note",
+            "FEEDBACK NEEDED: two synthetic questions",
+        ])
+        .assert()
+        .success();
+    // `show` prints the ticket file; the request is the last note, named in its marker.
+    let shown = String::from_utf8(
+        cli()
+            .args(["show", &slug])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone(),
+    )
+    .unwrap();
+    let request = shown
+        .lines()
+        .filter_map(|line| line.strip_prefix("<!-- hotsheet:note:begin "))
+        .rfind(|rest| !rest.contains("kind: activity"))
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap()
+        .to_owned();
+    cli()
+        .args([
+            "edit",
+            &slug,
+            "--note",
+            "**Synthetic first?**\n- **Yes.** Because.\n\n**Synthetic second?**\n- X\n- Y",
+            "--response-to",
+            &request,
+        ])
+        .assert()
+        .success();
+    let digest_json = || -> serde_json::Value {
+        serde_json::from_slice(
+            &cli()
+                .args(["digest", "--since", "1h", "--json"])
+                .assert()
+                .success()
+                .get_output()
+                .stdout
+                .clone(),
+        )
+        .unwrap()
+    };
+    let json = digest_json();
+    let answers = &json["decisions"][0]["answers"];
+    assert_eq!(json["decisions"][0]["choice"], "Yes.");
+    assert_eq!(answers[0]["question"], "Synthetic first?");
+    assert_eq!(answers[1]["options"], serde_json::json!(["X", "Y"]));
+    assert_eq!(json["main_ci"], serde_json::json!([]), "no cache, no runs");
+
+    // A checkout links the store and the server cached its runs.
+    let checkout =
+        hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"))
+            .register(&code, Some("Synthetic"), None, vec![root.clone()])
+            .unwrap();
+    let now_ms = (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64;
+    let cached = |status: &str, branch: &str, workflow: &str, finished: i64| {
+        serde_json::json!({
+            "status": status, "branch": branch, "sha": "0123456789abcdef",
+            "run_url": null, "workflow": workflow, "started_at_ms": finished - 1,
+            "finished_at_ms": finished, "reported_at_ms": finished,
+            "verification": "verified",
+        })
+    };
+    std::fs::write(
+        home.join("ci-status.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "version": 2,
+            "checkouts": {
+                checkout.id.clone(): [
+                    cached("failure", "main", "CI", now_ms - 60_000),
+                    cached("success", "feature", "CI", now_ms - 60_000),
+                    cached("success", "main", "Old", now_ms - 7_200_000),
+                ],
+                "another-checkout": [cached("success", "main", "CI", now_ms - 60_000)],
+            },
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let json = digest_json();
+    let runs = json["main_ci"].as_array().unwrap();
+    assert_eq!(runs.len(), 1, "{json}");
+    assert_eq!(runs[0]["status"], "failure");
+    assert_eq!(runs[0]["workflow"], "CI");
+    cli()
+        .args(["digest", "--since", "1h"])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("Decisions (1)"))
+        .stdout(predicates::str::contains("  Synthetic second? X; Y"))
+        .stdout(predicates::str::contains("Main CI (1)"))
+        .stdout(predicates::str::contains(
+            "- CI on main failed for 0123456789",
+        ));
+}
+
 /// Create a ticket and return its slug (parsed from `Created <slug> (<path>)`).
 fn new_ticket(dir: &Path, title: &str) -> String {
     let out = hs(dir).args(["new", "--title", title]).assert().success();
