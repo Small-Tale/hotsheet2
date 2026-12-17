@@ -431,98 +431,94 @@ describe('one-command migrate via hotsheet-migrate', () => {
     }, 0);
   }
 
-  run(
-    '`hotsheet-migrate` exports + imports in one step',
-    async () => {
-      const generatedHs = await makeDatadir(
-        PGlite,
-        OLD_TICKETS_DDL,
-        `insert into tickets (ticket_number, title, status)
+  run('`hotsheet-migrate` exports + imports in one step', async () => {
+    const generatedHs = await makeDatadir(
+      PGlite,
+      OLD_TICKETS_DDL,
+      `insert into tickets (ticket_number, title, status)
          values ('HS-1', 'one-step migrate', 'started');`,
+    );
+    const project = mkdtempSync(join(tmpdir(), 'hs1-project-'));
+    const hs = join(project, '.hotsheet');
+    renameSync(generatedHs, hs);
+    const work = mkdtempSync(join(tmpdir(), 'hs2-migrate-'));
+    const store = join(work, 'store');
+    const exporter = join(REPO_ROOT, 'migrator', 'src', 'export.mjs');
+    try {
+      writeFileSync(
+        join(hs, 'settings.json'),
+        JSON.stringify({
+          appName: 'HS',
+          ticketPrefix: 'HS',
+          ai_tool: 'claude',
+          custom_commands: [
+            { id: 'review', name: 'Review', prompt: 'Review this project', icon: 'send', color: '#3b82f6' },
+            {
+              type: 'group',
+              id: 'checks',
+              name: 'Checks',
+              children: [{ id: 'test', name: 'Test', prompt: 'npm test', target: 'shell' }],
+            },
+          ],
+        }),
       );
-      const project = mkdtempSync(join(tmpdir(), 'hs1-project-'));
-      const hs = join(project, '.hotsheet');
-      renameSync(generatedHs, hs);
-      const work = mkdtempSync(join(tmpdir(), 'hs2-migrate-'));
-      const store = join(work, 'store');
-      const exporter = join(REPO_ROOT, 'migrator', 'src', 'export.mjs');
-      try {
-        writeFileSync(
-          join(hs, 'settings.json'),
-          JSON.stringify({
-            appName: 'HS',
-            ticketPrefix: 'HS',
-            ai_tool: 'claude',
-            custom_commands: [
-              { id: 'review', name: 'Review', prompt: 'Review this project', icon: 'send', color: '#3b82f6' },
-              {
-                type: 'group',
-                id: 'checks',
-                name: 'Checks',
-                children: [{ id: 'test', name: 'Test', prompt: 'npm test', target: 'shell' }],
-              },
-            ],
-          }),
-        );
-        writeFileSync(
-          join(hs, 'settings.local.json'),
-          JSON.stringify({
-            custom_commands: {
-              hidden: ['test'],
-              overrides: { review: { prompt: 'Review the local tree' } },
-              childAdded: {
-                checks: {
-                  group: { id: 'checks', name: 'Checks' },
-                  children: [{ id: 'lint', name: 'Lint', prompt: 'npm run lint', target: 'shell' }],
-                },
+      writeFileSync(
+        join(hs, 'settings.local.json'),
+        JSON.stringify({
+          custom_commands: {
+            hidden: ['test'],
+            overrides: { review: { prompt: 'Review the local tree' } },
+            childAdded: {
+              checks: {
+                group: { id: 'checks', name: 'Checks' },
+                children: [{ id: 'lint', name: 'Lint', prompt: 'npm run lint', target: 'shell' }],
               },
             },
-          }),
-        );
-        const out = execFileSync(migrateBin, [hs, '-C', store, '--migrator', exporter], {
-          encoding: 'utf8',
-        });
-        expect(out).toContain('Imported 1 ticket');
-        // The live CLI then lists what landed.
-        const listed = execFileSync(hotsheetBin, ['-C', store, 'ls'], { encoding: 'utf8' });
-        expect(listed).toContain('one-step migrate');
-        // The importer writes HS2 settings into the project's `.hotsheet2/`
-        // tree (leaving the legacy `.hotsheet/` files untouched), so the
-        // migrated typed `commands` land in `.hotsheet2/settings.local.json`.
-        const localSettings = JSON.parse(readFileSync(join(project, '.hotsheet2', 'settings.local.json'), 'utf8'));
-        expect(localSettings.commands).toHaveLength(2);
-        expect(localSettings.commands[0]).toMatchObject({
-          title: 'Review',
-          kind: 'ai',
-          prompt: 'Review the local tree',
-          tool: 'claude',
-          icon: 'send',
-          color: '#3b82f6',
-        });
-        expect(localSettings.commands[0]).not.toHaveProperty('program');
-        expect(localSettings.commands[0]).not.toHaveProperty('args');
-        expect(localSettings.commands[0]).not.toHaveProperty('cwd');
-        expect(localSettings.commands[1]).toMatchObject({
-          title: 'Lint',
-          kind: 'shell',
-          command: 'npm run lint',
-          group: 'Checks',
-        });
-        expect(localSettings.commands[1]).not.toHaveProperty('program');
-        expect(localSettings.commands[1]).not.toHaveProperty('cwd');
-        // The legacy `.hotsheet/` tree is a read-only source: migration must
-        // leave the original HS1 `settings.local.json` (its `custom_commands`
-        // delta) untouched rather than rewriting it in place.
-        const legacyLocal = JSON.parse(readFileSync(join(hs, 'settings.local.json'), 'utf8'));
-        expect(legacyLocal).toHaveProperty('custom_commands');
-        expect(legacyLocal).not.toHaveProperty('commands');
-      } finally {
-        rmSync(project, { recursive: true, force: true });
-        rmSync(work, { recursive: true, force: true });
-      }
-    },
-    60000,
-  );
+          },
+        }),
+      );
+      const out = execFileSync(migrateBin, [hs, '-C', store, '--migrator', exporter], {
+        encoding: 'utf8',
+      });
+      expect(out).toContain('Imported 1 ticket');
+      // The live CLI then lists what landed.
+      const listed = execFileSync(hotsheetBin, ['-C', store, 'ls'], { encoding: 'utf8' });
+      expect(listed).toContain('one-step migrate');
+      // The importer writes HS2 settings into the project's `.hotsheet2/`
+      // tree (leaving the legacy `.hotsheet/` files untouched), so the
+      // migrated typed `commands` land in `.hotsheet2/settings.local.json`.
+      const localSettings = JSON.parse(readFileSync(join(project, '.hotsheet2', 'settings.local.json'), 'utf8'));
+      expect(localSettings.commands).toHaveLength(2);
+      expect(localSettings.commands[0]).toMatchObject({
+        title: 'Review',
+        kind: 'ai',
+        prompt: 'Review the local tree',
+        tool: 'claude',
+        icon: 'send',
+        color: '#3b82f6',
+      });
+      expect(localSettings.commands[0]).not.toHaveProperty('program');
+      expect(localSettings.commands[0]).not.toHaveProperty('args');
+      expect(localSettings.commands[0]).not.toHaveProperty('cwd');
+      expect(localSettings.commands[1]).toMatchObject({
+        title: 'Lint',
+        kind: 'shell',
+        command: 'npm run lint',
+        group: 'Checks',
+      });
+      expect(localSettings.commands[1]).not.toHaveProperty('program');
+      expect(localSettings.commands[1]).not.toHaveProperty('cwd');
+      // The legacy `.hotsheet/` tree is a read-only source: migration must
+      // leave the original HS1 `settings.local.json` (its `custom_commands`
+      // delta) untouched rather than rewriting it in place.
+      const legacyLocal = JSON.parse(readFileSync(join(hs, 'settings.local.json'), 'utf8'));
+      expect(legacyLocal).toHaveProperty('custom_commands');
+      expect(legacyLocal).not.toHaveProperty('commands');
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
 });
 
 // Cross-version support: the migrator must open every datadir across the 5 latest

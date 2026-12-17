@@ -41,19 +41,15 @@ describe('introspectDatadir (HS2-Q77A53)', () => {
   it.each([
     ['an old 0.3.x cluster from template1', () => oldDb, 'template1'],
     ['a current 0.4.x cluster from postgres', () => currentDb, 'postgres'],
-  ])(
-    'lists %s and removes its copy',
-    async (_name, source, database) => {
-      const tmpRoot = freshTmp();
-      const lines = [];
-      const result = await introspectDatadir(source(), { log: (line) => lines.push(line), tmpRoot });
-      expect(result.database).toBe(database);
-      expect(result.tables).toEqual([{ name: 'tickets', rows: 2, columns: ['id', 'ticket_number', 'title'] }]);
-      expect(lines.join('\n')).toContain('== tickets (2 rows) ==');
-      expect(readdirSync(tmpRoot)).toEqual([]);
-    },
-    30000,
-  );
+  ])('lists %s and removes its copy', async (_name, source, database) => {
+    const tmpRoot = freshTmp();
+    const lines = [];
+    const result = await introspectDatadir(source(), { log: (line) => lines.push(line), tmpRoot });
+    expect(result.database).toBe(database);
+    expect(result.tables).toEqual([{ name: 'tickets', rows: 2, columns: ['id', 'ticket_number', 'title'] }]);
+    expect(lines.join('\n')).toContain('== tickets (2 rows) ==');
+    expect(readdirSync(tmpRoot)).toEqual([]);
+  });
 
   it('removes its temp directory when the copy fails before opening', async () => {
     const tmpRoot = freshTmp();

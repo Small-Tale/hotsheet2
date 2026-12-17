@@ -175,30 +175,26 @@ describe('exporter command line (HS2-6JNDRY)', () => {
     ['datadir first', (out) => [hs, '--out', out]],
     ['options first', (out) => ['--out', out, hs]],
     ['--out= form with progress', (out) => [`--out=${out}`, '--progress-json', hs]],
-  ])(
-    'exports with %s',
-    (label, args) => {
-      const out = join(root, `${label.replace(/\W+/g, '-')}.json`);
-      const result = run(args(out));
-      expect(result.stderr).toContain(`Wrote 2 ticket(s) to ${out}`);
-      expect(result.status).toBe(0);
-      const exported = JSON.parse(readFileSync(out, 'utf8'));
-      expect(exported.tickets.map((ticket) => ticket.ticket_number).sort()).toEqual(['SYN-1', 'SYN-2']);
-      expect(exported.project.name).toBe('Synthetic');
-      expect(readdirSync(cwd)).toEqual([]);
-      if (args(out).includes('--progress-json')) {
-        const phases = result.stdout
-          .trim()
-          .split('\n')
-          .map((line) => JSON.parse(line));
-        expect(phases.every((event) => event.version === PROGRESS_VERSION)).toBe(true);
-        expect(phases.at(-1).phase).toBe('write_export');
-      } else {
-        expect(result.stdout).toBe('');
-      }
-    },
-    60000,
-  );
+  ])('exports with %s', (label, args) => {
+    const out = join(root, `${label.replace(/\W+/g, '-')}.json`);
+    const result = run(args(out));
+    expect(result.stderr).toContain(`Wrote 2 ticket(s) to ${out}`);
+    expect(result.status).toBe(0);
+    const exported = JSON.parse(readFileSync(out, 'utf8'));
+    expect(exported.tickets.map((ticket) => ticket.ticket_number).sort()).toEqual(['SYN-1', 'SYN-2']);
+    expect(exported.project.name).toBe('Synthetic');
+    expect(readdirSync(cwd)).toEqual([]);
+    if (args(out).includes('--progress-json')) {
+      const phases = result.stdout
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      expect(phases.every((event) => event.version === PROGRESS_VERSION)).toBe(true);
+      expect(phases.at(-1).phase).toBe('write_export');
+    } else {
+      expect(result.stdout).toBe('');
+    }
+  });
 
   it('writes the default output file in the working directory', () => {
     const result = run([hs]);

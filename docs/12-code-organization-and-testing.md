@@ -2277,7 +2277,9 @@ Vitest hooks to ten minutes. Suite and CI job budgets apply independently.
 Tests must tolerate a host running near CPU saturation. Synchronize
 on observable state, events, or explicit fixture handshakes. Advance a controlled
 clock when the test exercises time-dependent behavior. Never use a fixed
-wall-clock sleep to infer readiness.
+wall-clock sleep to infer readiness. Migrator cases do real PGlite WASM work that
+scales with host load, so they inherit the default rather than pass a shorter
+per-case or hook timeout. A root policy test enforces this (HS2-QQ9P0P).
 
 Local runs also lower their own CPU priority to nice 10 before Playwright starts its workers,
 browsers, and web server, which inherit it, so several parallel suites cannot starve the

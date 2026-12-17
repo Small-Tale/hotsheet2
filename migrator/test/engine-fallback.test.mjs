@@ -138,15 +138,11 @@ describe('exportDatadir engine selection (HS2-D0V2NB)', () => {
     ['a missing pg_control (WASM abort)', (db) => rmSync(join(db, 'global', 'pg_control'))],
     ['a missing base directory', (db) => rmSync(join(db, 'base'), { recursive: true })],
     ['an unparseable PG_VERSION', (db) => writeFileSync(join(db, 'PG_VERSION'), 'xx\n')],
-  ])(
-    'fails a damaged datadir with %s and never fetches an engine',
-    async (_name, mutate) => {
-      const { hs, openDataDir } = variant(mutate);
-      await expect(exportDatadir(hs, null)).rejects.toThrow(/looks damaged.*No engine was downloaded/s);
-      expect(openDataDir).not.toHaveBeenCalled();
-    },
-    30000,
-  );
+  ])('fails a damaged datadir with %s and never fetches an engine', async (_name, mutate) => {
+    const { hs, openDataDir } = variant(mutate);
+    await expect(exportDatadir(hs, null)).rejects.toThrow(/looks damaged.*No engine was downloaded/s);
+    expect(openDataDir).not.toHaveBeenCalled();
+  });
 
   it('hands a datadir stamped with another major to pglite-migrate', async () => {
     const { hs, openDataDir } = variant((db) => writeFileSync(join(db, 'PG_VERSION'), '18\n'));

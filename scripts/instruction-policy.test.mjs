@@ -24,6 +24,19 @@ test('HS2-J0T5TF keeps a ten-minute default per test across the test runners', R
   assert.equal(ROOT_TEST_TIMEOUT_MS, 600_000);
 });
 
+test('HS2-QQ9P0P keeps migrator cases on the ten-minute default under host load', ROOT_TEST_OPTIONS, () => {
+  // PGlite WASM work in these cases scales with host contention; a short explicit
+  // cap (HS2-QQ9P0P measured 2–27 s at load 23–110) turns a busy host into a failure.
+  // `0` (no cap, used by the untimed HS2-QEWE82 warmup) stays allowed.
+  const dir = new URL('../migrator/test/', import.meta.url);
+  const files = readdirSync(dir).filter((name) => name.endsWith('.test.mjs'));
+  assert.ok(files.includes('export.test.mjs'));
+  for (const file of files) {
+    const source = read(`migrator/test/${file}`);
+    assert.doesNotMatch(source, /(?:^|\},)[ \t]*[1-9][\d_]*,?[ \t]*\n?[ \t]*\);/mu, `migrator/test/${file}`);
+  }
+});
+
 test('HS2-WVN2R3 preserves Node file isolation with independent root test deadlines', ROOT_TEST_OPTIONS, () => {
   for (const file of ['scripts/check-full.sh', 'scripts/gate-plan.mjs', '.github/workflows/ci.yml'])
     assert.doesNotMatch(read(file), /--test-(?:timeout|isolation)\b/u, file);
