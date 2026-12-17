@@ -30,7 +30,9 @@ pub struct LiveTrigger {
     pub role: Role,
     /// Caller-minted connection id (session id).
     pub conn_id: String,
-    /// Resume a prior session (channel `--resume`), if any.
+    /// Resume a prior session, if any: the Claude channel's `--resume`, else the drive's
+    /// [`Target`](crate::drive::Target) (Codex thread, ACP session, spawn `resume_flag`;
+    /// HS2-C70D93).
     pub resume: Option<String>,
     /// The resumed session's cumulative cost after its previous turn ([`TurnDone::session_cost_usd`]),
     /// so a resumed Claude turn reports only its own cost (HS2-4JPDJA). Ignored without `resume`.
@@ -327,6 +329,7 @@ fn drive_and_stream(
             role: t.role,
             conn_id: t.conn_id.clone(),
             content: &t.prompt,
+            resume: t.resume.as_deref(),
             now_ms: t.now_ms,
         },
         ctx,

@@ -91,6 +91,10 @@ pub struct TriggerRequest<'a> {
     pub conn_id: String,
     /// The turn's prompt.
     pub content: &'a str,
+    /// The tool session to resume, run as the drive's [`Target`] (HS2-C70D93): Codex
+    /// resumes the thread, an ACP agent loads the session and a spawn tool gets its
+    /// `resume_flag`. The Claude channel ignores it; it resumes through its spawn argument.
+    pub resume: Option<&'a str>,
     /// The injected clock.
     pub now_ms: u64,
 }
@@ -109,6 +113,7 @@ pub fn trigger(
         role,
         conn_id,
         content,
+        resume,
         now_ms,
     } = request;
     let drive =
@@ -122,7 +127,7 @@ pub fn trigger(
         pid: None,
         started_at_ms: now_ms,
     });
-    let turn = drive.run(&Target::default(), content, ctx)?;
+    let turn = drive.run(&Target(resume.map(str::to_owned)), content, ctx)?;
     registry.note_activity(&connection_id, now_ms);
     Ok(Triggered {
         connection_id,

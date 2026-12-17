@@ -464,7 +464,10 @@ a stable fallback when no nonblank diagnostic is available. Interrupted turns ar
 **Durable resume (HS2-KH8FBA):** completed client turns update a machine-local session
 catalog under `${HOTSHEET_HOME}/drive/<project>/sessions.json`; `/drive/sessions` returns
 that project's most-recent-first choices. Recreating a connection with an explicit session
-targets Claude `--resume` or Codex `thread/resume`. Client-owned Codex records the opaque
+targets Claude `--resume` or Codex `thread/resume`. Every live turn passes a requested session
+to its drive (HS2-C70D93): Codex resumes the thread, an ACP agent loads it with
+`session/load`, and a spawn tool gets its declared `resume_flag`; the Claude channel resumes
+through its `--resume` process argument. Client-owned Codex records the opaque
 home identity with each session and reuses that durable, MCP-isolated home even when a
 different client connection resumes it after server restart. On Unix,
 the persistent directory itself uses a stable short `${HOTSHEET_HOME}/d/<hash>` path so

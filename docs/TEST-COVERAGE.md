@@ -2526,6 +2526,11 @@ checkout's root right after `regenerate_checkout_from_tickets` found it. The ref
 the queue, leaves the root removed and its parent empty, and writes the worklist again once
 the root comes back.
 
+HS2-C70D93 covers a requested resume reaching every live drive. In
+`crates/hotsheet-cli/tests/trigger_transports.rs`, `hs2_c70d93_trigger_resumes_the_named_codex_thread`
+runs `hotsheet-cli trigger --resume` against a Codex app-server stand-in. The stand-in gets
+`thread/resume` for the named thread, while a turn without `--resume` gets `thread/start`.
+
 HS2-2JEWJE covers Git admin files that Git reads while Hot Sheet writes them. In
 `crates/hotsheet-ticketing/src/worklist.rs`,
 `hs2_2jewje_readers_never_see_a_partial_exclude_file_during_refreshes` runs eight readers
