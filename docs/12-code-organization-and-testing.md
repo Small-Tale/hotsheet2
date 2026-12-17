@@ -2280,6 +2280,10 @@ clock when the test exercises time-dependent behavior. Never use a fixed
 wall-clock sleep to infer readiness. Migrator cases do real PGlite WASM work that
 scales with host load, so they inherit the default rather than pass a shorter
 per-case or hook timeout. A root policy test enforces this (HS2-QQ9P0P).
+Their synchronous subprocesses block Vitest's own deadline. They therefore keep a
+watchdog only against hangs: `SUBPROCESS_WATCHDOG_MS` in
+`migrator/test/subprocess-watchdog.mjs` equals the same ten-minute default and is never a
+shorter fixed value. A root policy test enforces this too (HS2-C6RZAV).
 
 Local runs also lower their own CPU priority to nice 10 before Playwright starts its workers,
 browsers, and web server, which inherit it, so several parallel suites cannot starve the

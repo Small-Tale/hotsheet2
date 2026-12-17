@@ -37,6 +37,23 @@ test('HS2-QQ9P0P keeps migrator cases on the ten-minute default under host load'
   }
 });
 
+test('HS2-C6RZAV bounds migrator subprocess watchdogs by the per-test default', ROOT_TEST_OPTIONS, async () => {
+  // Synchronous spawns block Vitest's own deadline, so they keep a hang watchdog; it is the
+  // shared per-test default, never a shorter fixed number that a loaded host can exceed.
+  const { SUBPROCESS_WATCHDOG_MS, TEST_TIMEOUT_MS } = await import('../migrator/test/subprocess-watchdog.mjs');
+  assert.equal(TEST_TIMEOUT_MS, ROOT_TEST_TIMEOUT_MS);
+  assert.equal(SUBPROCESS_WATCHDOG_MS, TEST_TIMEOUT_MS);
+  const dir = new URL('../migrator/test/', import.meta.url);
+  const files = readdirSync(dir).filter((name) => name.endsWith('.mjs'));
+  assert.ok(files.includes('offline-engine-archive.mjs'));
+  for (const file of files) {
+    const source = read(`migrator/test/${file}`);
+    assert.doesNotMatch(source, /\btimeout:\s*[\d(]/u, `migrator/test/${file}`);
+    for (const [option] of source.matchAll(/\btimeout:\s*[\w.]+/gu))
+      assert.equal(option.replace(/\s+/gu, ' '), 'timeout: SUBPROCESS_WATCHDOG_MS', `migrator/test/${file}`);
+  }
+});
+
 test('HS2-WVN2R3 preserves Node file isolation with independent root test deadlines', ROOT_TEST_OPTIONS, () => {
   for (const file of ['scripts/check-full.sh', 'scripts/gate-plan.mjs', '.github/workflows/ci.yml'])
     assert.doesNotMatch(read(file), /--test-(?:timeout|isolation)\b/u, file);

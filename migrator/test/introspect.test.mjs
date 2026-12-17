@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { INTROSPECT_USAGE, introspectDatadir } from '../src/introspect.mjs';
+import { SUBPROCESS_WATCHDOG_MS } from './subprocess-watchdog.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'introspect.mjs');
 const DDL = `create table tickets (id serial primary key, ticket_number text, title text not null);
@@ -70,7 +71,8 @@ describe('introspectDatadir (HS2-Q77A53)', () => {
   });
 
   it('exits 2 with usage for bad arguments and 1 for a failure, and only runs as the entry script', () => {
-    const run = (args) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: 60000 });
+    const run = (args) =>
+      spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', timeout: SUBPROCESS_WATCHDOG_MS });
     for (const args of [[], ['a', 'b'], ['--help']]) {
       const result = run(args);
       expect(result.status).toBe(2);

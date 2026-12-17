@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { errorText, parseCliArgs, PROGRESS_VERSION, USAGE } from '../src/export.mjs';
+import { SUBPROCESS_WATCHDOG_MS } from './subprocess-watchdog.mjs';
 
 const EXPORTER = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'export.mjs');
 
@@ -92,7 +93,7 @@ describe('exporter command line (HS2-6JNDRY)', () => {
   // Each run gets an empty working directory so a default or stray output file is visible.
   const run = (args) => {
     cwd = mkdtempSync(join(root, 'cwd-'));
-    return spawnSync(process.execPath, [EXPORTER, ...args], { cwd, encoding: 'utf8', timeout: 60000 });
+    return spawnSync(process.execPath, [EXPORTER, ...args], { cwd, encoding: 'utf8', timeout: SUBPROCESS_WATCHDOG_MS });
   };
 
   it.each([

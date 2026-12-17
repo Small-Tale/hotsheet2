@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import cacache from 'cacache';
 import { afterAll, expect, it, vi } from 'vitest';
 import { npmCache, readLockedArchive } from './offline-engine-archive.mjs';
+import { SUBPROCESS_WATCHDOG_MS } from './subprocess-watchdog.mjs';
 
 const scratch = mkdtempSync(join(tmpdir(), 'hs2-offline-archive-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -84,7 +85,7 @@ it.each(['entry', 'windows', 'posix'])('HS2-SX2YWN preserves the npm executable 
   const run = vi.fn(() => `${cache}\n`);
   expect(npmCache(cwd, { env, platform: mode === 'posix' ? 'darwin' : 'win32', run })).toBe(cache);
   const [program, args, options] = run.mock.calls[0];
-  expect(options).toEqual({ cwd, env, encoding: 'utf8', timeout: 15_000 });
+  expect(options).toEqual({ cwd, env, encoding: 'utf8', timeout: SUBPROCESS_WATCHDOG_MS });
   if (mode === 'entry') {
     expect(program).toBe(process.execPath);
     expect(args[0]).toBe(env.npm_execpath);

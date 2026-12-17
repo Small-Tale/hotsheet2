@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
 import { isAbsolute, join } from 'node:path';
 import cacache from 'cacache';
+import { SUBPROCESS_WATCHDOG_MS } from './subprocess-watchdog.mjs';
 
 // HS2-SX2YWN: resolve configuration from the installing package, not a scratch cwd.
 export function npmCache(cwd, { env = process.env, platform = process.platform, run = execFileSync } = {}) {
   const args = ['config', 'get', 'cache', '--logs-max=0', '--no-update-notifier'];
-  const options = { cwd, env, encoding: 'utf8', timeout: 15_000 };
+  const options = { cwd, env, encoding: 'utf8', timeout: SUBPROCESS_WATCHDOG_MS };
   const npmEntry = env.npm_execpath;
   let output;
   if (npmEntry?.endsWith('npm-cli.js')) {
