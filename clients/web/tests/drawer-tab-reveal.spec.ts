@@ -35,8 +35,8 @@ async function installNames(page: Page) {
 
 /**
  * Whether the tab lies wholly inside its strip's visible box, with the geometry for a failure message.
- * Kerf's non-snap reveal measures the strip's border box, so a revealed tab can sit up to the 1 px border
- * past the scrollport (KF-6YXHHD, HS2-6CY096); the tolerance allows that border and nothing more.
+ * Since Kerf beta.161 (KF-6YXHHD) the non-snap reveal measures the padded scrollport, so a revealed tab no
+ * longer sits under the strip's 1 px border; the tolerance is subpixel rounding only (HS2-QT9G3F).
  */
 function visibility(tab: Locator) {
   return tab.evaluate((element) => {
@@ -44,7 +44,7 @@ function visibility(tab: Locator) {
       left = strip.getBoundingClientRect().left + strip.clientLeft,
       right = left + strip.clientWidth,
       box = element.getBoundingClientRect(),
-      tolerance = strip.clientLeft + 0.5;
+      tolerance = 0.5;
     return {
       whole: box.left >= left - tolerance && box.right <= right + tolerance,
       overflows: strip.scrollWidth > strip.clientWidth,
@@ -185,14 +185,20 @@ test('HS2-6CY096 keeps the drawer strip where the user scrolls it and never jump
   await page.mouse.click(clipped!.x, clipped!.y);
   await expect(pressed).toHaveAttribute('data-selected', 'true');
   await expect.poll(() => visibility(pressed)).toMatchObject(wholeInOverflowingStrip);
+  // Kerf reveals into the padded scrollport (KF-6YXHHD), so the strip's own inline-end padding stays
+  // visible beside the revealed tab (HS2-QT9G3F).
   const gaps = await pressed.evaluate((element) => {
     const container = element.parentElement!,
       left = container.getBoundingClientRect().left + container.clientLeft,
       box = element.getBoundingClientRect();
-    return { start: Math.round(box.left - left), end: Math.round(left + container.clientWidth - box.right) };
+    return {
+      start: Math.round(box.left - left),
+      end: Math.round(left + container.clientWidth - box.right),
+      padding: Number.parseFloat(getComputedStyle(container).paddingRight) || 0,
+    };
   });
-  expect(gaps.end, 'revealed at its nearest (trailing) edge').toBeLessThanOrEqual(1.5);
-  expect(gaps.start, 'not jumped to the strip start').toBeGreaterThan(1);
+  expect(Math.abs(gaps.end - gaps.padding), 'revealed at its nearest (trailing) padding edge').toBeLessThanOrEqual(1);
+  expect(gaps.start, 'not jumped to the strip start').toBeGreaterThan(gaps.padding + 1);
 });
 
 // HS2-BS7N4T: Kerf's focus reveal once scrolled a partly hidden drawer tab away from the pointer on
