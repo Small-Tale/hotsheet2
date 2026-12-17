@@ -1,6 +1,6 @@
 import './workspace-controls.css';
 
-import { foregroundColorVar, px } from '@kerfjs/ui/css-values';
+import { colorVar, foregroundColorVar, px } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { PopupMenu, type PopupMenuItem } from '@kerfjs/ui/popup-menu';
 import type { SearchFieldModel } from '@kerfjs/ui/search-field-model';
@@ -157,6 +157,13 @@ export interface WorkspaceHeaderProps {
   unavailableReason?: string;
 }
 
+// The Notifications count keeps the up-next fill and its paired dark text in both schemes
+// (HS2-Z6WW8P), through Kerf's choice badge palette (KF-WP2BJJ, HS2-ZV6P0D).
+const notificationBadgePalette = {
+  fill: colorVar('--hs-ticket-state-up-next'),
+  foreground: foregroundColorVar('--hs-ticket-state-up-next-on'),
+};
+
 function workspaceModeChoices(
   count: number,
   settingsCount: number,
@@ -182,6 +189,8 @@ function workspaceModeChoices(
       .filter(({ value }) => viewModeShown(value))
       .map(({ value, label, icon, iconName }): SegmentedControlChoice<WorkspaceViewMode> => {
         const badge = value === 'notifications' ? count : value === 'settings' ? settingsCount : 0,
+          // Settings keeps the app's own corner count until HS2-H4SNMW moves it onto Kerf's badge.
+          appBadge = value === 'settings' ? badge : 0,
           live = value === 'workers' ? workers : undefined,
           // Settings counts pairing requests waiting for approval (HS2-BZHMEV).
           pending = badge ? (value === 'settings' ? `, ${pairingRequestsLabel(badge)}` : `, ${badge} pending`) : '';
@@ -190,12 +199,13 @@ function workspaceModeChoices(
           label: `${label} View${pending}${live ? `, ${live.live} live` : ''}`,
           title: live ? workersLiveTitle(live) : `${label} view`,
           ...(live ? { badge: live.live, badgeTone: 'info' } : {}),
+          ...(value === 'notifications' && badge > 0 ? { badge, badgePalette: notificationBadgePalette } : {}),
           content: (
             <span class="view-mode-switcher__content">
               <LucideIcon icon={icon} name={iconName} />
-              {badge > 0 && (
+              {appBadge > 0 && (
                 <span class="view-mode-switcher__badge" aria-hidden="true">
-                  {badge > 99 ? '99+' : badge}
+                  {appBadge > 99 ? '99+' : appBadge}
                 </span>
               )}
             </span>

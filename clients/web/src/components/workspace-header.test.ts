@@ -132,11 +132,18 @@ describe('WorkspaceHeader', () => {
   it.each([0, 7, 120])('preserves the full accessible notification count %s and clamped badge', (count) => {
     const markup = String(WorkspaceControls({ mode: 'notifications', notificationCount: count }));
     expect(markup).toContain(`aria-label="Notifications View${count ? `, ${count} pending` : ''}"`);
-    if (count)
-      expect(markup).toContain(
-        `class="view-mode-switcher__badge" aria-hidden="true">${count > 99 ? '99+' : count}</span>`,
+    const button = /<button[^>]*data-segment-value="notifications"[^>]*>[\s\S]*?<\/button>/.exec(markup)?.[0] ?? '';
+    // Kerf's choice badge with the up-next palette replaces the app's corner span (HS2-ZV6P0D).
+    expect(button).not.toContain('view-mode-switcher__badge');
+    if (count) {
+      expect(button).toMatch(
+        new RegExp(
+          `data-component="badge"[^>]*data-placement="corner"[^>]*aria-hidden="true">${count > 99 ? '99\\+' : count}</span>`,
+        ),
       );
-    else expect(markup).not.toContain('view-mode-switcher__badge');
+      expect(button).toContain('var(--hs-ticket-state-up-next)');
+      expect(button).toContain('var(--hs-ticket-state-up-next-on)');
+    } else expect(button).not.toContain('data-component="badge"');
   });
 
   it.each([0, 1, 3, 120])(
@@ -482,7 +489,7 @@ describe('WorkspaceHeader', () => {
     expect(markup).not.toContain('aria-label="Date and time helper"');
     expect(markup).not.toContain('aria-label="Search syntax"');
     expect(markup).toContain('aria-label="Notifications View, 7 pending"');
-    expect(markup).toContain('class="view-mode-switcher__badge" aria-hidden="true">7</span>');
+    expect(markup).toMatch(/data-placement="corner"[^>]*aria-hidden="true">7<\/span>/);
     expect(markup.match(/data-action="set-view-mode"/g)).toHaveLength(5);
     expect(markup).not.toContain('data-workspace-search="true"');
   });

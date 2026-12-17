@@ -5108,14 +5108,18 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
     idleViewIcon = header.getByRole('button', { name: 'Columns View' }),
     quietIconColor = await idleViewIcon.evaluate((node) => getComputedStyle(node).color);
   expect(await sortIcon.evaluate((node) => getComputedStyle(node).color)).toBe(quietIconColor);
-  const notificationBadge = header.locator('.view-mode-switcher__badge');
+  // Kerf's choice badge owns the count's geometry; the app supplies the up-next palette (HS2-ZV6P0D).
+  const notificationBadge = header
+    .getByRole('button', { name: /Notifications View/ })
+    .locator('[data-component="badge"]');
   await expect(notificationBadge).toHaveText('2');
-  await expect(notificationBadge).toHaveCSS('font-size', '10px');
-  await expect(notificationBadge).toHaveCSS('padding', '1px 5px');
   await expect(notificationBadge).toHaveCSS('background-color', 'rgb(255, 204, 0)');
+  await expect(notificationBadge).toHaveCSS('color', 'rgb(26, 26, 26)');
   const badgeBounds = await notificationBadge.boundingBox();
   const bellBounds = await header.locator('.view-mode-switcher [data-lucide="bell"]').boundingBox();
-  expect(badgeBounds!.y + badgeBounds!.height).toBeLessThanOrEqual(bellBounds!.y + 2);
+  // Kerf's corner placement, shared with the Workers count: over the bell's upper-right corner.
+  expect(badgeBounds!.y + badgeBounds!.height).toBeLessThanOrEqual(bellBounds!.y + bellBounds!.height / 2);
+  expect(badgeBounds!.x + badgeBounds!.width / 2).toBeGreaterThanOrEqual(bellBounds!.x + bellBounds!.width / 2);
   await expect(header.getByRole('group', { name: 'View mode', exact: true })).toHaveAttribute(
     'data-component',
     'segmented-control',
@@ -5301,7 +5305,8 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   await header.getByRole('button', { name: 'List View' }).click();
   await expect(page.getByRole('listbox', { name: 'Workspace tickets' })).toBeVisible();
   await page.setViewportSize({ width: 760, height: 900 });
-  await expect(notificationBadge).toHaveCSS('font-size', '10px');
+  await expect(notificationBadge).toHaveText('2');
+  await expect(notificationBadge).toHaveCSS('background-color', 'rgb(255, 204, 0)');
   await page.screenshot({ path: 'target/visual-captures/hs2-rza0h3-semantic-tokens-narrow.png', fullPage: true });
 });
 
@@ -5319,7 +5324,7 @@ test('connects WorkspaceHeader notifications, actions, reset and badge count acr
   for (const mode of ['Notifications', 'Columns', 'Settings', 'List', 'Notifications']) {
     await demo.getByRole('button', { name: new RegExp(`^${mode} View`) }).click();
     await expect(notifications).toHaveAccessibleName('Notifications View, 2 pending');
-    await expect(notifications.locator('.view-mode-switcher__badge')).toHaveText('2');
+    await expect(notifications.locator('[data-component="badge"]')).toHaveText('2');
     await expect(center).toHaveCount(mode === 'Notifications' ? 1 : 0);
     await expect(demo.locator('[data-component="ticket-board"]')).toHaveCount(mode === 'Columns' ? 1 : 0);
   }
@@ -5344,7 +5349,7 @@ test('connects WorkspaceHeader notifications, actions, reset and badge count acr
   await expect(command.locator('[data-lucide="x"]')).toBeVisible();
   await expect(pending).toHaveCount(0);
   await expect(notifications).toHaveAccessibleName('Notifications View');
-  await expect(notifications.locator('.view-mode-switcher__badge')).toHaveCount(0);
+  await expect(notifications.locator('[data-component="badge"]')).toHaveCount(0);
   await demo.getByRole('button', { name: 'List View', exact: true }).click();
   await expect(demo.getByRole('listbox', { name: 'Workspace tickets' })).toBeVisible();
   await notifications.click();
@@ -5362,7 +5367,7 @@ test('connects WorkspaceHeader notifications, actions, reset and badge count acr
   await read.getByRole('button', { name: 'Deny', exact: true }).click();
   await expect(pending).toHaveCount(0);
   await expect(center.locator('[data-resolved="true"]')).toHaveCount(3);
-  await expect(notifications.locator('.view-mode-switcher__badge')).toHaveCount(0);
+  await expect(notifications.locator('[data-component="badge"]')).toHaveCount(0);
   await demo.screenshot({ path: 'target/visual-captures/hs2-y70mjy-history-narrow.png', animations: 'disabled' });
   await demo.getByRole('button', { name: 'Reset Notifications', exact: true }).click();
   await expect(pending).toHaveCount(2);

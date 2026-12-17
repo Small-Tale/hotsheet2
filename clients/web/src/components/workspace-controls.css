@@ -59,7 +59,8 @@
   display: inline-flex;
   align-items: center;
 }
-/* App-owned notification count badge at the icon corner (HS2-X9EMBF geometry); SegmentedControl has no badge slot. */
+/* App-owned Settings pairing count at the icon corner (HS2-X9EMBF geometry, HS2-BZHMEV). Notifications
+   uses Kerf's choice badge (HS2-ZV6P0D); HS2-H4SNMW moves this one too and deletes the rule. */
 .view-mode-switcher__badge {
   position: absolute;
   top: remify(-12px);

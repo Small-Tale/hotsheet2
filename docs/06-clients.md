@@ -4800,7 +4800,9 @@ project's drive connections. If one project's permission endpoint is unavailable
 unverified prompt disappears without recording a decision; other projects still reconcile,
 and a live request returns at that project's next reconnect or permission event
 (HS2-4M6H99). The main segmented control
-reflects only the selected project's pending count, while every project tab keeps its own badge; a non-modal
+reflects only the selected project's pending count, while every project tab keeps its own badge. The
+count is Kerf's choice corner badge in the up-next fill with its paired dark text in both color
+schemes (`badgePalette`, KF-WP2BJJ, HS2-ZV6P0D); a non-modal
 popup can still surface an urgent request even when another project is selected. When a
 phone-width project sidebar is open, the permission popup stays above the sidebar, fits
 inside the viewport, and keeps its identity, command, and decision controls reachable;

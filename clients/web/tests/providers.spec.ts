@@ -41232,7 +41232,7 @@ test('scopes the notification center, navigation counts, and header badge to the
   const notifications = page.getByRole('button', { name: /Notifications View/ });
   await expect(notifications).toHaveAccessibleName('Notifications View, 1 pending');
   // HS2-Z6WW8P: the count stays dark on the always-yellow up-next fill in both color schemes.
-  const badge = notifications.locator('.view-mode-switcher__badge');
+  const badge = notifications.locator('[data-component="badge"]');
   for (const colorScheme of ['dark', 'light'] as const) {
     await page.emulateMedia({ colorScheme });
     await expect(badge).toHaveText('1');

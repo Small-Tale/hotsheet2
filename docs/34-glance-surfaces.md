@@ -655,9 +655,11 @@ HS2-GAJSX9:
 - `KF-0QJ2K3`: PagedView, swipeable panes with bottom-floating page dots (HS2-EZSQDF). A styled
   `wa-carousel` is not a substitute; it also sits behind the Web Awesome license decision.
 - `KF-HDQTVV`: a count badge on `ToolbarControlGroup` buttons. `KF-170258` adds the same public badge
-  to a `SegmentedControl` choice and HS2-FV0TC8 uses it on Workers. The Notifications and Settings
-  choices keep their existing paired colors. HS2-ZV6P0D tracks adopting the public badge for Notifications
-  and retiring the shared hand-positioned count styling once its uses can migrate.
+  to a `SegmentedControl` choice and HS2-FV0TC8 uses it on Workers. `KF-WP2BJJ` (Kerf beta.161) adds
+  `badgePalette`, a paired fill and text color; HS2-ZV6P0D moves the Notifications count onto it with
+  the up-next fill and its dark text, so its paint is unchanged in both schemes. The Settings
+  pairing count is the last use of the hand-positioned count styling; HS2-H4SNMW moves it and
+  deletes that styling.
 
 ## 34.11 Ticket map
 
