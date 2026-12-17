@@ -235,3 +235,108 @@ fn hs2_qr1k8r_a_conflict_starts_exactly_one_session_that_receives_the_prompt() {
     let prompts = std::fs::read_to_string(&received).unwrap();
     assert_eq!(prompts.matches("\n----\n").count(), 2, "{prompts}");
 }
+
+/// A store with a bare remote; the first server pass publishes it.
+fn remote_backed_store(dir: &Path) -> (FsStore, std::path::PathBuf) {
+    let remote = dir.join("remote.git");
+    git(
+        dir,
+        &["init", "--quiet", "--bare", remote.to_str().unwrap()],
+    );
+    let store_root = dir.join("tickets.hs2");
+    let store = FsStore::init_git(&store_root, &StoreMetadata::new("HS")).unwrap();
+    git(&store_root, &["config", "user.name", "Sync Test"]);
+    git(&store_root, &["config", "user.email", "sync@test.invalid"]);
+    git(
+        &store_root,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    (store, store_root)
+}
+
+/// A peer and the store rewrite one plain file differently, so the next pass conflicts.
+fn make_conflict(dir: &Path, store_root: &Path) {
+    let remote = dir.join("remote.git");
+    let peer = dir.join("peer");
+    git(
+        dir,
+        &[
+            "clone",
+            "--quiet",
+            remote.to_str().unwrap(),
+            peer.to_str().unwrap(),
+        ],
+    );
+    git(&peer, &["config", "user.name", "Peer"]);
+    git(&peer, &["config", "user.email", "peer@test.invalid"]);
+    std::fs::write(peer.join("shared.txt"), "peer body\n").unwrap();
+    git(&peer, &["add", "-A"]);
+    git(&peer, &["commit", "--quiet", "-m", "peer"]);
+    git(&peer, &["push", "--quiet"]);
+    std::fs::write(store_root.join("shared.txt"), "local body\n").unwrap();
+    git(store_root, &["add", "-A"]);
+    git(store_root, &["commit", "--quiet", "-m", "local"]);
+}
+
+/// HS2-1Z67QQ: a store no checkout links is asked about as its own project. In `session`
+/// mode with no push-capable AI terminal running, nothing starts and the record says why;
+/// in `start` mode with no configured AI tool, nothing starts and the record names the
+/// missing setting. Neither path runs an AI tool.
+#[test]
+fn hs2_1z67qq_an_unlinked_store_records_why_no_ai_was_reached() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, store_root) = remote_backed_store(dir.path());
+    let settings = hotsheet_ticketing::Settings::for_project(&store_root);
+    settings
+        .set(
+            hotsheet_ticketing::sync_ai::ASK_AI_SETTING,
+            serde_json::json!("session"),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    // No checkout registry entry links this store, and no plugin directory offers a tool.
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_machine_home(dir.path().join("machine-home"))
+        .with_plugin_dirs(Vec::new())
+        .with_checkout_registry(dir.path().join("checkouts.json"));
+    assert!(matches!(
+        sync_all(&state)[0].1,
+        SyncReport::Synced { pushed: true, .. }
+    ));
+    make_conflict(dir.path(), &store_root);
+
+    assert_eq!(sync_all(&state)[0].1, SyncReport::Conflict);
+    let session = read_ai_record(&store_root).expect("the session ask is recorded");
+    assert_ne!(session.outcome, AiHelpOutcome::SessionAsked);
+    assert!(session.session.is_none());
+    assert_eq!(
+        session.reason.as_deref(),
+        Some("no AI session is running in this project")
+    );
+    assert!(
+        state.drive_registry().lock().unwrap().list().is_empty(),
+        "session mode never starts a drive"
+    );
+
+    // `start` mode without a configured default AI tool names the missing setting.
+    settings
+        .set(
+            hotsheet_ticketing::sync_ai::ASK_AI_SETTING,
+            serde_json::json!("start"),
+            hotsheet_ticketing::Scope::Shared,
+        )
+        .unwrap();
+    std::fs::remove_file(store_root.join(".git/hotsheet-sync-ai.json")).unwrap();
+    assert_eq!(sync_all(&state)[0].1, SyncReport::Conflict);
+    let start = read_ai_record(&store_root).expect("the start ask is recorded");
+    assert!(start.tool.is_none(), "{start:?}");
+    assert!(
+        start
+            .reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("no default AI tool is configured")),
+        "{start:?}"
+    );
+    assert!(state.drive_registry().lock().unwrap().list().is_empty());
+}
