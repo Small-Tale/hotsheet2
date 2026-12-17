@@ -1107,6 +1107,14 @@ differ per person or per device:
 - **Machine-local preferences** (per-device settings — HS1's `settings.local.json`).
 
 **Where Tier B lives — the rule: on disk, gitignored, index is only a cache.**
+Each kind has one home (HS2-AWTHJE). Ticket read state uses the store overlay below.
+Feedback drafts and UI/view state belong to the client that shows them: the web client's
+workspace session (`clients/web/src/workspace-session.ts`: `feedbackReplies`,
+`feedbackDraft`, views and layout), persisted on desktop through native app-data storage
+and in a browser through its local storage, with staged attachment bytes in the desktop
+and browser draft-file stores (HS2-791W19). The CLI and MCP never write a
+`feedback_draft` note, so no shared file can carry one. Machine-local preferences live in
+`settings.local.json`.
 Local ticket overlays live under `<store>/local/`. Read state lives in
 `local/reads.json`, keyed by ticket ULID. The store's `.gitignore` includes
 `local/`, while the ticket files stay committed. This follows the cardinal principle
@@ -1139,8 +1147,8 @@ maps to exactly one tier:
 | `claimed_by` · `claim_lease_expires_at` · `claim_eta_at` · `worker_label` · `claim_host`                                                                         | A (shared, but expiring) | committed frontmatter — a stale lease is reclaimable, never wedges                                                                                     |
 | `claim_count` · `claim_history`                                                                                                                                  | A (shared, durable)      | committed frontmatter — append-only lifecycle telemetry survives release, expiry, handoff, and repeated claims                                         |
 | **read state** (`last_read_at` / unread)                                                                                                                         | **B (local)**            | `local/reads.json` (gitignored), keyed by ULID                                                                                                         |
-| **feedback drafts** (notes of kind `feedback_draft`)                                                                                                             | **B (local)**            | dropped from the committed file today; overlay persistence is HS2-AWTHJE                                                                               |
-| **UI / view state** (last view, scroll, drawer)                                                                                                                  | **B (local)**            | overlay `local/…` — HS2-AWTHJE                                                                                                                         |
+| **feedback drafts** (notes of kind `feedback_draft`)                                                                                                             | **B (local)**            | the client's workspace session (`feedbackReplies`, `feedbackDraft`); never written by CLI or MCP — HS2-AWTHJE                                          |
+| **UI / view state** (last view, scroll, drawer)                                                                                                                  | **B (local)**            | the client's workspace session and display preferences — HS2-AWTHJE                                                                                    |
 | **machine preferences**                                                                                                                                          | **B (local)**            | `<project-root>/.hotsheet2/settings.local.json` (gitignored, `Scope::Local`); unlike ticket overlays, project settings are not owned by a ticket store |
 | a whole `visibility: local` store                                                                                                                                | C                        | its own git repo, no remote, gitignored from the project                                                                                               |
 
@@ -1148,9 +1156,9 @@ maps to exactly one tier:
 reads/writes gitignored files under `<store>/local/` (adding `local/` to
 `.gitignore` on first write), durable on disk so an index rebuild reconstructs it.
 Its first consumer is **read tracking** (`local/reads.json`; `hotsheet read <slug>`
-marks read, `hotsheet ls` shows an unread `●`). Feedback-draft persistence, UI/view
-state, and machine-pref reconciliation slot into the same overlay next
-(**HS2-AWTHJE**).
+marks read, `hotsheet ls` shows an unread `●`). Feedback drafts and UI/view state stay
+client-owned rather than moving into the overlay, and machine preferences keep
+`settings.local.json` (maintainer decision on **HS2-AWTHJE**, 2026-12-17).
 
 ### 2.11.1 One provider configuration per machine (HS2-1M8E9D, HS2-7QPJ05)
 
