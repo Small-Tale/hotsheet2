@@ -37206,6 +37206,83 @@ components:
             type: string
         speculation:
           $ref: '#/components/schemas/WorkerSpeculation'
+        batches:
+          $ref: '#/components/schemas/WorkerBatches'
+      additionalProperties: false
+    WorkerBatches:
+      description: Batch integration state for the Workers view (HS2-S76HW1); absent until a batch was ever opened.
+      type: object
+      required:
+        - effective_strategy
+        - active
+      properties:
+        effective_strategy:
+          $ref: '#/components/schemas/IntegrationStrategyName'
+        breaker_tripped:
+          description: Present while the circuit breaker is tripped.
+          type: object
+          required:
+            - at
+            - reason
+          properties:
+            at:
+              description: Unix seconds.
+              type: integer
+            reason:
+              type: string
+          additionalProperties: false
+        active:
+          description: Batches whose tickets are not all done, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkerBatch'
+      additionalProperties: false
+    WorkerBatch:
+      type: object
+      required:
+        - id
+        - state
+        - opened_at
+        - members
+      properties:
+        id:
+          type: string
+        state:
+          type: string
+          enum:
+            - integrating
+            - aborted
+            - ci
+            - green
+            - red
+            - promoted
+            - restaged
+        opened_at:
+          description: Unix seconds.
+          type: integer
+        members:
+          type: array
+          items:
+            type: object
+            required:
+              - ticket
+              - slug
+            properties:
+              ticket:
+                $ref: '#/components/schemas/WorkerTicketRef'
+              slug:
+                type: string
+            additionalProperties: false
+        run:
+          description: The covering CI run once the batch was pushed.
+          type: string
+        follow_ups:
+          description: Follow-up bug slugs attributed to a red batch.
+          type: array
+          items:
+            type: string
+        abort_reason:
+          type: string
       additionalProperties: false
     WorkerCadence:
       type: object

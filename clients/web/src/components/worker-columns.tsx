@@ -13,6 +13,7 @@ import { Bot, CircleHelp, UserRound } from 'lucide';
 import type { TicketRow as WireTicketRow } from '../api';
 import { VIEWS_AND_SAVED_VIEWS_TARGETS } from '../interaction-attrs/views-and-saved-views';
 import type { SystemJobColumn } from '../system-jobs';
+import { workerBatchBanners } from '../worker-batches';
 import { provisionalLines } from '../worker-provisional';
 import {
   filterWorkerGroups,
@@ -219,6 +220,14 @@ export function WorkerColumns({
       coverage.sourcesUnknown ||
       coverage.connectionUnknown,
     cadenceViews = currentViews.filter((view) => view.cadence),
+    // HS2-S76HW1: a tripped circuit breaker and every unfinished batch, per source.
+    batchBanners = currentViews.flatMap((view) =>
+      workerBatchBanners(view.batches, (seconds) => new Date(seconds * 1000).toLocaleString()).map((banner) => ({
+        ...banner,
+        key: `${view.source_id}:${banner.key}`,
+        source: view.source_id,
+      })),
+    ),
     // HS2-N8H97X: work built ahead of a prerequisite's CI, on the shared TicketRow orchestration line.
     provisional = provisionalLines(currentViews.map((view) => view.speculation));
   const hasColumns = workers.length > 0 || systems.length > 0;
@@ -241,9 +250,22 @@ export function WorkerColumns({
       role="group"
       aria-label="Project Workers"
     >
-      {(coverageIncomplete || cadenceViews.length > 0 || (hasColumns && workerStatus)) && (
+      {(coverageIncomplete || cadenceViews.length > 0 || batchBanners.length > 0 || (hasColumns && workerStatus)) && (
         <div class="worker-columns__status">
           {coverageIncomplete && <WorkerCoverageSummary coverage={coverage} />}
+          {batchBanners.map((banner) => (
+            <StateBanner
+              tone={banner.tone}
+              title={banner.title}
+              detail={banner.detail}
+              copyLayout="stacked"
+              rootAttributes={{
+                'data-key': banner.key,
+                'data-worker-batch': banner.key,
+                'data-batch-source': banner.source,
+              }}
+            />
+          ))}
           {cadenceViews.map((view) => {
             const cadence = view.cadence!;
             const target = cadence.next_target_at;

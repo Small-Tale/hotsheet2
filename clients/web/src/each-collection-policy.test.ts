@@ -177,7 +177,7 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   // HS2-SXAJFJ: one claim per worker plus at most 128 planned rows measured 12-14 ms per unrelated
   // pass at 4x CPU (3 ms unthrottled); tool steps no longer render the app (HS2-BWXC69).
   'components/worker-columns.tsx#WorkerCard': [1, 'bounded'],
-  'components/worker-columns.tsx#WorkerColumns': [6, 'bounded'],
+  'components/worker-columns.tsx#WorkerColumns': [7, 'bounded'],
   'components/worker-columns.tsx#WorkerCoverageSummary': [1, 'bounded'],
   // HS2-CATASJ: at most one MCP launch notice per installed AI tool.
   'features/hot-sheet-shell.tsx#HotSheetShell': [1, 'bounded'],

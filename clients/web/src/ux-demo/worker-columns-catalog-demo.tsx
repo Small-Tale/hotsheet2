@@ -20,6 +20,13 @@ export function WorkerColumnsCatalogDemo() {
       >
         <DemoWorkerColumns coverage="gaps" />
       </CatalogExample>
+      {/* HS2-S76HW1: a tripped circuit breaker beside a red batch with its CI run and follow-up. */}
+      <CatalogExample
+        label="Batch Integration"
+        viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns batches />
+      </CatalogExample>
       <CatalogExample
         label="System Columns Without Workers"
         viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}

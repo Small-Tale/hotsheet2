@@ -125,6 +125,100 @@ pub struct WorkerView {
     /// (HS2-2SJPCH). Absent when the pool never reserved provisional work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speculation: Option<super::speculation::SpeculationStatus>,
+    /// Batch integration state for the integrator card (HS2-S76HW1). Absent until a batch
+    /// was ever opened, like `coordination status`'s `batches`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batches: Option<WorkerBatches>,
+}
+
+/// The batch facts a worker view shows: the effective strategy, a tripped circuit breaker,
+/// and every unfinished batch (HS2-S76HW1). Ledger internals such as member paths and
+/// completion receipts stay in `coordination batch-status`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerBatches {
+    /// `serial` while the circuit breaker is tripped, else the integrator's strategy.
+    pub effective_strategy: IntegrationStrategy,
+    /// Present while the circuit breaker is tripped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breaker_tripped: Option<WorkerBreakerTrip>,
+    /// Batches whose tickets are not all done, oldest first.
+    pub active: Vec<WorkerBatch>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerBreakerTrip {
+    /// Unix seconds.
+    pub at: i64,
+    pub reason: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerBatch {
+    pub id: String,
+    pub state: super::batch::BatchState,
+    /// Unix seconds.
+    pub opened_at: i64,
+    pub members: Vec<WorkerBatchMember>,
+    /// The covering CI run once the batch was pushed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// Follow-up bug slugs attributed to a red batch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub follow_ups: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abort_reason: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkerBatchMember {
+    pub ticket: TicketRef,
+    pub slug: String,
+}
+
+impl WorkerBatches {
+    /// Project `coordination status`'s batch facts; None when no batch was ever opened.
+    pub fn from_status(status: Option<&super::batch::BatchStatus>) -> Option<Self> {
+        let status = status?;
+        let mut active: Vec<WorkerBatch> = status
+            .active
+            .iter()
+            .map(|batch| WorkerBatch {
+                id: batch.id.clone(),
+                state: batch.state,
+                opened_at: batch.opened_at,
+                members: batch
+                    .tickets
+                    .iter()
+                    .map(|member| WorkerBatchMember {
+                        ticket: member.ticket.clone(),
+                        slug: member.slug.clone(),
+                    })
+                    .collect(),
+                run: batch.run.clone(),
+                follow_ups: batch
+                    .failures
+                    .iter()
+                    .map(|failure| failure.follow_up.clone())
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect(),
+                abort_reason: batch.abort_reason.clone(),
+            })
+            .collect();
+        active.sort_by(|a, b| a.opened_at.cmp(&b.opened_at).then_with(|| a.id.cmp(&b.id)));
+        Some(Self {
+            effective_strategy: status.effective_strategy,
+            breaker_tripped: status
+                .breaker
+                .tripped
+                .as_ref()
+                .map(|trip| WorkerBreakerTrip {
+                    at: trip.at,
+                    reason: trip.reason.clone(),
+                }),
+            active,
+        })
+    }
 }
 
 impl WorkerView {
@@ -458,6 +552,7 @@ impl WorkerView {
                 .and_then(|batches| batches.cadence.clone()),
             unmatched_tickets: snapshot.unmatched_tickets.clone(),
             speculation: snapshot.speculation.clone(),
+            batches: WorkerBatches::from_status(snapshot.batches.as_ref()),
         }
     }
 }
@@ -781,6 +876,117 @@ mod tests {
             retirement_note: None,
             worktree: None,
         }
+    }
+
+    fn batch_manifest(
+        id: &str,
+        state: &str,
+        opened_at: i64,
+        extra: serde_json::Value,
+    ) -> serde_json::Value {
+        let mut manifest = serde_json::json!({
+            "id": id,
+            "integrator": "integrator-1",
+            "generation": "g1",
+            "state": state,
+            "opened_at": opened_at,
+            "tickets": [
+                {"assignment": "a1", "ticket": {"connection_id": "source-a", "native_id": "1"}, "slug": "HS-1", "source_commit": "c1", "paths": ["src/a.rs"]},
+                {"assignment": "a2", "ticket": {"connection_id": "source-a", "native_id": "2"}, "slug": "HS-2", "source_commit": "c2", "paths": ["src/b.rs"]},
+            ],
+        });
+        manifest
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        manifest
+    }
+
+    #[test]
+    fn hs2_s76hw1_projects_batch_state_without_ledger_internals() {
+        // No batch was ever opened: the view carries no batch section at all.
+        let view = WorkerView::from_snapshot(&snapshot(), 0, &BTreeMap::new(), false);
+        assert_eq!(view.batches, None);
+        assert!(
+            serde_json::to_value(&view)
+                .unwrap()
+                .get("batches")
+                .is_none()
+        );
+
+        let status: super::super::batch::BatchStatus = serde_json::from_value(serde_json::json!({
+            "effective_strategy": "serial",
+            "breaker": {
+                "consecutive_red": 2,
+                "red_since": 100,
+                "tripped": {"at": 200, "reason": "2 consecutive red batches"},
+            },
+            "active": [
+                batch_manifest("b2", "red", 50, serde_json::json!({
+                    "run": "run-9",
+                    "failures": [
+                        {"key": "k1", "follow_up": "HS-9", "suspects": ["HS-1"]},
+                        {"key": "k2", "follow_up": "HS-9"},
+                        {"key": "k3", "follow_up": "HS-8"},
+                    ],
+                })),
+                batch_manifest("b1", "integrating", 10, serde_json::json!({})),
+            ],
+        }))
+        .unwrap();
+        let mut with_batches = snapshot();
+        with_batches.batches = Some(status);
+        let view = WorkerView::from_snapshot(&with_batches, 0, &BTreeMap::new(), false);
+        let batches = view.batches.expect("batch section");
+        assert_eq!(batches.effective_strategy, IntegrationStrategy::Serial);
+        assert_eq!(
+            batches.breaker_tripped,
+            Some(WorkerBreakerTrip {
+                at: 200,
+                reason: "2 consecutive red batches".into()
+            })
+        );
+        // Oldest first; follow-ups deduplicated and sorted; members keep their qualified refs.
+        assert_eq!(
+            batches
+                .active
+                .iter()
+                .map(|b| b.id.as_str())
+                .collect::<Vec<_>>(),
+            ["b1", "b2"]
+        );
+        let red = &batches.active[1];
+        assert_eq!(red.state, super::super::batch::BatchState::Red);
+        assert_eq!(red.run.as_deref(), Some("run-9"));
+        assert_eq!(red.follow_ups, ["HS-8", "HS-9"]);
+        assert_eq!(
+            red.members,
+            [
+                WorkerBatchMember {
+                    ticket: ticket("1"),
+                    slug: "HS-1".into()
+                },
+                WorkerBatchMember {
+                    ticket: ticket("2"),
+                    slug: "HS-2".into()
+                },
+            ]
+        );
+        // Ledger internals (paths, source commits) never reach the worker view.
+        let json = serde_json::to_string(&batches.active).unwrap();
+        assert!(!json.contains("src/a.rs") && !json.contains("source_commit"));
+        // A breaker that is not tripped serializes no trip.
+        let mut quiet = with_batches.batches.clone().unwrap();
+        quiet.breaker.tripped = None;
+        quiet.effective_strategy = IntegrationStrategy::Batch;
+        let projected = WorkerBatches::from_status(Some(&quiet)).unwrap();
+        assert_eq!(projected.breaker_tripped, None);
+        assert!(
+            serde_json::to_value(&projected)
+                .unwrap()
+                .get("breaker_tripped")
+                .is_none()
+        );
     }
 
     #[test]

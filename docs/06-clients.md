@@ -572,6 +572,12 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   The target is an escalation cue: a red or unverified staged SHA never promotes.
   Policy and batch events use the existing worker-view cursor; target time comparison
   does not issue fixed-interval requests. Older servers omit the cadence summary.
+  Once a source has a batch ledger, the Workers status region shows a warning banner
+  while its circuit breaker is tripped (when, why, and that integration falls back to
+  one ticket at a time) and one banner per unfinished batch with its state, member
+  slugs, CI run, attributed follow-ups, and abort reason (HS2-S76HW1). The worker view
+  and MCP `hotsheet_workers` carry the same `batches` member; older servers omit it,
+  and a malformed member hides only the banners.
   A worker card that states ticket preferences adds outline chips for each filter,
   strict filters first (`only: glance`, `avoid: T2`, `prefer: bug`), a line for its
   pending request (`Requested HS2-…`) or the authority's refusal with its reason and

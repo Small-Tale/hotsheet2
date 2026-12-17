@@ -1,6 +1,7 @@
 import type { TicketRow } from './api';
 import type { WorkspaceSort, WorkspaceSortDirection } from './components/workspace-header';
 import { ServerResponseShapeError } from './server-response-parsers';
+import { parseWorkerBatches, type WorkerBatches } from './worker-batches';
 import { parseWorkerSpeculation, type WorkerSpeculation } from './worker-provisional';
 import { compareWorkspaceTickets } from './workspace-ticket-sort';
 
@@ -111,6 +112,8 @@ export interface WorkerView {
   cadence?: WorkerCadence;
   /** HS2-N8H97X: provisional assignments (HS2-2SJPCH); absent when the pool never reserved any. */
   speculation?: WorkerSpeculation;
+  /** HS2-S76HW1: batch integration state; absent until a batch was ever opened, or when malformed. */
+  batches?: WorkerBatches;
   /**
    * Expired workers that hold no assignment, claim, plan entry or live connection (HS2-V9BXWF). The
    * default view hides them and reports only this count; an `include_past` read lists them in
@@ -362,6 +365,11 @@ export function parseWorkerView(value: unknown): WorkerView {
     ...(item.cadence === undefined ? {} : { cadence: cadence(item.cadence) }),
     // Read leniently: a malformed speculation member never makes the Workers view unavailable.
     ...(item.speculation === undefined ? {} : { speculation: parseWorkerSpeculation(item.speculation) }),
+    // Read leniently too (HS2-S76HW1): malformed batch facts only hide the batch banners.
+    ...(() => {
+      const batches = parseWorkerBatches(item.batches);
+      return batches ? { batches } : {};
+    })(),
     // Read leniently like speculation: an unusable count only hides the past-workers control.
     ...(Number.isSafeInteger(item.past_workers) && (item.past_workers as number) >= 0
       ? { past_workers: item.past_workers as number }

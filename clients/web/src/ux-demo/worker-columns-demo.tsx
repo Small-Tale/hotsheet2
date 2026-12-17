@@ -114,10 +114,13 @@ export function DemoWorkerColumns({
   layout = 'grid',
   coverage = 'complete',
   showWorkers = true,
+  batches = false,
 }: {
   layout?: 'grid' | 'paged';
   coverage?: 'complete' | 'gaps';
   showWorkers?: boolean;
+  /** HS2-S76HW1: a tripped breaker and a red batch in the status region. */
+  batches?: boolean;
 }) {
   const originals = collectionTickets.value.slice(0, 4),
     rows = originals.map(demoTicket);
@@ -145,6 +148,28 @@ export function DemoWorkerColumns({
     uncovered_sources: coverage === 'gaps' ? DEMO_COVERAGE_GAPS.map((gap) => gap.connection_id) : [],
     ...(coverage === 'gaps' ? { coverage_gaps: DEMO_COVERAGE_GAPS } : {}),
     connection_coverage: true,
+    ...(batches && rows[0] && rows[1]
+      ? {
+          batches: {
+            effective_strategy: 'serial',
+            breaker_tripped: { at: 1_766_000_200, reason: 'two consecutive red batches' },
+            active: [
+              {
+                id: 'demo-batch',
+                state: 'red' as const,
+                opened_at: 1_766_000_000,
+                members: [rows[0], rows[1]].map((row) => ({
+                  ticket: { connection_id: 'demo', native_id: row.native_id },
+                  slug: row.slug,
+                })),
+                run: '50000000001',
+                follow_ups: ['HS2-DEMO9'],
+                abort_reason: null,
+              },
+            ],
+          },
+        }
+      : {}),
     // HS2-N8H97X: Codex B's ticket was built ahead of the integrator's ticket, whose CI failed.
     ...(rows[0] && rows[1]
       ? {

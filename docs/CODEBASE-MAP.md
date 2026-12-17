@@ -1894,6 +1894,9 @@ event-driven Workers stream and watch policy-file changes; the headless `batch-s
 uses the same projection. `clients/web/src/components/worker-columns.tsx` displays
 the source-scoped goal without network polling. Promotion still goes through the
 exact-SHA and fast-forward guard in `integration-batch.mjs`.
+HS2-S76HW1 projects batch state into `WorkerView.batches` (`worker_view.rs`);
+`clients/web/src/worker-batches.ts` parses it leniently and derives the breaker and
+per-batch `StateBanner`s that `worker-columns.tsx` shows in the Workers status region.
 `speculation.rs` owns provisional assignments (HS2-2SJPCH): the `speculation.json`
 ledger beside the pool (own `version: 1`, written under `state.lock`, no pool schema
 bump), the provisional, confirmed, at-risk and reopened transitions with their

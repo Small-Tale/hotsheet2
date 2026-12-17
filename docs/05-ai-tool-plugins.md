@@ -4011,6 +4011,11 @@ write interrupted between the two files. `coordination capabilities` reports
 integrator uses only an executable that reports it. `coordination batch-status` prints the ledger. `status` and `next` report
 `batches` (effective strategy, breaker, and batches whose tickets are not all done)
 once a ledger exists, and the ledger takes part in the snapshot cursor.
+The worker view (`GET /checkouts/{id}/workers`, MCP `hotsheet_workers`) projects the
+same facts as `batches`: the effective strategy, the tripped breaker's time and reason,
+and each unfinished batch's id, state, members (qualified ticket and slug), CI run,
+follow-ups and abort reason, without ledger internals such as paths, commits or
+generations (HS2-S76HW1).
 `scripts/main-integration-window.mjs` reads pool schemas 3 through 9, including
 HS2-6WFCZR's schema nine (HS2-JBAD2Z).
 
