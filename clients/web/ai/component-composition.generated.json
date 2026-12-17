@@ -4282,6 +4282,74 @@
       }
     },
     {
+      "key": "hotsheet-web:integration-policy-settings",
+      "package": "hotsheet-web",
+      "id": "integration-policy-settings",
+      "name": "IntegrationPolicySettings",
+      "kind": "component",
+      "purpose": "Project integration default and allowed modes, with Allow, Make Default and Withdraw through the shared integration-strategy route.",
+      "publicExports": [
+        {
+          "name": "IntegrationPolicySettings"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/integration-policy-settings.tsx"
+      ],
+      "source": "src/components/integration-policy-settings.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": "development-strategy-settings__integration",
+        "publicClasses": [
+          "development-strategy-settings__integration"
+        ],
+        "publicTokens": [],
+        "placeableClasses": [
+          "development-strategy-settings__integration"
+        ]
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/integration-policy-settings.tsx",
+        "composition": "src/components/integration-policy-settings.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:job-details-body",
       "package": "hotsheet-web",
       "id": "job-details-body",

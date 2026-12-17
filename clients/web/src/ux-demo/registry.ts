@@ -66,6 +66,7 @@ import { demoModule as hostResourceSummary } from './host-resource-summary-demo'
 import { demoModule as hostStatsPage } from './host-stats-page-demo';
 import { demoModule as hs1MigrationBanner } from './hs1-migration-banner-demo';
 import { demoModule as inputDialogs } from './input-dialogs-demo';
+import { demoModule as integrationPolicySettings } from './integration-policy-settings-demo';
 import { demoModule as jobInspector } from './job-inspector-demo';
 import { demoModule as jobSummary } from './job-summary-demo';
 import { demoModule as jobs } from './jobs-demo';
@@ -324,6 +325,7 @@ export const demoModules: readonly DemoModule[] = [
   accountsSettings,
   settingsWorkspace,
   developmentStrategySettings,
+  integrationPolicySettings,
   trashSettings,
   terminalMemorySettings,
   permissionRulesSettings,

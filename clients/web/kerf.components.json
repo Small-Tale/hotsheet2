@@ -10897,6 +10897,69 @@
       }
     },
     {
+      "id": "integration-policy-settings",
+      "name": "IntegrationPolicySettings",
+      "kind": "component",
+      "purpose": "Project integration default and allowed modes, with Allow, Make Default and Withdraw through the shared integration-strategy route.",
+      "source": "src/components/integration-policy-settings.tsx",
+      "publicExports": [
+        {
+          "name": "IntegrationPolicySettings"
+        }
+      ],
+      "sourceLinks": ["src/components/integration-policy-settings.tsx"],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": "development-strategy-settings__integration",
+        "publicClasses": ["development-strategy-settings__integration"],
+        "publicTokens": [],
+        "placeableClasses": ["development-strategy-settings__integration"]
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/integration-policy-settings.tsx",
+        "composition": "src/components/integration-policy-settings.tsx"
+      },
+      "selection": {
+        "useWhen": ["Hot Sheet project settings must show and edit the shared integration-strategy policy."],
+        "avoidWhen": ["The interaction does not need the project integration policy."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "keyboard-settings",
       "name": "KeyboardSettings",
       "kind": "component",

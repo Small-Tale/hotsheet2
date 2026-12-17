@@ -1399,6 +1399,29 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "integration-policy-settings",
+      "name": "IntegrationPolicySettings",
+      "kind": "component",
+      "purpose": "Project integration default and allowed modes, with Allow, Make Default and Withdraw through the shared integration-strategy route.",
+      "useWhen": [
+        "Hot Sheet project settings must show and edit the shared integration-strategy policy."
+      ],
+      "avoidWhen": [
+        "The interaction does not need the project integration policy."
+      ],
+      "publicClasses": [
+        "development-strategy-settings__integration"
+      ],
+      "publicTokens": [],
+      "source": "src/components/integration-policy-settings.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "job-details-body",
       "name": "JobDetailsBody",
       "kind": "composition",

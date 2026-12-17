@@ -46,6 +46,7 @@ import {
   type GuidanceRulePreview,
   type GuidanceSourceReview,
   type GuidanceSourceUpdate,
+  type IntegrationStrategyPolicy,
   type IntegrationStrategyReport,
   type Note,
   type NoteDoctorReport,
@@ -108,6 +109,14 @@ import {
   requiredIntegration,
   selectDevelopmentStrategy,
 } from '../components/development-strategy-settings-interactions';
+import {
+  allowIntegrationWith,
+  changeIntegrationAllowField,
+  type IntegrationAllowDraft,
+  integrationAllowDraft,
+  withIntegrationDefault,
+  withoutIntegration,
+} from '../components/integration-policy-interactions';
 import { jobInspectorPanel } from '../components/job-inspector';
 import { LiveCiContextMenu, type LiveCiMenuState } from '../components/live-ci-context-menu';
 import { wireLiveCiMenu } from '../components/live-ci-menu-interactions';
@@ -607,6 +616,10 @@ export async function startHotSheetWebClient(
     developmentDrafts = signal<Record<string, DevelopmentStrategyDraft | undefined>>({}),
     // HS2-XKRY3K: the draft from before the open custom strategy dialog, restored by its Cancel.
     developmentCustomDialogs = signal<Partial<Record<string, DevelopmentStrategyDraft>>>({}),
+    // HS2-NJZ495: the integration policy section's open Allow dialog, write in flight and last refusal.
+    integrationAllowDrafts = signal<Partial<Record<string, IntegrationAllowDraft>>>({}),
+    integrationBusy = signal<Partial<Record<string, boolean>>>({}),
+    integrationMessages = signal<Partial<Record<string, string>>>({}),
     developmentMessages = signal<Record<string, string>>({}),
     developmentLoading = signal<Record<string, boolean>>({}),
     developmentSaving = signal<Record<string, boolean>>({}),
@@ -2763,6 +2776,103 @@ export async function startHotSheetWebClient(
           : changeDevelopmentStrategyField(draft, field, value),
     };
     developmentMessages.value = { ...developmentMessages.value, [current.id]: '' };
+  }
+  /**
+   * Write one integration-policy change (HS2-NJZ495) through the same revision-checked PUT as the
+   * strategy allowance: build the next policy from the read one, save it, and show the outcome. A
+   * refusal or a concurrent change (412) keeps the message beside the section and re-reads the policy.
+   */
+  async function writeIntegrationPolicy(
+    build: (policy: IntegrationStrategyPolicy) => IntegrationStrategyPolicy,
+    success: string,
+    after?: () => void,
+  ): Promise<boolean> {
+    const current = project();
+    if (!current) return false;
+    const id = current.id,
+      report = integrationReports.value[id];
+    if (!report || integrationBusy.value[id]) return false;
+    const api = new Api(current.apiPath, '');
+    integrationBusy.value = { ...integrationBusy.value, [id]: true };
+    integrationMessages.value = { ...integrationMessages.value, [id]: '' };
+    try {
+      const saved = await api.saveIntegrationStrategies(id, build(report.policy), report.revision);
+      integrationReports.value = { ...integrationReports.value, [id]: saved };
+      after?.();
+      showToast(success);
+      return true;
+    } catch (error) {
+      // HS2-NK2F6K: a concurrent change answers 412; the re-read below shows the current policy.
+      const text =
+        error instanceof ApiHttpError && error.status === 412
+          ? 'Another change to the integration policy was saved first. The modes below are current; try again.'
+          : errorText(error);
+      integrationMessages.value = { ...integrationMessages.value, [id]: text };
+      void api.integrationStrategies(id).then(
+        (fresh) => {
+          integrationReports.value = { ...integrationReports.value, [id]: fresh };
+        },
+        () => undefined,
+      );
+      return false;
+    } finally {
+      integrationBusy.value = { ...integrationBusy.value, [id]: false };
+    }
+  }
+  function openIntegrationAllow(mode: string) {
+    const current = project();
+    if (!current || (mode !== 'batch' && mode !== 'ci-staged')) return;
+    integrationMessages.value = { ...integrationMessages.value, [current.id]: '' };
+    integrationAllowDrafts.value = { ...integrationAllowDrafts.value, [current.id]: integrationAllowDraft(mode) };
+  }
+  function updateIntegrationAllowField(field: string, value: string) {
+    const current = project(),
+      draft = current && integrationAllowDrafts.value[current.id];
+    if (!current || !draft) return;
+    integrationAllowDrafts.value = {
+      ...integrationAllowDrafts.value,
+      [current.id]: changeIntegrationAllowField(draft, field, value),
+    };
+    // A refusal describes the fields as they were; editing one clears it.
+    integrationMessages.value = { ...integrationMessages.value, [current.id]: '' };
+  }
+  function cancelIntegrationAllow() {
+    const current = project();
+    if (!current || integrationBusy.value[current.id]) return;
+    integrationAllowDrafts.value = { ...integrationAllowDrafts.value, [current.id]: undefined };
+    integrationMessages.value = { ...integrationMessages.value, [current.id]: '' };
+  }
+  async function saveIntegrationAllow() {
+    const current = project(),
+      draft = current && integrationAllowDrafts.value[current.id];
+    if (!current || !draft) return;
+    const id = current.id;
+    await writeIntegrationPolicy(
+      (policy) => allowIntegrationWith(policy, draft),
+      `${INTEGRATION_LABELS[draft.strategy]} integration allowed.`,
+      () => {
+        integrationAllowDrafts.value = { ...integrationAllowDrafts.value, [id]: undefined };
+      },
+    );
+  }
+  async function makeIntegrationDefault(mode: string) {
+    if (mode !== 'serial' && mode !== 'batch' && mode !== 'ci-staged') return;
+    await writeIntegrationPolicy(
+      (policy) => withIntegrationDefault(policy, mode),
+      `${INTEGRATION_LABELS[mode]} is now the project's default integration.`,
+    );
+  }
+  async function withdrawIntegration(mode: string) {
+    const current = project();
+    if (!current || (mode !== 'batch' && mode !== 'ci-staged')) return;
+    const label = INTEGRATION_LABELS[mode];
+    const confirmed = await confirmation.request({
+      title: `Withdraw ${label} integration?`,
+      message: `Development strategies and integrators can no longer choose ${label} for this project. A running integrator keeps its strategy until it restarts.`,
+      confirmLabel: 'Withdraw',
+    });
+    if (!confirmed) return;
+    await writeIntegrationPolicy((policy) => withoutIntegration(policy, mode), `${label} integration withdrawn.`);
   }
   /** Open the custom strategy dialog over the current draft (HS2-XKRY3K). */
   function openDevelopmentCustom() {
@@ -7345,6 +7455,11 @@ export async function startHotSheetWebClient(
         saving: developmentSaving.value[projectId] ?? false,
         message: developmentMessages.value[projectId] ?? '',
         customDialog: developmentCustomDialogs.value[projectId] !== undefined,
+        integrationEdit: {
+          busy: integrationBusy.value[projectId] ?? false,
+          message: integrationMessages.value[projectId] ?? '',
+          allow: integrationAllowDrafts.value[projectId],
+        },
         cadence: currentStream
           ? Object.entries(workerViews.value)
               .filter(([source, view]) => sourceIds.has(source) && view.cadence)
@@ -9810,6 +9925,12 @@ export async function startHotSheetWebClient(
     saveDevelopmentStrategy,
     openDevelopmentCustom,
     cancelDevelopmentCustom,
+    openIntegrationAllow,
+    updateIntegrationAllowField,
+    cancelIntegrationAllow,
+    saveIntegrationAllow,
+    makeIntegrationDefault,
+    withdrawIntegration,
     refreshProviderConnections,
     refreshTerminalSettings,
     terminalLimitsSettings,

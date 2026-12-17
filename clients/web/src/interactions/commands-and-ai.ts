@@ -58,6 +58,7 @@ import {
   COMMANDS_AND_AI_ACTIONS,
   COMMANDS_AND_AI_TARGETS,
   DEVELOPMENT_CUSTOM_DIALOG,
+  INTEGRATION_ALLOW_DIALOG,
 } from '../interaction-attrs/commands-and-ai';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
@@ -244,6 +245,12 @@ export interface CommandAndAiInteractionsDependencies {
   readonly saveDevelopmentStrategy?: () => Promise<void>;
   readonly openDevelopmentCustom?: () => void;
   readonly cancelDevelopmentCustom?: () => void;
+  readonly openIntegrationAllow?: (mode: string) => void;
+  readonly updateIntegrationAllowField?: (field: string, value: string) => void;
+  readonly cancelIntegrationAllow?: () => void;
+  readonly saveIntegrationAllow?: () => Promise<void>;
+  readonly makeIntegrationDefault?: (mode: string) => Promise<void>;
+  readonly withdrawIntegration?: (mode: string) => Promise<void>;
   readonly refreshProviderConnections: (current?: Project) => Promise<void>;
   readonly refreshTerminalSettings: (current?: Project) => Promise<void>;
   /** Machine-wide terminal limits (HS2-Y5DYC0); optional so focused harnesses can omit them. */
@@ -430,6 +437,12 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     saveDevelopmentStrategy,
     openDevelopmentCustom,
     cancelDevelopmentCustom,
+    openIntegrationAllow,
+    updateIntegrationAllowField,
+    cancelIntegrationAllow,
+    saveIntegrationAllow,
+    makeIntegrationDefault,
+    withdrawIntegration,
     refreshProviderConnections,
     refreshTerminalSettings,
     terminalLimitsSettings,
@@ -1303,6 +1316,51 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     delegate(document.body, 'kui-request-close', DEVELOPMENT_CUSTOM_DIALOG.selector, (event) => {
       event.preventDefault();
       cancelDevelopmentCustom?.();
+    }),
+  );
+  // HS2-NJZ495: the integration policy rows name their mode; the Allow dialog's fields update its draft.
+  const integrationMode = (target: Element) =>
+    target.closest<HTMLElement>('[data-integration-mode-action]')?.dataset.integrationModeAction ?? '';
+  lifetime.add(
+    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.allowIntegrationMode.selector, (_event, target) => {
+      openIntegrationAllow?.(integrationMode(target));
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.makeIntegrationDefault.selector, (_event, target) => {
+      void makeIntegrationDefault?.(integrationMode(target));
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.withdrawIntegrationMode.selector, (_event, target) => {
+      void withdrawIntegration?.(integrationMode(target));
+    }),
+  );
+  lifetime.add(
+    delegate(
+      document.body,
+      'change',
+      `${INTEGRATION_ALLOW_DIALOG.selector} [name^="integration-allow-"]`,
+      (_event, target) => {
+        const control = target as HTMLInputElement;
+        updateIntegrationAllowField?.(control.name.slice('integration-allow-'.length), control.value);
+      },
+    ),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.cancelIntegrationAllow.selector, () => {
+      cancelIntegrationAllow?.();
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.saveIntegrationAllow.selector, () => {
+      void saveIntegrationAllow?.();
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'kui-request-close', INTEGRATION_ALLOW_DIALOG.selector, (event) => {
+      event.preventDefault();
+      cancelIntegrationAllow?.();
     }),
   );
   lifetime.add(

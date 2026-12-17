@@ -420,7 +420,7 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
           'Lifecycle',
           'Terminals',
           'Permissions',
-          'Development strategy',
+          'Development workflow',
         ]);
       } else {
         await expect(rows).toHaveCount(3);
@@ -4210,7 +4210,7 @@ test('switches the SettingsWorkspace demo across every category, then resets (HS
     ['project-general', 'General'],
     ['sources', 'Ticket sources'],
     ['ai', 'AI tools'],
-    ['development-strategy', 'Development strategy'],
+    ['development-strategy', 'Development workflow'],
     ['guidance', 'Project guidance'],
     ['commands', 'Commands'],
     ['lifecycle', 'Lifecycle'],

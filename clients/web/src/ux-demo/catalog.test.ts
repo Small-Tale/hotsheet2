@@ -251,6 +251,7 @@ describe('UX demo catalog', () => {
       'accounts-settings',
       'settings-workspace',
       'development-strategy-settings',
+      'integration-policy-settings',
       'keyboard-settings',
       'trash-settings',
       'terminal-memory-settings',

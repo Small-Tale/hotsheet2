@@ -59,7 +59,7 @@ test('HS2-NBDXPW saves presets and Custom through the real project API, shows th
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
-    await page.getByRole('button', { name: 'Development strategy' }).click();
+    await page.getByRole('button', { name: 'Development workflow' }).click();
     const settings = page.locator('[data-component="development-strategy-settings"]');
     const choose = async (label: string, option: string) => {
       await settings.getByRole('combobox', { name: label }).click();
@@ -147,7 +147,7 @@ test('HS2-NBDXPW saves presets and Custom through the real project API, shows th
     await page.screenshot({ path: test.info().outputPath('development-strategy-saved-policy-wide.png') });
     await page.reload();
     await page.getByLabel('Settings View').click();
-    await page.getByRole('button', { name: 'Development strategy' }).click();
+    await page.getByRole('button', { name: 'Development workflow' }).click();
     await expect(settings.getByRole('combobox', { name: 'Project Strategy' })).toContainText('reviewed-fast');
     await expect(settings).toContainText('Selection: reviewed-fast · project');
 
@@ -243,7 +243,7 @@ test('HS2-NBDXPW project switching shows only the selected checkout policy and r
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
-    await page.getByRole('button', { name: 'Development strategy' }).click();
+    await page.getByRole('button', { name: 'Development workflow' }).click();
     const settings = page.locator('[data-component="development-strategy-settings"]');
     await expect(settings.getByLabel('Green Main Goal (Minutes)')).toHaveValue('360');
     await settings.getByRole('combobox', { name: 'Project Strategy' }).click();
@@ -345,7 +345,7 @@ test('HS2-N0KNHK explains, confirms, and allows CI Staged before saving Risk Gui
     await page.goto('/');
     await openMockedProject(page);
     await page.getByLabel('Settings View').click();
-    await page.getByRole('button', { name: 'Development strategy' }).click();
+    await page.getByRole('button', { name: 'Development workflow' }).click();
     const settings = page.locator('[data-component="development-strategy-settings"]'),
       banner = settings.locator('[data-integration-allowance="required"]'),
       reason = settings.getByLabel('Reason for Allowing CI Staged'),
@@ -461,6 +461,158 @@ test('HS2-N0KNHK explains, confirms, and allows CI Staged before saving Risk Gui
     ]);
     await expect(banner).toHaveCount(0);
     await page.screenshot({ path: 'target/visual-captures/hs2-n0knhk-saved-wide.png' });
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-NJZ495 allows, defaults and withdraws integration modes from Development workflow through the real project API', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer({
+    seed: async ({ store, root, env, cli }) => {
+      const cleanEnv = withoutGitRepositoryEnv(env),
+        git = (...args: string[]) => execute('git', args, { cwd: root, env: cleanEnv }),
+        pool = (...args: string[]) =>
+          execute(cli, ['-C', store, 'coordination', '--project', root, ...args], { cwd: root, env: cleanEnv });
+      await git('init', '-q', '-b', 'main');
+      await git('commit', '-q', '--allow-empty', '-m', 'Synthetic base');
+      await git('remote', 'add', 'origin', 'https://example.invalid/synthetic.git');
+      await mkdir(join(root, '.github/workflows'), { recursive: true });
+      await writeFile(join(root, '.github/workflows/ci.yml'), 'name: CI\non: push\n');
+      await pool('setup');
+      await pool('strategy-allow', '--strategy', 'ci-staged', '--reason', 'Synthetic staged review');
+    },
+  });
+  try {
+    const apiPath = `/__hotsheet/project-api/${server.checkoutId}`,
+      integrationPath = `/checkouts/${server.checkoutId}/integration-strategies`;
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: { id: server.checkoutId, root: server.root, name: 'Synthetic Strategy', stores: [server.store], apiPath },
+      }),
+    );
+    await page.route(`**${apiPath}/**`, async (route) => {
+      const incoming = new URL(route.request().url());
+      try {
+        const response = await proxyFetch(route, {
+          url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+          timeout: 60_000,
+        });
+        await route.fulfill({ response });
+      } catch {
+        await route.abort().catch(() => undefined);
+      }
+    });
+    const policy = async () =>
+      (
+        await server.request<{ policy: { default: string; allowed: Array<{ strategy: string; reason: string }> } }>(
+          integrationPath,
+        )
+      ).policy;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Development workflow' }).click();
+    const section = page.locator('[data-integration-policy]'),
+      row = (mode: string) => section.locator(`[data-integration-mode="${mode}"]`),
+      toast = (text: string) => page.locator('.app-toast').filter({ hasText: text }),
+      labels = { serial: 'Serial', batch: 'Batch', 'ci-staged': 'CI Staged' } as const,
+      // Each mode's commands live in its row's "…" menu.
+      act = async (mode: keyof typeof labels, item: string) => {
+        await row(mode)
+          .getByRole('button', { name: `Actions for ${labels[mode]}` })
+          .click();
+        await page.getByRole('menuitem', { name: item }).click();
+      },
+      offers = async (mode: keyof typeof labels) => {
+        await row(mode)
+          .getByRole('button', { name: `Actions for ${labels[mode]}` })
+          .click();
+        const items = await page.getByRole('menuitem').allTextContents();
+        await page.keyboard.press('Escape');
+        return items.map((item) => item.trim());
+      };
+    await expect(section.getByText('Integration policy', { exact: true })).toBeVisible();
+    await expect(row('serial')).toHaveAttribute('data-integration-status', 'default');
+    await expect(row('ci-staged')).toContainText('Reason: Synthetic staged review.');
+    await expect(row('batch')).toContainText('Not allowed');
+
+    // Allow… opens the dialog; a missing reason is refused in place and writes nothing.
+    await act('batch', 'Allow…');
+    const allow = page.locator('[data-dialog-component="integration-allow"]');
+    await expect(allow.getByText('Allow Batch Integration').first()).toBeVisible();
+    await allow.getByRole('button', { name: 'Allow Batch' }).click();
+    await expect(allow.getByRole('alert')).toContainText('Give a reason for allowing this integration mode.');
+    expect((await policy()).allowed.map((entry) => entry.strategy)).toEqual(['ci-staged']);
+    await allow.getByLabel('Reason').fill('Synthetic throughput');
+    await allow.getByLabel('Reason').press('Tab');
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: test.info().outputPath('integration-policy-allow-dialog-wide.png') });
+    await allow.getByRole('button', { name: 'Allow Batch' }).click();
+    await expect(toast('Batch integration allowed.')).toBeVisible();
+    await expect(allow).toHaveCount(0);
+    await expect(row('batch')).toContainText('Reason: Synthetic throughput.');
+    expect(await policy()).toEqual({
+      default: 'serial',
+      allowed: expect.arrayContaining([
+        expect.objectContaining({ strategy: 'ci-staged' }),
+        { strategy: 'batch', reason: 'Synthetic throughput' },
+      ]) as unknown,
+    });
+
+    // Make Default changes only the default; the default is never offered Withdraw.
+    await act('batch', 'Make Default');
+    await expect(toast("Batch is now the project's default integration.")).toBeVisible();
+    await expect(row('batch')).toHaveAttribute('data-integration-status', 'default');
+    // The default has no commands at all, so its row shows no menu.
+    await expect(row('batch').getByRole('button', { name: 'Actions for Batch' })).toHaveCount(0);
+    expect(await offers('serial')).toEqual(['Make Default']);
+    await expect.poll(async () => (await policy()).default).toBe('batch');
+
+    // Withdraw… asks first; Cancel keeps the mode, Withdraw removes it.
+    await act('ci-staged', 'Withdraw…');
+    const confirm = page.getByRole('alertdialog', { name: 'Withdraw CI Staged integration?' });
+    await expect(confirm).toContainText('A running integrator keeps its strategy');
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    expect((await policy()).allowed.map((entry) => entry.strategy)).toContain('ci-staged');
+    await act('ci-staged', 'Withdraw…');
+    await confirm.getByRole('button', { name: 'Withdraw' }).click();
+    await expect(toast('CI Staged integration withdrawn.')).toBeVisible();
+    await expect(row('ci-staged')).toContainText('Not allowed');
+    await expect.poll(async () => (await policy()).allowed.map((entry) => entry.strategy)).toEqual(['batch']);
+
+    // A concurrent change elsewhere is refused by revision, shown in place, and re-read.
+    await server.request(integrationPath, 'PUT', { default: 'serial', allowed: [{ strategy: 'batch', reason: 'r' }] });
+    await act('serial', 'Make Default');
+    await expect(section.getByRole('alert')).toBeVisible();
+    await expect(row('serial')).toHaveAttribute('data-integration-status', 'default');
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: test.info().outputPath('integration-policy-wide.png') });
+
+    for (const [width, height, name] of [
+      [1024, 750, 'medium'],
+      [390, 760, 'phone'],
+      [1440, 900, 'returned-wide'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await waitForSettledMotion(page);
+      await section.scrollIntoViewIfNeeded();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`integration-policy-${name}.png`) });
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.setViewportSize({ width: 390, height: 760 });
+    await waitForSettledMotion(page);
+    await section.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath('integration-policy-dark-phone.png') });
   } finally {
     await server.stop(page);
   }

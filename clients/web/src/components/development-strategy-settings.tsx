@@ -23,6 +23,7 @@ import {
   NEW_CUSTOM,
   requiredIntegration,
 } from './development-strategy-settings-interactions';
+import { IntegrationPolicySettings, type IntegrationPolicySettingsProps } from './integration-policy-settings';
 
 export interface DevelopmentStrategySettingsProps {
   report?: DevelopmentStrategyReport;
@@ -37,6 +38,8 @@ export interface DevelopmentStrategySettingsProps {
   cadence?: readonly { source: string; value: WorkerCadence }[];
   /** The custom strategy dialog is open over the page (HS2-XKRY3K). */
   customDialog?: boolean;
+  /** The integration policy section's write state and Allow dialog (HS2-NJZ495). */
+  integrationEdit?: Omit<IntegrationPolicySettingsProps, 'report'>;
 }
 
 const PRESET_COPY = {
@@ -51,7 +54,7 @@ function time(seconds: number | null, empty: string): string {
   return seconds === null ? empty : new Date(seconds * 1000).toLocaleString();
 }
 
-/** Project Settings → Development strategy (HS2-NBDXPW). All writes go through the shared policy REST route. */
+/** Project Settings → Development workflow (HS2-NBDXPW, HS2-NJZ495). All writes go through the shared policy REST route. */
 const LOCAL_GATE_LABELS = {
   'full-local': 'Full Local',
   targeted: 'Targeted Affected',
@@ -254,6 +257,7 @@ export function DevelopmentStrategySettings({
   message = '',
   cadence = [],
   customDialog = false,
+  integrationEdit = {},
 }: DevelopmentStrategySettingsProps) {
   const selection = draft?.selection ?? report?.policy.default_custom ?? report?.policy.default ?? 'ticket-assured',
     editingCustom = selection === NEW_CUSTOM || Boolean(report?.policy.custom[selection]),
@@ -380,6 +384,7 @@ export function DevelopmentStrategySettings({
             )}
           </List>
         )}
+        <IntegrationPolicySettings report={integration} {...integrationEdit} />
         {cadence.map(({ source, value }) => (
           <div class="development-strategy-settings__cadence" data-cadence-source={source}>
             <List gap="xs">

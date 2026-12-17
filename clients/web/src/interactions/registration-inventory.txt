@@ -275,6 +275,13 @@ commands-and-ai	delegate	document.body	'click'	'[data-action="save-development-s
 commands-and-ai	delegate	document.body	'click'	'[data-action="open-development-custom"]'
 commands-and-ai	delegate	document.body	'click'	'[data-action="cancel-development-custom"]'
 commands-and-ai	delegate	document.body	'kui-request-close'	DEVELOPMENT_CUSTOM_DIALOG.selector
+commands-and-ai	delegate	document.body	'click'	'[data-action="allow-integration-mode"]'
+commands-and-ai	delegate	document.body	'click'	'[data-action="make-integration-default"]'
+commands-and-ai	delegate	document.body	'click'	'[data-action="withdraw-integration-mode"]'
+commands-and-ai	delegate	document.body	'change'	`${INTEGRATION_ALLOW_DIALOG.selector} [name^="integration-allow-"]`
+commands-and-ai	delegate	document.body	'click'	'[data-action="cancel-integration-allow"]'
+commands-and-ai	delegate	document.body	'click'	'[data-action="save-integration-allow"]'
+commands-and-ai	delegate	document.body	'kui-request-close'	INTEGRATION_ALLOW_DIALOG.selector
 commands-and-ai	delegate	document.body	'input'	'input[name="guidance-source-id"]'
 commands-and-ai	delegate	document.body	'input'	'input[name="guidance-repository"]'
 commands-and-ai	delegate	document.body	'input'	'input[name="guidance-ref"]'

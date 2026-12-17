@@ -86,7 +86,7 @@ describe('SettingsNavigation', () => {
   it('uses the same category labels for navigation and workspace headings', () => {
     expect(settingsCategoryTitle('sources')).toBe('Ticket sources');
     expect(settingsCategoryTitle('ai')).toBe('AI tools');
-    expect(settingsCategoryTitle('development-strategy')).toBe('Development strategy');
+    expect(settingsCategoryTitle('development-strategy')).toBe('Development workflow');
     expect(settingsCategoryTitle('guidance')).toBe('Project guidance');
     expect(settingsCategoryTitle('commands')).toBe('Commands');
     expect(settingsCategoryTitle('lifecycle')).toBe('Lifecycle');

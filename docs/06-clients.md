@@ -560,9 +560,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   The integrator card adds an outline badge naming the session's recorded
   integration strategy (for example **Serial integration**) when the server reports
   one; older servers omit it (HS2-NEY1QH). The policy itself is edited headlessly
-  or through `PUT /checkouts/{id}/integration-strategies`; Development strategy settings
-  allow a selection's required mode with a confirmed reason (HS2-N0KNHK), and the full
-  settings editor is HS2-SVD5WA.
+  or through `PUT /checkouts/{id}/integration-strategies`; Project Settings → Development
+  workflow allows a selection's required mode with a confirmed reason (HS2-N0KNHK) and edits
+  the whole policy in its Integration policy section (HS2-NJZ495, HS2-SVD5WA).
   Under a configured Steady Main goal, the Workers view also shows the source's
   last green main promotion, next target, and current staging action (HS2-0BJ1A3).
   The target is an escalation cue: a red or unverified staged SHA never promotes.
@@ -1799,7 +1799,7 @@ commands`, and the server's command saves). Switching between Archive and Delete
   (HS2-C7GMQN). It is there for phones, whose project picker has no tab close button; it
   shows at every width. It closes the project in this window only. Forgetting a registered
   project is App Settings → Projects below, or headless `hotsheet-cli checkout remove`.
-  General, Ticket sources, Ticket groups, Commands, Lifecycle, Permissions, and Development strategy each
+  General, Ticket sources, Ticket groups, Commands, Lifecycle, Permissions, and Development workflow each
   render as a separate workspace so unrelated controls do not become one long settings page.
   The project-scoped **General** category comes first and holds **Project Type**
   (Software or Orchestration) with its hint in a separate section. A 24 px gap precedes
@@ -2025,7 +2025,7 @@ commands`, and the server's command saves). Switching between Archive and Delete
   - A server without the registry routes leaves the server-backed controls on their feature
     routes. Browser-only preferences can show their fixed badge without the registry.
 
-  The other views (AI tools, Development strategy, and the app-level machine-wide settings),
+  The other views (AI tools, Development workflow, and the app-level machine-wide settings),
   whose keys must first be admitted to the registry with their side effects audited, are
   tracked separately (HS2-X7M2S5). Until Kerf fields take a label accessory
   (KF-CTDQ42), the chip sits on its own line under a control's hint. The UX demo
@@ -2039,7 +2039,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   app CSS only for its branded icon disc (HS2-0ZF0KS). The application root retains
   reactive signals, API mutations, and delegated event wiring and passes typed render
   data into those surfaces (HS2-HTB5RR).
-  **Project Settings → Development strategy** reads and writes the same versioned shared
+  **Project Settings → Development workflow** (labelled Development strategy before HS2-NJZ495;
+  the category id stays `development-strategy`) reads and writes the same versioned shared
   project policy as the CLI (HS2-NBDXPW, docs/34). It describes the built-ins and keeps the
   page compact (HS2-XKRY3K). A named Custom strategy is created or edited in its own dialog,
   opened by choosing **New Custom…** or by **Edit Custom Strategy…** beside a one-line
@@ -2063,8 +2064,19 @@ commands`, and the server's command saves). Switching between Archive and Delete
   (the same validation as `coordination strategy-allow`, default unchanged) and then saves
   the strategy; Cancel or a missing reason writes nothing, a refused allowance writes no
   strategy, and a strategy save that fails after the allowance says the mode is now allowed
-  so saving again saves directly (HS2-N0KNHK). The full integration-policy editor (default,
-  withdraw, staging and circuit settings) and Workers badge QA remain HS2-SVD5WA / HS2-NJZ495.
+  so saving again saves directly (HS2-N0KNHK).
+  Below the Saved policy, an **Integration policy** section edits the same policy as
+  `coordination strategy-allow`, `strategy-disallow` and `strategy-default` (HS2-NJZ495,
+  HS2-SVD5WA). Serial, Batch and CI Staged are fixed rows showing **Project default**,
+  **Allowed** (with its reason, staging branch and circuit breaker in the description),
+  **Always allowed** (Serial when it is not the default), **Not allowed** or **Not
+  implemented**. Each row's "…" menu holds only the commands that apply: **Allow…** opens a
+  dialog with a required reason, an optional staging branch (CI Staged only) and optional
+  red-batch and red-minute circuit-breaker limits; **Make Default** changes only the default
+  and needs the mode to be allowed; **Withdraw…** asks first and is never offered for the
+  default. Every write sends the read revision, so a change saved elsewhere is refused, said
+  in place and re-read; a successful change toasts. Withdrawing records no reason, because the
+  policy has no field for one.
   The workspace toolbar (or the mobile page header) titles the selected settings category, so
   settings pages never repeat that title as an in-page heading (HS2-FV538C, HS2-QEQ1YB,
   HS2-MF9D1K). The mobile page header belongs to the header area and sits on its default

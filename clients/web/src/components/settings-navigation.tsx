@@ -82,7 +82,7 @@ const projectCategories = [
   { id: 'lifecycle', label: 'Lifecycle', icon: ArchiveRestore, iconName: 'archive-restore' },
   { id: 'terminals', label: 'Terminals', icon: TerminalSquare, iconName: 'terminal-square' },
   { id: 'permissions', label: 'Permissions', icon: ShieldCheck, iconName: 'shield-check' },
-  { id: 'development-strategy', label: 'Development strategy', icon: GitBranch, iconName: 'git-branch' },
+  { id: 'development-strategy', label: 'Development workflow', icon: GitBranch, iconName: 'git-branch' },
 ] as const;
 
 const appCategories = [
@@ -169,6 +169,10 @@ export const SETTINGS_STORAGE: Record<SettingsCategory, readonly SettingsStorage
     {
       control: 'Project development strategy and green main goal',
       server: '/checkouts/{project}/development-strategy',
+    },
+    {
+      control: 'Integration default and allowed modes',
+      server: '/checkouts/{project}/integration-strategies',
     },
   ],
   general: [

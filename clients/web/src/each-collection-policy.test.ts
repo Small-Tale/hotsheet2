@@ -77,6 +77,7 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/host-stats-page.tsx#GpuDevices': [1, 'view'],
   'components/host-stats-page.tsx#storageCards': [2, 'view'],
   'components/hs1-job-details-dialog.tsx#Hs1JobDetailsDialog': [1, 'dialog'],
+  'components/integration-policy-settings.tsx#IntegrationPolicySettings': [1, 'settings'],
   'components/job-details-body.tsx#JobDetailsBody': [3, 'dialog'],
   'components/jobs-list.tsx#JobsList': [2, 'follow-up HS2-SXAJFJ'],
   'components/keyboard-settings.tsx#KeyboardSettings': [2, 'settings'],

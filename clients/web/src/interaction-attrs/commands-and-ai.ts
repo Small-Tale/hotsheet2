@@ -106,6 +106,12 @@ export const COMMANDS_AND_AI_ACTIONS = {
   /** Open and cancel the custom development strategy dialog (HS2-XKRY3K); its Save uses saveDevelopmentStrategy. */
   openDevelopmentCustom: action('open-development-custom'),
   cancelDevelopmentCustom: action('cancel-development-custom'),
+  /** Project Settings › Development workflow › Integration policy rows and Allow dialog (HS2-NJZ495). */
+  allowIntegrationMode: action('allow-integration-mode'),
+  makeIntegrationDefault: action('make-integration-default'),
+  withdrawIntegrationMode: action('withdraw-integration-mode'),
+  cancelIntegrationAllow: action('cancel-integration-allow'),
+  saveIntegrationAllow: action('save-integration-allow'),
   editShortcut: action('edit-shortcut'),
   cancelShortcutCapture: action('cancel-shortcut-capture'),
   resetShortcut: action('reset-shortcut'),
@@ -168,3 +174,6 @@ export const COMMAND_FIELD_SELECTOR =
 
 /** The custom development strategy dialog (HS2-XKRY3K): Escape and its close button cancel. */
 export const DEVELOPMENT_CUSTOM_DIALOG = attr('data-dialog-component', 'development-custom-strategy');
+
+/** The Allow integration mode dialog (HS2-NJZ495): Escape and its close button cancel. */
+export const INTEGRATION_ALLOW_DIALOG = attr('data-dialog-component', 'integration-allow');

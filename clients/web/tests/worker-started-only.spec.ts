@@ -470,6 +470,11 @@ test('HS2-A482J0 shows the real Integrating handoff in the integrator column bef
       await active.scrollIntoViewIfNeeded();
       await waitForSettledMotion(page);
       await expect(active).toBeInViewport();
+      // HS2-SVD5WA: the integrator card names its recorded strategy (Serial by default) at every width.
+      const badge = integratorColumn.locator('[data-integration-strategy="serial"]');
+      await badge.scrollIntoViewIfNeeded();
+      await expect(badge).toHaveText('Serial integration');
+      await expect(badge).toBeInViewport();
       await page.screenshot({ path: testInfo.outputPath(`hs2-a482j0-${name}.png`), animations: 'disabled' });
     }
     await page.getByRole('button', { name: 'Show Ticket Inspector' }).click();
