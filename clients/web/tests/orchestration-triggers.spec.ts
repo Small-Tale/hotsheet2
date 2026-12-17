@@ -274,14 +274,15 @@ test('HS2-KXKA7X Triggers… sets up a dry run, records a delivery, turns it on,
     await expect
       .poll(async () => (await server.request<Array<{ title: string }>>('/tickets')).length, { timeout: 30_000 })
       .toBe(goalsBefore + 1);
-    // HS2-N2Z96Z: that goal starts the planner, which adds Show Planner and relabels Propose Plan, moving
-    // Triggers… left in the trailing group. Reopen once the toolbar shows the waiting planner, or the click
-    // can land on Use Template… where Triggers… was.
-    await expect(toolbar.locator('[data-planner-state="Planner Waiting"]')).toBeVisible();
+    // HS2-N2Z96Z: that goal starts the planner, which relabels Propose Plan and, once the planner waits in
+    // its terminal, adds Show Planner, moving Triggers… left in the trailing group. How far the planner gets
+    // differs by platform (the Linux runner never shows it waiting), so no planner state is a safe moment
+    // to point at Triggers…: a pointer click can land on Use Template… as the toolbar shifts. Reopen it
+    // from the keyboard, which activates the button itself wherever it sits.
     await dismissToasts(page);
     await dialog.locator('[data-dialog-close]').first().click();
     await expect(dialog).toBeHidden();
-    await toolbar.getByRole('button', { name: 'Triggers…' }).click();
+    await toolbar.getByRole('button', { name: 'Triggers…' }).press('Enter');
     await expect(dialog.locator('[data-trigger-run="skipped_overlap"]')).toBeVisible();
     await expect(dialog.locator('[data-trigger-overlap]')).toContainText(
       'Skipped 1 Run: The Last Run Is Still Working',
