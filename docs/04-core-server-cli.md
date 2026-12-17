@@ -2958,7 +2958,9 @@ file the same way. It owns one delimited block:
   the user's Git directory (their racing writers append the same rule). A writer creates only
   `info/` inside a Git directory that still exists, never a removed Git directory
   (HS2-2JEWJE, HS2-070XT5). An exclude file that is not UTF-8 text is left unchanged by a
-  worklist refresh.
+  worklist refresh. Setup plans its exclude lines as line additions and removals and
+  replays them on the file as it is at apply time, so a rule a worklist refresh or the
+  user added after planning is kept (HS2-10Z39T).
 
 Checkout-owned settings remain available when a project has zero ticket sources and have
 one identity when it has several. Older `hotsheet-settings.json` and

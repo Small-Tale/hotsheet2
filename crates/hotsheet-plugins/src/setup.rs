@@ -282,6 +282,47 @@ enum PlannedOperation {
     Remove(PathBuf, PathBuf),
     /// Replayed against the client's user config at apply time (HS2-PN848F).
     MergeLocalMcp(PathBuf, Vec<LocalMcpEdit>),
+    /// Replayed against the live Git exclude file at apply time (HS2-10Z39T).
+    EditGitExclude(PathBuf, Vec<ExcludeEdit>),
+}
+
+/// One line setup adds to or drops from a checkout's `info/exclude`. The plan renders it
+/// for the preview and apply replays it on the file as it is then, so a rule a worklist
+/// refresh or the user added in between is kept (HS2-10Z39T).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ExcludeEdit {
+    Add(String),
+    Remove(String),
+}
+
+impl ExcludeEdit {
+    /// `text` with this edit applied, or `None` when it already holds.
+    fn apply(&self, text: &str) -> Option<String> {
+        match self {
+            Self::Add(entry) => {
+                if text.lines().any(|line| line == entry) {
+                    return None;
+                }
+                let separator = if text.is_empty() || text.ends_with('\n') {
+                    ""
+                } else {
+                    "\n"
+                };
+                Some(format!("{text}{separator}{entry}\n"))
+            }
+            Self::Remove(entry) => {
+                if !text.lines().any(|line| line == entry) {
+                    return None;
+                }
+                Some(
+                    text.lines()
+                        .filter(|line| line != entry)
+                        .map(|line| format!("{line}\n"))
+                        .collect(),
+                )
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -294,6 +335,8 @@ struct PlanFs {
     claude_user_config: Option<PathBuf>,
     /// Edits to `claude_user_config`, replayed on the live file instead of overwriting it.
     local_mcp_edits: Vec<LocalMcpEdit>,
+    /// Line edits to each Git exclude file, replayed on the live file (HS2-10Z39T).
+    exclude_edits: BTreeMap<PathBuf, Vec<ExcludeEdit>>,
 }
 
 #[cfg(test)]
@@ -406,6 +449,12 @@ impl PlanFs {
                     return Some(PlannedOperation::MergeLocalMcp(
                         path.clone(),
                         self.local_mcp_edits.clone(),
+                    ));
+                }
+                if let (Some(edits), Some(_)) = (self.exclude_edits.get(path), current) {
+                    return Some(PlannedOperation::EditGitExclude(
+                        path.clone(),
+                        edits.clone(),
                     ));
                 }
                 Some(match current {
@@ -1435,7 +1484,7 @@ fn plan_refresh_setup_holding(
         PlannedOperation::Write(path, _) | PlannedOperation::Remove(_, path) => {
             instruction_targets.contains(path)
         }
-        PlannedOperation::MergeLocalMcp(_, _) => false,
+        PlannedOperation::MergeLocalMcp(_, _) | PlannedOperation::EditGitExclude(_, _) => false,
     });
     let mut merged_file_bases = fs.original.into_inner();
     let guidance_owner_base = merged_file_bases
@@ -1519,7 +1568,10 @@ fn check_merged_setup_files(
         let (path, intended) = match operation {
             PlannedOperation::Write(path, contents) => (path, Some(contents.as_slice())),
             PlannedOperation::Remove(_, path) => (path, None),
-            PlannedOperation::MergeLocalMcp(_, _) => continue,
+            // Both replay their edits on the live file, so a concurrent change is kept.
+            PlannedOperation::MergeLocalMcp(_, _) | PlannedOperation::EditGitExclude(_, _) => {
+                continue;
+            }
         };
         if let Some(base) = bases.get(path)
             && !read_optional_file(path)
@@ -1609,6 +1661,7 @@ fn apply_operations_unlocked(
                     }
                 })?;
             }
+            PlannedOperation::EditGitExclude(path, edits) => edit_git_exclude(&path, &edits)?,
             PlannedOperation::Remove(root, path) => {
                 if path.is_file() {
                     std::fs::remove_file(&path).map_err(|source| SetupError::Io {
@@ -3971,20 +4024,8 @@ fn ensure_local_git_exclude(fs: &mut PlanFs, project: &Path, rel: &str) -> Resul
     let Some(target) = project_exclude_file(project) else {
         return Ok(());
     };
-    let entry = format!("/{}", rel.replace('\\', "/"));
     let existing = read_existing_text(fs, project, &target)?.unwrap_or_default();
-    if existing.lines().any(|line| line == entry) {
-        return Ok(());
-    }
-    let separator = if existing.is_empty() || existing.ends_with('\n') {
-        ""
-    } else {
-        "\n"
-    };
-    fs.write(
-        &target,
-        format!("{existing}{separator}{entry}\n").as_bytes(),
-    );
+    plan_git_exclude_edit(fs, &target, &existing, ExcludeEdit::Add(exclude_entry(rel)));
     Ok(())
 }
 
@@ -3997,16 +4038,53 @@ fn remove_local_git_exclude(fs: &mut PlanFs, project: &Path, rel: &str) -> Resul
     let Ok(existing) = fs.read_to_string(&target) else {
         return Ok(());
     };
-    let entry = format!("/{}", rel.replace('\\', "/"));
-    if !existing.lines().any(|line| line == entry) {
-        return Ok(());
+    plan_git_exclude_edit(
+        fs,
+        &target,
+        &existing,
+        ExcludeEdit::Remove(exclude_entry(rel)),
+    );
+    Ok(())
+}
+
+/// The exclude line that names `rel` from the checkout root.
+fn exclude_entry(rel: &str) -> String {
+    format!("/{}", rel.replace('\\', "/"))
+}
+
+/// Render `edit` into the planned exclude text and record it for apply (HS2-10Z39T).
+fn plan_git_exclude_edit(fs: &mut PlanFs, target: &Path, existing: &str, edit: ExcludeEdit) {
+    let Some(updated) = edit.apply(existing) else {
+        return;
+    };
+    fs.write(target, updated.as_bytes());
+    fs.exclude_edits
+        .entry(target.to_path_buf())
+        .or_default()
+        .push(edit);
+}
+
+/// Replay setup's planned line edits on the checkout's exclude file as it is now
+/// (HS2-10Z39T). The plan's whole-file text would drop a rule that a worklist refresh or
+/// the user added after planning. Like the refresh, this re-reads the file and replaces it
+/// atomically without leaving a lock file in the Git directory (HS2-2JEWJE), so `git
+/// status` never reads a torn file. With HS2-070XT5 only `info/` is created, inside a Git
+/// directory that still exists, so a Git directory removed since planning stays removed.
+fn edit_git_exclude(path: &Path, edits: &[ExcludeEdit]) -> Result<(), SetupError> {
+    let io_error = |path: &Path| {
+        let path = path.display().to_string();
+        move |source| SetupError::Io { path, source }
+    };
+    if let Some(parent) = path.parent() {
+        hotsheet_ticketing::merge_driver::create_git_admin_dir(parent).map_err(io_error(parent))?;
     }
-    let kept: String = existing
-        .lines()
-        .filter(|line| *line != entry)
-        .map(|line| format!("{line}\n"))
-        .collect();
-    fs.write(&target, kept.as_bytes());
+    hotsheet_ticketing::merge_driver::edit_git_admin_file(path, |text| {
+        let edited = edits.iter().fold(text.to_owned(), |text, edit| {
+            edit.apply(&text).unwrap_or(text)
+        });
+        Some(edited)
+    })
+    .map_err(io_error(path))?;
     Ok(())
 }
 
@@ -4662,30 +4740,12 @@ fn create_dirs_beneath(project: &Path, dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Whether `path` is a Git directory's `info/exclude`, the only Git admin file setup edits
-/// ([`project_exclude_file`]).
-fn is_git_exclude_file(path: &Path) -> bool {
-    path.file_name().is_some_and(|name| name == "exclude")
-        && path
-            .parent()
-            .and_then(Path::file_name)
-            .is_some_and(|name| name == "info")
-}
-
 fn write_file(project: &Path, path: &Path, contents: &str) -> Result<(), SetupError> {
     if std::fs::read(path).is_ok_and(|existing| existing == contents.as_bytes()) {
         return Ok(());
     }
     if let Some(parent) = path.parent() {
-        // HS2-2JEWJE with HS2-070XT5: the checkout's Git exclude file was resolved when the
-        // plan was made. Only `info/` is created, inside a Git directory that still exists,
-        // so a Git directory removed since then is never rebuilt to hold it.
-        let created = if is_git_exclude_file(path) {
-            hotsheet_ticketing::merge_driver::create_git_admin_dir(parent)
-        } else {
-            create_dirs_beneath(project, parent)
-        };
-        created.map_err(|source| SetupError::Io {
+        create_dirs_beneath(project, parent).map_err(|source| SetupError::Io {
             path: parent.display().to_string(),
             source,
         })?;
@@ -9452,6 +9512,90 @@ args = []
             std::fs::read_to_string(git_dir.join("info/exclude")).unwrap(),
             "/.codex/config.toml\n"
         );
+    }
+
+    /// HS2-10Z39T: setup plans its exclude lines, then a worklist refresh (or the user)
+    /// edits the same `info/exclude` before setup applies. Apply replays setup's line
+    /// edits on the live file, so the interleaved rule survives on the direct setup path
+    /// and on the refresh path, whose stale-base check would otherwise refuse the file.
+    #[test]
+    fn hs2_10z39t_setup_keeps_an_exclude_rule_added_between_plan_and_apply() {
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        std::fs::create_dir_all(project.join(".git/info")).unwrap();
+        let exclude = project.join(".git/info/exclude");
+        let worklist_rule = "/.hotsheet/worklist.md";
+        let interleave = || {
+            append_line(&exclude, worklist_rule);
+        };
+
+        // Direct setup: plan an add and apply after a refresh appended its rule.
+        std::fs::write(&exclude, "# user rule\n*.log\n").unwrap();
+        let mut fs = PlanFs::default();
+        ensure_local_git_exclude(&mut fs, &project, ".codex/config.toml").unwrap();
+        let operations = fs.final_operations(&project);
+        interleave();
+        apply_operations(&project, operations).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&exclude).unwrap(),
+            format!("# user rule\n*.log\n{worklist_rule}\n/.codex/config.toml\n")
+        );
+
+        // A planned removal drops only setup's line and keeps the interleaved edit.
+        std::fs::write(&exclude, "*.log\n/opencode.json\n").unwrap();
+        let mut fs = PlanFs::default();
+        remove_local_git_exclude(&mut fs, &project, "opencode.json").unwrap();
+        let operations = fs.final_operations(&project);
+        interleave();
+        apply_operations(&project, operations).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&exclude).unwrap(),
+            format!("*.log\n{worklist_rule}\n")
+        );
+
+        // Refresh: the exclude file is a merge target with a base check before apply.
+        std::fs::write(&exclude, "*.log\n").unwrap();
+        let mut fs = PlanFs::default();
+        fs.merge_targets.insert(exclude.clone());
+        ensure_local_git_exclude(&mut fs, &project, "opencode.json").unwrap();
+        let operations = fs.final_operations(&project);
+        let bases = fs.original.into_inner();
+        assert_eq!(bases.get(&exclude), Some(&Some(b"*.log\n".to_vec())));
+        interleave();
+        apply_operations_with_preflight(&project, operations, false, |operations| {
+            check_merged_setup_files(&project, operations, &bases)
+        })
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&exclude).unwrap(),
+            format!("*.log\n{worklist_rule}\n/opencode.json\n")
+        );
+
+        // Setup's line already added by someone else in the window is not duplicated.
+        std::fs::write(&exclude, "*.log\n").unwrap();
+        let mut fs = PlanFs::default();
+        ensure_local_git_exclude(&mut fs, &project, "opencode.json").unwrap();
+        let operations = fs.final_operations(&project);
+        append_line(&exclude, "/opencode.json");
+        apply_operations(&project, operations).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&exclude).unwrap(),
+            "*.log\n/opencode.json\n"
+        );
+        let mut leftovers = std::fs::read_dir(project.join(".git/info"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect::<Vec<_>>();
+        leftovers.sort();
+        assert_eq!(leftovers, ["exclude"], "no lock or staged file is left");
+    }
+
+    /// A worklist refresh's append, as `worklist.rs` performs it (HS2-2JEWJE).
+    fn append_line(path: &Path, line: &str) {
+        hotsheet_ticketing::merge_driver::edit_git_admin_file(path, |text| {
+            Some(format!("{text}{line}\n"))
+        })
+        .unwrap();
     }
 
     /// HS2-2JEWJE with HS2-070XT5: setup resolves the exclude file when it plans. A Git

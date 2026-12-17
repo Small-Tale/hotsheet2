@@ -310,7 +310,7 @@ pub fn create_git_admin_dir(dir: &Path) -> io::Result<()> {
 ///
 /// The file exists but is not readable UTF-8 text (it is then left unchanged), or the
 /// replacement failed.
-pub(crate) fn edit_git_admin_file(
+pub fn edit_git_admin_file(
     path: &Path,
     edit: impl FnOnce(&str) -> Option<String>,
 ) -> io::Result<bool> {

@@ -2555,6 +2555,10 @@ keeps the user's file byte-identical. In `crates/hotsheet-plugins/src/setup.rs`,
 `hs2_2jewje_setup_never_recreates_a_removed_git_directory_for_its_exclude` shows setup
 leaving a Git directory removed after planning absent, whether it was linked or inside the
 checkout.
+`hs2_10z39t_setup_keeps_an_exclude_rule_added_between_plan_and_apply` (HS2-10Z39T) adds a
+worklist rule between setup's plan and apply. The rule survives a planned addition and a
+planned removal. On the refresh path the stale-base check does not refuse the file, and
+the edit leaves no lock or staged file.
 
 HS2-61ZMVA covers the managed project `.gitignore` block in
 `crates/hotsheet-ticketing/src/project_gitignore_tests.rs`: missing, trailing-blank,
