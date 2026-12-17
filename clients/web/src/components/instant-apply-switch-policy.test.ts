@@ -39,6 +39,8 @@ const STAGED_CHECKBOX_ACTIONS: Record<string, string> = {
   // Selection is saved, but rules install only through Apply Selected Guidance.
   'COMMANDS_AND_AI_ACTIONS.toggleGuidanceRule': 'Apply Selected Guidance',
   'COMMANDS_AND_AI_ACTIONS.toggleGuidanceSkill': 'Apply Selected Guidance',
+  // HS2-7GEQ1E: a bundled section's turned-off choice is saved; Apply Selected Guidance writes it (HS2-0CE1A1).
+  'COMMANDS_AND_AI_ACTIONS.toggleGuidanceSection': 'Apply Selected Guidance',
 };
 
 /**
