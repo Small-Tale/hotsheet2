@@ -1276,8 +1276,9 @@ test('demos the corrupt-ticket recovery panel in host and remote-device states (
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/ux-demo?component=corrupt-ticket-inspector');
   const panels = page.locator('[data-component="corrupt-ticket-inspector"]');
-  await expect(panels).toHaveCount(3);
-  const [invalid, upgrade, remote] = [panels.nth(0), panels.nth(1), panels.nth(2)];
+  // HS2-39CT3J added the unsafe attachment filename example before the remote device.
+  await expect(panels).toHaveCount(4);
+  const [invalid, upgrade, names, remote] = [panels.nth(0), panels.nth(1), panels.nth(2), panels.nth(3)];
   const reveal = (panel: typeof invalid) => panel.locator('[data-action="reveal-corrupt-ticket"]');
   const repair = (panel: typeof invalid) => panel.locator('[data-action="repair-corrupt-ticket"]');
   await expect(reveal(invalid)).toHaveJSProperty('disabled', false);
@@ -1295,6 +1296,11 @@ test('demos the corrupt-ticket recovery panel in host and remote-device states (
   await repair(remote).click();
   await expect(remote).toContainText('AI repair queued as a new ticket.');
   await expect(upgrade).not.toContainText('AI repair queued');
+  // Only the unsafe attachment filename offers the in-place repair (HS2-39CT3J).
+  const nameRepair = (panel: typeof invalid) => panel.locator('[data-action="repair-corrupt-attachment-names"]');
+  for (const panel of [invalid, upgrade, remote]) await expect(nameRepair(panel)).toHaveCount(0);
+  await nameRepair(names).click();
+  await expect(names).toContainText('Renamed shots\\screen.png to screen.png.');
   await page.screenshot({ path: 'target/visual-captures/hs2-6m6vm2-corrupt-inspector-wide.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panels.first()).toBeVisible();
