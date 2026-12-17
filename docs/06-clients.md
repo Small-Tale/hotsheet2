@@ -712,7 +712,11 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   project-scoped) cache of full ticket details, and selection presents the cached detail at
   once — overlaid with the live list row's summary fields when the row's `updated_at` shows it
   is stale — then refreshes it in the background with one detail read (no polling). A newer
-  revision replaces the shown ticket; an edit already begun keeps its draft. A ticket with no
+  revision replaces the shown ticket; an edit already begun keeps its draft. A background read
+  that one of this client's saves to that ticket overlapped (a save was in flight when it was
+  sent, or began before it was answered) may carry the copy from before the save, so it is
+  neither shown nor cached: the read is repeated once the saves settle, at most four times in
+  all (`clients/web/src/local-ticket-writes.ts`, HS2-DX9X13). A ticket with no
   cached detail renders from its list row while the detail loads (HS2-15833W): the inspector's
   `contentLoading` partial variant shows the row's title, status, priority, category, tags,
   blocked reason, and notices at once, with Skeleton placeholders for details, notes, the

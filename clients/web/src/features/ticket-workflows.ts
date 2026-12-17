@@ -59,6 +59,7 @@ import { beginInteractionTiming } from '../interaction-performance';
 import type { Control, NotWorkingTarget, PendingEvidence, Project } from '../interactions/types';
 import { errorText } from '../json-value';
 import type { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
+import { LocalTicketWrites } from '../local-ticket-writes';
 import { createTicketWithAttachments, describeNewTicketAttachmentFailures } from '../new-ticket-attachments';
 import {
   newTicketCreationSourceId,
@@ -642,6 +643,17 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   }
   // This client's unsettled edits per ticket over the server-confirmed copy (HS2-1YA4BP).
   const editOverlay = new TicketEditOverlay<ConfirmedTicket>();
+  // This client's ticket writes, so a background detail read that raced one is not shown (HS2-DX9X13).
+  const localWrites = new LocalTicketWrites();
+  /** Hold project refreshes and mark `keys` as written until the returned release is called. */
+  function beginTicketWrite(keys: Iterable<string>) {
+    const releaseRefresh = beginLocalTicketMutation(),
+      releaseWrite = localWrites.begin(keys);
+    return () => {
+      releaseWrite();
+      releaseRefresh();
+    };
+  }
   /**
    * Apply `patch` to the ticket whose source-qualified id is `key` (HS2-1QXSGE). Two linked sources can
    * share a slug, so the optimistic row, rollback, token chaining and per-ticket queue all key by it;
@@ -671,7 +683,7 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           ? 'ticket-status-change'
           : 'ticket-change',
       finishTiming = beginInteractionTiming(interaction, { slug }),
-      releaseRefresh = beginLocalTicketMutation();
+      releaseRefresh = beginTicketWrite([key]);
     const selectedBefore = selectedTicket.value?.qualified_id === key ? selectedTicket.value : null,
       started = performance.now(),
       generation = (mutationGenerations.get(key) ?? 0) + 1;
@@ -1629,8 +1641,8 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
         count: operations.length,
         project: current.id,
       }),
-      releaseRefresh = beginLocalTicketMutation(),
       keys = new Set(operations.map((item) => item.key)),
+      releaseRefresh = beginTicketWrite(keys),
       before = knownTicketRows(current.id).filter((ticket) => keys.has(ticket.qualified_id)),
       beforeCounts = Object.hasOwn(ticketCountsByProject.value, current.id)
         ? ticketCountsByProject.value[current.id]
@@ -2715,9 +2727,23 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       selectedTicketKeys.value.length === 1 &&
       selectedTicketKeys.value[0] === key &&
       latestQualifiedSelection === ticket.qualified_id;
-    const refresh = api()
-      .checkoutTicket(current.id, ticket.qualified_id)
-      .then((result) => {
+    // A read that a write of this client's overlapped can carry the copy from before the save, so it is
+    // neither shown nor cached; read again once the writes settled, a bounded number of times (HS2-DX9X13).
+    const readSettled = async (
+      attempt = 0,
+    ): Promise<{ result: Awaited<ReturnType<ReturnType<typeof api>['checkoutTicket']>>; stale: boolean }> => {
+      const mark = localWrites.mark(ticket.qualified_id),
+        result = await api().checkoutTicket(current.id, ticket.qualified_id);
+      if (!localWrites.overlapped(ticket.qualified_id, mark)) return { result, stale: false };
+      if (attempt >= 3) return { result, stale: true };
+      await localWrites.settled(ticket.qualified_id);
+      return readSettled(attempt + 1);
+    };
+    const refresh = readSettled()
+      .then(({ result, stale }) => {
+        // The saves' own responses already show this ticket; a read that kept racing them is shown only
+        // when nothing else is.
+        if (stale && cached) return result.ticket;
         detailCache.put(current.id, result.ticket);
         if (!stillSelected(result.ticket.qualified_id)) return result.ticket;
         const shown = selectedTicket.value;
