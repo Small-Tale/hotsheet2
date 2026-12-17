@@ -1163,7 +1163,13 @@ async function heldEditServer(
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await openMockedProject(page);
-  await page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]').click();
+  // A click that lands while the list is still settling can select nothing (HS2-F9CZTP), so retry it
+  // until the row reports its selection.
+  const row = page.locator('[data-action="select-ticket-row"][data-ticket-slug="HS2-EDIT"]');
+  await expect(async () => {
+    await row.click();
+    await expect(row).toHaveAttribute('aria-selected', 'true', { timeout: 2_000 });
+  }).toPass();
   const priority = page.locator(loadedInspectorPriority),
     category = page.locator(loadedInspectorPriority.replace('inspector-priority', 'inspector-category'));
   await expect(priority).toBeVisible();
