@@ -1,4 +1,6 @@
 import { CatalogExample, CatalogExampleStack } from '@kerfjs/ui/catalog';
+import { delegate, signal } from 'kerfjs';
+import { createScope } from 'kerfjs/scope';
 
 import type { DevelopmentStrategyReport, IntegrationStrategyReport } from '../api';
 import { DevelopmentStrategySettings } from '../components/development-strategy-settings';
@@ -7,6 +9,7 @@ import {
   draftFromDevelopmentReport,
   selectDevelopmentStrategy,
 } from '../components/development-strategy-settings-interactions';
+import { COMMANDS_AND_AI_ACTIONS, DEVELOPMENT_CUSTOM_DIALOG } from '../interaction-attrs/commands-and-ai';
 import type { DemoModule } from './demo-module';
 
 /** Synthetic project policy; never reads a running checkout (HS2-NBDXPW). */
@@ -59,10 +62,72 @@ function AllowanceExample() {
   );
 }
 
+/** HS2-XKRY3K: a saved custom strategy is one summary line and Edit; the form opens in its dialog. */
+const CUSTOM_REPORT: DevelopmentStrategyReport = {
+  ...DEMO_DEVELOPMENT_REPORT,
+  policy: {
+    ...DEMO_DEVELOPMENT_REPORT.policy,
+    default_custom: 'reviewed-fast',
+    custom: {
+      'reviewed-fast': {
+        integration: 'serial',
+        local_gate: 'targeted',
+        minimum_tier: 'T1',
+        budget_minutes: 15,
+        test_plan_timing: 'before-work',
+        ci_gate: 'CI',
+        red_ci_recovery: 'attribute-and-retry',
+        browser: true,
+        platform: false,
+        perf: false,
+      },
+    },
+  },
+};
+
+export const customDialogOpen = signal(false);
+
+function CustomExample() {
+  return (
+    <CatalogExample label="Saved Custom Strategy" viewport={{ width: 'full' }}>
+      <DevelopmentStrategySettings
+        report={CUSTOM_REPORT}
+        draft={draftFromDevelopmentReport(CUSTOM_REPORT)}
+        customDialog={customDialogOpen.value}
+      />
+    </CatalogExample>
+  );
+}
+
+/** Edit opens the real dialog; its Cancel, Save and Escape close it, as the app's settings do. */
+function wireDevelopmentStrategyDemo(root: HTMLElement): () => void {
+  const lifetime = createScope();
+  const close = () => {
+    customDialogOpen.value = false;
+  };
+  lifetime.add(
+    delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.openDevelopmentCustom.selector, () => {
+      customDialogOpen.value = true;
+    }),
+  );
+  lifetime.add(delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.cancelDevelopmentCustom.selector, close));
+  lifetime.add(delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.saveDevelopmentStrategy.selector, close));
+  lifetime.add(
+    delegate(root, 'kui-request-close', DEVELOPMENT_CUSTOM_DIALOG.selector, (event) => {
+      event.preventDefault();
+      close();
+    }),
+  );
+  return () => {
+    lifetime.dispose();
+  };
+}
+
 export function DevelopmentStrategySettingsDemo() {
   return (
     <CatalogExampleStack>
       <SteadyMainExample />
+      <CustomExample />
       <AllowanceExample />
     </CatalogExampleStack>
   );
@@ -102,5 +167,14 @@ function SteadyMainExample() {
  * (registered here by HS2-3QQK5Q).
  */
 export const demoModule: DemoModule = {
-  entries: { 'development-strategy-settings': { catalogExamples: true, Demo: DevelopmentStrategySettingsDemo } },
+  entries: {
+    'development-strategy-settings': {
+      catalogExamples: true,
+      Demo: DevelopmentStrategySettingsDemo,
+      reset: () => {
+        customDialogOpen.value = false;
+      },
+    },
+  },
+  wire: wireDevelopmentStrategyDemo,
 };

@@ -5,13 +5,16 @@ import { Checkbox } from '@kerfjs/ui/checkbox';
 import { rem } from '@kerfjs/ui/css-values';
 import { Grid } from '@kerfjs/ui/grid';
 import { List } from '@kerfjs/ui/list';
+import { Row } from '@kerfjs/ui/row';
 import { Select } from '@kerfjs/ui/select';
+import { Spacer } from '@kerfjs/ui/spacer';
 import { StateBanner } from '@kerfjs/ui/state-banner';
+import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
 
 import type { DevelopmentStrategyReport, IntegrationStrategyReport } from '../api';
-import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { COMMANDS_AND_AI_ACTIONS, DEVELOPMENT_CUSTOM_DIALOG } from '../interaction-attrs/commands-and-ai';
 import type { WorkerCadence } from '../worker-view-model';
 import {
   type DevelopmentStrategyDraft,
@@ -32,6 +35,8 @@ export interface DevelopmentStrategySettingsProps {
   message?: string;
   /** One live cadence per linked Git source, from the same event stream as Workers. */
   cadence?: readonly { source: string; value: WorkerCadence }[];
+  /** The custom strategy dialog is open over the page (HS2-XKRY3K). */
+  customDialog?: boolean;
 }
 
 const PRESET_COPY = {
@@ -47,6 +52,199 @@ function time(seconds: number | null, empty: string): string {
 }
 
 /** Project Settings → Development strategy (HS2-NBDXPW). All writes go through the shared policy REST route. */
+const LOCAL_GATE_LABELS = {
+  'full-local': 'Full Local',
+  targeted: 'Targeted Affected',
+  'risk-selected': 'Risk Selected',
+};
+
+/** The selected custom strategy in one line on the page; the dialog edits it (HS2-XKRY3K). */
+function customSummary(custom: DevelopmentStrategyDraft['custom']): string {
+  return `${INTEGRATION_LABELS[custom.integration]} integration · ${LOCAL_GATE_LABELS[custom.local_gate]} · minimum ${custom.minimum_tier}`;
+}
+
+interface Allowance {
+  mode: string;
+  projectDefault: string;
+}
+
+function AllowanceFields({ allowance, reason }: { allowance: Allowance; reason: string }) {
+  return (
+    <>
+      <StateBanner
+        tone="warning"
+        title={`${allowance.mode} Integration Not Allowed Yet`}
+        detail={`This strategy integrates through ${allowance.mode}, which this project has not allowed. Saving asks you to confirm, records your reason in the project's integration policy, and then saves the strategy. The integration default stays ${allowance.projectDefault}, and a running integrator keeps its strategy.`}
+        copyLayout="stacked"
+        rootAttributes={{ 'data-integration-allowance': 'required' }}
+      />
+      <TextField
+        name="development-allowReason"
+        label={`Reason for Allowing ${allowance.mode}`}
+        value={reason}
+        maxLength={500}
+        required
+        hint="Shared with everyone working on this project."
+      />
+    </>
+  );
+}
+
+/**
+ * Create or edit a custom development strategy (HS2-XKRY3K), so the Settings page stays compact. The
+ * fields keep their names, so the page's change delegate updates the same draft; Save runs the existing
+ * strategy save and Cancel restores the draft from before the dialog opened.
+ */
+function CustomStrategyDialog({
+  draft,
+  isNew,
+  allowance,
+  saving,
+  message,
+}: {
+  draft: DevelopmentStrategyDraft;
+  isNew: boolean;
+  allowance?: Allowance;
+  saving: boolean;
+  message: string;
+}) {
+  const { custom } = draft;
+  return (
+    <DialogSurface
+      label={isNew ? 'New Custom Strategy' : 'Edit Custom Strategy'}
+      size="medium"
+      rootAttributes={{
+        ...DEVELOPMENT_CUSTOM_DIALOG.attrs,
+        'data-key': 'development-custom-strategy',
+        'data-controlled-open': 'true',
+      }}
+      footer={
+        <Row vAlign="middle" gap="xs" flex wrap>
+          <Button type="button" emphasis="secondary" action={COMMANDS_AND_AI_ACTIONS.cancelDevelopmentCustom.value}>
+            Cancel
+          </Button>
+          <Spacer flex />
+          <Button
+            type="button"
+            emphasis="primary"
+            action={COMMANDS_AND_AI_ACTIONS.saveDevelopmentStrategy.value}
+            loading={saving}
+            disabled={saving}
+          >
+            {allowance ? 'Allow and Save…' : 'Save Strategy'}
+          </Button>
+        </Row>
+      }
+    >
+      <List gap="m" className="development-strategy-settings__custom">
+        {isNew && (
+          <TextField
+            name="development-name"
+            label="Custom Name"
+            value={draft.name}
+            hint="Use a distinct lowercase name with hyphens."
+          />
+        )}
+        <Grid minColumnWidth={rem(14)} gap="m">
+          <Select
+            name="development-integration"
+            label="Integration"
+            value={custom.integration}
+            choices={[
+              { value: 'serial', label: 'Serial' },
+              { value: 'batch', label: 'Batch' },
+              { value: 'ci-staged', label: 'CI Staged' },
+            ]}
+          />
+          <Select
+            name="development-local_gate"
+            label="Local Verification"
+            value={custom.local_gate}
+            choices={[
+              { value: 'full-local', label: 'Full Local' },
+              { value: 'targeted', label: 'Targeted Affected' },
+              { value: 'risk-selected', label: 'Risk Selected' },
+            ]}
+          />
+          <Select
+            name="development-minimum_tier"
+            label="Minimum Risk Tier"
+            value={custom.minimum_tier}
+            choices={[
+              { value: 'T0', label: 'T0' },
+              { value: 'T1', label: 'T1' },
+              { value: 'T2', label: 'T2' },
+            ]}
+          />
+          <TextField
+            name="development-budget_minutes"
+            label="Local Budget (Minutes, Optional)"
+            type="number"
+            min={1}
+            max={1440}
+            value={custom.budget_minutes}
+          />
+          <Select
+            name="development-test_plan_timing"
+            label="Test Plan Timing"
+            value={custom.test_plan_timing}
+            choices={[
+              { value: 'before-work', label: 'Before Work' },
+              { value: 'before-handoff', label: 'Before Handoff' },
+            ]}
+          />
+          <TextField
+            name="development-ci_gate"
+            label="Connected CI Gate"
+            value={custom.ci_gate}
+            hint="Only CI is currently supported."
+          />
+          {custom.integration === 'ci-staged' && (
+            <TextField
+              name="development-staging_branch"
+              label="Staging Branch"
+              value={custom.staging_branch}
+              hint="Must match the already allowed integration staging branch."
+            />
+          )}
+          <TextField
+            name="development-green_main_goal_minutes"
+            label="Custom Green Main Goal (Minutes, Optional)"
+            type="number"
+            min={1}
+            max={10080}
+            value={custom.green_main_goal_minutes}
+          />
+          <Select
+            name="development-red_ci_recovery"
+            label="Red CI Recovery"
+            value={custom.red_ci_recovery}
+            choices={[
+              { value: 'attribute-and-retry', label: 'Attribute and Retry' },
+              { value: 'fallback-to-serial', label: 'Fallback to Serial' },
+            ]}
+          />
+        </Grid>
+        <Grid minColumnWidth={rem(12)} gap="xs">
+          <Checkbox name="development-browser" label="Require Browser Checks" checked={custom.browser} />
+          <Checkbox name="development-platform" label="Require Platform Checks" checked={custom.platform} />
+          <Checkbox name="development-perf" label="Require Performance Checks" checked={custom.perf} />
+        </Grid>
+        <Text tone="quiet" size="compact">
+          T2 and full-local checks cannot have a time budget. Batch and CI staged require prior permission; the server
+          refuses unsupported branch, CI, and recovery combinations.
+        </Text>
+        {allowance && <AllowanceFields allowance={allowance} reason={draft.allowReason} />}
+        {message ? (
+          <Text tone="danger" role="alert">
+            {message}
+          </Text>
+        ) : null}
+      </List>
+    </DialogSurface>
+  );
+}
+
 export function DevelopmentStrategySettings({
   report,
   integration,
@@ -55,6 +253,7 @@ export function DevelopmentStrategySettings({
   saving = false,
   message = '',
   cadence = [],
+  customDialog = false,
 }: DevelopmentStrategySettingsProps) {
   const selection = draft?.selection ?? report?.policy.default_custom ?? report?.policy.default ?? 'ticket-assured',
     editingCustom = selection === NEW_CUSTOM || Boolean(report?.policy.custom[selection]),
@@ -117,109 +316,18 @@ export function DevelopmentStrategySettings({
                 hint="Checks that do not start within this budget are deferred to CI. Leave blank for 10 minutes."
               />
             )}
-            {editingCustom && custom && (
-              <List gap="m" className="development-strategy-settings__custom">
-                <Text variant="h3">Custom strategy</Text>
-                {selection === NEW_CUSTOM && (
-                  <TextField
-                    name="development-name"
-                    label="Custom Name"
-                    value={draft.name}
-                    hint="Use a distinct lowercase name with hyphens."
-                  />
-                )}
-                <Grid minColumnWidth={rem(14)} gap="m">
-                  <Select
-                    name="development-integration"
-                    label="Integration"
-                    value={custom.integration}
-                    choices={[
-                      { value: 'serial', label: 'Serial' },
-                      { value: 'batch', label: 'Batch' },
-                      { value: 'ci-staged', label: 'CI Staged' },
-                    ]}
-                  />
-                  <Select
-                    name="development-local_gate"
-                    label="Local Verification"
-                    value={custom.local_gate}
-                    choices={[
-                      { value: 'full-local', label: 'Full Local' },
-                      { value: 'targeted', label: 'Targeted Affected' },
-                      { value: 'risk-selected', label: 'Risk Selected' },
-                    ]}
-                  />
-                  <Select
-                    name="development-minimum_tier"
-                    label="Minimum Risk Tier"
-                    value={custom.minimum_tier}
-                    choices={[
-                      { value: 'T0', label: 'T0' },
-                      { value: 'T1', label: 'T1' },
-                      { value: 'T2', label: 'T2' },
-                    ]}
-                  />
-                  <TextField
-                    name="development-budget_minutes"
-                    label="Local Budget (Minutes, Optional)"
-                    type="number"
-                    min={1}
-                    max={1440}
-                    value={custom.budget_minutes}
-                  />
-                  <Select
-                    name="development-test_plan_timing"
-                    label="Test Plan Timing"
-                    value={custom.test_plan_timing}
-                    choices={[
-                      { value: 'before-work', label: 'Before Work' },
-                      { value: 'before-handoff', label: 'Before Handoff' },
-                    ]}
-                  />
-                  <TextField
-                    name="development-ci_gate"
-                    label="Connected CI Gate"
-                    value={custom.ci_gate}
-                    hint="Only CI is currently supported."
-                  />
-                  {custom.integration === 'ci-staged' && (
-                    <TextField
-                      name="development-staging_branch"
-                      label="Staging Branch"
-                      value={custom.staging_branch}
-                      hint="Must match the already allowed integration staging branch."
-                    />
-                  )}
-                  <TextField
-                    name="development-green_main_goal_minutes"
-                    label="Custom Green Main Goal (Minutes, Optional)"
-                    type="number"
-                    min={1}
-                    max={10080}
-                    value={custom.green_main_goal_minutes}
-                  />
-                  <Select
-                    name="development-red_ci_recovery"
-                    label="Red CI Recovery"
-                    value={custom.red_ci_recovery}
-                    choices={[
-                      { value: 'attribute-and-retry', label: 'Attribute and Retry' },
-                      { value: 'fallback-to-serial', label: 'Fallback to Serial' },
-                    ]}
-                  />
-                </Grid>
-                <Grid minColumnWidth={rem(12)} gap="xs">
-                  <Checkbox name="development-browser" label="Require Browser Checks" checked={custom.browser} />
-                  <Checkbox name="development-platform" label="Require Platform Checks" checked={custom.platform} />
-                  <Checkbox name="development-perf" label="Require Performance Checks" checked={custom.perf} />
-                </Grid>
+            {editingCustom && custom && !customDialog && selection !== NEW_CUSTOM && (
+              <Row gap="xs" vAlign="middle" wrap rootAttributes={{ 'data-development-custom-summary': 'true' }}>
                 <Text tone="quiet" size="compact">
-                  T2 and full-local checks cannot have a time budget. Batch and CI staged require prior permission; the
-                  server refuses unsupported branch, CI, and recovery combinations.
+                  {customSummary(custom)}
                 </Text>
-              </List>
+                <Spacer flex />
+                <Button type="button" emphasis="secondary" action={COMMANDS_AND_AI_ACTIONS.openDevelopmentCustom.value}>
+                  Edit Custom Strategy…
+                </Button>
+              </Row>
             )}
-            {allowance && (
+            {allowance && !customDialog && (
               <StateBanner
                 tone="warning"
                 title={`${allowance.mode} Integration Not Allowed Yet`}
@@ -228,7 +336,7 @@ export function DevelopmentStrategySettings({
                 rootAttributes={{ 'data-integration-allowance': 'required' }}
               />
             )}
-            {allowance && (
+            {allowance && !customDialog && (
               <TextField
                 name="development-allowReason"
                 label={`Reason for Allowing ${allowance.mode}`}
@@ -241,12 +349,21 @@ export function DevelopmentStrategySettings({
             <Button action={COMMANDS_AND_AI_ACTIONS.saveDevelopmentStrategy.value} emphasis="primary" disabled={saving}>
               {saving ? 'Saving…' : allowance ? 'Allow and Save…' : 'Save Strategy'}
             </Button>
-            {message ? (
+            {message && !customDialog ? (
               <Text tone="danger" role="alert">
                 {message}
               </Text>
             ) : null}
           </List>
+        )}
+        {report && draft && customDialog && editingCustom && custom && (
+          <CustomStrategyDialog
+            draft={draft}
+            isNew={selection === NEW_CUSTOM}
+            allowance={allowance}
+            saving={saving}
+            message={message}
+          />
         )}
         {report && (
           <List gap="xs" className="development-strategy-settings__effective">

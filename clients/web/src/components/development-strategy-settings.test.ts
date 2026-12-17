@@ -67,8 +67,17 @@ describe('HS2-NBDXPW project strategy settings', () => {
   it('shows the complete Custom form and preserves a visible server refusal', () => {
     const draft = { ...draftFromDevelopmentReport(report), selection: NEW_CUSTOM, name: 'custom-one' };
     const markup = String(
-      DevelopmentStrategySettings({ report, draft, message: 'CI is not configured for this checkout.' }),
+      DevelopmentStrategySettings({
+        report,
+        draft,
+        message: 'CI is not configured for this checkout.',
+        customDialog: true,
+      }),
     );
+    // HS2-XKRY3K: the form lives in its own dialog, titled for a new strategy.
+    expect(markup).toContain('data-dialog-component="development-custom-strategy"');
+    expect(markup).toContain('New Custom Strategy');
+    expect(markup).toContain('cancel-development-custom');
     for (const field of [
       'integration',
       'local_gate',
@@ -86,6 +95,51 @@ describe('HS2-NBDXPW project strategy settings', () => {
     expect(markup).toContain('CI is not configured');
     expect(markup).toContain('role="alert"');
     expect(markup).toContain('save-development-strategy');
+  });
+
+  it('HS2-XKRY3K keeps the page compact: a saved custom shows a summary and Edit, the dialog holds the form', () => {
+    const saved = {
+      ...report,
+      policy: {
+        ...report.policy,
+        default_custom: 'reviewed',
+        custom: {
+          reviewed: {
+            integration: 'serial' as const,
+            local_gate: 'targeted' as const,
+            minimum_tier: 'T1' as const,
+            test_plan_timing: 'before-work' as const,
+            ci_gate: 'CI',
+            red_ci_recovery: 'attribute-and-retry' as const,
+            browser: false,
+            platform: false,
+            perf: false,
+          },
+        },
+      },
+    };
+    const draft = draftFromDevelopmentReport(saved);
+    const page = String(DevelopmentStrategySettings({ report: saved, draft, message: 'Refused.' }));
+    expect(page).toContain('data-development-custom-summary="true"');
+    expect(page).toContain('Serial integration · Targeted Affected · minimum T1');
+    expect(page).toContain('Edit Custom Strategy…');
+    expect(page).toContain('open-development-custom');
+    expect(page).not.toContain('name="development-local_gate"');
+    expect(page).not.toContain('development-custom-strategy');
+    expect(page).toContain('Refused.');
+    const dialog = String(
+      DevelopmentStrategySettings({ report: saved, draft, message: 'Refused.', customDialog: true }),
+    );
+    expect(dialog).toContain('Edit Custom Strategy');
+    expect(dialog).toContain('name="development-local_gate"');
+    expect(dialog).not.toContain('name="development-name"');
+    expect(dialog).not.toContain('data-development-custom-summary');
+    // The refusal shows once, inside the open dialog.
+    expect(dialog.split('Refused.').length - 1).toBe(1);
+    // A built-in selection never shows the summary or the dialog.
+    const builtIn = String(DevelopmentStrategySettings({ report, draft: draftFromDevelopmentReport(report) }));
+    expect(builtIn).not.toContain('open-development-custom');
+    expect(builtIn).not.toContain('name="development-local_gate"');
   });
 
   it('HS2-ZGS7JP selecting CI First explains it and offers the best-effort budget', () => {

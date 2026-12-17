@@ -92,16 +92,40 @@ test('HS2-NBDXPW saves presets and Custom through the real project API, shows th
     await page.screenshot({ path: test.info().outputPath('development-strategy-light-phone-cadence.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
 
+    // HS2-XKRY3K: New Custom… opens the custom strategy dialog; the page keeps no inline form.
     await choose('Project Strategy', 'New Custom…');
-    await settings.getByLabel('Custom Name').fill('reviewed-fast');
-    await choose('Minimum Risk Tier', 'T2');
-    await settings.getByLabel('Local Budget (Minutes, Optional)').fill('5');
-    await settings.getByRole('button', { name: 'Save Strategy' }).click();
-    await expect(settings.getByRole('alert')).toContainText('T2 minimum cannot have a local time budget');
-    await expect(settings.getByLabel('Custom Name')).toHaveValue('reviewed-fast');
-    await choose('Minimum Risk Tier', 'T1');
-    await settings.getByRole('button', { name: 'Save Strategy' }).click();
+    const dialog = settings.locator('[data-dialog-component="development-custom-strategy"]');
+    await expect(dialog.getByText('New Custom Strategy').first()).toBeVisible();
+    await dialog.getByLabel('Custom Name').fill('abandoned');
+    // Cancel restores the draft from before the dialog: the selection returns and nothing was saved.
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(settings.getByRole('combobox', { name: 'Project Strategy' })).toContainText('Steady Main');
+    await expect(settings.getByLabel('Custom Name')).toHaveCount(0);
+    await choose('Project Strategy', 'New Custom…');
+    await dialog.getByLabel('Custom Name').fill('reviewed-fast');
+    await dialog.getByRole('combobox', { name: 'Minimum Risk Tier' }).click();
+    await dialog.getByRole('option', { name: 'T2', exact: true }).click();
+    await dialog.getByLabel('Local Budget (Minutes, Optional)').fill('5');
+    await dialog.getByRole('button', { name: 'Save Strategy' }).click();
+    // A refusal stays in the open dialog with the edits kept.
+    await expect(dialog.getByRole('alert')).toContainText('T2 minimum cannot have a local time budget');
+    await expect(dialog.getByLabel('Custom Name')).toHaveValue('reviewed-fast');
+    await page.screenshot({ path: test.info().outputPath('development-strategy-custom-dialog-refusal-wide.png') });
+    await dialog.getByRole('combobox', { name: 'Minimum Risk Tier' }).click();
+    await dialog.getByRole('option', { name: 'T1', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Save Strategy' }).click();
     await expect(page.locator('.app-toast').filter({ hasText: 'Development strategy saved.' })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    // The saved custom shows as one line with Edit, which reopens the dialog on the saved values.
+    await expect(settings.locator('[data-development-custom-summary="true"]')).toContainText('minimum T1');
+    await settings.getByRole('button', { name: 'Edit Custom Strategy…' }).click();
+    await expect(dialog.getByText('Edit Custom Strategy').first()).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: 'Minimum Risk Tier' })).toContainText('T1');
+    await expect(dialog.getByLabel('Custom Name')).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath('development-strategy-custom-dialog-edit-wide.png') });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
     await expect
       .poll(
         async () =>

@@ -54,7 +54,11 @@ import { type ProjectTimeZoneSettings, wireProjectTimeZoneSetting } from '../fea
 import type { SettingScopeSettings } from '../features/setting-scope-settings';
 import { terminalLimitChoiceValue, type TerminalLimitsSettings } from '../features/terminal-limits-settings';
 import { wireInputDialogs } from '../input-dialog-interactions';
-import { COMMANDS_AND_AI_ACTIONS, COMMANDS_AND_AI_TARGETS } from '../interaction-attrs/commands-and-ai';
+import {
+  COMMANDS_AND_AI_ACTIONS,
+  COMMANDS_AND_AI_TARGETS,
+  DEVELOPMENT_CUSTOM_DIALOG,
+} from '../interaction-attrs/commands-and-ai';
 import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
@@ -238,6 +242,8 @@ export interface CommandAndAiInteractionsDependencies {
   readonly selectProjectTab: (next: string) => void;
   readonly updateDevelopmentStrategyField?: (field: string, value: string | boolean) => void;
   readonly saveDevelopmentStrategy?: () => Promise<void>;
+  readonly openDevelopmentCustom?: () => void;
+  readonly cancelDevelopmentCustom?: () => void;
   readonly refreshProviderConnections: (current?: Project) => Promise<void>;
   readonly refreshTerminalSettings: (current?: Project) => Promise<void>;
   /** Machine-wide terminal limits (HS2-Y5DYC0); optional so focused harnesses can omit them. */
@@ -422,6 +428,8 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
     selectProjectTab,
     updateDevelopmentStrategyField,
     saveDevelopmentStrategy,
+    openDevelopmentCustom,
+    cancelDevelopmentCustom,
     refreshProviderConnections,
     refreshTerminalSettings,
     terminalLimitsSettings,
@@ -1278,6 +1286,23 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
   lifetime.add(
     delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.saveDevelopmentStrategy.selector, () => {
       void saveDevelopmentStrategy?.();
+    }),
+  );
+  // HS2-XKRY3K: the custom strategy dialog opens from Edit, and Cancel, Escape or close restore the draft.
+  lifetime.add(
+    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.openDevelopmentCustom.selector, () => {
+      openDevelopmentCustom?.();
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', COMMANDS_AND_AI_ACTIONS.cancelDevelopmentCustom.selector, () => {
+      cancelDevelopmentCustom?.();
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'kui-request-close', DEVELOPMENT_CUSTOM_DIALOG.selector, (event) => {
+      event.preventDefault();
+      cancelDevelopmentCustom?.();
     }),
   );
   lifetime.add(

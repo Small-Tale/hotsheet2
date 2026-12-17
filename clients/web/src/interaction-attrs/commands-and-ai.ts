@@ -103,6 +103,9 @@ export const COMMANDS_AND_AI_ACTIONS = {
   setViewMode: action('set-view-mode'),
   selectSettingsCategory: action('select-settings-category'),
   saveDevelopmentStrategy: action('save-development-strategy'),
+  /** Open and cancel the custom development strategy dialog (HS2-XKRY3K); its Save uses saveDevelopmentStrategy. */
+  openDevelopmentCustom: action('open-development-custom'),
+  cancelDevelopmentCustom: action('cancel-development-custom'),
   editShortcut: action('edit-shortcut'),
   cancelShortcutCapture: action('cancel-shortcut-capture'),
   resetShortcut: action('reset-shortcut'),
@@ -162,3 +165,6 @@ export const COMMANDS_AND_AI_TARGETS = {
  */
 export const COMMAND_FIELD_SELECTOR =
   '[data-command-field] input, [data-command-field] textarea, [data-command-editor-dialog] kui-select[name="kind"], [data-command-editor-dialog] kui-select[name="action"], [data-command-editor-dialog] kui-select[name="cleanup"], [data-action="select-command-color"]';
+
+/** The custom development strategy dialog (HS2-XKRY3K): Escape and its close button cancel. */
+export const DEVELOPMENT_CUSTOM_DIALOG = attr('data-dialog-component', 'development-custom-strategy');

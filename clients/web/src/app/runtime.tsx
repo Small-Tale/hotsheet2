@@ -103,6 +103,7 @@ import {
   draftFromDevelopmentReport,
   INTEGRATION_LABELS,
   integrationAllowed,
+  NEW_CUSTOM,
   policyFromDevelopmentDraft,
   requiredIntegration,
   selectDevelopmentStrategy,
@@ -604,6 +605,8 @@ export async function startHotSheetWebClient(
     workerLoading = signal(false);
   const developmentReports = signal<Record<string, DevelopmentStrategyReport | undefined>>({}),
     developmentDrafts = signal<Record<string, DevelopmentStrategyDraft | undefined>>({}),
+    // HS2-XKRY3K: the draft from before the open custom strategy dialog, restored by its Cancel.
+    developmentCustomDialogs = signal<Partial<Record<string, DevelopmentStrategyDraft>>>({}),
     developmentMessages = signal<Record<string, string>>({}),
     developmentLoading = signal<Record<string, boolean>>({}),
     developmentSaving = signal<Record<string, boolean>>({}),
@@ -2749,6 +2752,9 @@ export async function startHotSheetWebClient(
       draft = developmentDrafts.value[current.id];
     if (!report || !draft) return;
     invalidateDevelopmentReads(current.id);
+    // HS2-XKRY3K: choosing New Custom… opens the dialog over the draft it would replace.
+    if (field === 'selection' && value === NEW_CUSTOM && developmentCustomDialogs.value[current.id] === undefined)
+      developmentCustomDialogs.value = { ...developmentCustomDialogs.value, [current.id]: draft };
     developmentDrafts.value = {
       ...developmentDrafts.value,
       [current.id]:
@@ -2756,6 +2762,22 @@ export async function startHotSheetWebClient(
           ? selectDevelopmentStrategy(draft, value, report.policy)
           : changeDevelopmentStrategyField(draft, field, value),
     };
+    developmentMessages.value = { ...developmentMessages.value, [current.id]: '' };
+  }
+  /** Open the custom strategy dialog over the current draft (HS2-XKRY3K). */
+  function openDevelopmentCustom() {
+    const current = project(),
+      draft = current && developmentDrafts.value[current.id];
+    if (!current || !draft || developmentCustomDialogs.value[current.id] !== undefined) return;
+    developmentCustomDialogs.value = { ...developmentCustomDialogs.value, [current.id]: draft };
+  }
+  /** Close the custom strategy dialog and restore the draft from before it opened (HS2-XKRY3K). */
+  function cancelDevelopmentCustom() {
+    const current = project(),
+      snapshot = current && developmentCustomDialogs.value[current.id];
+    if (!current || !snapshot || developmentSaving.value[current.id]) return;
+    developmentCustomDialogs.value = { ...developmentCustomDialogs.value, [current.id]: undefined };
+    developmentDrafts.value = { ...developmentDrafts.value, [current.id]: snapshot };
     developmentMessages.value = { ...developmentMessages.value, [current.id]: '' };
   }
   async function saveDevelopmentStrategy() {
@@ -2809,6 +2831,8 @@ export async function startHotSheetWebClient(
       if (developmentDrafts.value[id] === draft) {
         developmentDrafts.value = { ...developmentDrafts.value, [id]: draftFromDevelopmentReport(saved) };
       }
+      // HS2-XKRY3K: a saved custom strategy closes its dialog; a refusal keeps it open with the edits.
+      developmentCustomDialogs.value = { ...developmentCustomDialogs.value, [id]: undefined };
       // HS2-1K6122: a save's outcome is a toast; a failure also stays beside the form until the next change.
       showToast(
         allowed ? `${allowed} integration allowed and development strategy saved.` : 'Development strategy saved.',
@@ -7320,6 +7344,7 @@ export async function startHotSheetWebClient(
         loading: developmentLoading.value[projectId] ?? false,
         saving: developmentSaving.value[projectId] ?? false,
         message: developmentMessages.value[projectId] ?? '',
+        customDialog: developmentCustomDialogs.value[projectId] !== undefined,
         cadence: currentStream
           ? Object.entries(workerViews.value)
               .filter(([source, view]) => sourceIds.has(source) && view.cadence)
@@ -9783,6 +9808,8 @@ export async function startHotSheetWebClient(
     setSettingsCategory,
     updateDevelopmentStrategyField,
     saveDevelopmentStrategy,
+    openDevelopmentCustom,
+    cancelDevelopmentCustom,
     refreshProviderConnections,
     refreshTerminalSettings,
     terminalLimitsSettings,

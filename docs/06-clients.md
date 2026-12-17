@@ -2040,9 +2040,14 @@ commands`, and the server's command saves). Switching between Archive and Delete
   reactive signals, API mutations, and delegated event wiring and passes typed render
   data into those surfaces (HS2-HTB5RR).
   **Project Settings → Development strategy** reads and writes the same versioned shared
-  project policy as the CLI (HS2-NBDXPW, docs/34). It describes the three built-ins,
-  edits a named Custom strategy with the server's mandatory-gate validation, and keeps an
-  invalid draft visible with its refusal. A Saved policy summary shows what the saved
+  project policy as the CLI (HS2-NBDXPW, docs/34). It describes the built-ins and keeps the
+  page compact (HS2-XKRY3K). A named Custom strategy is created or edited in its own dialog,
+  opened by choosing **New Custom…** or by **Edit Custom Strategy…** beside a one-line
+  summary of the selected custom (integration, local verification, minimum tier). The dialog
+  validates through the server's mandatory gates and keeps an invalid draft visible with its
+  refusal. Save runs the same strategy save, including the allowance confirmation below, and
+  closes only on success. Cancel, Escape or the close button restore the draft from before
+  the dialog opened. A Saved policy summary shows what the saved
   project policy resolves to: selection and source, local verification, integration,
   connected CI, red-CI handling, and the green-main goal. There is no hypothetical
   session or ticket override preview in the GUI (HS2-MN0MXT); the GET route's optional
