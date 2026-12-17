@@ -32,10 +32,13 @@ export function dataAttributeName(key: string): string {
 /**
  * The non-empty value of `element`'s `data-*` attribute for the `dataset` key `key`. Throws a
  * {@link MissingDataAttributeError} when the element is absent (a `closest()` that found no host),
- * is not an HTML or SVG element, or lacks the attribute or has it empty.
+ * has no `dataset`, or lacks the attribute or has it empty.
  */
 export function requireData(element: Element | null | undefined, key: string): string {
-  const value = element instanceof HTMLElement || element instanceof SVGElement ? element.dataset[key] : undefined;
+  // Read `dataset` structurally: unit tests drive delegated handlers with plain element fakes
+  // in Node, where `HTMLElement` and `SVGElement` are not defined.
+  const { dataset } = (element ?? {}) as Partial<HTMLOrSVGElement>;
+  const value = dataset?.[key];
   if (value === undefined || value === '') throw new MissingDataAttributeError(key, dataAttributeName(key));
   return value;
 }
