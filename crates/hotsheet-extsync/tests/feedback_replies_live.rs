@@ -475,11 +475,7 @@ fn ai_author_round_trip(
 
 fn github_live_token() -> String {
     // Same token sources as the attachment live tests: the variable, else the keychain.
-    std::env::var("HOTSHEET_GITHUB_LIVE_TOKEN").unwrap_or_else(|_| {
-        hotsheet_ticketing::KeyRegistry::new("", hotsheet_ticketing::OsKeychain)
-            .get("github-live")
-            .expect("HOTSHEET_GITHUB_LIVE_TOKEN or OS-keychain entry 'github-live'")
-    })
+    hotsheet_extsync::live_credentials::github_live_token()
 }
 
 #[test]
@@ -543,8 +539,11 @@ fn gitlab_live_provider() -> Arc<dyn TicketProvider> {
             .unwrap_or_else(|_| "https://gitlab.com/api/v4".into())}),
         disabled: false,
     };
-    let config =
-        GitLabConfig::from_connection(&connection, env("HOTSHEET_GITLAB_LIVE_TOKEN")).unwrap();
+    let config = GitLabConfig::from_connection(
+        &connection,
+        hotsheet_extsync::live_credentials::live_token("HOTSHEET_GITLAB_LIVE_TOKEN"),
+    )
+    .unwrap();
     Arc::new(GitLabProvider::live(config))
 }
 
@@ -571,7 +570,11 @@ fn jira_live_feedback_replies_close_in_reply_order() {
         }),
         disabled: false,
     };
-    let config = JiraConfig::from_connection(&connection, env("HOTSHEET_JIRA_LIVE_TOKEN")).unwrap();
+    let config = JiraConfig::from_connection(
+        &connection,
+        hotsheet_extsync::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN"),
+    )
+    .unwrap();
     // Jira takes the category as its issue type name; the project defines the valid ones.
     let issue_type =
         std::env::var("HOTSHEET_JIRA_LIVE_ISSUE_TYPE").unwrap_or_else(|_| "Task".into());
@@ -594,7 +597,11 @@ fn jira_live_ai_author_marker_round_trips() {
         }),
         disabled: false,
     };
-    let config = JiraConfig::from_connection(&connection, env("HOTSHEET_JIRA_LIVE_TOKEN")).unwrap();
+    let config = JiraConfig::from_connection(
+        &connection,
+        hotsheet_extsync::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN"),
+    )
+    .unwrap();
     let issue_type =
         std::env::var("HOTSHEET_JIRA_LIVE_ISSUE_TYPE").unwrap_or_else(|_| "Task".into());
     // The ADF round trip is the point here: the author line must survive Jira's rich text.

@@ -3509,7 +3509,7 @@ mod tests {
         let provider = JiraProvider::live(
             JiraConfig::from_connection(
                 &connection,
-                std::env::var("HOTSHEET_JIRA_LIVE_TOKEN").expect("live token"),
+                crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN"),
             )
             .unwrap(),
         );
@@ -3551,7 +3551,7 @@ mod tests {
                 project_key: env("HOTSHEET_JIRA_LIVE_PROJECT"),
                 base_url: env("HOTSHEET_JIRA_LIVE_BASE_URL"),
                 email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
-                token: env("HOTSHEET_JIRA_LIVE_TOKEN").into(),
+                token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
                 default: false,
             },
             transport.clone(),
@@ -3610,7 +3610,7 @@ mod tests {
         let provider = JiraProvider::live(
             JiraConfig::from_connection(
                 &connection,
-                std::env::var("HOTSHEET_JIRA_LIVE_TOKEN").expect("live token"),
+                crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN"),
             )
             .unwrap(),
         );
@@ -3761,7 +3761,7 @@ mod tests {
             project_key: project.clone(),
             base_url: env("HOTSHEET_JIRA_LIVE_BASE_URL"),
             email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
-            token: env("HOTSHEET_JIRA_LIVE_TOKEN").into(),
+            token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
             default: false,
         });
         let found = provider

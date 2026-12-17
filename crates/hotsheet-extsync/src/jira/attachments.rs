@@ -1228,7 +1228,7 @@ mod tests {
             project_key: env("HOTSHEET_JIRA_LIVE_PROJECT"),
             base_url: env("HOTSHEET_JIRA_LIVE_BASE_URL"),
             email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
-            token: env("HOTSHEET_JIRA_LIVE_TOKEN").into(),
+            token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
             default: false,
         });
         let issue = env("HOTSHEET_JIRA_LIVE_ATTACHMENT_ISSUE");

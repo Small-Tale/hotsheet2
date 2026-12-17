@@ -716,7 +716,7 @@ fn gitlab_live_trash_delete_restore_and_permission_checked_purge() {
     let gitlab = GitLabProvider::live(
         GitLabConfig::from_connection(
             &connection,
-            std::env::var("HOTSHEET_GITLAB_LIVE_TOKEN").expect("live token"),
+            crate::live_credentials::live_token("HOTSHEET_GITLAB_LIVE_TOKEN"),
         )
         .unwrap(),
     );

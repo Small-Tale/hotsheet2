@@ -14,6 +14,9 @@ pub mod github_webhook_setup;
 pub mod gitlab;
 mod http_failure;
 pub mod jira;
+/// Live test tiers' token reads (HS2-77WFZ4); not a runtime API.
+#[doc(hidden)]
+pub mod live_credentials;
 mod native_id;
 mod native_time;
 pub mod plugin_dispatch;

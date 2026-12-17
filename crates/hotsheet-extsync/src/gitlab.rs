@@ -2033,7 +2033,7 @@ mod tests {
         let provider = GitLabProvider::live(
             GitLabConfig::from_connection(
                 &connection,
-                std::env::var("HOTSHEET_GITLAB_LIVE_TOKEN").expect("live token"),
+                crate::live_credentials::live_token("HOTSHEET_GITLAB_LIVE_TOKEN"),
             )
             .unwrap(),
         );
@@ -2068,7 +2068,7 @@ mod tests {
         let provider = GitLabProvider::live(
             GitLabConfig::from_connection(
                 &connection,
-                std::env::var("HOTSHEET_GITLAB_LIVE_TOKEN").expect("live token"),
+                crate::live_credentials::live_token("HOTSHEET_GITLAB_LIVE_TOKEN"),
             )
             .unwrap(),
         );

@@ -2088,7 +2088,7 @@ async fn hs2_533pp8_a_live_github_answer_reaches_the_ai_that_asked() {
         "write access to the live test repository must be opted into"
     );
     let repo = std::env::var("HOTSHEET_GITHUB_LIVE_REPO").expect("HOTSHEET_GITHUB_LIVE_REPO");
-    let token = std::env::var("HOTSHEET_GITHUB_LIVE_TOKEN").expect("HOTSHEET_GITHUB_LIVE_TOKEN");
+    let token = hotsheet_extsync::live_credentials::live_token("HOTSHEET_GITHUB_LIVE_TOKEN");
     let config = hotsheet_extsync::GitHubConfig::new("github-live", repo.clone(), token);
     let live = Arc::new(hotsheet_extsync::GitHubProvider::live(config.clone()));
     let created = live

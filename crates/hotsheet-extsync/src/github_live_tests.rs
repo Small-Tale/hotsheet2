@@ -18,11 +18,7 @@ use hotsheet_model::{ImageCrop, MediaAnnotation, Ulid};
 use hotsheet_ticketing::store::AttachmentMarkup;
 
 fn live_token() -> String {
-    std::env::var("HOTSHEET_GITHUB_LIVE_TOKEN").unwrap_or_else(|_| {
-        hotsheet_ticketing::KeyRegistry::new("", hotsheet_ticketing::OsKeychain)
-            .get("github-live")
-            .expect("HOTSHEET_GITHUB_LIVE_TOKEN or OS-keychain entry 'github-live'")
-    })
+    crate::live_credentials::github_live_token()
 }
 
 /// `None` (the test skips) unless both live repositories are configured, so the nightly

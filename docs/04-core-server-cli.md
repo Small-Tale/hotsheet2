@@ -3231,6 +3231,11 @@ HS2-TQJBTF) add one.
   key registered", and any other storage failure keeps its original type, so routes render
   it as before. Each read emits the `hotsheet::credentials` audit event, consumer named by
   the provider kind (`installed-source` for packages).
+- The live tiers (`.github/workflows/live.yml`) read each CI-injected token as a
+  `vault_read` reference over `EnvironmentVault` (`hotsheet_extsync::live_credentials`).
+  The GitHub tiers fall back to the `github-live` registry key as a `static` reference. The
+  live tier declares its own strategies (`static`, `vault_read`), since it is a consumer
+  rather than a provider connection.
 - GitHub's device sign-in bundle has not moved. It keeps the access token, `obtained_at`
   and the refresh token together in one keychain item, reused across CLI processes until it
   is due, and the contract's `oauth_refresh` source keeps only a refresh token and an

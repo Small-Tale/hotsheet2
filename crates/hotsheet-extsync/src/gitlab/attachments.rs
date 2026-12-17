@@ -1016,9 +1016,7 @@ mod tests {
             project: std::env::var("HOTSHEET_GITLAB_LIVE_PROJECT").expect("live project"),
             api_base: std::env::var("HOTSHEET_GITLAB_LIVE_API_BASE")
                 .unwrap_or_else(|_| "https://gitlab.com/api/v4".into()),
-            token: std::env::var("HOTSHEET_GITLAB_LIVE_TOKEN")
-                .expect("live token")
-                .into(),
+            token: crate::live_credentials::live_token("HOTSHEET_GITLAB_LIVE_TOKEN").into(),
             default: false,
         });
         let now = || Timestamp::new("2026-10-16T00:00:00Z");

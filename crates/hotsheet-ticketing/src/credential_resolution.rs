@@ -148,6 +148,23 @@ pub trait Vault: Send + Sync {
     fn read(&self, item: &str) -> Result<Option<(String, i64)>, String>;
 }
 
+/// A [`Vault`] over process environment variables, the way CI injects the live tiers'
+/// secrets (HS2-77WFZ4). An item is a variable name; its value is re-read after [`STATIC_TTL`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EnvironmentVault;
+
+impl Vault for EnvironmentVault {
+    fn read(&self, item: &str) -> Result<Option<(String, i64)>, String> {
+        match std::env::var(item) {
+            Ok(value) => Ok(Some((value, STATIC_TTL))),
+            Err(std::env::VarError::NotPresent) => Ok(None),
+            Err(std::env::VarError::NotUnicode(_)) => {
+                Err(format!("environment variable {item} is not valid Unicode"))
+            }
+        }
+    }
+}
+
 /// How one reference is sourced.
 pub enum Source {
     /// A key in the secret store under this account.
