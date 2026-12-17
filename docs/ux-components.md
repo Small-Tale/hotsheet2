@@ -271,8 +271,16 @@ Supporting components:
   rows; the connection-details, HS1 migration, and catalog compositions all use that row
   contract directly (HS2-1YABZ8). These compositions use APIs available in beta.24 and do
   not depend on the removed upstream heading wrapper (HS2-AGDJ6E, HS2-72Z7CB).
-- `GlobalDropTarget` — routes supported ticket, attachment, and cross-store drops
-  (HS2-R6P8MZ).
+- Drop routing — there is no single `GlobalDropTarget` component. Each drop target owns
+  its own delegated handler and accepts only the drags it supports, so an unsupported file
+  or text drag keeps the browser default (HS2-R6P8MZ). Ticket drags go to sidebar views and
+  board columns (`ticket-drop-target.ts`, HS2-G8EK08), ticket groups and the ungroup zone,
+  status targets, Duplicate, and the new-ticket launcher and composer
+  (`interactions/shell-and-global.ts`); another project's tab copies the dragged tickets
+  there (HS2-6KNWYT). OS file drops stage into the composer, the attachments panel, a
+  ticket row, or another project's composer through its tab (HS2-Z2KY20). Each target
+  shows its own drop highlight from a signal, and project tabs show a separate file
+  highlight; see [06-clients.md](06-clients.md).
 - `FocusCoordinator` — predictable keyboard traversal and restoration after overlays.
 - `WindowChrome` — native traffic lights/titlebar accommodation in Tauri/macOS; absent
   or adapted in an ordinary browser.
