@@ -47,4 +47,5 @@ security-framework.workspace = true
 windows-sys.workspace = true
 
 [dev-dependencies]
+tracing-subscriber.workspace = true
 proptest.workspace = true

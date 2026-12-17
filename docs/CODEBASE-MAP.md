@@ -926,6 +926,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/settings_locks.rs  #   Bounded ${HOTSHEET_HOME}/settings-locks: path-recording locks, identity-checked acquire, hourly prune of vanished targets (HS2-MZ1TMH)
       src/auto_context.rs    #   HS1-compatible category/tag guidance defaults + override/suppression/matching (HS2-BZBVAS)
       src/secrets.rs         #   injected SecretStore + OS credential adapters + metadata-only provider registry (HS2-M1XMSX)
+      src/credential_resolution.rs # opaque CredentialRef → value + expiry via static / vault_read / oauth_refresh, TTL cache, audit events, test fixtures (HS2-TVWKMS)
       src/secrets/metadata_owner.rs # shared account→metadata transaction and publisher with Unix and Windows owners (HS2-HWC0FS)
       src/secrets/metadata_owner/unix.rs # Unix identity, mode, lock, and directory-sync primitives
       src/secrets/metadata_owner/windows.rs # Windows handle identity, protected creation, and write-through publication

@@ -3195,6 +3195,33 @@ If no credential exists, the only fallback is the explicit read-only environment
 fallback: an unavailable keychain makes writes fail closed. Secret values must not be
 placed in project/global settings, ticket files, logs, diagnostics, or command arguments.
 
+#### Credential resolution by opaque reference (HS2-TVWKMS)
+
+`hotsheet_ticketing::credential_resolution` is the single contract a consumer (a ticket
+provider, a live test tier, a future egress proxy for cloud workers) uses to obtain a
+credential. The consumer holds only an opaque `CredentialRef` and receives a value with
+an `expires_at`. It must ask again after expiry: the resolver never serves a cached value
+within `EXPIRY_MARGIN` (30 s) of its expiry. Each reference names one strategy:
+
+- `static`: a pasted key in the `SecretStore`, re-read after 5 minutes so a replaced key
+  takes effect.
+- `vault_read`: a vault item, re-read after the vault's own TTL.
+- `oauth_refresh`: a refresh token in the `SecretStore`, minted into a short-lived access
+  token through a `TokenEndpoint`. A rotated refresh token is stored before the access
+  token is returned. A revoked grant purges the cache and fails with "sign in again", while
+  a transient failure keeps the stored grant.
+
+A provider instance declares its supported strategies, and any other fails explicitly
+rather than falling back. Each resolution emits one `hotsheet::credentials` tracing event
+with the reference, strategy, consumer and outcome (`fetched`, `cached` or `refused`),
+never the value; `Resolved` prints its value as `<redacted>`. `credential_resolution::fixtures`
+provides a fake clock, a scripted token endpoint, a fake vault and an in-memory secret store
+for consumers' tests.
+
+Existing consumers have not moved onto it yet: GitHub's connection-token path (which keeps
+its origin and read-fence checks), keychain static keys, and the live tiers. That
+migration is a follow-up.
+
 ## 4.8 Implementation decisions
 
 - **Implementation language.** Rust implements the shared core, server, and CLI.

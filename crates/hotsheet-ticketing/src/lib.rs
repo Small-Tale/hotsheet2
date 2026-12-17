@@ -31,6 +31,7 @@ mod claim_release;
 pub mod completion_remote;
 pub mod corrupt_cache;
 pub mod corrupt_repair;
+pub mod credential_resolution;
 pub mod digest_schedule;
 pub mod distclaim;
 pub mod distwork;
