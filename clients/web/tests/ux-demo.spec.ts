@@ -718,7 +718,7 @@ test('labels converted demo specimens through Kerf CatalogExample, not app-owned
     ['provider-icon', 2],
     ['ticket-row', 3],
     ['ticket-list', 4],
-    ['ticket-board', 5],
+    ['ticket-board', 6], // HS2-FTX6RC added the milestone focus strip board example (HS2-ZTX968)
     ['ticket-board-column', 2],
     ['ticket-search-field', 6],
     ['ticket-code-review', 7], // HS2-MCGCPQ adds the follow-up link action examples
