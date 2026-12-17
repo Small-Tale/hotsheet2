@@ -40,12 +40,20 @@ export const guidanceSourceSchema = z.object({
   skills: z.array(guidanceSkillSchema),
 });
 
+/** A bundled Hot Sheet guidance section and whether the project keeps it (HS2-0CE1A1). */
+export const guidanceBundledSectionSchema = z.object({
+  name: z.string(),
+  version: z.number().int().nonnegative(),
+  enabled: z.boolean(),
+});
+
 export const guidanceOverviewSchema = z.object({
   owner: z.enum(['builtin', 'rulesync']),
   pending_consolidation_review: z.boolean(),
   explicit_selection: z.boolean(),
   default_repository: z.string(),
   local_rules: z.array(z.string()),
+  bundled_sections: z.array(guidanceBundledSectionSchema),
   sources: z.array(guidanceSourceSchema),
 });
 
@@ -60,7 +68,8 @@ const guidanceRuleReplySchema = guidanceRuleSchema.partial({
   historical_versions: true,
 });
 export const guidanceOverviewReplySchema = guidanceOverviewSchema
-  .partial({ pending_consolidation_review: true, local_rules: true })
+  // Servers before HS2-0CE1A1 omit bundled_sections; the page then shows no bundled section list.
+  .partial({ pending_consolidation_review: true, local_rules: true, bundled_sections: true })
   .extend({ sources: z.array(guidanceSourceSchema.extend({ rules: z.array(guidanceRuleReplySchema) })) });
 
 export const guidanceSourceUpdateSchema = z.object({

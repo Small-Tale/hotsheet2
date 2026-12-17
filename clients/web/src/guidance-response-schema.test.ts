@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 import {
   guidanceBatchReviewSchema,
   guidanceBatchSourceSchema,
+  guidanceBundledSectionSchema,
   guidanceChangeSchema,
   guidanceInterviewAdviceSchema,
   guidanceInterviewAnswerSchema,
@@ -42,6 +43,7 @@ describe('HS2-D3SXNB guidance response schemas', () => {
     { name: 'GuidanceRule', schema: guidanceRuleSchema },
     { name: 'GuidanceRuleRevision', schema: guidanceRevisionSchema },
     { name: 'GuidanceSkill', schema: guidanceSkillSchema },
+    { name: 'GuidanceBundledSection', schema: guidanceBundledSectionSchema },
     { name: 'SourceUpdate', schema: guidanceSourceUpdateSchema },
     { name: 'SourceReview', schema: guidanceSourceReviewSchema },
     { name: 'GuidanceChange', schema: guidanceChangeSchema },

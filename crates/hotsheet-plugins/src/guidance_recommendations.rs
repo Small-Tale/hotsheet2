@@ -514,6 +514,7 @@ mod tests {
         assert!(scan(root.path()).unwrap().source_registration_suggested);
         fs::write(root.path().join("Cargo.toml"), "[package]\nname='demo'\n").unwrap();
         let mut config = GuidanceConfig {
+            disabled_sections: Vec::new(),
             schema_version: 1,
             explicit_selection: false,
             sources: vec![source(vec![
@@ -608,6 +609,7 @@ mod tests {
         sources::save(
             root.path(),
             &GuidanceConfig {
+                disabled_sections: Vec::new(),
                 schema_version: 1,
                 explicit_selection: false,
                 sources: vec![fixture],
@@ -692,6 +694,7 @@ mod tests {
         sources::save(
             root.path(),
             &GuidanceConfig {
+                disabled_sections: Vec::new(),
                 schema_version: 1,
                 explicit_selection: false,
                 sources: vec![source(vec![rule("react-ui", 1, "react")])],

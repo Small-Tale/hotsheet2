@@ -1549,6 +1549,18 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       void refreshReviewedGuidance();
     }),
   );
+  // HS2-0CE1A1: a bundled section's checkbox records the project's turned-off list; Apply writes it.
+  lifetime.add(
+    delegate(document.body, 'change', COMMANDS_AND_AI_ACTIONS.toggleGuidanceSection.selector, (_event, target) => {
+      const name = target.closest<HTMLElement>('[data-guidance-section]')?.dataset.guidanceSection,
+        sections = guidanceOverview.value?.bundled_sections;
+      if (!name || !sections || guidanceLoading.value) return;
+      const disabled = sections
+        .filter((section) => (section.name === name ? !(target as HTMLInputElement).checked : !section.enabled))
+        .map((section) => section.name);
+      void updateGuidance({ action: 'bundled_sections', disabled });
+    }),
+  );
   const toggleGuidance = (target: Element, field: 'rules' | 'skills') => {
     const item = target.closest<HTMLElement>(
       '[data-guidance-source][data-guidance-rule], [data-guidance-source][data-guidance-skill]',

@@ -285,6 +285,39 @@ fn cmd_guidance(store: &Path, project: &Path, cmd: GuidanceCmd) -> Result<()> {
                 skills.len()
             );
         }
+        GuidanceCmd::Sections { disable, enable } => {
+            let config = sources::load(project)?;
+            let config = if disable.is_empty() && enable.is_empty() {
+                config
+            } else {
+                if let Some(both) = disable.iter().find(|name| enable.contains(name)) {
+                    bail!("cannot both --disable and --enable {both}");
+                }
+                let disabled = config
+                    .disabled_sections
+                    .iter()
+                    .filter(|name| !enable.contains(name))
+                    .chain(disable.iter())
+                    .cloned()
+                    .collect::<Vec<_>>();
+                let saved = sources::set_disabled_sections(project, &disabled)?;
+                eprintln!(
+                    "Saved bundled guidance sections; run `hotsheet-cli guidance --project <project> apply` to write them"
+                );
+                saved
+            };
+            let sections = hotsheet_plugins::setup::bundled_sections()
+                .into_iter()
+                .map(|(name, version)| {
+                    serde_json::json!({
+                        "name": name,
+                        "version": version,
+                        "enabled": !config.disabled_sections.iter().any(|off| off == name),
+                    })
+                })
+                .collect::<Vec<_>>();
+            println!("{}", serde_json::to_string_pretty(&sections)?);
+        }
         GuidanceCmd::CacheRuleVersion {
             source,
             rule,

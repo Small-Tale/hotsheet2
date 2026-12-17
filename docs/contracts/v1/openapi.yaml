@@ -43021,6 +43021,7 @@ components:
         - explicit_selection
         - default_repository
         - local_rules
+        - bundled_sections
         - sources
       properties:
         owner:
@@ -43035,10 +43036,29 @@ components:
           type: array
           items:
             type: string
+        bundled_sections:
+          type: array
+          description: The bundled Hot Sheet guidance sections and whether this project keeps each (HS2-0CE1A1).
+          items:
+            $ref: '#/components/schemas/GuidanceBundledSection'
         sources:
           type: array
           items:
             $ref: '#/components/schemas/GuidanceSource'
+      additionalProperties: false
+    GuidanceBundledSection:
+      type: object
+      required:
+        - name
+        - version
+        - enabled
+      properties:
+        name:
+          type: string
+        version:
+          type: integer
+        enabled:
+          type: boolean
       additionalProperties: false
     GuidanceRulePreview:
       type: object
@@ -43169,6 +43189,19 @@ components:
               const: owner
             owner:
               type: string
+          additionalProperties: false
+        - type: object
+          required:
+            - action
+            - disabled
+          properties:
+            action:
+              const: bundled_sections
+            disabled:
+              type: array
+              description: Bundled section names this project turns off; apply writes the change (HS2-0CE1A1).
+              items:
+                type: string
           additionalProperties: false
         - type: object
           required:

@@ -21150,6 +21150,89 @@ fn hermetic_setup(state: AppState) -> AppState {
     state.with_plugin_dirs(Vec::new())
 }
 
+/// HS2-0CE1A1: the guidance route lists the bundled sections, records a turned-off list,
+/// refuses an unknown name without saving it, and Apply writes the choice to AGENTS.md.
+#[tokio::test]
+async fn hs2_0ce1a1_guidance_route_turns_bundled_sections_off_and_applies() {
+    let (store_dir, state) = state();
+    let project = tempfile::tempdir().unwrap();
+    let registry = tempfile::tempdir().unwrap();
+    let app = app(state
+        .with_checkout_registry(registry.path().join("checkouts.json"))
+        .with_machine_home(registry.path().join("home")));
+    let checkout = serde_json::json!({
+        "root": project.path(), "alias": "bundled", "stores": [store_dir.path()]
+    })
+    .to_string();
+    let created = app
+        .clone()
+        .oneshot(authed("POST", "/checkouts", Some(&checkout)))
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let path = "/checkouts/bundled/guidance";
+    let enabled = |overview: &serde_json::Value, name: &str| {
+        overview["bundled_sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|section| section["name"] == name)
+            .unwrap()["enabled"]
+            .as_bool()
+            .unwrap()
+    };
+    let overview = body_json(
+        app.clone()
+            .oneshot(authed("GET", path, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(overview["bundled_sections"].as_array().unwrap().len() >= 5);
+    assert!(enabled(&overview, "visual-qa"));
+    assert!(overview["bundled_sections"][0]["version"].as_u64().unwrap() > 0);
+
+    let turn_off =
+        serde_json::json!({"action": "bundled_sections", "disabled": ["visual-qa"]}).to_string();
+    let saved = body_json(
+        app.clone()
+            .oneshot(authed("POST", path, Some(&turn_off)))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(!enabled(&saved, "visual-qa"));
+    assert!(enabled(&saved, "testing-philosophy"));
+
+    let unknown =
+        serde_json::json!({"action": "bundled_sections", "disabled": ["no-such"]}).to_string();
+    let refused = app
+        .clone()
+        .oneshot(authed("POST", path, Some(&unknown)))
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let after = body_json(
+        app.clone()
+            .oneshot(authed("GET", path, None))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(!enabled(&after, "visual-qa"));
+
+    let apply = serde_json::json!({"action": "apply"}).to_string();
+    let applied = app
+        .clone()
+        .oneshot(authed("POST", path, Some(&apply)))
+        .await
+        .unwrap();
+    assert_eq!(applied.status(), StatusCode::OK);
+    let agents = std::fs::read_to_string(project.path().join("AGENTS.md")).unwrap();
+    assert!(!agents.contains("<!-- hotsheet:begin section=visual-qa v="));
+    assert!(agents.contains("<!-- hotsheet:begin section=testing-philosophy v="));
+}
+
 #[tokio::test]
 async fn checkout_guidance_route_selects_and_applies_pinned_rules() {
     let (store_dir, state) = state();
@@ -21178,6 +21261,7 @@ async fn checkout_guidance_route_selects_and_applies_pinned_rules() {
     hotsheet_plugins::guidance_sources::save(
         project.path(),
         &hotsheet_plugins::guidance_sources::GuidanceConfig {
+            disabled_sections: Vec::new(),
             schema_version: 1,
             explicit_selection: false,
             sources: vec![hotsheet_plugins::guidance_sources::GuidanceSource {
@@ -21825,6 +21909,7 @@ async fn checkout_guidance_interview_requires_consent_and_keeps_answer_advisory(
     hotsheet_plugins::guidance_sources::save(
         project.path(),
         &hotsheet_plugins::guidance_sources::GuidanceConfig {
+            disabled_sections: Vec::new(),
             schema_version: 1,
             explicit_selection: false,
             sources: vec![hotsheet_plugins::guidance_sources::GuidanceSource {

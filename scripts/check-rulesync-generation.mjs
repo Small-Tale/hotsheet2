@@ -36,9 +36,10 @@ export function readSelection(text) {
 /**
  * Bundled Hot Sheet sections a Rulesync project receives as generated rule inputs (HS2-6FSJCV), as
  * `[stem, content]` pairs. Mirrors `rulesync_bundled_sections` in crates/hotsheet-plugins/src/setup.rs:
- * every current (non-legacy) `plugins/shared/*.md` section whose marker no selected rule carries.
+ * every current (non-legacy) `plugins/shared/*.md` section whose marker no selected rule carries
+ * and that the project has not turned off (`disabled_sections`, HS2-0CE1A1).
  */
-export function bundledSections(selectedRuleTexts, shared = path.join(root, 'plugins/shared')) {
+export function bundledSections(selectedRuleTexts, shared = path.join(root, 'plugins/shared'), disabled = []) {
   return fs
     .readdirSync(shared)
     .filter((file) => file.endsWith('.md') && !file.startsWith('legacy-'))
@@ -49,20 +50,34 @@ export function bundledSections(selectedRuleTexts, shared = path.join(root, 'plu
       if (name === undefined) throw new Error(`plugins/shared/${file} does not open with a section marker`);
       return { name, body };
     })
-    .filter(({ name }) => !selectedRuleTexts.some((text) => text.includes(`<!-- hotsheet:begin section=${name} v=`)))
+    .filter(
+      ({ name }) =>
+        !disabled.includes(name) &&
+        !selectedRuleTexts.some((text) => text.includes(`<!-- hotsheet:begin section=${name} v=`)),
+    )
     .map(({ name, body }) => [
       `hotsheet-bundled-${name}`,
       `---\nroot: true\ntargets: ["*"]\ndescription: "Hot Sheet bundled ${name} guidance"\n---\n\n${body}\n`,
     ]);
 }
 
+/** The project's turned-off bundled sections from `.hotsheet2/guidance-sources.json`, as guidance apply reads them. */
+export function disabledSections(project) {
+  const file = path.join(project, '.hotsheet2/guidance-sources.json');
+  if (!fs.existsSync(file)) return [];
+  const disabled = JSON.parse(fs.readFileSync(file, 'utf8')).disabled_sections ?? [];
+  if (!Array.isArray(disabled) || !disabled.every((name) => typeof name === 'string'))
+    throw new Error('.hotsheet2/guidance-sources.json disabled_sections must be a list of section names');
+  return disabled;
+}
+
 /** Lay out a Rulesync project exactly as guidance apply does, without touching the repository. */
-export function materialize(project, { rules, readRule, localRule, shared }) {
+export function materialize(project, { rules, readRule, localRule, shared, disabled = [] }) {
   const curated = path.join(project, '.rulesync/rules/.curated');
   fs.mkdirSync(curated, { recursive: true });
   const texts = rules.map((name) => readRule(name));
   rules.forEach((name, index) => fs.writeFileSync(path.join(curated, `${name}.md`), texts[index]));
-  for (const [stem, content] of bundledSections(texts, shared))
+  for (const [stem, content] of bundledSections(texts, shared, disabled))
     fs.writeFileSync(path.join(curated, `${stem}.md`), content);
   fs.writeFileSync(path.join(project, '.rulesync/rules/project-local.md'), localRule);
   fs.mkdirSync(path.join(project, '.hotsheet2'), { recursive: true });
@@ -119,6 +134,7 @@ export function main(args) {
           stdio: ['ignore', 'pipe', 'pipe'],
         }),
       localRule: fs.readFileSync(path.join(root, '.rulesync/rules/project-local.md'), 'utf8'),
+      disabled: disabledSections(root),
     });
     const difference = firstDifference(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8'), generate(project));
     if (difference) {

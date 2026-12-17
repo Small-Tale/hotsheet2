@@ -29,7 +29,16 @@ pub(crate) struct GuidanceOverview {
     explicit_selection: bool,
     default_repository: &'static str,
     local_rules: Vec<String>,
+    /// The bundled Hot Sheet sections and whether this project keeps each (HS2-0CE1A1).
+    bundled_sections: Vec<BundledSectionView>,
     sources: Vec<GuidanceSourceView>,
+}
+
+#[derive(Serialize)]
+struct BundledSectionView {
+    name: &'static str,
+    version: u64,
+    enabled: bool,
 }
 
 #[derive(Serialize)]
@@ -154,6 +163,14 @@ fn overview(
         } else {
             Vec::new()
         },
+        bundled_sections: hotsheet_plugins::setup::bundled_sections()
+            .into_iter()
+            .map(|(name, version)| BundledSectionView {
+                name,
+                version,
+                enabled: !config.disabled_sections.iter().any(|off| off == name),
+            })
+            .collect(),
         sources: config
             .sources
             .into_iter()
@@ -463,6 +480,10 @@ pub(crate) enum GuidanceAction {
     Owner {
         owner: String,
     },
+    /// Record the bundled sections this project turns off (HS2-0CE1A1); Apply writes them.
+    BundledSections {
+        disabled: Vec<String>,
+    },
     Apply,
 }
 
@@ -536,6 +557,10 @@ pub(crate) async fn update_checkout_guidance(
                 hotsheet_plugins::setup::set_guidance_owner_in(&project, &owner)
                     .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
                 review_needed = before != "rulesync" && owner == "rulesync";
+            }
+            GuidanceAction::BundledSections { disabled } => {
+                sources::set_disabled_sections(&project, &disabled)
+                    .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error.to_string()))?;
             }
             GuidanceAction::Apply => {
                 if hotsheet_plugins::setup::guidance_owner_in(&project)

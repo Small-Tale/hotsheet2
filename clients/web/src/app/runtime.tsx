@@ -3677,6 +3677,7 @@ export async function startHotSheetWebClient(
             cache_rule_version: 'Older rule version cached. Choose it, preview changes, then apply.',
             choose_rule_version: 'Rule version selected. Preview changes, then apply.',
             owner: 'Instruction writer selected. Apply when ready.',
+            bundled_sections: 'Bundled sections updated. Apply to write them.',
             apply: 'Selected guidance applied.',
           }[action.action],
         );

@@ -623,3 +623,55 @@ describe('GuidanceSettings rule summaries', () => {
     expect(markup).toContain('hotsheet-visual-qa · available v2 · not installed');
   });
 });
+
+describe('GuidanceSettings bundled sections (HS2-0CE1A1)', () => {
+  const base = {
+    loading: false,
+    message: '',
+    search: emptyGuidanceSearch,
+    repository: '',
+    sourceRef: '',
+    sourceId: '',
+    ownerFilter: '',
+    tagFilter: '',
+  };
+  const overview = {
+    owner: 'builtin' as const,
+    explicit_selection: false,
+    default_repository: '',
+    sources: [],
+    bundled_sections: [
+      { name: 'ticket-driven-work', version: 9, enabled: true },
+      { name: 'visual-qa', version: 3, enabled: false },
+      { name: 'future-rule', version: 1, enabled: true },
+    ],
+  };
+
+  it('lists each bundled section as a checkbox with its state and counts them in the footer', () => {
+    const markup = String(GuidanceSettings({ ...base, overview }));
+    expect(markup).toContain('Bundled Hot Sheet guidance');
+    const row = (name: string) => {
+      const start = markup.indexOf(`data-guidance-section="${name}"`);
+      return markup.slice(start, markup.indexOf('</section>', start));
+    };
+    expect(row('ticket-driven-work')).toContain('Ticket-driven work');
+    expect(row('ticket-driven-work')).toContain('ticket-driven-work · v9');
+    expect(row('ticket-driven-work')).toContain('data-action="toggle-guidance-section"');
+    expect(row('ticket-driven-work')).toMatch(/checked/);
+    expect(row('visual-qa')).toContain('Visual QA');
+    expect(row('visual-qa')).not.toMatch(/\schecked(=|\s|>)/);
+    expect(row('future-rule')).toContain('Future rule');
+    // With no registered source the footer still offers Apply and counts the sections on.
+    expect(markup).toContain('2 of 3 bundled sections on');
+    expect(markup).toContain('data-action="apply-guidance"');
+  });
+
+  it('disables the checkboxes while guidance is busy and hides the list for an older server', () => {
+    expect(String(GuidanceSettings({ ...base, overview, loading: true }))).toMatch(
+      /data-guidance-section="visual-qa"[\s\S]*?disabled/,
+    );
+    const older = String(GuidanceSettings({ ...base, overview: { ...overview, bundled_sections: undefined } }));
+    expect(older).not.toContain('data-guidance-bundled-sections');
+    expect(older).not.toContain('data-action="apply-guidance"');
+  });
+});

@@ -377,6 +377,27 @@ and apply reject a rule whose minimum exceeds the running Hot Sheet version;
 older manifests without that field remain compatible. Separate source refs and
 source connections are covered by HS2-1YXCCW.
 
+**Turning off bundled sections (HS2-0CE1A1).** A project can leave out any of the five
+bundled Hot Sheet sections (ticket-driven-work, testing-philosophy,
+requirements-documentation, visual-qa, sandbox-recovery). The choice is the shared,
+committed `disabled_sections` list in `.hotsheet2/guidance-sources.json`, validated
+against the bundled names (sorted, no repeats). Like a rule selection, recording it
+writes nothing; `guidance apply`, or the next setup refresh, does. The built-in writer
+then treats a turned-off section as inactive: it removes the section's exact bundled
+body (current or a known predecessor) and keeps a locally edited copy or one with
+project specifics. The Rulesync path generates no `hotsheet-bundled-<name>` input for
+it, `scripts/check-rulesync-generation.mjs` mirrors that from the same file, and no
+blocked-update notice is raised for it. Only the bundled copy is affected: a selected
+source rule that carries the same section marker still installs it. Project Guidance
+lists the sections as checkboxes under **Bundled Hot Sheet guidance**. A toggle saves
+the list, and **Apply Selected Guidance**, shown even with no source registered,
+writes it. The headless equivalent is `guidance sections`, which prints each section's
+name, version and state as JSON, and `guidance sections --disable <name>…
+--enable <name>…`, which saves the list. REST: `GET /checkouts/{id}/guidance` returns
+`bundled_sections`, and `POST` accepts `{"action": "bundled_sections", "disabled": […]}`.
+The per-tool Hot Sheet ticket workflow section is not a bundled section; to drop it,
+disable that AI tool (`enabled_plugins`).
+
 **Several source refs in one review (HS2-1YXCCW).** Project Guidance accepts
 several source rows, each with comma-separated branch names, tag names, or full
 commits. A trailing `*` expands matching tags only; the review rejects empty,

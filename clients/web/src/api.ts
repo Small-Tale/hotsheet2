@@ -268,6 +268,7 @@ export type GuidanceAction =
   | { action: 'cache_rule_version'; source: string; rule: string; requested_ref: string; expected_commit: string }
   | { action: 'choose_rule_version'; source: string; rule: string; sha256: string | null }
   | { action: 'owner'; owner: 'builtin' | 'rulesync' }
+  | { action: 'bundled_sections'; disabled: string[] }
   | { action: 'apply' };
 
 export type Capabilities = Record<

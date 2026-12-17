@@ -1,7 +1,12 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { expect, test } from '@playwright/test';
 
 import { openDemoProject } from './mobile-project-fixture';
+import { openMockedProject } from './open-mocked-project';
 import { expectProjectSidebarLayout, setLeftRail } from './project-sidebar-layout';
+import { proxyFetch, realTicketServer } from './real-ticket-server';
 import { waitForSettledMotion } from './settled-motion';
 
 test('HS2-4PNWAT keeps edited refs when a guidance refresh finishes before review', async ({ page }) => {
@@ -1443,4 +1448,100 @@ test('HS2-C9FC2K shows pending Rulesync review until a ticket source is linked',
   await setLeftRail(page, true, 'Settings Sidebar');
   await page.getByRole('button', { name: 'Project guidance' }).click();
   await expect(page.getByText('Rulesync Guidance Review Pending')).toHaveCount(0);
+});
+
+test('HS2-0CE1A1 turns a bundled guidance section off and on through the real project API', async ({ page }) => {
+  test.setTimeout(180_000);
+  const server = await realTicketServer();
+  try {
+    const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
+    await page.routeWebSocket(/.*/, (route) => {
+      void route.close();
+    });
+    await page.route(/\/__hotsheet\/(?:remote\/)?projects\/open$/, (route) =>
+      route.fulfill({
+        status: 201,
+        json: { id: server.checkoutId, root: server.root, name: 'Synthetic Guidance', stores: [server.store], apiPath },
+      }),
+    );
+    await page.route(`**${apiPath}/**`, async (route) => {
+      const incoming = new URL(route.request().url());
+      try {
+        const response = await proxyFetch(route, {
+          url: `${server.url}${incoming.pathname.slice(apiPath.length)}${incoming.search}`,
+          headers: { ...route.request().headers(), 'X-Hotsheet-Secret': server.secret },
+          timeout: 60_000,
+        });
+        await route.fulfill({ response });
+      } catch {
+        await route.abort().catch(() => undefined);
+      }
+    });
+    const agents = () => readFile(join(server.root, 'AGENTS.md'), 'utf8').catch(() => '');
+    const marker = (name: string) => `<!-- hotsheet:begin section=${name} v=`;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await openMockedProject(page);
+    await page.getByLabel('Settings View').click();
+    await page.getByRole('button', { name: 'Project guidance' }).click();
+    const bundled = page.locator('[data-guidance-bundled-sections]'),
+      visualQa = bundled.locator('[data-guidance-section="visual-qa"]').getByRole('checkbox'),
+      footer = page.locator('footer[aria-label="Guidance Actions"]'),
+      apply = page.getByRole('button', { name: 'Apply Selected Guidance' });
+    await expect(bundled.getByText('Bundled Hot Sheet guidance', { exact: true })).toBeVisible();
+    await expect(bundled.getByRole('checkbox')).toHaveCount(5);
+    await expect(visualQa).toBeChecked();
+    await expect(footer).toContainText('5 of 5 bundled sections on');
+    await apply.click();
+    await expect.poll(agents).toContain(marker('visual-qa'));
+
+    // Turning Visual QA off records the choice; Apply removes only that section.
+    await visualQa.uncheck();
+    await expect(footer).toContainText('4 of 5 bundled sections on');
+    await expect(page.locator('.app-toast').filter({ hasText: 'Bundled sections updated' })).toBeVisible();
+    expect(await agents()).toContain(marker('visual-qa'));
+    await apply.click();
+    await expect.poll(agents).not.toContain(marker('visual-qa'));
+    expect(await agents()).toContain(marker('testing-philosophy'));
+    expect(
+      (
+        await server.request<{ bundled_sections: Array<{ name: string; enabled: boolean }> }>(
+          `/checkouts/${server.checkoutId}/guidance`,
+        )
+      ).bundled_sections.find((section) => section.name === 'visual-qa')?.enabled,
+    ).toBe(false);
+
+    // A reload reads the saved choice back.
+    // The app restores the remembered project in Settings on reload; the saved choice reads back.
+    await page.reload();
+    await page.getByRole('button', { name: 'Project guidance' }).click();
+    await expect(visualQa).not.toBeChecked();
+    await waitForSettledMotion(page);
+    await bundled.scrollIntoViewIfNeeded();
+    for (const [width, height, name] of [
+      [1440, 900, 'wide'],
+      [1024, 760, 'medium'],
+      [390, 900, 'phone'],
+      [1440, 900, 'returned-wide'],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      if (width === 390) await setLeftRail(page, false, 'Settings Sidebar');
+      if (name === 'returned-wide') await setLeftRail(page, true, 'Settings Sidebar');
+      await waitForSettledMotion(page);
+      await bundled.scrollIntoViewIfNeeded();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await page.screenshot({ path: test.info().outputPath(`bundled-sections-${name}.png`) });
+    }
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await waitForSettledMotion(page);
+    await page.screenshot({ path: test.info().outputPath('bundled-sections-dark-wide.png') });
+
+    // Back on: Apply reinstalls it.
+    await visualQa.check();
+    await expect(footer).toContainText('5 of 5 bundled sections on');
+    await apply.click();
+    await expect.poll(agents).toContain(marker('visual-qa'));
+  } finally {
+    await server.stop(page);
+  }
 });

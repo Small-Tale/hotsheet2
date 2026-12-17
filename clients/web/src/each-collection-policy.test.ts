@@ -70,7 +70,7 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/feedback-prompt.tsx#FeedbackBlocks': [1, 'bounded'],
   'components/feedback-prompt.tsx#FeedbackPrompt': [2, 'bounded'],
   'components/glance-gauge.tsx#GlanceGauge': [1, 'bounded'],
-  'components/guidance-settings.tsx#GuidanceSettings': [16, 'settings'],
+  'components/guidance-settings.tsx#GuidanceSettings': [17, 'settings'],
   'components/halted-session-popup.tsx#HaltedSessionPopup': [1, 'dialog'],
   'components/host-callouts.tsx#HostCallouts': [1, 'bounded'],
   'components/host-disk-settings.tsx#HostDiskSettings': [1, 'settings'],

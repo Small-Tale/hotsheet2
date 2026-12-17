@@ -80,11 +80,28 @@ export interface GuidanceSettingsProps {
 
 const emptyGuidanceSearch = createGuidanceSearchModel(() => undefined).state.value;
 
+const BUNDLED_SECTION_TITLES: Readonly<Record<string, string>> = {
+  'ticket-driven-work': 'Ticket-driven work',
+  'testing-philosophy': 'Testing philosophy',
+  'requirements-documentation': 'Requirements documentation',
+  'visual-qa': 'Visual QA',
+  'sandbox-recovery': 'Sandbox recovery',
+};
+
+/** A bundled section's readable title; an unknown future section reads from its name. */
+export function bundledSectionTitle(name: string): string {
+  const known = BUNDLED_SECTION_TITLES[name];
+  if (known) return known;
+  const words = name.replaceAll('-', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** Project Settings → AI tools: discover and apply pinned guidance (HS2-2RD1M1). */
 export function GuidanceSettings(props: GuidanceSettingsProps) {
   const { overview, loading, message, repository, sourceRef, sourceId, ownerFilter, tagFilter } = props;
   const search = props.search ?? emptyGuidanceSearch;
   const rules = overview?.sources.flatMap((source) => source.rules) ?? [];
+  const bundledOn = overview?.bundled_sections?.filter((section) => section.enabled).length ?? 0;
   const owners = [
     ...new Set(rules.map((rule) => rule.owner).filter((owner): owner is string => Boolean(owner))),
   ].sort();
@@ -362,6 +379,29 @@ export function GuidanceSettings(props: GuidanceSettingsProps) {
           >
             {registeredSource ? 'Review Pinned Source' : 'Register source'}
           </Button>
+        )}
+        {!!overview?.bundled_sections?.length && (
+          // HS2-0CE1A1: each bundled section can be turned off per project; Apply writes the choice.
+          <section aria-label="Bundled Hot Sheet Guidance" data-guidance-bundled-sections="">
+            <List gap="m">
+              <Text variant="h3">Bundled Hot Sheet guidance</Text>
+              <Text tone="quiet" size="compact">
+                Sections Hot Sheet writes into this project&apos;s instructions. Turn one off to leave it out; Apply
+                Selected Guidance removes it unless it was edited locally.
+              </Text>
+              {overview.bundled_sections.map((section) => (
+                <section data-guidance-section={section.name} aria-label={bundledSectionTitle(section.name)}>
+                  <Checkbox
+                    action={COMMANDS_AND_AI_ACTIONS.toggleGuidanceSection.value}
+                    checked={section.enabled}
+                    disabled={loading}
+                    label={bundledSectionTitle(section.name)}
+                    hint={`${section.name} · v${section.version}`}
+                  />
+                </section>
+              ))}
+            </List>
+          </section>
         )}
         {overview?.sources.length ? (
           <List gap="l">
@@ -915,11 +955,13 @@ export function GuidanceSettings(props: GuidanceSettingsProps) {
           </List>
         </section>
       </DialogSurface>
-      {!!overview?.sources.length && (
+      {(!!overview?.sources.length || !!overview?.bundled_sections?.length) && (
         <footer class="guidance-settings__footer" aria-label="Guidance Actions">
           <List contentWidth="wide" inset="document" gap="xs" dividerSides="t">
             <Text tone="quiet" size="compact" role="status">
-              {selectedCount} {selectedCount === 1 ? 'rule or skill' : 'rules and skills'} selected
+              {overview.sources.length
+                ? `${String(selectedCount)} ${selectedCount === 1 ? 'rule or skill' : 'rules and skills'} selected`
+                : `${String(bundledOn)} of ${String(overview.bundled_sections?.length ?? 0)} bundled sections on`}
             </Text>
             <Button action={COMMANDS_AND_AI_ACTIONS.applyGuidance.value} tone="brand" disabled={loading}>
               {loading ? 'Applying Guidance…' : 'Apply Selected Guidance'}

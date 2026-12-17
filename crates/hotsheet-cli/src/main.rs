@@ -1397,6 +1397,17 @@ enum GuidanceCmd {
         #[arg(long = "skill")]
         skills: Vec<String>,
     },
+    /// List the bundled Hot Sheet guidance sections, or turn them off and on (HS2-0CE1A1).
+    /// Without flags it prints each section as JSON; with flags it records the choice, and
+    /// `apply` writes it, as for rule selections.
+    Sections {
+        /// Turn this bundled section off; repeat as needed.
+        #[arg(long = "disable")]
+        disable: Vec<String>,
+        /// Turn this bundled section back on; repeat as needed.
+        #[arg(long = "enable")]
+        enable: Vec<String>,
+    },
     /// Cache an older rule from a reviewed immutable source commit without moving the pin.
     CacheRuleVersion {
         #[arg(long)]

@@ -42,6 +42,11 @@ pub struct GuidanceConfig {
     pub explicit_selection: bool,
     #[serde(default)]
     pub sources: Vec<GuidanceSource>,
+    /// Bundled Hot Sheet sections this project turned off (HS2-0CE1A1), sorted and unique.
+    /// Only the bundled copy is affected: a selected source rule carrying the same section
+    /// still installs it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_sections: Vec<String>,
 }
 
 impl Default for GuidanceConfig {
@@ -50,6 +55,7 @@ impl Default for GuidanceConfig {
             schema_version: 1,
             explicit_selection: false,
             sources: Vec::new(),
+            disabled_sections: Vec::new(),
         }
     }
 }
@@ -616,6 +622,25 @@ pub fn validate(config: &GuidanceConfig) -> Result<(), GuidanceSourceError> {
             "unsupported guidance config version".into(),
         ));
     }
+    let known = crate::setup::bundled_sections();
+    if config
+        .disabled_sections
+        .windows(2)
+        .any(|pair| pair[0] >= pair[1])
+        || config
+            .disabled_sections
+            .iter()
+            .any(|name| !known.iter().any(|(section, _)| section == name))
+    {
+        return Err(GuidanceSourceError::Invalid(format!(
+            "disabled sections must be distinct bundled section names ({})",
+            known
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
     let mut ids = HashSet::new();
     let mut sections = HashSet::new();
     let mut selected_skills = HashSet::new();
@@ -743,6 +768,22 @@ pub fn save(project: &Path, config: &GuidanceConfig) -> Result<(), GuidanceSourc
     std::io::Write::write_all(&mut staged, b"\n")?;
     hotsheet_sync::files::persist(staged, &path).map_err(GuidanceSourceError::Io)?;
     Ok(())
+}
+
+/// Turn bundled Hot Sheet sections off or back on for this project (HS2-0CE1A1). Like a
+/// rule selection, this only records the choice; `guidance apply` (or the next setup
+/// refresh) writes it. Returns the saved configuration.
+pub fn set_disabled_sections(
+    project: &Path,
+    disabled: &[String],
+) -> Result<GuidanceConfig, GuidanceSourceError> {
+    let mut config = load(project)?;
+    let mut names = disabled.to_vec();
+    names.sort();
+    names.dedup();
+    config.disabled_sections = names;
+    save(project, &config)?;
+    Ok(config)
 }
 
 pub fn register(
@@ -1201,7 +1242,8 @@ pub fn materialize_rulesync(project: &Path) -> Result<PathBuf, GuidanceSourceErr
                 .map(|rule| chosen_rule(source, rule).body)
         })
         .collect::<Vec<_>>();
-    let bundled = crate::setup::rulesync_bundled_sections(&selected_bodies);
+    let bundled =
+        crate::setup::rulesync_bundled_sections(&selected_bodies, &config.disabled_sections);
     for entry in fs::read_dir(&curated)? {
         let name = entry?.file_name();
         let Some(stem) = name.to_str().and_then(|name| name.strip_suffix(".md")) else {
@@ -1291,6 +1333,79 @@ mod tests {
             .unwrap()
             .trim()
             .to_owned()
+    }
+
+    /// HS2-0CE1A1: a turned-off bundled section leaves on apply, a customized copy stays,
+    /// turning it back on reinstalls it, and only known names are accepted.
+    #[test]
+    fn hs2_0ce1a1_disabled_bundled_sections_leave_and_return_on_apply() {
+        let project = tempfile::tempdir().unwrap();
+        let agents = || fs::read_to_string(project.path().join("AGENTS.md")).unwrap();
+        let marker = |name: &str| format!("<!-- hotsheet:begin section={name} v=");
+        let names = crate::setup::bundled_sections()
+            .into_iter()
+            .map(|(name, _)| name.to_owned())
+            .collect::<Vec<_>>();
+        assert!(names.contains(&"visual-qa".to_owned()));
+        crate::setup::apply_selected_guidance_in(project.path()).unwrap();
+        let all = agents();
+        for name in &names {
+            assert!(all.contains(&marker(name)), "{name} installed by default");
+        }
+
+        // Turning two sections off records a sorted, de-duplicated list; apply removes both.
+        let saved = set_disabled_sections(
+            project.path(),
+            &[
+                "visual-qa".into(),
+                "sandbox-recovery".into(),
+                "visual-qa".into(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(saved.disabled_sections, ["sandbox-recovery", "visual-qa"]);
+        assert_eq!(
+            load(project.path()).unwrap().disabled_sections,
+            saved.disabled_sections
+        );
+        crate::setup::apply_selected_guidance_in(project.path()).unwrap();
+        let trimmed = agents();
+        assert!(!trimmed.contains(&marker("visual-qa")));
+        assert!(!trimmed.contains(&marker("sandbox-recovery")));
+        assert!(trimmed.contains(&marker("testing-philosophy")));
+        // Applying again changes nothing.
+        crate::setup::apply_selected_guidance_in(project.path()).unwrap();
+        assert_eq!(agents(), trimmed);
+
+        // Back on: it returns. A customized copy of a turned-off section is never removed.
+        set_disabled_sections(project.path(), &[]).unwrap();
+        crate::setup::apply_selected_guidance_in(project.path()).unwrap();
+        assert_eq!(agents(), all);
+        let start = all.find(&marker("testing-philosophy")).unwrap();
+        let line_end = start + all[start..].find('\n').unwrap();
+        let customized = format!(
+            "{}\nProject-specific addition.{}",
+            &all[..line_end],
+            &all[line_end..]
+        );
+        fs::write(project.path().join("AGENTS.md"), &customized).unwrap();
+        set_disabled_sections(project.path(), &["testing-philosophy".into()]).unwrap();
+        crate::setup::apply_selected_guidance_in(project.path()).unwrap();
+        assert_eq!(agents(), customized);
+
+        // Unknown names and an unsorted hand-edited list are refused, and nothing is saved.
+        let error = set_disabled_sections(project.path(), &["no-such-section".into()]).unwrap_err();
+        assert!(
+            error.to_string().contains("bundled section names"),
+            "{error}"
+        );
+        assert_eq!(
+            load(project.path()).unwrap().disabled_sections,
+            ["testing-philosophy"]
+        );
+        let mut unsorted = load(project.path()).unwrap();
+        unsorted.disabled_sections = vec!["visual-qa".into(), "sandbox-recovery".into()];
+        assert!(validate(&unsorted).is_err());
     }
 
     #[test]
@@ -1640,6 +1755,7 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
         let body = "<!-- hotsheet-instructions-version: 64 -->\n\n## Hot Sheet workflow\n";
         let config = GuidanceConfig {
+            disabled_sections: Vec::new(),
             schema_version: 1,
             explicit_selection: true,
             sources: vec![GuidanceSource {

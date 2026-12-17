@@ -417,6 +417,7 @@ mod tests {
         guidance_sources::save(
             root.path(),
             &GuidanceConfig {
+                disabled_sections: Vec::new(),
                 schema_version: 1,
                 explicit_selection: false,
                 sources: vec![source("first", "rust-format", "rust")],
@@ -454,6 +455,7 @@ mod tests {
         guidance_sources::save(
             root.path(),
             &GuidanceConfig {
+                disabled_sections: Vec::new(),
                 schema_version: 1,
                 explicit_selection: false,
                 sources: vec![
@@ -585,6 +587,7 @@ mod tests {
         guidance_sources::save(
             root.path(),
             &GuidanceConfig {
+                disabled_sections: Vec::new(),
                 schema_version: 1,
                 explicit_selection: false,
                 sources: vec![source(

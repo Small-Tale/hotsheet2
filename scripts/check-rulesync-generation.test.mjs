@@ -78,6 +78,11 @@ test('HS2-6FSJCV bundled sections reach the generated file unless a selected rul
   assert.ok(bundled.some(([stem]) => stem === 'hotsheet-bundled-sandbox-recovery'));
   const covering = rule('Selected recovery', `${recovery}9 -->\n\nSelected recovery body.\n`);
   assert.equal(bundledSections([covering]).length, bundled.length - 1);
+  // HS2-0CE1A1: a turned-off section is never generated, alone or with a covering rule.
+  const [firstStem] = bundled[0];
+  const firstName = firstStem.slice('hotsheet-bundled-'.length);
+  assert.equal(bundledSections([], undefined, [firstName]).length, bundled.length - 1);
+  assert.ok(!bundledSections([], undefined, [firstName]).some(([stem]) => stem === firstStem));
   const generated = regenerate(['alpha-rule']);
   assert.ok(generated.includes(recovery), 'the bundled sandbox-recovery section is generated');
   assert.ok(readFileSync(join(root, 'AGENTS.md'), 'utf8').includes(recovery), 'and committed');

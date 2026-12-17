@@ -92,6 +92,7 @@ export const COMMANDS_AND_AI_ACTIONS = {
   registerGuidanceBatch: action('register-guidance-batch'),
   refreshReviewedGuidance: action('refresh-reviewed-guidance'),
   toggleGuidanceRule: action('toggle-guidance-rule'),
+  toggleGuidanceSection: action('toggle-guidance-section'),
   cacheGuidanceRuleVersion: action('cache-guidance-rule-version'),
   previewGuidanceRule: action('preview-guidance-rule'),
   toggleGuidanceSkill: action('toggle-guidance-skill'),

@@ -830,6 +830,79 @@ fn hs2_vv9b85_a_selected_newer_workflow_survives_codex_setup_and_refresh() {
     }
 }
 
+/// HS2-0CE1A1: the headless path lists the bundled sections, turns them off and on, refuses
+/// unknown or contradictory names, and `apply` writes the choice.
+#[test]
+fn hs2_0ce1a1_guidance_sections_turns_bundled_sections_off_and_on() {
+    let project = tempfile::tempdir().unwrap();
+    let sections = |args: &[&str]| -> serde_json::Value {
+        let output = hs(project.path())
+            .args(["guidance", "--project"])
+            .arg(project.path())
+            .arg("sections")
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        serde_json::from_slice(&output).unwrap()
+    };
+    let enabled = |listing: &serde_json::Value, name: &str| {
+        listing
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|section| section["name"] == name)
+            .unwrap()["enabled"]
+            .as_bool()
+            .unwrap()
+    };
+    let apply = || {
+        hs(project.path())
+            .args(["guidance", "--project"])
+            .arg(project.path())
+            .arg("apply")
+            .assert()
+            .success();
+        std::fs::read_to_string(project.path().join("AGENTS.md")).unwrap()
+    };
+    let listing = sections(&[]);
+    assert!(listing.as_array().unwrap().len() >= 5);
+    assert!(enabled(&listing, "visual-qa"));
+    assert!(apply().contains("<!-- hotsheet:begin section=visual-qa v="));
+
+    let listing = sections(&["--disable", "visual-qa"]);
+    assert!(!enabled(&listing, "visual-qa"));
+    assert!(enabled(&listing, "testing-philosophy"));
+    let agents = apply();
+    assert!(!agents.contains("<!-- hotsheet:begin section=visual-qa v="));
+    assert!(agents.contains("<!-- hotsheet:begin section=testing-philosophy v="));
+
+    for args in [
+        ["--disable", "no-such-section"].as_slice(),
+        [
+            "--disable",
+            "testing-philosophy",
+            "--enable",
+            "testing-philosophy",
+        ]
+        .as_slice(),
+    ] {
+        hs(project.path())
+            .args(["guidance", "--project"])
+            .arg(project.path())
+            .arg("sections")
+            .args(args)
+            .assert()
+            .failure();
+    }
+    assert!(!enabled(&sections(&[]), "visual-qa"));
+
+    assert!(enabled(&sections(&["--enable", "visual-qa"]), "visual-qa"));
+    assert!(apply().contains("<!-- hotsheet:begin section=visual-qa v="));
+}
+
 #[test]
 fn guidance_cli_pins_lists_selects_and_applies_a_source() {
     let root = tempfile::tempdir().unwrap();

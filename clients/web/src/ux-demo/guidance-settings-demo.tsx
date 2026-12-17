@@ -370,6 +370,31 @@ export function GuidanceSettingsDemo() {
           tagFilter=""
         />
       </CatalogExample>
+      <CatalogExample label="Bundled Sections with One Turned Off">
+        <GuidanceSettings
+          loading={false}
+          message=""
+          query=""
+          repository=""
+          sourceRef="main"
+          sourceId="ai-playbook"
+          ownerFilter=""
+          tagFilter=""
+          overview={{
+            owner: 'builtin',
+            explicit_selection: false,
+            default_repository: '',
+            sources: [],
+            bundled_sections: [
+              { name: 'ticket-driven-work', version: 9, enabled: true },
+              { name: 'testing-philosophy', version: 8, enabled: true },
+              { name: 'requirements-documentation', version: 4, enabled: true },
+              { name: 'visual-qa', version: 2, enabled: false },
+              { name: 'sandbox-recovery', version: 2, enabled: true },
+            ],
+          }}
+        />
+      </CatalogExample>
       <CatalogExample label="Bundled Guidance Needs Review">
         <GuidanceSettings
           loading={false}

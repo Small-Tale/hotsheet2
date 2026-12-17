@@ -678,6 +678,7 @@ mod tests {
         guidance_sources::save(&project, &GuidanceConfig::default()).unwrap();
         assert!(check_project(&project).unwrap().is_empty());
         let config = GuidanceConfig {
+            disabled_sections: Vec::new(),
             sources: vec![pinned.clone()],
             ..GuidanceConfig::default()
         };

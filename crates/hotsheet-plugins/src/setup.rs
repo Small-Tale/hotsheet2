@@ -865,7 +865,7 @@ pub fn preview_guidance_rule_in(
         let current = extract(&existing);
         let policy = read_push_policy(&PlanFs::default(), project)?;
         let rendered = render_selected_guidance(
-            &render_guidance_sections(&existing, true),
+            &render_guidance_sections(&existing, true, &config.disabled_sections),
             &config,
             true,
             &policy,
@@ -2458,6 +2458,11 @@ fn setup_plugins_with_fs(
         })
         .collect();
     let mut blocked_guidance = BTreeMap::<String, Vec<SetupNotice>>::new();
+    // A turned-off section (HS2-0CE1A1) is never reported as a blocked update. The notice is
+    // advisory, so an unreadable guidance config reports every section as before.
+    let disabled_sections = crate::guidance_sources::load(project_dir)
+        .map(|config| config.disabled_sections)
+        .unwrap_or_default();
     if !external_guidance {
         for plugin in &plugins {
             if !plugin.manifest.instructions.shared_guidance {
@@ -2467,7 +2472,7 @@ fn setup_plugins_with_fs(
             blocked_guidance.entry(target.clone()).or_insert_with(|| {
                 fs.read_to_string(&project_dir.join(target))
                     .ok()
-                    .map(|contents| blocked_bundled_guidance(&contents, target))
+                    .map(|contents| blocked_bundled_guidance(&contents, target, &disabled_sections))
                     .unwrap_or_default()
             });
         }
@@ -2711,6 +2716,20 @@ const GUIDANCE_SECTIONS: &[GuidanceSection] = &[
     },
 ];
 
+/// The bundled Hot Sheet guidance sections and their current versions, in install order
+/// (HS2-0CE1A1). A project may turn any of them off with `disabled_sections`.
+pub fn bundled_sections() -> Vec<(&'static str, u64)> {
+    GUIDANCE_SECTIONS
+        .iter()
+        .map(|section| {
+            (
+                section.name,
+                guidance_section_version(section.current.trim(), section.name).unwrap_or(0),
+            )
+        })
+        .collect()
+}
+
 /// File-name prefix of the generated Rulesync inputs that carry bundled sections (HS2-6FSJCV).
 pub(crate) const RULESYNC_BUNDLED_PREFIX: &str = "hotsheet-bundled-";
 
@@ -2719,12 +2738,16 @@ pub(crate) const RULESYNC_BUNDLED_PREFIX: &str = "hotsheet-bundled-";
 /// `GUIDANCE_SECTIONS` entry; Rulesync gets the same guidance except where a selected rule
 /// already carries that section's marker, which supersedes the bundled copy.
 /// `scripts/check-rulesync-generation.mjs` materializes byte-identical files.
-pub(crate) fn rulesync_bundled_sections(selected_bodies: &[&str]) -> Vec<(String, String)> {
+pub(crate) fn rulesync_bundled_sections(
+    selected_bodies: &[&str],
+    disabled: &[String],
+) -> Vec<(String, String)> {
     GUIDANCE_SECTIONS
         .iter()
         .filter(|section| {
             let marker = format!("<!-- hotsheet:begin section={} v=", section.name);
-            !selected_bodies.iter().any(|body| body.contains(&marker))
+            !disabled.iter().any(|name| name == section.name)
+                && !selected_bodies.iter().any(|body| body.contains(&marker))
         })
         .map(|section| {
             (
@@ -2776,9 +2799,10 @@ fn guidance_with_specifics(template: &str, name: &str, specifics: Option<&str>) 
 /// Only a newer bundled section that the normal exact-predecessor migration will
 /// preserve is a blocked update. Equal-version edits and newer local sections are
 /// local choices, while known legacy bodies are upgraded automatically.
-fn blocked_bundled_guidance(existing: &str, path: &str) -> Vec<SetupNotice> {
+fn blocked_bundled_guidance(existing: &str, path: &str, disabled: &[String]) -> Vec<SetupNotice> {
     GUIDANCE_SECTIONS
         .iter()
+        .filter(|section| !disabled.iter().any(|name| name == section.name))
         .filter_map(|section| {
             let (start, finish) = guidance_bounds(existing, section.name)?;
             let installed = &existing[start..finish];
@@ -2819,9 +2843,12 @@ fn guidance_section_version(block: &str, name: &str) -> Option<u64> {
 
 /// Install fresh sections and upgrade only an exact known predecessor. A newer version,
 /// an equal-version edit, or an unknown older body is treated as project customization.
-fn render_guidance_sections(existing: &str, active: bool) -> String {
+/// A section the project turned off (HS2-0CE1A1) is rendered as inactive: its exact
+/// bundled body leaves, while a customized one or one with specifics stays.
+fn render_guidance_sections(existing: &str, active: bool, disabled: &[String]) -> String {
     let mut rendered = existing.to_string();
     for section in GUIDANCE_SECTIONS {
+        let active = active && !disabled.iter().any(|name| name == section.name);
         let Some((start, finish)) = guidance_bounds(&rendered, section.name) else {
             let marker = format!("<!-- hotsheet:begin section={}", section.name);
             if active && !rendered.contains(&marker) {
@@ -3067,9 +3094,9 @@ fn write_guidance_target(
 ) -> Result<(), SetupError> {
     let path = project.join(rel);
     let existing = read_existing_text(fs, project, &path)?.unwrap_or_default();
-    let mut rendered = render_guidance_sections(&existing, active);
+    let config = crate::guidance_sources::load(project)?;
+    let mut rendered = render_guidance_sections(&existing, active, &config.disabled_sections);
     if rel == "AGENTS.md" {
-        let config = crate::guidance_sources::load(project)?;
         let policy = read_push_policy(fs, project)?;
         rendered = render_selected_guidance(&rendered, &config, true, &policy);
     }
@@ -4775,6 +4802,7 @@ mod tests {
         crate::guidance_sources::save(
             project.path(),
             &GuidanceConfig {
+                disabled_sections: Vec::new(),
                 schema_version: 1,
                 explicit_selection: true,
                 sources: vec![GuidanceSource {
@@ -5192,7 +5220,7 @@ mod tests {
             "<!-- hotsheet:begin section={} v=1 -->\n\nLocal wording\n\n<!-- hotsheet:end section={} -->",
             section.name, section.name
         );
-        let notices = blocked_bundled_guidance(&old, "AGENTS.md");
+        let notices = blocked_bundled_guidance(&old, "AGENTS.md", &[]);
         assert_eq!(notices.len(), 1);
         assert!(matches!(
             &notices[0],
@@ -5203,16 +5231,20 @@ mod tests {
                 bundled_version: 9,
             } if path == "AGENTS.md" && section == "ticket-driven-work"
         ));
-        assert!(render_guidance_sections(&old, true).contains(&old));
-        assert!(blocked_bundled_guidance(current, "AGENTS.md").is_empty());
-        assert!(blocked_bundled_guidance(section.legacy[0], "AGENTS.md").is_empty());
+        assert!(render_guidance_sections(&old, true, &[]).contains(&old));
+        assert!(blocked_bundled_guidance(current, "AGENTS.md", &[]).is_empty());
+        assert!(blocked_bundled_guidance(section.legacy[0], "AGENTS.md", &[]).is_empty());
         let equal_version_edit = current.replace("Ticket-Driven Work", "Local title");
-        assert!(blocked_bundled_guidance(&equal_version_edit, "AGENTS.md").is_empty());
+        assert!(blocked_bundled_guidance(&equal_version_edit, "AGENTS.md", &[]).is_empty());
         let newer = current.replace(
             "section=ticket-driven-work v=6",
             "section=ticket-driven-work v=7",
         );
-        assert!(blocked_bundled_guidance(&newer, "AGENTS.md").is_empty());
+        assert!(blocked_bundled_guidance(&newer, "AGENTS.md", &[]).is_empty());
+        // HS2-0CE1A1: a section the project turned off is never reported as blocked.
+        assert!(
+            blocked_bundled_guidance(&old, "AGENTS.md", &["ticket-driven-work".into()]).is_empty()
+        );
     }
 
     #[test]
@@ -5686,6 +5718,7 @@ args = ["--path", "{{store}}"]
                 let upgraded = render_guidance_sections(
                     &format!("User preface.\n\n{older_with_specifics}\n\nUser footer.\n"),
                     true,
+                    &[],
                 );
                 assert!(upgraded.contains(&guidance_with_specifics(
                     current,
@@ -5694,10 +5727,10 @@ args = ["--path", "{{store}}"]
                 )));
                 assert!(upgraded.starts_with("User preface.\n"));
                 assert!(upgraded.contains("User footer.\n"));
-                assert_eq!(render_guidance_sections(&upgraded, true), upgraded);
+                assert_eq!(render_guidance_sections(&upgraded, true, &[]), upgraded);
                 let customized_older = legacy.replace("## ", "## Customized ");
                 let input = format!("Before.\n\n{customized_older}\n\nAfter.\n");
-                assert!(render_guidance_sections(&input, true).contains(&customized_older));
+                assert!(render_guidance_sections(&input, true, &[]).contains(&customized_older));
             }
 
             for protected in [
@@ -5709,14 +5742,14 @@ args = ["--path", "{{store}}"]
                 ),
             ] {
                 let input = format!("Before.\n\n{protected}\n\nAfter.\n");
-                let rendered = render_guidance_sections(&input, true);
+                let rendered = render_guidance_sections(&input, true, &[]);
                 assert!(
                     rendered.contains(&protected),
                     "protected section was replaced"
                 );
             }
             let retired =
-                render_guidance_sections(&format!("Before.\n\n{current}\n\nAfter.\n"), false);
+                render_guidance_sections(&format!("Before.\n\n{current}\n\nAfter.\n"), false, &[]);
             assert_eq!(retired, "Before.\n\nAfter.\n");
         }
     }
@@ -9916,15 +9949,33 @@ args = []
         expected.sort();
         assert_eq!(discovered, expected);
 
-        let all = rulesync_bundled_sections(&[]);
+        let all = rulesync_bundled_sections(&[], &[]);
         assert_eq!(all.len(), GUIDANCE_SECTIONS.len());
         let covering = "<!-- hotsheet:begin section=sandbox-recovery v=7 -->\n\nx\n";
-        let rest = rulesync_bundled_sections(&[covering]);
+        let rest = rulesync_bundled_sections(&[covering], &[]);
         assert!(
             rest.iter()
                 .all(|(stem, _)| stem != "hotsheet-bundled-sandbox-recovery")
         );
         assert_eq!(rest.len(), GUIDANCE_SECTIONS.len() - 1);
+        // HS2-0CE1A1: a turned-off section is not generated, and the rest are unchanged.
+        let off = rulesync_bundled_sections(&[], &["visual-qa".into()]);
+        assert_eq!(off.len(), GUIDANCE_SECTIONS.len() - 1);
+        assert!(
+            off.iter()
+                .all(|(stem, _)| stem != "hotsheet-bundled-visual-qa")
+        );
+        assert_eq!(
+            bundled_sections()
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>(),
+            GUIDANCE_SECTIONS
+                .iter()
+                .map(|section| section.name)
+                .collect::<Vec<_>>()
+        );
+        assert!(bundled_sections().iter().all(|(_, version)| *version > 0));
     }
 
     /// HS2-JVJR0S: the published `SetupNotice` contract lists every kind the enum
