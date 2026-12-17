@@ -36,7 +36,6 @@ import { isPlainTicketReselection, updateTicketSelection } from '../components/t
 import type { Confirm } from '../confirmation';
 import { copyWithSelection } from '../copy-text';
 import {
-  createDebouncedAutosave,
   createFocusLossAutosave,
   type FailedSaveRetryOptions,
   type FocusLossAutosave,
@@ -1186,14 +1185,6 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       retry: selectedRetry('title', trimmed),
     },
   );
-  // A tag save the debounce timer started has no caller to see it fail; show it (HS2-YA6D31).
-  const tagsAutosave = createDebouncedAutosave(
-    (value: string[]) => updateSelectedTracked({ tags: value }),
-    undefined,
-    (reason) => {
-      error.value = errorText(reason);
-    },
-  );
   function linkedReaderFrame(target: Element) {
     const id = target.closest<HTMLElement>('[data-reader-frame-id]')?.dataset.readerFrameId;
     return id && id !== 'workspace-reader' ? linkedReaderStack.value.find((frame) => frame.id === id) : undefined;
@@ -1523,10 +1514,11 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
   }
   async function flushLinkedReader(frameId: string) {
     const saves = linkedReaderAutosaves.get(frameId),
-      // Title and tag edits in the top linked reader share the reader's autosaves (HS2-KRVWKF); they
-      // must land on this frame's ticket before it closes, and a title editor must not leak below.
+      // A title edit in the top linked reader shares the reader's autosave (HS2-KRVWKF); it must land
+      // on this frame's ticket before it closes, and a title editor must not leak below. Tag changes
+      // save immediately (HS2-H0YBEE).
       top = linkedReaderStack.value.at(-1)?.id === frameId,
-      fieldSaves = top ? [titleAutosave.flush(), tagsAutosave.flush()] : [];
+      fieldSaves = top ? [titleAutosave.flush()] : [];
     const results = await Promise.all([
       ...fieldSaves,
       ...(saves ? [saves.details.flush(), saves.note.flush(), saves.blocked.flush()] : []),
@@ -2528,7 +2520,6 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
       blockedReasonAutosave,
       readerBlockedReasonAutosave,
       titleAutosave,
-      tagsAutosave,
     ];
     if (!saves.some((save) => save.pending())) return undefined;
     return Promise.all(saves.map((save) => save.flush())).then((results) => results.every(Boolean));
@@ -2561,7 +2552,6 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     blockedReasonAutosave.cancel();
     readerBlockedReasonAutosave.cancel();
     titleAutosave.cancel();
-    tagsAutosave.cancel();
     fieldConflict.value = undefined;
     fieldConflictResolution.value = '';
   }
@@ -3364,7 +3354,6 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
     blockedReasonAutosave,
     readerBlockedReasonAutosave,
     titleAutosave,
-    tagsAutosave,
     linkedReaderFrame,
     linkedReaderAutosaves,
     replaceLinkedReaderFrame,

@@ -27646,6 +27646,28 @@ test('edits title and tags through controlled capability-aware inspector state',
   await page.screenshot({ path: 'target/visual-captures/hs2-9zpyr8-tags-production-narrow.png', fullPage: true });
 });
 
+test('HS2-H0YBEE saves a tag chip removal even when another ticket is selected at once', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.clock.install();
+  const patches = await mockProject(page);
+  await page.goto('/');
+  await openMockedProject(page);
+  await page.getByText('Use real project tickets').click();
+  const inspector = page.locator('#app-right-rail');
+  const chip = inspector.locator('.tag-chip[data-item-id="client"]');
+  await expect(chip).toBeVisible();
+  // Page time stands still from here: an edit left to a debounce timer could not be sent before
+  // the next selection, so only a save made at the moment of the change reaches the server.
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await chip.locator('[data-action="remove-tag-chip"]').click();
+  await page.locator('[data-ticket-slug="HS2-START02"]').first().click();
+  await expect(inspector.getByRole('heading', { name: 'Second started ticket' })).toBeVisible();
+  await page.clock.resume();
+  await expect
+    .poll(() => patches.some((patch) => Array.isArray(patch.tags) && !patch.tags.includes('client')))
+    .toBe(true);
+});
+
 test('wraps long titles while editing in the sidebar and reader at 1280 and 390 (HS2-98ZVPE)', async ({ page }) => {
   const patches = await mockProject(page);
   await page.setViewportSize({ width: 1280, height: 844 });

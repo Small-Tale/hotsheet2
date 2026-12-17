@@ -6520,7 +6520,6 @@ export async function startHotSheetWebClient(
     blockedReasonAutosave,
     readerBlockedReasonAutosave,
     titleAutosave,
-    tagsAutosave,
     linkedReaderFrame,
     linkedReaderAutosaves,
     replaceLinkedReaderFrame,
@@ -6836,7 +6835,6 @@ export async function startHotSheetWebClient(
     flushWorkspaceReader: async () => {
       const results = await Promise.all([
         titleAutosave.flush(),
-        tagsAutosave.flush(),
         readerDetailsAutosave.flush(),
         readerNoteAutosave.flush(),
         readerBlockedReasonAutosave.flush(),
@@ -10133,7 +10131,6 @@ export async function startHotSheetWebClient(
     titleEditingSurface,
     activeTicketSurface,
     titleAutosave,
-    tagsAutosave,
     beginDetailsEdit,
     linkedReaderFrame,
     refreshLinkedCodeReview,

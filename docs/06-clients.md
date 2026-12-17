@@ -1363,7 +1363,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   cannot be merged, so it opens the card. The conservative choice for a single-line title
   stands: different words merge, but adjacent or same-word edits still ask. A
   successful save or an explicit cancel clears the copy; tag chips remain immediate
-  discrete saves (HS2-RE1PS6). A focus-loss save sends only what was typed before focus
+  discrete saves (HS2-RE1PS6): adding or removing a tag saves at that moment, like category or
+  status, so selecting another ticket, hiding the page or closing right after cannot drop it
+  (HS2-H0YBEE). A focus-loss save sends only what was typed before focus
   left: text typed after the user returns to an editor whose save is still in flight is
   kept for the next focus loss, and that save's answer does not close the editor while it
   has focus or unsaved text. Page hide saves an open edit and leaves the editor open; the

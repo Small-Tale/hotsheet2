@@ -96,7 +96,6 @@ export interface InspectorAndEditorInteractionsDependencies {
   readonly titleEditingSurface: Signal<TicketTitleEditSurface | undefined>;
   readonly activeTicketSurface: () => ParentNode;
   readonly titleAutosave: FocusLossAutosave<string>;
-  readonly tagsAutosave: DebouncedAutosave<string[]>;
   pointerDetailsReader: boolean | undefined;
   pointerDetailsFinish: DetailsFinishTask | undefined;
   readonly beginDetailsEdit: (reader?: boolean, frame?: TicketReaderFrame) => void;
@@ -218,7 +217,6 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     titleEditingSurface,
     activeTicketSurface,
     titleAutosave,
-    tagsAutosave,
     beginDetailsEdit,
     linkedReaderFrame,
     refreshLinkedCodeReview,
@@ -292,11 +290,6 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   const editTarget = () => ticketEditTarget(linkedReaderStack.value, selectedTicket.value, canUpdateSelected);
   const editTicket = (): FullTicket | null => editTarget().ticket;
   const canUpdateEditTicket = () => editTarget().canUpdate;
-  function setEditTicket(ticket: FullTicket) {
-    const linked = editTarget().frame;
-    if (linked) replaceLinkedReaderFrame(linked.id, (frame) => ({ ...frame, ticket }));
-    else selectedTicket.value = ticket;
-  }
   // A linked reader frame's card keeps its merge text on the frame (HS2-JT2AFG); the inspector's in its signal.
   const conflictResolutionInput = createCoalescedInput<{ frameId?: string; value: string }>(({ frameId, value }) => {
     if (frameId) replaceLinkedReaderFrame(frameId, (frame) => editReaderFieldConflict(frame, value));
@@ -679,8 +672,10 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
   function setSelectedTags(tags: string[]) {
     const ticket = editTicket();
     if (!ticket || !canUpdateEditTicket()) return;
-    setEditTicket({ ...ticket, tags });
-    tagsAutosave.schedule(tags);
+    // A tag change is a discrete edit: it saves now, like category and status, so neither a
+    // selection change nor a page hide can drop it. The save applies the optimistic value, and undo
+    // records the tags from before the change (HS2-H0YBEE).
+    void updateSelectedTracked({ tags });
   }
   // Kerf's AnchoredSurface owns the Add tag surface's chrome, position, focus, and dismissal; one
   // surface is open at a time and Escape or an outside click closes it (HS2-Q4JE3V). The field's
@@ -701,9 +696,6 @@ export function wireInspectorAndEditorInteractions(dependencies: InspectorAndEdi
     wireTicketTagEditor(document.body, {
       add: (value) => {
         setSelectedTags(addTicketTag(editTicket()?.tags ?? [], value));
-      },
-      flush: () => {
-        void tagsAutosave.flush();
       },
       remove: (tag) => {
         setSelectedTags(removeTicketTag(editTicket()?.tags ?? [], tag));

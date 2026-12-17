@@ -5,15 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FullTicket, MediaAnnotation } from '../api';
 import { wireHotSheetInteractions } from '../app/wire-interactions';
+import { TICKET_TAG_COMBOBOX_COMMIT } from '../components/app-combobox-wiring';
 import { type ProjectRestoreFailure, projectRestoreTabId } from '../components/project-restore-error';
 import type { AppTabMenuState } from '../components/project-tab-context-menu';
+import { TAG_CHIP_REMOVE_ACTION } from '../components/tag-chip';
 import type { TerminalVisibilityNamePrompt } from '../components/terminal-visibility-name-dialog';
 import { flushDraftInputs } from '../draft-input-coalescing';
 import { featureSettings, featureSettingsView, resetFeatureSettings } from '../feature-areas';
 import { DETAILS_FEEDBACK_ID } from '../feedback-needed';
 import { createFeedbackResponseDrafts } from '../feedback-response-drafts';
 import type { GalleryAnnotationTool } from '../gallery-annotation-editor';
-import { INSPECTOR_AND_EDITOR_ACTIONS } from '../interaction-attrs/inspector-and-editor';
+import { INSPECTOR_AND_EDITOR_ACTIONS, INSPECTOR_AND_EDITOR_TARGETS } from '../interaction-attrs/inspector-and-editor';
 import { NAVIGATION_AND_TABS_ACTIONS } from '../interaction-attrs/navigation-and-tabs';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import { KEYBOARD_SHORTCUT_STORAGE_KEY, type ShortcutChord } from '../keyboard-shortcuts';
@@ -874,6 +876,45 @@ describe('interaction group teardown (HS2-NZT3MT)', () => {
     expect(signal.aborted).toBe(true);
     teardown();
     expect(dispose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('HS2-H0YBEE tag chips save as discrete edits', () => {
+  it('saves a removed or added tag at once, with the pre-change tags left for undo, and nothing to flush', () => {
+    const ticket = { qualified_id: 'local:01T', slug: 'HS-1', tags: ['client', 'bug'] } as unknown as FullTicket;
+    const selectedTicket = signal<FullTicket | null>(ticket);
+    const updateSelectedTracked = vi.fn(() => Promise.resolve(true));
+    const dispose = wireInspectorAndEditorInteractions({
+      selectedTicket,
+      linkedReaderStack: signal([]),
+      canUpdateSelected: () => true,
+      updateSelectedTracked,
+      scheduleProjectSessionPersistence: vi.fn(),
+      ticketBlockers: { search() {}, close() {}, open: () => false, dispose() {} },
+    } as unknown as InspectorAndEditorInteractionsDependencies);
+    try {
+      handler('click', `[data-action="${TAG_CHIP_REMOVE_ACTION}"]`)(new Event('click'), {
+        closest: () => ({ dataset: { itemId: 'client' } }),
+      } as unknown as Element);
+      // Saved synchronously, not scheduled: a selection change right after cannot cancel it.
+      expect(updateSelectedTracked).toHaveBeenCalledTimes(1);
+      expect(updateSelectedTracked).toHaveBeenLastCalledWith({ tags: ['bug'] });
+      // The save applies the optimistic value; the ticket still holds the tags undo records.
+      expect(selectedTicket.value?.tags).toEqual(['client', 'bug']);
+      handler(TICKET_TAG_COMBOBOX_COMMIT, INSPECTOR_AND_EDITOR_TARGETS.ticketTagInputField.selector)(
+        new CustomEvent(TICKET_TAG_COMBOBOX_COMMIT, { detail: 'urgent' }),
+        {} as Element,
+      );
+      expect(updateSelectedTracked).toHaveBeenCalledTimes(2);
+      expect(updateSelectedTracked).toHaveBeenLastCalledWith({ tags: ['client', 'bug', 'urgent'] });
+      // Blur with an empty field has nothing left to flush or save.
+      handler('focusout', INSPECTOR_AND_EDITOR_TARGETS.ticketTagInputField.selector)(new Event('focusout'), {
+        value: '',
+      } as unknown as Element);
+      expect(updateSelectedTracked).toHaveBeenCalledTimes(2);
+    } finally {
+      dispose();
+    }
   });
 });
 

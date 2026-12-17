@@ -67,7 +67,9 @@ export function wireTicketTitleEditor(root: HTMLElement, bindings: TicketTitleEd
 export interface TicketTagEditorBindings {
   /** Add `value` (the input is cleared afterwards). */
   readonly add: (value: string) => void;
-  readonly flush: () => void;
+  /** Optional: a surface that debounces its tag saves flushes them on blur. The app saves each
+   * tag change immediately (HS2-H0YBEE), so it has nothing to flush. */
+  readonly flush?: () => void;
   readonly remove: (tag: string) => void;
 }
 
@@ -87,7 +89,7 @@ export function wireTicketTagEditor(root: HTMLElement, bindings: TicketTagEditor
   lifetime.add(
     delegate(root, 'focusout', INSPECTOR_AND_EDITOR_TARGETS.ticketTagInputField.selector, (_event, target) => {
       if ((target as HTMLInputElement).value.trim()) addFromInput(target as HTMLInputElement);
-      bindings.flush();
+      bindings.flush?.();
     }),
   );
   lifetime.add(
