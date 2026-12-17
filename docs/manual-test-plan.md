@@ -1150,7 +1150,8 @@ confirm the edit is still there.
 
 The [retention unit tests](../clients/web/src/pending-created-tickets.test.ts) cover
 stale pages, authoritative catch-up, deduplication and the 30-second retention limit.
-HS2-FRZCYE tracks the missing real-server test that forces the delayed index.
+HS2-8P2DM0 tracks the real-server test that forces the delayed index through a test-only
+list delay; HS2-FRZCYE found that hook feasible.
 
 In an isolated project, create several synthetic tickets while a second client edits
 an unrelated ticket in the same project to trigger a change-stream refresh. Leave
