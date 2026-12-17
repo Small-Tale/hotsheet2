@@ -266,7 +266,21 @@ test('gives a focused mobile terminal the visual viewport until explicit exit (H
   await expect(drawer).toHaveAttribute('data-focus-mode', 'true');
   await expect(drawer.locator('.terminal-drawer__rail')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Exit terminal focus' })).toBeVisible();
-  expect(await drawer.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390, height: 844 });
+  // Read the drawer until it settles into the full viewport, on whole pixels: under load a single
+  // read can land mid-layout or on a sub-pixel rect (HS2-YRNF79).
+  const drawerBox = async () => {
+    const box = await drawer.boundingBox();
+    return (
+      box && {
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+        bottom: Math.round(box.y + box.height),
+      }
+    );
+  };
+  await expect.poll(drawerBox).toEqual({ x: 0, y: 0, width: 390, height: 844, bottom: 844 });
   await page.screenshot({ path: testInfo.outputPath('mobile-terminal-focus-full.png') });
 
   await page.evaluate(() => {
@@ -276,12 +290,7 @@ test('gives a focused mobile terminal the visual viewport until explicit exit (H
       }
     ).__setTerminalTestViewport({ left: 4, top: 18, width: 382, height: 492 });
   });
-  await expect
-    .poll(async () => {
-      const box = await drawer.boundingBox();
-      return box && { x: box.x, y: box.y, width: box.width, height: box.height, bottom: box.y + box.height };
-    })
-    .toEqual({ x: 4, y: 18, width: 382, height: 492, bottom: 510 });
+  await expect.poll(drawerBox).toEqual({ x: 4, y: 18, width: 382, height: 492, bottom: 510 });
   await expect(terminalInput).toBeFocused();
   await drawer.screenshot({ path: testInfo.outputPath('mobile-terminal-focus-keyboard.png') });
 
