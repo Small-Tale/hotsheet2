@@ -48,22 +48,48 @@ pub fn local_host_id() -> Option<String> {
     Some(id)
 }
 
-/// The host id stored in `home`, creating it when absent. Two racing first writers settle on
-/// whichever file was created first.
+/// The host id stored in `home`, creating it when absent. The id is published atomically
+/// (HS2-XDCDC9): it is written and synced to a staged file, then hard-linked to `host-id`, so a
+/// reader sees no file or the whole id, and every racing first creator returns the one id that
+/// was linked first.
 pub fn host_id_in(home: &Path) -> Option<String> {
     let path = home.join(HOST_ID_FILE);
-    if let Some(id) = read(&path) {
-        return Some(id);
+    match read_settled(&path) {
+        Stored::Id(id) => return Some(id),
+        // Garbage, or a file left empty, is never replaced: the claim is recorded without a host.
+        Stored::Empty | Stored::Invalid => return None,
+        Stored::Absent => {}
     }
     std::fs::create_dir_all(home).ok()?;
-    match OpenOptions::new().write(true).create_new(true).open(&path) {
+    let id = hotsheet_model::Ulid::new().to_string();
+    let staged = home.join(format!(".{HOST_ID_FILE}.{id}.tmp"));
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&staged)
+        .and_then(|mut file| {
+            file.write_all(id.as_bytes())?;
+            file.sync_all()
+        });
+    let linked = written.and_then(|()| std::fs::hard_link(&staged, &path));
+    let _ = std::fs::remove_file(&staged); // reason: a leftover staged file is harmless and never read
+    match linked {
+        Ok(()) => Some(id),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => read(&path),
+        // A filesystem without hard links keeps the exclusive create; its brief empty window is
+        // waited out by readers.
+        Err(_) => create_exclusive(&path, &id),
+    }
+}
+
+fn create_exclusive(path: &Path, id: &str) -> Option<String> {
+    match OpenOptions::new().write(true).create_new(true).open(path) {
         Ok(mut file) => {
-            let id = hotsheet_model::Ulid::new().to_string();
             file.write_all(id.as_bytes()).ok()?;
             file.sync_all().ok()?;
-            Some(id)
+            Some(id.to_owned())
         }
-        Err(_) => read(&path),
+        Err(_) => read(path),
     }
 }
 
@@ -72,11 +98,54 @@ pub(crate) fn is_local_host(host: &str) -> bool {
     read(&crate::settings::hotsheet_home().join(HOST_ID_FILE)).as_deref() == Some(host)
 }
 
+/// What a `host-id` file holds.
+#[derive(Debug, PartialEq, Eq)]
+enum Stored {
+    Absent,
+    /// Created but not yet written: an older build or the exclusive-create fallback mid-write.
+    Empty,
+    Id(String),
+    Invalid,
+}
+
+fn stored(path: &Path) -> Stored {
+    match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Stored::Absent,
+        Err(_) => Stored::Invalid,
+        Ok(text) => {
+            let id = text.trim();
+            if id.is_empty() {
+                Stored::Empty
+            } else if id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+                Stored::Id(id.to_owned())
+            } else {
+                Stored::Invalid
+            }
+        }
+    }
+}
+
+/// How long an empty `host-id` is waited out before it reads as no host (HS2-XDCDC9).
+const EMPTY_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+const EMPTY_STEP: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// [`stored`], waiting out an empty file that another process is still writing.
+fn read_settled(path: &Path) -> Stored {
+    let deadline = std::time::Instant::now() + EMPTY_WAIT;
+    loop {
+        let found = stored(path);
+        if found != Stored::Empty || std::time::Instant::now() >= deadline {
+            return found;
+        }
+        std::thread::sleep(EMPTY_STEP);
+    }
+}
+
 fn read(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let id = text.trim();
-    (!id.is_empty() && id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-        .then(|| id.to_owned())
+    match read_settled(path) {
+        Stored::Id(id) => Some(id),
+        Stored::Absent | Stored::Empty | Stored::Invalid => None,
+    }
 }
 
 /// The origin of `ticket`'s claim as seen by host `local`, or `None` when no claim is held or the
@@ -119,6 +188,89 @@ mod tests {
         // An unreadable value is replaced only if the file is absent; garbage reads as none.
         std::fs::write(other.path().join(HOST_ID_FILE), "not valid!").unwrap();
         assert_eq!(host_id_in(other.path()), None);
+    }
+
+    /// HS2-XDCDC9: many processes starting on a fresh machine home at once all get one complete
+    /// id, and a reader never sees a half-created file as "no host".
+    #[test]
+    fn hs2_xdcdc9_concurrent_first_creators_and_readers_agree_on_one_id() {
+        use std::sync::{Arc, Barrier};
+        for _ in 0..40 {
+            let home = tempfile::tempdir().unwrap();
+            let path = home.path().join(HOST_ID_FILE);
+            let barrier = Arc::new(Barrier::new(24));
+            let creators: Vec<_> = (0..16)
+                .map(|_| {
+                    let (home, barrier) = (home.path().to_owned(), barrier.clone());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        host_id_in(&home)
+                    })
+                })
+                .collect();
+            let readers: Vec<_> = (0..8)
+                .map(|_| {
+                    let (path, barrier) = (path.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        stored(&path)
+                    })
+                })
+                .collect();
+            let ids: Vec<_> = creators
+                .into_iter()
+                .map(|creator| creator.join().unwrap())
+                .collect();
+            let id = ids[0].clone().expect("a creator returns the id");
+            assert_eq!(id.len(), 26);
+            assert!(
+                ids.iter()
+                    .all(|other| other.as_deref() == Some(id.as_str())),
+                "{ids:?}"
+            );
+            for reader in readers {
+                // Without waiting, a reader sees no file or the whole id, never an empty one.
+                match reader.join().unwrap() {
+                    Stored::Absent => {}
+                    Stored::Id(seen) => assert_eq!(seen, id),
+                    other => panic!("a reader saw {other:?}"),
+                }
+            }
+            let leftovers: Vec<_> = std::fs::read_dir(home.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name != HOST_ID_FILE)
+                .collect();
+            assert!(leftovers.is_empty(), "staged files remain: {leftovers:?}");
+        }
+    }
+
+    /// HS2-XDCDC9: an empty `host-id` (an older build mid-write) is waited out; one that stays
+    /// empty reads as no host and is left as it is.
+    #[test]
+    fn hs2_xdcdc9_an_empty_host_id_is_waited_out_then_read_as_none() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join(HOST_ID_FILE);
+        std::fs::write(&path, "").unwrap();
+        let writer = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                std::fs::write(&path, "01SYNTHETICHOSTID000000000").unwrap();
+            })
+        };
+        assert_eq!(
+            host_id_in(home.path()).as_deref(),
+            Some("01SYNTHETICHOSTID000000000")
+        );
+        writer.join().unwrap();
+        let stays_empty = tempfile::tempdir().unwrap();
+        std::fs::write(stays_empty.path().join(HOST_ID_FILE), "").unwrap();
+        assert_eq!(host_id_in(stays_empty.path()), None);
+        assert_eq!(
+            std::fs::read_to_string(stays_empty.path().join(HOST_ID_FILE)).unwrap(),
+            ""
+        );
     }
 
     #[test]

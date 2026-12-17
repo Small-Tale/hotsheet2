@@ -1890,7 +1890,11 @@ the live claim with the same estimate (HS2-XQMDQB, HS2-QKNQXC; see
 
 **Remote claims (HS2-DQJPW0).** Each claim and renewal records `claim_host`, the opaque id in
 the claiming machine home's `host-id` file (created on first use; shared by that machine's
-server, CLI and MCP). Wire tickets and rows carry `claim_origin`, computed by the reader:
+server, CLI and MCP). The id is published atomically, written to a staged file and then
+hard-linked into place, so processes starting together on a fresh home all record the same
+complete id and a reader never mistakes a half-created file for "no host". An empty file left
+by an older build is waited out briefly, then reads as no host and is never replaced
+(HS2-XDCDC9). Wire tickets and rows carry `claim_origin`, computed by the reader:
 `local` when the holder's host is the reader's own, `remote` when the claim arrived through the
 synced store from a separate Hot Sheet host, and absent without a claim or for a claim written
 before hosts were recorded (its origin is unknown, so it keeps the worker name). The web client
