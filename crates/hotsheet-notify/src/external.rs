@@ -181,7 +181,7 @@ impl Notifier for ExternalNotifier {
     }
 
     fn content_digest(&self) -> Option<Result<String, String>> {
-        Some(plugin_digest(&self.dir))
+        Some(plugin_digest(&self.dir).map_err(|error| error.to_string()))
     }
 
     fn deliver(

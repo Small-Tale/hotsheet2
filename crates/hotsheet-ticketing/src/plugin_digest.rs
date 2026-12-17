@@ -2,7 +2,7 @@
 //! approval of an external notifier or claim-backend plugin covers exactly the code it
 //! saw, so any added, removed, renamed or edited file invalidates it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Plugin directories larger than this are refused rather than hashed.
 const DIGEST_MAX_FILES: usize = 2000;
@@ -12,35 +12,64 @@ const DIGEST_MAX_FILES: usize = 2000;
 /// hash, so the bound limits hashing work, not memory; it still refuses runaway trees.
 const DIGEST_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
+/// Why a plugin directory could not be digested (HS2-QJ1YFQ). A caller can tell an
+/// unreadable path from a refused oversized tree; the display text names the path.
+#[derive(Debug, thiserror::Error)]
+pub enum PluginDigestError {
+    /// A directory, entry, file or link could not be read.
+    #[error("{}: {source}", path.display())]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    /// The tree holds more files than a plugin may.
+    #[error("{} has more than {DIGEST_MAX_FILES} files", dir.display())]
+    TooManyFiles { dir: PathBuf },
+    /// The tree's files and link targets exceed the byte bound.
+    #[error("{} is larger than {max_bytes} bytes", dir.display())]
+    TooLarge { dir: PathBuf, max_bytes: u64 },
+    /// A file's length changed while it was hashed.
+    #[error("{} changed while it was hashed", path.display())]
+    Changed { path: PathBuf },
+}
+
 /// SHA-256 over every file in a plugin directory: sorted relative paths, each with its
 /// length and bytes; a symlink contributes its target text. Any added, removed, renamed,
 /// or edited file changes it, so a channel's approval covers exactly the code it saw
 /// (HS2-208RB1).
-pub fn plugin_digest(dir: &Path) -> Result<String, String> {
+pub fn plugin_digest(dir: &Path) -> Result<String, PluginDigestError> {
     digest_within(dir, DIGEST_MAX_BYTES)
 }
 
-fn digest_within(dir: &Path, max_bytes: u64) -> Result<String, String> {
+fn digest_within(dir: &Path, max_bytes: u64) -> Result<String, PluginDigestError> {
     use sha2::{Digest, Sha256};
     let mut entries = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
     while let Some(current) = pending.pop() {
-        let read =
-            std::fs::read_dir(&current).map_err(|e| format!("{}: {e}", current.display()))?;
+        let unreadable_dir = |source| PluginDigestError::Read {
+            path: current.clone(),
+            source,
+        };
+        let read = std::fs::read_dir(&current).map_err(unreadable_dir)?;
         for entry in read {
-            let entry = entry.map_err(|e| e.to_string())?;
+            let entry = entry.map_err(unreadable_dir)?;
             let path = entry.path();
-            let kind = entry.file_type().map_err(|e| e.to_string())?;
+            let kind = entry
+                .file_type()
+                .map_err(|source| PluginDigestError::Read {
+                    path: path.clone(),
+                    source,
+                })?;
             if kind.is_dir() {
                 pending.push(path);
             } else {
                 entries.push((path, kind.is_symlink()));
             }
             if entries.len() > DIGEST_MAX_FILES {
-                return Err(format!(
-                    "{} has more than {DIGEST_MAX_FILES} files",
-                    dir.display()
-                ));
+                return Err(PluginDigestError::TooManyFiles {
+                    dir: dir.to_path_buf(),
+                });
             }
         }
     }
@@ -53,8 +82,14 @@ fn digest_within(dir: &Path, max_bytes: u64) -> Result<String, String> {
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        let too_large = || format!("{} is larger than {max_bytes} bytes", dir.display());
-        let unreadable = |e: std::io::Error| format!("{}: {e}", path.display());
+        let too_large = || PluginDigestError::TooLarge {
+            dir: dir.to_path_buf(),
+            max_bytes,
+        };
+        let unreadable = |source| PluginDigestError::Read {
+            path: path.clone(),
+            source,
+        };
         hasher.update(relative.as_bytes());
         hasher.update([0, u8::from(symlink)]);
         if symlink {
@@ -85,7 +120,7 @@ fn digest_within(dir: &Path, max_bytes: u64) -> Result<String, String> {
             .map_err(unreadable)?;
         if read != length || std::io::Read::read(&mut file, &mut [0u8; 1]).map_err(unreadable)? != 0
         {
-            return Err(format!("{} changed while it was hashed", path.display()));
+            return Err(PluginDigestError::Changed { path });
         }
     }
     Ok(hasher
@@ -112,7 +147,34 @@ mod tests {
             "the bound never changes the digest"
         );
         let refused = digest_within(dir.path(), 9).unwrap_err();
-        assert!(refused.ends_with("is larger than 9 bytes"), "{refused}");
+        assert!(
+            matches!(refused, PluginDigestError::TooLarge { max_bytes: 9, .. }),
+            "{refused}"
+        );
+        assert!(
+            refused.to_string().ends_with("is larger than 9 bytes"),
+            "{refused}"
+        );
+    }
+
+    /// HS2-QJ1YFQ: a missing directory is a typed read error that keeps its I/O kind, so a
+    /// caller can tell it from a refused tree.
+    #[test]
+    fn hs2_qj1yfq_an_unreadable_directory_keeps_its_io_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("absent");
+        let error = plugin_digest(&missing).unwrap_err();
+        let PluginDigestError::Read { path, source } = &error else {
+            panic!("expected a read error, got {error}");
+        };
+        assert_eq!(path, &missing);
+        assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
+        assert!(
+            error
+                .to_string()
+                .starts_with(&missing.display().to_string())
+        );
+        assert!(std::error::Error::source(&error).is_some());
     }
 
     #[test]

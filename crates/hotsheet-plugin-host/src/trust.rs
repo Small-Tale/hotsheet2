@@ -122,7 +122,7 @@ impl TrustStore {
 
     /// The current digest of `dir`.
     pub fn digest(dir: &Path) -> Result<String, TrustError> {
-        plugin_digest(dir).map_err(TrustError::Unreadable)
+        plugin_digest(dir).map_err(|error| TrustError::Unreadable(error.to_string()))
     }
 
     /// The recorded approval for `id`, if any.

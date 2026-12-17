@@ -94,7 +94,7 @@ pub fn load_plugin(
             dir.display()
         )));
     }
-    PluginManifest::load(&dir).map_err(ClaimError::Unsupported)
+    PluginManifest::load(&dir).map_err(|error| ClaimError::Unsupported(error.to_string()))
 }
 
 /// Check a configuration's settings against its plugin's manifest: no unknown keys, no

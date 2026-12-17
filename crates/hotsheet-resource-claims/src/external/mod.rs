@@ -19,7 +19,7 @@ pub use backend::{
     load_plugin, resolve_settings, secret_account,
 };
 pub use manifest::{
-    MANIFEST_FILE, ManifestWait, PluginManifest, RESERVED_IDS, SettingSpec, SettingType, load_all,
-    valid_plugin_id,
+    MANIFEST_FILE, ManifestError, ManifestWait, PluginManifest, RESERVED_IDS, SettingSpec,
+    SettingType, load_all, valid_plugin_id,
 };
 pub use runner::{CommandRunner, LiveRunner, ProcessOutput, RunError};

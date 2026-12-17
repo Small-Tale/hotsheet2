@@ -115,65 +115,86 @@ pub fn valid_plugin_id(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
+/// Why a plugin manifest could not be loaded (HS2-QJ1YFQ): its file could not be read,
+/// its TOML did not parse, or it parsed but breaks a manifest rule. Each names the
+/// manifest path in its display text, as the former string did.
+#[derive(Debug, thiserror::Error)]
+pub enum ManifestError {
+    #[error("{}: {source}", path.display())]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{}: {source}", path.display())]
+    Parse {
+        path: PathBuf,
+        #[source]
+        source: Box<toml::de::Error>,
+    },
+    #[error("{}: {reason}", path.display())]
+    Invalid { path: PathBuf, reason: String },
+}
+
 impl PluginManifest {
     /// Load `<root>/<id>/manifest.toml`, which must declare that same id.
-    pub fn load(dir: &Path) -> Result<Self, String> {
+    pub fn load(dir: &Path) -> Result<Self, ManifestError> {
         let path = dir.join(MANIFEST_FILE);
-        let text =
-            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let raw: RawManifest =
-            toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = std::fs::read_to_string(&path).map_err(|source| ManifestError::Read {
+            path: path.clone(),
+            source,
+        })?;
+        let raw: RawManifest = toml::from_str(&text).map_err(|source| ManifestError::Parse {
+            path: path.clone(),
+            source: Box::new(source),
+        })?;
+        let invalid = |reason: String| ManifestError::Invalid {
+            path: path.clone(),
+            reason,
+        };
         if !valid_plugin_id(&raw.id) {
-            return Err(format!(
-                "{}: id '{}' must be lowercase letters, digits, '-' or '_'",
-                path.display(),
+            return Err(invalid(format!(
+                "id '{}' must be lowercase letters, digits, '-' or '_'",
                 raw.id
-            ));
+            )));
         }
         if RESERVED_IDS.contains(&raw.id.as_str()) {
-            return Err(format!(
-                "{}: id '{}' is a built-in backend and always wins; rename the plugin",
-                path.display(),
+            return Err(invalid(format!(
+                "id '{}' is a built-in backend and always wins; rename the plugin",
                 raw.id
-            ));
+            )));
         }
         let folder = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         if folder != raw.id {
-            return Err(format!(
-                "{}: id '{}' must match its directory name '{folder}'",
-                path.display(),
+            return Err(invalid(format!(
+                "id '{}' must match its directory name '{folder}'",
                 raw.id
-            ));
+            )));
         }
         let (program, args) = raw
             .command
             .split_first()
-            .ok_or_else(|| format!("{}: command must name a program", path.display()))?;
+            .ok_or_else(|| invalid("command must name a program".into()))?;
         for setting in &raw.settings {
             if !hotsheet_ticketing::claim_backends::valid_setting_key(&setting.key)
                 || setting.key == "plugin"
             {
-                return Err(format!(
-                    "{}: setting key '{}' must be lowercase letters, digits or '_' and not 'plugin'",
-                    path.display(),
+                return Err(invalid(format!(
+                    "setting key '{}' must be lowercase letters, digits or '_' and not 'plugin'",
                     setting.key
-                ));
+                )));
             }
             if setting.kind == SettingType::Choice && setting.choices.is_empty() {
-                return Err(format!(
-                    "{}: choice setting '{}' lists no choices",
-                    path.display(),
+                return Err(invalid(format!(
+                    "choice setting '{}' lists no choices",
                     setting.key
-                ));
+                )));
             }
         }
         let mut keys: Vec<&str> = raw.settings.iter().map(|s| s.key.as_str()).collect();
         keys.sort_unstable();
         if keys.windows(2).any(|pair| pair[0] == pair[1]) {
-            return Err(format!(
-                "{}: a setting key is declared twice",
-                path.display()
-            ));
+            return Err(invalid("a setting key is declared twice".into()));
         }
         let local = dir.join(program);
         let program = if Path::new(program).is_relative() && local.is_file() {
@@ -257,8 +278,52 @@ pub fn load_all(root: &Path) -> (Vec<PluginManifest>, Vec<String>) {
         }
         match PluginManifest::load(&dir) {
             Ok(plugin) => loaded.push(plugin),
-            Err(error) => errors.push(error),
+            Err(error) => errors.push(error.to_string()),
         }
     }
     (loaded, errors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// HS2-QJ1YFQ: each load failure keeps its kind (and its I/O or TOML source), and the
+    /// display text still names the manifest path as the former string did.
+    #[test]
+    fn hs2_qj1yfq_manifest_load_errors_are_typed_and_keep_their_text() {
+        let root = tempfile::tempdir().unwrap();
+        let missing = root.path().join("absent");
+        let error = PluginManifest::load(&missing).unwrap_err();
+        let ManifestError::Read { source, .. } = &error else {
+            panic!("expected a read error, got {error}");
+        };
+        assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
+
+        let broken = root.path().join("broken");
+        std::fs::create_dir(&broken).unwrap();
+        std::fs::write(broken.join(MANIFEST_FILE), "not = [valid").unwrap();
+        assert!(matches!(
+            PluginManifest::load(&broken).unwrap_err(),
+            ManifestError::Parse { .. }
+        ));
+
+        let wrong = root.path().join("wrong");
+        std::fs::create_dir(&wrong).unwrap();
+        std::fs::write(
+            wrong.join(MANIFEST_FILE),
+            "id = \"other\"\ndisplay_name = \"Synthetic\"\ncommand = [\"run\"]\n\
+             [capabilities]\nguarantee = \"advisory_only\"\n",
+        )
+        .unwrap();
+        let error = PluginManifest::load(&wrong).unwrap_err();
+        assert!(matches!(error, ManifestError::Invalid { .. }), "{error}");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "{}: id 'other' must match its directory name 'wrong'",
+                wrong.join(MANIFEST_FILE).display()
+            )
+        );
+    }
 }
