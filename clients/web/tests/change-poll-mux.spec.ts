@@ -703,9 +703,8 @@ test('independent tabs share direct-poll slots and recover them after a tab clos
   let peak = 0;
   const seen = new Set<string>();
   const prepare = async (tab: Page, label: string) => {
-    const settle = (request: Request) => active.delete(request);
-    tab.on('requestfinished', settle);
-    tab.on('requestfailed', settle);
+    // A poll the page cancels while the mock still holds it stops counting.
+    tab.on('requestfailed', (request) => active.delete(request));
     tab.on('close', () => {
       for (const [request, owner] of active) if (owner === tab) active.delete(request);
     });
@@ -722,6 +721,10 @@ test('independent tabs share direct-poll slots and recover them after a tab clos
         active.set(request, tab);
         peak = Math.max(peak, active.size);
         await new Promise((resolve) => setTimeout(resolve, Math.min(timeout, 800)));
+        // HS2-K3FKSX: the hold ends when the server answers, as the test without Web Locks below does.
+        // The answered page frees its slot at once, but its `requestfinished` event reaches the
+        // test on that tab's own channel, so another tab's next poll could still see it held.
+        active.delete(request);
       }
       await route.fulfill({ json: { cursor: 1, events: [], overflow: false } }).catch(() => undefined);
     });
