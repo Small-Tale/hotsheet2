@@ -7780,6 +7780,10 @@ that a subsequent external write reaches the rearmed index.
 HS2-2CA8A9 exercises a retained watcher target after its store is moved. Startup leaves
 the vanished parent absent, can create a missing `tickets/` child in a valid store, and
 accepts the same child when another startup creates it. A file at that path remains intact.
+HS2-070XT5 moves a store after its Git admin paths are resolved. In
+`crates/hotsheet-ticketing/src/merge_driver.rs`, `hs2_070xt5_registration_never_recreates_a_removed_store`
+shows the merge-driver attribute write and the line-ending marker folder failing and leaving
+the path absent, then succeeding idempotently once the Git directory exists again.
 HS2-7CS248 moves a synthetic Git store after real registration and before watcher startup.
 `crates/hotsheet-server/src/checkout_source_hosting_tests.rs` restores that store, reopens it
 concurrently, and verifies that the single restarted watcher publishes a change for that

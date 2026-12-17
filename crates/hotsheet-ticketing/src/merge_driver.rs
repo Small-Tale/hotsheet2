@@ -275,6 +275,19 @@ fn git_config(store: &Path, key: &str, value: &str) -> bool {
     crate::git::succeeds_at(store, &["config", key, value])
 }
 
+/// Create one directory inside a Git admin directory (`info/`, a marker folder) without
+/// creating its parents. The admin directory was resolved by an earlier `git rev-parse`;
+/// a store removed since then must stay removed. Recreating the parents here wrote
+/// `.git/info/attributes` back into a deleted store, which the store watcher then filled
+/// with an empty `tickets/` folder (HS2-070XT5).
+pub(crate) fn create_git_admin_dir(dir: &Path) -> io::Result<()> {
+    match std::fs::create_dir(dir) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && dir.is_dir() => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Add a local rule if absent, preserving concurrent registrations at the common path.
 /// The lock is only held during the read and atomic replacement of the attributes file.
 pub(crate) fn append_info_attribute(
@@ -283,7 +296,7 @@ pub(crate) fn append_info_attribute(
     line: &str,
 ) -> io::Result<bool> {
     if let Some(dir) = attributes.parent() {
-        std::fs::create_dir_all(dir)?;
+        create_git_admin_dir(dir)?;
     }
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -329,6 +342,36 @@ mod tests {
         // HS2-2SQ2GG: registration inspects this path without running the file.
         std::fs::write(&program, b"synthetic merge driver fixture\n").unwrap();
         program
+    }
+
+    /// HS2-070XT5: the server resolved a store's attributes path, a browser fixture then
+    /// removed the store, and registration wrote `.git/info/attributes` back, recreating
+    /// the deleted directory. A registration that outlives its store now fails and
+    /// leaves the path absent; an existing admin directory still accepts the write.
+    #[test]
+    fn hs2_070xt5_registration_never_recreates_a_removed_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("store");
+        std::fs::create_dir(&store).unwrap();
+        assert!(git(&store, &["init", "--quiet"]));
+        let layout = info_attributes(&store).unwrap();
+        let marker_dir = layout.worktree_git_dir.join("hotsheet-line-endings-v1");
+        let moved = dir.path().join("moved");
+        std::fs::rename(&store, &moved).unwrap();
+
+        let line = layout.line(&DRIVERS[0]);
+        assert!(append_info_attribute(&layout.attributes, DRIVERS[0].comment, &line).is_err());
+        assert!(create_git_admin_dir(&marker_dir).is_err());
+        assert!(!store.exists(), "a removed store must not be recreated");
+
+        // The same calls succeed where the Git directory exists, and repeat idempotently.
+        std::fs::rename(&moved, &store).unwrap();
+        std::fs::remove_dir_all(store.join(".git/info")).unwrap();
+        assert!(append_info_attribute(&layout.attributes, DRIVERS[0].comment, &line).unwrap());
+        assert!(!append_info_attribute(&layout.attributes, DRIVERS[0].comment, &line).unwrap());
+        create_git_admin_dir(&marker_dir).unwrap();
+        create_git_admin_dir(&marker_dir).unwrap();
+        assert!(marker_dir.is_dir());
     }
 
     #[test]

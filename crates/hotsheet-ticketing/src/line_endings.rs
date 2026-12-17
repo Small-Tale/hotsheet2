@@ -126,7 +126,10 @@ fn pin_and_repair(
     line: &str,
     marker: &Path,
 ) -> io::Result<LineEndingStatus> {
-    std::fs::create_dir_all(marker.parent().expect("marker has a Git-admin directory"))?;
+    // Only the marker folder: a store removed after `layout` stays removed (HS2-070XT5).
+    crate::merge_driver::create_git_admin_dir(
+        marker.parent().expect("marker has a Git-admin directory"),
+    )?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .write(true)
