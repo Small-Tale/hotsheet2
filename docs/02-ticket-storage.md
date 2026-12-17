@@ -876,8 +876,15 @@ the same core code, tested once — [04-core-server-cli.md](04-core-server-cli.m
     continues to apply its own marker and provisional policy (HS2-7JPG0A).
 - **Notes:** **union by note-ULID.** Each note is uniquely identified, so appends
   from both sides are combined and sorted by creation time (`created_at`), with
-  the note ULID as the stable tie-breaker. A note edited on both sides uses its
-  newest edit timestamp. A note added on only one side is kept. Deletes are
+  the note ULID as the stable tie-breaker. A note edited on both sides merges field
+  by field against its base version (HS2-HF1H9S), as ticket scalars do: text,
+  summary, confidence, `response_to`, `feedback_for`, AI feedback, and the
+  classification (`kind`, `kind_explicit` and `feedback_request` together) each
+  keep the side that changed them. A field both sides changed keeps the newer
+  edit, `edited_at` is the newer edit, and `human_edited` is kept when either side
+  set it. A link made on one clone therefore survives a text edit on the other. A
+  note with no base version on both sides keeps its newest whole edit. A note added
+  on only one side is kept. Deletes are
   base-relative (HS2-3154K8): a note,
   attachment or review request that base held and either side removed stays
   removed, even when the other side edited it ("delete wins"). An attachment's

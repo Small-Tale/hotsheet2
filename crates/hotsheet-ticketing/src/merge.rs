@@ -254,9 +254,10 @@ pub fn merge_tickets(base: &Ticket, ours: &Ticket, theirs: &Ticket) -> MergeOutc
     );
     m.extra = pick3(&base.extra, &ours.extra, &theirs.extra, ours_wins);
 
-    // Merge by note id, keeping the latest edit. Order by creation time and id.
+    // Merge by note id; a note both sides edited merges per field against the base
+    // (HS2-HF1H9S). Order by creation time and id.
     m.notes = without_deleted(
-        merge_notes(&ours.notes, &theirs.notes),
+        merge_notes(&base.notes, &ours.notes, &theirs.notes),
         |note| note.id,
         &base.notes,
         &ours.notes,
@@ -454,15 +455,23 @@ fn merge_orchestration_links(
 /// Union notes by ULID, keeping the newest edit for each id.
 /// The final order is creation time followed by ULID, including imported notes whose
 /// provider-native ids may not encode creation time.
-fn merge_notes(ours: &[Note], theirs: &[Note]) -> Vec<Note> {
+fn merge_notes(base: &[Note], ours: &[Note], theirs: &[Note]) -> Vec<Note> {
     let mut by_id: BTreeMap<hotsheet_model::Ulid, Note> = BTreeMap::new();
     for n in ours.iter().chain(theirs.iter()) {
         by_id
             .entry(n.id)
             .and_modify(|cur| {
                 let human_edited = cur.human_edited || n.human_edited;
-                if n.edited_at.as_str() > cur.edited_at.as_str() {
-                    *cur = n.clone();
+                match base.iter().find(|b| b.id == n.id) {
+                    // HS2-HF1H9S: both sides edited a note both inherited. Merge its fields
+                    // against that base, so a link made on one clone survives a text edit on
+                    // the other; a field both changed takes the newer edit.
+                    Some(b) => *cur = merge_note_fields(b, cur, n),
+                    None => {
+                        if n.edited_at.as_str() > cur.edited_at.as_str() {
+                            *cur = n.clone();
+                        }
+                    }
                 }
                 cur.human_edited = human_edited;
             })
@@ -476,6 +485,34 @@ fn merge_notes(ours: &[Note], theirs: &[Note]) -> Vec<Note> {
             .then(a.id.cmp(&b.id))
     });
     notes
+}
+
+/// One note edited on both sides of a merge, field by field against its base
+/// (HS2-HF1H9S). Identity, creation time and author never change; `edited_at` is the
+/// newer edit. `kind`, `kind_explicit` and `feedback_request` move together, as one
+/// classification. Each other field keeps the side that changed it, and a field both
+/// sides changed keeps the newer edit, as whole notes did before.
+fn merge_note_fields(base: &Note, a: &Note, b: &Note) -> Note {
+    let a_wins = a.edited_at.as_str() >= b.edited_at.as_str();
+    let class = |n: &Note| (n.kind, n.kind_explicit, n.feedback_request);
+    let (kind, kind_explicit, feedback_request) = pick3(&class(base), &class(a), &class(b), a_wins);
+    let newer = if a_wins { a } else { b };
+    Note {
+        id: a.id,
+        kind,
+        kind_explicit,
+        created_at: a.created_at.clone(),
+        edited_at: newer.edited_at.clone(),
+        summary: pick3(&base.summary, &a.summary, &b.summary, a_wins),
+        confidence: pick3(&base.confidence, &a.confidence, &b.confidence, a_wins),
+        feedback_for: pick3(&base.feedback_for, &a.feedback_for, &b.feedback_for, a_wins),
+        feedback_request,
+        response_to: pick3(&base.response_to, &a.response_to, &b.response_to, a_wins),
+        ai_feedback: pick3(&base.ai_feedback, &a.ai_feedback, &b.ai_feedback, a_wins),
+        human_edited: a.human_edited || b.human_edited,
+        actor: pick3(&base.actor, &a.actor, &b.actor, a_wins),
+        text: pick3(&base.text, &a.text, &b.text, a_wins),
+    }
 }
 
 /// Union review requests by their own ULID (`by`), keeping the newer timestamp on a
@@ -862,11 +899,99 @@ mod tests {
         later.edited_at = ts("2026-08-19T01:02:00Z");
         later.human_edited = false;
         later.text = "later edit".into();
-        let merged = merge_notes(&[marked.clone()], &[later]);
+        let merged = merge_notes(&[], &[marked.clone()], &[later]);
         assert_eq!(merged[0].text, "later edit");
         assert!(merged[0].human_edited);
         marked.human_edited = false;
-        assert!(!merge_notes(&[marked.clone()], &[marked])[0].human_edited);
+        assert!(!merge_notes(&[], &[marked.clone()], &[marked])[0].human_edited);
+    }
+
+    /// HS2-HF1H9S: independent edits to different fields of one note both survive; a field
+    /// both sides changed keeps the newer edit; a note neither side changed stays as it was.
+    #[test]
+    fn hs2_hf1h9s_note_fields_merge_against_the_base() {
+        let base = Note {
+            id: ulid("01ARZ3NDEKTSV4RRFFQ69G5FB2"),
+            kind: hotsheet_model::NoteKind::Regular,
+            created_at: ts("2026-12-16T00:00:00Z"),
+            edited_at: ts("2026-12-16T00:00:00Z"),
+            summary: None,
+            confidence: None,
+            feedback_for: None,
+            kind_explicit: false,
+            feedback_request: false,
+            response_to: None,
+            ai_feedback: None,
+            human_edited: false,
+            actor: None,
+            text: "Synthetic answer".into(),
+        };
+        let request = ulid("01ARZ3NDEKTSV4RRFFQ69G5FB3");
+        // Clone A links the note as a feedback response; clone B later edits its text.
+        let mut linked = base.clone();
+        linked.edited_at = ts("2026-12-16T01:00:00Z");
+        linked.response_to = Some(request);
+        let mut edited = base.clone();
+        edited.edited_at = ts("2026-12-16T02:00:00Z");
+        edited.text = "Synthetic answer, clarified".into();
+        edited.human_edited = true;
+        for (ours, theirs) in [(&linked, &edited), (&edited, &linked)] {
+            let merged = merge_notes(
+                std::slice::from_ref(&base),
+                std::slice::from_ref(ours),
+                std::slice::from_ref(theirs),
+            );
+            assert_eq!(merged.len(), 1);
+            assert_eq!(merged[0].response_to, Some(request), "the link survives");
+            assert_eq!(
+                merged[0].text, "Synthetic answer, clarified",
+                "the edit survives"
+            );
+            assert!(merged[0].human_edited);
+            assert_eq!(merged[0].edited_at, ts("2026-12-16T02:00:00Z"));
+            assert_eq!(merged[0].created_at, base.created_at);
+        }
+
+        // Both changed the text: the newer edit wins, and each side's other field survives.
+        let mut older = base.clone();
+        older.edited_at = ts("2026-12-16T01:00:00Z");
+        older.text = "older text".into();
+        older.summary = Some("Older summary".into());
+        let mut newer = base.clone();
+        newer.edited_at = ts("2026-12-16T03:00:00Z");
+        newer.text = "newer text".into();
+        newer.kind = hotsheet_model::NoteKind::FeedbackNeeded;
+        newer.kind_explicit = true;
+        newer.feedback_request = true;
+        for (ours, theirs) in [(&older, &newer), (&newer, &older)] {
+            let merged = merge_notes(
+                std::slice::from_ref(&base),
+                std::slice::from_ref(ours),
+                std::slice::from_ref(theirs),
+            );
+            assert_eq!(merged[0].text, "newer text");
+            assert_eq!(merged[0].summary.as_deref(), Some("Older summary"));
+            assert_eq!(merged[0].kind, hotsheet_model::NoteKind::FeedbackNeeded);
+            assert!(merged[0].kind_explicit && merged[0].feedback_request);
+        }
+
+        // Unchanged on both sides, and a note without a base, keep their whole-note behavior.
+        let same = merge_notes(
+            std::slice::from_ref(&base),
+            std::slice::from_ref(&base),
+            std::slice::from_ref(&base),
+        );
+        assert_eq!(same, vec![base.clone()]);
+        let unbased = merge_notes(
+            &[],
+            std::slice::from_ref(&older),
+            std::slice::from_ref(&newer),
+        );
+        assert_eq!(
+            unbased[0].summary, None,
+            "no base: the newer whole note wins"
+        );
+        assert_eq!(unbased[0].text, "newer text");
     }
 
     #[test]
