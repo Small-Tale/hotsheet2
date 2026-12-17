@@ -190,6 +190,8 @@ pub enum IndexError {
 /// list is identical whichever path produced it.
 pub use hotsheet_ticketing::TicketRow;
 
+pub mod digest;
+
 mod prune;
 pub use prune::{PruneReport, prune_stale_index_files};
 

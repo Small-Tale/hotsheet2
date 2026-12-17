@@ -75,6 +75,31 @@ The `activity` capability turns native signals → events; the host owns the str
   automatically ages out older files. The _durable_ record of "what
   happened" is the ticket's **notes + git history**, not this stream.
 
+### 15.4.1 Project activity digest (HS2-D33WPH)
+
+A periodic, deterministic digest of one store's activity over a window `[since, until)`;
+no AI turn writes it (maintainer choice, 2026-12-17). `hotsheet_index::digest::build` reads
+the index and the notes of tickets updated in the window:
+
+- **What happened:** tickets created (count), completed and verified in the window, and new
+  bugs.
+- **Decisions to re-review:** notes created in the window that record a `Selected choice:`,
+  with the first chosen option's label.
+- **Now:** open tickets waiting on you (feedback needed), and started work under a live
+  claim whose ETA has passed by the window's end. An expired lease is not counted as
+  overdue.
+
+A window with no activity is empty (`Digest::is_empty`), even when work waits or is
+overdue, so a scheduled digest is not sent for it. `hotsheet-cli -C <store> digest --since
+<24h | 7d | YYYY-MM-DD | RFC 3339> [--until …] [--json]` prints it as text or JSON.
+
+Not built yet:
+
+- main CI outcomes and policy changes in the digest;
+- one digest per project with its own schedule, delivered through notification channels
+  (HS2-0JTWR2);
+- the in-app Digest view (HS2-5C5JC6).
+
 ## 15.5 How it composes with the other seams
 
 - **Drive ([13](13-drive-transport-interface.md)):** `TurnEvent` (Busy/Idle/Done) is

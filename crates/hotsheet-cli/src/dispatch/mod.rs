@@ -142,6 +142,7 @@ impl Cmd {
             | Milestone { .. }
             | ConfidenceReport { .. }
             | PhaseReport { .. }
+            | Digest { .. }
             | Metrics { .. }
             | Reprice { .. } => Group::Tickets,
             Providers { .. }

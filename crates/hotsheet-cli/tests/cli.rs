@@ -4536,6 +4536,70 @@ fn hs2_8xxzbv_serverless_cli_keeps_the_persistent_index_current() {
     );
 }
 
+/// HS2-D33WPH: `digest` reads a window through the real binary as text or JSON, an empty
+/// window says so, and bad bounds are refused.
+#[test]
+fn hs2_d33wph_digest_cli_reports_a_window() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    hs(root).args(["init", "--prefix", "HS"]).assert().success();
+    let task = new_ticket(root, "Synthetic digest task");
+    let bug = String::from_utf8(
+        hs(root)
+            .args([
+                "new",
+                "--title",
+                "Synthetic digest bug",
+                "--category",
+                "bug",
+            ])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone(),
+    )
+    .unwrap();
+    let bug = bug.split_whitespace().nth(1).unwrap().to_string();
+    hs(root)
+        .args(["edit", &task, "--status", "completed", "--no-commit"])
+        .assert()
+        .success();
+    let json: serde_json::Value = serde_json::from_slice(
+        &hs(root)
+            .args(["digest", "--since", "1h", "--json"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone(),
+    )
+    .unwrap();
+    assert_eq!(json["created_count"], 2);
+    assert_eq!(json["completed"][0]["slug"], task.as_str());
+    assert_eq!(json["new_bugs"][0]["slug"], bug.as_str());
+    hs(root)
+        .args(["digest", "--since", "1h"])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("Completed (1)"))
+        .stdout(predicates::str::contains("New bugs (1)"));
+    hs(root)
+        .args(["digest", "--since", "2020-01-01", "--until", "2020-01-02"])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(
+            "Nothing happened in this window.",
+        ));
+    for args in [
+        ["digest", "--since", "0h"].as_slice(),
+        ["digest", "--since", "yesterday"].as_slice(),
+        ["digest", "--since", "2020-01-02", "--until", "2020-01-01"].as_slice(),
+    ] {
+        hs(root).args(args).assert().failure();
+    }
+}
+
 /// Create a ticket and return its slug (parsed from `Created <slug> (<path>)`).
 fn new_ticket(dir: &Path, title: &str) -> String {
     let out = hs(dir).args(["new", "--title", title]).assert().success();

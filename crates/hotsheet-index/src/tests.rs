@@ -4867,3 +4867,165 @@ fn hs2_try0rd_an_autocommitted_write_reset_away_while_down_is_refreshed() {
     index.reconcile(&store).unwrap();
     matches_file(&index, &store, &id);
 }
+
+/// HS2-D33WPH: the digest reads each section from the index and the window's notes, keeps
+/// events outside `[since, until)` out, and an empty window reads as empty.
+#[test]
+fn hs2_d33wph_digest_sections_follow_the_window() {
+    use hotsheet_model::NoteKind;
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let before = Timestamp::new("2026-08-18T12:00:00Z");
+    let at = |hour: u8| Timestamp::new(format!("2026-08-19T{hour:02}:00:00Z"));
+    let create = |id: &str, title: &str, category: &str, when: Timestamp| {
+        ops::create(
+            &store,
+            ulid(id),
+            "HS",
+            when,
+            NewTicket {
+                title: title.into(),
+                category: category.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    // Before the window: an old task that completes inside it, and one that stays quiet.
+    let old = create(
+        "01ARZ3NDEKTSV4RRFFQ69G5FB0",
+        "Synthetic old task",
+        "task",
+        before.clone(),
+    );
+    create(
+        "01ARZ3NDEKTSV4RRFFQ69G5FB1",
+        "Synthetic quiet task",
+        "task",
+        before.clone(),
+    );
+    // Inside the window: a new bug, a ticket waiting on feedback, and overdue claimed work.
+    create(
+        "01ARZ3NDEKTSV4RRFFQ69G5FB2",
+        "Synthetic new bug",
+        "bug",
+        at(2),
+    );
+    let waiting = create(
+        "01ARZ3NDEKTSV4RRFFQ69G5FB3",
+        "Synthetic question",
+        "feature",
+        at(3),
+    );
+    let overdue = create(
+        "01ARZ3NDEKTSV4RRFFQ69G5FB4",
+        "Synthetic late work",
+        "task",
+        at(4),
+    );
+    ops::update(
+        &store,
+        &old.id,
+        at(5),
+        TicketPatch {
+            status: Some(Status::Completed),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    ops::add_note(
+        &store,
+        &waiting.id,
+        ulid("01ARZ3NDEKTSV4RRFFQ69G5FC0"),
+        at(6),
+        NoteKind::FeedbackNeeded,
+        "FEEDBACK NEEDED: Synthetic question?\n\nCHOICE: Which?\n- A\n- B".into(),
+    )
+    .unwrap();
+    ops::add_note(
+        &store,
+        &waiting.id,
+        ulid("01ARZ3NDEKTSV4RRFFQ69G5FC1"),
+        at(7),
+        NoteKind::Regular,
+        "Selected choice:\n- **A (recommended).**".into(),
+    )
+    .unwrap();
+    // A decision recorded before the window is not repeated.
+    ops::add_note(
+        &store,
+        &old.id,
+        ulid("01ARZ3NDEKTSV4RRFFQ69G5FC2"),
+        before.clone(),
+        NoteKind::Regular,
+        "Selected choice:\n- Earlier".into(),
+    )
+    .unwrap();
+    ops::claim_with_eta(
+        &store,
+        &overdue.id,
+        &at(4),
+        Timestamp::new("2026-08-20T00:00:00Z"),
+        "synthetic-worker",
+        None,
+        Some(at(6)),
+    )
+    .unwrap();
+
+    let index = Index::open_reconciled(&dir.path().join("index.sqlite"), &store).unwrap();
+    let instant = |raw: &str| {
+        time::OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339).unwrap()
+    };
+    let digest = digest::build(
+        &index,
+        &store,
+        instant("2026-08-19T00:00:00Z"),
+        instant("2026-08-19T12:00:00Z"),
+    )
+    .unwrap();
+    let slugs =
+        |items: &[digest::DigestItem]| items.iter().map(|i| i.title.clone()).collect::<Vec<_>>();
+    assert_eq!(digest.created_count, 3);
+    assert_eq!(slugs(&digest.new_bugs), ["Synthetic new bug"]);
+    assert_eq!(slugs(&digest.completed), ["Synthetic old task"]);
+    assert!(digest.verified.is_empty());
+    assert_eq!(slugs(&digest.overdue), ["Synthetic late work"]);
+    assert_eq!(digest.decisions.len(), 1);
+    assert_eq!(digest.decisions[0].title, "Synthetic question");
+    assert_eq!(digest.decisions[0].choice, "A (recommended).");
+    assert!(!digest.is_empty());
+    let text = digest::render_text(&digest, "synthetic");
+    assert!(
+        text.contains("Completed (1)") && text.contains("Decisions (1)"),
+        "{text}"
+    );
+
+    // A later window with no activity is empty apart from live state.
+    let quiet = digest::build(
+        &index,
+        &store,
+        instant("2026-08-19T12:00:00Z"),
+        instant("2026-08-19T18:00:00Z"),
+    )
+    .unwrap();
+    assert_eq!(quiet.created_count, 0);
+    assert!(quiet.completed.is_empty() && quiet.decisions.is_empty() && quiet.new_bugs.is_empty());
+    // Live state still reads, but alone it never makes a digest worth sending.
+    assert_eq!(slugs(&quiet.overdue), ["Synthetic late work"]);
+    assert!(quiet.is_empty());
+    let quiet_text = digest::render_text(&quiet, "synthetic");
+    assert!(
+        quiet_text.contains("Nothing happened in this window."),
+        "{quiet_text}"
+    );
+    assert!(quiet_text.contains("Overdue (1)"), "{quiet_text}");
+    // Once the claim's lease has expired by the window's end, the work is no longer overdue.
+    let after_lease = digest::build(
+        &index,
+        &store,
+        instant("2026-08-20T00:00:00Z"),
+        instant("2026-08-21T00:00:00Z"),
+    )
+    .unwrap();
+    assert!(after_lease.overdue.is_empty());
+}

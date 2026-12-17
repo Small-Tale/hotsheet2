@@ -1015,6 +1015,21 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// The store's activity digest for a time window (HS2-D33WPH): tickets created,
+    /// completed, verified, new bugs, decisions answered, plus what waits on you and overdue
+    /// work now. Deterministic and read-only; the scheduled digest sends the same content.
+    #[command(display_order = root_help::REPORTS)]
+    Digest {
+        /// Window start: a relative span (`24h`, `7d`), a day (YYYY-MM-DD, UTC) or an RFC 3339 instant.
+        #[arg(long)]
+        since: String,
+        /// Window end (exclusive), in the same forms; defaults to now.
+        #[arg(long)]
+        until: Option<String>,
+        /// Print the digest as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// Show the usage/cost metrics rollup for this store (docs/14) — total cost + tokens,
     /// by model, and by day. DB-free: settled rollup files + a live scan of the raw tail.
     #[command(display_order = root_help::REPORTS)]
@@ -1544,6 +1559,7 @@ fn writes_tickets(cmd: &Cmd) -> bool {
                 | Cmd::People { .. }
                 | Cmd::ConfidenceReport { .. }
                 | Cmd::PhaseReport { .. }
+                | Cmd::Digest { .. }
                 | Cmd::Metrics { .. }
         )
 }

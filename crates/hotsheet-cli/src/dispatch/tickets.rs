@@ -133,6 +133,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         Cmd::PhaseReport { since, until, json } => {
             cmd_phase_report(path, since.as_deref(), until.as_deref(), json)
         }
+        Cmd::Digest { since, until, json } => cmd_digest(path, &since, until.as_deref(), json),
         Cmd::Metrics {
             action: Some(action),
             ..
@@ -1481,6 +1482,52 @@ pub(crate) fn cmd_confidence_report(path: &Path, json: bool) -> Result<()> {
 /// A `--since`/`--until` bound: a `YYYY-MM-DD` day (midnight UTC) or an RFC 3339 instant.
 fn report_bound(flag: &str, raw: &str) -> Result<hotsheet_model::Timestamp> {
     hotsheet_ticketing::phase_report::parse_report_bound(flag, raw).map_err(anyhow::Error::from)
+}
+
+/// A digest bound: `24h`/`7d` before now, or a day or instant as `report_bound` reads it.
+fn digest_bound(flag: &str, raw: &str, now: time::OffsetDateTime) -> Result<time::OffsetDateTime> {
+    let raw = raw.trim();
+    let relative = raw
+        .strip_suffix('h')
+        .map(|n| (n, 3600))
+        .or_else(|| raw.strip_suffix('d').map(|n| (n, 86_400)));
+    if let Some((count, unit)) = relative
+        && let Ok(count) = count.parse::<i64>()
+    {
+        if count <= 0 {
+            anyhow::bail!("{flag} must be a positive span such as 24h or 7d");
+        }
+        return Ok(now - time::Duration::seconds(count * unit));
+    }
+    report_bound(flag, raw)?
+        .instant()
+        .with_context(|| format!("{flag} is not a valid day or instant: {raw}"))
+}
+
+/// `hotsheet-cli digest` (HS2-D33WPH): the store's activity digest for `[since, until)`.
+pub(crate) fn cmd_digest(path: &Path, since: &str, until: Option<&str>, json: bool) -> Result<()> {
+    let now = time::OffsetDateTime::now_utc();
+    let since = digest_bound("--since", since, now)?;
+    let until = until
+        .map(|raw| digest_bound("--until", raw, now))
+        .transpose()?
+        .unwrap_or(now);
+    if since >= until {
+        anyhow::bail!("--since must be before --until");
+    }
+    let store = FsStore::open(path)?;
+    let index = hotsheet_index::Index::open_reconciled(&default_index_path(&store)?, &store)?;
+    let digest = hotsheet_index::digest::build(&index, &store, since, until)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&digest)?);
+    } else {
+        let project = store.root().file_name().map_or_else(
+            || "this store".into(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        print!("{}", hotsheet_index::digest::render_text(&digest, &project));
+    }
+    Ok(())
 }
 
 pub(crate) fn cmd_phase_report(
