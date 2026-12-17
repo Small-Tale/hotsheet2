@@ -1370,27 +1370,132 @@ mod tests {
         drop(fixtures); // kills and reaps both fixtures
     }
 
+    /// Set only in the copy of this test binary that plays the cooperative child
+    /// (HS2-6QTW89).
+    const COOPERATIVE_FIXTURE: &str = "HOTSHEET_TEST_6QTW89_COOPERATIVE";
+    /// The prefix of that fixture's sleeper-pid line, so libtest's own output is skipped.
+    const COOPERATIVE_MARKER: &str = "6QTW89 sleeper ";
+    /// The write end of the cooperative fixture's SIGTERM pipe (HS2-6QTW89).
+    static TERM_PIPE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+    /// The cooperative fixture's SIGTERM handler: one async-signal-safe write that wakes the
+    /// fixture's `poll` (HS2-6QTW89).
+    #[cfg(unix)]
+    extern "C" fn cooperative_on_term(_signal: libc::c_int) {
+        let byte = 1u8;
+        // SAFETY: `write` is async-signal-safe; the fd is the pipe the fixture opened before it
+        // installed this handler, and the byte outlives the call.
+        unsafe {
+            libc::write(
+                TERM_PIPE.load(std::sync::atomic::Ordering::Relaxed),
+                (&raw const byte).cast(),
+                1,
+            );
+        }
+    }
+
+    /// HS2-6QTW89 fixture: a no-op in the suite. With [`COOPERATIVE_FIXTURE`] set it is a
+    /// cooperative child: it starts a tool (`sleep 30`), arms a SIGTERM handler, reports the
+    /// tool's pid, and on SIGTERM stops and reaps the tool and exits.
+    ///
+    /// It replaces a `sh` script whose trap ran from the `wait` builtin. macOS `/bin/sh`
+    /// (bash 3.2) loses that race about once in two thousand stops: a SIGTERM that lands as
+    /// `wait` blocks runs the trap only when the 30 s sleeper ends, past the test's grace. A
+    /// signal handler that writes to a pipe cannot be deferred. The wait is bounded: it also
+    /// ends when the test closes stdin or after a minute, so a failed run leaves no process.
+    #[cfg(unix)]
+    #[test]
+    fn cooperative_child_fixture() {
+        if std::env::var_os(COOPERATIVE_FIXTURE).is_none() {
+            return;
+        }
+        let mut fds: [libc::c_int; 2] = [0; 2];
+        // SAFETY: `fds` has room for the two descriptors `pipe` writes.
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0, "signal pipe");
+        TERM_PIPE.store(fds[1], std::sync::atomic::Ordering::Relaxed);
+        let handler = cooperative_on_term as extern "C" fn(libc::c_int);
+        // SAFETY: the handler only calls `write` on a descriptor that stays open.
+        let previous = unsafe { libc::signal(libc::SIGTERM, handler as libc::sighandler_t) };
+        assert_ne!(previous, libc::SIG_ERR, "install the SIGTERM handler");
+        let mut tool = hotsheet_ticketing::git::launch("sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn the tool");
+        {
+            let mut out = std::io::stdout().lock();
+            writeln!(out, "{COOPERATIVE_MARKER}{}", tool.id()).expect("report to the test");
+            out.flush().expect("flush the report");
+        }
+        let mut polled = [
+            libc::pollfd {
+                fd: fds[0],
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: libc::STDIN_FILENO,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            let timeout = libc::c_int::try_from(left.as_millis()).unwrap_or(libc::c_int::MAX);
+            // SAFETY: `polled` is a live array of two initialised `pollfd`s.
+            let ready = unsafe { libc::poll(polled.as_mut_ptr(), 2, timeout) };
+            // A signal interrupts `poll` with EINTR; the handler's byte is then pending.
+            if ready > 0 && polled.iter().any(|p| p.revents != 0) {
+                break;
+            }
+        }
+        let _ = tool.kill(); // best effort: the tool may already have ended
+        let _ = tool.wait();
+        std::process::exit(0);
+    }
+
     /// A cooperative child that exits on SIGTERM is never escalated, so its tree is left to it.
     #[cfg(unix)]
     #[test]
     fn a_cooperative_stop_leaves_cleanup_to_the_child() {
-        // The PID line is the readiness signal: install the trap first or the parent can send
-        // SIGTERM in the gap and leave the sleeper behind (HS2-A179GH).
-        let child = shell("sleep 30 & trap 'kill $!; wait $!; exit 0' TERM; echo $!; wait");
+        let exe = std::env::current_exe().expect("test binary path");
+        let child = StreamChild::spawn(
+            exe.to_str().expect("UTF-8 test binary path"),
+            &[
+                "--exact",
+                "procio::tests::cooperative_child_fixture",
+                "--nocapture",
+            ],
+            Path::new("."),
+            &[(COOPERATIVE_FIXTURE.into(), "1".into())],
+        )
+        .expect("spawn the cooperative child");
         let mut signals = child.signals();
         let (_writer, mut reader) = child.into_halves();
-        let sleeper: i32 = reader.recv().unwrap().unwrap().trim().parse().unwrap();
+        // The pid line is the readiness signal: the fixture arms its handler first, so the
+        // SIGTERM below cannot land before it (HS2-A179GH, HS2-6QTW89).
+        let sleeper: i32 = loop {
+            let line = reader
+                .recv()
+                .expect("read the fixture")
+                .expect("the fixture reports before it ends");
+            if let Some(pid) = line.strip_prefix(COOPERATIVE_MARKER) {
+                break pid.trim().parse().expect("sleeper pid");
+            }
+        };
+        assert!(alive(sleeper), "the child's tool is running");
         assert_eq!(
-            // HS2-3WDRBW: a full-suite host can defer the shell's trap for more than
-            // five seconds. This fixture checks cooperative cleanup, not the caller's
-            // production grace policy; keep enough room for process scheduling load.
+            // HS2-3WDRBW: room for process scheduling load. This fixture checks cooperative
+            // cleanup, not the caller's production grace policy.
             stop_process(signals.as_mut(), Duration::from_secs(20)),
             StopOutcome::Terminated
         );
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while alive(sleeper) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
-        }
         assert!(!alive(sleeper), "the child cleaned up its own tool process");
     }
 
