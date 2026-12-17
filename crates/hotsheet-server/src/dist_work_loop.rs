@@ -220,6 +220,10 @@ pub struct LiveDriveCtx {
         Option<std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, WorkerSession>>>>,
     /// Durable isolated homes keyed per ticket, so a fresh SafeTrigger can resume Codex.
     pub persistent_home_root: Option<std::path::PathBuf>,
+    /// Where to find the driven tool's plugin: the server's own search roots, so the loop
+    /// starts the tools the server discovered (as sync repair and private turns do). `None`
+    /// uses the installed machine plugin directory.
+    pub plugin_dirs: Option<Vec<std::path::PathBuf>>,
 }
 
 /// Called with the store a driven turn's usage was recorded in (HS2-P37AH7) and the
@@ -349,6 +353,7 @@ fn drive_one_ticket(
             envs,
             journal_home: ctx.journal_home.clone(),
             persistent_codex_home: persistent_home,
+            plugin_dirs: ctx.plugin_dirs.clone(),
             ..hotsheet_aitools::TriggerOptions::default()
         },
     )?;

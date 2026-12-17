@@ -2531,6 +2531,18 @@ HS2-C70D93 covers a requested resume reaching every live drive. In
 runs `hotsheet-cli trigger --resume` against a Codex app-server stand-in. The stand-in gets
 `thread/resume` for the named thread, while a turn without `--resume` gets `thread/start`.
 
+HS2-Z7XQ28 covers the live drive wiring through its real entry points with fixture tools only.
+`crates/hotsheet-cli/tests/trigger_transports.rs` drives `hotsheet-cli trigger` through an ACP
+stand-in (new, `--resume` with `session/load`, and an unknown stop reason that fails the turn),
+a transport this build cannot drive, missing app-server and Claude channel programs with an
+explicit `--mcp-config`, and a `--shared-daemon` whose daemon will not start.
+`crates/hotsheet-server/tests/dist_work_live_drive.rs` runs `work_pass` with the production
+`live_drive` against a bare-remote store: an unknown tool, a missing program, a typed usage limit
+(tool capacity limited), a Codex stand-in that continues with recorded usage and resumes its
+thread once the lease lapses, and a spawn tool that completes its ticket.
+`crates/hotsheet-server/tests/sync_ai.rs` adds a `session` ask pushed into a running
+push-capable terminal and a started repair drive that ends at a usage limit.
+
 HS2-2JEWJE covers Git admin files that Git reads while Hot Sheet writes them. In
 `crates/hotsheet-ticketing/src/worklist.rs`,
 `hs2_2jewje_readers_never_see_a_partial_exclude_file_during_refreshes` runs eight readers

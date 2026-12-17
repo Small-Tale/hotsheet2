@@ -630,6 +630,7 @@ async fn main() -> Result<()> {
             )),
             worker_sessions: Some(Default::default()),
             persistent_home_root: Some(drive_root.join("workers")),
+            plugin_dirs: Some(state.plugin_dirs()),
         };
         let drive = live_drive(cfg.tool.clone(), cfg.prompt.clone(), ctx);
         Some(spawn_dist_work_loop(

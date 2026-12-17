@@ -1869,6 +1869,11 @@ impl AppState {
         OpenBackgroundObserver(self.open_background_hook.clone())
     }
 
+    /// The plugin search roots this server discovers and starts tools from.
+    pub fn plugin_dirs(&self) -> Vec<std::path::PathBuf> {
+        self.plugin_dirs.to_vec()
+    }
+
     /// Override plugin search roots (for hermetic hosts and integration tests).
     pub fn with_plugin_dirs(mut self, dirs: Vec<std::path::PathBuf>) -> Self {
         self.plugin_dirs = Arc::new(dirs);
