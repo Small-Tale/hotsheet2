@@ -268,6 +268,7 @@ graphical client.
 | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ---------- |
 | Backend contract, error model, codecs, local machine backend                                     | Shipped                                                                                                   | HS2-H3WPPY |
 | CLI, MCP, and server surfaces with token-only renew and release (§36.10 to §36.12)               | Shipped for machine-scoped namespaces on the local backend                                                | HS2-FMHH9Y |
+| Project-scoped namespaces on the server and MCP surfaces (§36.10)                                | Shipped; renewal-token routes stay machine-scoped (HS2-8HGAR9)                                            | HS2-DJY6D4 |
 | Backend configurations, namespace and data-source binding, offline policy, credential-store keys | Shipped in the CLI and library (§36.13); server routes and Project Settings › Claim backends (HS2-VXGJTD) | HS2-JJWESD |
 | Git-ref backend; exact ticket claims of a bound Git store through it                             | Shipped (§36.14)                                                                                          | HS2-WJF0D8 |
 | Provisional and lost ticket claims on the wire and in the web client                             | Shipped (§36.14)                                                                                          | HS2-ZR8B4N |
@@ -282,14 +283,34 @@ Playwright WebKit browsers (HS2-M6TZB5,
 renewed by the browser's own process, and released when the browser closes.
 
 `hotsheet_resource_claims::resolve_backend(home, namespace)` is the machine-scoped
-lookup the server and MCP use; `resolve(home, project, namespace)` also consults a
-project's registry, which the CLI does with `--project`.
+lookup; `resolve(home, project, namespace)` also consults a project's registry. The CLI
+does that with `--project`, the server with its `/checkouts/{reference}/resource-claims`
+routes, and the MCP tool with its `checkout` argument (HS2-DJY6D4, §36.10).
 
 ## 36.10 Surfaces
 
 The CLI, the MCP tool, and the server routes are thin adapters over one workflow,
 `hotsheet_resource_claims::ClaimService`, so they return the same JSON. The CLI and the
 serverless MCP shim need no running server.
+
+**Project-scoped namespaces (HS2-DJY6D4).** Every operation below except the renewal-token
+routes also has a project form. It resolves a namespace through a project's registry
+(§36.13) before the machine's, so a namespace the project binds reaches the project's
+backend on every surface:
+
+| Surface | Project form                                                                                                                   |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| CLI     | `--project <dir>` on `acquire`, `renew`, `release`, `show` and `list`                                                          |
+| MCP     | `checkout`: a checkout id, alias or path, on every action                                                                      |
+| Server  | `/checkouts/{reference}/resource-claims/...`: the routes below under a checkout id, alias or percent-encoded root, same bodies |
+
+The checkout root is the project. `hotsheet_resource_claims::checkout_path` splits a checkout
+route into its reference and the claim route, which the server and the serverless MCP shim both
+serve with `ClaimService::with_project(root)`. An unknown checkout answers 404. These routes have
+the same server authentication and long-poll limits as the machine routes. A claim belongs to the
+backend that granted it, so renew and release it through the same project form. The
+renewal-token routes (§36.11) and `--server` stay machine-scoped and refuse a project-scoped
+token; HS2-8HGAR9 tracks a token-only path for project-scoped claims.
 
 | Operation                 | CLI                                                                                   | MCP `hotsheet_resource_claim`                                 | Server route                                                   |
 | ------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -531,8 +552,8 @@ is present. A request never approves an external plugin's code: adding an `exter
 configuration over HTTP requires `hotsheet-cli resource plugin trust <id>` first and otherwise
 answers `plugin_not_approved` (409). Upstash and plugin secrets stay on the CLI's
 `backend secret`. HS2-SFJXRE holds the decision on moving export, secret entry, or plugin trust to
-the web; HS2-DJY6D4 tracks project-scoped namespaces in the `/resource-claims` and MCP claim
-routes.
+the web. Project-scoped namespaces on the `/resource-claims` and MCP claim surfaces shipped with
+HS2-DJY6D4 (§36.10).
 
 **Project Settings › Claim backends** shows this project's and this machine's backends, each
 with its kind, settings, offline policy, key account and bindings, and every namespace and source

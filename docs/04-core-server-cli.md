@@ -305,7 +305,9 @@ them. `acquire` with `wait_ms` and `wait` are long polls bounded at 55 seconds p
 request. `POST /resource-claim-token/renew|release` sits outside server authentication
 and accepts a renewal token as its only credential, for that token's own claim only.
 `hotsheet-cli resource` and MCP `hotsheet_resource_claim` run the same workflow without
-a server. Behavior, JSON shapes, and the bind choice for guest VMs are in
+a server. `/checkouts/{reference}/resource-claims/...` serves the same routes for a checkout's
+project-scoped namespaces, as `--project` and the MCP `checkout` argument do (HS2-DJY6D4).
+Behavior, JSON shapes, and the bind choice for guest VMs are in
 [36-resource-claims.md](36-resource-claims.md) §36.10 and §36.11.
 
 **Store-scoped project reads (HS2-82A7A7).** `GET /stores/{store_id}/analytics/tickets` and

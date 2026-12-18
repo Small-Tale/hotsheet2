@@ -148,6 +148,22 @@ pub fn is_path(path: &str) -> bool {
     })
 }
 
+/// HS2-DJY6D4: split a project-scoped claim path, `/checkouts/{reference}/resource-claims/...`,
+/// into the checkout reference (still percent-encoded, as it appears in the path) and the
+/// `/resource-claims/...` path [`ClaimService::request`] serves. The caller resolves the
+/// reference to the checkout root and serves the rest with [`ClaimService::with_project`], the
+/// same resolution as `hotsheet-cli resource --project`. Renewal-token routes have no
+/// checkout form, so they never match.
+pub fn checkout_path(path: &str) -> Option<(&str, &str)> {
+    let rest = path.strip_prefix("/checkouts/")?;
+    let slash = rest.find('/')?;
+    let (reference, claim_path) = rest.split_at(slash);
+    let routed = claim_path
+        .strip_prefix(ROUTE_PREFIX)
+        .is_some_and(|tail| tail.starts_with('/'));
+    (!reference.is_empty() && routed).then_some((reference, claim_path))
+}
+
 /// The shared workflow, rooted at one machine home.
 #[derive(Debug, Clone)]
 pub struct ClaimService {

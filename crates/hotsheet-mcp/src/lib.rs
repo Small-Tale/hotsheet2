@@ -2217,6 +2217,27 @@ mod core_backend {
                 .map_err(resource_claim_tools::backend_error)
         }
 
+        /// HS2-DJY6D4: serverless parity for `/checkouts/{reference}/resource-claims/...`. The
+        /// checkout root is the project whose registry binds namespaces over the machine's, the
+        /// same resolution as the server route and `hotsheet-cli resource --project`.
+        fn checkout_resource_claim_request(
+            &self,
+            method: &str,
+            reference: &str,
+            path: &str,
+            body: &Value,
+        ) -> Result<Value, BackendError> {
+            let reference = decode_checkout_reference(reference)?;
+            let checkout = self
+                .checkout_registry
+                .resolve(&reference)
+                .map_err(checkout_err)?;
+            hotsheet_resource_claims::ClaimService::new(self.machine_home())
+                .with_project(PathBuf::from(&checkout.root))
+                .request(method, path, body)
+                .map_err(resource_claim_tools::backend_error)
+        }
+
         /// This machine's one provider configuration (HS2-7QPJ05), under the
         /// home that holds the injected checkout registry.
         fn provider_config(
@@ -3264,6 +3285,16 @@ mod core_backend {
             hotsheet_launch::sync_kick::kick_after_writes(home, stores)
         }
         fn get(&self, path: &str, query: &[(String, String)]) -> Result<Value, BackendError> {
+            // HS2-DJY6D4: first, so a namespace named like another checkout route (`jobs`)
+            // still reaches the claim workflow.
+            if let Some((reference, claim_path)) = hotsheet_resource_claims::checkout_path(path) {
+                return self.checkout_resource_claim_request(
+                    "GET",
+                    reference,
+                    claim_path,
+                    &Value::Null,
+                );
+            }
             if path == feature_tools::PATH {
                 let settings = Settings::with_global_home(self.store.root(), self.machine_home());
                 return feature_tools::read(&settings);
@@ -3851,6 +3882,11 @@ mod core_backend {
 
     impl CoreBackend {
         fn route(&self, method: &str, path: &str, body: &Value) -> Result<Value, BackendError> {
+            // HS2-DJY6D4: first, so a namespace named like another checkout route (`jobs`)
+            // still reaches the claim workflow.
+            if let Some((reference, claim_path)) = hotsheet_resource_claims::checkout_path(path) {
+                return self.checkout_resource_claim_request(method, reference, claim_path, body);
+            }
             if let Some(result) =
                 crate::job_tools::local_request(&self.checkout_registry, method, path, &[], body)
             {

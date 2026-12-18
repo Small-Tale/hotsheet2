@@ -78,6 +78,9 @@ pub(crate) const LONG_WAIT_ROUTES: &[&str] = &[
     // Park until a resource claim is released or lapses (HS2-FMHH9Y).
     "/resource-claims/{namespace}/{resource}/acquire",
     "/resource-claims/{namespace}/{resource}/wait",
+    // HS2-DJY6D4: the same long polls on a checkout's project-scoped namespaces.
+    "/checkouts/{reference}/resource-claims/{namespace}/{resource}/acquire",
+    "/checkouts/{reference}/resource-claims/{namespace}/{resource}/wait",
     // Parks until the remote device list changes, up to 25 s (HS2-DXM0YN).
     "/remote-auth/owner/changes",
     // HS2-PHTZ5Y: parks until a followed checkout's next ticket change, up to the follower's
@@ -444,6 +447,8 @@ mod tests {
             "/github-auth/device/{session_id}",
             "/resource-claims/{namespace}/{resource}/acquire",
             "/resource-claims/{namespace}/{resource}/wait",
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}/acquire",
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}/wait",
             "/remote-auth/owner/changes",
             "/checkouts/{checkout}/target-events",
             "/host-health/cpu",
@@ -459,6 +464,10 @@ mod tests {
             "/github-auth/device/{session_id}/repositories",
             "/resource-claims/{namespace}/{resource}",
             "/resource-claims/{namespace}/{resource}/renew",
+            "/checkouts/{reference}/resource-claims/{namespace}",
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}",
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}/renew",
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}/release",
             "/resource-claim-token/{action}",
             // HS2-PHTZ5Y: the snapshot reads beside the host-health long polls stay timed.
             "/host-health",
@@ -646,6 +655,8 @@ mod tests {
             polls: &[
                 poll("/resource-claims/{namespace}/{resource}/acquire"),
                 poll("/resource-claims/{namespace}/{resource}/wait"),
+                poll("/checkouts/{reference}/resource-claims/{namespace}/{resource}/acquire"),
+                poll("/checkouts/{reference}/resource-claims/{namespace}/{resource}/wait"),
             ],
         },
         LongPollSource {

@@ -2,11 +2,15 @@
 //! (`docs/36-resource-claims.md` §36.10).
 //!
 //! Two authorities reach these handlers. The `/resource-claims/...` routes sit behind the
-//! server's ordinary authentication. The `/resource-claim-token/...` routes sit outside
+//! server's ordinary authentication, and so does their project-scoped form,
+//! `/checkouts/{reference}/resource-claims/...` (HS2-DJY6D4), which also consults the checkout's
+//! project registry. The `/resource-claim-token/...` routes sit outside
 //! it and accept a renewal token as the only credential; they can renew or release that
 //! token's own claim and do nothing else.
 
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use axum::{
@@ -20,11 +24,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use hotsheet_resource_claims::{
-    ClaimError, ClaimService, MAX_RENEWAL_TOKEN_LEN, TOKEN_ROUTE_PREFIX, http_status,
+    ClaimError, ClaimService, MAX_RENEWAL_TOKEN_LEN, TOKEN_ROUTE_PREFIX, checkout_path, http_status,
 };
 use serde_json::Value;
 use tokio::sync::{Semaphore, oneshot};
 
+use crate::routes::checkouts::checkout_lookup_error;
 use crate::{AppState, api_error::ApiError};
 
 /// The longest one request parks. A client with a later deadline asks again at once, so
@@ -39,6 +44,35 @@ fn service(state: &AppState) -> ClaimService {
     ClaimService::new(state.machine_home()).with_max_wait(MAX_REQUEST_WAIT)
 }
 
+/// The workflow and the `/resource-claims/...` path one request runs. A
+/// `/checkouts/{reference}/resource-claims/...` request (HS2-DJY6D4) also consults that checkout's
+/// project registry, whose bindings win over the machine's: the checkout root is the project, as
+/// `hotsheet-cli resource --project <checkout root>` resolves it, so every surface reaches the same
+/// backend for a project-bound namespace.
+fn scoped(
+    state: &AppState,
+    params: &HashMap<String, String>,
+    path: &str,
+) -> Result<(ClaimService, String), ApiError> {
+    let machine = service(state);
+    let Some(reference) = params.get("reference") else {
+        return Ok((machine, path.to_owned()));
+    };
+    let (_, claim_path) = checkout_path(path).ok_or_else(|| {
+        error(ClaimError::Unsupported(
+            "no such resource-claim route".into(),
+        ))
+    })?;
+    let checkout = state
+        .checkout_registry
+        .resolve(reference)
+        .map_err(checkout_lookup_error)?;
+    Ok((
+        machine.with_project(PathBuf::from(&checkout.root)),
+        claim_path.to_owned(),
+    ))
+}
+
 fn error(error: ClaimError) -> ApiError {
     ApiError::new(
         StatusCode::from_u16(http_status(&error)).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
@@ -47,13 +81,16 @@ fn error(error: ClaimError) -> ApiError {
     .with_code(error.code())
 }
 
-/// `GET /resource-claims/{namespace}` and `GET /resource-claims/{namespace}/{resource}`.
+/// `GET /resource-claims/{namespace}` and `GET /resource-claims/{namespace}/{resource}`, and
+/// their `/checkouts/{reference}` forms.
 pub(crate) async fn read(
     State(state): State<AppState>,
+    Path(params): Path<HashMap<String, String>>,
     OriginalUri(uri): OriginalUri,
 ) -> Result<Json<Value>, ApiError> {
-    service(&state)
-        .request("GET", uri.path(), &Value::Null)
+    let (service, path) = scoped(&state, &params, uri.path())?;
+    service
+        .request("GET", &path, &Value::Null)
         .map(Json)
         .map_err(error)
 }
@@ -62,11 +99,13 @@ pub(crate) async fn read(
 /// the body must be for the resource in the path.
 pub(crate) async fn write(
     State(state): State<AppState>,
+    Path(params): Path<HashMap<String, String>>,
     OriginalUri(uri): OriginalUri,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    service(&state)
-        .request("POST", uri.path(), &body)
+    let (service, path) = scoped(&state, &params, uri.path())?;
+    service
+        .request("POST", &path, &body)
         .map(Json)
         .map_err(error)
 }
@@ -75,9 +114,12 @@ pub(crate) async fn write(
 /// backend signals a release or the holder's lease lapses.
 pub(crate) async fn park(
     State(state): State<AppState>,
+    Path(params): Path<HashMap<String, String>>,
     OriginalUri(uri): OriginalUri,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
+    // The grant's backend is chosen before parking; a disconnect releases through the same one.
+    let (service, path) = scoped(&state, &params, uri.path())?;
     let waits = body.get("wait_ms").is_some_and(|wait| !wait.is_null());
     let permit = if waits {
         Some(PARKED.try_acquire().map_err(|_| {
@@ -90,8 +132,6 @@ pub(crate) async fn park(
     } else {
         None
     };
-    let service = service(&state);
-    let path = uri.path().to_owned();
     let (answer, received) = oneshot::channel();
     tokio::task::spawn_blocking(move || {
         let result = service.request("POST", &path, &body);

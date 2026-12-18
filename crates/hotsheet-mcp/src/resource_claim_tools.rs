@@ -29,7 +29,8 @@ pub(crate) fn definition() -> Value {
             "duration": { "type": "string", "description": "lease length for acquire and renew, such as 90s, 30m or 1h30m (at most 24h)" },
             "wait": { "type": "string", "description": "acquire: wait this long for a release or expiry instead of failing at once; show: wait this long for the resource to become free (at most 10m per call)" },
             "metadata": { "type": "object", "additionalProperties": { "type": "string" }, "description": "holder metadata for acquire; a plain:, hmac-sha256: or enc:v1: prefix on a value selects its codec. Never put customer content here." },
-            "renewal_token": { "type": "string", "description": "the token acquire returned; required for renew and release" }
+            "renewal_token": { "type": "string", "description": "the token acquire returned; required for renew and release" },
+            "checkout": { "type": "string", "description": "optional checkout id/alias/path whose project claim bindings (.hotsheet2/resource-claims.json) apply over the machine's, like hotsheet-cli resource --project; use the same checkout for every action on one claim" }
         }}
     })
 }
@@ -67,11 +68,27 @@ fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
-fn target_path(target: &str, action: Option<&str>) -> Result<String, String> {
+/// HS2-DJY6D4: the route root for this call. With `checkout`, the project-scoped form
+/// `/checkouts/{reference}/resource-claims`, which resolves a namespace through that checkout's
+/// project registry before the machine's, exactly as `hotsheet-cli resource --project` does.
+fn claims_root(args: &Value) -> Result<String, String> {
+    Ok(
+        match optional(args, "checkout")?.filter(|checkout| !checkout.is_empty()) {
+            Some(checkout) => format!(
+                "/checkouts/{}{ROUTE_PREFIX}",
+                crate::encode_checkout_reference(checkout)
+            ),
+            None => ROUTE_PREFIX.to_owned(),
+        },
+    )
+}
+
+fn target_path(args: &Value, target: &str, action: Option<&str>) -> Result<String, String> {
+    let root = claims_root(args)?;
     let target = ResourceRef::parse(target).map_err(claim_error)?;
     Ok(match action {
-        Some(action) => format!("{ROUTE_PREFIX}/{target}/{action}"),
-        None => format!("{ROUTE_PREFIX}/{target}"),
+        Some(action) => format!("{root}/{target}/{action}"),
+        None => format!("{root}/{target}"),
     })
 }
 
@@ -87,7 +104,7 @@ fn token_path(args: &Value, action: &str) -> Result<String, String> {
     {
         return Err(claim_error(ClaimError::TokenInvalid));
     }
-    Ok(format!("{ROUTE_PREFIX}/{named}/{action}"))
+    Ok(format!("{}/{named}/{action}", claims_root(args)?))
 }
 
 /// Park on the backend until `settled` accepts an answer or `wait` runs out. Each
@@ -145,7 +162,7 @@ pub(crate) fn dispatch(args: &Value, backend: &dyn Backend) -> Result<Value, Str
     // tools/call does not enforce inputSchema; every argument is checked here.
     match required(args, "action")? {
         "acquire" => {
-            let path = target_path(required(args, "target")?, Some("acquire"))?;
+            let path = target_path(args, required(args, "target")?, Some("acquire"))?;
             let lease = duration(args, "duration")?.ok_or("duration is required")?;
             let mut body = json!({ "duration_ms": millis(lease) });
             match args.get("metadata") {
@@ -180,11 +197,11 @@ pub(crate) fn dispatch(args: &Value, backend: &dyn Backend) -> Result<Value, Str
             let target = required(args, "target")?;
             match duration(args, "wait")? {
                 None => backend
-                    .get(&target_path(target, None)?, &[])
+                    .get(&target_path(args, target, None)?, &[])
                     .map_err(crate::be_msg),
                 Some(wait) => long_poll(
                     backend,
-                    &target_path(target, Some("wait"))?,
+                    &target_path(args, target, Some("wait"))?,
                     json!({}),
                     wait,
                     |answer| answer["held"] == false,
@@ -194,7 +211,7 @@ pub(crate) fn dispatch(args: &Value, backend: &dyn Backend) -> Result<Value, Str
         "list" => {
             let namespace = Namespace::parse(required(args, "namespace")?).map_err(claim_error)?;
             backend
-                .get(&format!("{ROUTE_PREFIX}/{namespace}"), &[])
+                .get(&format!("{}/{namespace}", claims_root(args)?), &[])
                 .map_err(crate::be_msg)
         }
         _ => Err("unsupported resource claim action".into()),

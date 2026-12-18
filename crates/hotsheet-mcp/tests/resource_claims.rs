@@ -128,6 +128,7 @@ fn hs2_fmhh9y_mcp_tool_is_listed_with_actor_arguments() {
         "wait",
         "metadata",
         "renewal_token",
+        "checkout",
         "actor_role",
     ] {
         assert!(properties[name].is_object(), "{name}");
@@ -325,4 +326,81 @@ fn hs2_fmhh9y_mcp_wait_is_satisfied_by_release_by_expiry_or_times_out() {
     assert_eq!(waiter.receive().unwrap()["held"], false);
     holder.finish();
     waiter.finish();
+}
+
+/// HS2-DJY6D4: with `checkout`, the serverless shim resolves a namespace through that checkout's
+/// project registry, as `hotsheet-cli resource --project` does; without it, the machine's
+/// namespace of the same name is a different claim.
+#[test]
+fn hs2_djy6d4_mcp_checkout_argument_reaches_the_project_bound_namespace() {
+    let root = root();
+    let project = root.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    hotsheet_ticketing::checkouts::CheckoutRegistry::new(root.path().join("home/checkouts.json"))
+        .register(
+            &project,
+            Some("proj"),
+            None,
+            vec![root.path().join("demo.hs2")],
+        )
+        .unwrap();
+    let local = hotsheet_ticketing::claim_backends::BackendConfiguration::new(
+        "box",
+        hotsheet_ticketing::claim_backends::BackendKind::Local,
+    )
+    .unwrap();
+    hotsheet_ticketing::claim_backends::Scope::Project {
+        root: project.clone(),
+    }
+    .update(|registry| {
+        registry.upsert_configuration(local.clone())?;
+        registry.bind_namespace("vms", "box");
+        Ok(())
+    })
+    .unwrap();
+    let mut holder = Session::start(root.path());
+    let mut other = Session::start(root.path());
+
+    let grant = holder
+        .call(json!({"action":"acquire","target":"vms/mac-1","duration":"10m","checkout":"proj"}))
+        .unwrap();
+    assert_eq!(grant["acquired"], true, "{grant}");
+    let token = grant["renewal_token"].as_str().unwrap().to_owned();
+
+    let shown = other
+        .call(json!({"action":"show","target":"vms/mac-1","checkout":"proj"}))
+        .unwrap();
+    assert_eq!(shown["claim"]["claim_id"], grant["claim_id"], "{shown}");
+    assert_eq!(shown["configuration"], "box");
+    let refused = other
+        .call(json!({"action":"acquire","target":"vms/mac-1","duration":"1m","checkout":"proj"}))
+        .unwrap();
+    assert_eq!(refused["code"], "held_by");
+    // The project's claim lives under its own state root, never the machine's namespace.
+    let machine = other
+        .call(json!({"action":"show","target":"vms/mac-1"}))
+        .unwrap();
+    assert_eq!(machine["held"], false, "{machine}");
+    let home = root.path().join("home");
+    assert!(
+        hotsheet_resource_claims::project_state_root(&home, &project)
+            .join("namespaces/vms")
+            .is_dir()
+    );
+
+    // A project token is the project backend's: renew and release go through the checkout.
+    let renewed = other
+        .call(json!({"action":"renew","renewal_token":token,"duration":"20m","checkout":"proj"}))
+        .unwrap();
+    assert_eq!(renewed["claim"]["claim_id"], grant["claim_id"]);
+    let released = holder
+        .call(json!({"action":"release","renewal_token":token,"checkout":"proj"}))
+        .unwrap();
+    assert_eq!(released["released"], true);
+    let missing = other
+        .call(json!({"action":"show","target":"vms/mac-1","checkout":"no-such-checkout"}))
+        .unwrap_err();
+    assert!(missing.contains("404"), "{missing}");
+    holder.finish();
+    other.finish();
 }

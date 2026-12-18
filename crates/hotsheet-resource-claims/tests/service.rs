@@ -6,9 +6,10 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use hotsheet_resource_claims::{
-    ClaimError, ClaimService, Guarantee, MetadataValue, Namespace, ResourceRef, WaitOutcome, held,
-    http_status, is_path, parse_duration, resolve_backend, wait_until_free,
+    ClaimError, ClaimService, Guarantee, MetadataValue, Namespace, ResourceRef, WaitOutcome,
+    checkout_path, held, http_status, is_path, parse_duration, resolve_backend, wait_until_free,
 };
+
 use serde_json::{Value, json};
 
 const PROMPT: Duration = Duration::from_secs(20);
@@ -398,5 +399,30 @@ fn hs2_fmhh9y_durations_statuses_and_paths() {
         "/resource-claim-token",
     ] {
         assert!(!is_path(path), "{path}");
+    }
+}
+
+#[test]
+fn hs2_djy6d4_checkout_paths_split_into_a_reference_and_a_claim_route() {
+    assert_eq!(
+        checkout_path("/checkouts/proj-ab12/resource-claims/vm/runner/acquire"),
+        Some(("proj-ab12", "/resource-claims/vm/runner/acquire"))
+    );
+    // The reference stays encoded; the caller decodes it before resolving.
+    assert_eq!(
+        checkout_path("/checkouts/%2Ftmp%2Fproj/resource-claims/vm"),
+        Some(("%2Ftmp%2Fproj", "/resource-claims/vm"))
+    );
+    for other in [
+        "/resource-claims/vm/runner",
+        "/checkouts//resource-claims/vm",
+        "/checkouts/proj/resource-claims",
+        "/checkouts/proj/resource-claims-extra/vm",
+        "/checkouts/proj/resource-claim-backends/namespaces/vm",
+        // Renewal-token routes have no checkout form.
+        "/checkouts/proj/resource-claim-token/renew",
+        "/checkouts/proj",
+    ] {
+        assert_eq!(checkout_path(other), None, "{other}");
     }
 }

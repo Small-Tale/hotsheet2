@@ -23335,6 +23335,442 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/resource-claims/{namespace}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id, alias or percent-encoded root path. The checkout root is the project.
+        schema:
+          type: string
+      - name: namespace
+        in: path
+        required: true
+        description: 'Namespace: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+    get:
+      operationId: list_checkout_resource_claims
+      description:
+        "The live claims in one namespace, for a checkout's project-scoped namespaces (HS2-DJY6D4): a namespace bound in
+        the checkout's project registry (.hotsheet2/resource-claims.json) is served by that binding, others by the
+        machine's, as hotsheet-cli resource --project resolves them. Never includes a renewal token."
+      responses:
+        '200':
+          description: 'Live claims by resource name.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceClaimList'
+        '400':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/resource-claims/{namespace}/{resource}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id, alias or percent-encoded root path. The checkout root is the project.
+        schema:
+          type: string
+      - name: namespace
+        in: path
+        required: true
+        description: 'Namespace: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+      - name: resource
+        in: path
+        required: true
+        description: 'Resource: 1-128 characters of letters, digits, ., _ or -.'
+        schema:
+          type: string
+    get:
+      operationId: get_checkout_resource_claim
+      description:
+        "Whether one resource is held, and by which claim, for a checkout's project-scoped namespaces (HS2-DJY6D4): a
+        namespace bound in the checkout's project registry (.hotsheet2/resource-claims.json) is served by that binding,
+        others by the machine's, as hotsheet-cli resource --project resolves them. Never acquires."
+      responses:
+        '200':
+          description: 'The live claim, or held false.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceClaimStatus'
+        '400':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/resource-claims/{namespace}/{resource}/acquire:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id, alias or percent-encoded root path. The checkout root is the project.
+        schema:
+          type: string
+      - name: namespace
+        in: path
+        required: true
+        description: 'Namespace: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+      - name: resource
+        in: path
+        required: true
+        description: 'Resource: 1-128 characters of letters, digits, ., _ or -.'
+        schema:
+          type: string
+    post:
+      operationId: acquire_checkout_resource_claim
+      description:
+        "Claim a resource for a checkout's project-scoped namespaces (HS2-DJY6D4): a namespace bound in the checkout's
+        project registry (.hotsheet2/resource-claims.json) is served by that binding, others by the machine's, as
+        hotsheet-cli resource --project resolves them. Answers and long-poll limits are those of
+        /resource-claims/{namespace}/{resource}/acquire."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResourceClaimAcquireRequest'
+      responses:
+        '200':
+          description: 'The grant, or the refusal naming the holder.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceClaimAcquireResult'
+        '400':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '507':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/resource-claims/{namespace}/{resource}/wait:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id, alias or percent-encoded root path. The checkout root is the project.
+        schema:
+          type: string
+      - name: namespace
+        in: path
+        required: true
+        description: 'Namespace: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+      - name: resource
+        in: path
+        required: true
+        description: 'Resource: 1-128 characters of letters, digits, ., _ or -.'
+        schema:
+          type: string
+    post:
+      operationId: wait_checkout_resource_claim_free
+      description:
+        "Long poll until a resource is free, without claiming it, for a checkout's project-scoped namespaces
+        (HS2-DJY6D4): a namespace bound in the checkout's project registry (.hotsheet2/resource-claims.json) is served
+        by that binding, others by the machine's, as hotsheet-cli resource --project resolves them. Parks for at most 55
+        seconds per request."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResourceClaimWaitRequest'
+      responses:
+        '200':
+          description: 'Free, or still held by the named claim.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceClaimStatus'
+        '400':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/resource-claims/{namespace}/{resource}/renew:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id, alias or percent-encoded root path. The checkout root is the project.
+        schema:
+          type: string
+      - name: namespace
+        in: path
+        required: true
+        description: 'Namespace: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+      - name: resource
+        in: path
+        required: true
+        description: 'Resource: 1-128 characters of letters, digits, ., _ or -.'
+        schema:
+          type: string
+    post:
+      operationId: renew_checkout_resource_claim
+      description:
+        "Extend a claim for a checkout's project-scoped namespaces (HS2-DJY6D4): a namespace bound in the checkout's
+        project registry (.hotsheet2/resource-claims.json) is served by that binding, others by the machine's, as
+        hotsheet-cli resource --project resolves them. The renewal token must be for the resource in the path (403
+        token_invalid otherwise)."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResourceClaimRenewRequest'
+      responses:
+        '200':
+          description: 'The renewed claim.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceClaimRenewed'
+        '400':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '410':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/resource-claims/{namespace}/{resource}/release:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id, alias or percent-encoded root path. The checkout root is the project.
+        schema:
+          type: string
+      - name: namespace
+        in: path
+        required: true
+        description: 'Namespace: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+      - name: resource
+        in: path
+        required: true
+        description: 'Resource: 1-128 characters of letters, digits, ., _ or -.'
+        schema:
+          type: string
+    post:
+      operationId: release_checkout_resource_claim
+      description:
+        "End a claim early and revoke its renewal token, for a checkout's project-scoped namespaces (HS2-DJY6D4): a
+        namespace bound in the checkout's project registry (.hotsheet2/resource-claims.json) is served by that binding,
+        others by the machine's, as hotsheet-cli resource --project resolves them. The token must be for the resource in
+        the path."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResourceClaimReleaseRequest'
+      responses:
+        '200':
+          description: 'The ended claim.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceClaimReleased'
+        '400':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '409':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '410':
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description:
+            'The request failed; code is one of the resource-claim codes in docs/36-resource-claims.md §36.5, or 404 for
+            an unknown checkout.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:

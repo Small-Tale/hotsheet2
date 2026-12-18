@@ -3156,6 +3156,32 @@ pub fn app(state: AppState) -> Router {
             "/resource-claims/{namespace}/{resource}/release",
             post(routes::resource_claims::write),
         )
+        // HS2-DJY6D4: the same routes for a checkout, whose project registry binds
+        // namespaces over the machine's (`hotsheet-cli resource --project`).
+        .route(
+            "/checkouts/{reference}/resource-claims/{namespace}",
+            get(routes::resource_claims::read),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}",
+            get(routes::resource_claims::read),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}/acquire",
+            post(routes::resource_claims::park),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}/wait",
+            post(routes::resource_claims::park),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}/renew",
+            post(routes::resource_claims::write),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claims/{namespace}/{resource}/release",
+            post(routes::resource_claims::write),
+        )
         // HS2-VXGJTD: claim backend configurations and bindings (docs/36 §36.13), the
         // machine scope; the checkout family below adds a project's registry.
         .route(
