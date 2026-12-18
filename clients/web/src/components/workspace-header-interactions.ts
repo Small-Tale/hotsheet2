@@ -35,24 +35,21 @@ export function wireWorkspaceHeaderActions(root: HTMLElement, bindings: Workspac
     bindings.sort(nextWorkspaceSort(current.sort, current.direction, choice));
   };
   lifetime.add(
-    // A click, not `change`, so choosing the current sort again still reverses its direction.
-    delegate(root, 'click', 'kui-select[name="workspace-sort"] [role="option"]', (_event, target) => {
-      sortBy((target as HTMLElement).dataset.value as WorkspaceSort);
-    }),
-  );
-  lifetime.add(
-    delegate(root, 'kui-menu-select', '[data-workspace-overflow]', (event) => {
+    // One public `kui-menu-select` command for the toolbar/rail sort menu and the narrow More menu
+    // (HS2-BV9PCH). Their sort rows are radio items, which report the checked row too, so choosing
+    // the current sort again reverses its direction.
+    delegate(root, 'kui-menu-select', '[data-workspace-sort-menu], [data-workspace-overflow]', (event) => {
       const item = (event as CustomEvent<{ item: HTMLElement }>).detail.item,
         { workspaceOverflowAction: action, viewMode, workspaceSort } = item.dataset;
       // A host update can replace the menu before Kerf's post-event close runs (HS2-2055AY).
       closePopupMenu(event.target as PopupMenuElement);
-      if (action === 'toggle-selected-up-next') bindings.toggleSelectedUpNext();
+      if (workspaceSort) sortBy(workspaceSort as WorkspaceSort);
+      else if (action === 'toggle-selected-up-next') bindings.toggleSelectedUpNext();
       else if (action === 'open-selected-ticket-actions') bindings.openSelectedTicketActions(item);
       else if (action === 'open-workspace-search') bindings.openSearch();
       else if (action === 'open-guidance-recommendations') bindings.openGuidanceRecommendations?.();
       else if (action === 'open-guidance-updates') bindings.openGuidanceUpdates?.();
       else if (action === 'set-view-mode' && viewMode) bindings.setViewMode(viewMode as WorkspaceViewMode);
-      else if (action === 'set-workspace-sort' && workspaceSort) sortBy(workspaceSort as WorkspaceSort);
     }),
   );
   return () => {

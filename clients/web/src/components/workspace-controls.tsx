@@ -2,10 +2,9 @@ import './workspace-controls.css';
 
 import { colorVar, foregroundColorVar, px } from '@kerfjs/ui/css-values';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
-import { PopupMenu, type PopupMenuItem } from '@kerfjs/ui/popup-menu';
+import { PopupMenu, type PopupMenuItem, type PopupMenuRadioItem } from '@kerfjs/ui/popup-menu';
 import type { SearchFieldModel } from '@kerfjs/ui/search-field-model';
 import { SegmentedControl, type SegmentedControlChoice } from '@kerfjs/ui/segmented-control';
-import { Select, type SelectChoice } from '@kerfjs/ui/select';
 import { ToolbarControlGroup } from '@kerfjs/ui/toolbar-control-group';
 import type { IconNode } from 'lucide';
 import {
@@ -258,6 +257,43 @@ export function workspaceSortTrigger(sort: WorkspaceSort, direction: WorkspaceSo
   return sortTriggerIcons[sort][direction];
 }
 
+/**
+ * The sort choices shared by the toolbar/rail sort menu and the narrow More menu (HS2-BV9PCH).
+ * Each is a public PopupMenu radio item, which reports every choice, the checked one included,
+ * so `wireWorkspaceHeaderActions` reverses the direction when the current sort is chosen again.
+ */
+export function workspaceSortMenuItems({
+  sort,
+  sortDirection,
+  options,
+  disabled,
+  label,
+  attributes = {},
+}: {
+  sort: WorkspaceSort;
+  sortDirection: WorkspaceSortDirection;
+  options: ReadonlyArray<{ value: WorkspaceSort; label: string }>;
+  disabled: boolean;
+  /** The row label for one sort key; `direction` is set only for the current sort. */
+  label: (option: { value: WorkspaceSort; label: string }, direction: WorkspaceSortDirection | undefined) => string;
+  /** Extra `data-*` metadata for every row, such as the More menu's action kind. */
+  attributes?: Readonly<Record<`data-${string}`, string>>;
+}): PopupMenuRadioItem[] {
+  return options.map((option) => {
+    const current = option.value === sort,
+      direction = current ? sortDirection : defaultWorkspaceSortDirection(option.value),
+      icon = workspaceSortTrigger(option.value, direction);
+    return {
+      kind: 'radio',
+      label: label(option, current ? direction : undefined),
+      checked: current,
+      disabled,
+      icon: <LucideIcon icon={icon.icon} name={icon.iconName} />,
+      attributes: { ...attributes, 'data-workspace-sort': option.value },
+    };
+  });
+}
+
 function WorkspaceOverflowControls({
   mode,
   sortDisabled,
@@ -366,20 +402,16 @@ function WorkspaceOverflowControls({
               },
             },
         { kind: 'divider' },
-        ...visibleSortOptions.map((option): PopupMenuItem => {
-          const direction = option.value === sort ? sortDirection : defaultWorkspaceSortDirection(option.value),
-            icon = workspaceSortTrigger(option.value, direction);
-          return {
-            label: `Sort by ${option.label}${option.value === sort ? `, ${direction}` : ''}`,
-            checked: option.value === sort,
-            disabled: sortDisabled,
-            icon: overflowIcon(icon.icon, icon.iconName),
-            attributes: {
-              'data-workspace-overflow-kind': 'sort',
-              'data-workspace-overflow-action': 'set-workspace-sort',
-              'data-workspace-sort': option.value,
-            },
-          };
+        ...workspaceSortMenuItems({
+          sort,
+          sortDirection,
+          options: visibleSortOptions,
+          disabled: sortDisabled,
+          label: (option, direction) => `Sort by ${option.label}${direction ? `, ${direction}` : ''}`,
+          attributes: {
+            'data-workspace-overflow-kind': 'sort',
+            'data-workspace-overflow-action': 'set-workspace-sort',
+          },
         }),
         { kind: 'divider' },
         {
@@ -486,13 +518,6 @@ export function WorkspaceControls({
   // Columns and Workers have no Status sort: a column is a status, and worker tickets are all Started.
   const visibleSortOptions =
     mode === 'board' || mode === 'workers' ? sortOptions.filter((option) => option.value !== 'status') : sortOptions;
-  const sortChoices: ReadonlyArray<SelectChoice<WorkspaceSort>> = visibleSortOptions.map((option) => {
-    const choiceIcon = workspaceSortTrigger(
-      option.value,
-      option.value === sort ? sortDirection : defaultWorkspaceSortDirection(option.value),
-    );
-    return { ...option, icon: choiceIcon.icon, iconName: choiceIcon.iconName };
-  });
   const sortLabel = sortOptions.find((option) => option.value === sort)!.label,
     trigger = workspaceSortTrigger(sort, sortDirection);
   // The rail's groups carry a `--rail` modifier so the header's responsive overflow queries (which
@@ -513,19 +538,24 @@ export function WorkspaceControls({
         disabled={unavailable}
       />
     ),
-    sortSelect = (
-      <Select
-        name="workspace-sort"
-        ariaLabel={`Sort Tickets: ${sortLabel}, ${sortDirection}`}
-        value={sort}
-        choices={sortChoices}
-        disabled={sortDisabled}
-        selectedPresentation="icon-only"
-        presentation="toolbar-borderless"
-        // A caret-free icon trigger (Kerf beta.62) fills its single pill group like a round action.
+    sortMenu = (
+      // A public radio menu, not a Select: choosing the current sort again reverses it (HS2-BV9PCH),
+      // and the enclosing outline group paints the closed trigger's single focus pill (KF-MV6ZJN).
+      <PopupMenu
+        label={`Sort Tickets: ${sortLabel}, ${sortDirection}`}
+        icon={<LucideIcon icon={trigger.icon} name={trigger.iconName} />}
         caret={false}
+        disabled={sortDisabled}
         focusRingOwner="group"
-        renderSelected={() => <LucideIcon icon={trigger.icon} name={trigger.iconName} />}
+        // Stable root attributes: Kerf restores a focused trigger only onto an equal replacement root.
+        rootAttributes={{ 'data-workspace-sort-menu': 'true' }}
+        items={workspaceSortMenuItems({
+          sort,
+          sortDirection,
+          options: visibleSortOptions,
+          disabled: sortDisabled,
+          label: (option, direction) => (direction ? `${option.label}, ${direction}` : option.label),
+        })}
       />
     ),
     utilityButtons = (
@@ -627,20 +657,22 @@ export function WorkspaceControls({
         <ToolbarControlGroup
           className="workspace-header__sort-group workspace-header__sort-group--rail"
           single
+          nestedDropdown
           focusRing="outline"
         >
-          {sortSelect}
+          {sortMenu}
         </ToolbarControlGroup>
       ) : (
         <ToolbarControlGroup
           className="workspace-header__sort-group"
           single
           shape="pill"
+          nestedDropdown
           focusRing="outline"
           visibility="yield-to-expanded-sibling"
           hideBelow={px(416)}
         >
-          {sortSelect}
+          {sortMenu}
         </ToolbarControlGroup>
       )}
       {rail ? (

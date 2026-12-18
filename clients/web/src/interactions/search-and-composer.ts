@@ -320,10 +320,14 @@ export function wireSearchAndComposerInteractions(dependencies: SearchAndCompose
     }),
   );
   const applyWorkspaceSort = (next: { sort: WorkspaceSort; direction: WorkspaceSortDirection }) => {
-    resetProgressiveTicketRendering();
-    sort.value = next.sort;
-    sortDirection.value = next.direction;
-    persistWorkspacePreferences();
+    // One render for the key and direction: the sort trigger shows both, and Kerf restores its focus
+    // across one replacement of the closed menu, not a chain of them (HS2-BV9PCH, KF-FNRNAF).
+    batch(() => {
+      resetProgressiveTicketRendering();
+      sort.value = next.sort;
+      sortDirection.value = next.direction;
+      persistWorkspacePreferences();
+    });
     // Workers orders the loaded worker groups in place; there is nothing to refetch (HS2-YCYXQ3).
     if (viewMode.value === 'workers') return;
     if (searchQuery.value.trim() || searchTokens.value.length) scheduleTicketSearch();

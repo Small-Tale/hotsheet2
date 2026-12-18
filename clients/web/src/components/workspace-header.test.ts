@@ -208,10 +208,12 @@ describe('WorkspaceHeader', () => {
       ),
       toolbar = markup.slice(0, markup.indexOf('data-workspace-overflow="true"')),
       overflow = markup.slice(markup.indexOf('data-workspace-overflow="true"'));
-    expect(toolbar).toMatch(/<kui-select[^>]*name="workspace-sort"/);
-    expect(toolbar).not.toMatch(/<kui-select[^>]*name="workspace-sort"[^>]*disabled/);
+    expect(toolbar).toContain('data-workspace-sort-menu="true"');
+    expect(toolbar).not.toMatch(
+      /data-workspace-sort-menu="true"[^>]*><button[^>]*class="kui-popup-menu__trigger"[^>]*disabled/,
+    );
     expect(toolbar).toContain('aria-label="Sort Tickets: Title, ascending"');
-    expect(toolbar).not.toMatch(/name="workspace-sort"[\s\S]*data-value="status"[\s\S]*<\/kui-select>/);
+    expect(toolbar).not.toContain('data-workspace-sort="status"');
     const sortItems = overflow.match(/<button[^>]*data-workspace-overflow-action="set-workspace-sort"[^>]*>/g) ?? [];
     expect(sortItems.map((item) => /data-workspace-sort="(\w+)"/.exec(item)?.[1])).toEqual([
       'updated',
@@ -221,7 +223,7 @@ describe('WorkspaceHeader', () => {
     for (const item of sortItems) expect(item).not.toMatch(/\sdisabled|aria-disabled="true"/);
     // An unavailable project still disables the Workers sort.
     expect(String(WorkspaceControls({ mode: 'workers', unavailableReason: 'Offline' }))).toMatch(
-      /<kui-select[^>]*name="workspace-sort"[^>]*disabled/,
+      /data-workspace-sort-menu="true"[^>]*><button[^>]*class="kui-popup-menu__trigger"[^>]*disabled/,
     );
   });
 
@@ -336,11 +338,15 @@ describe('WorkspaceHeader', () => {
     expect(enabled).not.toContain('data-search-field-suggestion="tag:server"');
     expect(enabled).toContain('data-action="edit-ticket-search-token"');
     expect(enabled).toContain('data-action="clear-ticket-search"');
-    expect(markup).toContain('name="workspace-sort"');
+    // HS2-BV9PCH: the sort is a public PopupMenu whose rows are radio items, current one checked.
+    expect(markup).toContain('<span data-workspace-sort-menu="true" class="kui-popup-menu"');
     expect(markup).toContain('aria-label="Sort Tickets: Priority, descending"');
-    expect(markup).toContain('class="kui-select__option" role="option" tabindex="-1" data-value="priority"');
-    expect(markup).toContain(
-      'class="kui-select__custom-selected"><span class="kui-select__custom-selected-content"><svg data-lucide="arrow-down-wide-narrow"',
+    expect(markup).toMatch(
+      /<button data-workspace-sort="priority"[^>]*role="menuitemradio"[^>]*aria-checked="true"[\s\S]*?Priority, descending</,
+    );
+    expect(markup).toMatch(/<button data-workspace-sort="title"[^>]*role="menuitemradio"[^>]*aria-checked="false"/);
+    expect(markup).toMatch(
+      /class="kui-popup-menu__trigger"[^>]*><svg data-lucide="arrow-down-wide-narrow"[\s\S]*?Sort Tickets: Priority, descending/,
     );
     expect(markup).not.toContain('<input type="checkbox"');
     expect(markup).toMatch(/class="kui-toolbar-control-group ticket-search-field"(?=[^>]*data-expanded="false")/);
@@ -367,7 +373,9 @@ describe('WorkspaceHeader', () => {
       /workspace-header__utility-group[^>]*data-selected-chrome="outline"[^>]*data-selected-tone="pop"/,
     );
     const beforeOverflow = markup.slice(0, markup.indexOf('data-workspace-overflow="true"'));
-    expect(beforeOverflow).toMatch(/name="workspace-sort"[^>]*disabled/);
+    expect(beforeOverflow).toMatch(
+      /data-workspace-sort-menu="true"[^>]*><button[^>]*class="kui-popup-menu__trigger"[^>]*disabled/,
+    );
     expect(
       (
         beforeOverflow.match(/disabled[^>]*data-action="(?:toggle-selected-up-next|open-selected-ticket-actions)"/g) ??
@@ -463,12 +471,10 @@ describe('WorkspaceHeader', () => {
   });
 
   it('omits status sorting from column view while retaining it for list view', () => {
-    expect(String(WorkspaceHeader({ projectName: 'Hot Sheet 2', mode: 'board' }))).not.toContain(
-      'class="kui-select__option" role="option" tabindex="-1" data-value="status"',
-    );
-    expect(String(WorkspaceHeader({ projectName: 'Hot Sheet 2', mode: 'list' }))).toContain(
-      'class="kui-select__option" role="option" tabindex="-1" data-value="status"',
-    );
+    // Both the toolbar sort menu and the More menu share the radio rows (HS2-BV9PCH).
+    const statusRows = (markup: string) => markup.match(/data-workspace-sort="status"[^>]*role="menuitemradio"/g) ?? [];
+    expect(statusRows(String(WorkspaceHeader({ projectName: 'Hot Sheet 2', mode: 'board' })))).toHaveLength(0);
+    expect(statusRows(String(WorkspaceHeader({ projectName: 'Hot Sheet 2', mode: 'list' })))).toHaveLength(2);
   });
 
   it('offers the columns/board view toggle and its overflow entry (HS2-ZYJMDP)', () => {
@@ -669,13 +675,12 @@ describe('WorkspaceHeader', () => {
     expect(markup).toContain('data-view-mode="notifications"');
     expect(markup).toContain('Show Notifications (7 pending)');
     const controlsCss = readFileSync(resolve(import.meta.dirname, 'workspace-controls.css'), 'utf8');
-    // Kerf's icon-only Select owns the trigger width and centers it in the single group (HS2-06GDW3,
+    // Kerf's icon-only trigger owns its width and centers it in the single group (HS2-06GDW3,
     // KF-Y3YZBE fixed in 5.0.0-beta.51), so the app sets neither a width nor a centering workaround.
     expect(controlsCss).not.toContain('.workspace-header__sort {');
     expect(controlsCss).not.toContain('KF-Y3YZBE');
-    // The single sort group owns the pill; the Select combobox stays transparent so it does not
+    // The single sort group owns the pill; its nested trigger stays transparent so it does not
     // draw a second, shorter pill that pokes out of the group's rounding (HS2-W3VD53).
-    // Kerf's borderless toolbar presentation keeps the combobox transparent inside the pill group.
     expect(controlsCss).not.toContain('.workspace-header__sort::part(');
     // The focus ring is a single pill on the group (following its radius), not a mismatched ring on
     // the smaller inner combobox (HS2-M1DF1D).
@@ -685,14 +690,17 @@ describe('WorkspaceHeader', () => {
     // Kerf paints the pill ring (`focusRing="outline"`); the app draws no ring of its own.
     expect(markup).toMatch(/workspace-header__sort-group[^>]*data-focus-ring="outline"/);
     expect(controlsCss).not.toContain('.workspace-header__sort-group:focus-within');
-    // The Select hands its focus ring to the group (`focusRingOwner="group"`).
+    // HS2-BV9PCH: the caret-free PopupMenu, nested in the single group, hands its focus ring to the
+    // group (`focusRingOwner="group"`, KF-MV6ZJN), so only the outer pill paints a ring.
+    expect(markup).toMatch(/workspace-header__sort-group"[^>]*data-nested-dropdown="true"/);
     expect(markup).toMatch(
-      /<kui-select[^>]*data-presentation="toolbar-borderless"[^>]*data-caret="false"[^>]*data-selected-presentation="icon-only"[^>]*data-focus-ring-owner="group"[^>]*name="workspace-sort"/,
+      /data-workspace-sort-menu="true"[^>]*class="kui-popup-menu"[^>]*data-focus-ring-owner="group"><button[^>]*class="kui-popup-menu__trigger"/,
     );
-    expect(controlsCss).toContainSource(
-      '.workspace-header__sort-group { --kui-select-selected-color: var(--kui-toolbar-control-color); }',
-    );
-    expect(controlsCss).not.toContain('.kui-select__custom-selected');
+    expect(markup).not.toContain('kui-popup-menu__caret');
+    expect(markup).not.toContain('name="workspace-sort"');
+    // The retired Select needs no selected-value color, and the app styles no Kerf part.
+    expect(controlsCss).not.toContain('--kui-select-selected-color');
+    expect(controlsCss).not.toContain('.kui-');
     // Kerf applies strict Toolbar content-width thresholds; the rail's More menu starts hidden
     // and appears when measured open search needs other controls to yield (HS2-HH1F6P).
     expect(controlsCss).not.toContain('@container kui-toolbar');

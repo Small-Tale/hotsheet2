@@ -799,12 +799,12 @@ without network requests (HS2-Y70MJY).
 
 - `WorkspaceHeader` — **demo built**: responsive project identity, compact
   all-Lucide Tahoe-style toolbar groups, animated inline expanding live search, a functional
-  compact shared `Select` sort control whose popup carries simple direction arrows while
-  its tightly spaced trigger uses a semantic field-and-direction icon and accessible
-  label without clipping the chevron. Its Web Awesome combobox ring is suppressed in favor
-  of one outer-group ring that remains visible while the popup is open and uses a true pill
-  radius even after the outline expands beyond the 44px group (HS2-M1DF1D). It toggles
-  ascending/descending direction when reselected. Status follows workflow order, ascending
+  compact caret-free `PopupMenu` sort control whose radio rows carry simple direction arrows
+  while its trigger uses a semantic field-and-direction icon and accessible label. The
+  trigger hands its focus ring to the enclosing group (`focusRingOwner="group"`), so one
+  outer-group ring uses a true pill radius even after the outline expands beyond the 44px
+  group (HS2-M1DF1D). Reselecting the checked row, from this menu or the narrow More menu,
+  toggles ascending/descending direction through one shared command (HS2-BV9PCH). Status follows workflow order, ascending
   priority runs from low through urgent, and list/column views remember independent sort
   settings. The demo connects those controls to its list/column/settings/notifications workspace. When its owning
   toolbar narrows, lower-priority utility and sort controls yield first; search and then the view
@@ -3607,8 +3607,9 @@ configure the component only through cataloged public tokens (`--kui-toolbar-gap
 as an unstyled hook and stay the shell regions' only children, because Kerf routes device
 safe areas only into a sole Pane child; their card chrome lives in the UX demo stage
 (`.sidebar-demo-card`). Props replaced the rest:
-`Select` `presentation="toolbar-borderless"` and `focusRingOwner="group"` (workspace sort,
-rail project and view, mobile project switcher), `ListItem` `divider="after"` (repository
+`Select` `presentation="toolbar-borderless"` and `focusRingOwner="group"` (rail project and
+view, mobile project switcher), `PopupMenu` `focusRingOwner="group"` (workspace sort,
+HS2-BV9PCH), `ListItem` `divider="after"` (repository
 files), and `data-state`-keyed public tokens (visibility rows). The gallery footer is an
 app-owned balanced grid whose cells each host a gap-less Kerf Toolbar around one control group,
 the zoom FloatingToolbar hangs off a zero-size safe-area anchor, and the provider setup form

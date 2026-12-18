@@ -46,17 +46,24 @@ describe('wireWorkspaceHeaderActions (HS2-AAX2B5)', () => {
   wireWorkspaceHeaderActions({} as HTMLElement, bindings);
 
   it('cycles the sort from the menu and the overflow, flipping direction on a repeated choice', () => {
-    // A click on a Kerf Select option (its value is `data-value`) picks the sort.
-    expect(registrations.find((item) => item.event === 'click')?.selector).toBe(
-      'kui-select[name="workspace-sort"] [role="option"]',
-    );
-    handler('click')({}, { dataset: { value: 'priority' } });
-    const first = current;
+    // HS2-BV9PCH: one public `kui-menu-select` command serves both menus; nothing listens to a
+    // private Select option or to a click.
+    expect(registrations.map((item) => [item.event, item.selector])).toEqual([
+      ['kui-menu-select', '[data-workspace-sort-menu], [data-workspace-overflow]'],
+    ]);
+    // The toolbar/rail sort menu: a new key takes its default direction.
+    overflow({ workspaceSort: 'priority' });
+    expect(current).toEqual({ sort: 'priority', direction: 'ascending' });
+    // Choosing the checked radio again, from either menu, reverses the direction each time.
+    overflow({ workspaceSort: 'priority' });
+    expect(current).toEqual({ sort: 'priority', direction: 'descending' });
     overflow({ workspaceOverflowAction: 'set-workspace-sort', workspaceSort: 'priority' });
-    expect(current.sort).toBe('priority');
-    expect(current.direction).not.toBe(first.direction);
+    expect(current).toEqual({ sort: 'priority', direction: 'ascending' });
+    overflow({ workspaceSort: 'updated' });
+    expect(current).toEqual({ sort: 'updated', direction: 'descending' });
+    // A sort row without a key is ignored.
     overflow({ workspaceOverflowAction: 'set-workspace-sort' });
-    expect(bindings.sort).toHaveBeenCalledTimes(2);
+    expect(bindings.sort).toHaveBeenCalledTimes(4);
   });
 
   it('routes each overflow action and ignores unknown or incomplete ones', () => {

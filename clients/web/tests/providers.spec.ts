@@ -897,28 +897,29 @@ test('sorts the tickets inside each Workers group from the toolbar and overflow 
   await openMockedProject(page);
   await page.getByRole('button', { name: 'Workers' }).click();
   const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]'),
-    sortSelect = toolbar.locator('kui-select[name="workspace-sort"]'),
+    sortSelect = toolbar.locator('[data-workspace-sort-menu]'),
+    sortTrigger = sortSelect.locator('.kui-popup-menu__trigger'),
     group = page.locator('.worker-columns').getByRole('region', { name: 'Working on Tickets' }),
     order = () =>
       group
         .locator('[data-worker-ticket]')
         .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-worker-ticket'))),
     chooseSort = async (value: string) => {
-      await sortSelect.locator('.kui-select__trigger').click();
-      await sortSelect.locator(`.kui-select__option[data-value="${value}"]`).click();
+      await sortTrigger.click();
+      await sortSelect.locator(`[data-workspace-sort="${value}"]`).click();
     };
   await expect(group.locator('[data-worker-ticket]')).toHaveCount(3);
   // The default Workers sort is Updated, newest first.
-  await expect(sortSelect).toBeEnabled();
+  await expect(sortTrigger).toBeEnabled();
   await expect.poll(order).toEqual(['git-local:WSA', 'git-local:WSC', 'git-local:WSB']);
-  await sortSelect.locator('.kui-select__trigger').click();
-  await expect(sortSelect.locator('.kui-select__option[data-value="status"]')).toHaveCount(0);
+  await sortTrigger.click();
+  await expect(sortSelect.locator('[data-workspace-sort="status"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await chooseSort('title');
   await expect.poll(order).toEqual(['git-local:WSA', 'git-local:WSB', 'git-local:WSC']);
   // Choosing the current sort again reverses it, as in List and Columns.
   await chooseSort('title');
-  await expect(sortSelect.locator('.kui-select__trigger')).toHaveAccessibleName('Sort Tickets: Title, descending');
+  await expect(sortTrigger).toHaveAccessibleName('Sort Tickets: Title, descending');
   await expect.poll(order).toEqual(['git-local:WSC', 'git-local:WSB', 'git-local:WSA']);
   // The column and the moved card keep their nodes while they re-sort, so focus and scroll stay put.
   const column = page.locator('[data-worker-column="codex-sort"]'),
@@ -947,13 +948,13 @@ test('sorts the tickets inside each Workers group from the toolbar and overflow 
   // Workers remembers its own sort; List keeps its own.
   await page.setViewportSize({ width: 1440, height: 844 });
   await page.getByRole('button', { name: 'List View', exact: true }).click();
-  await expect(sortSelect).toHaveJSProperty('value', 'updated');
+  await expect(sortSelect.locator('[data-workspace-sort="updated"]')).toHaveAttribute('aria-checked', 'true');
   await page.getByRole('button', { name: 'Workers' }).click();
-  await expect(sortSelect).toHaveJSProperty('value', 'priority');
+  await expect(sortSelect.locator('[data-workspace-sort="priority"]')).toHaveAttribute('aria-checked', 'true');
   release();
   // The reloaded app reopens the project in Workers with the remembered sort.
   await page.reload();
-  await expect(sortSelect).toHaveJSProperty('value', 'priority');
+  await expect(sortSelect.locator('[data-workspace-sort="priority"]')).toHaveAttribute('aria-checked', 'true');
   await expect.poll(order).toEqual(['git-local:WSB', 'git-local:WSC', 'git-local:WSA']);
 });
 
@@ -16914,22 +16915,17 @@ test('resizes and persists both production shell sidebars', async ({ page, brows
   await expect.poll(() => sidebar.evaluate((node) => node.getBoundingClientRect().width)).toBe(initialSidebar + 32);
   await inspectorHandle.press('ArrowLeft');
   await expect.poll(() => inspector.evaluate((node) => node.getBoundingClientRect().width)).toBe(initialInspector + 16);
-  const sortSelect = page.locator('kui-select[name="workspace-sort"]'),
-    selectSort = (value: string) =>
-      sortSelect
-        .locator(`.kui-select__option[data-value="${value}"]`)
-        .evaluate((option) => option.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })));
+  const sortSelect = page.locator('[data-workspace-sort-menu]'),
+    sortTrigger = sortSelect.locator('.kui-popup-menu__trigger'),
+    selectSort = async (value: string) => {
+      await sortTrigger.click();
+      await sortSelect.locator(`[data-workspace-sort="${value}"]`).click();
+    };
   await selectSort('title');
   await selectSort('title');
-  await expect(sortSelect.locator('.kui-select__trigger')).toHaveAttribute(
-    'aria-label',
-    'Sort Tickets: Title, descending',
-  );
+  await expect(sortTrigger).toHaveAccessibleName('Sort Tickets: Title, descending');
   await page.getByLabel('Columns View').click();
-  await expect(sortSelect.locator('.kui-select__trigger')).toHaveAttribute(
-    'aria-label',
-    'Sort Tickets: Recently Updated, descending',
-  );
+  await expect(sortTrigger).toHaveAccessibleName('Sort Tickets: Recently Updated, descending');
   await selectSort('priority');
   const commandGroup = page.getByRole('button', { name: 'Project commands' });
   await commandGroup.click();
@@ -16939,17 +16935,11 @@ test('resizes and persists both production shell sidebars', async ({ page, brows
   await page.getByRole('button', { name: 'Hide Ticket Inspector' }).click();
   await page.reload();
   await expect(page.getByLabel('Columns View')).toHaveAttribute('aria-pressed', 'true');
-  await expect(sortSelect).toHaveJSProperty('value', 'priority');
-  await expect(sortSelect.locator('.kui-select__trigger')).toHaveAttribute(
-    'aria-label',
-    'Sort Tickets: Priority, ascending',
-  );
+  await expect(sortSelect.locator('[data-workspace-sort="priority"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(sortTrigger).toHaveAccessibleName('Sort Tickets: Priority, ascending');
   await page.getByLabel('List View').click();
-  await expect(sortSelect).toHaveJSProperty('value', 'title');
-  await expect(sortSelect.locator('.kui-select__trigger')).toHaveAttribute(
-    'aria-label',
-    'Sort Tickets: Title, descending',
-  );
+  await expect(sortSelect.locator('[data-workspace-sort="title"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(sortTrigger).toHaveAccessibleName('Sort Tickets: Title, descending');
   await page.screenshot({ path: 'target/visual-captures/hs2-w3fdpm-independent-list-sort.png', fullPage: true });
   await page.getByLabel('Columns View').click();
   await expect(page.getByRole('button', { name: 'Show Project Sidebar' })).toBeVisible();
@@ -17032,13 +17022,13 @@ test('orders equal status priority and title groups by most recently updated', a
     page
       .locator('[data-component="summary-row"]')
       .evaluateAll((rows) => rows.map((item) => (item as HTMLElement).dataset.ticketSlug));
-  const sort = page.locator('kui-select[name="workspace-sort"]');
+  const sort = page.locator('[data-workspace-sort-menu]');
   for (const field of ['title', 'priority', 'status']) {
-    await sort.locator('.kui-select__trigger').click();
-    const option = sort.locator(`.kui-select__option[data-value="${field}"]`);
+    await sort.locator('.kui-popup-menu__trigger').click();
+    const option = sort.locator(`[data-workspace-sort="${field}"]`);
     await expect(option).toBeVisible();
     await option.click();
-    await expect(sort).toHaveJSProperty('value', field);
+    await expect(sort.locator(`[data-workspace-sort="${field}"]`)).toHaveAttribute('aria-checked', 'true');
     await expect.poll(order).toEqual(['HS2-NEW001', 'HS2-MID001', 'HS2-OLD001']);
     await page.waitForTimeout(100);
   }
@@ -17058,9 +17048,9 @@ test('loads every ticket page in the active workspace sort order (HS2-X23ME4)', 
     .poll(() => pageQueries.some((query) => query.get('sort') === 'updated' && query.get('direction') === 'descending'))
     .toBe(true);
 
-  const sort = page.locator('kui-select[name="workspace-sort"]');
-  await sort.locator('.kui-select__trigger').click();
-  await sort.locator('.kui-select__option[data-value="priority"]').click();
+  const sort = page.locator('[data-workspace-sort-menu]');
+  await sort.locator('.kui-popup-menu__trigger').click();
+  await sort.locator('[data-workspace-sort="priority"]').click();
   await expect
     .poll(() => pageQueries.some((query) => query.get('sort') === 'priority' && query.get('direction') === 'ascending'))
     .toBe(true);
@@ -17078,6 +17068,144 @@ test('loads every ticket page in the active workspace sort order (HS2-X23ME4)', 
   await page.screenshot({ path: 'target/visual-captures/hs2-x23me4-sorted-columns-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 700 });
   await page.screenshot({ path: 'target/visual-captures/hs2-x23me4-sorted-columns-narrow.png', fullPage: true });
+});
+
+// HS2-BV9PCH: the toolbar sort and the narrow More menu share one public PopupMenu radio command, so
+// reselecting the checked sort by pointer or keyboard reverses its direction in both layouts. The
+// toolbar trigger hands its focus ring to the outline group (KF-MV6ZJN): one outer pill, and focus
+// returns to the trigger.
+test('reselects the current workspace sort by pointer and keyboard in the toolbar and More menu (HS2-BV9PCH)', async ({
+  page,
+  browserName,
+}) => {
+  const pageQueries: URLSearchParams[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (request.method() === 'GET' && url.pathname.endsWith('/tickets') && url.searchParams.has('page_size'))
+      pageQueries.push(url.searchParams);
+  });
+  await mockProject(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]'),
+    group = toolbar.locator('.workspace-header__sort-group'),
+    sortMenu = group.locator('[data-workspace-sort-menu]'),
+    sortTrigger = sortMenu.locator('.kui-popup-menu__trigger'),
+    overflow = toolbar.locator('[data-workspace-overflow]'),
+    moreTrigger = overflow.getByRole('button', { name: 'More Workspace Controls' }),
+    sortLabels: Record<string, string> = { updated: 'Recently Updated', priority: 'Priority', title: 'Title' },
+    expectSort = async (sort: string, direction: string) => {
+      await expect(sortMenu.locator(`[data-workspace-sort="${sort}"]`)).toHaveAttribute('aria-checked', 'true');
+      // The label text, since the trigger yields (and has no accessible name) at narrow widths.
+      await expect(sortMenu.locator('.kui-popup-menu__label')).toHaveText(
+        `Sort Tickets: ${sortLabels[sort]}, ${direction}`,
+      );
+      await expect
+        .poll(() => pageQueries.some((query) => query.get('sort') === sort && query.get('direction') === direction))
+        .toBe(true);
+    },
+    ring = () =>
+      group.evaluate((node) => {
+        const trigger = node.querySelector<HTMLElement>('[data-workspace-sort-menu] .kui-popup-menu__trigger')!;
+        return {
+          group: `${getComputedStyle(node).outlineStyle} ${getComputedStyle(node).outlineWidth}`,
+          trigger: getComputedStyle(trigger).outlineStyle,
+          triggerFocused: document.activeElement === trigger,
+        };
+      });
+  await expect(group).toBeVisible();
+  await expectSort('updated', 'descending');
+
+  // Wide toolbar, pointer: the checked radio row reverses the current sort, and a new key takes its default.
+  await sortTrigger.click();
+  const updatedRow = sortMenu.getByRole('menuitemradio', { name: 'Recently Updated, descending' });
+  await expect(updatedRow).toHaveAttribute('aria-checked', 'true');
+  await waitForSettledMotion(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-bv9pch-sort-menu-open-1440.png') });
+  await updatedRow.click();
+  await expectSort('updated', 'ascending');
+  await expect(sortTrigger).toHaveAccessibleName('Sort Tickets: Recently Updated, ascending');
+  await expect(sortTrigger).toBeFocused();
+  await sortTrigger.click();
+  await sortMenu.getByRole('menuitemradio', { name: 'Priority' }).click();
+  await expectSort('priority', 'ascending');
+  await sortTrigger.click();
+  await sortMenu.getByRole('menuitemradio', { name: 'Priority, ascending' }).click();
+  await expectSort('priority', 'descending');
+
+  // Wide toolbar, keyboard: Enter opens on the first row, ArrowDown reaches the checked Priority row,
+  // and Enter reverses it again. Focus returns to the trigger, and only the group paints the pill.
+  await toolbar.getByRole('button', { name: 'Settings View' }).focus();
+  await page.keyboard.press(focusTabKey(browserName));
+  await expect(sortTrigger).toBeFocused();
+  expect(await ring()).toEqual({ group: 'solid 3px', trigger: 'none', triggerFocused: true });
+  const box = (await group.boundingBox())!;
+  await page.screenshot({
+    path: test.info().outputPath('hs2-bv9pch-sort-focus-pill-1440.png'),
+    clip: { x: box.x - 16, y: box.y - 16, width: box.width + 32, height: box.height + 32 },
+  });
+  await page.keyboard.press('Enter');
+  await expect(sortTrigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(sortMenu.getByRole('menuitemradio').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(sortMenu.getByRole('menuitemradio', { name: 'Priority, descending' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expectSort('priority', 'ascending');
+  await expect(sortTrigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(sortTrigger).toBeFocused();
+  expect(await ring()).toEqual({ group: 'solid 3px', trigger: 'none', triggerFocused: true });
+  // Space on the reopened menu's checked row reverses it once more.
+  await page.keyboard.press('Enter');
+  await expect(sortMenu.getByRole('menuitemradio').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await expectSort('priority', 'descending');
+  await expect(sortTrigger).toBeFocused();
+
+  // Narrow More menu: the same command, by pointer and then keyboard, with focus back on More.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(group).toBeHidden();
+  await expect(moreTrigger).toBeVisible();
+  await moreTrigger.click();
+  const overflowPriority = overflow.locator('[data-workspace-sort="priority"]');
+  await expect(overflowPriority).toHaveAttribute('aria-checked', 'true');
+  await expect(overflowPriority).toHaveAccessibleName('Sort by Priority, descending');
+  await waitForSettledMotion(page);
+  await page.screenshot({ path: test.info().outputPath('hs2-bv9pch-more-sort-390.png') });
+  await overflowPriority.click();
+  await expectSort('priority', 'ascending');
+  await expect(moreTrigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(moreTrigger).toHaveAttribute('aria-expanded', 'true');
+  // Kerf focuses the first enabled row; with no selection that is past the disabled ticket actions.
+  await expect(overflow.locator('.kui-popup-menu__item:not([aria-disabled="true"])').first()).toBeFocused();
+  for (let step = 0; step < 12; step += 1) {
+    if (await overflowPriority.evaluate((node) => node === document.activeElement)) break;
+    await page.keyboard.press('ArrowDown');
+  }
+  await expect(overflowPriority).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expectSort('priority', 'descending');
+  await expect(moreTrigger).toBeFocused();
+
+  // Back to wide: the toolbar sort returns with the state the More menu set.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(group).toBeVisible();
+  await expect(sortTrigger).toHaveAccessibleName('Sort Tickets: Priority, descending');
+  await expect(sortTrigger.locator('[data-lucide="arrow-down-wide-narrow"]')).toBeVisible();
+
+  // A keyboard choice that changes both the key and the direction (Priority, descending to Title,
+  // ascending) still re-renders the trigger once, so focus stays on it.
+  await sortTrigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(sortMenu.getByRole('menuitemradio').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expect(sortMenu.getByRole('menuitemradio', { name: 'Title' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expectSort('title', 'ascending');
+  await expect(sortTrigger).toBeFocused();
 });
 
 test('contains and centers inspector tabs while showing labels only when they fit (HS2-WKGMN4)', async ({ page }) => {
@@ -39732,7 +39860,9 @@ test('keeps every responsive-hidden workspace command keyboard and pointer acces
   const overflowSort = overflow.locator('[data-workspace-sort="priority"]');
   await expect(overflowSort).toBeVisible();
   await overflowSort.click();
-  await expect(toolbar.locator('kui-select[name="workspace-sort"]')).toHaveJSProperty('value', 'priority');
+  await expect(
+    toolbar.locator('[data-workspace-sort-menu]').locator('[data-workspace-sort="priority"]'),
+  ).toHaveAttribute('aria-checked', 'true');
   await trigger.click();
   await expect(menuOpener(overflow)).toHaveAttribute('aria-expanded', 'true');
   await waitForSettledMotion(page);

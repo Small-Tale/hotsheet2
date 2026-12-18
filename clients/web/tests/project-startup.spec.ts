@@ -652,7 +652,7 @@ test('HS2-H0QGK7 HS2-G9R4WG keeps the sidebars, toolbar, and drawer for an unava
     toolbar = page.locator('[data-component="toolbar"][aria-label="Workspace Toolbar"]'),
     failure = page.locator('.project-restore-error'),
     viewModes = toolbar.getByRole('group', { name: 'View mode' }).getByRole('button'),
-    sortSelect = toolbar.locator('kui-select[name="workspace-sort"]'),
+    sortSelect = toolbar.locator('[data-workspace-sort-menu] .kui-popup-menu__trigger'),
     newTicket = page.locator('[data-component="quick-ticket-composer-launcher"]'),
     showDrawer = page.getByRole('button', { name: 'Show Terminal Drawer' }),
     sidebarToggle = page.locator('[data-action="toggle-project-sidebar"]').first();

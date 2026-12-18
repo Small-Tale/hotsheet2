@@ -16,10 +16,6 @@
 .workspace-header__up-next-fill[data-fill='half'] {
   clip-path: inset(0 50% 0 0);
 }
-/* The sort Select's selected value takes the toolbar control color through Kerf's public token. */
-.workspace-header__sort-group {
-  --kui-select-selected-color: var(--kui-toolbar-control-color);
-}
 /* HS2-B8M0QB: source checks are a primary Project Guidance toolbar action. */
 .workspace-header__updates-group.workspace-header__updates-group {
   --kui-toolbar-control-background: var(--wa-color-brand-fill-loud);

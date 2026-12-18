@@ -4862,12 +4862,13 @@ test('omits status sorting from column view and restores it in list view', async
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/ux-demo?component=workspace-header');
   const header = page.locator('.workspace-header');
-  const sortSelect = header.locator('kui-select[name="workspace-sort"]');
-  await expect(sortSelect.locator('.kui-select__option[data-value="status"]')).toHaveCount(1);
+  const sortSelect = header.locator('[data-workspace-sort-menu]'),
+    sortTrigger = sortSelect.locator('.kui-popup-menu__trigger');
+  await expect(sortSelect.locator('[data-workspace-sort="status"]')).toHaveCount(1);
   await header.getByRole('button', { name: 'Columns View' }).click();
-  await expect(sortSelect.locator('.kui-select__option[data-value="status"]')).toHaveCount(0);
-  await sortSelect.click();
-  await expect(sortSelect).toHaveAttribute('open', '');
+  await expect(sortSelect.locator('[data-workspace-sort="status"]')).toHaveCount(0);
+  await sortTrigger.click();
+  await expect(sortTrigger).toHaveAttribute('aria-expanded', 'true');
   await page.screenshot({ path: 'target/visual-captures/hs2-nydfqf-column-sort-options.png', fullPage: true });
 });
 
@@ -4985,15 +4986,16 @@ test('draws the workspace sort focus ring as a true pill (HS2-M1DF1D)', async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/ux-demo?component=workspace-header');
   const header = page.locator('.workspace-header');
-  const sort = header.locator('kui-select[name="workspace-sort"]');
+  const sort = header.locator('[data-workspace-sort-menu] .kui-popup-menu__trigger');
   const group = header.locator('.workspace-header__sort-group');
   await header.getByRole('button', { name: 'Settings View' }).focus();
   await page.keyboard.press('Tab');
-  await expect.poll(() => sort.evaluate((node) => node.matches(':focus-within'))).toBe(true);
+  await expect(sort).toBeFocused();
   const geometry = await group.evaluate((node) => {
     const style = getComputedStyle(node),
       box = node.getBoundingClientRect(),
-      combobox = node.querySelector<HTMLElement>('kui-select')!.querySelector<HTMLElement>('.kui-select__trigger')!,
+      // HS2-BV9PCH: the PopupMenu trigger hands its ring to the group (KF-MV6ZJN).
+      combobox = node.querySelector<HTMLElement>('[data-workspace-sort-menu] .kui-popup-menu__trigger')!,
       comboboxStyle = getComputedStyle(combobox);
     return {
       width: box.width,
@@ -5016,12 +5018,17 @@ test('draws the workspace sort focus ring as a true pill (HS2-M1DF1D)', async ({
     outlineOffset: '1px',
     comboboxOutlineStyle: 'none',
   });
-  // Kerf's group-owned ring steps aside while the listbox is open: the popup shows focus instead.
+  // Kerf's group-owned ring steps aside while the menu is open: the popup shows focus instead.
   await page.keyboard.press('Enter');
-  await expect(sort).toHaveAttribute('open', '');
+  await expect(sort).toHaveAttribute('aria-expanded', 'true');
+  await expect(header.locator('[data-workspace-sort-menu] [role="menuitemradio"]').first()).toBeFocused();
   expect(await group.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('none');
   await page.keyboard.press('Escape');
-  await expect(sort).not.toHaveAttribute('open');
+  await expect(sort).toHaveAttribute('aria-expanded', 'false');
+  // Escape returns focus to the trigger, and the single group pill comes back.
+  await expect(sort).toBeFocused();
+  expect(await group.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('solid');
+  expect(await sort.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe('none');
   const box = (await group.boundingBox())!,
     x = Math.max(0, box.x - 12),
     y = Math.max(0, box.y - 12);
@@ -5106,7 +5113,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   await expect(header).toContainText('Hot Sheet 2');
   await expect(header.locator('.workspace-header__utility-group')).toHaveAttribute('data-selected-chrome', 'outline');
   await expect(header.locator('.workspace-header__utility-group')).toHaveAttribute('data-selected-tone', 'pop');
-  const sortIcon = header.locator('.workspace-header__sort-group .kui-select__custom-selected'),
+  const sortIcon = header.locator('[data-workspace-sort-menu] .kui-popup-menu__trigger > svg'),
     idleViewIcon = header.getByRole('button', { name: 'Columns View' }),
     quietIconColor = await idleViewIcon.evaluate((node) => getComputedStyle(node).color);
   expect(await sortIcon.evaluate((node) => getComputedStyle(node).color)).toBe(quietIconColor);
@@ -5185,18 +5192,16 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
     page.getByRole('group', { name: 'Workspace board' }).locator('[data-component="summary-row"]'),
   ).toHaveCount(20);
   await header.getByRole('button', { name: 'List View' }).click();
-  const sortSelect = header.locator('kui-select[name="workspace-sort"]');
-  // Kerf's Select names its native combobox trigger (beta.106).
-  await expect(sortSelect.locator('.kui-select__trigger')).toHaveAttribute(
-    'aria-label',
-    'Sort Tickets: Recently Updated, descending',
-  );
-  await expect(sortSelect.locator('.kui-select__custom-selected [data-lucide="clock-arrow-down"]')).toBeVisible();
-  await expect(sortSelect.locator('.kui-select__custom-selected')).toHaveCSS('color', quietIconColor);
+  // HS2-BV9PCH: the sort is a public PopupMenu of radio rows; its icon-only trigger names the sort.
+  const sortMenu = header.locator('[data-workspace-sort-menu]'),
+    sortSelect = sortMenu.locator('.kui-popup-menu__trigger');
+  await expect(sortSelect).toHaveAccessibleName('Sort Tickets: Recently Updated, descending');
+  await expect(sortSelect.locator('[data-lucide="clock-arrow-down"]')).toBeVisible();
+  await expect(sortSelect.locator('> svg')).toHaveCSS('color', quietIconColor);
   const triggerGeometry = await sortSelect.evaluate((node) => {
-    const combobox = node.querySelector<HTMLElement>('.kui-select__trigger')!,
-      expand = combobox.querySelector<HTMLElement>('.kui-select__caret'),
-      selected = node.querySelector<HTMLElement>('.kui-select__custom-selected')!,
+    const combobox = node,
+      expand = combobox.querySelector<HTMLElement>('.kui-popup-menu__caret'),
+      selected = node.querySelector<SVGElement>(':scope > svg')!,
       outer = combobox.getBoundingClientRect(),
       icon = selected.getBoundingClientRect();
     return {
@@ -5216,16 +5221,15 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   expect(triggerGeometry.iconCentered).toBeLessThanOrEqual(4.5);
   expect(triggerGeometry.arrowOverflow).toBeLessThanOrEqual(0);
   await sortSelect.click();
-  await expect(
-    sortSelect.locator('.kui-select__option[data-value="updated"] [data-lucide="clock-arrow-down"]'),
-  ).toBeVisible();
-  await expect(sortSelect.locator('.kui-select__option[data-value="priority"] .kui-select__icon')).toBeVisible();
+  await expect(sortMenu.locator('[data-workspace-sort="updated"] [data-lucide="clock-arrow-down"]')).toBeVisible();
+  await expect(sortMenu.locator('[data-workspace-sort="updated"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(sortMenu.locator('[data-workspace-sort="priority"] [data-lucide="arrow-up-narrow-wide"]')).toBeVisible();
   await page.screenshot({ path: 'target/visual-captures/hs2-0dcczk-sort-select-wide.png', fullPage: true });
-  const prioritySort = sortSelect.locator('.kui-select__option[data-value="priority"]');
+  const prioritySort = sortMenu.locator('[data-workspace-sort="priority"]');
   await prioritySort.click();
   await expect(page.getByText('Sorted by priority, ascending')).toBeVisible();
-  await expect(sortSelect).toHaveJSProperty('value', 'priority');
-  await expect(sortSelect.locator('.kui-select__custom-selected [data-lucide="arrow-up-narrow-wide"]')).toBeVisible();
+  await expect(sortMenu.locator('[data-workspace-sort="priority"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(sortSelect.locator('[data-lucide="arrow-up-narrow-wide"]')).toBeVisible();
   const ascendingPriorities = await page
     .getByRole('listbox', { name: 'Workspace tickets' })
     .locator('.ticket-list-row__priority')
@@ -5239,7 +5243,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   await sortSelect.click();
   await prioritySort.click();
   await expect(page.getByText('Sorted by priority, descending')).toBeVisible();
-  await expect(sortSelect.locator('.kui-select__custom-selected [data-lucide="arrow-down-wide-narrow"]')).toBeVisible();
+  await expect(sortSelect.locator('[data-lucide="arrow-down-wide-narrow"]')).toBeVisible();
   const descendingPriorities = await page
     .getByRole('listbox', { name: 'Workspace tickets' })
     .locator('.ticket-list-row__priority')
@@ -5249,7 +5253,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
       .map((value) => ['low', 'default', 'high', 'urgent'].indexOf(value ?? ''))
       .sort((a, b) => b - a),
   );
-  const statusOption = sortSelect.locator('.kui-select__option[data-value="status"]');
+  const statusOption = sortMenu.locator('[data-workspace-sort="status"]');
   await expect(prioritySort).not.toBeVisible();
   await sortSelect.click();
   await expect(statusOption).toBeVisible();
@@ -5272,17 +5276,17 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
     ['title', 'arrow-down-a-z', 'arrow-up-a-z'],
     ['updated', 'clock-arrow-down', 'clock-arrow-up'],
   ] as const) {
-    const option = sortSelect.locator(`.kui-select__option[data-value="${value}"]`);
+    const option = sortMenu.locator(`[data-workspace-sort="${value}"]`);
     await sortSelect.click();
     await expect(option).toBeVisible();
     await option.click();
     await expect(option).not.toBeVisible();
-    await expect(sortSelect.locator(`.kui-select__custom-selected [data-lucide="${firstIcon}"]`)).toBeVisible();
+    await expect(sortSelect.locator(`[data-lucide="${firstIcon}"]`)).toBeVisible();
     await sortSelect.click();
     await expect(option).toBeVisible();
     await option.click();
     await expect(option).not.toBeVisible();
-    await expect(sortSelect.locator(`.kui-select__custom-selected [data-lucide="${secondIcon}"]`)).toBeVisible();
+    await expect(sortSelect.locator(`[data-lucide="${secondIcon}"]`)).toBeVisible();
   }
   await page.setViewportSize({ width: 1024, height: 600 });
   await sortSelect.click();
@@ -5290,7 +5294,7 @@ test('switches and searches the connected workspace through WorkspaceHeader', as
   await page.keyboard.press('Escape');
   await header.getByRole('button', { name: 'Settings View' }).click();
   await expect(header.getByRole('button', { name: 'Settings View' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(sortSelect).toHaveAttribute('disabled', '');
+  await expect(sortSelect).toBeDisabled();
   for (const name of ['Toggle Up Next for Selected Tickets', 'More Actions for Selected Tickets', 'Search tickets'])
     await expect(header.getByRole('button', { name })).toHaveAttribute('disabled', '');
   // Kerf's ToolbarControlGroup owns the disabled utility buttons' presentation with no app restyle
