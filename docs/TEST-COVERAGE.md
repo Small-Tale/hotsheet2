@@ -5273,11 +5273,11 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   - no reading for rate limits only, a zero count, a record before the report, or a foreign session;
   - a zero window counts as no window;
   - a partly written record waits for its newline.
-- Server, `crates/hotsheet-server/src/routes/terminals/provider_usage.rs # hs2_1f2yab_codex_rollout_context_reaches_only_the_bound_terminal_session`, through the authenticated router:
+- Server, `crates/hotsheet-server/src/routes/terminals/provider_usage_tests.rs # hs2_1f2yab_codex_rollout_context_reaches_only_the_bound_terminal_session`, through the authenticated router:
   - refuses another provider or session;
   - a later record of the same millisecond replaces the earlier one; an older one is ignored;
   - a replaced session clears the reading and refuses late readings.
-- Server, `crates/hotsheet-server/src/routes/terminals/provider_usage.rs # hs2_1bk0ts_a_restored_codex_watch_keeps_its_session_context_reading` and `# hs2_1bk0ts_another_providers_report_replaces_a_restored_reading` (HS2-1BK0TS), with watches resumed from persisted records and no new report:
+- Server, `crates/hotsheet-server/src/routes/terminals/provider_usage_tests.rs # hs2_1bk0ts_a_restored_codex_watch_keeps_its_session_context_reading` and `# hs2_1bk0ts_another_providers_report_replaces_a_restored_reading` (HS2-1BK0TS), with watches resumed from persisted records and no new report:
   - readings for the watch's own session from its report time, served as `codex`;
   - another provider, another session or an earlier reading is refused;
   - the same session reporting again keeps the reading, then bounds later readings by that report;
@@ -5306,7 +5306,7 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   `clients/web/src/provider-allowances.test.ts # Claude Code session allowances on Host Stats (HS2-6Q98HJ)`
   (scope parsing, "Claude Code · latest session", windows with resets, "Not reported");
   `clients/web/src/components/host-stats-page.test.ts # shows the newest Claude Code session windows as their own card`.
-- Real flow: `crates/hotsheet-server/src/routes/terminals/provider_usage.rs # hs2_6q98hj_host_snapshot_carries_the_newest_bound_claude_session_windows`
+- Real flow: `crates/hotsheet-server/src/routes/terminals/provider_usage_tests.rs # hs2_6q98hj_host_snapshot_carries_the_newest_bound_claude_session_windows`
   binds two live synthetic terminals through the authenticated router, posts status-line
   reports in the documented shape, and reads `/host-health/provider-usage`: windows and resets,
   `provider_usage` events, a context-only report keeping the other session's windows, newest
