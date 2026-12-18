@@ -576,6 +576,13 @@ mod tests {
             markers: 3,
             polls: &[poll("/rt/{channel}/poll")],
         },
+        // HS2-MV2YGD: the tickets channel's run-events reader waits through the run-events
+        // route listed above; it serves no route of its own.
+        LongPollSource {
+            path: "hotsheet-server/src/realtime/orchestration_run_events.rs",
+            markers: 1,
+            polls: &[],
+        },
         // The per-request classifier itself (HS2-EDX523).
         LongPollSource {
             path: "hotsheet-server/src/request_timing.rs",

@@ -2482,7 +2482,8 @@ paths:
   /checkouts/{owner}/orchestration/run-events:
     description:
       Machine-local event stream of an owning checkout's dispatch runs (HS2-7QHWHJ). Cursor replay with an optional
-      bounded wait; a client never polls on a timer.
+      bounded wait; a client never polls on a timer. The web client follows it on the tickets channel's
+      orchestration_run_events topic and reads it here at once to catch up (HS2-MV2YGD).
     x-hotsheet-machine-local: true
     get:
       operationId: readOrchestrationRunEvents
@@ -22217,7 +22218,8 @@ paths:
           description:
             Optional authorized checkout for the host channel's exact systems_capacity, notifications, permissions and
             host_health_snapshot topics (HS2-5K3XFW), and for a machine-local caller's tickets channel
-            orchestration_target_lines and orchestration_remote_target_lines topics (HS2-PYP3P1).
+            orchestration_target_lines and orchestration_remote_target_lines (HS2-PYP3P1), orchestration_timeline
+            (HS2-MA5VQA) and orchestration_run_events (HS2-MV2YGD) topics.
           schema:
             type: string
         - name: secret
@@ -22253,7 +22255,8 @@ paths:
           description:
             Optional authorized checkout for the host channel's exact systems_capacity, notifications, permissions and
             host_health_snapshot topics (HS2-5K3XFW), and for a machine-local caller's tickets channel
-            orchestration_target_lines and orchestration_remote_target_lines topics (HS2-PYP3P1).
+            orchestration_target_lines and orchestration_remote_target_lines (HS2-PYP3P1), orchestration_timeline
+            (HS2-MA5VQA) and orchestration_run_events (HS2-MV2YGD) topics.
           schema:
             type: string
         - name: protocol

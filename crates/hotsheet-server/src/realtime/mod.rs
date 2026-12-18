@@ -20,6 +20,7 @@ pub(crate) mod demand;
 mod host_notifications;
 mod host_permissions;
 pub(crate) mod mirror;
+mod orchestration_run_events;
 mod orchestration_target_lines;
 mod orchestration_timeline;
 pub(crate) mod routes;
@@ -78,6 +79,7 @@ pub struct Realtime {
     capacity_started: AtomicBool,
     target_lines_started: AtomicBool,
     timeline_started: AtomicBool,
+    run_events_started: AtomicBool,
 }
 
 impl Default for Realtime {
@@ -98,6 +100,7 @@ impl Realtime {
             capacity_started: AtomicBool::new(false),
             target_lines_started: AtomicBool::new(false),
             timeline_started: AtomicBool::new(false),
+            run_events_started: AtomicBool::new(false),
         }
     }
 
@@ -328,6 +331,7 @@ impl ChannelHub {
         });
         if topic.starts_with(systems_capacity::PRIVATE_PREFIX)
             || topic.starts_with(orchestration_timeline::PRIVATE_PREFIX)
+            || orchestration_run_events::is_private(topic)
             || topic == crate::host_health::PRIVATE_SNAPSHOT_TOPIC
             || orchestration_target_lines::is_private(topic)
         {

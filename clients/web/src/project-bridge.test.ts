@@ -810,6 +810,28 @@ describe('projectScopedServerPath', () => {
       ),
     ).toBe('/rt/tickets/poll?topic=orchestration_target_lines&topic=orchestration_timeline&checkout=native-checkout');
   });
+  it('binds the exact orchestration run events topic to the native checkout, within the one condition (HS2-MV2YGD)', () => {
+    expect(
+      projectScopedServerPath(
+        'native-checkout',
+        '/rt/tickets/poll?checkout=other&topic=orchestration_run_events&checkout=third',
+      ),
+    ).toBe('/rt/tickets/poll?checkout=native-checkout&topic=orchestration_run_events');
+    // A wildcard or a look-alike topic never takes the checkout, and a forged one is dropped.
+    expect(
+      projectScopedServerPath('native-checkout', '/rt/tickets/poll?checkout=other&topic=orchestration_run_events*'),
+    ).toBe('/rt/tickets/poll?topic=orchestration_run_events*');
+    expect(
+      projectScopedServerPath('native-checkout', '/rt/tickets/poll?checkout=other&topic=orchestration_run_events_x'),
+    ).toBe('/rt/tickets/poll?topic=orchestration_run_events_x');
+    // One poll for the timeline and the run events keeps the one checkout.
+    expect(
+      projectScopedServerPath(
+        'native-checkout',
+        '/rt/tickets/poll?topic=orchestration_timeline&topic=orchestration_run_events',
+      ),
+    ).toBe('/rt/tickets/poll?topic=orchestration_timeline&topic=orchestration_run_events&checkout=native-checkout');
+  });
   it('scopes project settings independently of ticket sources and leaves host APIs alone', () => {
     expect(projectScopedServerPath('project one', '/commands')).toBe('/checkouts/project%20one/commands');
     // Kept (possibly empty) command groups live beside the project's commands (HS2-EZ5KMC).

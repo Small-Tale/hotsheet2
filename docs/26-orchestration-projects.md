@@ -7891,11 +7891,13 @@ without a toast (HS2-JGFPG4). A request with no answer reads "The Hot Sheet serv
 (the id the view keeps for this browser) as `requested_by`, so the audit records who
 pressed Run Validation beside the orchestrator that acted (HS2-ZYM6ZT).
 
-While a card with a run is selected, the inspector also keeps one cursor long poll of
-that run's events (`GET .../run-events?run=&after=&wait_ms=20000`) and reads the card's
-details again on each new event, because a validation result, a gate change or a
-reconciliation can leave the timeline itself unchanged. It ends when the selection,
-the project or the view changes.
+While a card with a run is selected, the inspector also follows that run's events and
+reads the card's details again on each new event, because a validation result, a gate
+change or a reconciliation can leave the timeline itself unchanged. The project's
+`tickets` channel pushes them as ordered events where its host offers them (HS2-MV2YGD,
+[§40.13](40-realtime-channels.md#4013-orchestration-run-events-hs2-mv2ygd)); otherwise
+one cursor long poll (`GET .../run-events?run=&after=&wait_ms=20000`) follows them. It
+ends when the selection, the project or the view changes.
 
 **Across a reload (HS2-NY0MRJ).** A Run Validation operation id names its card and
 step (`validate-`, the plan step id, the validation step id and a twelve-digit nonce).

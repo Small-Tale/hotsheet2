@@ -5,7 +5,7 @@ import { expect, type Page, test } from '@playwright/test';
 import WebSocket from 'ws';
 
 import { isRecord, tryParseJson } from '../src/json-value';
-import { ORCHESTRATION_TIMELINE_TOPIC } from '../src/realtime-protocol';
+import { ORCHESTRATION_RUN_EVENTS_TOPIC, ORCHESTRATION_TIMELINE_TOPIC } from '../src/realtime-protocol';
 import { openMockedProject, projectTab } from './open-mocked-project';
 import { resizeTo, syntheticTool, visibleShare } from './orchestration-real-fixtures';
 import { setLeftRail } from './project-sidebar-layout';
@@ -1370,7 +1370,7 @@ test('HS2-EX594V the view warns while a multi-site project’s home site is unav
 
 /**
  * HS2-MA5VQA: proxy the page's `tickets` channel socket to the real server with the project's checkout, as the
- * project bridge does, counting connections and orchestration timeline frames.
+ * project bridge does, counting connections, orchestration timeline frames and run events (HS2-MV2YGD).
  */
 async function proxyTicketsChannel(page: Page, server: Server) {
   const apiPath = `/__hotsheet/project-api/${server.checkoutId}`;
@@ -1381,6 +1381,7 @@ async function proxyTicketsChannel(page: Page, server: Server) {
   const upstreams = new Set<WebSocket>();
   let opened = 0;
   let timelineFrames = 0;
+  const runEvents: number[] = [];
   await page.routeWebSocket(
     (url) => url.pathname === `${apiPath}/rt/tickets/ws`,
     (socket) => {
@@ -1401,6 +1402,14 @@ async function proxyTicketsChannel(page: Page, server: Server) {
         const frame = tryParseJson(text);
         if (isRecord(frame) && frame.type === 'latest' && frame.topic === ORCHESTRATION_TIMELINE_TOPIC)
           timelineFrames++;
+        if (
+          isRecord(frame) &&
+          frame.type === 'event' &&
+          frame.topic === ORCHESTRATION_RUN_EVENTS_TOPIC &&
+          isRecord(frame.data) &&
+          typeof frame.data.cursor === 'number'
+        )
+          runEvents.push(frame.data.cursor);
         socket.send(text);
       });
       peer.on('close', () => upstreams.delete(peer));
@@ -1409,6 +1418,8 @@ async function proxyTicketsChannel(page: Page, server: Server) {
   return {
     opened: () => opened,
     timelineFrames: () => timelineFrames,
+    /** The journal cursors of the run events the server pushed to the page, in arrival order. */
+    runEvents: () => [...runEvents],
     /** Drop every upstream connection, as a restarting bridge or a network change does. */
     drop: () => {
       for (const peer of upstreams) peer.terminate();
@@ -1472,6 +1483,74 @@ test('HS2-MA5VQA the open timeline follows the tickets channel without long poll
     expect(longPolls()).toEqual([]);
     expect(timelineReads).toHaveLength(opening);
     await capture(page, 'channel-1440', 'hs2-ma5vqa');
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-MV2YGD the selected run’s events arrive on the tickets channel without a long poll, across a reconnect', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const server = await realTicketServer();
+  try {
+    await declareSelf(server);
+    await asOrchestrationProject(server);
+    const plan = await planAndDispatch(server);
+    const run = (await plan.dispatch()) as { run_id: string };
+    await resizeTo(page, { width: 1440, height: 900 });
+    const runEventReads: string[] = [];
+    const detailReads: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/orchestration/run-events')) runEventReads.push(url.search);
+      if (url.pathname.endsWith('/orchestration/gates') && url.searchParams.get('run') === run.run_id)
+        detailReads.push(url.search);
+    });
+    let channel: Awaited<ReturnType<typeof proxyTicketsChannel>> | undefined;
+    await openProject(page, server, 'Launch', async () => {
+      channel = await proxyTicketsChannel(page, server);
+    });
+    if (!channel) throw new Error('the tickets channel proxy is installed');
+    const tickets = channel;
+    await page.locator('[data-segment-value="orchestration"]').first().click();
+    const view = page.locator('[data-orchestration-view="true"]');
+    const working = view.locator(`[data-ticket-slug="${plan.first.slug}"]`);
+    await expect(working).toBeVisible({ timeout: 30_000 });
+    await working.click();
+    const events = page.locator('[data-orchestration-inspector] [data-orchestration-section="Events"]');
+    await expect(events).toBeVisible();
+    await expect.poll(() => detailReads.length).toBeGreaterThan(0);
+    // The cursor long poll (`wait_ms=20000`) never runs; reads answer at once.
+    const longPolls = () =>
+      runEventReads.filter((search) => !search.includes('wait_ms=0') && search.includes('wait_ms'));
+    const renew = (minutes: number) =>
+      send(server, 'POST', `/checkouts/${server.checkoutId}/orchestration/runs/${run.run_id}/renew`, {
+        actor: scheduler,
+        lease_minutes: minutes,
+      });
+
+    // A renewal records a lease event: it reaches the page as a pushed event and the inspector reads it.
+    const reads = detailReads.length;
+    await renew(45);
+    await expect.poll(() => tickets.runEvents().length, { timeout: 30_000 }).toBeGreaterThan(0);
+    await expect.poll(() => detailReads.length, { timeout: 30_000 }).toBeGreaterThan(reads);
+    await expect(events).toContainText('Lease', { timeout: 30_000 });
+    expect(longPolls()).toEqual([]);
+
+    // The socket drops; the channel reconnects and the next event still arrives, in journal order.
+    const opened = tickets.opened();
+    tickets.drop();
+    await expect.poll(tickets.opened, { timeout: 30_000 }).toBeGreaterThan(opened);
+    const pushed = tickets.runEvents().length;
+    const afterDrop = detailReads.length;
+    await renew(50);
+    await expect.poll(() => tickets.runEvents().length, { timeout: 30_000 }).toBeGreaterThan(pushed);
+    await expect.poll(() => detailReads.length, { timeout: 30_000 }).toBeGreaterThan(afterDrop);
+    const cursors = tickets.runEvents();
+    expect([...cursors].sort((a, b) => a - b)).toEqual(cursors);
+    expect(longPolls()).toEqual([]);
+    await capture(page, 'run-events-channel-1440', 'hs2-mv2ygd');
   } finally {
     await server.stop(page);
   }

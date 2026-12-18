@@ -36,6 +36,7 @@ import {
   relinkRequest,
   REVIEW_GATE_STATES,
 } from '../orchestration-run-checks';
+import { startOrchestrationRunEventsFeed } from '../orchestration-run-events-feed';
 import {
   heldExplanation,
   parseDecisionPage,
@@ -89,7 +90,6 @@ import {
 } from '../orchestration-validation-steps';
 import { collapsedTicketGroupKeys, toggleTicketGroupCollapsed } from '../ticket-group-state';
 import type { TicketLinkMatch } from '../ticket-link-resolution';
-import { startVersionedLongPoll } from '../versioned-long-poll';
 import {
   isOrchestrationProjectViewMode,
   type OrchestrationProjectViewMode,
@@ -335,7 +335,10 @@ export interface OrchestrationViewDependencies {
   readonly pendingOrchestratorRequests?: () => readonly PendingOrchestratorAsk[];
   /** HS2-JGFPG4 seam: the bounded backoff's wait between retries of a transient failure. */
   readonly delay?: BackoffDelay;
-  /** HS2-MA5VQA: the project's `tickets` channel, which pushes the timeline where its host offers it. */
+  /**
+   * HS2-MA5VQA: the project's `tickets` channel, which pushes the timeline where its host offers it, and
+   * the selected run's events (HS2-MV2YGD).
+   */
   readonly timelineChannel?: (project: Project) => OrchestrationTimelineChannel | undefined;
 }
 
@@ -782,9 +785,10 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
   }
 
   /**
-   * HS2-9XJEZC: while a card with a run is selected, one cursor long poll of that run's events reads the
-   * card's details again on each new event: a validation result, a gate, a reconciliation or provisional
-   * change that leaves the timeline as it was. It ends when the selection, project or view changes.
+   * HS2-9XJEZC: while a card with a run is selected, each new event of that run reads the card's details
+   * again: a validation result, a gate, a reconciliation or provisional change that leaves the timeline as
+   * it was. HS2-MV2YGD: the project's `tickets` channel pushes the events where its host offers them;
+   * otherwise one cursor long poll follows them. It ends when the selection, project or view changes.
    */
   let eventsKey = '',
     eventsStop: (() => void) | undefined;
@@ -799,18 +803,14 @@ export function createOrchestrationViewController(dependencies: OrchestrationVie
       eventsStop = undefined;
       eventsKey = key;
       if (!key || !current || !runId) return;
-      let first = true;
-      eventsStop = startVersionedLongPoll({
-        read: async (after, signal) => {
-          const page = await clientFor(current).orchestrationRunEventsAfter(current.id, runId, after, signal);
-          return { version: typeof page.cursor === 'number' ? String(page.cursor) : (after ?? '0') };
-        },
-        onValue: () => {
-          // The first answer is the cursor the details were read at; later ones are new events.
-          if (first) first = false;
-          else void refreshDetails();
-        },
-        onError: () => undefined,
+      const channel = dependencies.timelineChannel?.(current);
+      eventsStop = startOrchestrationRunEventsFeed({
+        client: clientFor(current),
+        checkout: current.id,
+        run: runId,
+        ...(channel ? { channel } : {}),
+        onEvents: () => void refreshDetails(),
+        ...(dependencies.delay ? { delay: dependencies.delay } : {}),
       });
     }),
   );

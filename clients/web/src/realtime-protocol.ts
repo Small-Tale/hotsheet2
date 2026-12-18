@@ -32,6 +32,8 @@ export function isOrchestrationTargetLinesTopic(topic: string): boolean {
 }
 /** HS2-MA5VQA: the checkout-bound orchestration timeline on the `tickets` channel. */
 export const ORCHESTRATION_TIMELINE_TOPIC = 'orchestration_timeline';
+/** HS2-MV2YGD: the checkout-bound orchestration run events on the `tickets` channel. */
+export const ORCHESTRATION_RUN_EVENTS_TOPIC = 'orchestration_run_events';
 
 export type RealtimeChannelName = 'tickets' | 'host' | 'terminal';
 

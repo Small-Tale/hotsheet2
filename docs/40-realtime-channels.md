@@ -1,6 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline on the `tickets` channel (§40.12). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -228,7 +228,7 @@ two event sources.
   consumer can be moved over unchanged.
 
 The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced long polls
-(stage 3) follow. The orchestration timeline is the first long poll replaced (§40.12). `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
+(stage 3) follow. The orchestration timeline is the first long poll replaced (§40.12), and the run events follow (§40.13). `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
 because it still carries them.
 
 Before replacing the checkout change socket, carry HS2-5FSJYB's store verification hint to the
@@ -448,3 +448,45 @@ channel instead of holding the timeline's versioned long poll.
 - **Kept.** `GET /checkouts/{owner}/orchestration/timeline?after=…&wait_ms=…` stays: the CLI
   `timeline --after --wait-seconds` and MCP `timeline` with `version` and `wait_ms` use it, and
   so does the client's fallback.
+
+## 40.13 Orchestration run events (HS2-MV2YGD)
+
+While a card with a run is selected, the Orchestration view follows that run's events on the
+`tickets` channel instead of holding the run-events cursor long poll. Each new event reads the
+card's details again (HS2-9XJEZC).
+
+- **Topic.** `orchestration_run_events` carries the owning checkout's run event journal
+  (`GET /checkouts/{owner}/orchestration/run-events`). Unlike the latest-value topics above, each
+  journal entry is a **must-deliver** event, so a reconnect resends every entry it missed from the
+  channel's resend ring, in order. An event is
+  `{"after":<previous cursor>,"cursor":<entry seq>,"event":<entry>}`, where the entry has the route's
+  shape. The same topic's latest value is the journal head the reader has published up to,
+  `{"state":"ready","cursor":…}`, or `{"state":"unavailable"}`.
+- **Scope.** The run-events route is machine-local, so the topic shares the verified checkout scope
+  of §40.11: only a caller with this machine's secret from an allowed peer, naming one `checkout`
+  registered under exactly that id, gets it. The `welcome` or poll reply then advertises
+  `orchestration_run_events` beside the target-lines and timeline topics. An unscoped, wildcard,
+  forged or unknown-checkout follower gets nothing. Each event is delivered under the wire topic
+  only to followers of that checkout's private topic.
+- **Bridges.** The web host bridge keeps its session's checkout for the `tickets` channel socket.
+  The project bridge's one `/rt/tickets/poll` checkout condition also covers the exact
+  `orchestration_run_events` topic (`project-bridge.ts`).
+- **Producer** (`crates/hotsheet-server/src/realtime/orchestration_run_events.rs`). While any socket
+  holds the checkout's private topic, or a long poll asked for it within its wait and linger, one
+  reader per owner runs the route's own read (`routes::orchestration::read_value`). It first finds
+  the journal head without a wait and publishes it; entries recorded before that are history the
+  client reads over HTTP. It then waits up to 15 seconds for each next page with the route's file
+  watch, publishes every entry in journal order, then the new head. A failed read publishes
+  `unavailable` once and retries from the same cursor with the bounded backoff (1 second doubling to
+  30 seconds). The reader ends, and its head is dropped, once nobody follows the owner; a later
+  reader starts from the head again.
+- **Client** (`clients/web/src/orchestration-run-events-feed.ts`). The view's opening read of the
+  run's events answers at once and gives the cursor the details were read at. An event of the
+  selected run (or plan step) just past that cursor reads the details again; another run's event
+  only moves the cursor. A head past the cursor (an entry recorded before the subscription or while
+  no reader ran), an event whose `after` is past it, or a channel `reset` reads the run's events
+  from the route at once (`wait_ms=0`) from the cursor, and reads the details again once if any were
+  found. A host that does not advertise the topic, an `unavailable` head, or a failed catch-up read
+  keeps the cursor long poll; a later ready head switches back.
+- **Kept.** `GET /checkouts/{owner}/orchestration/run-events?after=…&wait_ms=…` stays for the CLI,
+  MCP, the client's catch-up read and its fallback.

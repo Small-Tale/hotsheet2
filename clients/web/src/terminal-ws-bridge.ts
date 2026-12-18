@@ -86,8 +86,8 @@ export async function browserProjectWebSocketTarget(
   if (realtime) {
     // The project's authenticated server address, with the channel's path in place of the change
     // stream's. The host channel (Systems capacity) and the tickets channel (orchestration target
-    // lines, HS2-PYP3P1, and timeline, HS2-MA5VQA) use the server-side session's checkout; the
-    // terminal channel has none.
+    // lines, HS2-PYP3P1, timeline, HS2-MA5VQA, and run events, HS2-MV2YGD) use the server-side
+    // session's checkout; the terminal channel has none.
     try {
       const resolved = await resolveSync(decodeURIComponent(realtime[1]));
       if (resolved === undefined) return undefined;

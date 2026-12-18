@@ -39,6 +39,7 @@ import {
   HOST_NOTIFICATIONS_TOPIC,
   HOST_PERMISSIONS_TOPIC,
   isOrchestrationTargetLinesTopic,
+  ORCHESTRATION_RUN_EVENTS_TOPIC,
   ORCHESTRATION_TIMELINE_TOPIC,
   SYSTEMS_CAPACITY_TOPIC,
 } from './realtime-protocol';
@@ -2654,9 +2655,13 @@ export async function proxyProjectRequest(
   }
 }
 
-/** Whether a `tickets` poll topic reads this project's own checkout (HS2-PYP3P1, HS2-MA5VQA). */
+/** Whether a `tickets` poll topic reads this project's own checkout (HS2-PYP3P1, HS2-MA5VQA, HS2-MV2YGD). */
 function isProjectCheckoutTicketsTopic(topic: string): boolean {
-  return isOrchestrationTargetLinesTopic(topic) || topic === ORCHESTRATION_TIMELINE_TOPIC;
+  return (
+    isOrchestrationTargetLinesTopic(topic) ||
+    topic === ORCHESTRATION_TIMELINE_TOPIC ||
+    topic === ORCHESTRATION_RUN_EVENTS_TOPIC
+  );
 }
 
 /** Route project-owned settings through checkout-scoped server APIs. Ticket and host-wide
@@ -2701,8 +2706,8 @@ export function projectScopedServerPath(projectId: string, path: string): string
     else params.delete('checkout');
     search = params.toString();
   }
-  // HS2-PYP3P1, HS2-MA5VQA: the tickets channel's target lines and orchestration timeline belong to
-  // this project's own checkout.
+  // HS2-PYP3P1, HS2-MA5VQA, HS2-MV2YGD: the tickets channel's target lines, orchestration timeline
+  // and run events belong to this project's own checkout.
   if (pathname === '/rt/tickets/poll') {
     const params = new URLSearchParams(search);
     if (params.getAll('topic').some(isProjectCheckoutTicketsTopic)) params.set('checkout', projectId);

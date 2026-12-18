@@ -1216,7 +1216,8 @@ async fn hs2_pyp3p1_target_lines_follow_the_verified_checkout_on_the_tickets_cha
     let available = json!([
         TOPIC,
         "orchestration_remote_target_lines",
-        "orchestration_timeline"
+        "orchestration_timeline",
+        "orchestration_run_events"
     ]);
 
     // No checkout, an unregistered one, or two of them: nothing advertised and nothing wanted.
@@ -1421,7 +1422,8 @@ async fn hs2_ma5vqa_orchestration_timeline_is_a_checkout_scoped_latest_value() {
     let available = json!([
         "orchestration_target_lines",
         "orchestration_remote_target_lines",
-        "orchestration_timeline"
+        "orchestration_timeline",
+        "orchestration_run_events"
     ]);
     assert_eq!(welcome["available_topics"], available);
     let first = next(&mut follower).await.unwrap();
@@ -1512,4 +1514,268 @@ async fn hs2_ma5vqa_orchestration_timeline_is_a_checkout_scoped_latest_value() {
     tokio::time::timeout(Duration::from_secs(10), settled)
         .await
         .expect("the timeline stops being wanted");
+}
+
+/// Record one synthetic `lease` run event for `run` in `owner`'s journal under `home`.
+fn record_run_event(home: &Path, owner: &str, run: &str) {
+    use hotsheet_ticketing::orchestration::{
+        RunEvent, RunEventJournal, RunEventKind, RunEventSource,
+    };
+    RunEventJournal::new(home, owner)
+        .unwrap()
+        .record(RunEvent {
+            at_ms: 1,
+            run_id: Some(run.to_owned()),
+            step_id: None,
+            kind: RunEventKind::Lease,
+            source: RunEventSource::Orchestrator,
+            state: None,
+            reason: None,
+            actor_id: None,
+            dedupe: None,
+            gate_id: None,
+            gate_state: None,
+        })
+        .unwrap();
+}
+
+/// The next `orchestration_run_events` event or latest value (or a reset), skipping other traffic.
+async fn next_run_events(socket: &mut Socket) -> Value {
+    until(socket, |message| {
+        message["topic"] == "orchestration_run_events" || message["type"] == "reset"
+    })
+    .await
+    .pop()
+    .unwrap()
+}
+
+/// HS2-MV2YGD: the orchestration run events follow the verified checkout on the `tickets`
+/// channel as ordered must-deliver events, with the journal head as the topic's latest value.
+/// A reconnect resends what it missed from its cursor, a stale cursor resets, and the reader runs
+/// only while someone follows, over the socket and the long-poll fallback.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_mv2ygd_run_events_are_checkout_scoped_must_deliver_events() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    const TOPIC: &str = "orchestration_run_events";
+    let (dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let home = dir.path().join("home");
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let checkout = CheckoutRegistry::new(home.join("checkouts.json"))
+        .register(&project, None, None, vec![dir.path().join("store")])
+        .unwrap()
+        .id;
+    let scoped = |id: &str| format!("ws://{addr}/rt/tickets/ws?secret={SECRET}&checkout={id}");
+    let private = format!("\0{TOPIC}:{checkout}");
+    let realtime = state.realtime();
+    let available = json!([
+        "orchestration_target_lines",
+        "orchestration_remote_target_lines",
+        "orchestration_timeline",
+        TOPIC
+    ]);
+    // An event recorded before anyone follows is history: the follower reads it over HTTP.
+    record_run_event(&home, &checkout, "01ARZ3NDEKTSV4RRFFQ69G5FR1");
+
+    // Unscoped, wildcard, forged and unknown-checkout followers are offered nothing private.
+    let mut unscoped = connect(addr, "tickets").await;
+    let welcome = hello(&mut unscoped, None, &[TOPIC, "*", "orchestration_*"]).await;
+    assert!(welcome.get("available_topics").is_none());
+    for refused in [
+        scoped("synthetic-missing-0000"),
+        format!(
+            "ws://{addr}/rt/tickets/ws?secret={SECRET}&checkout={checkout}&checkout={checkout}"
+        ),
+    ] {
+        let mut socket = tokio_tungstenite::connect_async(refused).await.unwrap().0;
+        let welcome = hello(&mut socket, None, &[TOPIC]).await;
+        assert!(welcome.get("available_topics").is_none());
+    }
+    assert!(!realtime.wanted(ChannelName::Tickets, &private));
+
+    // The exact checkout is told the journal head at once, without the history before it.
+    let mut follower = tokio_tungstenite::connect_async(scoped(&checkout))
+        .await
+        .unwrap()
+        .0;
+    let welcome = hello(&mut follower, None, &[TOPIC, "marks"]).await;
+    assert_eq!(welcome["available_topics"], available);
+    let head = next_run_events(&mut follower).await;
+    assert_eq!(head["type"], "latest", "{head}");
+    assert_eq!(head["data"], json!({"state": "ready", "cursor": 1}));
+    assert!(realtime.wanted(ChannelName::Tickets, &private));
+
+    // A burst of events arrives in journal order, each once, then the new head.
+    for run in [
+        "01ARZ3NDEKTSV4RRFFQ69G5FR1",
+        "01ARZ3NDEKTSV4RRFFQ69G5FR2",
+        "01ARZ3NDEKTSV4RRFFQ69G5FR1",
+    ] {
+        record_run_event(&home, &checkout, run);
+    }
+    let mut events = Vec::new();
+    let mut last_head = 1;
+    while last_head < 4 {
+        let message = next_run_events(&mut follower).await;
+        if message["type"] == "event" {
+            events.push(message);
+        } else {
+            assert_eq!(message["type"], "latest", "{message}");
+            last_head = message["data"]["cursor"].as_u64().unwrap();
+        }
+    }
+    let cursors: Vec<_> = events
+        .iter()
+        .map(|event| {
+            (
+                event["data"]["after"].clone(),
+                event["data"]["cursor"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        cursors,
+        vec![
+            (json!(1), json!(2)),
+            (json!(2), json!(3)),
+            (json!(3), json!(4))
+        ]
+    );
+    assert_eq!(
+        events[1]["data"]["event"]["run_id"],
+        "01ARZ3NDEKTSV4RRFFQ69G5FR2"
+    );
+    assert_eq!(events[1]["data"]["event"]["kind"], "lease");
+    let seqs: Vec<u64> = events
+        .iter()
+        .map(|event| event["seq"].as_u64().unwrap())
+        .collect();
+    assert!(seqs.windows(2).all(|pair| pair[0] < pair[1]), "{seqs:?}");
+    // Nobody else saw them.
+    realtime.publish_latest(ChannelName::Tickets, "marks", json!("after-events"));
+    for message in until(&mut unscoped, |message| message["topic"] == "marks").await {
+        assert_ne!(message["topic"], TOPIC, "{message}");
+        assert!(
+            !message.to_string().contains("01ARZ3NDEKTSV4RRFFQ69G5FR2"),
+            "{message}"
+        );
+    }
+
+    // A reconnect resumes from its cursor: an event recorded while it was away is resent, in
+    // order, while another follower keeps the reader running.
+    let epoch = welcome["epoch"].as_str().unwrap().to_owned();
+    let seen_seq = *seqs.last().unwrap();
+    let mut keeper = tokio_tungstenite::connect_async(scoped(&checkout))
+        .await
+        .unwrap()
+        .0;
+    hello(&mut keeper, None, &[TOPIC]).await;
+    assert_eq!(next_run_events(&mut keeper).await["data"]["cursor"], 4);
+    follower.close(None).await.unwrap();
+    record_run_event(&home, &checkout, "01ARZ3NDEKTSV4RRFFQ69G5FR3");
+    let missed = next_run_events(&mut keeper).await;
+    assert_eq!(missed["data"]["cursor"], 5, "{missed}");
+    let mut resumed = tokio_tungstenite::connect_async(scoped(&checkout))
+        .await
+        .unwrap()
+        .0;
+    hello(&mut resumed, Some((&epoch, seen_seq)), &[TOPIC]).await;
+    let resent = next_run_events(&mut resumed).await;
+    assert_eq!(resent["type"], "event", "{resent}");
+    assert_eq!(resent["seq"], missed["seq"]);
+    assert_eq!(
+        resent["data"]["event"]["run_id"],
+        "01ARZ3NDEKTSV4RRFFQ69G5FR3"
+    );
+
+    // A cursor from another server run resets; the head is sent again so the client re-reads.
+    let mut stale = tokio_tungstenite::connect_async(scoped(&checkout))
+        .await
+        .unwrap()
+        .0;
+    hello(
+        &mut stale,
+        Some(("01ARZ3NDEKTSV4RRFFQ69G5FAV", 1)),
+        &[TOPIC],
+    )
+    .await;
+    let reset = next(&mut stale).await.unwrap();
+    assert_eq!(reset["type"], "reset", "{reset}");
+    let again = next_run_events(&mut stale).await;
+    assert_eq!(again["type"], "latest");
+    assert_eq!(again["data"]["cursor"], 5);
+
+    // The long-poll fallback has the same scope and semantics.
+    let (status, reply) = tickets_poll(
+        addr,
+        &format!("protocol=1&checkout={checkout}&topic={TOPIC}"),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(reply["available_topics"], available);
+    assert_eq!(reply["latest"][0]["topic"], TOPIC);
+    assert_eq!(reply["latest"][0]["data"]["cursor"], 5);
+    let (poll_epoch, poll_seq, head_version) = (
+        reply["epoch"].as_str().unwrap().to_owned(),
+        reply["seq"].as_u64().unwrap(),
+        reply["latest"][0]["version"].as_u64().unwrap(),
+    );
+    let query = format!(
+        "protocol=1&checkout={checkout}&topic={TOPIC}&epoch={poll_epoch}&after={poll_seq}&wait_ms=10000&seen={head_version}:{TOPIC}"
+    );
+    let waiting = tokio::spawn(async move { tickets_poll(addr, &query).await });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    record_run_event(&home, &checkout, "01ARZ3NDEKTSV4RRFFQ69G5FR4");
+    let (status, woke) = waiting.await.unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(woke["events"][0]["topic"], TOPIC, "{woke}");
+    assert_eq!(
+        woke["events"][0]["data"]["event"]["run_id"],
+        "01ARZ3NDEKTSV4RRFFQ69G5FR4"
+    );
+    let (_, forged) = tickets_poll(
+        addr,
+        &format!(
+            "protocol=1&checkout={checkout}&checkout={checkout}&topic={TOPIC}&epoch={poll_epoch}&after={poll_seq}&wait_ms=0"
+        ),
+    )
+    .await;
+    assert!(forged.get("available_topics").is_none());
+    assert_eq!(forged["events"], json!([]), "{forged}");
+    assert_eq!(forged["latest"], json!([]));
+
+    // Without followers the reader stops and its head is forgotten.
+    for socket in [&mut keeper, &mut resumed, &mut stale] {
+        socket.close(None).await.unwrap();
+    }
+    let settled = async {
+        while realtime.wanted(ChannelName::Tickets, &private) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(15), settled)
+        .await
+        .expect("the run events stop being wanted");
+    // An event recorded with nobody following is history again; a new follower starts from the
+    // head and then gets the next event live.
+    record_run_event(&home, &checkout, "01ARZ3NDEKTSV4RRFFQ69G5FR5");
+    let mut refill = tokio_tungstenite::connect_async(scoped(&checkout))
+        .await
+        .unwrap()
+        .0;
+    hello(&mut refill, None, &[TOPIC]).await;
+    let head = next_run_events(&mut refill).await;
+    assert_eq!(
+        head["data"],
+        json!({"state": "ready", "cursor": 7}),
+        "{head}"
+    );
+    record_run_event(&home, &checkout, "01ARZ3NDEKTSV4RRFFQ69G5FR6");
+    let live = next_run_events(&mut refill).await;
+    assert_eq!(live["type"], "event", "{live}");
+    assert_eq!(live["data"]["after"], 7);
+    assert_eq!(
+        live["data"]["event"]["run_id"],
+        "01ARZ3NDEKTSV4RRFFQ69G5FR6"
+    );
 }

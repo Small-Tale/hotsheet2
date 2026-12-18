@@ -5,6 +5,8 @@ import { type Api, ApiHttpError } from '../api';
 import type { WorkspaceViewMode } from '../components/workspace-controls';
 import type { Project } from '../interactions/types';
 import type { OrchestrationTimeline } from '../orchestration-timeline';
+import type { RealtimeSubscriber } from '../realtime-channel';
+import { ORCHESTRATION_RUN_EVENTS_TOPIC } from '../realtime-protocol';
 import { demoTimeline } from '../ux-demo/orchestration-fixtures';
 import type { OrchestrationProjectViewMode } from '../workspace-view-memory';
 import {
@@ -408,6 +410,116 @@ describe('the selected run’s details (HS2-XM692S)', () => {
       [1, 'ci', 'pending'],
     ]);
     expect(read.gates?.map((row) => row.gate_id)).toEqual(['new', 'review']);
+  });
+});
+
+describe('run events on the tickets channel through the view (HS2-MV2YGD)', () => {
+  function setup() {
+    const project = { id: 'orch', name: 'orch', root: '/synthetic/orch', apiPath: '/api/orch' } as Project;
+    const viewMode = signal<WorkspaceViewMode>('orchestration');
+    const reads = { gates: 0, after: [] as Array<string | undefined>, since: [] as number[] };
+    const subscribers = new Map<string, RealtimeSubscriber>();
+    let seq = 0;
+    const channel = {
+      subscribe: (topic: string, subscriber: RealtimeSubscriber) => {
+        subscribers.set(topic, subscriber);
+        return () => subscribers.delete(topic);
+      },
+      topicAvailable: (topic: string) => topic === ORCHESTRATION_RUN_EVENTS_TOPIC,
+      onAvailableTopics: () => () => undefined,
+    };
+    const known: Record<string, unknown> = {
+      orchestrationTimeline: (_owner: string, after?: string) =>
+        after ? new Promise<never>(() => undefined) : Promise.resolve(demoTimeline('running')),
+      orchestrationRunGates: () => {
+        reads.gates += 1;
+        return Promise.resolve({ gates: [] });
+      },
+      orchestrationRunEvents: () => Promise.resolve({ entries: [] }),
+      orchestrationRunEventsAfter: (_checkout: string, _run: string, after?: string) => {
+        reads.after.push(after);
+        return after === undefined ? Promise.resolve({ entries: [], cursor: 4 }) : new Promise<never>(() => undefined);
+      },
+      orchestrationRunEventsSince: (_checkout: string, _run: string, after: number) => {
+        reads.since.push(after);
+        return Promise.resolve({ entries: [{ seq: 6, run_id: 'run-3' }], cursor: 6, gap: false, more: false });
+      },
+      orchestrationRun: () => Promise.resolve({ run_id: 'run-3' }),
+      orchestrationValidations: () => Promise.resolve([]),
+      orchestrationReadiness: () => Promise.resolve({}),
+      orchestrationSchedulerExplain: () => Promise.resolve({}),
+    };
+    const client = new Proxy(known, {
+      get: (target, key: string) => target[key] ?? (() => new Promise<never>(() => undefined)),
+    }) as unknown as Api;
+    const controller = createOrchestrationViewController({
+      project: () => project,
+      timelineChannel: () => channel,
+      viewMode,
+      fallbackViewMode: () => 'list',
+      orchestrationViewMode: signal<OrchestrationProjectViewMode>('orchestration'),
+      mobile: () => false,
+      confirm: () => Promise.resolve(false),
+      showToast: () => undefined,
+      openTicket: () => Promise.resolve(),
+      showPermissionRequest: () => Promise.resolve(),
+      openOrchestrationSettings: () => undefined,
+      persistWorkspacePreferences: () => undefined,
+      planner: { propose: () => Promise.resolve({ ok: false, reason: 'synthetic' }) } as never,
+      personId: () => 'person-1',
+      createClient: () => client,
+      orchestrationProject: () => true,
+    });
+    const runEvents = () => subscribers.get(ORCHESTRATION_RUN_EVENTS_TOPIC);
+    const push = (after: number, cursor: number, run: string) =>
+      runEvents()?.onEvent?.({
+        seq: ++seq,
+        topic: ORCHESTRATION_RUN_EVENTS_TOPIC,
+        data: { after, cursor, event: { seq: cursor, run_id: run, kind: 'lease' } },
+      });
+    return { controller, viewMode, reads, runEvents, push };
+  }
+
+  it('reads the selected card’s details again on each pushed event of its run, with no run-events long poll', async () => {
+    const t = setup();
+    await vi.waitFor(() => {
+      expect(t.controller.timeline.value).toBeDefined();
+    });
+    expect(t.runEvents()).toBeUndefined();
+    t.controller.select('step-3');
+    await vi.waitFor(() => {
+      expect(t.reads.gates).toBe(1);
+      expect(t.reads.after).toEqual([undefined]);
+    });
+    expect(t.runEvents()).toBeDefined();
+    await Promise.resolve();
+    t.push(4, 5, 'run-3');
+    await vi.waitFor(() => {
+      expect(t.reads.gates).toBe(2);
+    });
+    // Another run's event moves the cursor and reads nothing.
+    t.push(5, 6, 'run-other');
+    // A reset re-reads the run's events from the route and refreshes once for what it finds.
+    t.runEvents()?.onReset?.();
+    await vi.waitFor(() => {
+      expect(t.reads.since).toEqual([6]);
+      expect(t.reads.gates).toBe(3);
+    });
+    // Only the opening read: the channel carried every event.
+    expect(t.reads.after).toEqual([undefined]);
+    // Leaving the view ends the subscription; coming back follows again.
+    t.viewMode.value = 'list';
+    expect(t.runEvents()).toBeUndefined();
+    t.viewMode.value = 'orchestration';
+    await vi.waitFor(() => {
+      expect(t.controller.timeline.value).toBeDefined();
+    });
+    t.controller.select('step-3');
+    await vi.waitFor(() => {
+      expect(t.runEvents()).toBeDefined();
+    });
+    t.controller.dispose();
+    expect(t.runEvents()).toBeUndefined();
   });
 });
 

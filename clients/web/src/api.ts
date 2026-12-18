@@ -3049,6 +3049,19 @@ export class Api {
       { signal },
       false,
     );
+  /** HS2-MV2YGD: one run's events after a journal cursor, answered at once (the channel's catch-up read). */
+  orchestrationRunEventsSince = (checkout: string, run: string, after: number, signal?: AbortSignal) =>
+    this.parsed(
+      parseOrchestrationRecord,
+      `/checkouts/${encodeURIComponent(checkout)}/orchestration/run-events?${new URLSearchParams({
+        run,
+        after: String(after),
+        limit: '200',
+        wait_ms: '0',
+      })}`,
+      { signal },
+      false,
+    );
   /** One run's events (HS2-7QHWHJ), oldest first. */
   orchestrationRunEvents = (checkout: string, run: string) =>
     this.parsed(
