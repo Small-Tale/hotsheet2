@@ -25,6 +25,14 @@ export const BINARY_SUITES = [
   'src/remote-discovery-integration.test.ts',
 ];
 
+/**
+ * The `expect.poll` bound for the binary suites (HS2-H438BK). They poll state a real server
+ * writes after a background pass that runs git subprocesses, and on a busy host such a pass
+ * took up to about 3 s after its kick, past Vitest's 1 s default. A poll still returns as soon
+ * as the state matches; the bound only limits how long a broken expectation waits.
+ */
+export const BINARY_SUITE_POLL_TIMEOUT_MS = 20_000;
+
 /** Files the detector flags that never launch a real binary, with the reason. */
 export const NOT_BINARY_SUITES = {
   'src/migration-lock.test.ts': 'points HOTSHEET_MIGRATE_BIN at a missing path to assert the not-built error',

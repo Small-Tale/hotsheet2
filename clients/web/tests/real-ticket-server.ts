@@ -23,7 +23,9 @@ const fixtureCleanup = { recursive: true, force: true, maxRetries: 5, retryDelay
  */
 async function cliProcessesNaming(paths: readonly string[]): Promise<string[]> {
   if (process.platform === 'win32') return [];
-  const { stdout } = await execute('ps', ['-axww', '-o', 'pid=,args=']);
+  // HS2-H438BK: on a busy host the full command lines of concurrent builds passed Node's 1 MB
+  // default and `stop()` failed with "stdout maxBuffer length exceeded".
+  const { stdout } = await execute('ps', ['-axww', '-o', 'pid=,args='], { maxBuffer: 64 * 1024 * 1024 });
   return stdout
     .split('\n')
     .map((line) => line.trim())

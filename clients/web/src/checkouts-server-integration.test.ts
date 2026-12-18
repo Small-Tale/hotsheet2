@@ -190,6 +190,13 @@ it('HS2-E9R6SS pages unmerged repository files only in the conflicted view', asy
   }
 });
 
+// HS2-H438BK: on a busy host the conflict pass below finished up to about 3 s after its kick,
+// past Vitest's 1 s `expect.poll` default. The binaries project raises that bound.
+it('HS2-H438BK polls a live state past the 1 s expect.poll default', async () => {
+  const ready = Date.now() + 1500;
+  await expect.poll(() => Date.now() >= ready).toBe(true);
+});
+
 // The synthetic adapter is an executable Node script with a POSIX shebang.
 it.skipIf(process.platform === 'win32')(
   'HS2-WH9GD9 a real sync conflict prompts its existing primary session only once',
@@ -288,7 +295,12 @@ interrupt = false
           throw error;
         }
       };
-      type Health = { outcome?: string; last_attempt_at?: string; conflict_heads?: [string, string] };
+      type Health = {
+        outcome?: string;
+        attempt_started_at?: string;
+        last_attempt_at?: string;
+        conflict_heads?: [string, string];
+      };
       type Repair = { mode?: string; outcome?: string; session?: string; state?: string; ticket?: string };
       const readJson = async <T>(path: string): Promise<T | undefined> => {
         const value = await readOptional(path);
@@ -296,7 +308,20 @@ interrupt = false
       };
       const health = () => readJson<Health>(join(fixture.store, '.git', 'hotsheet-sync-health.json'));
       const repair = () => readJson<Repair>(join(fixture.store, '.git', 'hotsheet-sync-ai.json'));
-      const kick = () => fixture.request('/sync/kick', 'POST', { store: fixture.store });
+      // HS2-H438BK: a kick that arrives while a pass runs is queued for the next pass, so the outcome
+      // a kick produced is the one recorded by a pass that started after it. The record's
+      // `attempt_started_at` is later than `last_attempt_at` while a pass runs, so this also waits
+      // until no pass is running before the test changes the store's Git state by hand.
+      const kick = async () => {
+        const kickedAt = Date.now();
+        await fixture.request('/sync/kick', 'POST', { store: fixture.store });
+        return async () => {
+          const value = await health();
+          const started = Date.parse(value?.attempt_started_at ?? '');
+          const finished = Date.parse(value?.last_attempt_at ?? '');
+          return started >= kickedAt && finished >= started ? value?.outcome : undefined;
+        };
+      };
       const terminalIds = async () =>
         (await fixture.request<{ id: string }[]>('/terminals')).map(({ id }) => id).sort();
       const git = async (cwd: string, ...args: string[]) =>
@@ -315,8 +340,7 @@ interrupt = false
       expect(await readOptional(join(records, 'older.jsonl'))).toBe('');
       expect(await readOptional(join(records, 'younger.jsonl'))).toBe('');
 
-      await kick();
-      await expect.poll(async () => (await health())?.outcome).toMatch(/^(synced|up_to_date)$/u);
+      await expect.poll(await kick()).toMatch(/^(synced|up_to_date)$/u);
       const healthy = await health();
       const remote = join(fixture.root, '..', 'remote.git');
       const peer = join(fixture.root, '..', 'peer');
@@ -329,8 +353,7 @@ interrupt = false
       await writeFile(join(fixture.store, storeFile), 'Synthetic local edit.\n');
       await git(fixture.store, 'commit', '-qam', 'Synthetic local edit');
 
-      await kick();
-      await expect.poll(async () => (await health())?.outcome).toBe('conflict');
+      await expect.poll(await kick()).toBe('conflict');
       await expect.poll(repair).toMatchObject({
         mode: 'session',
         outcome: 'session_asked',
@@ -344,19 +367,10 @@ interrupt = false
       const ask = await repair();
       expect(ask?.ticket).toBeTruthy();
 
-      let completedAt = conflict?.last_attempt_at;
       // The next pass cannot start until the preceding pass finishes its synchronous adapter check.
       for (let retry = 0; retry < 2; retry += 1) {
-        await kick();
-        await expect
-          .poll(async () => {
-            const value = await health();
-            return value?.outcome === 'conflict' && !!value.last_attempt_at && value.last_attempt_at !== completedAt;
-          })
-          .toBe(true);
-        const pass = await health();
-        expect(pass?.conflict_heads?.[1]).toBe(upstream);
-        completedAt = pass?.last_attempt_at;
+        await expect.poll(await kick()).toBe('conflict');
+        expect((await health())?.conflict_heads?.[1]).toBe(upstream);
       }
       expect(await repair()).toEqual(ask);
       const adapterLog = (await readOptional(join(records, 'older.jsonl')))
@@ -381,7 +395,8 @@ interrupt = false
       await fixture.stop();
     }
   },
-  30_000,
+  // Five polls of sequential server passes, each bounded by the binaries project (HS2-H438BK).
+  120_000,
 );
 
 describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)', () => {

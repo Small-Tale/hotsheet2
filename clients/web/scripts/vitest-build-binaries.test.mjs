@@ -17,7 +17,12 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { cargoDebugBinary, cargoExecutableName } from './cargo-debug-binary.mjs';
-import { BINARY_SUITES, launchesTestBinaries, NOT_BINARY_SUITES } from './vitest-binary-suites.mjs';
+import {
+  BINARY_SUITE_POLL_TIMEOUT_MS,
+  BINARY_SUITES,
+  launchesTestBinaries,
+  NOT_BINARY_SUITES,
+} from './vitest-binary-suites.mjs';
 import {
   binariesAreFresh,
   BUILD_INPUTS,
@@ -132,6 +137,14 @@ describe('binary suite list (HS2-3PX1E4)', () => {
   it('names only files that exist', () => {
     for (const file of [...BINARY_SUITES, ...Object.keys(NOT_BINARY_SUITES)])
       expect(existsSync(join(webRoot, file)), file).toBe(true);
+  });
+
+  it('HS2-H438BK gives the binaries project a load-tolerant expect.poll bound', () => {
+    expect(BINARY_SUITE_POLL_TIMEOUT_MS).toBeGreaterThanOrEqual(10_000);
+    const config = readFileSync(join(webRoot, 'vitest.config.ts'), 'utf8');
+    const start = config.indexOf("name: 'binaries'");
+    const project = config.slice(start, config.indexOf('sequence:', start));
+    expect(project).toContain('expect: { poll: { timeout: BINARY_SUITE_POLL_TIMEOUT_MS } }');
   });
 
   it('detects a launch only alongside a binary reference', () => {

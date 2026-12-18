@@ -12,7 +12,7 @@ import {
   isolateMachineHome,
   isolateNativeSecrets,
 } from './scripts/test-ai-tool-isolation.mjs';
-import { BINARY_SUITES } from './scripts/vitest-binary-suites.mjs';
+import { BINARY_SUITE_POLL_TIMEOUT_MS, BINARY_SUITES } from './scripts/vitest-binary-suites.mjs';
 
 // Before any worker starts: spawned servers and CLIs never run installed AI tools (HS2-F6R2HQ).
 isolateAiToolProbes();
@@ -103,6 +103,8 @@ export default defineConfig({
           name: 'binaries',
           include: BINARY_SUITES,
           globalSetup: ['./scripts/vitest-build-binaries.mjs'],
+          // Real servers finish a pass seconds after a kick on a busy host (HS2-H438BK).
+          expect: { poll: { timeout: BINARY_SUITE_POLL_TIMEOUT_MS } },
           sequence: { groupOrder: 1 },
         },
       },
