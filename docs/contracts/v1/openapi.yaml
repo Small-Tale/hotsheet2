@@ -40617,6 +40617,13 @@ components:
           description:
             Codex account token activity, separate from subscription allowance and session context (HS2-R9N7D0).
           $ref: '#/components/schemas/ProviderAccountTokenActivity'
+        scope:
+          description:
+            Omitted for an account reading. `session` is the newest bound provider session's allowance windows, such as
+            a Claude Code status line, with the account label `session`; no verified binding names its account, so it is
+            never an account-wide reading (HS2-6Q98HJ).
+          type: string
+          enum: [account, session]
     ProviderAccountTokenActivity:
       type: object
       required: [availability, observed_at_ms, summary, daily_usage_buckets]

@@ -120,7 +120,30 @@ pub struct ProviderAccountUsage {
     pub subscription: SubscriptionAllowance,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_activity: Option<account_activity::AccountTokenActivity>,
+    /// What the reading covers. Omitted for an account reading.
+    #[serde(default, skip_serializing_if = "UsageScope::is_account")]
+    pub scope: UsageScope,
 }
+
+/// HS2-6Q98HJ: a `session` reading is the newest observation from one bound provider session,
+/// such as a Claude Code status line. No verified account binding establishes which account it
+/// belongs to, so it is never presented as an account-wide reading (HS2-YF1NRT, HS2-62M866).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UsageScope {
+    #[default]
+    Account,
+    Session,
+}
+
+impl UsageScope {
+    pub fn is_account(&self) -> bool {
+        *self == Self::Account
+    }
+}
+
+/// HS2-6Q98HJ: the account label of a session-scoped reading. It is not a binding label.
+pub const SESSION_ACCOUNT: &str = "session";
 
 impl ProviderAccountUsage {
     /// Evaluate freshness at snapshot time, without changing the stored observation.

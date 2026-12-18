@@ -32,7 +32,7 @@ import { projectScopedServerPath } from '../src/project-bridge';
 import { TOAST_MIN_MS } from '../src/toast-lifetime';
 import { hostHealthFixture } from '../src/ux-demo/host-health-fixtures';
 import { glanceScenario } from '../src/ux-demo/live-state-fixtures';
-import { edgeAllowances, normalAllowances } from '../src/ux-demo/provider-allowance-fixtures';
+import { edgeAllowances, normalAllowances, sessionAllowances } from '../src/ux-demo/provider-allowance-fixtures';
 import { appRequests } from './app-requests';
 import { clearClipboardText, grantClipboardAccess, readClipboardText } from './clipboard-text';
 import { captureDialogAcrossWidths } from './dialog-surface-captures';
@@ -31958,6 +31958,42 @@ test('HS2-DWH09K shows AI allowances on Host Stats and rereads them only on prov
     socket.send(JSON.stringify({ cursor: 102, store: '', kind: 'host_health', id: 'snapshot', slug: 'normal' }));
   await page.waitForTimeout(500);
   expect(reads).toBe(baseline + 1);
+
+  // HS2-6Q98HJ: a bound Claude Code session reports its status line; the server names only the provider
+  // in `provider_usage`, and the one reread shows that session's windows with resets as its own card.
+  usage = sessionAllowances(Date.now());
+  for (const socket of sockets)
+    socket.send(JSON.stringify({ cursor: 103, store: '', kind: 'provider_usage', id: 'claude', slug: '' }));
+  const session = summary.getByRole('region', { name: 'Claude Code · latest session' });
+  await expect(session).toBeVisible();
+  await expect.poll(() => reads).toBe(baseline + 2);
+  await expect(name('claude_code/five_hour')).toHaveText('5h');
+  await expect(when('claude_code/five_hour')).toHaveText(/^Resets /u);
+  await expect(bar('claude_code/five_hour').getByRole('progressbar')).toHaveJSProperty('value', 73);
+  await expect(name('claude_code/seven_day')).toHaveText('Weekly');
+  await expect(when('claude_code/seven_day')).toHaveText(/^Resets /u);
+  await expect(bar('claude_code/seven_day').getByRole('progressbar')).toHaveJSProperty('value', 21);
+  await expect(unsupported).toHaveCount(0);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1440, 1024, 390, 1440]) {
+      await showProjectSidebarAt(page, width);
+      await section.scrollIntoViewIfNeeded();
+      expect(await section.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+      await expectAllowanceWindowLayout(summary);
+      await expectProviderCards(summary);
+      await section.screenshot({ path: `target/visual-captures/hs2-6q98hj-session-${scheme}-${width}.png` });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  // The session ends: no bound session reports, so Claude Code reads "Not reported", never zero.
+  usage = sessionAllowances(Date.now(), false);
+  for (const socket of sockets)
+    socket.send(JSON.stringify({ cursor: 104, store: '', kind: 'provider_usage', id: 'claude', slug: '' }));
+  await expect(summary.getByLabel('Claude Code · latest session: Not reported')).toBeVisible();
+  await expect.poll(() => reads).toBe(baseline + 3);
+  await expect(bar('claude_code/five_hour')).toHaveCount(0);
+  await section.screenshot({ path: 'target/visual-captures/hs2-6q98hj-not-reported-light-1440.png' });
 });
 
 /**

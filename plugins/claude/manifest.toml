@@ -118,6 +118,11 @@ mechanism = "claude-inbox"
 # UsageEvent (docs/14, HS2-TJ8FGR). `source` selects the `claude_result_usage` parser.
 source = "claude-usage"
 
+[provider_usage]
+# HS2-6Q98HJ: the 5-hour and weekly windows of a bound session's status line (HS2-B93V1H),
+# shown on the host snapshot as session-scoped, never as an account reading.
+subscription = "session_status_line"
+
 [capacity]
 # Limit signals the host observes from Claude (docs/05 §5.3, docs/26 §26.11, HS2-AHG7HW).
 # The StopFailure hook reports both rate and usage limits as `rate_limit`, and the message

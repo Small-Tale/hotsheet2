@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { BYTE_RATE_TEMPLATE, type HostHardwareRow } from '../host-hardware-readings';
 import { allowanceProviders, allowanceSummary } from '../provider-allowances';
 import { hostGaugeDemoReadings, unsupportedMemoryBandwidthDemoReadings } from '../ux-demo/host-gauge-fixtures';
-import { edgeAllowances, normalAllowances } from '../ux-demo/provider-allowance-fixtures';
+import { edgeAllowances, normalAllowances, sessionAllowances } from '../ux-demo/provider-allowance-fixtures';
 import { AiAllowanceSummary } from './ai-allowance-summary';
 import { activeNetworkDevices, hostReportFreshness, HostStatsPage, NETWORK_KIND_ICONS } from './host-stats-page';
 
@@ -433,6 +433,19 @@ describe('AI allowances on Host Stats (HS2-DWH09K)', () => {
     // An unnamed window shows only its reset.
     expect(edge.match(/data-allowance-name=""/gu)).toHaveLength(2);
     expect(edge.match(/data-allowance-when=""/gu)).toHaveLength(3);
+  });
+
+  it('shows the newest Claude Code session windows as their own card, and "Not reported" before one (HS2-6Q98HJ)', () => {
+    const markup = String(AiAllowanceSummary(allowanceSummary(sessionAllowances(now), now, 'en-US')));
+    expect(markup).toContain('aria-label="Claude Code · latest session"');
+    expect(markup).toContain('data-allowance-window="claude_code/five_hour"');
+    expect(markup).toContain('aria-label="5h · resets 2:00 PM"');
+    expect(markup).toContain('data-allowance-window="claude_code/seven_day"');
+    expect(markup).not.toContain('data-allowance-unsupported');
+    const none = String(AiAllowanceSummary(allowanceSummary(sessionAllowances(now, false), now, 'en-US')));
+    expect(none).toContain('aria-label="Claude Code · latest session: Not reported"');
+    expect(none).not.toContain('claude_code/');
+    expect(none).not.toMatch(/[^0-9]0% left/u);
   });
 
   it('frames each provider account as its own named card, with no shared frame (HS2-SV0JQ9)', () => {

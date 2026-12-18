@@ -1659,6 +1659,18 @@ disk and network activity and confirm the readings move. Turn Live activity off 
 fourth dot disappears and Completion shows; turn it on again and Host Stats returns. Reload on Host
 Stats and confirm it comes back.
 
+### Claude Code session allowances on Host Stats (HS2-6Q98HJ)
+
+Configure the `hotsheet-cli claude-status-line` wrapper (see
+[Claude Code session usage](host-health.md#claude-code-session-usage)) and open a Hot Sheet
+terminal running Claude Code. Before its first response, Host Stats' AI Allowances shows
+"Claude Code · latest session" reading "Not reported", and no "Not supported" footer names
+Claude Code. Send one short prompt: without reloading, the card shows 5h and Weekly bars with
+"Resets …" matching Claude Code's own `/usage`. Close the terminal: the card returns to "Not
+reported". With two Claude terminals, the card follows whichever reported last. Do not copy the
+account's figures into tickets or captures. This stays manual because a real status line needs
+a signed-in Claude Code session and a model turn.
+
 ### Largest growing directory on a real host (HS2-KK02QB)
 
 Run a packaged or release server with the host health sampler on and a registered checkout that

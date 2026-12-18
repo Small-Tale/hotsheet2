@@ -17,6 +17,16 @@ export function AiAllowanceSummaryDemo() {
       >
         <AiAllowanceSummary {...demoAllowances('edge')} />
       </CatalogExample>
+      <CatalogExample
+        label="Claude Code Session Windows"
+        note="The newest bound Claude Code session's status-line windows, named apart from any account (HS2-6Q98HJ)."
+        viewport={{ width: 'sidebar' }}
+      >
+        <AiAllowanceSummary {...demoAllowances('session')} />
+      </CatalogExample>
+      <CatalogExample label="No Claude Code Session Reported" viewport={{ width: 'sidebar' }}>
+        <AiAllowanceSummary {...demoAllowances('session-unreported')} />
+      </CatalogExample>
       <CatalogExample label="Only Unsupported Providers" viewport={{ width: 'sidebar' }}>
         <AiAllowanceSummary providers={[]} unsupported={['Claude Code', 'Opencode', 'Grok']} />
       </CatalogExample>

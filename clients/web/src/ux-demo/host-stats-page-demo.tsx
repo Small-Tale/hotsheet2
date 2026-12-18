@@ -11,12 +11,20 @@ import {
   unsupportedMemoryBandwidthDemoReadings,
 } from './host-gauge-fixtures';
 import { DEMO_HOST_CALLOUTS, DemoFrame, projectSidebarLiveSummary } from './project-sidebar-demo';
-import { edgeAllowances, normalAllowances } from './provider-allowance-fixtures';
+import { edgeAllowances, normalAllowances, sessionAllowances } from './provider-allowance-fixtures';
+
+const DEMO_SNAPSHOTS = {
+  normal: normalAllowances,
+  edge: edgeAllowances,
+  // HS2-6Q98HJ: Claude Code's newest bound session reading, and before any session has reported.
+  session: (now: number) => sessionAllowances(now),
+  'session-unreported': (now: number) => sessionAllowances(now, false),
+};
 
 /** HS2-DWH09K: synthetic allowance rows read at the demo's render time. */
-export const demoAllowances = (scenario: 'normal' | 'edge') => {
+export const demoAllowances = (scenario: keyof typeof DEMO_SNAPSHOTS) => {
   const now = Date.now();
-  return allowanceSummary((scenario === 'normal' ? normalAllowances : edgeAllowances)(now), now);
+  return allowanceSummary(DEMO_SNAPSHOTS[scenario](now), now);
 };
 
 const GIB = 1024 ** 3;

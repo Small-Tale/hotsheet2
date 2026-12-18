@@ -446,7 +446,7 @@ pub(crate) fn stop_codex_session_watch(state: &AppState, id: &str) {
             .get(id)
             .is_some_and(|connection| connection.session_id.is_some())
         {
-            state.terminal_provider_usage.forget(id);
+            super::provider_usage::forget(state, id);
         }
     }
     drop(removed);

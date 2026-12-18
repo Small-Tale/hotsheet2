@@ -1032,7 +1032,7 @@ pub(crate) async fn connect_terminal_ai(
             || !restored_kept(),
             |previous| previous.agent != agent || previous.session_id != watch_session,
         ) {
-            state.terminal_provider_usage.forget(&id);
+            super::provider_usage::forget(&state, &id);
         }
         previous.is_none_or(|previous| previous.agent != agent)
     };
@@ -1186,7 +1186,7 @@ fn forget_terminal_ai_connection_if(
         return None;
     }
     let removed = connections.remove(id).is_some();
-    state.terminal_provider_usage.forget(id);
+    super::provider_usage::forget(state, id);
     drop(connections);
     super::codex_watch::stop_codex_session_watch(state, id);
     super::claude_usage::forget_claude_turn(state, id);

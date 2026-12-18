@@ -28,11 +28,18 @@ export interface AllowanceBucket {
   credits: AllowanceCredits | null;
 }
 
+/**
+ * HS2-6Q98HJ: what a reading covers. The server omits it for an account reading; `session` is the
+ * newest bound provider session's windows (Claude Code's status line), never an account-wide reading.
+ */
+export type UsageScope = 'account' | 'session';
+
 export interface ProviderAccountUsage {
   provider: string;
   account: string;
   availability: UsageAvailability;
   subscription: { buckets: Record<string, AllowanceBucket> };
+  scope?: UsageScope;
 }
 
 export interface ProviderUsageSnapshot {
@@ -73,6 +80,7 @@ function isCredits(value: unknown): value is AllowanceCredits | null {
 function isAccount(value: unknown): value is ProviderAccountUsage {
   if (!isRecord(value) || typeof value.provider !== 'string' || typeof value.account !== 'string') return false;
   if (!AVAILABILITY.includes(value.availability as string) || !isRecord(value.subscription)) return false;
+  if (!(value.scope === undefined || value.scope === 'account' || value.scope === 'session')) return false;
   const buckets = value.subscription.buckets;
   return (
     isRecord(buckets) &&
@@ -281,15 +289,21 @@ function creditsDetail(credits: AllowanceCredits | null): string | undefined {
   return credits.has_credits ? undefined : 'No credits';
 }
 
+/** HS2-6Q98HJ: the name of a session-scoped reading, which no verified binding ties to an account. */
+export const SESSION_READING_NAME = 'latest session';
+
 const accountName = (account: ProviderAccountUsage) =>
-  account.account && account.account !== 'default'
-    ? `${providerName(account.provider)} · ${account.account}`
-    : providerName(account.provider);
+  account.scope === 'session'
+    ? `${providerName(account.provider)} · ${SESSION_READING_NAME}`
+    : account.account && account.account !== 'default'
+      ? `${providerName(account.provider)} · ${account.account}`
+      : providerName(account.provider);
 
 /**
  * Every account of the snapshot as provider rows, each window shortest first. An account without a
  * window percent says why: unavailable, a credit balance, or "Not reported". An account whose provider
- * does not support usage reading has no row; the footer names it (HS2-1QZ8BK).
+ * does not support usage reading has no row; the footer names it (HS2-1QZ8BK). A session-scoped reading
+ * that no bound session has reported reads "Not reported", never zero (HS2-6Q98HJ).
  */
 export function allowanceProviders(
   snapshot: ProviderUsageSnapshot,
@@ -301,7 +315,8 @@ export function allowanceProviders(
     .map((account) => {
       const name = accountName(account);
       const key = JSON.stringify([account.provider, account.account]);
-      if (account.availability === 'unavailable') return { key, name, windows: [], detail: 'Unavailable' };
+      if (account.availability === 'unavailable')
+        return { key, name, windows: [], detail: account.scope === 'session' ? 'Not reported' : 'Unavailable' };
       const buckets = Object.entries(account.subscription.buckets);
       const showBucket = buckets.length > 1;
       const windows = buckets

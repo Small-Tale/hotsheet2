@@ -1689,7 +1689,10 @@ The optional **`[provider_usage]`** declaration selects a read-only subscription
 source (HS2-81BSTR). `subscription = "codex_app_server"` requires an App Server drive and
 uses the current profile's authenticated `account/rateLimits/read` snapshot and sparse
 `account/rateLimits/updated` notifications. `subscription = "antigravity_usage"` requires
-the typed `usage_query_args` and reads the compatible quota buckets once. Undeclared tools
+the typed `usage_query_args` and reads the compatible quota buckets once.
+`subscription = "session_status_line"` needs no drive: the host reads nothing itself, and a
+bound session's status-line reports (HS2-B93V1H) supply the windows as a session-scoped
+reading (HS2-6Q98HJ, [host health](host-health.md)). Claude Code declares it. Undeclared tools
 report unsupported subscription observations. These readings leave scheduling, limit
 signals, and recovery decisions in `[capacity]`.
 

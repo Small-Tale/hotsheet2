@@ -1,6 +1,6 @@
 //! Passive provider measurements on one live Hot Sheet terminal (HS2-B93V1H).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use axum::{
@@ -18,13 +18,55 @@ use crate::{AppState, ChangeEvent, api_error::ApiError, routes::auth::Caller};
 
 #[derive(Default)]
 pub(crate) struct TerminalProviderUsage {
-    observations: Mutex<HashMap<String, SessionUsageObservation>>,
+    observations: Mutex<HashMap<String, SessionReading>>,
+}
+
+/// One terminal's latest observation and the provider of the session that reported it.
+#[derive(Clone)]
+struct SessionReading {
+    provider: String,
+    observation: SessionUsageObservation,
+}
+
+impl SessionReading {
+    /// HS2-6Q98HJ: whether this reading takes part in the host snapshot's session allowances.
+    fn has_allowance(&self) -> bool {
+        !self.observation.subscription.is_empty()
+    }
 }
 
 impl TerminalProviderUsage {
-    /// Called with the terminal connection lock held, before its binding changes are visible.
-    pub(crate) fn forget(&self, terminal_id: &str) {
-        self.observations.lock_or_recover().remove(terminal_id);
+    /// HS2-6Q98HJ: per provider, the newest bound session observation that carries allowance
+    /// windows. Every stored reading belongs to the terminal's current registered session:
+    /// a binding change or the terminal's end forgets it first.
+    pub(crate) fn newest_session_allowances(&self) -> BTreeMap<String, SessionUsageObservation> {
+        let mut newest = BTreeMap::<String, SessionUsageObservation>::new();
+        for reading in self.observations.lock_or_recover().values() {
+            if !reading.has_allowance() {
+                continue;
+            }
+            if newest
+                .get(&reading.provider)
+                .is_none_or(|current| current.observed_at_ms < reading.observation.observed_at_ms)
+            {
+                newest.insert(reading.provider.clone(), reading.observation.clone());
+            }
+        }
+        newest
+    }
+}
+
+/// Forget terminal `terminal_id`'s reading. Called with the terminal connection lock held,
+/// before its binding changes are visible. A forgotten allowance changes the host snapshot,
+/// so its provider's `provider_usage` event follows (HS2-6Q98HJ).
+pub(crate) fn forget(state: &AppState, terminal_id: &str) {
+    let removed = state
+        .terminal_provider_usage
+        .observations
+        .lock_or_recover()
+        .remove(terminal_id);
+    if let Some(reading) = removed.filter(SessionReading::has_allowance) {
+        crate::provider_usage::emit(state, &reading.provider);
     }
 }
 
@@ -52,7 +94,7 @@ pub(crate) async fn read_terminal_provider_usage(
         .observations
         .lock_or_recover()
         .get(&id)
-        .cloned();
+        .map(|reading| reading.observation.clone());
     if let Some(observation) = &mut observation {
         observation.refresh_availability(now);
     }
@@ -106,6 +148,7 @@ pub(crate) fn record_session_usage(
     if observation.observed_at_ms > now || observation.observed_at_ms == 0 {
         return false;
     }
+    let allowance_changed;
     {
         let connections = state.terminal_ai_connections.lock_or_recover();
         let started_ms = match connections
@@ -137,13 +180,21 @@ pub(crate) fn record_session_usage(
         let mut observations = state.terminal_provider_usage.observations.lock_or_recover();
         // A later record with the same millisecond replaces the earlier one: callers deliver a
         // source's records in order (HS2-1F2YAB). Only a strictly older reading is ignored.
-        if observations
-            .get(terminal_id)
-            .is_some_and(|previous| previous.observed_at_ms > observation.observed_at_ms)
-        {
+        if observations.get(terminal_id).is_some_and(|previous| {
+            previous.observation.observed_at_ms > observation.observed_at_ms
+        }) {
             return true;
         }
-        observations.insert(terminal_id.to_owned(), observation);
+        let reading = SessionReading {
+            provider: provider.to_owned(),
+            observation,
+        };
+        // HS2-6Q98HJ: an allowance reported or replaced can change the host snapshot.
+        allowance_changed = reading.has_allowance()
+            || observations
+                .get(terminal_id)
+                .is_some_and(SessionReading::has_allowance);
+        observations.insert(terminal_id.to_owned(), reading);
     }
     state.emit(ChangeEvent {
         cursor: None,
@@ -158,6 +209,9 @@ pub(crate) fn record_session_usage(
         live: None,
         milestone: None,
     });
+    if allowance_changed {
+        crate::provider_usage::emit(state, provider);
+    }
     true
 }
 
@@ -666,6 +720,224 @@ mod tests {
         );
     }
 
+    /// A Claude Code status line in the documented shape (`rate_limits.five_hour` and
+    /// `seven_day` with `used_percentage` and `resets_at` in Unix seconds, as parsed by
+    /// `hotsheet_aitools::claude_status_line`), with synthetic values and identifiers.
+    fn windows_report(session: &str, five_hour_used: u64, weekly_used: u64, at: u64) -> Value {
+        let resets = at / 1000 + 3600;
+        let input = json!({
+            "session_id": session, "session_name": "never publish",
+            "account": "synthetic-account-private",
+            "context_window": {"context_window_size": 200000, "used_percentage": 12},
+            "rate_limits": {
+                "five_hour": {"used_percentage": five_hour_used, "resets_at": resets},
+                "seven_day": {"used_percentage": weekly_used, "resets_at": resets + 86_400}
+            }
+        });
+        serde_json::to_value(parse_status_line(input.to_string().as_bytes(), at).unwrap()).unwrap()
+    }
+
+    /// HS2-6Q98HJ: the host snapshot carries the newest bound Claude Code session's windows as
+    /// a session-scoped reading, refreshed only through `provider_usage` events. A context-only
+    /// report keeps another session's windows; a rebind, the terminal's end, and the reading's
+    /// age each take effect; native identifiers and context never reach the host snapshot.
+    #[tokio::test]
+    async fn hs2_6q98hj_host_snapshot_carries_the_newest_bound_claude_session_windows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = FsStore::init(tmp.path().join("tickets"), &StoreMetadata::new("HS")).unwrap();
+        let state = AppState::new(store, "synthetic-secret".into())
+            .unwrap()
+            .with_machine_home(tmp.path().join("machine"));
+        let router = crate::app(state.clone());
+        crate::provider_usage::record_session_base(&state, "claude");
+        let host = || {
+            let router = router.clone();
+            async move {
+                let snapshot = json_body(
+                    request(
+                        &router,
+                        "GET",
+                        "/host-health/provider-usage",
+                        Value::Null,
+                        true,
+                    )
+                    .await,
+                )
+                .await;
+                let claude = snapshot["accounts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|account| account["provider"] == "claude")
+                    .cloned()
+                    .unwrap();
+                (snapshot, claude)
+            }
+        };
+        // No bound session has reported: session-scoped, unavailable, no windows.
+        let (_, base) = host().await;
+        assert_eq!(base["scope"], "session");
+        assert_eq!(base["account"], "session");
+        assert_eq!(base["availability"], "unavailable");
+        assert_eq!(base["subscription"]["buckets"], json!({}));
+
+        let connected = OffsetDateTime::now_utc() - time::Duration::minutes(30);
+        for (id, session) in [
+            ("terminal-a", "synthetic-native-a"),
+            ("terminal-b", "synthetic-native-b"),
+        ] {
+            let path = "/terminals";
+            let body = json!({"command":"cat","id":id});
+            assert!(
+                request(&router, "POST", path, body, true)
+                    .await
+                    .status()
+                    .is_success()
+            );
+            let path = format!("/terminals/{id}/ai-connection");
+            let body = json!({"agent":"claude","session_id":session});
+            let status = request(&router, "POST", &path, body, true).await.status();
+            assert_eq!(status, StatusCode::NO_CONTENT);
+            state
+                .terminal_ai_connections
+                .lock_or_recover()
+                .get_mut(id)
+                .unwrap()
+                .at = connected.format(&Rfc3339).unwrap();
+        }
+        let mut events = state.events.subscribe();
+        let drain = |events: &mut tokio::sync::broadcast::Receiver<ChangeEvent>| {
+            let mut kinds = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                assert!(event.message.is_none());
+                kinds.push((event.kind, event.id));
+            }
+            kinds
+        };
+        let host_event = ("provider_usage".to_owned(), "claude".to_owned());
+        let now = time_ms(OffsetDateTime::now_utc());
+        let post = |id: &'static str, body: Value| {
+            let router = router.clone();
+            async move {
+                let path = format!("/terminals/{id}/provider-usage");
+                request(&router, "POST", &path, body, true).await.status()
+            }
+        };
+
+        let report_a = windows_report("synthetic-native-a", 30, 60, now - 2000);
+        assert_eq!(post("terminal-a", report_a).await, StatusCode::NO_CONTENT);
+        assert!(drain(&mut events).contains(&host_event));
+        let (snapshot, claude) = host().await;
+        assert_eq!(claude["scope"], "session");
+        assert_eq!(claude["account"], "session");
+        assert_eq!(claude["availability"], "available");
+        let windows = &claude["subscription"]["buckets"]["claude_code"]["windows"];
+        assert_eq!(windows["five_hour"]["percent_remaining"], 70.0);
+        assert_eq!(windows["five_hour"]["duration_minutes"], 300);
+        assert_eq!(
+            windows["five_hour"]["resets_at_ms"],
+            ((now - 2000) / 1000 + 3600) * 1000
+        );
+        assert_eq!(windows["seven_day"]["percent_remaining"], 40.0);
+        assert_eq!(windows["seven_day"]["duration_minutes"], 10_080);
+        let raw = snapshot.to_string();
+        for private in [
+            "synthetic-native-",
+            "never publish",
+            "synthetic-account-",
+            "terminal-a",
+            "context",
+        ] {
+            assert!(
+                !raw.contains(private),
+                "{private} reached the host snapshot"
+            );
+        }
+
+        // A newer context-only report (before Claude's first response) keeps A's windows and
+        // leaves the host snapshot, and its event, alone.
+        let context_only = json!({
+            "session_id": "synthetic-native-b",
+            "context_window": {"context_window_size": 200000, "used_percentage": 20}
+        });
+        let context_only = serde_json::to_value(
+            parse_status_line(context_only.to_string().as_bytes(), now - 1500).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            post("terminal-b", context_only).await,
+            StatusCode::NO_CONTENT
+        );
+        assert!(!drain(&mut events).contains(&host_event));
+        let (_, claude) = host().await;
+        let windows = &claude["subscription"]["buckets"]["claude_code"]["windows"];
+        assert_eq!(windows["five_hour"]["percent_remaining"], 70.0);
+
+        // The newest session with windows wins; an older one does not.
+        let report_b = windows_report("synthetic-native-b", 55, 80, now - 1000);
+        assert_eq!(post("terminal-b", report_b).await, StatusCode::NO_CONTENT);
+        assert!(drain(&mut events).contains(&host_event));
+        let (_, claude) = host().await;
+        let windows = &claude["subscription"]["buckets"]["claude_code"]["windows"];
+        assert_eq!(windows["five_hour"]["percent_remaining"], 45.0);
+        let delayed = windows_report("synthetic-native-a", 1, 1, now - 3000);
+        assert_eq!(post("terminal-a", delayed).await, StatusCode::NO_CONTENT);
+        let (_, claude) = host().await;
+        let windows = &claude["subscription"]["buckets"]["claude_code"]["windows"];
+        assert_eq!(windows["five_hour"]["percent_remaining"], 45.0);
+
+        // B's rebind forgets its reading: A's windows return, and readers are told.
+        let path = "/terminals/terminal-b/ai-connection";
+        let body = json!({"agent":"claude","session_id":"synthetic-replacement"});
+        assert_eq!(
+            request(&router, "POST", path, body, true).await.status(),
+            StatusCode::NO_CONTENT
+        );
+        assert!(drain(&mut events).contains(&host_event));
+        let (_, claude) = host().await;
+        let windows = &claude["subscription"]["buckets"]["claude_code"]["windows"];
+        assert_eq!(windows["five_hour"]["percent_remaining"], 70.0);
+        // The old session's late report is refused and changes nothing.
+        let late = windows_report("synthetic-native-b", 99, 99, now);
+        assert_eq!(post("terminal-b", late).await, StatusCode::NOT_FOUND);
+        assert!(!drain(&mut events).contains(&host_event));
+
+        // A's end leaves no reporting session: the reading is unavailable again, never zero.
+        let path = "/terminals/terminal-a";
+        assert!(
+            request(&router, "DELETE", path, Value::Null, true)
+                .await
+                .status()
+                .is_success()
+        );
+        assert!(drain(&mut events).contains(&host_event));
+        let (_, claude) = host().await;
+        assert_eq!(claude["availability"], "unavailable");
+        assert_eq!(claude["subscription"]["buckets"], json!({}));
+
+        // A reading older than the freshness window is stale, with its windows kept.
+        state
+            .terminal_ai_connections
+            .lock_or_recover()
+            .get_mut("terminal-b")
+            .unwrap()
+            .at = connected.format(&Rfc3339).unwrap();
+        let aged = windows_report("synthetic-replacement", 10, 20, now - 20 * 60 * 1000);
+        assert_eq!(post("terminal-b", aged).await, StatusCode::NO_CONTENT);
+        let (_, claude) = host().await;
+        assert_eq!(claude["availability"], "stale");
+        let windows = &claude["subscription"]["buckets"]["claude_code"]["windows"];
+        assert_eq!(windows["five_hour"]["availability"], "stale");
+        assert_eq!(windows["five_hour"]["percent_remaining"], 90.0);
+        let path = "/terminals/terminal-b";
+        assert!(
+            request(&router, "DELETE", path, Value::Null, true)
+                .await
+                .status()
+                .is_success()
+        );
+    }
+
     #[tokio::test]
     async fn hs2_b93v1h_terminal_route_binds_the_exact_session_and_ignores_delayed_updates() {
         let tmp = tempfile::tempdir().unwrap();
@@ -749,6 +1021,12 @@ mod tests {
             ("terminal_provider_usage", "terminal-a")
         );
         assert!(event.message.is_none());
+        // HS2-6Q98HJ: its five-hour window changes the host snapshot, named only by provider.
+        let event = events.try_recv().unwrap();
+        assert_eq!(
+            (event.kind.as_str(), event.id.as_str()),
+            ("provider_usage", "claude")
+        );
         let delayed = report("synthetic-native-a", 12, at - 1);
         assert_eq!(
             request(&router, "POST", endpoint, delayed, true)

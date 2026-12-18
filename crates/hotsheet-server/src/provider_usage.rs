@@ -16,8 +16,10 @@ use hotsheet_ticketing::provider_usage::account_activity::AccountTokenActivity;
 use hotsheet_ticketing::provider_usage::api::{
     ApiAccountUsage, ApiThroughput, ApiThroughputReport, valid_api_binding,
 };
+use hotsheet_ticketing::provider_usage::session::SessionUsageObservation;
 use hotsheet_ticketing::provider_usage::{
-    ProviderAccountUsage, ProviderUsageSnapshot, SubscriptionAllowance, UsageAvailability,
+    ProviderAccountUsage, ProviderUsageSnapshot, SESSION_ACCOUNT, SubscriptionAllowance,
+    UsageAvailability, UsageScope,
 };
 
 use crate::{AppState, ChangeEvent, api_error::ApiError, routes::auth::Caller};
@@ -38,12 +40,13 @@ pub(crate) struct ProviderUsage {
 
 pub(crate) async fn snapshot(State(state): State<AppState>) -> Json<ProviderUsageSnapshot> {
     let now = now_ms();
-    let accounts = state
-        .provider_usage
-        .accounts
-        .lock_or_recover()
-        .values()
-        .cloned()
+    let mut accounts = state.provider_usage.accounts.lock_or_recover().clone();
+    fold_session_allowances(
+        &mut accounts,
+        state.terminal_provider_usage.newest_session_allowances(),
+    );
+    let accounts = accounts
+        .into_values()
         .map(|mut reading| {
             reading.refresh_availability(now);
             reading
@@ -73,6 +76,53 @@ pub(crate) async fn snapshot(State(state): State<AppState>) -> Json<ProviderUsag
         accounts,
         api_accounts,
     })
+}
+
+/// HS2-6Q98HJ: a provider's newest bound session allowance stands in for its session-scoped
+/// reading, or for no reading at all. It never replaces an account reading, and it keeps the
+/// session scope and label: no verified binding names the account (HS2-YF1NRT, HS2-62M866).
+/// Only the allowance windows are carried; context, spend and native identifiers stay with
+/// the terminal.
+fn fold_session_allowances(
+    accounts: &mut BTreeMap<String, ProviderAccountUsage>,
+    sessions: BTreeMap<String, SessionUsageObservation>,
+) {
+    for (provider, observation) in sessions {
+        if accounts
+            .get(&provider)
+            .is_some_and(|current| current.scope != UsageScope::Session)
+        {
+            continue;
+        }
+        let reading = session_reading(&provider, observation.subscription);
+        accounts.insert(provider, reading);
+    }
+}
+
+/// HS2-6Q98HJ: a provider whose bound sessions report their own windows. The host reads
+/// nothing; until a session reports, the provider's reading is session-scoped and unavailable.
+pub(crate) fn record_session_base(state: &AppState, provider: &str) {
+    insert_reading(
+        state,
+        session_reading(provider, SubscriptionAllowance::default()),
+    );
+}
+
+fn session_reading(provider: &str, subscription: SubscriptionAllowance) -> ProviderAccountUsage {
+    ProviderAccountUsage {
+        provider: provider.to_owned(),
+        account: SESSION_ACCOUNT.into(),
+        // A session reading is unavailable until a bound session reports its windows; the
+        // snapshot then evaluates their freshness.
+        availability: if subscription.is_empty() {
+            UsageAvailability::Unavailable
+        } else {
+            UsageAvailability::Available
+        },
+        subscription,
+        token_activity: None,
+        scope: UsageScope::Session,
+    }
 }
 
 pub(crate) async fn report_throughput(
@@ -164,6 +214,10 @@ impl AppState {
                     );
                     continue;
                 };
+                if source == SubscriptionAllowanceSource::SessionStatusLine {
+                    record_session_base(&state, plugin.id());
+                    continue;
+                }
                 record_with_activity(
                     &state,
                     plugin.id(),
@@ -200,6 +254,7 @@ fn observe(state: &AppState, plugin: &Plugin, source: SubscriptionAllowanceSourc
                 watch_codex,
             ));
         }
+        SubscriptionAllowanceSource::SessionStatusLine => {}
         SubscriptionAllowanceSource::AntigravityUsage => {
             if let Ok(workspace) = hotsheet_aitools::probe::probe_workspace()
                 && let Some(buckets) = hotsheet_aitools::usage_resets::query_buckets(
@@ -355,24 +410,33 @@ fn record_with_activity(
     subscription: SubscriptionAllowance,
     token_activity: Option<AccountTokenActivity>,
 ) {
-    let reading = ProviderAccountUsage {
-        provider: provider.to_owned(),
-        account: DEFAULT_ACCOUNT.into(),
-        availability,
-        subscription,
-        token_activity,
-    };
-    {
-        let mut accounts = state.provider_usage.accounts.lock_or_recover();
-        if accounts.get(provider) == Some(&reading) {
-            return;
-        }
-        accounts.insert(provider.to_owned(), reading);
-    }
-    emit(state, provider);
+    insert_reading(
+        state,
+        ProviderAccountUsage {
+            provider: provider.to_owned(),
+            account: DEFAULT_ACCOUNT.into(),
+            availability,
+            subscription,
+            token_activity,
+            scope: UsageScope::Account,
+        },
+    );
 }
 
-fn emit(state: &AppState, provider: &str) {
+fn insert_reading(state: &AppState, reading: ProviderAccountUsage) {
+    let provider = reading.provider.clone();
+    {
+        let mut accounts = state.provider_usage.accounts.lock_or_recover();
+        if accounts.get(&provider) == Some(&reading) {
+            return;
+        }
+        accounts.insert(provider.clone(), reading);
+    }
+    emit(state, &provider);
+}
+
+/// The host snapshot changed for `provider`: readers reread it once.
+pub(crate) fn emit(state: &AppState, provider: &str) {
     state.emit(ChangeEvent {
         cursor: None,
         store: String::new(),
@@ -442,6 +506,70 @@ mod tests {
             .into(),
             reset_credits: None,
         }
+    }
+
+    /// HS2-6Q98HJ: a session allowance fills a provider's session-scoped or missing reading,
+    /// never an account reading, and it keeps the session scope and label.
+    #[test]
+    fn hs2_6q98hj_session_allowances_never_replace_an_account_reading() {
+        let at = now_ms();
+        let base = |provider: &str| session_reading(provider, SubscriptionAllowance::default());
+        let account = ProviderAccountUsage {
+            provider: "codex".into(),
+            account: DEFAULT_ACCOUNT.into(),
+            availability: UsageAvailability::Available,
+            subscription: allowance(at, 50.0),
+            token_activity: None,
+            scope: UsageScope::Account,
+        };
+        let mut accounts = BTreeMap::from([
+            ("claude".to_owned(), base("claude")),
+            ("codex".to_owned(), account.clone()),
+            ("gemini".to_owned(), base("gemini")),
+        ]);
+        let session = |left| SessionUsageObservation {
+            observed_at_ms: at,
+            subscription: allowance(at, left),
+            ..SessionUsageObservation::default()
+        };
+        fold_session_allowances(
+            &mut accounts,
+            BTreeMap::from([
+                ("claude".to_owned(), session(70.0)),
+                ("codex".to_owned(), session(10.0)),
+                ("opencode".to_owned(), session(20.0)),
+            ]),
+        );
+        assert_eq!(accounts["codex"], account);
+        for (provider, left) in [("claude", 70.0), ("opencode", 20.0)] {
+            let reading = &accounts[provider];
+            assert_eq!(
+                (
+                    reading.account.as_str(),
+                    reading.scope,
+                    reading.availability
+                ),
+                (
+                    SESSION_ACCOUNT,
+                    UsageScope::Session,
+                    UsageAvailability::Available
+                )
+            );
+            assert_eq!(
+                reading.subscription.buckets["synthetic"].windows["primary"].percent_remaining,
+                Some(left)
+            );
+        }
+        // No session reported: the session-scoped base stays unavailable, never zero.
+        let gemini = &accounts["gemini"];
+        assert_eq!(gemini.availability, UsageAvailability::Unavailable);
+        assert!(gemini.subscription.is_empty());
+        // The account scope is omitted on the wire; the session scope is named.
+        let encoded = serde_json::to_value(&accounts["codex"]).unwrap();
+        assert!(encoded.get("scope").is_none());
+        let encoded = serde_json::to_value(gemini).unwrap();
+        assert_eq!(encoded["scope"], "session");
+        assert_eq!(encoded["account"], "session");
     }
 
     #[tokio::test]

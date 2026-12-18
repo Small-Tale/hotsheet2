@@ -585,6 +585,19 @@ seconds, days and dates. A null metric is unavailable, while a reported zero is 
 The host snapshot covers the default native credential binding. API-key billing and throughput
 (HS2-CAJY7Q) and independently bound profiles (HS2-62M866) remain tracked under HS2-YF1NRT.
 
+A tool whose manifest declares `subscription = "session_status_line"` (Claude Code) has a
+**session-scoped** reading instead (HS2-6Q98HJ). Its windows come from the newest status-line
+observation, by observation time, of any live terminal bound to that tool's session
+(HS2-B93V1H); a report without `rate_limits`, such as one before Claude's first response,
+leaves another session's windows in place. The reading carries `scope: "session"` and the
+account label `session`. No verified binding says which account the session used, so it is
+never presented as the default or any bound account (HS2-YF1NRT, HS2-62M866). It never replaces
+an account reading of the same tool. Only the allowance windows are carried: context, spend,
+terminal and native session identifiers stay with the terminal. With no bound session that has
+reported, the reading is `unavailable` with no windows, never zero. A session reporting
+windows, and a rebind, unbind or terminal end that forgets them, each emit `provider_usage`
+with the tool's id; the observation ages like any other.
+
 The project sidebar's Host Stats page shows this snapshot under **AI Allowances**, after
 Resources (HS2-DWH09K). The maintainer placed the detail on Host Stats, not on the Project page.
 The page's host header already names the host, local or remote, so the readout adds no host line.
@@ -593,7 +606,8 @@ A remote tab reads its own server's snapshot.
 - Each account is its own framed card, as each drive is under Storage, so providers stay apart
   (HS2-SV0JQ9). The card is a region named like its first line, a strong line with the provider
   ("Codex", "Claude Code") and, for an account other than the default, its name ("Claude Code ·
-  work"). There is no shared frame around the cards. The card's content sits on the same left
+  work"). A session-scoped reading is named "Claude Code · latest session", never as an account,
+  and reads "Not reported" until a bound session reports (HS2-6Q98HJ). There is no shared frame around the cards. The card's content sits on the same left
   and right text edges as the Storage, Resources and Network cards: the Kerf `ContentItem` owns
   the inset, and the rows inside add none of their own (HS2-MW1QXE).
 - Each window with a percent is a compact Kerf `ProgressBar`, shortest window first, with the
@@ -628,9 +642,9 @@ A remote tab reads its own server's snapshot.
   "No AI allowance readings", and after a failed first read "AI allowances unavailable".
 
 The client reads the snapshot once per server, then again only for a `provider_usage` event or a
-stream resync, as it does host health. Resizing and the passing time read nothing. Claude Code
-allowances reach the server only per terminal, behind that terminal's authentication, so the
-host snapshot (and this readout) does not yet carry them: HS2-6Q98HJ tracks that.
+stream resync, as it does host health. Resizing and the passing time read nothing. Claude Code's
+windows reach this readout through the host snapshot's session-scoped reading, never through a
+per-terminal read (HS2-6Q98HJ).
 
 ### Claude Code session usage
 
@@ -663,7 +677,8 @@ machine-local route and bearer, without redirecting the request. The server acce
 only from the local bearer and only for the exact registered native session. The native
 session ID is used for binding and stays out of the snapshot and live event. The change
 stream's `terminal_provider_usage` event carries the Hot Sheet terminal ID so a reader can
-refresh that resource. Context and allowances do not appear on the host-wide route.
+refresh that resource. Context does not appear on the host-wide route; the newest bound
+session's allowance windows do, as a session-scoped reading without identifiers (HS2-6Q98HJ).
 
 A driven Codex App Server connection reports its conversation context through the typed
 `thread/tokenUsage/updated` notification (HS2-6ZBZ9V): `last.totalTokens` is the current

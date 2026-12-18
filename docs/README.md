@@ -552,6 +552,8 @@ Codex and Antigravity cover the default native credential context in the first s
 Codex account token activity (HS2-R9N7D0). Claude Code can opt in to terminal-scoped
 allowance, gateway spend, and context observations while preserving its existing status line
 (HS2-B93V1H, [Claude Code session usage](host-health.md#claude-code-session-usage)).
+The host snapshot and Host Stats carry the newest bound Claude Code session's 5-hour and weekly
+windows as a session-scoped reading, never as an account reading (HS2-6Q98HJ, shipped).
 The machine-local CLI can register native Codex and Claude profile aliases
 (HS2-AA5F0F, [CLI](04-core-server-cli.md#44-the-cli-hotsheet-cli)). OpenAI API billing has
 an explicit local Admin read for usage, costs and the configured hard spend limit (HS2-GBRC9J,

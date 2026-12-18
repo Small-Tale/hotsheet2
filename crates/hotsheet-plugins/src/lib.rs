@@ -161,6 +161,9 @@ pub struct ProviderUsageSpec {
 pub enum SubscriptionAllowanceSource {
     CodexAppServer,
     AntigravityUsage,
+    /// HS2-6Q98HJ: allowance windows arrive only from a bound session's status-line reports
+    /// (HS2-B93V1H). The host reads nothing itself and presents them as session-scoped.
+    SessionStatusLine,
 }
 
 impl ProviderUsageSpec {

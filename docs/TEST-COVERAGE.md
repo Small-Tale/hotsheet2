@@ -5290,6 +5290,29 @@ The hook-only upgrade case is covered by `crates/hotsheet-plugins/src/setup.rs #
   absent readings, mismatched sessions, remote write rejection, late reports, replacement,
   and session data absent from the host endpoint. No provider session is launched.
 
+### Claude Code session allowances on the host snapshot (HS2-6Q98HJ)
+
+- Behavior: the host snapshot's Claude Code reading is session-scoped (`scope: "session"`,
+  account `session`): the newest bound session's status-line windows, `unavailable` with none
+  before a report, never replacing an account reading; `provider_usage` signals each change.
+- Unit: `crates/hotsheet-server/src/provider_usage.rs # hs2_6q98hj_session_allowances_never_replace_an_account_reading`;
+  `crates/hotsheet-plugins/src/tests.rs # hs2_81bstr_provider_usage_requires_a_supported_declared_source`
+  (Claude declares `session_status_line`, which needs no drive);
+  `clients/web/src/provider-allowances.test.ts # Claude Code session allowances on Host Stats (HS2-6Q98HJ)`
+  (scope parsing, "Claude Code · latest session", windows with resets, "Not reported");
+  `clients/web/src/components/host-stats-page.test.ts # shows the newest Claude Code session windows as their own card`.
+- Real flow: `crates/hotsheet-server/src/routes/terminals/provider_usage.rs # hs2_6q98hj_host_snapshot_carries_the_newest_bound_claude_session_windows`
+  binds two live synthetic terminals through the authenticated router, posts status-line
+  reports in the documented shape, and reads `/host-health/provider-usage`: windows and resets,
+  `provider_usage` events, a context-only report keeping the other session's windows, newest
+  wins, rebind and terminal end falling back to `unavailable`, a refused late report, stale
+  aging, and no native, terminal, account or context data in the snapshot.
+- End to end: `clients/web/tests/providers.spec.ts # HS2-DWH09K shows AI allowances on Host Stats and rereads them only on provider_usage events`
+  continues with a `provider_usage` event for `claude`: one reread shows the session card's
+  5h and Weekly bars with resets at 1440 → 1024 → 390 → 1440 in both schemes, then "Not
+  reported" after the session ends. Chromium and WebKit.
+- Manual: `docs/manual-test-plan.md # Claude Code session allowances on Host Stats (HS2-6Q98HJ)`.
+
 ### Active Codex Work usage (HS2-NFQ1NK)
 
 - Behavior: exact-session CLI refresh and CLI/MCP renewal capture numeric usage before release; opening the Timeline refetches it. Response checkpoints preserve idempotence across refresh, release, and restart, while ambiguous or expired claim windows fail closed.

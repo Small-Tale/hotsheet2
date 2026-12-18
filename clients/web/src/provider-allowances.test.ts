@@ -15,7 +15,7 @@ import {
   windowLabel,
   windowName,
 } from './provider-allowances';
-import { edgeAllowances, normalAllowances } from './ux-demo/provider-allowance-fixtures';
+import { edgeAllowances, normalAllowances, sessionAllowances } from './ux-demo/provider-allowance-fixtures';
 
 // A fixed local noon, so same-day reset times and weekdays are stable.
 const NOW = new Date(2026, 11, 8, 12, 0, 0).getTime();
@@ -520,5 +520,44 @@ describe('provider allowances (HS2-DWH09K)', () => {
       ['X', 'No credits', []],
       ['Y', 'Not reported', []],
     ]);
+  });
+});
+
+describe('Claude Code session allowances on Host Stats (HS2-6Q98HJ)', () => {
+  it('parses the session scope and rejects an unknown one', () => {
+    const snapshot = sessionAllowances(NOW);
+    expect(parseProviderUsageSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
+    const scoped = JSON.parse(JSON.stringify(snapshot)) as { accounts: Record<string, unknown>[] };
+    scoped.accounts[0].scope = 'account';
+    expect(parseProviderUsageSnapshot(scoped).accounts[0].scope).toBe('account');
+    scoped.accounts[0].scope = 'everyone';
+    expect(() => parseProviderUsageSnapshot(scoped)).toThrow();
+  });
+
+  it('names the newest session reading apart from any account and reads its windows with resets', () => {
+    const rows = allowanceProviders(sessionAllowances(NOW), NOW, 'en-US');
+    expect(rows.map((row) => [row.key, row.name, row.detail])).toEqual([
+      ['["claude","session"]', 'Claude Code · latest session', undefined],
+      ['["codex","default"]', 'Codex', undefined],
+    ]);
+    expect(rows[0].windows.map((window) => [window.key, window.name, window.when, window.valueText])).toEqual([
+      ['claude_code/five_hour', '5h', 'Resets 2:00 PM', '73% left'],
+      ['claude_code/seven_day', 'Weekly', 'Resets Sat', '21% left'],
+    ]);
+    expect(rows[0].windows[1].tone).toBe('warning');
+    expect(unsupportedProviders(sessionAllowances(NOW))).toEqual([]);
+  });
+
+  it('reads "Not reported" while no bound session has reported, never zero or unavailable', () => {
+    const [claude] = allowanceProviders(sessionAllowances(NOW, false), NOW, 'en-US');
+    expect(claude).toEqual({
+      key: '["claude","session"]',
+      name: 'Claude Code · latest session',
+      windows: [],
+      detail: 'Not reported',
+    });
+    // An unavailable account reading still says so.
+    const codex = { ...sessionAllowances(NOW).accounts[1], availability: 'unavailable' as const };
+    expect(allowanceProviders({ host_id: null, as_of_ms: NOW, accounts: [codex] }, NOW)[0].detail).toBe('Unavailable');
   });
 });

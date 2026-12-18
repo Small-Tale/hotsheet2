@@ -89,3 +89,39 @@ export function edgeAllowances(now: number): ProviderUsageSnapshot {
     ],
   };
 }
+
+/**
+ * HS2-6Q98HJ: Claude Code's session-scoped reading in the server's shape: the newest bound session's
+ * status-line windows (bucket `claude_code`, windows `five_hour` of 300 minutes and `seven_day` of 10080
+ * minutes, as `crates/hotsheet-aitools/src/claude_status_line.rs` builds them), beside Codex's account
+ * reading. With `reported` false, no bound session has reported, so the reading is unavailable.
+ */
+export function sessionAllowances(now: number, reported = true): ProviderUsageSnapshot {
+  const claude: ProviderAccountUsage = {
+    provider: 'claude',
+    account: 'session',
+    availability: reported ? 'available' : 'unavailable',
+    subscription: {
+      buckets: reported
+        ? {
+            claude_code: {
+              windows: { five_hour: window(now, 73, 300, 2), seven_day: window(now, 21, 10_080, 96) },
+              credits: null,
+            },
+          }
+        : {},
+    },
+    scope: 'session',
+  };
+  return {
+    host_id: 'demo-host',
+    as_of_ms: now,
+    accounts: [
+      claude,
+      account('codex', 'default', {
+        primary: window(now, 54, 300, 3),
+        secondary: window(now, 80, 10_080, 48),
+      }),
+    ],
+  };
+}

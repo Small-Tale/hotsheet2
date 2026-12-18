@@ -2326,12 +2326,13 @@ fn hs2_ahg7hw_a_capacity_section_is_strictly_validated() {
 
 #[test]
 fn hs2_81bstr_provider_usage_requires_a_supported_declared_source() {
-    use SubscriptionAllowanceSource::{AntigravityUsage, CodexAppServer};
+    use SubscriptionAllowanceSource::{AntigravityUsage, CodexAppServer, SessionStatusLine};
 
     for (id, expected) in [
         ("codex", Some(CodexAppServer)),
         ("antigravity", Some(AntigravityUsage)),
-        ("claude", None),
+        // HS2-6Q98HJ: Claude Code's windows come from a bound session's status line.
+        ("claude", Some(SessionStatusLine)),
         ("opencode", None),
     ] {
         let plugin = find_in(id, &[]).unwrap();
@@ -2363,6 +2364,15 @@ fn hs2_81bstr_provider_usage_requires_a_supported_declared_source() {
             Err(PluginError::InvalidProviderUsage { .. })
         ));
     }
+    // HS2-6Q98HJ: a session status-line source needs no drive: the host reads nothing itself.
+    assert_eq!(
+        load("session_status_line")
+            .unwrap()
+            .manifest
+            .provider_usage
+            .map(|usage| usage.subscription),
+        Some(SessionStatusLine)
+    );
 }
 
 // ---- structured call (HS2-17NWC1) ------------------------------------------------
