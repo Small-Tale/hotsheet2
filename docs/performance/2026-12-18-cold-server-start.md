@@ -45,16 +45,32 @@ list, against 0.55 s for a warm restart. That matches the maintainer's report th
 big project is slow, and it is far above the HS2-WWCTZR baseline of 0.94 s, which used a
 smaller synthetic content size.
 
-## Candidate reductions (not built)
+## Reduction shipped with this note
+
+`Index::reconcile` and `Index::rebuild_from_store` now write every ticket inside their own
+transaction without a per-ticket savepoint. Both loops already abort the whole transaction on
+any ticket's write error, so a savepoint could not change their outcome. For the duration of the
+loop they also raise the SQLite page cache to 64 MiB and then restore the previous size.
+Single-ticket writes keep their HS2-GSF7AH savepoint.
+
+The same store, the same release profile and a fresh `HOTSHEET_HOME`, with a warm file cache:
+
+| Build                            | `store and state setup` |
+| -------------------------------- | ----------------------: |
+| Before (above)                   |             23.7–29.1 s |
+| No per-ticket savepoint          |             19.1–20.8 s |
+| No savepoint, 64 MiB bulk cache  |             13.7–15.8 s |
+| No savepoint, 256 MiB bulk cache |             13.2–15.0 s |
+
+The resulting index had the same 7,492 rows, returned the same 4,039 tickets for a trigram
+search and passed `PRAGMA integrity_check`. The 256 MiB cache gained nothing measurable, so the
+code uses 64 MiB. A sample after the change attributes the remaining time to FTS5 trigram
+tokenizing and segment writes, and to B-tree page reads.
+
+## Remaining candidates (not built)
 
 1. Serve before the full reconcile. Bind the listener and answer list requests from a
    file-scan fallback or a progressively built index, so a schema bump no longer blanks
    startup.
-2. On a cold (empty) index, build in bulk. Skip the per-ticket savepoint, or populate
-   `tickets_fts` in one pass after the ticket rows, keeping a whole-transaction rollback.
-   The offline replay bounds the FTS share at about 5.5 s.
-3. Avoid rebuilding unchanged FTS content across schema bumps that do not touch
+2. Avoid rebuilding unchanged FTS content across schema bumps that do not touch
    `tickets_fts`.
-
-Any change needs an in-process benchmark on a synthetic store with this content size (about
-6 KB of text per ticket), measured before and after.

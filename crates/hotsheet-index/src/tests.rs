@@ -4588,6 +4588,121 @@ fn hs2_gsf7ah_a_partial_write_never_records_the_matching_hash() {
     assert!(finds(&index, by_text("quartz")));
 }
 
+/// HS2-X4GZT7: the store from `file_backed` plus a second ticket, both edited after the
+/// index was built, so a reconcile has two tickets to write.
+fn two_edited() -> (tempfile::TempDir, FsStore, std::path::PathBuf, [Ulid; 2]) {
+    let (dir, store, db, first) = file_backed();
+    let second = ulid("01ARZ3NDEKTSV4RRFFQ69G5FB1");
+    ops::create(
+        &store,
+        second,
+        "HS",
+        Timestamp::new("2026-12-01T00:00:00Z"),
+        NewTicket {
+            title: "Beta original".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    Index::open(&db, "s1")
+        .unwrap()
+        .rebuild_from_store(&store)
+        .unwrap();
+    for (id, title) in [(first, "Zebra quartz"), (second, "Yak quartz")] {
+        ops::update(
+            &store,
+            &id,
+            Timestamp::new("2026-12-01T00:01:00Z"),
+            TicketPatch {
+                title: Some(title.into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    }
+    (dir, store, db, [first, second])
+}
+
+fn cache_size(index: &Index) -> i64 {
+    index
+        .conn
+        .pragma_query_value(None, "cache_size", |row| row.get(0))
+        .unwrap()
+}
+
+/// HS2-X4GZT7: a reconcile writes its tickets without per-ticket savepoints, so a write
+/// that fails after an earlier ticket was written must still discard the whole
+/// reconcile: no ticket carries its new hash, and the bulk page cache and savepoint
+/// mode end with the call. The next reconcile then indexes both tickets.
+#[test]
+fn hs2_x4gzt7_a_failed_reconcile_write_discards_every_ticket_of_that_reconcile() {
+    let (_dir, store, db, ids) = two_edited();
+    let index = Index::open(&db, "s1").unwrap();
+    let before = ids.map(|id| index.content_hash(&id).unwrap());
+    let cache = cache_size(&index);
+    write_fault::arm_after(write_fault::Point::AfterFtsDelete, 1);
+    assert!(index.reconcile(&store).is_err(), "the second write fails");
+    assert_eq!(ids.map(|id| index.content_hash(&id).unwrap()), before);
+    assert!(
+        !finds(&index, by_text("quartz")),
+        "no new title is searchable"
+    );
+    assert!(finds(&index, by_text("Alpha")) && finds(&index, by_text("Beta")));
+    assert!(index.conn.is_autocommit(), "no transaction is left open");
+    assert!(
+        !index.bulk_write.get(),
+        "single writes use savepoints again"
+    );
+    assert_eq!(cache_size(&index), cache, "the page cache is restored");
+
+    let (changed, _) = index.reconcile(&store).unwrap();
+    assert_eq!(changed, 2);
+    assert!(finds(&index, by_text("Zebra")) && finds(&index, by_text("Yak")));
+    assert_eq!(cache_size(&index), cache);
+}
+
+/// HS2-X4GZT7: a rebuild clears the tables and writes every ticket in one transaction;
+/// a write that fails part-way keeps the previous index whole.
+#[test]
+fn hs2_x4gzt7_a_failed_rebuild_write_keeps_the_previous_index() {
+    let (_dir, store, db, ids) = two_edited();
+    let index = Index::open(&db, "s1").unwrap();
+    let before = ids.map(|id| index.content_hash(&id).unwrap());
+    let cache = cache_size(&index);
+    write_fault::arm_after(write_fault::Point::AfterFtsDelete, 1);
+    assert!(index.rebuild_from_store(&store).is_err());
+    assert_eq!(ids.map(|id| index.content_hash(&id).unwrap()), before);
+    assert!(finds(&index, by_text("Alpha")) && finds(&index, by_text("Beta")));
+    assert!(finds(&index, by_tag("old-tag")));
+    assert!(index.conn.is_autocommit() && !index.bulk_write.get());
+    assert_eq!(cache_size(&index), cache);
+
+    assert_eq!(index.rebuild_from_store(&store).unwrap(), 2);
+    assert!(finds(&index, by_text("Zebra")) && finds(&index, by_text("Yak")));
+}
+
+/// HS2-X4GZT7: after a bulk reconcile a single write inside a caller's transaction is a
+/// savepoint again, so its failure rolls back only itself (the HS2-GSF7AH contract).
+#[test]
+fn hs2_x4gzt7_single_writes_keep_their_savepoint_after_a_bulk_reconcile() {
+    let (_dir, store, db, ids) = two_edited();
+    let index = Index::open(&db, "s1").unwrap();
+    index.reconcile(&store).unwrap();
+    let mut ticket = store.read_ticket(&ids[0]).unwrap();
+    let path = store.ticket_path(&ids[0]).display().to_string();
+    let outer = index.conn.unchecked_transaction().unwrap();
+    ticket.title = "Inside the outer transaction".into();
+    write_fault::arm(write_fault::Point::AfterFtsDelete);
+    assert!(index.upsert(&ticket, &path, "first").is_err());
+    assert!(!index.conn.is_autocommit());
+    index.upsert(&ticket, &path, "second").unwrap();
+    outer.commit().unwrap();
+    assert_eq!(
+        index.content_hash(&ids[0]).unwrap().as_deref(),
+        Some("second")
+    );
+}
+
 /// HS2-WBSZKQ: a store with two synthetic tickets and a checkpointed index file of it.
 fn corruptible() -> (tempfile::TempDir, FsStore, PathBuf) {
     let dir = tempfile::tempdir().unwrap();

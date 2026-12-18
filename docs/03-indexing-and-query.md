@@ -115,10 +115,11 @@ Why SQLite:
 - **Excellent bindings in both candidate core languages** (`rusqlite` for Rust,
   `mattn/go-sqlite3`/`modernc.org/sqlite` for Go).
 - **Fast cold start.** On first run (or after `reindex`), we walk the store once
-  and bulk-insert; thereafter only changed files are re-read (§3.4). Measured on
-  2026-12-18, the shipped cold path does not meet this yet. A 7,492-ticket store takes
-  24–29 s to reconcile, with per-ticket savepoints and FTS5 trigram writes dominating,
-  before the server binds; a warm restart takes 0.55 s. See
+  and bulk-insert; thereafter only changed files are re-read (§3.4). A whole-store
+  reconcile or rebuild writes in one transaction without per-ticket savepoints, using a
+  64 MiB page cache for the duration. Any ticket's write error discards the whole pass.
+  Measured on 2026-12-18, a 7,492-ticket store still takes 14–16 s to build cold before
+  the server binds (24–29 s before this change), against 0.55 s for a warm restart. See
   [the cold-start measurements](performance/2026-12-18-cold-server-start.md) (HS2-X4GZT7).
 
 Location: `${HOTSHEET_HOME:-~/.hotsheet2}/index/<store-hash>.v<schema>.sqlite` (machine-local, gitignored,

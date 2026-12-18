@@ -276,7 +276,17 @@ pub struct Index {
     /// another process deleting and recreating the file (a corruption rebuild) and
     /// reopens the new one instead of serving the orphaned inode.
     file_id: Option<FileId>,
+    /// HS2-X4GZT7: set while a whole-store reconcile or rebuild runs its own write
+    /// transaction. Those loops abort the whole transaction on any ticket's write error,
+    /// so a per-ticket savepoint cannot change their outcome. Skipping it avoids an
+    /// FTS5 flush per ticket, which dominated cold index builds.
+    bulk_write: std::cell::Cell<bool>,
 }
+
+/// HS2-X4GZT7: page cache for a whole-store write, as SQLite's negative-KiB form
+/// (64 MiB). The default 2 MiB cache rereads FTS5 segment and B-tree pages on every
+/// ticket of a cold build; the cache returns to its previous size afterwards.
+const BULK_WRITE_CACHE_KIB: i64 = -64 * 1024;
 
 /// A file's identity (device, inode) on Unix; elsewhere identity is not tracked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -727,6 +737,7 @@ impl Index {
             store_id,
             path: None,
             file_id: None,
+            bulk_write: std::cell::Cell::new(false),
         })
     }
 
@@ -912,8 +923,8 @@ impl Index {
     /// Insert or update a ticket's index rows + FTS entry.
     ///
     /// HS2-GSF7AH: every statement runs in one transaction (a savepoint inside a caller's
-    /// reconcile or rebuild transaction), so a failure or a crash part-way leaves the
-    /// previous projection whole; and the content hash is written last, so no partial
+    /// transaction; a whole-store reconcile or rebuild runs it bare, HS2-X4GZT7), so a
+    /// failure or a crash part-way leaves the previous projection whole; and the content hash is written last, so no partial
     /// projection can ever carry the hash that tells reconcile the row is current.
     pub fn upsert(
         &self,
@@ -1085,15 +1096,20 @@ impl Index {
 
     /// HS2-GSF7AH: run one ticket's index write as a single unit. Outside a transaction it
     /// is its own `BEGIN IMMEDIATE` transaction (taking the write lock up front, so two
-    /// writers never deadlock upgrading); inside a caller's reconcile or rebuild it is a
-    /// savepoint, so that outer transaction still nests and decides. An error rolls the
-    /// whole write back.
+    /// writers never deadlock upgrading); inside a caller's transaction it is a savepoint,
+    /// so that outer transaction still nests and decides. An error rolls the whole write
+    /// back. A whole-store reconcile or rebuild (`bulk_write`) runs it bare instead: its
+    /// own transaction is discarded on any error (HS2-X4GZT7).
     fn atomically<T>(
         &self,
         write: impl FnOnce() -> Result<T, IndexError>,
     ) -> Result<T, IndexError> {
         const SAVEPOINT: &str = "hotsheet_ticket_write";
         let outermost = self.conn.is_autocommit();
+        if !outermost && self.bulk_write.get() {
+            // The enclosing bulk transaction rolls back as a whole on this error.
+            return write();
+        }
         if outermost {
             self.conn.execute_batch("BEGIN IMMEDIATE")?;
         } else {
@@ -1240,6 +1256,33 @@ impl Index {
             .execute_batch(
                 "DELETE FROM tickets; DELETE FROM tags; DELETE FROM assignees; DELETE FROM reviews; DELETE FROM phase_spans; DELETE FROM tickets_fts;",
             )?;
+        let count = self.in_bulk_write(|| self.rebuild_rows(paths))?;
+        self.record_git_state(store)?;
+        transaction.commit()?;
+        Ok(count)
+    }
+
+    /// HS2-X4GZT7: run a whole-store write loop inside its caller's transaction without
+    /// a per-ticket savepoint (see `bulk_write`). Restores the previous flag either way.
+    fn in_bulk_write<T>(
+        &self,
+        write: impl FnOnce() -> Result<T, IndexError>,
+    ) -> Result<T, IndexError> {
+        let previous = self.bulk_write.replace(true);
+        let cache: i64 = self
+            .conn
+            .pragma_query_value(None, "cache_size", |row| row.get(0))?;
+        self.conn
+            .pragma_update(None, "cache_size", BULK_WRITE_CACHE_KIB)?;
+        let result = write();
+        let restored = self.conn.pragma_update(None, "cache_size", cache);
+        self.bulk_write.set(previous);
+        let value = result?;
+        restored?;
+        Ok(value)
+    }
+
+    fn rebuild_rows(&self, paths: Vec<PathBuf>) -> Result<usize, IndexError> {
         let mut count = 0;
         for path in paths {
             let bytes = match std::fs::read(&path) {
@@ -1262,8 +1305,6 @@ impl Index {
             self.upsert(&ticket, &path.display().to_string(), &hash_bytes(&bytes))?;
             count += 1;
         }
-        self.record_git_state(store)?;
-        transaction.commit()?;
         Ok(count)
     }
 
@@ -1315,7 +1356,7 @@ impl Index {
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        let counts = self.reconcile_in_transaction(store, details)?;
+        let counts = self.in_bulk_write(|| self.reconcile_in_transaction(store, details))?;
         transaction.commit()?;
         Ok(counts)
     }
@@ -2469,21 +2510,34 @@ pub(crate) mod write_fault {
     }
 
     thread_local! {
-        static ARMED: Cell<Option<Point>> = const { Cell::new(None) };
+        /// The armed point and how many more writes reach it before one fails.
+        static ARMED: Cell<Option<(Point, u32)>> = const { Cell::new(None) };
     }
 
     /// Fail the next write on this thread that reaches `point`.
     pub(crate) fn arm(point: Point) {
-        ARMED.with(|armed| armed.set(Some(point)));
+        arm_after(point, 0);
+    }
+
+    /// HS2-X4GZT7: let `passes` writes reach `point`, then fail the next one, so a test
+    /// can fail a bulk loop after earlier tickets have been written.
+    pub(crate) fn arm_after(point: Point, passes: u32) {
+        ARMED.with(|armed| armed.set(Some((point, passes))));
     }
 
     pub(crate) fn check(point: Point) -> Result<(), super::IndexError> {
-        if ARMED.with(|armed| armed.get()) == Some(point) {
-            ARMED.with(|armed| armed.set(None));
-            return Err(super::IndexError::Store(format!(
-                "injected index write fault at {point:?}"
-            )));
+        match ARMED.with(|armed| armed.get()) {
+            Some((armed, 0)) if armed == point => {
+                ARMED.with(|armed| armed.set(None));
+                Err(super::IndexError::Store(format!(
+                    "injected index write fault at {point:?}"
+                )))
+            }
+            Some((armed, passes)) if armed == point => {
+                ARMED.with(|cell| cell.set(Some((armed, passes - 1))));
+                Ok(())
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 }
