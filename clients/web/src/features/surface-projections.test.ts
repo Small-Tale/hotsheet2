@@ -205,7 +205,16 @@ describe('settings surface projection (HS2-BSSWGV)', () => {
     const dependencies = {
       defaultProviders: signal<Record<string, ProjectTicketSources | undefined>>({
         p1: {
-          sources: [{ connectionId: 'gh', name: 'GitHub', provider: 'github', locator: 'o/r', default: true }],
+          sources: [
+            {
+              connectionId: 'gh',
+              name: 'GitHub',
+              provider: 'github',
+              locator: 'o/r',
+              default: true,
+              capabilities: { native_store: false },
+            },
+          ],
         } as unknown as ProjectTicketSources,
       }),
       providerConnections: signal<ProviderConnection[]>([
@@ -223,7 +232,15 @@ describe('settings surface projection (HS2-BSSWGV)', () => {
     } as unknown as SettingsSurfaceDependencies;
     const settings = createSettingsSurface(dependencies).projectSourcesSettings(current);
     expect(settings).toEqual({
-      sources: [expect.objectContaining({ connectionId: 'gh', disabled: true, default: true, sharedWith: ['other'] })],
+      sources: [
+        expect.objectContaining({
+          connectionId: 'gh',
+          capabilities: { native_store: false },
+          disabled: true,
+          default: true,
+          sharedWith: ['other'],
+        }),
+      ],
       error: 'bad token',
       setupOpen: false,
     });

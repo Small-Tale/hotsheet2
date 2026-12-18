@@ -3,7 +3,7 @@ import type { SettingsCategory } from '../components/settings-navigation';
 import { SettingsWorkspace, type SettingsWorkspaceProps } from '../components/settings-workspace';
 import type { TrashRetentionDraft, TrashRetentionFeedback } from '../components/trash-settings';
 import type { Project } from '../interactions/types';
-import type { ProjectTicketSources } from '../new-ticket-source';
+import { isNativeStoreSource, type ProjectTicketSources } from '../new-ticket-source';
 import { PERMISSION_DELAYS } from '../permission-notifications';
 import { settingsSelectionMenu, settingsSelectionOf } from '../settings-selection-state';
 import type { ThemePreference } from '../theme-preference';
@@ -187,6 +187,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
           connectionId: source.connectionId,
           name: source.name,
           provider: source.provider,
+          capabilities: { native_store: source.capabilities.native_store },
           locator: source.locator,
           default: source.default,
           color: source.color,
@@ -290,7 +291,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
           legacy: {
             sources: projectSourcesSettings(current)
               .sources.filter(
-                (source) => source.provider === 'git' && !source.unverifiedRecovery && !source.identityMismatch,
+                (source) => isNativeStoreSource(source) && !source.unverifiedRecovery && !source.identityMismatch,
               )
               .map((source) => ({ id: source.connectionId, name: source.name, locator: source.locator })),
             review: permissionLegacyDiscardFor(current.id),

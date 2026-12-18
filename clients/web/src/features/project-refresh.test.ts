@@ -90,7 +90,7 @@ function owner(search?: () => ReturnType<typeof createWorkspaceSearchController>
     partialSourcesByProject: signal<Record<string, boolean>>({}),
     boardColumnPages: signal<Record<string, BoardColumnPage>>({}),
     defaultProviders: signal<Record<string, ProjectTicketSources | undefined>>({
-      p1: { sources: [{ provider: 'git' }] } as unknown as ProjectTicketSources,
+      p1: { sources: [{ provider: 'git', capabilities: { native_store: true } }] } as unknown as ProjectTicketSources,
     }),
     selectedTicketKeys: signal<string[]>(['git:A', 'git:GONE']),
     selectedTicket: signal<FullTicket | null>(null),

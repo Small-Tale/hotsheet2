@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { type Capabilities, type ProviderDescriptor } from './api';
 import {
+  isNativeStoreSource,
   newTicketCreationSourceId,
   newTicketUpNextDisabledReason,
   projectTicketSources,
   rememberNewTicketSource,
   resolveNewTicketSource,
   writableTicketSources,
+  writeBehindConnectionIds,
 } from './new-ticket-source';
 
 const capabilities = (create: boolean) => ({ create, attachments: create }) as Capabilities;
@@ -120,5 +122,46 @@ describe('new ticket source selection (HS2-NZMJBJ)', () => {
     expect(newTicketUpNextDisabledReason(source(true))).toBeUndefined();
     expect(newTicketUpNextDisabledReason(source(undefined))).toBeUndefined();
     expect(newTicketUpNextDisabledReason(source(false))).toBe('Jira PROJ tickets do not support Up Next.');
+  });
+});
+
+describe('HS2-Y8GQEW provider behavior from descriptor capabilities', () => {
+  const source = (connection_id: string, provider: string, flags: Partial<Capabilities>): ProviderDescriptor => ({
+    ...descriptor(connection_id, true),
+    provider,
+    capabilities: { ...capabilities(true), ...flags },
+  });
+
+  it('treats only a source reporting native_store as the native store, whatever its provider id says', () => {
+    const project = projectTicketSources([
+      source('store', 'git', { native_store: true }),
+      source('renamed-store', 'hotsheet-git', { native_store: true }),
+      source('plugin', 'git', { native_store: false }),
+      source('older-server-store', 'git', {}),
+      source('older-server-jira', 'jira', {}),
+    ])!;
+    // A server before HS2-ADTBCY omits the flag; only then does the `git` id stand in for it.
+    expect(project.sources.map(isNativeStoreSource)).toEqual([true, true, false, true, false]);
+    expect(isNativeStoreSource(undefined)).toBe(false);
+    expect(isNativeStoreSource({})).toBe(false);
+  });
+
+  it('keeps native_store when a checkout review withholds create', () => {
+    const project = projectTicketSources([
+      { ...source('store', 'git', { native_store: true }), identity_review_required: true },
+    ])!;
+    expect(project.sources[0].capabilities.create).toBe(false);
+    expect(isNativeStoreSource(project.sources[0])).toBe(true);
+  });
+
+  it('refreshes the outbox for every write-behind source, not a named provider', () => {
+    const project = projectTicketSources([
+      source('store', 'git', { native_store: true }),
+      source('jira-eng', 'jira', { write_behind: true }),
+      source('jira-off', 'jira', { write_behind: false }),
+      source('plugin-queue', 'linear', { write_behind: true }),
+    ])!;
+    expect(writeBehindConnectionIds(project.sources)).toEqual(['jira-eng', 'plugin-queue']);
+    expect(writeBehindConnectionIds(undefined)).toEqual([]);
   });
 });

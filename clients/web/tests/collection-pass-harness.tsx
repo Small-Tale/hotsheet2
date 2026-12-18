@@ -153,7 +153,7 @@ export function runCollectionPasses(options: CollectionPassOptions): CollectionP
         ticketRow={rowProps}
         loading={false}
         sourceErrors={[]}
-        sources={[{ connectionId: 'profile', name: 'Profile tickets', provider: 'git' }]}
+        sources={[{ connectionId: 'profile', name: 'Profile tickets', capabilities: { native_store: true } }]}
         layout="grid"
       />
     ) : options.kind === 'jobs' ? (

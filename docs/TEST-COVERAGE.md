@@ -8607,3 +8607,14 @@ non-provider exceptions still exist, and proves the scanner catches each form. T
 provider, checkout, account and route suites cover the unchanged behavior of every rewritten
 branch; `ProviderCapabilities.native_store` is in the OpenAPI schema validated by
 `clients/web/tests/contracts.spec.ts`.
+
+### Client provider behavior from capabilities (HS2-Y8GQEW)
+
+`clients/web/src/new-ticket-source.test.ts # HS2-Y8GQEW` covers `native_store` winning over the
+provider id, the older-server fallback, the flag surviving a checkout review, and outbox refresh for
+every `write_behind` source. `clients/web/src/ticket-field-reconciliation.test.ts # HS2-Y8GQEW`
+covers the shared queue fallback: queued, write-behind unavailable, another HTTP refusal, an admitted
+transport failure, and a partial or unreadable outbox. `clients/web/src/provider-capability-policy.test.ts`
+rejects `git`/`jira` provider-id comparisons in client source outside two exact exceptions. The
+existing worker coverage, follow-up link, ticket sources settings and Jira outbox unit and Playwright
+cases run on capability fixtures.

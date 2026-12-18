@@ -487,8 +487,8 @@ describe('HS2-7WE7CQ worker coverage', () => {
         withGaps('git-c', [gap('git-b', 'failed_read', 'B tickets'), gap('github-a', 'unsupported', 'GitHub a/b')]),
       ],
       [
-        { connectionId: 'git-a', name: 'A tickets', provider: 'git' },
-        { connectionId: 'github-a', name: 'Client name for a/b', provider: 'github' },
+        { connectionId: 'git-a', name: 'A tickets', capabilities: { native_store: true } },
+        { connectionId: 'github-a', name: 'Client name for a/b', capabilities: { native_store: false } },
       ],
       [{ connectionId: 'git-d', name: 'D tickets', message: 'Server unavailable' }],
     );
@@ -510,8 +510,8 @@ describe('HS2-7WE7CQ worker coverage', () => {
 
   it('reports non-Git sources before any view loads, and falls back to uncovered ids on older servers', () => {
     const sources = [
-      { connectionId: 'git-a', name: 'A tickets', provider: 'git' },
-      { connectionId: 'jira-eng', name: 'Jira ENG', provider: 'jira' },
+      { connectionId: 'git-a', name: 'A tickets', capabilities: { native_store: true } },
+      { connectionId: 'jira-eng', name: 'Jira ENG', capabilities: { native_store: false } },
     ];
     expect(workerCoverage([], sources, []).notes).toEqual([
       { connectionId: 'jira-eng', name: 'Jira ENG', reason: 'unsupported' },

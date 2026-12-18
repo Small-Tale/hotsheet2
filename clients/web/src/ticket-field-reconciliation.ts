@@ -310,3 +310,27 @@ export const WRITE_BEHIND_UNAVAILABLE_CODE = 'write_behind_unavailable';
 export function isWriteBehindUnavailable(reason: unknown): boolean {
   return reason instanceof ApiHttpError && reason.status === 409 && reason.code === WRITE_BEHIND_UNAVAILABLE_CODE;
 }
+
+/**
+ * Queue provider edits through the durable write-behind outbox (HS2-Y8GQEW: the one copy of the single-edit and
+ * bulk-edit fallback). Returns the queued results, or `undefined` when the connection has no durable queue so the
+ * caller takes its synchronous path. A transport failure (no HTTP status) may still have reached the outbox, so the
+ * outbox is asked whether every operation was admitted: when it was, the tickets are re-read; otherwise, and for any
+ * other HTTP refusal, the original error is thrown.
+ */
+export async function queueWithOutboxRecovery<T>(edit: {
+  operationIds: readonly string[];
+  queue: () => Promise<T[]>;
+  admitted: () => Promise<readonly string[]>;
+  reread: () => Promise<T[]>;
+}): Promise<T[] | undefined> {
+  try {
+    return await edit.queue();
+  } catch (reason) {
+    if (isWriteBehindUnavailable(reason)) return undefined;
+    if (reason instanceof ApiHttpError) throw reason;
+    const admitted = await edit.admitted().catch(() => [] as readonly string[]);
+    if (!edit.operationIds.every((id) => admitted.includes(id))) throw reason;
+    return edit.reread();
+  }
+}

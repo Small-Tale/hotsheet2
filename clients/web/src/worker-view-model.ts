@@ -1,5 +1,6 @@
 import type { TicketRow } from './api';
 import type { WorkspaceSort, WorkspaceSortDirection } from './components/workspace-header';
+import { isNativeStoreSource, type NativeStoreSource } from './new-ticket-source';
 import { ServerResponseShapeError } from './server-response-parsers';
 import { parseWorkerBatches, type WorkerBatches } from './worker-batches';
 import { parseWorkerLocation, type WorkerLocation } from './worker-location';
@@ -662,10 +663,9 @@ export function sortWorkerGroups(
 }
 
 /** A ticket source the Workers view knows about, from the project's provider descriptors. */
-export interface WorkerCoverageSource {
+export interface WorkerCoverageSource extends NativeStoreSource {
   connectionId: string;
   name: string;
-  provider: string;
 }
 
 /** A Git source whose worker view could not be loaded. */
@@ -728,13 +728,14 @@ export function workerCoverage(
         add({
           connectionId: id,
           name: nameOf(id),
-          reason: sources?.find((source) => source.connectionId === id && source.provider !== 'git')
+          reason: sources?.find((source) => source.connectionId === id && !isNativeStoreSource(source))
             ? 'unsupported'
             : 'unobserved',
         });
   // Non-Git sources are known before any view loads (and when every view load fails).
   for (const source of sources ?? [])
-    if (source.provider !== 'git') add({ connectionId: source.connectionId, name: source.name, reason: 'unsupported' });
+    if (!isNativeStoreSource(source))
+      add({ connectionId: source.connectionId, name: source.name, reason: 'unsupported' });
   for (const error of errors)
     add({ connectionId: error.connectionId, name: error.name, reason: 'load_failed', message: error.message });
   const items = [...byId.values()];

@@ -51,8 +51,8 @@ it('HS2-KX87JC suppresses a failed source snapshot without hiding a healthy sour
           ? [{ connectionId: 'failed-source', name: 'Failed source', message: 'synthetic 503' }]
           : [],
         sources: [
-          { connectionId: 'failed-source', name: 'Failed source', provider: 'git' },
-          { connectionId: 'healthy-source', name: 'Healthy source', provider: 'git' },
+          { connectionId: 'failed-source', name: 'Failed source', capabilities: { native_store: true } },
+          { connectionId: 'healthy-source', name: 'Healthy source', capabilities: { native_store: true } },
         ],
         layout: 'grid',
       }),
@@ -78,7 +78,7 @@ it('HS2-KX87JC does not call missing, disconnected, or unconfirmed workers avail
         ticketRow,
         loading: false,
         sourceErrors: [],
-        sources: [{ connectionId: 'synthetic-source', name: 'Synthetic source', provider: 'git' }],
+        sources: [{ connectionId: 'synthetic-source', name: 'Synthetic source', capabilities: { native_store: true } }],
         layout: 'grid',
       }),
     );

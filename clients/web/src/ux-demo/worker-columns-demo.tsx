@@ -204,10 +204,10 @@ function pastWorker(id: string, ago: number): WorkerRow {
 
 /** HS2-7WE7CQ: a GitHub source the server names by id and the client by name, plus real gaps. */
 const DEMO_SOURCES: WorkerCoverageSource[] = [
-  { connectionId: 'demo', name: 'Demo git tickets', provider: 'git' },
-  { ...demoQueueSource, provider: 'github' },
-  { connectionId: 'git-archive', name: 'Archive git tickets', provider: 'git' },
-  { connectionId: 'git-shared', name: 'Shared git tickets', provider: 'git' },
+  { connectionId: 'demo', name: 'Demo git tickets', capabilities: { native_store: true } },
+  { ...demoQueueSource, capabilities: { native_store: false } },
+  { connectionId: 'git-archive', name: 'Archive git tickets', capabilities: { native_store: true } },
+  { connectionId: 'git-shared', name: 'Shared git tickets', capabilities: { native_store: true } },
 ];
 const DEMO_COVERAGE_GAPS: NonNullable<WorkerView['coverage_gaps']> = [
   {

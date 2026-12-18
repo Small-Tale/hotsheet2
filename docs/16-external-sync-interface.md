@@ -208,7 +208,12 @@ that predates it:
 - `native_store` (HS2-ADTBCY): the source is Hot Sheet's own Markdown/Git store, read and
   written directly with leases, store identity, and repository maintenance. Every
   connection-backed provider, built in or installed, reports `false`. Clients branch on
-  this flag, never on the `provider` string.
+  this flag, never on the `provider` string. The web client (HS2-Y8GQEW) reads it for Git
+  rows and icons, started phases, follow-up links, worker coverage and the local-first
+  refresh, and refreshes the outbox for every source whose effective `write_behind` is
+  true. Against a remote server older than HS2-ADTBCY, which omits the flag, the client
+  treats the `git` provider as the native store at one parse boundary
+  (`clients/web/src/new-ticket-source.ts`).
 
 **Provider identity in core code (HS2-ADTBCY).** Records keep `provider` as the string
 they always stored and sent. Rust code never compares that string to a provider name: it

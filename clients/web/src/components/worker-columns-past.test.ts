@@ -48,7 +48,7 @@ const render = (overrides: Partial<WorkerColumnsProps>) =>
       ticketRow: () => ({ slug: '', title: '', status: 'started', priority: 'default', category: 'task', tags: [] }),
       loading: false,
       sourceErrors: [],
-      sources: [{ connectionId: 'git', name: 'Git tickets', provider: 'git' }],
+      sources: [{ connectionId: 'git', name: 'Git tickets', capabilities: { native_store: true } }],
       layout: 'grid',
       ...overrides,
     }),

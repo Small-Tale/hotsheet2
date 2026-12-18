@@ -1,4 +1,5 @@
 import type { FollowUpEvidence } from './api';
+import { isNativeStoreSource, type NativeStoreSource } from './new-ticket-source';
 import { type DuplicateTarget, duplicateTargetKey } from './ticket-close';
 
 /**
@@ -20,8 +21,7 @@ export interface FollowUpLinkAvailability {
 }
 
 /** The provider (kind and display name) that owns the inspected source ticket. */
-export interface FollowUpLinkSourceProvider {
-  provider: string;
+export interface FollowUpLinkSourceProvider extends NativeStoreSource {
   name: string;
 }
 
@@ -32,7 +32,7 @@ export interface FollowUpLinkSourceProvider {
  */
 export function followUpLinkAvailability(source: FollowUpLinkSourceProvider | undefined): FollowUpLinkAvailability {
   if (!source) return { enabled: false, disabledReason: 'The ticket source is still loading.' };
-  if (source.provider === 'git') return { enabled: true };
+  if (isNativeStoreSource(source)) return { enabled: true };
   return {
     enabled: false,
     disabledReason: `${source.name} tickets cannot record follow-up links. Only Hot Sheet Git tickets can.`,

@@ -323,6 +323,11 @@ export type Capabilities = Record<
   due_dates?: boolean;
   /** Structured, revisable ratings and the provider feedback query. */
   ai_feedback?: boolean;
+  /**
+   * Hot Sheet's own Markdown/Git store (HS2-ADTBCY, HS2-Y8GQEW): leases, started phases, follow-up links and store
+   * maintenance. Every connection-backed provider reports false; branch on this, never on the provider id.
+   */
+  native_store?: boolean;
 };
 /** The machine-wide switches for announcer milestones (`GET`/`PUT /announcer/settings`, HS2-G3HJZH). Off,
  * the server uses its rule score and template line instead of the person's AI tool. */

@@ -168,6 +168,8 @@ test('disables the follow-up link with its reason for a provider without relatio
         ...item,
         provider: 'github',
         display_name: 'GitHub Issues',
+        // HS2-Y8GQEW: the client reads the capability, not the provider id.
+        capabilities: { ...(item.capabilities as Record<string, unknown>), native_store: false },
       })),
     );
     const { link } = await openCodeReview(page, source.slug);
@@ -310,6 +312,8 @@ test('disables the reader follow-up link with its reason for a provider without 
         ...item,
         provider: 'github',
         display_name: 'GitHub Issues',
+        // HS2-Y8GQEW: the client reads the capability, not the provider id.
+        capabilities: { ...(item.capabilities as Record<string, unknown>), native_store: false },
       })),
     );
     const { link } = await openReaderCodeReview(page, source.slug);

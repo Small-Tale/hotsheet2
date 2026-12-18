@@ -32,12 +32,14 @@ const target = {
 
 describe('follow-up link logic (HS2-MCGCPQ)', () => {
   it('enables the action only for Hot Sheet Git sources and explains every other provider', () => {
-    expect(followUpLinkAvailability({ provider: 'git', name: 'Hot Sheet Git' })).toEqual({ enabled: true });
-    expect(followUpLinkAvailability({ provider: 'github', name: 'GitHub Issues' })).toEqual({
+    expect(followUpLinkAvailability({ capabilities: { native_store: true }, name: 'Hot Sheet Git' })).toEqual({
+      enabled: true,
+    });
+    expect(followUpLinkAvailability({ capabilities: { native_store: false }, name: 'GitHub Issues' })).toEqual({
       enabled: false,
       disabledReason: 'GitHub Issues tickets cannot record follow-up links. Only Hot Sheet Git tickets can.',
     });
-    expect(followUpLinkAvailability({ provider: 'jira', name: 'Jira' }).enabled).toBe(false);
+    expect(followUpLinkAvailability({ capabilities: { native_store: false }, name: 'Jira' }).enabled).toBe(false);
     expect(followUpLinkAvailability(undefined)).toEqual({
       enabled: false,
       disabledReason: 'The ticket source is still loading.',

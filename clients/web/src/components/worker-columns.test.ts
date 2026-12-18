@@ -350,7 +350,7 @@ describe('HS2-E9SR7R Workers composition', () => {
         ...base,
         views: [],
         loading: false,
-        sources: [{ connectionId: 'jira-eng', name: 'Jira ENG', provider: 'jira' }],
+        sources: [{ connectionId: 'jira-eng', name: 'Jira ENG', capabilities: { native_store: false } }],
       }),
     );
     expect(unavailable).toContain('Worker availability is unknown');
@@ -378,7 +378,7 @@ describe('HS2-E9SR7R Workers composition', () => {
       WorkerColumns({
         ...base,
         loading: false,
-        sources: [{ connectionId: 'jira-eng', name: 'Jira ENG', provider: 'jira' }],
+        sources: [{ connectionId: 'jira-eng', name: 'Jira ENG', capabilities: { native_store: false } }],
       }),
     );
     for (const [markup, message] of [
@@ -419,7 +419,7 @@ describe('HS2-E9SR7R Workers composition', () => {
     const github = {
       connectionId: 'github-small-tale-hotsheet2',
       name: 'GitHub Small-Tale/hotsheet2',
-      provider: 'github',
+      capabilities: { native_store: false },
     };
 
     it('lists a GitHub source once by name, collapsed, without alarming chrome', () => {
@@ -435,7 +435,7 @@ describe('HS2-E9SR7R Workers composition', () => {
             },
           ]),
         ],
-        sources: [{ connectionId: 'git-local', name: 'HS2 git tickets', provider: 'git' }, github],
+        sources: [{ connectionId: 'git-local', name: 'HS2 git tickets', capabilities: { native_store: true } }, github],
       });
       expect(markup.match(/GitHub Small-Tale\/hotsheet2/g)).toHaveLength(1);
       expect(markup).not.toContain('github-small-tale-hotsheet2');
@@ -487,7 +487,7 @@ describe('HS2-E9SR7R Workers composition', () => {
       expect(render({ views: [gapView([], false)] })).toContain('Worker coverage unknown');
       const complete = render({
         views: [gapView([])],
-        sources: [{ connectionId: 'git-local', name: 'HS2 git tickets', provider: 'git' }],
+        sources: [{ connectionId: 'git-local', name: 'HS2 git tickets', capabilities: { native_store: true } }],
       });
       expect(complete).not.toContain('data-worker-coverage');
       expect(complete).toContain('No workers are registered for this project.');

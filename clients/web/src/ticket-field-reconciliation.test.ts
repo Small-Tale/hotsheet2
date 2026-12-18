@@ -10,6 +10,7 @@ import {
   isWriteBehindUnavailable,
   mergedEditNotice,
   noteEditPatch,
+  queueWithOutboxRecovery,
   rebaseDraftValue,
   reconcileActiveDraft,
   reconcileReaderNoteDraft,
@@ -454,5 +455,75 @@ describe('rederivesOpenConflict (HS2-GDDXDH)', () => {
       rederivesOpenConflict({ ...open, key: 'note:one', field: 'note' }, { ...open, key: 'note:two', field: 'note' }),
     ).toBe(false);
     expect(rederivesOpenConflict(open, { ...open, mine: 'Intro typed again\nMiddle' })).toBe(false);
+  });
+});
+
+describe('HS2-Y8GQEW queueWithOutboxRecovery', () => {
+  const edit = (queue: () => Promise<string[]>, admitted: () => Promise<readonly string[]>) => {
+    const calls: string[] = [];
+    return {
+      calls,
+      run: () =>
+        queueWithOutboxRecovery({
+          operationIds: ['op-1', 'op-2'],
+          queue: () => (calls.push('queue'), queue()),
+          admitted: () => (calls.push('admitted'), admitted()),
+          reread: async () => (calls.push('reread'), ['reread-1', 'reread-2']),
+        }),
+    };
+  };
+  const unavailable = new ApiHttpError('no durable queue', 409, WRITE_BEHIND_UNAVAILABLE_CODE);
+
+  it('returns the queued tickets without asking the outbox', async () => {
+    const queued = edit(
+      async () => ['queued-1'],
+      async () => [],
+    );
+    await expect(queued.run()).resolves.toEqual(['queued-1']);
+    expect(queued.calls).toEqual(['queue']);
+  });
+
+  it('answers undefined when the connection has no durable queue, so the caller saves synchronously', async () => {
+    const queued = edit(
+      () => Promise.reject(unavailable),
+      async () => ['op-1', 'op-2'],
+    );
+    await expect(queued.run()).resolves.toBeUndefined();
+    expect(queued.calls).toEqual(['queue']);
+  });
+
+  it('rethrows any other HTTP refusal without asking the outbox', async () => {
+    const refusal = new ApiHttpError('conflict', 409, 'ticket_conflict');
+    const queued = edit(
+      () => Promise.reject(refusal),
+      async () => ['op-1', 'op-2'],
+    );
+    await expect(queued.run()).rejects.toBe(refusal);
+    expect(queued.calls).toEqual(['queue']);
+  });
+
+  it('re-reads the tickets when a transport failure still reached the outbox', async () => {
+    const lost = new TypeError('Failed to fetch');
+    const queued = edit(
+      () => Promise.reject(lost),
+      async () => ['op-2', 'other', 'op-1'],
+    );
+    await expect(queued.run()).resolves.toEqual(['reread-1', 'reread-2']);
+    expect(queued.calls).toEqual(['queue', 'admitted', 'reread']);
+  });
+
+  it('rethrows the transport failure when the outbox admitted only part of the batch or cannot be read', async () => {
+    const lost = new TypeError('Failed to fetch');
+    const partial = edit(
+      () => Promise.reject(lost),
+      async () => ['op-1'],
+    );
+    await expect(partial.run()).rejects.toBe(lost);
+    expect(partial.calls).toEqual(['queue', 'admitted']);
+    const unreadable = edit(
+      () => Promise.reject(lost),
+      () => Promise.reject(new TypeError('offline')),
+    );
+    await expect(unreadable.run()).rejects.toBe(lost);
   });
 });

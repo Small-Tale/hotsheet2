@@ -13,6 +13,7 @@ import { Text } from '@kerfjs/ui/text';
 import { Cable, ChevronRight, Database, Unlink } from 'lucide';
 
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { isNativeStoreSource, type NativeStoreSource } from '../new-ticket-source';
 import { resolveTicketSourceColor } from './customization-palette';
 import { DisabledBadge } from './disabled-badge';
 import { type ExternalProviderKind, providerName } from './provider-setup-form';
@@ -20,7 +21,7 @@ import { Detail } from './settings-detail';
 import { TicketSourceIcon } from './ticket-source-icon';
 
 /** One ticket source this project's checkout owns (HS2-3SCH1K, HS2-SM9PM8). */
-export interface ProjectTicketSource {
+export interface ProjectTicketSource extends NativeStoreSource {
   connectionId: string;
   name: string;
   provider: string;
@@ -45,8 +46,8 @@ export interface TicketSourcesSettingsProps {
   setupOpen?: boolean;
 }
 
-function sourceKind(provider: string) {
-  return provider === 'git' ? 'Hot Sheet Git' : providerName(provider as ExternalProviderKind);
+function sourceKind(provider: string, nativeStore: boolean) {
+  return nativeStore ? 'Hot Sheet Git' : providerName(provider as ExternalProviderKind);
 }
 
 function RecoveryBadge({ state, label }: { state: string; label: string }) {
@@ -62,6 +63,7 @@ function RecoveryBadge({ state, label }: { state: string; label: string }) {
 function ConnectionCopy({
   name,
   provider,
+  nativeStore,
   locator,
   isDefault = false,
   disabled = false,
@@ -73,6 +75,7 @@ function ConnectionCopy({
 }: {
   name: string;
   provider: string;
+  nativeStore: boolean;
   locator: string;
   isDefault?: boolean;
   disabled?: boolean;
@@ -100,7 +103,7 @@ function ConnectionCopy({
       {identityMismatch && <RecoveryBadge state="identity-mismatch" label="Identity mismatch" />}
       {storeUnavailable && <RecoveryBadge state="store-unavailable" label="Store unavailable" />}
       <Detail>
-        {sourceKind(provider)} · {locator}
+        {sourceKind(provider, nativeStore)} · {locator}
       </Detail>
       {sharedWith.length > 0 ? <Detail>Also used by {sharedWith.join(', ')}</Detail> : <></>}
       {unverifiedRecovery ? <Detail>The former repository identity could not be verified.</Detail> : <></>}
@@ -167,8 +170,8 @@ export function TicketSourcesSettings({ sources, error = '', setupOpen = false }
                 choices={sources.map((source) => ({
                   value: source.connectionId,
                   label: source.name,
-                  icon: source.provider === 'git' ? Database : Cable,
-                  iconName: source.provider === 'git' ? 'database' : 'cable',
+                  icon: isNativeStoreSource(source) ? Database : Cable,
+                  iconName: isNativeStoreSource(source) ? 'database' : 'cable',
                 }))}
               />
             </Grid>
@@ -183,6 +186,7 @@ export function TicketSourcesSettings({ sources, error = '', setupOpen = false }
                     <ConnectionCopy
                       name={source.name}
                       provider={source.provider}
+                      nativeStore={isNativeStoreSource(source)}
                       locator={source.locator}
                       isDefault={source.connectionId === defaultSource?.connectionId}
                       disabled={source.disabled}
@@ -214,7 +218,7 @@ export function TicketSourcesSettings({ sources, error = '', setupOpen = false }
                       'data-source-provider': source.provider,
                     },
                   };
-                  return source.provider === 'git' ? (
+                  return isNativeStoreSource(source) ? (
                     <ListItem {...row} trailing={<LucideIcon icon={ChevronRight} name="chevron-right" size={16} />} />
                   ) : (
                     <ListActionRow

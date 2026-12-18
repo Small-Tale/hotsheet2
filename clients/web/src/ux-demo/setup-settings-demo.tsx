@@ -82,6 +82,7 @@ export function TicketSourceSetupDialogDemo() {
             connectionId: 'git-demo',
             name: 'HS2 git tickets',
             provider: 'git',
+            capabilities: { native_store: true },
             locator: '/work/demo.hs2',
             default: true,
             color: '#3b82f6',

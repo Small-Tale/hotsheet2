@@ -16,7 +16,7 @@ import { corruptTicketKey } from '../components/corrupt-ticket-row';
 import { pruneTicketSelection } from '../components/ticket-selection';
 import type { Project } from '../interactions/types';
 import { errorText } from '../json-value';
-import type { ProjectTicketSources } from '../new-ticket-source';
+import { isNativeStoreSource, type ProjectTicketSources } from '../new-ticket-source';
 import { mergeRetainedCreatedRows, type PendingCreatedTickets } from '../pending-created-tickets';
 import { type BoardRefreshSpec, loadProjectTicketRefresh } from '../project-ticket-refresh';
 import type { RefreshBarrier } from '../refresh-barrier';
@@ -196,7 +196,7 @@ export function createProjectRefresh(dependencies: ProjectRefreshDependencies) {
       // source make the workspace useful first, then replace this partial view with
       // the authoritative mixed-source result when access is granted.
       const hasExternalSource =
-        defaultProviders.value[current.id]?.sources.some((source) => source.provider !== 'git') ?? true;
+        defaultProviders.value[current.id]?.sources.some((source) => !isNativeStoreSource(source)) ?? true;
       if (showLoading && hasExternalSource && !Object.hasOwn(ticketRowsByProject.value, current.id)) {
         void loadProjectTicketRefresh(client, current.id, { ...query, source: 'git' }, board)
           .then((local) => {

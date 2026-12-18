@@ -2,7 +2,6 @@ import { batch, type Signal, signal } from 'kerfjs';
 
 import {
   Api,
-  ApiHttpError,
   type AttachmentMetadata,
   type Capabilities,
   type CheckoutTicketCounts,
@@ -111,9 +110,9 @@ import {
   conflictedEditorQueue,
   isStaleDismissalRefusal,
   isTicketConcurrencyConflict,
-  isWriteBehindUnavailable,
   mergedEditNotice,
   noteEditPatch,
+  queueWithOutboxRecovery,
   rebaseDraftValue,
   reconcileTicketPatch,
   resolvedConflictPatch,
@@ -768,29 +767,20 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           }
           try {
             if (useQueue) {
-              try {
-                updated = (
-                  await client.queueProviderUpdates(ticket.connection_id, [
-                    {
-                      operation_id: operationId,
-                      native_id: ticket.native_id,
-                      patch: pending,
-                    },
-                  ])
-                )[0]?.ticket;
-              } catch (reason) {
-                if (isWriteBehindUnavailable(reason)) {
-                  useQueue = false;
-                } else if (!(reason instanceof ApiHttpError)) {
-                  const accepted = (await client.providerOutbox(ticket.connection_id).catch(() => [])).some(
-                    (operation) => operation.operation_id === operationId,
-                  );
-                  if (accepted) updated = (await client.checkoutTicket(current.id, ticket.qualified_id)).ticket;
-                  else throw reason;
-                } else {
-                  throw reason;
-                }
-              }
+              const queued = await queueWithOutboxRecovery({
+                operationIds: [operationId],
+                queue: async () =>
+                  (
+                    await client.queueProviderUpdates(ticket.connection_id, [
+                      { operation_id: operationId, native_id: ticket.native_id, patch: pending },
+                    ])
+                  ).map((item) => item.ticket),
+                admitted: async () =>
+                  (await client.providerOutbox(ticket.connection_id)).map((operation) => operation.operation_id),
+                reread: async () => [(await client.checkoutTicket(current.id, ticket.qualified_id)).ticket],
+              });
+              if (queued) updated = queued[0];
+              else useQueue = false;
             }
             if (!updated) {
               const result = await client.updateCheckoutTicket(
@@ -1754,28 +1744,24 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
           );
           return { operation_id: browserOutboxId(), native_id: ticket.native_id, patch };
         });
-        try {
-          const result = await client.queueProviderUpdates(queueConnection, queuedOperations);
-          updated.push(...result.map((item) => item.ticket));
+        // A server without the opt-in flag answers `undefined` and keeps its synchronous path.
+        const queued = await queueWithOutboxRecovery({
+          operationIds: queuedOperations.map((operation) => operation.operation_id),
+          queue: async () =>
+            (await client.queueProviderUpdates(queueConnection, queuedOperations)).map((item) => item.ticket),
+          admitted: async () =>
+            (await client.providerOutbox(queueConnection)).map((operation) => operation.operation_id),
+          reread: () =>
+            Promise.all(
+              queuedOperations.map(
+                async (operation) =>
+                  (await client.checkoutTicket(current.id, `${queueConnection}:${operation.native_id}`)).ticket,
+              ),
+            ),
+        });
+        if (queued) {
+          updated.push(...queued);
           queuedBatch = true;
-        } catch (reason) {
-          if (isWriteBehindUnavailable(reason)) {
-            // A server without the opt-in flag keeps its synchronous path.
-          } else if (!(reason instanceof ApiHttpError)) {
-            const admitted = (await client.providerOutbox(queueConnection).catch(() => [])).map(
-              (operation) => operation.operation_id,
-            );
-            if (!queuedOperations.every((operation) => admitted.includes(operation.operation_id))) throw reason;
-            updated.push(
-              ...(await Promise.all(
-                queuedOperations.map(
-                  async (operation) =>
-                    (await client.checkoutTicket(current.id, `${queueConnection}:${operation.native_id}`)).ticket,
-                ),
-              )),
-            );
-            queuedBatch = true;
-          } else throw reason;
         }
       }
       if (!queuedBatch && atomic)

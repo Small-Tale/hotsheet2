@@ -148,7 +148,7 @@ describe('HS2-F27PB6 worker card location control', () => {
         ticketRow: () => ({ slug: '', title: '', status: 'started', priority: 'default', category: 'task', tags: [] }),
         loading: false,
         sourceErrors: [],
-        sources: [{ connectionId: 'git', name: 'Git tickets', provider: 'git' }],
+        sources: [{ connectionId: 'git', name: 'Git tickets', capabilities: { native_store: true } }],
         layout: 'grid',
       }),
     );

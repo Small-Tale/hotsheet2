@@ -361,7 +361,12 @@ import { isMobileViewport, isSidePanelPortal, MOBILE_BREAKPOINT } from '../mobil
 import { loadMobileTerminalColumns } from '../mobile-terminal-columns';
 import { INACTIVE_MOBILE_TERMINAL_FOCUS } from '../mobile-terminal-focus';
 import { presentClientNotification, sendSystemNotification } from '../native-notifications';
-import { type ProjectTicketSources, resolveNewTicketSource } from '../new-ticket-source';
+import {
+  isNativeStoreSource,
+  type ProjectTicketSources,
+  resolveNewTicketSource,
+  writeBehindConnectionIds,
+} from '../new-ticket-source';
 import { noteRepairTurn } from '../note-repair-conversation';
 import { previewNoteRepair } from '../note-repair-proposal';
 import { responseLinkLabel, responseLinkTargets, responseLinkUnavailable } from '../note-response-link';
@@ -2335,7 +2340,7 @@ export async function startHotSheetWebClient(
   effect(() => {
     const current = project(),
       sources = current ? defaultProviders.value[current.id]?.sources : undefined,
-      gitSources = sources?.filter((source) => source.provider === 'git').map((source) => source.connectionId) ?? [],
+      gitSources = sources?.filter(isNativeStoreSource).map((source) => source.connectionId) ?? [],
       key =
         current &&
         (viewMode.value === 'workers' ||
@@ -2366,7 +2371,7 @@ export async function startHotSheetWebClient(
     workerSources.value = sources?.map((source) => ({
       connectionId: source.connectionId,
       name: source.name,
-      provider: source.provider,
+      capabilities: source.capabilities,
     }));
     workerLoading.value = false;
     if (!key || !current || !sources) return;
@@ -3042,7 +3047,7 @@ export async function startHotSheetWebClient(
   const canEditStartedPhaseFor = (projectId: string, connectionId: string) =>
     Boolean(
       defaultProviders.value[projectId]?.sources.some(
-        (source) => source.connectionId === connectionId && source.provider === 'git',
+        (source) => source.connectionId === connectionId && isNativeStoreSource(source),
       ),
     );
   const canEditStartedPhaseSelected = () => {
@@ -5239,10 +5244,7 @@ export async function startHotSheetWebClient(
   });
 
   async function refreshProviderOutbox(current: Project) {
-    const connections =
-      defaultProviders.value[current.id]?.sources
-        .filter((source) => source.provider === 'jira')
-        .map((source) => source.connectionId) ?? [];
+    const connections = writeBehindConnectionIds(defaultProviders.value[current.id]?.sources);
     if (!connections.length) return;
     const client = new Api(current.apiPath);
     const results = await Promise.allSettled(connections.map((connection) => client.providerOutbox(connection)));
@@ -7551,9 +7553,8 @@ export async function startHotSheetWebClient(
     developmentStrategy: (projectId) => {
       const current = projects.value.find((item) => item.id === projectId),
         gitSources =
-          defaultProviders.value[projectId]?.sources
-            .filter((source) => source.provider === 'git')
-            .map((source) => source.connectionId) ?? [],
+          defaultProviders.value[projectId]?.sources.filter(isNativeStoreSource).map((source) => source.connectionId) ??
+          [],
         sourceIds = new Set(gitSources),
         currentStream = current && workerStreamKey === `${current.id}:${current.apiPath}:${gitSources.join(',')}`;
       return {
@@ -8158,7 +8159,7 @@ export async function startHotSheetWebClient(
     isGitSource: (connectionId) =>
       Boolean(
         defaultProviders.value[project()?.id ?? '']?.sources.some(
-          (source) => source.connectionId === connectionId && source.provider === 'git',
+          (source) => source.connectionId === connectionId && isNativeStoreSource(source),
         ),
       ),
     customViewFor,

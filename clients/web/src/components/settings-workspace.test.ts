@@ -170,7 +170,14 @@ describe('SettingsWorkspace', () => {
         category: 'sources',
         sources: {
           sources: [
-            { connectionId: 'git', name: 'Hot Sheet Git', provider: 'git', locator: '/work/demo.hs2', default: true },
+            {
+              connectionId: 'git',
+              name: 'Hot Sheet Git',
+              provider: 'git',
+              locator: '/work/demo.hs2',
+              default: true,
+              capabilities: { native_store: true },
+            },
           ],
         },
       }),

@@ -756,7 +756,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/github-attachment-settings.ts # HS1-compatible GitHub assets-repository setting keys carried through a connection-dialog edit (HS2-HSA64D)
     src/github-sign-in-origin.ts # Typed sign-in origin validation without collapsing an explicit default port or aliasing configured hosts (HS2-VKNA12)
     src/github-account-endpoint.ts # Saved-account complete API endpoint validation/transport, separate from the display origin; explicit invalid/unknown metadata refusal (HS2-WV6QCR)
-    src/new-ticket-source.ts # Project ticket sources from provider descriptors; the composer's writable-source choices and last-used/default target resolution (HS2-NZMJBJ)
+    src/new-ticket-source.ts # Project ticket sources from provider descriptors; the composer's writable-source choices and last-used/default target resolution (HS2-NZMJBJ); `isNativeStoreSource`/`writeBehindConnectionIds` drive provider behavior from capabilities, never provider ids, pinned by src/provider-capability-policy.test.ts (HS2-Y8GQEW)
       src/ticket-bulk-operations.ts # Capability-aware category/status/priority, tag, group, and soft-delete patch planning; group menu model
     src/ticket-groups.ts     #   Ticket group ids and names, clustering, and list/column segments (HS2-3XNTSD, HS2-9KZSD4); requirements in docs/35-ticket-groups.md
     src/ticket-row-items.ts  #   HS2-49RW6Q: interns list/column row props per keyed collection so TicketList and TicketBoardColumn rows render through keyed `each()` and skip unrelated app renders

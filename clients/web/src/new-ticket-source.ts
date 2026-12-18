@@ -30,6 +30,33 @@ export interface ProjectTicketSources {
   sources: readonly TicketSourceChoice[];
 }
 
+/** A source that reports its descriptor capabilities, or only the native-store flag (HS2-Y8GQEW). */
+export interface NativeStoreSource {
+  capabilities?: Pick<Capabilities, 'native_store'>;
+}
+
+/** Hot Sheet's own Markdown/Git store, from the descriptor capability rather than the provider id (HS2-Y8GQEW). */
+export function isNativeStoreSource(source: NativeStoreSource | undefined): boolean {
+  return source?.capabilities?.native_store === true;
+}
+
+/** Sources that queue durable provider edits, from the effective `write_behind` capability (HS2-Y8GQEW). */
+export function writeBehindConnectionIds(sources: readonly TicketSourceChoice[] | undefined): string[] {
+  return (sources ?? []).filter((source) => source.capabilities.write_behind).map((source) => source.connectionId);
+}
+
+/**
+ * A remote server older than HS2-ADTBCY omits `native_store`; there the Markdown/Git store is the only `git` provider.
+ * This parse boundary is the one place the client reads that id (HS2-Y8GQEW); everything else asks the capability.
+ */
+function withNativeStore(item: ProviderDescriptor): Capabilities {
+  return item.capabilities.native_store === undefined
+    ? { ...item.capabilities, native_store: item.provider === LEGACY_NATIVE_STORE_PROVIDER }
+    : item.capabilities;
+}
+
+const LEGACY_NATIVE_STORE_PROVIDER = 'git';
+
 /** Project the provider descriptors into the default source plus every addressable source. */
 export function projectTicketSources(descriptors: readonly ProviderDescriptor[]): ProjectTicketSources | undefined {
   const selected = descriptors.find((item) => item.default) ?? descriptors.at(0);
@@ -37,8 +64,10 @@ export function projectTicketSources(descriptors: readonly ProviderDescriptor[])
   const checkoutReviewRequired = descriptors.some(
     (item) => item.identity_review_required || item.identity_mismatch || item.store_unavailable,
   );
-  const effectiveCapabilities = (item: ProviderDescriptor) =>
-    checkoutReviewRequired ? { ...item.capabilities, create: false } : item.capabilities;
+  const effectiveCapabilities = (item: ProviderDescriptor) => {
+    const capabilities = withNativeStore(item);
+    return checkoutReviewRequired ? { ...capabilities, create: false } : capabilities;
+  };
   return {
     name: selected.display_name,
     capabilities: effectiveCapabilities(selected),

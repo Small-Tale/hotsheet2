@@ -449,7 +449,14 @@ describe('ticket source surfaces', () => {
 
   it("lists only this project's own sources with its default and a remove action (HS2-3SCH1K, HS2-SM9PM8)", () => {
     const sources = [
-        { connectionId: 'git-demo', name: 'Hot Sheet Git', provider: 'git', locator: '/work/demo.hs2', default: false },
+        {
+          connectionId: 'git-demo',
+          name: 'Hot Sheet Git',
+          provider: 'git',
+          locator: '/work/demo.hs2',
+          default: false,
+          capabilities: { native_store: true },
+        },
         {
           connectionId: 'github-main',
           name: 'Issues',
