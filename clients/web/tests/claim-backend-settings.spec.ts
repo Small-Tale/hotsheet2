@@ -49,6 +49,22 @@ async function openProject(page: Page, server: Server) {
   await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
 }
 
+/**
+ * HS2-HYFS7V: the Bind Namespace… and Bind Source… buttons line up with the Claim Bindings card. The
+ * card takes Kerf's 8px layout inline margin, and the buttons' Row takes the matching control inset, so
+ * both bordered edges share one column at every width.
+ */
+async function expectBindButtonsOnCardEdge(region: Locator) {
+  const card = await region.getByRole('group', { name: 'Claim Bindings' }).boundingBox();
+  const bind = await region.getByRole('button', { name: 'Bind Namespace…' }).boundingBox();
+  const source = await region.getByRole('button', { name: 'Bind Source…' }).boundingBox();
+  expect(card && bind && source).toBeTruthy();
+  if (!card || !bind || !source) return;
+  expect(Math.abs(bind.x - card.x)).toBeLessThanOrEqual(0.5);
+  expect(bind.x + bind.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+  expect(source.x + source.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+}
+
 async function pick(page: Page, scope: Locator, label: string, option: string) {
   const select = scope.getByRole('combobox', { name: label, exact: true });
   await select.click();
@@ -133,6 +149,13 @@ test('HS2-VXGJTD Settings › Claim backends adds, binds, tests, refuses and rem
     await expect.poll(async () => (await scope('project'))?.sources[0]?.source).toMatch(/^store:/);
     await expect(region.locator('[data-claim-backend-row="team"]')).toContainText('bound to namespace builds, source');
     await shot('bound-1440');
+    await test.step('HS2-HYFS7V Bind buttons sit on the Claim Bindings card edge, wide → narrow → wide', async () => {
+      await expectBindButtonsOnCardEdge(region);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expectBindButtonsOnCardEdge(region);
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await expectBindButtonsOnCardEdge(region);
+    });
 
     const menu = async (name: string, item: string) => {
       await region.getByRole('button', { name }).click();

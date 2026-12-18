@@ -274,7 +274,9 @@ export function ClaimBackendSettings({
             <List gap="xs" rootAttributes={{ 'data-key': 'claim-bindings' }}>
               <ListHeader label="Bindings" />
               <Bindings list={list} busy={busy} />
-              <Row gap="xs" vAlign="middle" wrap>
+              {/* The control inset puts the buttons' edge on the grouped card's edge, as Restore Defaults
+                  does under App Settings › Features (HS2-HYFS7V). */}
+              <Row gap="xs" vAlign="middle" wrap controlInsets="rl">
                 <Button type="button" emphasis="secondary" action={ACTIONS.bindClaimNamespace.value}>
                   Bind Namespace…
                 </Button>
