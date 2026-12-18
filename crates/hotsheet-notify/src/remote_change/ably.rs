@@ -6,14 +6,24 @@
 //! connect URL's `key` parameter over `wss`, and never printed: every error message has it
 //! stripped. Give the key the narrowest capability, subscribe on exactly the bound channels.
 //! The adapter reads only the repository, ref and tip of a push; the payload is never kept.
+//!
+//! Reconnection resumes (HS2-BWJWWX): the adapter remembers, per connection, Ably's connection
+//! key and each channel's last `channelSerial`. A reconnect inside the connection's state TTL
+//! asks the service to `resume` and re-attaches every channel from its serial, so messages
+//! published during a short gap are replayed. Only when every channel attaches with the
+//! `RESUMED` flag does it report `Connected { resumed: true }`; on any doubt it reports a gap,
+//! and the hub rechecks every bound source.
 
+use std::collections::{BTreeMap, HashMap};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use hotsheet_sync::LockExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::stream::MaybeTlsStream;
@@ -40,7 +50,15 @@ const ERROR: u8 = 9;
 const ATTACH: u8 = 10;
 const ATTACHED: u8 = 11;
 const DETACHED: u8 = 13;
+const PRESENCE: u8 = 14;
 const MESSAGE: u8 = 15;
+
+/// The `ATTACHED` flag saying the channel's message continuity was kept (Ably `RESUMED`, 1 << 2).
+const FLAG_RESUMED: u64 = 1 << 2;
+/// Ably's defaults when `CONNECTED` omits `connectionDetails`: how long the service keeps a
+/// dropped connection's state, and the longest it stays silent on a healthy one.
+const DEFAULT_STATE_TTL: Duration = Duration::from_secs(120);
+const DEFAULT_MAX_IDLE: Duration = Duration::from_secs(15);
 
 const MAX_FRAME_BYTES: usize = 1024 * 1024;
 
@@ -62,17 +80,93 @@ struct WireMessage {
     data: Value,
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct ConnectionDetails {
+    #[serde(default, rename = "connectionKey")]
+    connection_key: Option<String>,
+    #[serde(default, rename = "connectionStateTtl")]
+    connection_state_ttl: Option<u64>,
+    #[serde(default, rename = "maxIdleInterval")]
+    max_idle_interval: Option<u64>,
+}
+
 #[derive(Debug, Deserialize)]
 struct Protocol {
     action: u8,
     #[serde(default)]
     channel: Option<String>,
+    #[serde(default, rename = "channelSerial")]
+    channel_serial: Option<String>,
+    #[serde(default)]
+    flags: u64,
     #[serde(default)]
     id: Option<String>,
+    #[serde(default, rename = "connectionDetails")]
+    connection_details: Option<ConnectionDetails>,
     #[serde(default)]
     messages: Vec<WireMessage>,
     #[serde(default)]
     error: Option<ErrorInfo>,
+}
+
+/// What one connection keeps between runs so a reconnect can resume (RTN15b, RTL15b). It
+/// belongs to one endpoint and credential: a changed key or endpoint starts afresh.
+#[derive(Debug, Clone)]
+struct Resume {
+    fingerprint: [u8; 32],
+    connection_key: Option<String>,
+    state_ttl: Duration,
+    max_idle: Duration,
+    last_activity: Instant,
+    /// Each channel's last `channelSerial`, sent back on `ATTACH` (RTL4c1).
+    serials: BTreeMap<String, String>,
+}
+
+impl Resume {
+    fn fresh(fingerprint: [u8; 32]) -> Self {
+        Self {
+            fingerprint,
+            connection_key: None,
+            state_ttl: DEFAULT_STATE_TTL,
+            max_idle: DEFAULT_MAX_IDLE,
+            last_activity: Instant::now(),
+            serials: BTreeMap::new(),
+        }
+    }
+
+    /// Whether the service still holds the connection's state (RTN15g: not after
+    /// `connectionStateTtl + maxIdleInterval` without activity).
+    fn usable(&self, fingerprint: &[u8; 32]) -> bool {
+        &self.fingerprint == fingerprint
+            && self.last_activity.elapsed() < self.state_ttl + self.max_idle
+    }
+
+    /// Record a frame's channel serial (RTL15b) and forget a channel that left (RTL15b1).
+    fn observe(&mut self, frame: &Protocol) {
+        let Some(channel) = &frame.channel else {
+            return;
+        };
+        match frame.action {
+            MESSAGE | PRESENCE | ATTACHED => {
+                if let Some(serial) = &frame.channel_serial {
+                    self.serials.insert(channel.clone(), serial.clone());
+                }
+            }
+            DETACHED | ERROR => {
+                self.serials.remove(channel);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The identity a resume belongs to: the endpoint and a digest of the credential.
+fn fingerprint(endpoint: &str, key: &str) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(endpoint.as_bytes());
+    hash.update([0]);
+    hash.update(key.as_bytes());
+    hash.finalize().into()
 }
 
 /// What the adapter skipped, by reason. Counts only: a payload is never kept.
@@ -139,6 +233,8 @@ impl Timing {
 pub struct AblyAdapter {
     pub stats: Arc<Stats>,
     timing: Timing,
+    /// Resume state per connection id, kept across the hub's reconnects.
+    resume: Mutex<HashMap<String, Resume>>,
 }
 
 impl Default for AblyAdapter {
@@ -201,7 +297,11 @@ fn is_loopback_authority(authority: &str) -> bool {
 }
 
 fn redact(message: &str, key: &str) -> String {
-    let mut text = message.replace(key, "<redacted>");
+    let mut text = if key.is_empty() {
+        message.to_owned()
+    } else {
+        message.replace(key, "<redacted>")
+    };
     // The key's secret half alone is as sensitive as the whole.
     if let Some((_, secret)) = key.split_once(':') {
         text = text.replace(secret, "<redacted>");
@@ -224,7 +324,15 @@ impl AblyAdapter {
         Self {
             stats: Arc::new(Stats::default()),
             timing,
+            resume: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn endpoint(context: &ConnectionContext) -> &str {
+        context
+            .settings
+            .get("endpoint")
+            .map_or(DEFAULT_ENDPOINT, String::as_str)
     }
 
     /// The TLS configuration for `wss`, built with an explicit crypto provider.
@@ -241,11 +349,13 @@ impl AblyAdapter {
     }
 
     /// Connect and finish the WebSocket handshake. A refused handshake is an auth failure.
-    fn open(&self, context: &ConnectionContext, key: &str) -> Result<Socket, AdapterError> {
-        let endpoint = context
-            .settings
-            .get("endpoint")
-            .map_or(DEFAULT_ENDPOINT, String::as_str);
+    fn open(
+        &self,
+        context: &ConnectionContext,
+        key: &str,
+        resume: Option<&str>,
+    ) -> Result<Socket, AdapterError> {
+        let endpoint = Self::endpoint(context);
         validate_endpoint(endpoint).map_err(AdapterError::Config)?;
         if key.is_empty() || key.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(AdapterError::Config(
@@ -255,11 +365,21 @@ impl AblyAdapter {
         let encoded: String =
             percent_encoding::utf8_percent_encode(key, percent_encoding::NON_ALPHANUMERIC)
                 .collect();
-        let url = format!("{endpoint}/?key={encoded}&format=json&v=2&heartbeats=true");
+        let mut url = format!("{endpoint}/?key={encoded}&format=json&v=2&heartbeats=true");
+        // The resume key is as private as the connection: it is scrubbed from errors too.
+        let resume_key = resume.unwrap_or_default();
+        if !resume_key.is_empty() {
+            url.push_str("&resume=");
+            url.extend(percent_encoding::utf8_percent_encode(
+                resume_key,
+                percent_encoding::NON_ALPHANUMERIC,
+            ));
+        }
+        let scrub = move |text: &str| redact(&redact(text, key), resume_key);
         let request = url
             .as_str()
             .into_client_request()
-            .map_err(|e| AdapterError::Config(redact(&e.to_string(), key)))?;
+            .map_err(|e| AdapterError::Config(scrub(&e.to_string())))?;
         let uri = request.uri().clone();
         let tls = uri.scheme_str() == Some("wss");
         let host = uri
@@ -267,8 +387,7 @@ impl AblyAdapter {
             .ok_or_else(|| AdapterError::Config("the endpoint has no host".into()))?
             .to_owned();
         let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
-        let transient =
-            |e: &dyn std::fmt::Display| AdapterError::Transient(redact(&e.to_string(), key));
+        let transient = |e: &dyn std::fmt::Display| AdapterError::Transient(scrub(&e.to_string()));
         let addr = (host.as_str(), port)
             .to_socket_addrs()
             .map_err(|e| transient(&e))?
@@ -350,20 +469,20 @@ impl AblyAdapter {
         }
     }
 
-    /// Wait for the service to confirm the connection.
+    /// Wait for the service to confirm the connection; `None` when a stop came first.
     fn await_connected(
         &self,
         socket: &mut Socket,
         key: &str,
         stop: &AtomicBool,
-    ) -> Result<(), AdapterError> {
+    ) -> Result<Option<Protocol>, AdapterError> {
         let deadline = Instant::now() + self.timing.handshake;
         loop {
             if stop.load(Ordering::SeqCst) {
-                return Ok(());
+                return Ok(None);
             }
             match self.read(socket, key)? {
-                Some(p) if p.action == CONNECTED => return Ok(()),
+                Some(p) if p.action == CONNECTED => return Ok(Some(p)),
                 Some(p) if matches!(p.action, ERROR | DISCONNECT_ED | CLOSED) => {
                     return Err(Self::failure(
                         p.error.as_ref(),
@@ -385,6 +504,12 @@ impl AblyAdapter {
         socket
             .send(Message::text(value.to_string()))
             .map_err(|e| AdapterError::Transient(redact(&e.to_string(), key)))
+    }
+
+    /// Close politely: a `CLOSE` frame, then the WebSocket close.
+    fn close(&self, socket: &mut Socket, key: &str) {
+        let _ = self.send(socket, &json!({ "action": CLOSE }), key); // best effort: the connection is ending either way
+        let _ = socket.close(None); // best effort: a socket that already dropped needs no close
     }
 
     /// Turn the messages of one MESSAGE frame into hints.
@@ -415,6 +540,129 @@ impl AblyAdapter {
                     });
                 }
                 Mapped::Skipped(skip) => self.stats.skipped(skip),
+            }
+        }
+    }
+}
+
+/// The fixed inputs of one connection attempt.
+struct Session<'a> {
+    context: &'a ConnectionContext,
+    key: &'a str,
+    channels: &'a [String],
+    /// What the last connection left to resume from, if it is still usable.
+    prior: Option<&'a Resume>,
+}
+
+impl AblyAdapter {
+    /// One connection: connect (resuming when the prior state allows), attach every channel
+    /// from its last serial, then read until a stop or a failure. `state` tracks what a later
+    /// reconnect may resume.
+    fn session(
+        &self,
+        run: &Session<'_>,
+        state: &mut Resume,
+        emit: &mut dyn FnMut(Event),
+        stop: &AtomicBool,
+    ) -> Result<(), AdapterError> {
+        let key = run.key;
+        let resume_key = run.prior.and_then(|p| p.connection_key.as_deref());
+        let mut socket = self.open(run.context, key, resume_key)?;
+        let Some(connected) = self.await_connected(&mut socket, key, stop)? else {
+            self.close(&mut socket, key);
+            return Ok(());
+        };
+        let details = connected.connection_details.unwrap_or_default();
+        state.connection_key = details.connection_key;
+        if let Some(ttl) = details.connection_state_ttl.filter(|ms| *ms > 0) {
+            state.state_ttl = Duration::from_millis(ttl);
+        }
+        if let Some(idle) = details.max_idle_interval.filter(|ms| *ms > 0) {
+            state.max_idle = Duration::from_millis(idle);
+        }
+        state.last_activity = Instant::now();
+        // RTN23a: a healthy connection is never silent longer than `maxIdleInterval` plus a
+        // request timeout; the configured threshold caps it.
+        let silence = self
+            .timing
+            .silence
+            .min(state.max_idle + self.timing.handshake);
+        // Continuity is possible only if every channel goes back with a serial to resume from.
+        let mut continuous = run.prior.is_some();
+        state
+            .serials
+            .retain(|channel, _| run.channels.contains(channel));
+        for channel in run.channels {
+            let mut attach = json!({ "action": ATTACH, "channel": channel });
+            match state.serials.get(channel) {
+                Some(serial) => attach["channelSerial"] = json!(serial),
+                None => continuous = false,
+            }
+            self.send(&mut socket, &attach, key)?;
+        }
+        let mut pending: Vec<&String> = run.channels.iter().collect();
+        let deadline = Instant::now() + self.timing.handshake;
+        let mut announced = pending.is_empty();
+        if announced {
+            emit(Event::Connected { resumed: false });
+        }
+        loop {
+            if stop.load(Ordering::SeqCst) {
+                self.close(&mut socket, key);
+                return Ok(());
+            }
+            let Some(frame) = self.read(&mut socket, key)? else {
+                if !announced && Instant::now() >= deadline {
+                    return Err(AdapterError::Transient(
+                        "the channels were not attached in time".into(),
+                    ));
+                }
+                if state.last_activity.elapsed() > silence {
+                    return Err(AdapterError::Transient(format!(
+                        "no traffic for {} ms",
+                        silence.as_millis()
+                    )));
+                }
+                continue;
+            };
+            state.last_activity = Instant::now();
+            state.observe(&frame);
+            match frame.action {
+                ATTACHED => {
+                    let resumed = frame.flags & FLAG_RESUMED != 0;
+                    let channel = frame.channel.as_deref();
+                    let was_pending = pending.iter().any(|c| Some(c.as_str()) == channel);
+                    if was_pending {
+                        continuous &= resumed;
+                        pending.retain(|c| Some(c.as_str()) != channel);
+                        if pending.is_empty() && !announced {
+                            announced = true;
+                            // A gap the service could not bridge asks for a check.
+                            emit(Event::Connected {
+                                resumed: continuous,
+                            });
+                        }
+                    } else if announced && !resumed {
+                        // RTL12: an unsolicited ATTACHED without RESUMED means the service
+                        // lost the channel's continuity; messages may be missing.
+                        emit(Event::Connected { resumed: false });
+                    }
+                }
+                MESSAGE => self.deliver(&frame, emit),
+                HEARTBEAT => {}
+                ERROR | DETACHED | DISCONNECT_ED | CLOSED => {
+                    let what = match (frame.action, &frame.channel) {
+                        (DETACHED, Some(channel)) => format!("channel '{channel}' was detached"),
+                        (ERROR, Some(channel)) => format!("channel '{channel}' failed"),
+                        _ => "the service ended the connection".to_owned(),
+                    };
+                    if matches!(frame.action, ERROR | CLOSED) && frame.channel.is_none() {
+                        // A connection-level ERROR or CLOSED ends the connection's state.
+                        state.connection_key = None;
+                    }
+                    return Err(Self::failure(frame.error.as_ref(), &what, key));
+                }
+                _ => {}
             }
         }
     }
@@ -463,65 +711,28 @@ impl ChangeAdapter for AblyAdapter {
             .ok_or_else(|| {
                 AdapterError::Config("no credential is stored for this connection".into())
             })?;
-        let mut socket = self.open(context, key)?;
-        self.await_connected(&mut socket, key, stop)?;
-        for channel in channels {
-            self.send(
-                &mut socket,
-                &json!({ "action": ATTACH, "channel": channel }),
-                key,
-            )?;
+        let print = fingerprint(Self::endpoint(context), key);
+        let prior = self
+            .resume
+            .lock_or_recover()
+            .remove(&context.connection)
+            .filter(|state| state.usable(&print));
+        let mut state = prior.clone().unwrap_or_else(|| Resume::fresh(print));
+        let session = Session {
+            context,
+            key,
+            channels,
+            prior: prior.as_ref(),
+        };
+        let result = self.session(&session, &mut state, emit, stop);
+        // Only a connection that dropped may resume. A stop closes it on purpose, and a refused
+        // credential or configuration starts afresh once it changes.
+        if matches!(result, Err(AdapterError::Transient(_))) && state.connection_key.is_some() {
+            self.resume
+                .lock_or_recover()
+                .insert(context.connection.clone(), state);
         }
-        let mut pending: Vec<&String> = channels.iter().collect();
-        let deadline = Instant::now() + self.timing.handshake;
-        let mut last_seen = Instant::now();
-        let mut announced = pending.is_empty();
-        if announced {
-            emit(Event::Connected { resumed: false });
-        }
-        loop {
-            if stop.load(Ordering::SeqCst) {
-                let _ = self.send(&mut socket, &json!({ "action": CLOSE }), key);
-                let _ = socket.close(None);
-                return Ok(());
-            }
-            let Some(frame) = self.read(&mut socket, key)? else {
-                if !announced && Instant::now() >= deadline {
-                    return Err(AdapterError::Transient(
-                        "the channels were not attached in time".into(),
-                    ));
-                }
-                if last_seen.elapsed() > self.timing.silence {
-                    return Err(AdapterError::Transient(format!(
-                        "no traffic for {} s",
-                        self.timing.silence.as_secs()
-                    )));
-                }
-                continue;
-            };
-            last_seen = Instant::now();
-            match frame.action {
-                ATTACHED => {
-                    pending.retain(|c| Some(c.as_str()) != frame.channel.as_deref());
-                    if pending.is_empty() && !announced {
-                        announced = true;
-                        // Every connection is fresh, so a gap is possible: ask for a check.
-                        emit(Event::Connected { resumed: false });
-                    }
-                }
-                MESSAGE => self.deliver(&frame, emit),
-                HEARTBEAT => {}
-                ERROR | DETACHED | DISCONNECT_ED | CLOSED => {
-                    let what = match (frame.action, &frame.channel) {
-                        (DETACHED, Some(channel)) => format!("channel '{channel}' was detached"),
-                        (ERROR, Some(channel)) => format!("channel '{channel}' failed"),
-                        _ => "the service ended the connection".to_owned(),
-                    };
-                    return Err(Self::failure(frame.error.as_ref(), &what, key));
-                }
-                _ => {}
-            }
-        }
+        result
     }
 
     fn test(&self, context: &ConnectionContext) -> Result<(), AdapterError> {
@@ -532,11 +743,10 @@ impl ChangeAdapter for AblyAdapter {
             .ok_or_else(|| {
                 AdapterError::Config("no credential is stored for this connection".into())
             })?;
-        let mut socket = self.open(context, key)?;
+        let mut socket = self.open(context, key, None)?;
         let never = AtomicBool::new(false);
         self.await_connected(&mut socket, key, &never)?;
-        let _ = self.send(&mut socket, &json!({ "action": CLOSE }), key);
-        let _ = socket.close(None);
+        self.close(&mut socket, key);
         Ok(())
     }
 }

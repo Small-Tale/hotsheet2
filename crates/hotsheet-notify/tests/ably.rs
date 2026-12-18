@@ -2,6 +2,12 @@
 //! WebSocket server on loopback that speaks the JSON protocol: CONNECTED, ATTACH/ATTACHED,
 //! MESSAGE, ERROR, DISCONNECTED), alone and through the real hub with a real registry. Synthetic
 //! names and keys only; GitHub payloads are generated, never copied.
+//!
+//! The fake follows Ably's realtime shapes for resumption: `CONNECTED` carries
+//! `connectionDetails` (`connectionKey`, `connectionStateTtl`, `maxIdleInterval`), every
+//! published `MESSAGE` and `ATTACHED` carries the channel's `channelSerial`, and an `ATTACH`
+//! with a known serial is answered with the `RESUMED` flag and a replay of what was published
+//! after it, when the script grants continuity.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::ErrorKind;
@@ -35,6 +41,8 @@ const TIP_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 enum Step {
     Frame(Value),
+    /// Publish a push-shaped message on a channel: logged with the next serial, sent if attached.
+    Publish(&'static str, &'static str, Value),
     Pause(Duration),
     /// Drop the socket without a close frame.
     Drop,
@@ -51,6 +59,12 @@ struct Script {
     connect_error: Option<Value>,
     /// Never answer: the connection stays silent after the handshake.
     silent: bool,
+    /// The `CONNECTED` frame to send instead of the bare default.
+    connected: Option<Value>,
+    /// Answer an `ATTACH` whose `channelSerial` the log knows with `RESUMED` and a replay.
+    continuity: bool,
+    /// Messages published while no client was connected, logged before this connection.
+    away: Vec<(&'static str, &'static str, Value)>,
 }
 
 #[derive(Default)]
@@ -60,6 +74,48 @@ struct Server {
     attached: Mutex<Vec<Vec<String>>>,
     closed_by_client: AtomicUsize,
     connections: AtomicUsize,
+    /// Every `ATTACH` frame as the client sent it.
+    attaches: Mutex<Vec<Value>>,
+    /// Every text frame the client sent, of any action.
+    client_frames: AtomicUsize,
+    /// The published messages, in order: (channel, serial, MESSAGE frame).
+    log: Mutex<Vec<(String, String, Value)>>,
+}
+
+impl Server {
+    /// Log a message on `channel` with the next serial, returning the MESSAGE frame.
+    fn publish(&self, channel: &str, id: &str, data: Value) -> Value {
+        let mut log = self.log.lock().unwrap();
+        let serial = format!("serial-{}", log.len() + 1);
+        let frame = json!({
+            "action": 15, "channel": channel, "id": id, "channelSerial": serial,
+            "messages": [{ "id": id, "name": "push", "data": data }],
+        });
+        log.push((channel.to_owned(), serial, frame.clone()));
+        frame
+    }
+
+    /// Answer an ATTACH: `RESUMED` and the messages after `from` when continuity holds.
+    fn attach(&self, channel: &str, from: Option<&str>, continuity: bool) -> Vec<Value> {
+        let log = self.log.lock().unwrap();
+        let on: Vec<&(String, String, Value)> =
+            log.iter().filter(|(c, _, _)| c == channel).collect();
+        let latest = on.last().map(|(_, serial, _)| serial.clone());
+        let position = from.and_then(|from| on.iter().position(|(_, serial, _)| serial == from));
+        let mut attached = frame(11, Some(channel));
+        if let Some(latest) = &latest {
+            attached["channelSerial"] = json!(latest);
+        }
+        match position {
+            Some(at) if continuity => {
+                attached["flags"] = json!(4);
+                let mut out = vec![attached];
+                out.extend(on[at + 1..].iter().map(|(_, _, frame)| frame.clone()));
+                out
+            }
+            _ => vec![attached],
+        }
+    }
 }
 
 struct Fake {
@@ -160,9 +216,14 @@ fn serve(server: &Server, stream: TcpStream) {
         ));
         return;
     }
-    let _ = ws.send(Message::text(
-        json!({ "action": 4, "connectionId": "synthetic" }).to_string(),
-    ));
+    for (channel, id, data) in script.away.iter().cloned() {
+        server.publish(channel, id, data);
+    }
+    let connected = script
+        .connected
+        .clone()
+        .unwrap_or_else(|| json!({ "action": 4, "connectionId": "synthetic" }));
+    let _ = ws.send(Message::text(connected.to_string()));
     let _ = ws
         .get_mut()
         .set_read_timeout(Some(Duration::from_millis(20)));
@@ -172,8 +233,10 @@ fn serve(server: &Server, stream: TcpStream) {
         match ws.read() {
             Ok(Message::Text(text)) => {
                 let value: Value = serde_json::from_str(text.as_str()).unwrap();
+                server.client_frames.fetch_add(1, Ordering::SeqCst);
                 match value["action"].as_u64() {
                     Some(10) => {
+                        server.attaches.lock().unwrap().push(value.clone());
                         let channel = value["channel"].as_str().unwrap().to_owned();
                         if script.deny.contains(&channel) {
                             let error = json!({ "code": 40160, "statusCode": 401, "message": "not permitted" });
@@ -183,7 +246,10 @@ fn serve(server: &Server, stream: TcpStream) {
                         }
                         channels.push(channel.clone());
                         server.attached.lock().unwrap().push(channels.clone());
-                        let _ = ws.send(Message::text(frame(11, Some(&channel)).to_string()));
+                        let from = value["channelSerial"].as_str();
+                        for reply in server.attach(&channel, from, script.continuity) {
+                            let _ = ws.send(Message::text(reply.to_string()));
+                        }
                     }
                     Some(7) => {
                         server.closed_by_client.fetch_add(1, Ordering::SeqCst);
@@ -206,6 +272,12 @@ fn serve(server: &Server, stream: TcpStream) {
                 match steps.next() {
                     Some(Step::Frame(v)) => {
                         let _ = ws.send(Message::text(v.to_string()));
+                    }
+                    Some(Step::Publish(channel, id, data)) => {
+                        let message = server.publish(channel, id, data);
+                        if channels.iter().any(|c| c == channel) {
+                            let _ = ws.send(Message::text(message.to_string()));
+                        }
                     }
                     Some(Step::Pause(d)) => std::thread::sleep(d),
                     Some(Step::Drop) => return,
@@ -234,8 +306,19 @@ fn collect(
     channels: &[&str],
     done: impl Fn(&[Event]) -> bool,
 ) -> (Vec<Event>, Result<(), AdapterError>) {
+    collect_as(fake, adapter, KEY, channels, done)
+}
+
+/// [`collect`] with a chosen credential.
+fn collect_as(
+    fake: &Fake,
+    adapter: &AblyAdapter,
+    key: &str,
+    channels: &[&str],
+    done: impl Fn(&[Event]) -> bool,
+) -> (Vec<Event>, Result<(), AdapterError>) {
     let channels: Vec<String> = channels.iter().map(|c| (*c).to_owned()).collect();
-    let context = fake.context(Some(KEY));
+    let context = fake.context(Some(key));
     let events = Mutex::new(Vec::new());
     let stop = AtomicBool::new(false);
     let result = std::thread::scope(|scope| {
@@ -929,4 +1012,367 @@ fn hs2_c51knf_ably_tls_offers_post_quantum_key_exchange_first() {
         Some(&rustls::NamedGroup::X25519MLKEM768),
         "{groups:?}"
     );
+}
+
+// ---- resumption, replay and idle traffic (HS2-BWJWWX) -------------------------------
+
+const TIP_C: &str = "cccccccccccccccccccccccccccccccccccccccc";
+
+/// A realistic `CONNECTED` frame: Ably's `connectionDetails` with a resume key.
+fn connected(connection_key: &str, state_ttl_ms: u64, max_idle_ms: u64) -> Option<Value> {
+    Some(json!({
+        "action": 4,
+        "connectionId": format!("id-{connection_key}"),
+        "connectionDetails": {
+            "connectionKey": connection_key,
+            "connectionStateTtl": state_ttl_ms,
+            "maxIdleInterval": max_idle_ms,
+            "maxMessageSize": 65536,
+        },
+    }))
+}
+
+fn push_text(name: &str, tip: &str) -> Value {
+    json!(push(name, "refs/heads/main", tip).to_string())
+}
+
+fn connected_events(events: &[Event]) -> Vec<bool> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Connected { resumed } => Some(*resumed),
+            Event::Hint { .. } => None,
+        })
+        .collect()
+}
+
+fn queries(fake: &Fake) -> Vec<String> {
+    fake.server.queries.lock().unwrap().clone()
+}
+
+fn attaches(fake: &Fake) -> Vec<Value> {
+    fake.server.attaches.lock().unwrap().clone()
+}
+
+/// The first connection of a resume scenario: two pushes, then a drop. A short TTL also
+/// shortens `maxIdleInterval`, so the saved state expires quickly.
+fn dropped_after_two_pushes(state_ttl_ms: u64) -> Script {
+    Script {
+        connected: connected("key1", state_ttl_ms, state_ttl_ms.min(15_000)),
+        continuity: true,
+        steps: vec![
+            Step::Publish("code", "m1", push_text("acme/app", TIP_A)),
+            Step::Publish("tickets", "m2", push_text("acme/tickets", TIP_B)),
+            Step::Pause(Duration::from_millis(100)),
+            Step::Drop,
+        ],
+        ..Script::default()
+    }
+}
+
+/// The reconnection: one push was published on `code` while the client was away.
+fn reconnect(continuity: bool) -> Script {
+    Script {
+        connected: connected("key2", 120_000, 15_000),
+        continuity,
+        away: vec![("code", "m3", push_text("acme/app", TIP_C))],
+        ..Script::default()
+    }
+}
+
+#[test]
+fn hs2_bwjwwx_a_dropped_connection_resumes_from_its_channel_serials_and_replays_the_gap() {
+    let fake = Fake::start(vec![dropped_after_two_pushes(120_000), reconnect(true)]);
+    let adapter = adapter();
+    let (first, result) = collect(&fake, &adapter, &["code", "tickets"], |_| false);
+    assert!(
+        matches!(&result, Err(AdapterError::Transient(_))),
+        "{result:?}"
+    );
+    assert_eq!(
+        connected_events(&first),
+        vec![false],
+        "a first connect is a gap"
+    );
+    assert_eq!(hints(&first).len(), 2, "{first:?}");
+
+    let (second, result) = collect(&fake, &adapter, &["code", "tickets"], |e| {
+        !hints(e).is_empty()
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        connected_events(&second),
+        vec![true],
+        "every channel came back RESUMED: no gap to check"
+    );
+    let replayed = hints(&second);
+    assert_eq!(replayed.len(), 1, "{second:?}");
+    assert_eq!(
+        (replayed[0].0, replayed[0].1.event_id.as_deref()),
+        ("code", Some("m3")),
+        "the push published during the gap is replayed"
+    );
+    let queries = queries(&fake);
+    assert!(!queries[0].contains("resume="), "{}", queries[0]);
+    assert!(queries[1].contains("resume=key1"), "{}", queries[1]);
+    let attaches = attaches(&fake);
+    assert_eq!(attaches.len(), 4);
+    assert!(
+        attaches[..2]
+            .iter()
+            .all(|a| a.get("channelSerial").is_none())
+    );
+    let serial = |channel: &str| {
+        attaches[2..]
+            .iter()
+            .find(|a| a["channel"] == channel)
+            .map(|a| a["channelSerial"].clone())
+    };
+    assert_eq!(serial("code"), Some(json!("serial-1")));
+    assert_eq!(serial("tickets"), Some(json!("serial-2")));
+}
+
+#[test]
+fn hs2_bwjwwx_a_reconnect_reports_a_gap_when_the_service_or_the_saved_state_cannot_bridge_it() {
+    // The service grants no continuity: the resume is attempted, the gap is reported and nothing
+    // is replayed.
+    let fake = Fake::start(vec![dropped_after_two_pushes(120_000), reconnect(false)]);
+    let ably = adapter();
+    let _ = collect(&fake, &ably, &["code", "tickets"], |_| false);
+    let (events, result) = collect(&fake, &ably, &["code", "tickets"], |e| {
+        !connected_events(e).is_empty()
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(connected_events(&events), vec![false]);
+    assert!(hints(&events).is_empty(), "{events:?}");
+    assert!(queries(&fake)[1].contains("resume=key1"));
+
+    // The state outlived the connection's TTL: a fresh connection without serials.
+    let fake = Fake::start(vec![dropped_after_two_pushes(1), reconnect(true)]);
+    let ably = adapter();
+    let _ = collect(&fake, &ably, &["code", "tickets"], |_| false);
+    std::thread::sleep(Duration::from_millis(50));
+    let (events, _) = collect(&fake, &ably, &["code", "tickets"], |e| {
+        !connected_events(e).is_empty()
+    });
+    assert_eq!(connected_events(&events), vec![false]);
+    assert!(!queries(&fake)[1].contains("resume="));
+    assert!(
+        attaches(&fake)[2..]
+            .iter()
+            .all(|a| a.get("channelSerial").is_none())
+    );
+
+    // A different credential (or endpoint) never resumes another's connection.
+    let fake = Fake::start(vec![dropped_after_two_pushes(120_000), reconnect(true)]);
+    let ably = adapter();
+    let _ = collect(&fake, &ably, &["code", "tickets"], |_| false);
+    let (events, _) = collect_as(
+        &fake,
+        &ably,
+        "appid.keyid:another-secret",
+        &["code", "tickets"],
+        |e| !connected_events(e).is_empty(),
+    );
+    assert_eq!(connected_events(&events), vec![false]);
+    assert!(!queries(&fake)[1].contains("resume="));
+
+    // A channel that was not attached before has no serial, so the set cannot be continuous.
+    let fake = Fake::start(vec![dropped_after_two_pushes(120_000), reconnect(true)]);
+    let ably = adapter();
+    let _ = collect(&fake, &ably, &["code", "tickets"], |_| false);
+    let (events, _) = collect(&fake, &ably, &["code", "tickets", "more"], |e| {
+        !connected_events(e).is_empty()
+    });
+    assert_eq!(connected_events(&events), vec![false]);
+
+    // A stop closes the connection on purpose: the next run starts afresh.
+    let fake = Fake::start(vec![
+        Script {
+            connected: connected("key1", 120_000, 15_000),
+            continuity: true,
+            steps: vec![Step::Publish("code", "m1", push_text("acme/app", TIP_A))],
+            ..Script::default()
+        },
+        reconnect(true),
+    ]);
+    let ably = adapter();
+    let (_, result) = collect(&fake, &ably, &["code"], |e| !hints(e).is_empty());
+    assert_eq!(result, Ok(()));
+    let (events, _) = collect(&fake, &ably, &["code"], |e| !connected_events(e).is_empty());
+    assert_eq!(connected_events(&events), vec![false]);
+    assert!(!queries(&fake)[1].contains("resume="));
+}
+
+#[test]
+fn hs2_bwjwwx_an_unsolicited_attached_without_resumed_reports_a_gap() {
+    let fake = Fake::start(vec![Script {
+        connected: connected("key1", 120_000, 15_000),
+        steps: vec![
+            // RTL12: the service re-attached the channel and kept continuity: nothing to do.
+            Step::Frame(
+                json!({ "action": 11, "channel": "code", "flags": 4, "channelSerial": "s9" }),
+            ),
+            // It re-attached and lost continuity: every source needs a check.
+            Step::Frame(json!({ "action": 11, "channel": "code", "channelSerial": "s10" })),
+            Step::Publish("code", "m1", push_text("acme/app", TIP_A)),
+        ],
+        ..Script::default()
+    }]);
+    let adapter = adapter();
+    let (events, result) = collect(&fake, &adapter, &["code"], |e| !hints(e).is_empty());
+    assert_eq!(result, Ok(()));
+    assert_eq!(connected_events(&events), vec![false, false], "{events:?}");
+}
+
+#[test]
+fn hs2_bwjwwx_silence_follows_the_services_max_idle_interval() {
+    let fake = Fake::start(vec![Script {
+        connected: connected("key1", 120_000, 100),
+        steps: vec![Step::Pause(Duration::from_secs(5))],
+        ..Script::default()
+    }]);
+    let adapter = AblyAdapter::with_timing(Timing {
+        tick: Duration::from_millis(20),
+        handshake: Duration::from_millis(300),
+        silence: Duration::from_secs(30),
+    });
+    let started = Instant::now();
+    let (_, result) = collect(&fake, &adapter, &["code"], |_| false);
+    match result {
+        Err(AdapterError::Transient(message)) => {
+            assert!(message.contains("no traffic for 400 ms"), "{message}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "maxIdleInterval plus a request timeout, not the configured 30 s"
+    );
+}
+
+#[test]
+fn hs2_bwjwwx_an_idle_connection_sends_nothing_on_a_timer() {
+    let mut steps = Vec::new();
+    for _ in 0..8 {
+        steps.push(Step::Frame(json!({ "action": 0 })));
+        steps.push(Step::Pause(Duration::from_millis(150)));
+    }
+    let fake = Fake::start(vec![Script {
+        connected: connected("key1", 120_000, 15_000),
+        steps,
+        ..Script::default()
+    }]);
+    let adapter = adapter();
+    let started = Instant::now();
+    let (events, result) = collect(&fake, &adapter, &["code"], |_| {
+        started.elapsed() > Duration::from_millis(1500)
+    });
+    assert_eq!(result, Ok(()), "heartbeats keep a quiet connection alive");
+    assert_eq!(connected_events(&events), vec![false]);
+    wait_for("the closing frame", || {
+        fake.server.closed_by_client.load(Ordering::SeqCst) == 1
+    });
+    assert_eq!(
+        fake.server.client_frames.load(Ordering::SeqCst),
+        2,
+        "1.5 s idle: the ATTACH and the closing CLOSE, no request on a timer"
+    );
+    assert_eq!(fake.connections(), 1, "no reconnect while healthy");
+}
+
+#[test]
+fn hs2_bwjwwx_the_hub_skips_the_recheck_after_a_resumed_reconnect_and_delivers_the_replay() {
+    let fake = Fake::start(vec![
+        Script {
+            connected: connected("key1", 120_000, 15_000),
+            continuity: true,
+            steps: vec![
+                Step::Publish("code", "m1", push_text("acme/app", TIP_A)),
+                Step::Pause(Duration::from_millis(100)),
+                Step::Drop,
+            ],
+            ..Script::default()
+        },
+        Script {
+            connected: connected("key2", 120_000, 15_000),
+            continuity: true,
+            away: vec![("code", "m2", push_text("acme/app", TIP_B))],
+            ..Script::default()
+        },
+    ]);
+    let home = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(Memory::default());
+    let recorder = Arc::new(Recorder::default());
+    let adapters: Vec<Arc<dyn ChangeAdapter>> = vec![Arc::new(adapter())];
+    let wf = Workflow {
+        home: home.path(),
+        adapters: &adapters,
+        secrets: secrets.as_ref(),
+    };
+    wf.add_connection(
+        "shared",
+        "ably",
+        [("endpoint".to_owned(), fake.endpoint.clone())].into(),
+    )
+    .unwrap();
+    wf.set_secret("shared", Some(KEY)).unwrap();
+    let identity = RepoIdentity {
+        id: None,
+        full_name: Some("acme/app".into()),
+    };
+    wf.bind("checkout:code", "shared", "code", identity, vec![])
+        .unwrap();
+    let hub = Hub::start(
+        home.path().to_path_buf(),
+        adapters.clone(),
+        secrets.clone(),
+        recorder.clone(),
+        Backoff {
+            start: Duration::from_millis(20),
+            cap: Duration::from_millis(100),
+        },
+        Duration::ZERO,
+        Arc::new(|| {
+            u64::try_from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis(),
+            )
+            .unwrap()
+        }),
+    );
+    hub.reload().unwrap();
+    wait_for("the replayed push", || {
+        recorder
+            .changes
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.event_id.as_deref() == Some("m2"))
+    });
+    let events: Vec<_> = recorder
+        .changes
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|c| c.event_id.clone())
+        .collect();
+    assert_eq!(events, vec![Some("m1".into()), Some("m2".into())]);
+    assert_eq!(
+        recorder.rechecks.lock().unwrap().clone(),
+        vec!["checkout:code".to_owned()],
+        "checked on the first connect only; the resumed reconnect lost nothing"
+    );
+    assert_eq!(fake.connections(), 2);
+    assert!(queries(&fake)[1].contains("resume=key1"));
+    let health = recorder.health.lock().unwrap().clone();
+    assert!(
+        health
+            .iter()
+            .any(|h| matches!(h, Health::Reconnecting { .. })),
+        "{health:?}"
+    );
+    hub.shutdown();
 }

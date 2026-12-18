@@ -31,7 +31,7 @@
     "crates/hotsheet-model/fuzz/fuzz_targets/parse_file.rs": 1,
     "crates/hotsheet-notify/src/delivery_log.rs": 1,
     "crates/hotsheet-notify/src/jobs.rs": 1,
-    "crates/hotsheet-notify/src/remote_change/ably.rs": 9,
+    "crates/hotsheet-notify/src/remote_change/ably.rs": 5,
     "crates/hotsheet-notify/src/remote_change/hub.rs": 4,
     "crates/hotsheet-orchestration/src/orchestration/auto_replan.rs": 4,
     "crates/hotsheet-orchestration/src/orchestration/cancel_hold.rs": 1,

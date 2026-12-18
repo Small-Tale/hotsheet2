@@ -2645,7 +2645,11 @@ and a repository you can push to. Never use a key that can publish or manage the
    the ref and the new tip. Push to a tag and to a branch the binding does not follow: neither is
    delivered. Redeliver the same webhook from GitHub: it is not delivered twice.
 5. Disable the network for a minute and restore it: health shows `reconnecting` with a growing delay,
-   then `connected`, and every bound source is asked to recheck.
+   then `connected`. Push a commit while the network is off: after the reconnect the connect URL
+   carried `resume`, the push arrives once (replayed from the channel serial) and no recheck is
+   asked when every channel came back `RESUMED`; otherwise every bound source is asked to recheck.
+   Keep the network off longer than the connection state TTL (two minutes by default): the
+   reconnect is fresh and every bound source is asked to recheck.
 6. Revoke the key in Ably: health becomes `auth_failed` and the connection stops retrying.
 7. Record the date and the Ably plan in the ticket.
 

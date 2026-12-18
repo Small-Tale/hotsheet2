@@ -148,13 +148,13 @@ outage never affects Git sync, which keeps its own schedule.
 
 ## 37.8 Status
 
-| Piece                                                         | Status                                                               |
-| ------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Contract, registry, router, hub, workflow, CLI                | shipped (HS2-8X2S08)                                                 |
-| Ably adapter and the GitHub push mapping                      | shipped (HS2-BWJWWX); the live service is checked by hand, see below |
-| Start and reload the server hub and publish connection health | shipped (HS2-6269XG)                                                 |
-| Wake Git ticket-source sync from a hint or recheck            | HS2-HY8ZPG                                                           |
-| Server configuration routes and client settings               | HS2-9DHKTF                                                           |
+| Piece                                                         | Status                                                     |
+| ------------------------------------------------------------- | ---------------------------------------------------------- |
+| Contract, registry, router, hub, workflow, CLI                | shipped (HS2-8X2S08)                                       |
+| Ably adapter and the GitHub push mapping                      | shipped (HS2-BWJWWX); the live service check is HS2-EZHM94 |
+| Start and reload the server hub and publish connection health | shipped (HS2-6269XG)                                       |
+| Wake Git ticket-source sync from a hint or recheck            | HS2-HY8ZPG                                                 |
+| Server configuration routes and client settings               | HS2-9DHKTF                                                 |
 
 ## 37.9 The Ably adapter (HS2-BWJWWX)
 
@@ -184,12 +184,29 @@ to GitHub and Ably only: Hot Sheet never stores them, and the subscribe key neve
 from `hotsheet_http::crypto_provider()` (HS2-C51KNF) and the bundled web PKI roots.
 The connection uses JSON protocol version 2 with heartbeats. The key goes in the connect URL's
 `key` parameter once, over TLS, and every error message has it stripped. The adapter waits for
-`CONNECTED`, sends `ATTACH` for each channel, announces the connection (`resumed: false`, so each
-reconnect asks every bound source for a check) once every channel is `ATTACHED`, then reads
-`MESSAGE` frames. A refused handshake (401, 403), an `ERROR` with an authorization code
+`CONNECTED`, sends `ATTACH` for each channel, announces the connection once every channel is
+`ATTACHED`, then reads `MESSAGE` frames.
+
+**Resuming a dropped connection.** The adapter keeps, per connection and only in memory, the
+`connectionKey`, `connectionStateTtl` and `maxIdleInterval` from `CONNECTED`'s
+`connectionDetails`, and each channel's last `channelSerial` (from `MESSAGE`, `PRESENCE` and
+`ATTACHED` frames; a `DETACHED` or failed channel forgets its serial). A reconnect within
+`connectionStateTtl + maxIdleInterval` of the last traffic adds `resume=<connectionKey>` to the
+connect URL and sends each channel's serial in its `ATTACH`, so the service replays what was
+published during the gap. The connection is announced `resumed: true`, and the hub skips the
+recheck, only when there was saved state, every channel went back with a serial and every
+`ATTACHED` carries the `RESUMED` flag; anything else (a refused resume, a lost channel, a new
+channel, expired state) is announced `resumed: false` and every bound source is rechecked. Saved
+state belongs to one endpoint and credential digest, so a changed key or endpoint starts afresh;
+a stop, an auth or configuration failure, and a connection-level `ERROR` or `CLOSED` discard it.
+An unsolicited `ATTACHED` without `RESUMED` on an attached channel (the service lost its
+continuity) is announced as a gap too. The resume key is scrubbed from errors like the API key.
+
+A refused handshake (401, 403), an `ERROR` with an authorization code
 (40100–40199, 40300–40399) or a channel the key may not attach is an **auth failure**, which stops the
 hub retrying until the connection changes; a drop, a `DISCONNECTED`, `CLOSED` or `DETACHED`, a
-connection that is not confirmed within 15 s, or 60 s of silence (Ably heartbeats every 15 s) is
+connection that is not confirmed within 15 s, or silence longer than the service's
+`maxIdleInterval` plus 15 s (at most 60 s; Ably heartbeats every 15 s) is
 **transient** and the hub reconnects with its bounded backoff. A read timeout of one second only
 lets the thread notice a stop request; nothing is requested on a timer.
 
@@ -210,8 +227,11 @@ message is the stronger setup; the adapter accepts such a message as long as it 
 `after` and `repository`.
 
 **Verification.** `crates/hotsheet-notify/tests/ably.rs` runs the adapter and the hub against a
-scripted fake Ably Realtime server (a WebSocket server on loopback that speaks CONNECTED, ATTACH and
-ATTACHED, MESSAGE, ERROR, DISCONNECTED and DETACHED, refuses handshakes, and drops sockets). The live
-service, the real TLS handshake and the protocol constants (taken from Ably's protocol v2 as
-documented by its client libraries) are checked by hand:
-[manual-test-plan.md](manual-test-plan.md), "Ably remote-change connection".
+scripted fake Ably Realtime server (a WebSocket server on loopback that speaks CONNECTED with
+`connectionDetails`, ATTACH and ATTACHED with `channelSerial` and the `RESUMED` flag, MESSAGE,
+HEARTBEAT, ERROR, DISCONNECTED and DETACHED, honours `resume`, replays a channel from a serial,
+refuses handshakes, and drops sockets). It pins resumption with replay, every gap case, and that an
+idle connection sends no frame on a timer. The live service, the real TLS handshake and the
+protocol constants (taken from Ably's protocol v2 as documented by its client libraries) are
+checked by hand: [manual-test-plan.md](manual-test-plan.md), "Ably remote-change connection"
+(HS2-EZHM94).
