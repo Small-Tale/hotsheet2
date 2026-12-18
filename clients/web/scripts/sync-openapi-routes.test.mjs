@@ -122,12 +122,14 @@ describe('HS2-0BT74F protected, WebSocket and claim-token contracts', () => {
   const resourceToken = contract.paths['/resource-claim-token/{action}'].post;
 
   it('HS2-DETC2H keeps the native, bridge and OpenAPI change-poll ceilings aligned', () => {
-    const native = readFileSync(
-      new URL('../../../crates/hotsheet-server/src/routes/store_scoped.rs', import.meta.url),
-      'utf8',
-    );
-    const nativeMaximum = /^const POLL_MAX_MS: u64 = ([\d_]+);$/m.exec(native)?.[1];
+    // HS2-9Z828M: HS2-BMG3CP moved the native ceiling into change_contract.rs; the route clamps with it.
+    const server = new URL('../../../crates/hotsheet-server/src/', import.meta.url);
+    const contractSource = readFileSync(new URL('change_contract.rs', server), 'utf8');
+    const nativeMaximum = /^pub\(crate\) const POLL_MAX_TIMEOUT_MS: u64 = ([\d_]+);$/m.exec(contractSource)?.[1];
     expect(Number(nativeMaximum?.replaceAll('_', ''))).toBe(CHANGE_POLL_MAX_TIMEOUT_MS);
+    expect(readFileSync(new URL('routes/store_scoped.rs', server), 'utf8')).toContain(
+      '.min(crate::change_contract::POLL_MAX_TIMEOUT_MS)',
+    );
     expect(contract.paths['/ws/poll'].get.parameters.find(({ name }) => name === 'timeout_ms')?.schema.maximum).toBe(
       CHANGE_POLL_MAX_TIMEOUT_MS,
     );
