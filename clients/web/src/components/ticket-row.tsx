@@ -310,6 +310,9 @@ export function TicketRow(raw: TicketRowProps) {
       <SummaryRow
         className="ticket-list-row"
         presentation={props.presentation === 'column' ? 'card' : 'row'}
+        // A narrow (260px or less) list row gives the title a third line, since its number, priority,
+        // and timestamp can fill the first two; cards keep Kerf's four (HS2-W5GA81, KF-WC3YC4).
+        titleLines={props.presentation === 'column' ? undefined : { default: 2, narrow: 3 }}
         listEdge={props.listEdge}
         selected={props.selected}
         selectionPresentation={props.selectionPresentation}

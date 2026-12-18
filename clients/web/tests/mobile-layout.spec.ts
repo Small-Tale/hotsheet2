@@ -118,6 +118,40 @@ test('shows the shared title clamp in real list and column views (HS2-PQGMWX)', 
   await row.screenshot({ path: 'target/visual-captures/hs2-pqgmwx-column-narrow.png' });
 });
 
+test('gives a list row a third title line while it is 260px wide or narrower (HS2-W5GA81)', async ({ page }) => {
+  const title = 'Real conflict outcome with a long title that has to wrap across several lines at the narrowest widths';
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openDemoProject(page, false, 1, DEFAULT_TERMINALS, title);
+  const row = page.locator('[data-component="summary-row"][data-ticket-slug="HS2-M1"]');
+  const clamp = row.locator('.kui-summary-row__title');
+  // The visible title lines: the clamped title box's height over one line of its text.
+  const visibleLines = () =>
+    clamp.evaluate((node) => {
+      const lineHeight = Number.parseFloat(getComputedStyle(node).lineHeight);
+      return Math.round(node.getBoundingClientRect().height / lineHeight);
+    });
+  for (const [name, width, height] of [
+    ['wide', 1440, 900],
+    ['phone', 390, 844],
+    ['narrow', 280, 700],
+    ['phone-again', 390, 844],
+    ['narrow-again', 280, 700],
+    ['wide-again', 1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(row).toBeVisible();
+    await waitForSettledMotion(page);
+    const rowWidth = await row.evaluate((node) => node.getBoundingClientRect().width);
+    const lines = rowWidth <= 260 ? 3 : 2;
+    if (name.startsWith('narrow')) expect(rowWidth).toBeLessThanOrEqual(260);
+    else expect(rowWidth).toBeGreaterThan(260);
+    await expect(clamp).toHaveCSS('-webkit-line-clamp', String(lines));
+    await expect.poll(visibleLines).toBe(lines);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await row.screenshot({ path: test.info().outputPath(`hs2-w5ga81-list-${name}-${width}.png`) });
+  }
+});
+
 test('mobile floating controls stay inside the dynamic viewport and safe area (HS2-43N9ZB)', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openDemoProject(page, true);

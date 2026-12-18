@@ -14,6 +14,20 @@ import {
 import type { TicketSourceIdentity } from './ticket-source-icon';
 
 describe('TicketRow', () => {
+  it('HS2-W5GA81 gives a narrow list row a third title line and leaves cards at the Kerf default', () => {
+    const ticket: TicketRowProps = {
+      slug: 'API-16',
+      title: 'A long title',
+      status: 'not_started',
+      priority: 'default',
+      category: 'task',
+      tags: [],
+    };
+    const list = String(TicketRow({ ...ticket, presentation: 'list' }));
+    expect(list).toContain('data-title-lines="responsive"');
+    const card = String(TicketRow({ ...ticket, presentation: 'column' }));
+    expect(card).not.toContain('data-title-lines');
+  });
   it('HS2-J89JC7 carries the orchestration line in list rows and column cards, each part only when known', () => {
     const ticket: TicketRowProps = {
       slug: 'API-15',

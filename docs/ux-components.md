@@ -1094,8 +1094,9 @@ always retain native clipboard behavior.
   list surface and the rounded board card, including hover, focus, selection, the state rail,
   and responsive insets. Its primary line treats the ticket number and title as one normal
   inline formatting flow, with a two-line limit in lists and four lines in board columns.
-  The earlier three-line inset-list clamp is deferred pending a responsive Kerf prop
-  (HS2-W5GA81).
+  A list row 260px wide or narrower allows three lines, since its number, priority, and
+  timestamp can fill the first two (Kerf `titleLines={ default, narrow }`, KF-WC3YC4,
+  HS2-W5GA81).
   List rows and board cards render the same internal layout (HS2-J5ZESX): neither uses
   a leading slot, so wrapped title lines and metadata start at the row's content edge, and
   a reduced category icon sits inline immediately before and vertically centered against
