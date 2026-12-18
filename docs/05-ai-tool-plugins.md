@@ -2782,6 +2782,29 @@ writer can recover the durable path from its binary directory (HS2-G8P0W9). On t
 opening a project also restores an alias for its pre-upgrade hook path before setup replaces
 the saved command (HS2-86VAAG).
 
+**Durable hook CLI for headless setup (HS2-0VVX4W).** Outside the production snapshot and
+without a valid absolute `HOTSHEET_HOOK_CLI_BIN`, `hotsheet-cli setup` and
+`setup --refresh` (and `--refresh --on-open` when it applies automatically) publish the running
+CLI under `HOTSHEET_HOME/bin/hook-cli-v1/<sha256 of its bytes>/hotsheet-cli` (`.exe` on
+Windows) with a `receipt.json`, and generated hooks name that copy. Retiring the build profile
+or install that ran setup therefore leaves open sessions' hooks working.
+
+- Publication happens only when setup actually writes a `hotsheet-cli` hook. A no-hook setup,
+  an explicit override, a held (Ask/Off) on-open refresh and `setup --diagnose` install nothing;
+  diagnosis and the server's own refreshes only select an installed copy of the same bytes, so
+  every setup writer converges on one command.
+- Entries are immutable and content-keyed. An unchanged CLI reuses its entry without writing
+  (byte-identical config, same file). A changed CLI publishes a new entry and setup selects only
+  it; older entries stay because live sessions may still name them (retention is HS2-3ZBFXX).
+- Publication is serialized by a lock file, staged in a sibling directory, verified against the
+  source digest and moved into place complete. A missing or corrupt entry is moved aside to a
+  `.broken-*` name and republished. Symlinked namespace paths are refused. A failure fails setup
+  before any config is written, so the previous hook stays, and the error names the recovery
+  (`hotsheet-cli setup --refresh`, or an absolute `HOTSHEET_HOOK_CLI_BIN`).
+- The copy keeps the binary's own embedded signature; headless setup never re-signs. The
+  production host keeps its separate legacy `bin/hotsheet-cli` and development signing;
+  moving it onto this publisher is HS2-JMZC52. Real Windows verification is HS2-FF6CZ5.
+
 **Interactive questions (HS2-KP9K85, HS2-SWY32A).** Claude's `PreToolUse` hook for
 `AskUserQuestion` POSTs the complete question input and `tool_use_id` to
 `/terminals/{id}/question`, then polls for an answer. The notice offers the original choices,

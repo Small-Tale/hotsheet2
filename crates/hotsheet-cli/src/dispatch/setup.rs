@@ -1574,26 +1574,48 @@ pub(crate) fn cmd_setup(
                 mode: hotsheet_ticketing::checkouts::OpenSourceMode::Discovered,
             },
         )?;
-    let (reports, removed) = if refresh {
-        let report = if refresh_mode == Refresh::OnOpen {
-            match hotsheet_cli::setup::refresh_setup_on_open(store, &project_dir)? {
-                hotsheet_cli::setup::OnOpenRefresh::Applied(report) => report,
-                hotsheet_cli::setup::OnOpenRefresh::Held { mode, changes } => {
-                    return print_held_refresh(store, &project_dir, mode, &changes, json);
+    // HS2-0VVX4W: headless setup and refresh install the durable hook CLI that generated
+    // hooks name, so they outlive this binary's build profile. Diagnosis and the server's
+    // own refreshes only reuse an installed copy.
+    let apply = || -> Result<_> {
+        Ok(if refresh {
+            let report = if refresh_mode == Refresh::OnOpen {
+                match hotsheet_cli::setup::refresh_setup_on_open(store, &project_dir)? {
+                    hotsheet_cli::setup::OnOpenRefresh::Applied(report) => report,
+                    hotsheet_cli::setup::OnOpenRefresh::Held { mode, changes } => {
+                        return Ok(Err((mode, changes)));
+                    }
                 }
+            } else {
+                hotsheet_cli::setup::refresh_setup(store, &project_dir)?
+            };
+            if report.is_empty() && !json {
+                println!("Setup is current; no applicable AI-tool integrations found.");
             }
+            Ok((report.set_up, report.removed))
         } else {
-            hotsheet_cli::setup::refresh_setup(store, &project_dir)?
-        };
-        if report.is_empty() && !json {
-            println!("Setup is current; no applicable AI-tool integrations found.");
-        }
-        (report.set_up, report.removed)
+            Ok((
+                hotsheet_cli::run_setup(store, &project_dir, tool.as_deref(), detect)?,
+                Vec::new(),
+            ))
+        })
+    };
+    // The project-open refresh the desktop bridge runs publishes only when it will apply;
+    // a held (Ask/Off) refresh writes nothing, the machine home included.
+    let publish = refresh_mode != Refresh::OnOpen
+        || hotsheet_ticketing::Settings::with_legacy_stores(&project_dir, [store])
+            .refresh_on_open()
+            .is_ok_and(|mode| mode == hotsheet_ticketing::setup_refresh::RefreshOnOpen::Automatic);
+    let applied = if publish {
+        hotsheet_plugins::setup::with_hook_cli_publication(apply)?
     } else {
-        (
-            hotsheet_cli::run_setup(store, &project_dir, tool.as_deref(), detect)?,
-            Vec::new(),
-        )
+        apply()?
+    };
+    let (reports, removed) = match applied {
+        Ok(applied) => applied,
+        Err((mode, changes)) => {
+            return print_held_refresh(store, &project_dir, mode, &changes, json);
+        }
     };
     print_guidance_review(&project_dir);
     if json {

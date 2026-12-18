@@ -27,6 +27,7 @@ pub mod guidance_merge;
 pub mod guidance_recommendations;
 pub mod guidance_sources;
 pub mod guidance_updates;
+pub mod hook_cli_publisher;
 mod jsonc;
 pub mod launch_order;
 pub mod mcp_local_layer;

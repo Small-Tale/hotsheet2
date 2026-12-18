@@ -648,6 +648,9 @@ pub enum SetupError {
     UnknownMcpFormat { id: String, format: String },
     #[error("unknown hook config format '{format}' for plugin '{id}'")]
     UnknownHookFormat { id: String, format: String },
+    /// HS2-0VVX4W: the durable hook CLI could not be published; no hook config was written.
+    #[error("{0}")]
+    HookCli(#[from] crate::hook_cli_publisher::PublishError),
     #[error("guidance sources: {0}")]
     GuidanceSource(#[from] crate::guidance_sources::GuidanceSourceError),
     #[error("writing {path}: {source}")]
@@ -4483,7 +4486,7 @@ fn write_hooks(
     };
     let target = project.join(&spec.target);
     let locally_owned = spec.machine_local || !fs.exists(&target);
-    let command = resolve_hook_command(&spec.command);
+    let command = resolve_hook_command(&spec.command)?;
 
     if spec.format != "lifecycle-json" {
         return Err(SetupError::UnknownHookFormat {
@@ -4605,7 +4608,7 @@ pub fn missing_hook_events(project: &Path, plugin: &Plugin) -> Option<Vec<String
 /// Resolve a hook command's binary (its first token) to a stable CLI path when the local host
 /// runs a temporary snapshot. Otherwise use the absolute sibling next to the running binary
 /// (no PATH reliance, HS2-103), keeping the rest of the args.
-fn resolve_hook_command(command: &str) -> String {
+fn resolve_hook_command(command: &str) -> Result<String, SetupError> {
     let configured = std::env::var_os("HOTSHEET_HOOK_CLI_BIN").map(std::path::PathBuf::from);
     let home = hotsheet_ticketing::machine_home::env_path("HOTSHEET_HOME");
     let snapshot = std::env::var_os("HOTSHEET_LOCAL_HOST_SNAPSHOT").as_deref()
@@ -4622,7 +4625,74 @@ fn resolve_hook_command(command: &str) -> String {
             })
             .flatten()
     });
-    resolve_hook_command_with(command, stable.as_deref())
+    // HS2-0VVX4W: outside the desktop host's snapshot and without an override, name a
+    // machine-home copy of the CLI instead of the profile that happens to run setup.
+    let stable = match stable {
+        Some(stable) => Some(stable),
+        None if !snapshot && command.split_whitespace().next() == Some("hotsheet-cli") => {
+            match std::env::current_exe()
+                .ok()
+                .as_deref()
+                .and_then(Path::parent)
+                .map(|dir| dir.join(format!("hotsheet-cli{}", std::env::consts::EXE_SUFFIX)))
+            {
+                Some(sibling) => {
+                    managed_hook_cli(&crate::hotsheet_home(), &sibling, hook_cli_publication())?
+                }
+                None => None,
+            }
+        }
+        None => None,
+    };
+    Ok(resolve_hook_command_with(command, stable.as_deref()))
+}
+
+thread_local! {
+    /// Whether hook resolution on this thread may publish a durable hook CLI (HS2-0VVX4W).
+    static HOOK_CLI_PUBLICATION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn hook_cli_publication() -> bool {
+    HOOK_CLI_PUBLICATION.with(std::cell::Cell::get)
+}
+
+/// Run `f` with durable hook CLI publication enabled (HS2-0VVX4W).
+///
+/// Headless `hotsheet-cli setup` wraps its setup and refresh in this scope. When that setup
+/// writes a hook for `hotsheet-cli` and neither the desktop host's snapshot nor a valid
+/// `HOTSHEET_HOOK_CLI_BIN` supplies the command, the running CLI is published under
+/// `HOTSHEET_HOME/bin/hook-cli-v1` and the hook names that copy. Outside the scope (diagnosis,
+/// server and launch refreshes) resolution only selects an already published copy of the same
+/// bytes, so every setup writer converges on one command without a second writer.
+pub fn with_hook_cli_publication<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            HOOK_CLI_PUBLICATION.with(|cell| cell.set(self.0));
+        }
+    }
+    let _restore = Restore(HOOK_CLI_PUBLICATION.with(|cell| cell.replace(true)));
+    f()
+}
+
+/// The durable hook CLI for `sibling`'s exact bytes under `home`. With `publish` it installs or
+/// repairs the entry, and a publication failure fails setup before any config is written, so
+/// the previous hook command stays in place and the error names the recovery. Without
+/// `publish` it only selects an intact entry and never writes.
+fn managed_hook_cli(
+    home: &Path,
+    sibling: &Path,
+    publish: bool,
+) -> Result<Option<PathBuf>, SetupError> {
+    if !sibling.is_file() {
+        return Ok(None);
+    }
+    if !publish {
+        return Ok(crate::hook_cli_publisher::find(home, sibling));
+    }
+    Ok(Some(
+        crate::hook_cli_publisher::publish(home, sibling)?.path,
+    ))
 }
 
 fn stable_hook_cli(
@@ -5674,6 +5744,53 @@ mod tests {
             resolve_hook_command_with("other-hook --flag", Some(&stable)),
             "other-hook --flag"
         );
+    }
+
+    #[test]
+    fn hs2_0vvx4w_only_the_publication_scope_installs_and_others_reuse_read_only() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        let sibling = root.path().join("profile").join("hotsheet-cli");
+        std::fs::create_dir_all(sibling.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(&sibling, b"cli bytes").unwrap();
+
+        // Diagnosis and server/launch refreshes run outside the scope: nothing is written.
+        assert!(!hook_cli_publication());
+        assert_eq!(managed_hook_cli(&home, &sibling, false).unwrap(), None);
+        assert!(!home.join("bin").exists());
+        // A missing running profile has nothing to publish.
+        assert_eq!(
+            managed_hook_cli(&home, &root.path().join("missing"), true).unwrap(),
+            None
+        );
+
+        let published = with_hook_cli_publication(|| {
+            assert!(hook_cli_publication());
+            managed_hook_cli(&home, &sibling, hook_cli_publication()).unwrap()
+        })
+        .unwrap();
+        assert!(!hook_cli_publication(), "the scope restores the default");
+        assert!(published.starts_with(crate::hook_cli_publisher::namespace(&home)));
+        // The GUI's server refresh selects the same artifact for the same bytes.
+        assert_eq!(
+            managed_hook_cli(&home, &sibling, false).unwrap(),
+            Some(published.clone())
+        );
+        assert_eq!(
+            resolve_hook_command_with(
+                "hotsheet-cli permission-hook --agent fixture",
+                Some(&published)
+            ),
+            format!("{} permission-hook --agent fixture", published.display())
+        );
+
+        // A publication failure fails setup with the recovery instead of rewriting the hook.
+        std::fs::remove_dir_all(home.join("bin")).unwrap();
+        std::fs::write(home.join("bin"), b"not a directory").unwrap();
+        let error = managed_hook_cli(&home, &sibling, true).unwrap_err();
+        assert!(matches!(error, SetupError::HookCli(_)), "{error}");
+        assert!(error.to_string().contains("hotsheet-cli setup --refresh"));
     }
 
     #[test]

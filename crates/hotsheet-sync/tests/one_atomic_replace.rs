@@ -110,6 +110,16 @@ const SANCTIONED_RENAMES: &[(&str, &str, &str)] = &[
         "claims a spec: exactly one runner's rename may succeed",
     ),
     (
+        "hotsheet-plugins/src/hook_cli_publisher.rs",
+        "fs::rename(&dir, &aside)",
+        "moves a broken durable hook CLI directory aside under the publish lock (HS2-0VVX4W)",
+    ),
+    (
+        "hotsheet-plugins/src/hook_cli_publisher.rs",
+        "fs::rename(&stage, &dir)",
+        "publishes a staged hook CLI directory to an absent path under the publish lock (HS2-0VVX4W)",
+    ),
+    (
         "test-support/workspace_bin.rs",
         "std::fs::rename(&staging, snapshot)",
         "publishes a test binary snapshot directory",
