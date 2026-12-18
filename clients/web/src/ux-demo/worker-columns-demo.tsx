@@ -98,7 +98,7 @@ export function wireWorkerQueueDemo(root: HTMLElement): () => void {
   // HS2-F27PB6: the same actions as the app; the read answers at once with a synthetic report.
   lifetime.add(
     delegate(root, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.openWorkerGitStatus.selector, (_event, target) => {
-      const worker = target.getAttribute('data-worker-id') ?? '';
+      const worker = target.closest('[data-worker-id]')?.getAttribute('data-worker-id') ?? '';
       demoGitStatusCompact.value = Boolean(target.closest('[data-layout="paged"]'));
       demoGitStatus.value = {
         projectId: 'demo',

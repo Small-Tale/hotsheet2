@@ -152,8 +152,13 @@ describe('HS2-F27PB6 worker card location control', () => {
         layout: 'grid',
       }),
     );
-  const button = (markup: string, worker: string) =>
-    new RegExp(`<button[^>]*data-worker-id="${worker}"[^>]*>`, 'u').exec(markup)?.[0];
+  // HS2-10TFR7: the control sits inside its worker's card header, which alone carries `data-worker-id`.
+  const button = (markup: string, worker: string) => {
+    const start = markup.indexOf(`data-worker-id="${worker}"`);
+    if (start < 0) return undefined;
+    const card = markup.slice(start, markup.indexOf('</header>', start));
+    return /<button[^>]*data-action="open-worker-git-status"[^>]*>/u.exec(card)?.[0];
+  };
 
   it('renders one dialog-opening control per located worker, and none without a location', () => {
     const markup = render([
@@ -172,6 +177,17 @@ describe('HS2-F27PB6 worker card location control', () => {
     expect(markup).toContain('Location unknown…');
     expect(markup).toContain('map-pin-off');
     expect(button(markup, 'silent')).toBeUndefined();
+  });
+
+  it('HS2-10TFR7 keeps one data-worker-id element per worker card, located or not', () => {
+    const markup = render([
+      row('located', checkout),
+      row('missing', { state: 'missing', folder: null }),
+      row('silent'),
+    ]);
+    for (const worker of ['located', 'missing', 'silent'])
+      expect(markup.split(`data-worker-id="${worker}"`)).toHaveLength(2);
+    expect(markup).not.toMatch(/<button[^>]*data-worker-id=/u);
   });
 });
 

@@ -90,11 +90,11 @@ test('HS2-F27PB6 a worker card shows its validated worktree and opens its scoped
     await openMockedProject(page);
     await page.locator('[data-segment-value="workers"]').first().click();
 
-    const linked = page.locator('button[data-action="open-worker-git-status"][data-worker-id="synthetic-linked"]');
+    const linked = page.locator('[data-worker-id="synthetic-linked"] button[data-action="open-worker-git-status"]');
     await expect(linked).toBeVisible({ timeout: 30_000 });
     await expect(linked).toHaveAttribute('data-worker-location', 'checkout');
     await expect(linked).toContainText('synthetic/feature · project-feature');
-    const foreign = page.locator('button[data-action="open-worker-git-status"][data-worker-id="synthetic-foreign"]');
+    const foreign = page.locator('[data-worker-id="synthetic-foreign"] button[data-action="open-worker-git-status"]');
     await expect(foreign).toHaveAttribute('data-worker-location', 'unknown');
     await expect(foreign).toContainText('Location unknown');
     const lightColor = await linked.evaluate((element) => getComputedStyle(element).color);

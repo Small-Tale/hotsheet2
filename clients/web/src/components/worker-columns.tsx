@@ -207,10 +207,8 @@ function WorkerCard({ worker, past }: { worker: ReturnType<typeof mergeWorkerVie
           ariaHasPopup="dialog"
           title={`${workerLocationLabel(worker.location)}. Show Git status`}
           action={VIEWS_AND_SAVED_VIEWS_ACTIONS.openWorkerGitStatus.value}
-          rootAttributes={{
-            'data-worker-id': worker.id,
-            'data-worker-location': worker.location.state,
-          }}
+          // HS2-10TFR7: the card header alone carries `data-worker-id` (one per worker); handlers read it via closest().
+          rootAttributes={{ 'data-worker-location': worker.location.state }}
         >
           {`${workerLocationLabel(worker.location)}…`}
         </Button>

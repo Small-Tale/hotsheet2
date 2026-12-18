@@ -100,7 +100,7 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
   let workerGitStatusOpener: HTMLElement | undefined;
   lifetime.add(
     delegate(document.body, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.openWorkerGitStatus.selector, (_event, target) => {
-      const worker = target.getAttribute('data-worker-id');
+      const worker = target.closest('[data-worker-id]')?.getAttribute('data-worker-id');
       if (!worker) return;
       workerGitStatusOpener = target as HTMLElement;
       workerGitStatus?.open(worker);
