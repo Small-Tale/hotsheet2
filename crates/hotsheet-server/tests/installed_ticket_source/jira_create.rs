@@ -86,6 +86,54 @@ fn hs2_5p32mr_installed_jira_creates_immediately_and_returns_failed_readback() {
     fixture_http.join().expect("ordered Jira fixture requests");
 }
 
+/// HS2-3B895S: the installed Jira package refuses a Backlog or Started create through the
+/// real route with a clear conflict, before it opens any connection to Jira.
+#[test]
+fn hs2_3b895s_installed_jira_refuses_unrepresentable_initial_status() {
+    let fixture = tempfile::tempdir().expect("isolated server, store and package");
+    let root = fixture.path();
+    let home = root.join("home");
+    let store = FsStore::init_git(root.join("store.hs2"), &StoreMetadata::new("SYN"))
+        .expect("temporary store");
+    let (server, resources) = stage_server(root);
+    let config = ProviderConfigRegistry::for_store_in(&home, store.root()).unwrap();
+    // A closed port: any request to Jira would surface as unavailable, not as this refusal.
+    let address = TcpListener::bind("127.0.0.1:0")
+        .expect("reserve a port")
+        .local_addr()
+        .unwrap();
+    let connection: ProviderConnection = serde_json::from_value(json!({
+        "id":CONNECTION, "provider":"jira", "locator":"SYNTH",
+        "settings":{"base_url":format!("http://{address}"),"email":JIRA_EMAIL,
+            "credential":{"secret":"synthetic-server-key"}}
+    }))
+    .expect("saved synthetic Jira connection");
+    config.save(&[connection]).expect("seed provider registry");
+    TrustStore::new(&home)
+        .approve("jira", &resources.join("jira"))
+        .expect("approve exact current Jira package");
+
+    let (_running, url) = start_server_with_outbox(&server, store.root(), &home, root, true);
+    let agent = crate::test_agent(Duration::from_secs(30));
+    for status in ["backlog", "started"] {
+        let response = agent
+            .post(&format!("{url}/providers/{CONNECTION}/tickets"))
+            .header("x-hotsheet-secret", SECRET)
+            .header("content-type", "application/json")
+            .answer_status()
+            .send(&json!({"title":TITLE,"category":"Task","status":status}).to_string())
+            .expect("refused Jira create");
+        assert_eq!(response.status(), 409, "{status}");
+        let error: Value = serde_json::from_reader(response.into_body().into_reader()).unwrap();
+        let message = error["error"].as_str().unwrap();
+        assert!(
+            message.contains("initial workflow status"),
+            "{status}: {error}"
+        );
+        assert_ne!(error["code"], "provider_unavailable", "{status}: {error}");
+    }
+}
+
 fn details_adf() -> Value {
     json!({"type":"doc","version":1,"content":[{"type":"paragraph",
            "content":[{"type":"text","text":DETAILS}]}]})

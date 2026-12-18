@@ -616,6 +616,8 @@ pub(crate) fn unsupported_capability(reported: &str, requested: &'static str) ->
         "dependencies",
         "due_dates",
         "groups",
+        // HS2-3B895S: Jira refuses a non-default initial status on create.
+        "initial workflow status",
         "milestones",
         "multiple assignees",
         "note_kind_edit",
@@ -655,5 +657,9 @@ mod tests {
         assert!(both.milestones && both.due_dates);
         assert_eq!(unsupported_capability("milestones", "update"), "milestones");
         assert_eq!(unsupported_capability("due_dates", "update"), "due_dates");
+        assert_eq!(
+            unsupported_capability("initial workflow status", "create"),
+            "initial workflow status"
+        );
     }
 }

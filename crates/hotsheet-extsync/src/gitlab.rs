@@ -700,7 +700,8 @@ impl TicketProvider for GitLabProvider {
             &self.endpoint("issues"),
             Some(&json!({
                 "title":draft.title,"description":description,
-                "labels":mapped_labels(&draft.category, draft.priority, &draft.tags, None).join(",")
+                // HS2-3B895S: Started and Backlog round-trip through the same labels update writes.
+                "labels":mapped_labels(&draft.category, draft.priority, &draft.tags, Some(draft.status)).join(",")
             })),
         )?;
         Ok(self.ticket(self.json(response)?, vec![]))
@@ -1788,6 +1789,71 @@ mod tests {
             provider(fake).get("1"),
             Err(ProviderError::Authentication { .. })
         ));
+    }
+
+    fn status_draft(status: Status) -> ProviderDraft {
+        ProviderDraft {
+            group: None,
+            title: "Initial status".into(),
+            category: "task".into(),
+            priority: Priority::Default,
+            status,
+            details: String::new(),
+            tags: vec![],
+            up_next: false,
+            blocked_by: vec![],
+            transfer: None,
+            created_by: None,
+            due_on: None,
+            milestone: None,
+        }
+    }
+
+    /// HS2-3B895S: an initial status GitLab can represent round-trips through the same
+    /// `status:` labels update writes, instead of silently landing as Not Started.
+    #[test]
+    fn hs2_3b895s_gitlab_create_preserves_initial_status() {
+        for (status, label) in [
+            (Status::NotStarted, None),
+            (Status::Started, Some("status:started")),
+            (Status::Backlog, Some("status:backlog")),
+        ] {
+            let mut created = issue(5, "Initial status");
+            if let Some(label) = label {
+                created["labels"] = json!(["category:task", "priority:default", label]);
+            }
+            let fake = Arc::new(Fake {
+                responses: Mutex::new(vec![response(201, created)].into()),
+                ..Default::default()
+            });
+            let ticket = provider(fake.clone())
+                .create(
+                    MutationContext {
+                        now: Timestamp::new("x"),
+                        generated_id: hotsheet_model::Ulid::new(),
+                    },
+                    status_draft(status),
+                )
+                .unwrap();
+            assert_eq!(ticket.status, status);
+            let requests = fake.requests.lock_or_recover();
+            assert_eq!(requests.len(), 1);
+            let labels = requests[0].3.as_ref().unwrap()["labels"]
+                .as_str()
+                .unwrap()
+                .split(',')
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                labels
+                    .iter()
+                    .filter(|l| l.starts_with("status:"))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+                label.map(str::to_owned).into_iter().collect::<Vec<_>>(),
+                "{status:?}"
+            );
+        }
     }
 
     #[test]

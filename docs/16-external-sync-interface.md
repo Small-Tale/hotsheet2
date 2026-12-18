@@ -248,6 +248,15 @@ for unlinked tickets. A queued write-behind edit cannot carry either. A cross-pr
 or move carries each only to a destination with the capability, and otherwise drops it and
 names it in the outcome's `dropped_fields`.
 
+**Initial status on create (HS2-3B895S).** A create may ask for Not Started, Started,
+or Backlog; the server refuses any other status with a 400. Local Git keeps it, and GitHub
+and GitLab write the same `status:started` or `status:backlog` label that update writes,
+so it reads back unchanged. Jira creates every issue in the workflow's initial status and
+maps no transitions, so it accepts only Not Started. A Started or Backlog create fails
+with `provider connection '<id>' does not support 'initial workflow status'` (409) before
+any request reaches Jira. It never silently creates a Not Started issue. The installed
+Jira package reports the same capability name through the plugin host.
+
 **Up Next on GitLab (HS2-K9H38S).** GitHub maps Up Next to its provider-owned `up-next`
 label (below) and Jira to a per-source label (HS2-W95F5Z, below). GitLab reports
 `up_next: false`: a create or update that asks to queue a ticket fails with

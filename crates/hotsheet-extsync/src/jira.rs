@@ -907,6 +907,12 @@ impl TicketProvider for JiraProvider {
         if !draft.blocked_by.is_empty() {
             return self.unsupported("dependencies");
         }
+        // HS2-3B895S: a new issue starts in the workflow's initial status, and the adapter
+        // maps no transitions (see update), so any other initial status is refused before
+        // a request rather than silently created as Not Started.
+        if draft.status != Status::NotStarted {
+            return self.unsupported("initial workflow status");
+        }
         if let Some(transfer) = &draft.transfer
             && let Some(existing) = self.find_transfer(&transfer.operation_id)?
         {
@@ -1739,6 +1745,67 @@ mod tests {
             },
             fake,
         )
+    }
+
+    fn status_draft(status: Status) -> ProviderDraft {
+        ProviderDraft {
+            group: None,
+            title: "Initial status".into(),
+            category: "task".into(),
+            priority: Priority::Default,
+            status,
+            details: String::new(),
+            tags: vec![],
+            up_next: false,
+            blocked_by: vec![],
+            transfer: None,
+            created_by: None,
+            due_on: None,
+            milestone: None,
+        }
+    }
+
+    /// HS2-3B895S: Jira maps no workflow transitions, so a non-default initial status is
+    /// refused before any request instead of silently creating a Not Started issue.
+    #[test]
+    fn hs2_3b895s_jira_create_refuses_unrepresentable_initial_status() {
+        let ctx = || MutationContext {
+            now: Timestamp::new("x"),
+            generated_id: hotsheet_model::Ulid::new(),
+        };
+        for status in [Status::Started, Status::Backlog] {
+            let fake = Arc::new(Fake::default());
+            let refused = provider(fake.clone()).create(ctx(), status_draft(status));
+            assert!(
+                matches!(
+                    refused,
+                    Err(ProviderError::Unsupported {
+                        capability: "initial workflow status",
+                        ..
+                    })
+                ),
+                "{status:?}: {refused:?}"
+            );
+            assert!(fake.requests.lock_or_recover().is_empty(), "{status:?}");
+        }
+        let mut created = issue("ENG-5", "Initial status");
+        created["fields"]["status"] = json!({"statusCategory":{"key":"new"}});
+        let fake = Arc::new(Fake {
+            responses: Mutex::new(
+                vec![
+                    response(201, json!({"key":"ENG-5"})),
+                    response(200, created),
+                    response(200, json!({"total":0,"comments":[]})),
+                ]
+                .into(),
+            ),
+            ..Default::default()
+        });
+        let ticket = provider(fake.clone())
+            .create(ctx(), status_draft(Status::NotStarted))
+            .unwrap();
+        assert_eq!(ticket.status, Status::NotStarted);
+        assert_eq!(fake.requests.lock_or_recover()[0].0, "POST");
     }
 
     #[test]
