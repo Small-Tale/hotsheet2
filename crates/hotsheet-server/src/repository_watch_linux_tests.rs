@@ -1,0 +1,284 @@
+//! HS2-DM0ES8: repository invalidation through the real Linux inotify watcher, end to end.
+//!
+//! A checkout registered through `POST /checkouts` gets its repository monitor from the
+//! production registration path (`AppState::watch_checkout_repository`). Once that monitor's
+//! native stream is live and its first comparison has finished, a working-tree edit, a
+//! commit and a branch switch each reach an ordinary `/ws/poll` long poll as a
+//! checkout-scoped `repository_changed` event with a later cursor.
+//!
+//! Only an inotify delivery can wake the monitor here: the start-up Git-status bridge stops
+//! once the stream is live (asserted through the monitor's probe), the polls carry no
+//! `checkout` tag so they request no catch-up comparison, nothing reads the repository
+//! status route, and the checkout ignores nothing, so no exclusion replacement stream starts.
+
+use super::*;
+use crate::watcher::RepositoryMonitorProbe;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use hotsheet_sync::LockExt;
+use hotsheet_ticketing::StoreMetadata;
+use serde_json::Value;
+use std::path::Path;
+use std::time::Duration;
+use tower::ServiceExt;
+
+const SECRET: &str = "synthetic-dm0es8-secret";
+/// Fails only a delivery or comparison that never comes; inotify reports within
+/// milliseconds, and the monitor compares about 175 ms after events pause.
+const BOUND: Duration = Duration::from_secs(60);
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    root: std::path::PathBuf,
+    state: AppState,
+    router: Router,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = hotsheet_sync::paths::canonicalize(dir.path()).unwrap();
+        let primary =
+            FsStore::init_git(root.join("primary.hs2"), &StoreMetadata::new("HS")).unwrap();
+        let state = AppState::new(primary, SECRET.into())
+            .unwrap()
+            .with_machine_home(root.join("machine-home"))
+            .with_default_codex_home(root.join("no-codex-home"))
+            .with_checkout_registry(root.join("checkouts.json"));
+        let router = app(state.clone());
+        Self {
+            _dir: dir,
+            root,
+            state,
+            router,
+        }
+    }
+
+    async fn send(&self, method: &str, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-hotsheet-secret", SECRET);
+        if body.is_some() {
+            request = request.header(axum::http::header::CONTENT_TYPE, "application/json");
+        }
+        let body = body.map_or(Body::empty(), |value| Body::from(value.to_string()));
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// Register `root` through the route and return its id and the probe of the monitor
+    /// production registration started, once that monitor's native stream is live and its
+    /// first comparison has finished.
+    async fn register(&self, root: &Path) -> (String, Arc<RepositoryMonitorProbe>) {
+        let (status, checkout) = self
+            .send(
+                "POST",
+                "/checkouts",
+                Some(serde_json::json!({ "root": root })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{checkout}");
+        let id = checkout["id"].as_str().unwrap().to_owned();
+        let probe = self.state.repository_watchers.with_lock(|watchers| {
+            let watch = watchers
+                .get(&id)
+                .expect("registration started a repository monitor");
+            assert!(watch.watches_git, "a Git checkout gets the Git monitor");
+            watch.probe()
+        });
+        wait_for("the native stream and its first comparison", || {
+            probe.streams() >= 1 && probe.reads() >= 1
+        })
+        .await;
+        (id, probe)
+    }
+
+    /// Long-poll from `since` until a `repository_changed` event for `checkout` arrives;
+    /// returns that event and the cursor to poll from next. The polls carry no `checkout`
+    /// tag, so they never ask the monitor for a catch-up comparison.
+    async fn next_repository_event(&self, checkout: &str, since: u64) -> (Value, u64) {
+        let deadline = tokio::time::Instant::now() + BOUND;
+        let mut cursor = since;
+        loop {
+            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+            assert!(
+                !left.is_zero(),
+                "no repository_changed event for {checkout} after cursor {since}"
+            );
+            let (status, polled) = self
+                .send(
+                    "GET",
+                    &format!("/ws/poll?since={cursor}&timeout_ms={}", left.as_millis()),
+                    None,
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{polled}");
+            assert_eq!(polled["overflow"], false, "{polled}");
+            let found = polled["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|event| event["kind"] == "repository_changed" && event["id"] == checkout)
+                .cloned();
+            cursor = polled["cursor"].as_u64().unwrap();
+            if let Some(event) = found {
+                return (event, cursor);
+            }
+        }
+    }
+
+    /// Apply `change` and wait for its announcement; asserts that a native delivery, not the
+    /// bridge, woke the monitor and that the event is checkout-scoped with a later cursor.
+    async fn expect_announced(
+        &self,
+        what: &str,
+        checkout: &str,
+        probe: &RepositoryMonitorProbe,
+        since: u64,
+        change: impl FnOnce(),
+    ) -> u64 {
+        let delivered = probe.delivered();
+        let bridge = probe.bridge_reads();
+        change();
+        let (event, cursor) = self.next_repository_event(checkout, since).await;
+        assert_eq!(event["store"], checkout, "{what}: {event}");
+        assert!(
+            event["cursor"].as_u64().unwrap() > since,
+            "{what}: the event follows the cursor it was polled from: {event}"
+        );
+        assert!(
+            probe.delivered() > delivered,
+            "{what}: announced without an inotify delivery"
+        );
+        assert_eq!(
+            probe.bridge_reads(),
+            bridge,
+            "{what}: the Git-status bridge read again after the stream went live"
+        );
+        cursor
+    }
+}
+
+/// Wait on in-process state the monitor updates, bounded by [`BOUND`].
+async fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = tokio::time::Instant::now() + BOUND;
+    while !done() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for {what}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = hotsheet_ticketing::git::command()
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=Hot Sheet Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?} in {}", dir.display());
+}
+
+/// A repository at `root` with one committed tracked file.
+fn committed_repository(root: &Path) {
+    std::fs::create_dir_all(root).unwrap();
+    git(root, &["init", "--quiet", "--initial-branch=main"]);
+    std::fs::write(root.join("tracked.txt"), "first\n").unwrap();
+    git(root, &["add", "tracked.txt"]);
+    git(root, &["commit", "--quiet", "-m", "first"]);
+}
+
+#[tokio::test]
+async fn hs2_dm0es8_linux_inotify_announces_repository_changes_through_the_long_poll() {
+    let fixture = Fixture::new();
+    let checkout = fixture.root.join("app");
+    committed_repository(&checkout);
+    let (id, probe) = fixture.register(&checkout).await;
+    let mut cursor = fixture.state.event_cursor();
+
+    cursor = fixture
+        .expect_announced("a tracked edit", &id, &probe, cursor, || {
+            std::fs::write(checkout.join("tracked.txt"), "edited\n").unwrap();
+        })
+        .await;
+    cursor = fixture
+        .expect_announced("a commit", &id, &probe, cursor, || {
+            git(&checkout, &["commit", "--quiet", "-am", "second"]);
+        })
+        .await;
+    fixture
+        .expect_announced("a branch switch", &id, &probe, cursor, || {
+            git(&checkout, &["switch", "--quiet", "-c", "feature"]);
+        })
+        .await;
+    assert_eq!(probe.streams(), 1, "no replacement stream started");
+}
+
+/// A linked worktree keeps its HEAD and index in a Git directory outside the checkout (its
+/// `.git` is a file), so a branch switch reaches the monitor only through the outside watch.
+#[tokio::test]
+async fn hs2_dm0es8_linux_inotify_announces_linked_worktree_changes_through_the_long_poll() {
+    let fixture = Fixture::new();
+    let main = fixture.root.join("main");
+    committed_repository(&main);
+    let linked = fixture.root.join("linked");
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "linked",
+            linked.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        linked.join(".git").is_file(),
+        "a linked worktree's .git is a file"
+    );
+    let (id, probe) = fixture.register(&linked).await;
+    let mut cursor = fixture.state.event_cursor();
+
+    cursor = fixture
+        .expect_announced("a linked tracked edit", &id, &probe, cursor, || {
+            std::fs::write(linked.join("tracked.txt"), "edited in the worktree\n").unwrap();
+        })
+        .await;
+    // Restore the file so the switch below changes only HEAD, which lives in
+    // `main/.git/worktrees/linked`.
+    cursor = fixture
+        .expect_announced("a linked restore", &id, &probe, cursor, || {
+            git(&linked, &["checkout", "--quiet", "--", "tracked.txt"]);
+        })
+        .await;
+    fixture
+        .expect_announced("a linked branch switch", &id, &probe, cursor, || {
+            git(&linked, &["switch", "--quiet", "-c", "linked-feature"]);
+        })
+        .await;
+    assert_eq!(probe.streams(), 1, "no replacement stream started");
+}

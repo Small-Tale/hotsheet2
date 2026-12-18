@@ -60,6 +60,10 @@ pub(crate) struct RepositoryWatchHandle {
     /// HS2-D4QM8V: the registry state hosted writes and the monitor both compare against.
     pub(crate) registries: RegistryObservation,
     catch_up: RepositoryCatchUp,
+    /// HS2-DM0ES8: what the monitor this handle keeps alive has done, so a route-level test
+    /// can wait for the checkout's live stream that production registration started.
+    #[cfg(all(test, target_os = "linux"))]
+    probe: Arc<RepositoryMonitorProbe>,
 }
 
 impl RepositoryWatchHandle {
@@ -68,6 +72,12 @@ impl RepositoryWatchHandle {
     /// lagging stream reports it. Returns at once.
     pub(crate) fn request_catch_up(&self) {
         self.catch_up.request();
+    }
+
+    /// HS2-DM0ES8: the probe of the monitor this handle keeps alive (the Linux route test).
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn probe(&self) -> Arc<RepositoryMonitorProbe> {
+        Arc::clone(&self.probe)
     }
 }
 
@@ -1615,6 +1625,7 @@ pub(crate) fn spawn_repository_watcher(
             milestone_settings: Some(milestone_settings),
             registries,
             catch_up: RepositoryCatchUp::default(),
+            probe: Arc::default(),
         },
         has_repository,
         if has_repository {
@@ -1694,6 +1705,8 @@ pub(crate) struct RepositoryMonitorSignals {
     pub(crate) registries: RegistryObservation,
     /// HS2-GMYHNT: how the handle asks the monitor to compare once more.
     pub(crate) catch_up: RepositoryCatchUp,
+    /// HS2-DM0ES8: the native monitor's counters, shared with its handle.
+    pub(crate) probe: Arc<RepositoryMonitorProbe>,
 }
 
 /// One checkout monitor's loop: runs on its own thread until the stop channel fires.
@@ -1711,6 +1724,8 @@ fn spawn_repository_monitor(
     let milestone_settings = signals.milestone_settings.clone();
     let registries = signals.registries.clone();
     let catch_up = signals.catch_up.clone();
+    #[cfg(all(test, target_os = "linux"))]
+    let probe = signals.probe.clone();
     std::thread::Builder::new()
         .name(format!("hotsheet-repository-{checkout_id}"))
         .spawn(move || monitor(root, checkout_id, signals, stop_rx))?;
@@ -1720,6 +1735,8 @@ fn spawn_repository_monitor(
         milestone_settings,
         registries,
         catch_up,
+        #[cfg(all(test, target_os = "linux"))]
+        probe,
     })
 }
 
@@ -2182,14 +2199,8 @@ fn run_native_repository_monitor(
     signals: RepositoryMonitorSignals,
     stop: std::sync::mpsc::Receiver<()>,
 ) {
-    run_native_repository_monitor_with(
-        root,
-        checkout_id,
-        signals,
-        stop,
-        true,
-        &RepositoryMonitorProbe::default(),
-    );
+    let probe = Arc::clone(&signals.probe);
+    run_native_repository_monitor_with(root, checkout_id, signals, stop, true, &probe);
 }
 
 /// The native repository monitor; `exclude` turns the HS2-2HZN2C source exclusions on.
@@ -2211,6 +2222,7 @@ pub(crate) fn run_native_repository_monitor_with(
         milestone_settings,
         registries,
         catch_up,
+        ..
     } = &signals;
     let mut previous = git_repository_fingerprint(&root);
     registries.prime(&root);
@@ -3203,6 +3215,7 @@ mod watcher_tests {
                 milestone_settings: Some(zone.clone()),
                 registries: Default::default(),
                 catch_up: Default::default(),
+                probe: Default::default(),
             },
             true,
             run_git_repository_monitor,
@@ -3581,6 +3594,7 @@ mod watcher_tests {
                 milestone_settings: None,
                 registries: Default::default(),
                 catch_up: Default::default(),
+                probe: Default::default(),
             },
             true,
             run_git_repository_monitor,
@@ -3682,6 +3696,7 @@ mod watcher_tests {
                     milestone_settings: None,
                     registries,
                     catch_up: thread_catch_up,
+                    probe: Default::default(),
                 },
                 stop_rx,
                 false,
@@ -3963,6 +3978,7 @@ mod watcher_tests {
                     milestone_settings: None,
                     registries: Default::default(),
                     catch_up: Default::default(),
+                    probe: Default::default(),
                 },
                 stop_rx,
                 true,
@@ -4036,6 +4052,7 @@ mod watcher_tests {
                                 milestone_settings: None,
                                 registries: Default::default(),
                                 catch_up: Default::default(),
+                                probe: Default::default(),
                             },
                             true,
                             run_git_repository_monitor,
@@ -4250,6 +4267,7 @@ mod watcher_tests {
                 milestone_settings: None,
                 registries: Default::default(),
                 catch_up: Default::default(),
+                probe: Default::default(),
             },
             true,
             run_git_repository_monitor,
@@ -4344,6 +4362,7 @@ mod watcher_tests {
                                 milestone_settings: None,
                                 registries: Default::default(),
                                 catch_up: Default::default(),
+                                probe: Default::default(),
                             },
                             true,
                             run_git_repository_monitor,

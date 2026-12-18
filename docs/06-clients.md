@@ -3755,7 +3755,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   seconds on a busy Mac, so until it is live the monitor polls the fingerprint every 750 ms
   as a bridge. If the native watcher cannot start at all, it falls back to that poll with a
   two-second idle backoff. Changes are announced as checkout-scoped `repository_changed`
-  invalidations over the existing WebSocket/long-poll stream. The active client then fetches one authoritative
+  invalidations over the existing WebSocket/long-poll stream; on Linux the inotify stream
+  delivers them, including a linked worktree's HEAD changes in its outside Git directory
+  (HS2-DM0ES8). The active client then fetches one authoritative
   snapshot; activating a project also loads its status once. Ticket collection refreshes,
   including live ticket invalidations and batch operations, preserve the current repository
   snapshot without requesting Git status. The status surface never introduces simple polling.

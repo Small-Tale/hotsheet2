@@ -319,6 +319,7 @@ mod monitor_tests {
                     milestone_settings: None,
                     registries: Default::default(),
                     catch_up: thread_catch_up,
+                    probe: Default::default(),
                 },
                 stop_rx,
                 exclude,
