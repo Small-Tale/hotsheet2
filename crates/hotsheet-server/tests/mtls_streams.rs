@@ -354,3 +354,73 @@ async fn hs2_ky2bv7_a_read_only_certificate_loses_its_terminal_but_keeps_reading
         "a denied certificate keeps its stream"
     );
 }
+
+/// HS2-RK9DY5: a read-only device certificate naming a registered checkout follows its worker
+/// views on the `tickets` channel (and no machine-local topic); a denied one loses the socket.
+#[tokio::test]
+async fn hs2_rk9dy5_a_read_only_certificate_follows_worker_views_until_denied() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    use serde_json::Value;
+
+    let host = boot().await;
+    assert!(
+        hotsheet_ticketing::git::launch("git")
+            .args(["init", "-q", &host.workdir])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let checkout = CheckoutRegistry::new(host._dir.path().join("home/checkouts.json"))
+        .register(
+            std::path::Path::new(&host.workdir),
+            None,
+            None,
+            vec![host._dir.path().join("store")],
+        )
+        .unwrap();
+    let topic = format!(
+        "checkout_workers:{}",
+        checkout.default_source.clone().unwrap()
+    );
+    let reader = issue_device(&host.paths, "reader").unwrap();
+    set_device_role(&host.paths, "reader", DeviceRole::ReadOnly).unwrap();
+    let mut socket = open_socket(
+        &host,
+        &reader,
+        &format!("/rt/tickets/ws?checkout={}", checkout.id),
+    )
+    .await;
+    socket
+        .send(Message::Text(
+            json!({"type":"hello","protocol":1,"topics":[topic, "orchestration_timeline"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let mut frames = Vec::new();
+    while frames.len() < 2 {
+        let frame = tokio::time::timeout(Duration::from_secs(20), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        if let Message::Text(text) = frame {
+            frames.push(serde_json::from_str::<Value>(&text).unwrap());
+        }
+    }
+    assert_eq!(frames[0]["type"], "welcome");
+    assert_eq!(frames[0]["available_topics"], json!(["checkout_workers"]));
+    assert_eq!(frames[1]["topic"], topic.as_str(), "{}", frames[1]);
+    assert_eq!(frames[1]["data"]["state"], "ready");
+    assert_eq!(
+        frames[1]["data"]["view"]["project_id"],
+        checkout.id.as_str()
+    );
+
+    set_device_role(&host.paths, "reader", DeviceRole::Deny).unwrap();
+    assert!(
+        ends_within(&mut socket, WINDOW).await,
+        "a denied certificate keeps following worker views"
+    );
+}

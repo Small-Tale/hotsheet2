@@ -832,6 +832,24 @@ describe('projectScopedServerPath', () => {
       ),
     ).toBe('/rt/tickets/poll?topic=orchestration_timeline&topic=orchestration_run_events&checkout=native-checkout');
   });
+  it('binds an exact worker view topic to the native checkout, within the one condition (HS2-RK9DY5)', () => {
+    for (const topic of ['checkout_workers:0123abcd', 'checkout_workers_past:0123abcd'])
+      expect(
+        projectScopedServerPath('native-checkout', `/rt/tickets/poll?checkout=other&topic=${topic}&checkout=third`),
+      ).toBe(`/rt/tickets/poll?checkout=native-checkout&topic=${encodeURIComponent(topic)}`);
+    // A wildcard, an empty source or a look-alike topic never takes the checkout, and a forged one is dropped.
+    for (const topic of ['checkout_workers*', 'checkout_workers:*', 'checkout_workers:', 'checkout_workers_x:a'])
+      expect(projectScopedServerPath('native-checkout', `/rt/tickets/poll?checkout=other&topic=${topic}`)).toBe(
+        `/rt/tickets/poll?topic=${encodeURIComponent(topic)}`,
+      );
+    // One poll for the worker views and the timeline keeps the one checkout.
+    expect(
+      projectScopedServerPath(
+        'native-checkout',
+        '/rt/tickets/poll?topic=orchestration_timeline&topic=checkout_workers:0123abcd',
+      ),
+    ).toBe('/rt/tickets/poll?topic=orchestration_timeline&topic=checkout_workers%3A0123abcd&checkout=native-checkout');
+  });
   it('scopes project settings independently of ticket sources and leaves host APIs alone', () => {
     expect(projectScopedServerPath('project one', '/commands')).toBe('/checkouts/project%20one/commands');
     // Kept (possibly empty) command groups live beside the project's commands (HS2-EZ5KMC).

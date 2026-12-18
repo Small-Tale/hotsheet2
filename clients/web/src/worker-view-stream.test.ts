@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { RealtimeSubscriber } from './realtime-channel';
+import { CHECKOUT_WORKERS_TOPIC } from './realtime-protocol';
 import type { WorkerView } from './worker-view-model';
-import { startWorkerViewStream, type WorkerViewClient } from './worker-view-stream';
+import { startWorkerViewStream, type WorkerViewChannel, type WorkerViewClient } from './worker-view-stream';
 
 const snapshot = (cursor: string): WorkerView => ({
   cursor,
@@ -242,6 +244,248 @@ describe('HS2-CPBSG9 past workers on request', () => {
       [undefined, { includePast: true }],
       ['one', { includePast: true }],
       ['two', { includePast: true }],
+    ]);
+    stop();
+  });
+});
+
+/** A tickets channel whose advertised topics and latest values the test drives. */
+function fakeChannel() {
+  const subscribers = new Map<string, RealtimeSubscriber>();
+  const listeners = new Set<() => void>();
+  let available: boolean | undefined;
+  const channel: WorkerViewChannel = {
+    subscribe: (topic, subscriber) => {
+      subscribers.set(topic, subscriber);
+      return () => subscribers.delete(topic);
+    },
+    topicAvailable: (topic) => (topic === CHECKOUT_WORKERS_TOPIC ? available : false),
+    onAvailableTopics: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  return {
+    channel,
+    advertise(next: boolean | undefined) {
+      available = next;
+      for (const listener of [...listeners]) listener();
+    },
+    latest(topic: string, data: unknown) {
+      subscribers.get(topic)?.onLatest?.({ topic, version: 1, data });
+    },
+    following: () => [...subscribers.keys()],
+    watching: () => listeners.size,
+  };
+}
+
+/** Reads answered in order per call; an exhausted queue holds the read open until aborted. */
+function queuedReads(answers: Array<WorkerView | Error>) {
+  const signals: AbortSignal[] = [];
+  const checkoutWorkers = vi.fn<WorkerViewClient['checkoutWorkers']>((_checkout, _source, _after, signal) => {
+    if (signal) signals.push(signal);
+    const next = answers.shift();
+    if (!next) return new Promise<WorkerView>(() => undefined);
+    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+  });
+  return { checkoutWorkers, signals, asked: () => checkoutWorkers.mock.calls.map((call) => [call[1], call[2]]) };
+}
+
+const settle = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+const cursors = (onSnapshot: ReturnType<typeof vi.fn>) =>
+  onSnapshot.mock.calls.map((call: unknown[]) => [call[0], (call[1] as WorkerView).cursor]);
+
+describe('HS2-RK9DY5 worker views on the tickets channel', () => {
+  it('follows each source after one opening read, reporting each cursor once and never long polling', async () => {
+    const fake = fakeChannel();
+    const reads = queuedReads([snapshot('one')]);
+    const onSnapshot = vi.fn();
+    const stop = startWorkerViewStream({
+      client: { checkoutWorkers: reads.checkoutWorkers },
+      checkout: 'demo',
+      sources: ['git'],
+      channel: fake.channel,
+      onSnapshot,
+      onError: vi.fn(),
+    });
+    expect(fake.following()).toEqual(['checkout_workers:git']);
+    await settle();
+    expect(cursors(onSnapshot)).toEqual([['git', 'one']]);
+    fake.advertise(true);
+    fake.latest('checkout_workers:git', { state: 'ready', view: snapshot('one') });
+    fake.latest('checkout_workers:git', { state: 'ready', view: snapshot('two') });
+    fake.latest('checkout_workers:git', { state: 'ready', view: snapshot('two') });
+    await settle();
+    expect(cursors(onSnapshot)).toEqual([
+      ['git', 'one'],
+      ['git', 'two'],
+    ]);
+    expect(reads.asked()).toEqual([['git', undefined]]);
+    stop();
+    expect(fake.following()).toEqual([]);
+    expect(fake.watching()).toBe(0);
+    expect(reads.signals.every((signal) => signal.aborted)).toBe(true);
+    fake.latest('checkout_workers:git', { state: 'ready', view: snapshot('late') });
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows the past-workers topic when past workers are asked for (HS2-CPBSG9)', () => {
+    const fake = fakeChannel();
+    const reads = queuedReads([snapshot('one')]);
+    const stop = startWorkerViewStream({
+      client: { checkoutWorkers: reads.checkoutWorkers },
+      checkout: 'demo',
+      sources: ['git', 'other'],
+      channel: fake.channel,
+      includePast: true,
+      onSnapshot: vi.fn(),
+      onError: vi.fn(),
+    });
+    expect(fake.following()).toEqual(['checkout_workers_past:git', 'checkout_workers_past:other']);
+    expect(reads.checkoutWorkers.mock.calls.map((call) => call[4])).toEqual([
+      { includePast: true },
+      { includePast: true },
+    ]);
+    stop();
+  });
+
+  it('keeps the cursor long poll on a host that does not advertise the topic, reusing the opening read', async () => {
+    const fake = fakeChannel();
+    const reads = queuedReads([snapshot('one'), snapshot('two')]);
+    const onSnapshot = vi.fn();
+    const stop = startWorkerViewStream({
+      client: { checkoutWorkers: reads.checkoutWorkers },
+      checkout: 'demo',
+      sources: ['git'],
+      channel: fake.channel,
+      onSnapshot,
+      onError: vi.fn(),
+    });
+    fake.advertise(false);
+    await settle();
+    expect(reads.asked()).toEqual([
+      ['git', undefined],
+      ['git', 'one'],
+      ['git', 'two'],
+    ]);
+    expect(cursors(onSnapshot)).toEqual([
+      ['git', 'one'],
+      ['git', 'two'],
+    ]);
+    // A value for an unadvertised topic is ignored.
+    fake.latest('checkout_workers:git', { state: 'ready', view: snapshot('pushed') });
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+    stop();
+    expect(reads.signals.at(-1)?.aborted).toBe(true);
+  });
+
+  it('falls back to the long poll from the last cursor while a source is unavailable, then returns', async () => {
+    const fake = fakeChannel();
+    const reads = queuedReads([snapshot('one')]);
+    const onSnapshot = vi.fn();
+    const stop = startWorkerViewStream({
+      client: { checkoutWorkers: reads.checkoutWorkers },
+      checkout: 'demo',
+      sources: ['git'],
+      channel: fake.channel,
+      onSnapshot,
+      onError: vi.fn(),
+    });
+    fake.advertise(true);
+    await settle();
+    fake.latest('checkout_workers:git', { state: 'unavailable' });
+    await settle();
+    expect(reads.asked()).toEqual([
+      ['git', undefined],
+      ['git', 'one'],
+    ]);
+    const held = reads.signals.at(-1);
+    expect(held?.aborted).toBe(false);
+    // A second unavailable value does not start another poll.
+    fake.latest('checkout_workers:git', { state: 'unavailable' });
+    expect(reads.asked()).toHaveLength(2);
+    fake.latest('checkout_workers:git', { state: 'ready', view: snapshot('two') });
+    expect(held?.aborted).toBe(true);
+    expect(cursors(onSnapshot)).toEqual([
+      ['git', 'one'],
+      ['git', 'two'],
+    ]);
+    // Renegotiation that still advertises the topic keeps the channel; one without it polls again.
+    fake.advertise(true);
+    expect(reads.asked()).toHaveLength(2);
+    fake.advertise(false);
+    expect(reads.asked()).toEqual([
+      ['git', undefined],
+      ['git', 'one'],
+      ['git', 'two'],
+    ]);
+    stop();
+  });
+
+  it('reports a malformed value, polls, and lets a later value clear the error', async () => {
+    const fake = fakeChannel();
+    const opening = new Error('opening read failed');
+    const reads = queuedReads([opening]);
+    const onSnapshot = vi.fn(),
+      onError = vi.fn();
+    const stop = startWorkerViewStream({
+      client: { checkoutWorkers: reads.checkoutWorkers },
+      checkout: 'demo',
+      sources: ['git'],
+      channel: fake.channel,
+      onSnapshot,
+      onError,
+      delay: () => new Promise<void>(() => undefined),
+    });
+    fake.advertise(true);
+    await settle();
+    expect(onError.mock.calls).toEqual([['git', opening]]);
+    fake.latest('checkout_workers:git', { state: 'ready', view: snapshot('one') });
+    expect(cursors(onSnapshot)).toEqual([['git', 'one']]);
+    fake.latest('checkout_workers:git', { state: 'ready', view: { cursor: 'broken' } });
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(reads.asked()).toEqual([
+      ['git', undefined],
+      ['git', undefined],
+    ]);
+    // The same cursor after an error is reported again, so the warning clears (HS2-KX87JC).
+    fake.latest('checkout_workers:git', { state: 'ready', view: snapshot('one') });
+    expect(cursors(onSnapshot)).toEqual([
+      ['git', 'one'],
+      ['git', 'one'],
+    ]);
+    stop();
+  });
+
+  it('keeps one source on the channel while another polls', async () => {
+    const fake = fakeChannel();
+    const reads = queuedReads([snapshot('a1'), snapshot('b1')]);
+    const onSnapshot = vi.fn();
+    const stop = startWorkerViewStream({
+      client: { checkoutWorkers: reads.checkoutWorkers },
+      checkout: 'demo',
+      sources: ['a', 'b'],
+      channel: fake.channel,
+      onSnapshot,
+      onError: vi.fn(),
+    });
+    fake.advertise(true);
+    await settle();
+    fake.latest('checkout_workers:a', { state: 'unavailable' });
+    fake.latest('checkout_workers:b', { state: 'ready', view: snapshot('b2') });
+    await settle();
+    expect(reads.asked()).toEqual([
+      ['a', undefined],
+      ['b', undefined],
+      ['a', 'a1'],
+    ]);
+    expect(cursors(onSnapshot)).toEqual([
+      ['a', 'a1'],
+      ['b', 'b1'],
+      ['b', 'b2'],
     ]);
     stop();
   });

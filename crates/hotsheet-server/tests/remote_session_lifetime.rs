@@ -773,3 +773,104 @@ async fn hs2_5k3xfw_a_revoked_remote_session_cannot_read_a_retained_health_snaps
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+/// HS2-RK9DY5: the worker view is ordinary authenticated project data, so a paired remote
+/// session that names a registered checkout follows its worker views on the `tickets` channel,
+/// and only those. Revoking the session ends the socket and refuses the long poll.
+#[tokio::test]
+async fn hs2_rk9dy5_a_remote_session_follows_worker_views_until_revoked() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("synthetic-checkout");
+    std::fs::create_dir(&root).unwrap();
+    assert!(
+        hotsheet_ticketing::git::launch("git")
+            .args(["init", "-q"])
+            .arg(&root)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let clock = ManualClock::new(START);
+    let state = server(dir.path(), &clock);
+    let checkout = CheckoutRegistry::new(dir.path().join("home/checkouts.json"))
+        .register(&root, None, None, vec![dir.path().join("store")])
+        .unwrap();
+    let source = checkout.default_source.clone().unwrap();
+    let topic = format!("checkout_workers:{source}");
+    let router = app(state.clone());
+    let addr = serve(state).await;
+    let device = pair(&router, "Synthetic tablet").await;
+
+    let mut socket = remote_socket(
+        addr,
+        &format!("/rt/tickets/ws?checkout={}", checkout.id),
+        &device,
+    )
+    .await;
+    socket
+        .send(Message::Text(
+            json!({"type":"hello","protocol":1,"topics":[topic, "orchestration_timeline"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let mut frames = Vec::new();
+    while frames.len() < 2 {
+        let frame = tokio::time::timeout(Duration::from_secs(20), socket.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        if let Message::Text(text) = frame {
+            frames.push(serde_json::from_str::<Value>(&text).unwrap());
+        }
+    }
+    assert_eq!(frames[0]["type"], "welcome");
+    // A remote session gets the worker views but none of the machine-local orchestration topics.
+    assert_eq!(frames[0]["available_topics"], json!(["checkout_workers"]));
+    assert_eq!(frames[1]["topic"], topic.as_str(), "{}", frames[1]);
+    assert_eq!(frames[1]["data"]["state"], "ready");
+    assert_eq!(
+        frames[1]["data"]["view"]["project_id"],
+        checkout.id.as_str()
+    );
+
+    let poll_path = format!(
+        "/rt/tickets/poll?protocol=1&wait_ms=0&checkout={}&topic={topic}&topic=orchestration_timeline",
+        checkout.id
+    );
+    let (status, reply) = call(
+        &router,
+        request("GET", &poll_path, None, Some(&device.cookie), None, false),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reply["available_topics"], json!(["checkout_workers"]));
+    assert_eq!(reply["latest"].as_array().unwrap().len(), 1, "{reply}");
+    assert_eq!(reply["latest"][0]["topic"], topic.as_str());
+
+    let (status, _) = call(
+        &router,
+        request(
+            "DELETE",
+            &format!("/remote-auth/owner/devices/{}", device.id),
+            None,
+            None,
+            None,
+            true,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    closed(&mut socket).await;
+    let (status, _) = call(
+        &router,
+        request("GET", &poll_path, None, Some(&device.cookie), None, false),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

@@ -490,3 +490,48 @@ card's details again (HS2-9XJEZC).
   keeps the cursor long poll; a later ready head switches back.
 - **Kept.** `GET /checkouts/{owner}/orchestration/run-events?after=…&wait_ms=…` stays for the CLI,
   MCP, the client's catch-up read and its fallback.
+
+## 40.14 Checkout worker views (HS2-RK9DY5)
+
+The Workers view (and Settings › Development Strategy, which reads the same views) follows each linked
+Git source's worker view on the project's `tickets` channel instead of holding one `checkoutWorkers`
+cursor long poll per source.
+
+- **Topics.** `checkout_workers:<connection_id>` carries one linked Git source's view, with the shape of
+  `GET /checkouts/{checkout}/workers?connection_id=<connection_id>`.
+  `checkout_workers_past:<connection_id>` also lists past workers, as `include_past=true` does
+  (HS2-CPBSG9). The connection id must be a plain identifier. A value is `{"state":"ready","view":…}` or
+  `{"state":"unavailable"}`. The host advertises the family as `checkout_workers`.
+- **Scope.** Unlike §40.11–§40.13, the worker view is ordinary authenticated project data: the HTTP
+  route admits this machine's secret, a device certificate and a remote browser session. So any caller
+  the `/rt` route authenticates that names one `checkout` registered under exactly that id gets the
+  topics. The machine secret's `available_topics` lists `checkout_workers` beside the orchestration
+  topics; a device certificate or remote session gets `["checkout_workers"]` only. Unscoped, wildcard,
+  repeated-checkout and unknown-checkout followers get nothing. Each followed topic maps to a private
+  hub topic per checkout and source, so one checkout's views never reach another's follower.
+- **Authorization before delivery.** The socket rechecks a remote session before the handshake
+  completes, before every worker value and every second, and closes once the session is revoked or
+  expired. A device certificate's socket closes once the certificate may no longer read, checked
+  before every worker value and every second (HS2-KY2BV7). A long poll naming the checkout is refused
+  before its reply when the session was revoked or the certificate denied meanwhile.
+- **Bridges.** The web host bridge keeps its session's checkout for the `tickets` channel socket; a
+  remote tab's socket reaches its remote server with the remote checkout and that server's session.
+  The project bridge's one `/rt/tickets/poll` checkout condition also covers the exact worker topics
+  (`project-bridge.ts`).
+- **Producer** (`crates/hotsheet-server/src/realtime/checkout_workers.rs`). While a socket holds a
+  private topic, or a long poll asked for it within its wait and linger, one reader per checkout,
+  source and variant runs the route's own read (`routes::checkout_workers::read_view`). Every read
+  resolves the checkout's linked Git source (`resolve_source`) and revalidates the link before it
+  answers. The reader reads the view, then waits up to 15 seconds on its cursor; each new cursor is
+  published once. A source that is not linked as Git, a changed link or another failed read publishes
+  `unavailable` once and retries with the bounded backoff (1 second doubling to 30 seconds). The reader
+  stops at once, and the retained value is dropped, once nobody follows the topic.
+- **Client** (`clients/web/src/worker-view-stream.ts`). Each source makes one opening HTTP read
+  (`wait_ms=0`), which covers the wait for `welcome`. When the host advertises the family, each pushed
+  view replaces the source's view and no long poll runs. A host that does not advertise it, or an
+  `unavailable` or malformed value, switches that source to the cursor long poll from its last cursor,
+  whose errors say why (HS2-KX87JC); a later ready value switches back. Each cursor is reported once per
+  source, and a reported error clears that so a same-cursor recovery clears the warning. Turning Show
+  Past on or off restarts the stream on the other topic.
+- **Kept.** `GET /checkouts/{checkout}/workers?after=…&wait_ms=…` stays for the CLI, MCP and the
+  client's fallback.

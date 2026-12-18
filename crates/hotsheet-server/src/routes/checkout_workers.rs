@@ -32,6 +32,32 @@ pub(crate) struct WorkerQuery {
     include_past: bool,
 }
 
+/// HS2-RK9DY5: the `tickets` channel's worker-view reader runs this route's own read, so every
+/// read resolves the source, waits on the cursor and revalidates the link exactly as a request
+/// does. `after` with `wait` is the route's bounded cursor wait.
+pub(crate) async fn read_view(
+    state: &AppState,
+    checkout: &str,
+    connection_id: &str,
+    after: Option<String>,
+    wait: std::time::Duration,
+    include_past: bool,
+) -> Result<WorkerView, ApiError> {
+    let query = WorkerQuery {
+        connection_id: Some(connection_id.to_owned()),
+        after,
+        wait_ms: Some(u64::try_from(wait.as_millis()).unwrap_or(u64::MAX)),
+        include_past,
+    };
+    checkout_workers(
+        State(state.clone()),
+        RoutePath(checkout.to_owned()),
+        Query(query),
+    )
+    .await
+    .map(|Json(view)| view)
+}
+
 struct CancelWatch(Arc<AtomicBool>);
 
 impl Drop for CancelWatch {

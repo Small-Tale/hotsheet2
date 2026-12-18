@@ -2309,6 +2309,9 @@ export async function startHotSheetWebClient(
         : undefined,
     );
   });
+  // HS2-MA5VQA, HS2-PYP3P1, HS2-RK9DY5: the real-time channels are created further down; the Workers
+  // stream, the Orchestration view and the target lines ask for one only once a project shows.
+  const realtimeChannelsRef: { current?: RealtimeChannels } = {};
   let workerStreamKey = '',
     workerStreamIncludePast = false,
     workerStreamRestart: ((includePast: boolean) => void) | undefined,
@@ -2374,6 +2377,8 @@ export async function startHotSheetWebClient(
     const open = (includePast: boolean) => {
       workerStreamStop?.();
       refreshed = new Set(gitSources);
+      // HS2-RK9DY5: each source's views arrive on the project's tickets channel; the long poll is the fallback.
+      const channel = realtimeChannelsRef.current?.get(current.apiPath, 'tickets');
       workerStreamStop = startWorkerViewStream({
         client,
         checkout: current.id,
@@ -2381,6 +2386,7 @@ export async function startHotSheetWebClient(
         includePast,
         onSnapshot,
         onError,
+        ...(channel ? { channel } : {}),
       });
     };
     workerStreamRestart = open;
@@ -4902,8 +4908,7 @@ export async function startHotSheetWebClient(
   });
   // HS2-J89JC7: the Orchestration view's timeline stream, selection, kick-off and run controls.
   // HS2-MA5VQA, HS2-PYP3P1: the channels are created further down; the Orchestration view and the
-  // target lines ask only once a project opens or shows.
-  const realtimeChannelsRef: { current?: RealtimeChannels } = {};
+  // target lines ask only once a project opens or shows. The ref is declared before the Workers stream.
   const orchestrationView = createOrchestrationViewController({
     project,
     timelineChannel: (current) => realtimeChannelsRef.current?.get(current.apiPath, 'tickets'),

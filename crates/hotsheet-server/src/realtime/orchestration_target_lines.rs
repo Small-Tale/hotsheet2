@@ -76,22 +76,10 @@ pub(super) async fn scope(
     if channel != ChannelName::Tickets || !machine {
         return None;
     }
-    let mut checkouts = params.iter().filter(|(key, _)| key == "checkout");
-    let (_, id) = checkouts.next()?;
-    if valid_identifier(id).is_err()
-        || id.len() + PRIVATE_PREFIX.len() > MAX_TOPIC_LEN
-        || checkouts.next().is_some()
-    {
+    let checkout = super::checkout_workers::registered_checkout(state, params).await?;
+    if checkout.len() + PRIVATE_PREFIX.len() > MAX_TOPIC_LEN {
         return None;
     }
-    let id = id.clone();
-    let registry = state.checkout_registry.clone();
-    let checkout = tokio::task::spawn_blocking(move || {
-        let checkout = registry.describe(&id).ok()?;
-        (checkout.id == id).then_some(id)
-    })
-    .await
-    .ok()??;
     ensure_producer(state);
     Some(Scope { checkout })
 }

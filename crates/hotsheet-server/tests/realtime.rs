@@ -1217,7 +1217,8 @@ async fn hs2_pyp3p1_target_lines_follow_the_verified_checkout_on_the_tickets_cha
         TOPIC,
         "orchestration_remote_target_lines",
         "orchestration_timeline",
-        "orchestration_run_events"
+        "orchestration_run_events",
+        "checkout_workers"
     ]);
 
     // No checkout, an unregistered one, or two of them: nothing advertised and nothing wanted.
@@ -1423,7 +1424,8 @@ async fn hs2_ma5vqa_orchestration_timeline_is_a_checkout_scoped_latest_value() {
         "orchestration_target_lines",
         "orchestration_remote_target_lines",
         "orchestration_timeline",
-        "orchestration_run_events"
+        "orchestration_run_events",
+        "checkout_workers"
     ]);
     assert_eq!(welcome["available_topics"], available);
     let first = next(&mut follower).await.unwrap();
@@ -1572,7 +1574,8 @@ async fn hs2_mv2ygd_run_events_are_checkout_scoped_must_deliver_events() {
         "orchestration_target_lines",
         "orchestration_remote_target_lines",
         "orchestration_timeline",
-        TOPIC
+        TOPIC,
+        "checkout_workers"
     ]);
     // An event recorded before anyone follows is history: the follower reads it over HTTP.
     record_run_event(&home, &checkout, "01ARZ3NDEKTSV4RRFFQ69G5FR1");

@@ -610,9 +610,10 @@ mod tests {
             markers: 8,
             polls: &[],
         },
+        // HS2-RK9DY5: `read_view` passes the tickets channel's worker-view wait to this route.
         LongPollSource {
             path: "hotsheet-server/src/routes/checkout_workers.rs",
-            markers: 9,
+            markers: 10,
             polls: &[waiting_get(
                 "/checkouts/{reference}/workers",
                 "connection_id=synthetic&after=synthetic-cursor&wait_ms=30000",

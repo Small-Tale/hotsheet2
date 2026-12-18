@@ -34,6 +34,18 @@ export function isOrchestrationTargetLinesTopic(topic: string): boolean {
 export const ORCHESTRATION_TIMELINE_TOPIC = 'orchestration_timeline';
 /** HS2-MV2YGD: the checkout-bound orchestration run events on the `tickets` channel. */
 export const ORCHESTRATION_RUN_EVENTS_TOPIC = 'orchestration_run_events';
+/** HS2-RK9DY5: the advertised family of the checkout's per-source worker views on the `tickets` channel. */
+export const CHECKOUT_WORKERS_TOPIC = 'checkout_workers';
+
+/** The topic of one linked Git source's worker view; `includePast` also lists past workers (HS2-CPBSG9). */
+export function checkoutWorkersTopic(connectionId: string, includePast = false): string {
+  return `${includePast ? 'checkout_workers_past' : CHECKOUT_WORKERS_TOPIC}:${connectionId}`;
+}
+
+/** Whether a `tickets` topic follows one of the bridged checkout's worker views (HS2-RK9DY5). */
+export function isCheckoutWorkersTopic(topic: string): boolean {
+  return /^checkout_workers(?:_past)?:[A-Za-z0-9._-]+$/.test(topic);
+}
 
 export type RealtimeChannelName = 'tickets' | 'host' | 'terminal';
 

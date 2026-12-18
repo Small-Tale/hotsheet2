@@ -19246,7 +19246,8 @@ paths:
       operationId: getCheckoutWorkers
       description:
         Read the authoritative worker projection for a registered checkout and linked Git source. A matching cursor
-        waits for a change without fixed polling.
+        waits for a change without fixed polling. The web client follows it on the tickets channel's
+        checkout_workers:<connection_id> topics and keeps this cursor wait as its fallback (HS2-RK9DY5).
       parameters:
         - name: connection_id
           in: query
@@ -22219,7 +22220,9 @@ paths:
             Optional authorized checkout for the host channel's exact systems_capacity, notifications, permissions and
             host_health_snapshot topics (HS2-5K3XFW), and for a machine-local caller's tickets channel
             orchestration_target_lines and orchestration_remote_target_lines (HS2-PYP3P1), orchestration_timeline
-            (HS2-MA5VQA) and orchestration_run_events (HS2-MV2YGD) topics.
+            (HS2-MA5VQA) and orchestration_run_events (HS2-MV2YGD) topics. Any authenticated caller naming a registered
+            checkout follows its tickets channel checkout_workers:<connection_id> and
+            checkout_workers_past:<connection_id> worker views (HS2-RK9DY5).
           schema:
             type: string
         - name: secret
@@ -22256,7 +22259,9 @@ paths:
             Optional authorized checkout for the host channel's exact systems_capacity, notifications, permissions and
             host_health_snapshot topics (HS2-5K3XFW), and for a machine-local caller's tickets channel
             orchestration_target_lines and orchestration_remote_target_lines (HS2-PYP3P1), orchestration_timeline
-            (HS2-MA5VQA) and orchestration_run_events (HS2-MV2YGD) topics.
+            (HS2-MA5VQA) and orchestration_run_events (HS2-MV2YGD) topics. Any authenticated caller naming a registered
+            checkout follows its tickets channel checkout_workers:<connection_id> and
+            checkout_workers_past:<connection_id> worker views (HS2-RK9DY5).
           schema:
             type: string
         - name: protocol

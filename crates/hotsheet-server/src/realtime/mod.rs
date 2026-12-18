@@ -16,6 +16,7 @@
 //! long poll with the same semantics, used only when a WebSocket cannot connect. Producers
 //! publish through [`Realtime`]; each channel's ticket wires its own producers and consumers.
 
+mod checkout_workers;
 pub(crate) mod demand;
 mod host_notifications;
 mod host_permissions;
@@ -80,6 +81,7 @@ pub struct Realtime {
     target_lines_started: AtomicBool,
     timeline_started: AtomicBool,
     run_events_started: AtomicBool,
+    workers_started: AtomicBool,
 }
 
 impl Default for Realtime {
@@ -101,6 +103,7 @@ impl Realtime {
             target_lines_started: AtomicBool::new(false),
             timeline_started: AtomicBool::new(false),
             run_events_started: AtomicBool::new(false),
+            workers_started: AtomicBool::new(false),
         }
     }
 
@@ -334,6 +337,7 @@ impl ChannelHub {
             || orchestration_run_events::is_private(topic)
             || topic == crate::host_health::PRIVATE_SNAPSHOT_TOPIC
             || orchestration_target_lines::is_private(topic)
+            || checkout_workers::is_private(topic)
         {
             self.scoped_latest_wake.send_replace(generation);
         } else {
