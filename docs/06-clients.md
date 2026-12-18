@@ -4361,6 +4361,25 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   In-process writes and removals keep arrival order per scoped file, including byte preparation,
   so a delayed save cannot restore a cancelled file or overwrite a newer edit. Other files remain
   independent, and a failed save does not prevent a later removal or retry (HS2-2HF3H4).
+  Browser staged records that nothing references any more are collected with proven ownership
+  (HS2-9J99CX). Database version 2 adds an owner record per open tab, guarded by that tab's Web
+  Lock, and a mark per unreferenced record. A tab owns a key in the same IndexedDB transaction
+  that saves, restores or removes its bytes, and owns it again under a fresh lock after a
+  back/forward cache restore. Already-open builds that request version 1 can no longer write
+  records, so their files stay attached in memory with the existing unsaved warning until reload.
+  Once per page load, after project restore, one tab at a time collects: a record is kept while
+  any saved project session (by attachment id, any project or kind) or any owner whose lock is
+  held or queued references it. An unreferenced record is first marked; a later collection that
+  proves it unreferenced again at least 24 hours after the mark deletes it, and a reference in
+  between clears the mark. The wait only absorbs cross-tab storage propagation and restore
+  races; it never authorizes deletion alone. An owner is gone only when the lock manager no
+  longer holds its lock, never through a timeout; an owner whose lock was refused is never
+  presumed gone. A malformed, partial or unknown-version session or owner record, an unreadable
+  store, or a context without Web Locks (an insecure LAN origin) collects nothing. Keys that are
+  not composer or reopen draft keys, and sessions of forgotten projects that remain stored, stay
+  protected (HS2-DZEKR6). The collector runs only inside the browser that owns the origin's storage, so there
+  is no headless path. Desktop app-data records wait on HS2-K17CD0, which reuses the same
+  lifecycle (`clients/web/src/draft-file-collection.ts`).
   The packaged desktop app keeps
   them in private native app-data records so a relaunch on a new bridge port restores them
   too ([desktop guide](tauri-desktop.md), HS2-791W19). A staged file whose recovery copy fails

@@ -1,8 +1,10 @@
 import { browserDraftFileRecord, fileFromBrowserDraftRecord } from './browser-draft-file-contract';
 import { createBrowserDraftMutationQueue } from './browser-draft-mutation-queue';
+import { type BrowserDraftStore, createBrowserDraftStore, type DraftCollectionResult } from './browser-draft-ownership';
 import { trySetStorageItem } from './browser-storage';
 import type { InspectorTab } from './components/ticket-inspector';
 import { deleteDesktopDraftFile, loadDesktopDraftFile, saveDesktopDraftFile } from './desktop-draft-files';
+import { PROJECT_SESSION_PREFIX } from './draft-file-collection';
 import type { InlineFeedbackReply } from './feedback-replies';
 import type { TicketView } from './ticket-views';
 
@@ -50,13 +52,17 @@ export interface ProjectWorkspaceSession {
   };
 }
 
-const PREFIX = 'hotsheet.workspace.project-session.v1.';
+const PREFIX = PROJECT_SESSION_PREFIX;
 const ACTIVE_ROOT = 'hotsheet.workspace.active-project-root.v1';
 const HS1_MIGRATION_DISMISSED = 'hotsheet.workspace.hs1-migration-dismissed.v1.';
 const HS1_CLEANUP_DISMISSED = 'hotsheet.workspace.hs1-cleanup-dismissed.v1.';
-const DB_NAME = 'hotsheet-draft-files-v1',
-  STORE = 'files';
 const mutateBrowserDraft = createBrowserDraftMutationQueue();
+let browserDrafts: BrowserDraftStore | undefined;
+/** The origin's draft-file owner for this tab, created on first use (HS2-9J99CX). */
+export function browserDraftStore(): BrowserDraftStore {
+  browserDrafts ??= createBrowserDraftStore();
+  return browserDrafts;
+}
 
 const stringValue = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback);
 const booleanValue = (value: unknown) => value === true;
@@ -206,20 +212,6 @@ export function dismissHs1CleanupPrompt(storage: Pick<Storage, 'setItem'>, proje
   if (sourceIdentity) storage.setItem(HS1_CLEANUP_DISMISSED + projectId, sourceIdentity);
 }
 
-function database(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore(STORE);
-    };
-    request.onsuccess = () => {
-      resolve(request.result);
-    };
-    request.onerror = () => {
-      reject(request.error ?? new Error('Could not open the draft file database.'));
-    };
-  });
-}
 /** The packaged desktop shell's bridge owns draft bytes; browsers keep origin-scoped IndexedDB. */
 function desktopDraftFiles() {
   return typeof window !== 'undefined' && '__HOTSHEET_DESKTOP_STORAGE__' in window;
@@ -231,15 +223,8 @@ export async function saveDraftFile(scope: string, id: string, file: File) {
   }
   await mutateBrowserDraft(`${scope}:${id}`, async () => {
     // Prepare bytes before opening the transaction: awaiting inside it can make it inactive.
-    const record = await browserDraftFileRecord(file),
-      db = await database();
-    try {
-      await transaction(db, 'readwrite', (store) => {
-        store.put(record, `${scope}:${id}`);
-      });
-    } finally {
-      db.close();
-    }
+    const record = await browserDraftFileRecord(file);
+    await browserDraftStore().save(`${scope}:${id}`, record);
   });
 }
 export interface StoredDraftFile {
@@ -256,26 +241,28 @@ export async function loadDraftFiles(
   items: readonly StoredPendingAttachment[],
 ): Promise<{ files: StoredDraftFile[]; failed: StoredPendingAttachment[] }> {
   if (!items.length) return { files: [], failed: [] };
-  let read: (item: StoredPendingAttachment) => Promise<StoredDraftFile | undefined>, db: IDBDatabase | undefined;
+  let results: PromiseSettledResult<StoredDraftFile | undefined>[];
   if (desktopDraftFiles())
-    read = async (item) => {
-      const file = await loadDesktopDraftFile(`${scope}:${item.id}`);
-      return file ? { id: item.id, name: file.name, file } : undefined;
-    };
+    results = await Promise.allSettled(
+      items.map(async (item) => {
+        const file = await loadDesktopDraftFile(`${scope}:${item.id}`);
+        return file ? { id: item.id, name: file.name, file } : undefined;
+      }),
+    );
   else {
-    const opened = await database();
-    db = opened;
-    read = async (item) => {
-      const value = await requestValue<unknown>(
-        opened.transaction(STORE).objectStore(STORE).get(`${scope}:${item.id}`),
-      );
-      if (value === undefined) return undefined;
-      const file = fileFromBrowserDraftRecord(value);
-      return { id: item.id, name: file.name, file };
-    };
+    // Owning the keys and reading them is one transaction, so no collection can interleave (HS2-9J99CX).
+    const values = await browserDraftStore().load(items.map((item) => `${scope}:${item.id}`));
+    results = items.map((item, index): PromiseSettledResult<StoredDraftFile | undefined> => {
+      const value = values[index];
+      if (value === undefined) return { status: 'fulfilled', value: undefined };
+      try {
+        const file = fileFromBrowserDraftRecord(value);
+        return { status: 'fulfilled', value: { id: item.id, name: file.name, file } };
+      } catch (reason) {
+        return { status: 'rejected', reason };
+      }
+    });
   }
-  const results = await Promise.allSettled(items.map(read));
-  db?.close();
   const files: StoredDraftFile[] = [],
     failed: StoredPendingAttachment[] = [];
   results.forEach((result, index) => {
@@ -291,43 +278,19 @@ export async function deleteDraftFiles(scope: string, ids: readonly string[]) {
     return;
   }
   await Promise.all(
-    ids.map((id) =>
-      mutateBrowserDraft(`${scope}:${id}`, async () => {
-        const db = await database();
-        try {
-          await transaction(db, 'readwrite', (store) => {
-            store.delete(`${scope}:${id}`);
-          });
-        } finally {
-          db.close();
-        }
-      }),
-    ),
+    ids.map((id) => mutateBrowserDraft(`${scope}:${id}`, () => browserDraftStore().remove([`${scope}:${id}`]))),
   );
 }
-function requestValue<T>(request: IDBRequest): Promise<T | undefined> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => {
-      resolve(request.result as T | undefined);
-    };
-    request.onerror = () => {
-      reject(request.error ?? new Error('Could not read a draft file.'));
-    };
-  });
+/**
+ * Collect this origin's unreferenced browser draft records once (HS2-9J99CX). The desktop bridge
+ * keeps its own records, whose collection waits on durable desktop ownership (HS2-K17CD0).
+ */
+export function collectBrowserDraftFiles(): Promise<DraftCollectionResult | undefined> {
+  if (desktopDraftFiles()) return Promise.resolve(undefined);
+  return browserDraftStore().collect();
 }
-function transaction(
-  db: IDBDatabase,
-  mode: IDBTransactionMode,
-  action: (store: IDBObjectStore) => void,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    action(tx.objectStore(STORE));
-    tx.oncomplete = () => {
-      resolve();
-    };
-    tx.onerror = () => {
-      reject(tx.error ?? new Error('Could not update draft files.'));
-    };
-  });
+/** Own this tab's keys under a fresh lock after a back/forward cache restore (HS2-9J99CX). */
+export function renewBrowserDraftOwner(): Promise<void> {
+  if (desktopDraftFiles() || !browserDrafts) return Promise.resolve();
+  return browserDrafts.renew();
 }

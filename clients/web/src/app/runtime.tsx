@@ -563,7 +563,9 @@ import {
 } from '../workspace-preferences';
 import {
   activeProjectRoot,
+  collectBrowserDraftFiles,
   loadProjectWorkspaceSession,
+  renewBrowserDraftOwner,
   saveActiveProjectRoot,
   saveProjectWorkspaceSession,
   type StoredPendingAttachment,
@@ -10472,6 +10474,10 @@ export async function startHotSheetWebClient(
     flushCommandAutosaves();
   };
   window.addEventListener('pagehide', flushOnHide);
+  // A page restored from the back/forward cache owns its staged draft files again (HS2-9J99CX).
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) void renewBrowserDraftOwner().catch(() => undefined);
+  });
   // The newer-client notice's Reload (HS2-KPJWBK): capture every local recovery copy, send unsaved text
   // edits as page hide does, then reload. A failed save (a restarted host has no project session)
   // still reloads, because the recovery copies restore the drafts when their editors reopen.
@@ -10577,6 +10583,9 @@ export async function startHotSheetWebClient(
       initialProjectRestorePending.value = false;
       projectRestorePendingRoots.value = [];
     }
+    // Once per page load, after this tab restored and owned its drafts: collect origin draft
+    // records no session or open tab references (HS2-9J99CX). Any doubt keeps every record.
+    void collectBrowserDraftFiles().catch(() => undefined);
   })();
   // A desktop preference save that fails after mount is shown, not only logged (HS2-2J1VE6).
   options.desktopStorage?.reportFailuresTo(showToast);

@@ -1419,6 +1419,15 @@ Inspect wide, medium and narrow, including wide-to-narrow-to-wide, while staged 
 creation. Existing Blob/File recovery records remain readable without clearing IndexedDB;
 unreadable records remain visible/removable and block submission until recovered or removed.
 
+### Browser draft collection across tabs (HS2-9J99CX)
+
+On a disposable rebuilt server and a fresh browser profile (secure `localhost` origin), stage a
+synthetic file in Create ticket in tab A, open the same project in tab B and clear B's draft so
+the saved session no longer names the file. Reload tab B repeatedly and reopen tab A's composer:
+the file stays attached and restorable. Close tab A; the record may only disappear from the
+origin's IndexedDB after two later page loads at least 24 hours apart. On an insecure LAN
+origin, confirm nothing is collected and staging still works.
+
 ### In-app prompt replacements (HS2-WMZ6Z5)
 
 In the packaged Tauri application, rename an attachment from its item menu in the inspector and modal reader. Verify Enter/blur finish, Escape cancellation, blank/no-change behavior, failure retention and a later edit. Create and cancel a command group in project settings, including a duplicate name. Option/Alt-click an AI drawer choice; verify initial values, unknown-provider validation, blank model and Provider Default effort, effort-select reset and unsupported-model disable, and that Cancel/Escape starts nothing. Run an explicitly chosen real provider only in an authorized native smoke session. Check keyboard focus and wide/medium/phone/wide transitions. No browser-native prompt should open.

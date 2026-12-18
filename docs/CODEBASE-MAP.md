@@ -157,6 +157,10 @@ bytes as single atomic records under `draft-files-v1`, `src/desktop-draft-files.
 reads and conservative invalid-record handling (HS2-2HF3H4). No database reset is needed.
 `src/browser-draft-mutation-queue.ts` orders in-process writes/removals per scoped browser file
 across byte preparation and the IndexedDB transaction, with independent keys and failure recovery.
+`src/draft-file-collection.ts` is the engine-neutral draft collection lifecycle: strict saved-session
+census, owner/mark records and the mark-then-revalidate plan. `src/browser-draft-ownership.ts` applies
+it to IndexedDB version 2 (`files`, `holders`, `marks`) with per-tab Web Lock owners and a single
+collector, called once per page load from `app/runtime.tsx` (HS2-9J99CX).
 `src/draft-file-recovery.ts` derives blocking recovery state from failed saves and unreadable
 references; `src/draft-submission-state.ts` cleans submitted origin references while preserving
 later draft text and references (HS2-791W19).
