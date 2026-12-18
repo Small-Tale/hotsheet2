@@ -848,7 +848,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       bundled/               # First-party provider manifests; desktop preparation stages each with its release executable (HS2-5P32MR)
       src/plugin_dispatch.rs # first-party runtime provider bindings, typed scoped reads and mutations, chunked upload staging, and separate GitHub/GitLab/Jira entry points (HS2-PJQ0MQ, HS2-5P32MR)
       src/runtime_provider.rs # first-party runtime adapter for existing connection records and host-resolved credentials (HS2-5P32MR)
-      src/http_failure.rs     # shared GitHub/GitLab/Jira HTTP status, rate-limit and temporary-unavailability classification (HS2-2YAM7F)
+      src/http_failure.rs     # shared GitHub/GitLab/Jira HTTP status, rate-limit and temporary-unavailability classification (HS2-2YAM7F) and the one provider error-message extractor
+      src/common.rs           # shared GitHub/GitLab/Jira page bounds, per-provider priority vocabularies, transfer-marker helpers, response decoding and the Jira Basic credential via the base64 crate (HS2-NFVA5R)
       src/github_rate_limit.rs # machine-wide atomic GitHub host/token cooldown ledger shared by providers, account reads, CI watching and later CLI processes; stores only a version/deadline behind a one-way identity hash (HS2-4EHXXD)
       src/github_credential.rs #   shared account token resolution and HS2-6H8ZY6 owner-bound selected-source read context; read_tests.rs guards selected-source reads
       src/live_credentials.rs #   live test tiers' token reads as vault_read / static resolver references (HS2-77WFZ4)

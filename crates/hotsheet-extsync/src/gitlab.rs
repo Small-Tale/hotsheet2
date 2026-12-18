@@ -14,6 +14,10 @@ use hotsheet_ticketing::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::common::{
+    self, MAX_HISTORY_PAGES, NATIVE_KEYSET_PAGE, parse_json, strip_transfer_markers,
+    transfer_marker, transfer_suffix,
+};
 use crate::http_failure::{self, ProviderHttpPolicy};
 use crate::note_trailer;
 
@@ -22,9 +26,6 @@ mod attachments;
 /// Trash labels, restore, and permission-checked permanent deletion (HS2-DBKM89).
 #[path = "gitlab_trash.rs"]
 mod trash;
-
-/// Native page size for value-keyset walks; fixed so resume hints stay positionally valid.
-const NATIVE_KEYSET_PAGE: usize = 100;
 
 use crate::github::{GitHubTransport as HttpTransport, HttpResponse, UreqGitHubTransport};
 
@@ -145,10 +146,11 @@ impl GitLabProvider {
         &self,
         response: HttpResponse,
     ) -> Result<T, ProviderError> {
-        serde_json::from_str(&response.body).map_err(|error| ProviderError::Conflict {
-            ticket: self.config.connection_id.clone(),
-            message: format!("invalid GitLab response: {error}"),
-        })
+        parse_json(
+            ProviderHttpPolicy::GitLab,
+            &self.config.connection_id,
+            &response.body,
+        )
     }
 
     fn issue(&self, native_id: &str) -> Result<GitLabIssue, ProviderError> {
@@ -352,7 +354,7 @@ impl GitLabProvider {
             })
             .collect::<Vec<_>>();
         let latest_confidence = note_trailer::latest_confidence(status, &notes, None);
-        let details = strip_transfer(&body);
+        let details = strip_transfer_markers(&body);
         // Same projection as Markdown tickets, details marker included (HS2-NVD36W).
         let feedback_needed = hotsheet_ticketing::wire::api_feedback_needed(&notes, &details);
         ApiTicket {
@@ -405,8 +407,8 @@ impl GitLabProvider {
             },
             duplicate_of: None,
             copied_from: None,
-            transfer_operation_id: marker(&body, "operation"),
-            transferred_from: marker(&body, "source"),
+            transfer_operation_id: transfer_marker(&body, "operation"),
+            transferred_from: transfer_marker(&body, "source"),
             moved_to_store: None,
             moved_at: None,
             claimed_by: None,
@@ -633,7 +635,11 @@ impl TicketProvider for GitLabProvider {
             .list_issues(None)?
             .into_iter()
             .find(|issue| {
-                marker(&issue.description.clone().unwrap_or_default(), "operation").as_deref()
+                transfer_marker(
+                    issue.description.as_deref().unwrap_or_default(),
+                    "operation",
+                )
+                .as_deref()
                     == Some(operation_id)
             })
             .map(|issue| self.ticket(issue, vec![])))
@@ -780,7 +786,7 @@ impl TicketProvider for GitLabProvider {
         let mut description = patch
             .details
             .unwrap_or_else(|| current.description.clone().unwrap_or_default());
-        if let Some(suffix) = transfer_suffix(&current.description)
+        if let Some(suffix) = transfer_suffix(current.description.as_deref().unwrap_or_default())
             && !description.contains("<!-- hotsheet-transfer ")
         {
             description.push_str(&suffix);
@@ -1030,9 +1036,6 @@ struct GitLabStateEvent {
     created_at: String,
 }
 
-/// Upper bound on history pages read for one detail request (100 entries each).
-const MAX_HISTORY_PAGES: usize = 50;
-
 #[derive(Debug, Clone, Deserialize)]
 struct GitLabNote {
     id: u64,
@@ -1130,23 +1133,10 @@ fn rate_limited(response: &HttpResponse) -> bool {
 }
 
 fn parse_priority(value: &str) -> Option<Priority> {
-    match value {
-        "lowest" => Some(Priority::Lowest),
-        "low" => Some(Priority::Low),
-        "default" | "medium" => Some(Priority::Default),
-        "high" => Some(Priority::High),
-        "highest" | "critical" => Some(Priority::Highest),
-        _ => None,
-    }
+    common::parse_priority(ProviderHttpPolicy::GitLab, value)
 }
 fn priority_name(value: Priority) -> &'static str {
-    match value {
-        Priority::Lowest => "lowest",
-        Priority::Low => "low",
-        Priority::Default => "default",
-        Priority::High => "high",
-        Priority::Highest => "highest",
-    }
+    common::priority_name(ProviderHttpPolicy::GitLab, value)
 }
 fn mapped_label(labels: &[String], prefix: &str) -> Option<String> {
     labels
@@ -1171,32 +1161,6 @@ fn mapped_labels(
     labels.sort();
     labels.dedup();
     labels
-}
-fn marker(body: &str, field: &str) -> Option<String> {
-    let value = body
-        .split("<!-- hotsheet-transfer ")
-        .nth(1)?
-        .split(" -->")
-        .next()?;
-    serde_json::from_str::<Value>(value)
-        .ok()?
-        .get(field)?
-        .as_str()
-        .map(str::to_string)
-}
-fn strip_transfer(body: &str) -> String {
-    body.split("\n\n<!-- hotsheet-transfer ")
-        .next()
-        .unwrap_or(body)
-        .into()
-}
-fn transfer_suffix(body: &Option<String>) -> Option<String> {
-    Some(format!(
-        "\n\n<!-- hotsheet-transfer {}",
-        body.as_deref()?
-            .split("\n\n<!-- hotsheet-transfer ")
-            .nth(1)?
-    ))
 }
 #[cfg(test)]
 mod tests {

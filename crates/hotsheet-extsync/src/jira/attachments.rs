@@ -24,8 +24,9 @@ use hotsheet_ticketing::{ApiTicket, ProviderError, TicketProvider};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{HttpResponse, JiraProvider, base64, validate_key};
+use super::{HttpResponse, JiraProvider, validate_key};
 use crate::attachment_crop;
+use crate::common::basic_credentials;
 use crate::github::{RawBody, multipart_file_body};
 use crate::github_attachments::valid_attachment_id;
 
@@ -185,11 +186,7 @@ impl JiraProvider {
         url: &str,
         body: Option<RawBody<'_>>,
     ) -> Result<Vec<u8>, ProviderError> {
-        let credentials = base64(&format!(
-            "{}:{}",
-            self.config.email,
-            self.config.token.expose()
-        ));
+        let credentials = basic_credentials(&self.config.email, self.config.token.expose());
         let headers = [
             ("Authorization", format!("Basic {credentials}")),
             ("Accept", "application/json".into()),

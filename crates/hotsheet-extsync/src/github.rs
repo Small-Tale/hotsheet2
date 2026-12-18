@@ -21,14 +21,16 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc2822;
 
+use crate::common::{
+    self, MAX_HISTORY_PAGES, NATIVE_KEYSET_PAGE, parse_json, strip_transfer_markers,
+    transfer_marker, transfer_suffix,
+};
 use crate::github_attachments::{self, AttachmentMarker, GitHubAttachmentRepository};
 use crate::github_rate_limit::GitHubRateLimitState;
 use crate::http_failure::{self, ProviderHttpPolicy};
 use crate::note_trailer;
 use hotsheet_ticketing::wire::ApiAttachment;
 
-/// Native page size for value-keyset walks; fixed so resume hints stay positionally valid.
-const NATIVE_KEYSET_PAGE: usize = 100;
 /// HS2-TAG2ZP: bound malformed walks without the device API's small account limit.
 const ISSUE_PAGE_REQUEST_LIMIT: usize = 10_000;
 /// Coalesce the summary and status-scoped board reads issued together by one project refresh.
@@ -633,10 +635,11 @@ impl GitHubProvider {
         &self,
         response: HttpResponse,
     ) -> Result<T, ProviderError> {
-        serde_json::from_str(&response.body).map_err(|error| ProviderError::Conflict {
-            ticket: self.config.connection_id.clone(),
-            message: format!("invalid GitHub response: {error}"),
-        })
+        parse_json(
+            ProviderHttpPolicy::GitHub,
+            &self.config.connection_id,
+            &response.body,
+        )
     }
 
     fn issue(&self, native_id: &str) -> Result<GitHubIssue, ProviderError> {
@@ -780,7 +783,7 @@ impl GitHubProvider {
             None
         };
         let native_id = issue.number.to_string();
-        let details = strip_transfer_markers(issue.body.clone().unwrap_or_default());
+        let details = strip_transfer_markers(issue.body.as_deref().unwrap_or_default());
         // Same projection as Markdown tickets, details marker included (HS2-NVD36W).
         let feedback_needed = hotsheet_ticketing::wire::api_feedback_needed(&notes, &details);
         ApiTicket {
@@ -821,8 +824,11 @@ impl GitHubProvider {
             close_reason,
             duplicate_of,
             copied_from: None,
-            transfer_operation_id: transfer_marker(&issue.body, "operation"),
-            transferred_from: transfer_marker(&issue.body, "source"),
+            transfer_operation_id: transfer_marker(
+                issue.body.as_deref().unwrap_or_default(),
+                "operation",
+            ),
+            transferred_from: transfer_marker(issue.body.as_deref().unwrap_or_default(), "source"),
             moved_to_store: None,
             moved_at: None,
             claimed_by: None,
@@ -1295,7 +1301,8 @@ impl TicketProvider for GitHubProvider {
             .0
             .into_iter()
             .find(|issue| {
-                transfer_marker(&issue.body, "operation").as_deref() == Some(operation_id)
+                transfer_marker(issue.body.as_deref().unwrap_or_default(), "operation").as_deref()
+                    == Some(operation_id)
             })
             .map(|issue| self.api_ticket(issue, vec![])))
     }
@@ -1499,7 +1506,7 @@ impl TicketProvider for GitHubProvider {
         let mut body = patch
             .details
             .unwrap_or_else(|| current.body.clone().unwrap_or_default());
-        if let Some(marker) = transfer_suffix(&current.body)
+        if let Some(marker) = transfer_suffix(current.body.as_deref().unwrap_or_default())
             && !body.contains("<!-- hotsheet-transfer ")
         {
             body.push_str(&marker);
@@ -2311,9 +2318,6 @@ struct GitHubIssueEvent {
     created_at: String,
 }
 
-/// Upper bound on history pages read for one detail request (100 entries each).
-const MAX_HISTORY_PAGES: usize = 50;
-
 #[derive(Debug, Clone, Deserialize)]
 struct GitHubComment {
     id: u64,
@@ -2393,24 +2397,11 @@ fn validate_number(native_id: &str) -> Result<(), ProviderError> {
 }
 
 fn parse_priority(value: &str) -> Option<Priority> {
-    match value {
-        "lowest" => Some(Priority::Lowest),
-        "low" => Some(Priority::Low),
-        "default" | "normal" | "medium" => Some(Priority::Default),
-        "high" => Some(Priority::High),
-        "highest" | "critical" | "urgent" => Some(Priority::Highest),
-        _ => None,
-    }
+    common::parse_priority(ProviderHttpPolicy::GitHub, value)
 }
 
 fn priority_name(priority: Priority) -> &'static str {
-    match priority {
-        Priority::Lowest => "lowest",
-        Priority::Low => "low",
-        Priority::Default => "default",
-        Priority::High => "high",
-        Priority::Highest => "highest",
-    }
+    common::priority_name(ProviderHttpPolicy::GitHub, priority)
 }
 
 fn mapped_label(labels: &[String], prefix: &str) -> Option<String> {
@@ -2541,10 +2532,7 @@ fn mapped_labels(
 }
 
 fn github_message(body: &str) -> String {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|value| value.get("message")?.as_str().map(str::to_string))
-        .unwrap_or_else(|| body.to_string())
+    http_failure::response_message(ProviderHttpPolicy::GitHub, body)
 }
 
 pub(crate) fn next_link(header: &str) -> Option<String> {
@@ -2558,35 +2546,6 @@ pub(crate) fn next_link(header: &str) -> Option<String> {
                 .to_owned()
         })
     })
-}
-
-fn transfer_marker(body: &Option<String>, field: &str) -> Option<String> {
-    let marker = body
-        .as_deref()?
-        .split("<!-- hotsheet-transfer ")
-        .nth(1)?
-        .split(" -->")
-        .next()?;
-    serde_json::from_str::<Value>(marker)
-        .ok()?
-        .get(field)?
-        .as_str()
-        .map(str::to_string)
-}
-
-fn transfer_suffix(body: &Option<String>) -> Option<String> {
-    let marker = body
-        .as_deref()?
-        .split("\n\n<!-- hotsheet-transfer ")
-        .nth(1)?;
-    Some(format!("\n\n<!-- hotsheet-transfer {marker}"))
-}
-
-fn strip_transfer_markers(body: String) -> String {
-    body.split("\n\n<!-- hotsheet-transfer ")
-        .next()
-        .unwrap_or(&body)
-        .to_string()
 }
 
 /// GitHub records only `completed` or `not_planned`; every Hot Sheet reason that means

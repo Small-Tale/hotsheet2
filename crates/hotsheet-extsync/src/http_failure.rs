@@ -12,7 +12,7 @@ pub(crate) enum ProviderHttpPolicy {
 }
 
 impl ProviderHttpPolicy {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::GitHub => "GitHub",
             Self::GitLab => "GitLab",
@@ -152,7 +152,8 @@ fn conflict_message(policy: ProviderHttpPolicy, response: &HttpResponse) -> Stri
     }
 }
 
-fn response_message(policy: ProviderHttpPolicy, body: &str) -> String {
+/// A provider error body's human message, or the raw body when it carries none.
+pub(crate) fn response_message(policy: ProviderHttpPolicy, body: &str) -> String {
     serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|value| match policy {

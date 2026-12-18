@@ -21,6 +21,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::common::{
+    self, MAX_HISTORY_PAGES, NATIVE_KEYSET_PAGE, basic_credentials, parse_json,
+    strip_transfer_markers, transfer_marker, transfer_suffix,
+};
 use crate::http_failure::{self, ProviderHttpPolicy};
 use crate::note_trailer;
 
@@ -34,8 +38,6 @@ mod trash;
 #[path = "jira_up_next.rs"]
 pub mod up_next;
 
-/// Native page size for value-keyset walks; fixed so resume hints stay positionally valid.
-const NATIVE_KEYSET_PAGE: usize = 100;
 const CLAIM_PROPERTY_PREFIX: &str = "hotsheet.advisory.v1.";
 const CLAIM_V2_PROPERTY_PREFIX: &str = "hotsheet.advisory.v2.";
 const MAX_CLAIM_PROPERTIES: usize = 1000;
@@ -151,11 +153,7 @@ impl JiraProvider {
         url: &str,
         body: Option<&Value>,
     ) -> Result<HttpResponse, ProviderError> {
-        let credentials = base64(&format!(
-            "{}:{}",
-            self.config.email,
-            self.config.token.expose()
-        ));
+        let credentials = basic_credentials(&self.config.email, self.config.token.expose());
         let headers = [
             ("Authorization", format!("Basic {credentials}")),
             ("Accept", "application/json".into()),
@@ -180,10 +178,11 @@ impl JiraProvider {
         &self,
         response: HttpResponse,
     ) -> Result<T, ProviderError> {
-        serde_json::from_str(&response.body).map_err(|error| ProviderError::Conflict {
-            ticket: self.config.connection_id.clone(),
-            message: format!("invalid Jira response: {error}"),
-        })
+        parse_json(
+            ProviderHttpPolicy::Jira,
+            &self.config.connection_id,
+            &response.body,
+        )
     }
 
     fn issue(&self, key: &str) -> Result<JiraIssue, ProviderError> {
@@ -568,7 +567,7 @@ impl JiraProvider {
             })
             .collect::<Vec<_>>();
         let latest_confidence = note_trailer::latest_confidence(status, &notes, None);
-        let details = strip_transfer(&details_with_marker);
+        let details = strip_transfer_markers(&details_with_marker);
         // Same projection as Markdown tickets, details marker included (HS2-NVD36W).
         let feedback_needed = hotsheet_ticketing::wire::api_feedback_needed(&notes, &details);
         ApiTicket {
@@ -607,8 +606,8 @@ impl JiraProvider {
             close_reason: (workflow_status == Status::Completed).then_some(CloseReason::Completed),
             duplicate_of: None,
             copied_from: None,
-            transfer_operation_id: marker(&details_with_marker, "operation"),
-            transferred_from: marker(&details_with_marker, "source"),
+            transfer_operation_id: transfer_marker(&details_with_marker, "operation"),
+            transferred_from: transfer_marker(&details_with_marker, "source"),
             moved_to_store: None,
             moved_at: None,
             claimed_by: None,
@@ -869,7 +868,8 @@ impl TicketProvider for JiraProvider {
             .list_issues("")?
             .into_iter()
             .find(|issue| {
-                marker(&adf_to_text(issue.fields.description.as_ref()), "operation").as_deref()
+                transfer_marker(&adf_to_text(issue.fields.description.as_ref()), "operation")
+                    .as_deref()
                     == Some(operation_id)
             })
             .map(|issue| self.ticket(issue, vec![])))
@@ -1487,9 +1487,6 @@ struct JiraStatusEntry {
     status_category: JiraStatusCategory,
 }
 
-/// Upper bound on changelog pages read for one detail request (100 entries each).
-const MAX_HISTORY_PAGES: usize = 50;
-
 #[derive(Debug, Deserialize)]
 struct JiraComments {
     comments: Vec<JiraComment>,
@@ -1641,36 +1638,13 @@ pub(crate) fn validate_key(value: &str) -> Result<(), ProviderError> {
     }
 }
 fn response_message(body: &str) -> String {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("errorMessages")?
-                .as_array()?
-                .first()?
-                .as_str()
-                .map(str::to_string)
-        })
-        .unwrap_or_else(|| body.into())
+    http_failure::response_message(ProviderHttpPolicy::Jira, body)
 }
 fn parse_priority(value: &str) -> Option<Priority> {
-    match value.to_ascii_lowercase().as_str() {
-        "lowest" => Some(Priority::Lowest),
-        "low" => Some(Priority::Low),
-        "medium" => Some(Priority::Default),
-        "high" => Some(Priority::High),
-        "highest" => Some(Priority::Highest),
-        _ => None,
-    }
+    common::parse_priority(ProviderHttpPolicy::Jira, value)
 }
 fn priority_name(value: Priority) -> &'static str {
-    match value {
-        Priority::Lowest => "Lowest",
-        Priority::Low => "Low",
-        Priority::Default => "Medium",
-        Priority::High => "High",
-        Priority::Highest => "Highest",
-    }
+    common::priority_name(ProviderHttpPolicy::Jira, value)
 }
 fn text_to_adf(text: &str) -> Value {
     json!({"type":"doc","version":1,"content":text.split('\n').map(|line|json!({"type":"paragraph","content":if line.is_empty(){vec![]}else{vec![json!({"type":"text","text":line})]}})).collect::<Vec<_>>()})
@@ -1696,53 +1670,6 @@ fn adf_to_text(value: Option<&Value>) -> String {
         collect(value, &mut out)
     }
     out.concat().trim_end_matches('\n').into()
-}
-fn marker(body: &str, field: &str) -> Option<String> {
-    let value = body
-        .split("<!-- hotsheet-transfer ")
-        .nth(1)?
-        .split(" -->")
-        .next()?;
-    serde_json::from_str::<Value>(value)
-        .ok()?
-        .get(field)?
-        .as_str()
-        .map(str::to_string)
-}
-fn strip_transfer(body: &str) -> String {
-    body.split("\n\n<!-- hotsheet-transfer ")
-        .next()
-        .unwrap_or(body)
-        .into()
-}
-fn transfer_suffix(body: &str) -> Option<String> {
-    Some(format!(
-        "\n\n<!-- hotsheet-transfer {}",
-        body.split("\n\n<!-- hotsheet-transfer ").nth(1)?
-    ))
-}
-fn base64(value: &str) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let bytes = value.as_bytes();
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = ((chunk[0] as u32) << 16)
-            | ((chunk.get(1).copied().unwrap_or(0) as u32) << 8)
-            | (chunk.get(2).copied().unwrap_or(0) as u32);
-        out.push(TABLE[((n >> 18) & 63) as usize] as char);
-        out.push(TABLE[((n >> 12) & 63) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((n >> 6) & 63) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(n & 63) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
 }
 
 #[cfg(test)]
