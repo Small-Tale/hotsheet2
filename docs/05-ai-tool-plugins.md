@@ -4701,9 +4701,24 @@ need it; nothing polls.
     agent or a sub-agent), a `user` tool result, a background-task record, or a result with output
     tokens. The limit record's own text is the provider's message, not work. Hook records are not
     work: hooks run on every prompt submission, whichever provider then takes it.
-  - **Other transports.** A typed `error_type` limit (a spawn tool's structured failure line) is
+  - **Codex** (`codex-app-server`, HS2-1V5KRJ): a failed `turn/completed` whose `turn.error`
+    `codexErrorInfo` is `usageLimitExceeded` or `rateLimitExceeded` is a limit (`error_type`
+    `usage_limit_exceeded` or `rate_limit_exceeded`). When the completion carries no info, the
+    turn's last `error` notification with `willRetry: false` supplies it. The turn did work when any
+    routed notification showed an item other than the prompt's `userMessage` or a `hookPrompt`
+    (agent message, reasoning, command, file change, MCP or other tool call; unknown item types
+    count as work), an item delta, a plan or diff update, or token usage with output tokens. The
+    completed turn's `items` are checked the same way. No live limit could be captured; the shapes
+    follow the app-server schema that codex-cli 0.177.0 generates.
+  - **ACP (OpenCode)** (HS2-1V5KRJ): a turn did work when any of its `session/update`s was an
+    agent message or thought chunk, a tool call or tool call update, a plan, or an unknown kind.
+    Session bookkeeping (a replayed user chunk, command, mode and config-option lists, session
+    info including OpenCode's retry status, usage) is not work. ACP prompt failures carry no typed
+    limit yet. Mapping OpenCode's typed prompt error is HS2-MJZ2QV, so production ACP turns report
+    no `provider_limit` until then.
+  - **Spawn tools.** A typed `error_type` limit (a spawn tool's structured failure line) is
     reported with `refused_before_execution: false`. A one-shot spawn tool's print output cannot
-    show that no tool ran. Codex app-server and ACP chat turns classify no limit yet (HS2-1V5KRJ).
+    show that no tool ran, so it never reports a refusal.
   - **Command delivery.** Command delivery's backup continuation (HS2-3WZT3W) reads the same flag,
     so a Claude command turn refused before work now continues on the next provider too.
 

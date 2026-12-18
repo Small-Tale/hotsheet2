@@ -498,6 +498,8 @@ struct AcpTurn {
     started: Instant,
     /// `session/cancel` was sent for this turn; a repeated interrupt sends nothing more.
     cancel_sent: bool,
+    /// HS2-1V5KRJ: whether a `session/update` of this turn has shown work.
+    worked: bool,
 }
 /// The first terminal outcome wins even if a prompt RPC resolves after closure or timeout.
 fn finish_once(done: &Mutex<Option<DoneReason>>, reason: DoneReason) {
@@ -518,6 +520,9 @@ impl AcpTurn {
                 if v.pointer("/params/sessionId").and_then(Value::as_str) != Some(&self.session) {
                     continue;
                 }
+                if update_shows_work(&v) {
+                    self.worked = true;
+                }
                 if let Some(event) = map_update(&v) {
                     return Some(event);
                 }
@@ -533,7 +538,7 @@ impl AcpTurn {
                 }
                 if !self.emitted_done {
                     self.emitted_done = true;
-                    return Some(TurnEvent::Done(done));
+                    return Some(TurnEvent::Done(settle_refusal(done, self.worked)));
                 }
                 return None;
             }
@@ -574,7 +579,8 @@ impl TurnHandle for AcpTurn {
                 return d;
             }
         }
-        self.done
+        let done = self
+            .done
             .lock_or_recover()
             .clone()
             .unwrap_or(DoneReason::Failed {
@@ -582,7 +588,8 @@ impl TurnHandle for AcpTurn {
                 message: None,
                 error_type: None,
                 provider_limit: None,
-            })
+            });
+        settle_refusal(done, self.worked)
     }
     fn interrupt(&mut self) -> bool {
         if self.cancel_sent {
@@ -694,8 +701,44 @@ impl AcpClient for AcpSession {
             emitted_done: false,
             started: Instant::now(),
             cancel_sent: false,
+            worked: false,
         }))
     }
+}
+
+/// HS2-1V5KRJ: whether a routed `session/update` shows work in the turn. Agent message and
+/// thought chunks, tool calls and their updates, and plans are work; so is any update kind
+/// this client does not know, so a new kind can never make a turn that worked look refused.
+/// Session bookkeeping is not work: a replayed user chunk, the command, mode and
+/// config-option lists, session info (title and OpenCode's retry status), and usage.
+fn update_shows_work(v: &Value) -> bool {
+    !matches!(
+        v.pointer("/params/update/sessionUpdate")
+            .and_then(Value::as_str),
+        Some(
+            "user_message_chunk"
+                | "available_commands_update"
+                | "current_mode_update"
+                | "config_option_update"
+                | "config_options_update"
+                | "session_info_update"
+                | "usage_update"
+        )
+    )
+}
+
+/// HS2-1V5KRJ: a failed turn's provider limit is a refusal before execution only when no
+/// update of the turn showed work. ACP prompt failures carry no typed limit yet; mapping
+/// OpenCode's typed prompt error is HS2-MJZ2QV, and its limit gets this derivation.
+fn settle_refusal(mut reason: DoneReason, worked: bool) -> DoneReason {
+    if let DoneReason::Failed {
+        provider_limit: Some(limit),
+        ..
+    } = &mut reason
+    {
+        limit.refused_before_execution = !worked;
+    }
+    reason
 }
 
 fn map_update(v: &Value) -> Option<TurnEvent> {
@@ -1061,6 +1104,93 @@ mod tests {
             assert_eq!(turn.next_event(), None);
             assert_eq!(turn.wait(), reason);
         }
+    }
+
+    /// HS2-1V5KRJ: a turn whose prompt failed with a provider limit, after `updates`.
+    fn limited_turn(updates: &[Value]) -> AcpTurn {
+        let inner = connect(
+            Box::new(FailureTransport(json!({}))),
+            Duration::from_secs(5),
+        );
+        inner
+            .notes
+            .lock_or_recover()
+            .extend(updates.iter().map(|update| {
+                json!({"jsonrpc":"2.0","method":"session/update",
+                "params":{"sessionId":"sess-1","update":update}})
+            }));
+        AcpTurn {
+            inner,
+            session: "sess-1".into(),
+            cursor: 0,
+            done: Arc::new(Mutex::new(Some(DoneReason::Failed {
+                exit_code: 1,
+                message: Some("Synthetic limit message.".into()),
+                error_type: Some("rate_limit_exceeded".into()),
+                provider_limit: Some(hotsheet_ticketing::sync_ai::ProviderLimit {
+                    kind: hotsheet_ticketing::sync_ai::ProviderLimitKind::RateLimit,
+                    resets_at_ms: None,
+                    refused_before_execution: false,
+                }),
+            }))),
+            response: Arc::default(),
+            emitted_usage: false,
+            emitted_done: false,
+            started: Instant::now(),
+            cancel_sent: false,
+            worked: false,
+        }
+    }
+
+    fn final_done(turn: &mut AcpTurn) -> Option<TurnEvent> {
+        std::iter::from_fn(|| turn.next_event()).find(|event| matches!(event, TurnEvent::Done(_)))
+    }
+
+    fn refused(reason: Option<TurnEvent>) -> bool {
+        let Some(TurnEvent::Done(DoneReason::Failed {
+            provider_limit: Some(limit),
+            ..
+        })) = reason
+        else {
+            panic!("expected a limited Done, got {reason:?}");
+        };
+        limit.refused_before_execution
+    }
+
+    #[test]
+    fn hs2_1v5krj_a_limit_is_a_refusal_only_without_work_updates() {
+        // Session bookkeeping, including OpenCode's documented retry status, is not work.
+        let bookkeeping = [
+            json!({"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"Synthetic prompt."}}),
+            json!({"sessionUpdate":"available_commands_update","availableCommands":[]}),
+            json!({"sessionUpdate":"session_info_update","_meta":{"opencode/retry":{"attempt":1,
+                "nextRetryAt":"2026-10-02T12:00:05.000Z",
+                "error":{"type":"provider.rate-limit","message":"Synthetic.","status":429}}}}),
+            json!({"sessionUpdate":"usage_update","used":10,"size":1000}),
+        ];
+        let mut turn = limited_turn(&bookkeeping);
+        assert!(refused(final_done(&mut turn)));
+        assert_eq!(turn.next_event(), None);
+        let mut waited = limited_turn(&bookkeeping);
+        assert!(refused(Some(TurnEvent::Done(waited.wait()))));
+        // Any agent chunk, thought, tool call, plan or unknown update is work.
+        for work in [
+            json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Synthetic."}}),
+            json!({"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Synthetic."}}),
+            json!({"sessionUpdate":"tool_call","toolCallId":"call-1","title":"Synthetic","status":"pending"}),
+            json!({"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"completed"}),
+            json!({"sessionUpdate":"plan","entries":[]}),
+            json!({"sessionUpdate":"future_update"}),
+        ] {
+            let mut updates = bookkeeping.to_vec();
+            updates.push(work.clone());
+            assert!(!refused(final_done(&mut limited_turn(&updates))), "{work}");
+        }
+        // A failure without a limit is unchanged.
+        assert_eq!(
+            settle_refusal(DoneReason::failed(1, "x"), false),
+            DoneReason::failed(1, "x")
+        );
     }
 
     #[test]

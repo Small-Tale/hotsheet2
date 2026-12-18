@@ -34,6 +34,7 @@ use crate::ports::{
 use crate::procio::StreamChild;
 
 mod allowance;
+mod turn_limit;
 pub use allowance::{
     CodexAccountReadings, CodexAllowanceEvent, CodexAllowanceEventKind, CodexAllowanceReading,
     CodexAllowanceUpdates,
@@ -647,6 +648,7 @@ impl AppServerClient for CodexAppServer {
             streamed_agent_items: std::collections::HashSet::new(),
             done_emitted: false,
             last_error: None,
+            limit: turn_limit::CodexTurnLimit::default(),
         }))
     }
 }
@@ -674,6 +676,8 @@ struct CodexTurn {
     done_emitted: bool,
     /// Scoped diagnostic; retryable errors do not finish the turn.
     last_error: Option<String>,
+    /// HS2-1V5KRJ: the turn's work so far and its final error, to classify a limit.
+    limit: turn_limit::CodexTurnLimit,
 }
 
 /// If `n` is this turn's `turn/completed`, map its status to an outcome.
@@ -883,14 +887,6 @@ fn agent_message_delta(
     (!delta.is_empty()).then_some((item_id, delta))
 }
 
-fn codex_done_reason(outcome: &AppServerOutcome) -> crate::drive::DoneReason {
-    match outcome {
-        AppServerOutcome::Completed => crate::drive::DoneReason::Completed,
-        AppServerOutcome::Interrupted => crate::drive::DoneReason::Interrupted,
-        AppServerOutcome::Failed(message) => crate::drive::DoneReason::failed(1, message.clone()),
-    }
-}
-
 /// Codex can retry an error notification internally; retain its diagnostic without
 /// emitting Done. Completion or transport closure decides the terminal outcome.
 fn turn_error(notification: &Value, thread_id: &str, turn_id: Option<&str>) -> Option<String> {
@@ -925,6 +921,8 @@ impl CodexTurn {
             if let Some(message) = turn_error(n, &self.thread_id, self.turn_id.as_deref()) {
                 self.last_error = Some(message);
             }
+            self.limit
+                .observe(n, &self.thread_id, self.turn_id.as_deref());
             if let Some(usage) = token_usage_updated(n, &self.thread_id, self.turn_id.as_deref()) {
                 self.usage = Some(usage);
             }
@@ -981,6 +979,19 @@ impl CodexTurn {
                 ) {
                     self.last_error = None;
                 }
+                let o = match o {
+                    AppServerOutcome::Failed(message) => n
+                        .pointer("/params/turn")
+                        .and_then(|turn| self.limit.classify_failure(turn))
+                        .map_or(AppServerOutcome::Failed(message.clone()), |failure| {
+                            AppServerOutcome::Limited {
+                                message,
+                                error_type: failure.error_type.into(),
+                                limit: failure.limit,
+                            }
+                        }),
+                    other => other,
+                };
                 self.done = Some(o);
                 return;
             }
@@ -1037,7 +1048,7 @@ impl AppServerTurn for CodexTurn {
                     return None;
                 }
                 self.done_emitted = true;
-                return Some(crate::drive::TurnEvent::Done(codex_done_reason(outcome)));
+                return Some(crate::drive::TurnEvent::Done(outcome.done_reason()));
             }
             if self.inner.closed.load(Ordering::SeqCst) {
                 self.done = Some(AppServerOutcome::Failed(
@@ -2351,6 +2362,7 @@ mod failure_tests {
             streamed_agent_items: std::collections::HashSet::new(),
             done_emitted: false,
             last_error: None,
+            limit: turn_limit::CodexTurnLimit::default(),
         }
     }
     fn error(thread: &str, turn: &str, retry: bool, message: &str) -> Value {
@@ -2358,6 +2370,85 @@ mod failure_tests {
     }
     fn completed(status: &str, message: Option<&str>) -> Value {
         json!({"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":status,"error":{"message":message}}}})
+    }
+    /// HS2-1V5KRJ: one schema-derived fixture turn, queued on a fresh turn's notification log.
+    fn fixture_turn(name: &str) -> CodexTurn {
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/codex-0.177.0-turn-limit-schema.json"
+        ))
+        .unwrap();
+        let turn = turn();
+        turn.inner
+            .notes
+            .lock_or_recover()
+            .extend(fixture["turns"][name].as_array().unwrap().iter().cloned());
+        turn
+    }
+    fn limited(
+        error_type: &str,
+        kind: hotsheet_ticketing::sync_ai::ProviderLimitKind,
+        refused: bool,
+    ) -> DoneReason {
+        DoneReason::Failed {
+            exit_code: 1,
+            message: Some("Synthetic limit message.".into()),
+            error_type: Some(error_type.into()),
+            provider_limit: Some(hotsheet_ticketing::sync_ai::ProviderLimit {
+                kind,
+                resets_at_ms: None,
+                refused_before_execution: refused,
+            }),
+        }
+    }
+    #[test]
+    fn hs2_1v5krj_a_refused_limit_reaches_the_done_event_and_wait() {
+        use hotsheet_ticketing::sync_ai::ProviderLimitKind;
+        let mut streamed = fixture_turn("refused_usage_limit");
+        // The prompt's own completed item is narrated first; it is not work.
+        assert!(matches!(
+            streamed.next_event(),
+            Some(TurnEvent::NativeActivity { .. })
+        ));
+        assert_eq!(
+            streamed.next_event(),
+            Some(TurnEvent::Done(limited(
+                "usage_limit_exceeded",
+                ProviderLimitKind::UsageLimit,
+                true
+            )))
+        );
+        assert_eq!(streamed.next_event(), None);
+        let mut waited = fixture_turn("refused_rate_limit");
+        assert_eq!(
+            waited.wait().done_reason(),
+            limited("rate_limit_exceeded", ProviderLimitKind::RateLimit, true)
+        );
+    }
+    #[test]
+    fn hs2_1v5krj_a_limit_after_streamed_output_is_not_a_refusal() {
+        use hotsheet_ticketing::sync_ai::ProviderLimitKind;
+        let mut turn = fixture_turn("limited_after_agent_delta");
+        assert_eq!(
+            turn.next_event(),
+            Some(TurnEvent::Output("Synthetic partial answer.".into()))
+        );
+        assert_eq!(
+            turn.next_event(),
+            Some(TurnEvent::Done(limited(
+                "usage_limit_exceeded",
+                ProviderLimitKind::UsageLimit,
+                false
+            )))
+        );
+        // Any other typed failure keeps the plain failure.
+        let mut other = fixture_turn("other_failure");
+        assert_eq!(
+            other.next_event(),
+            Some(TurnEvent::Done(DoneReason::failed(
+                1,
+                "Synthetic limit message."
+            )))
+        );
     }
     #[test]
     fn retryable_error_keeps_running_and_success_clears_diagnostic() {

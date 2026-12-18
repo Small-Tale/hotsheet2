@@ -120,6 +120,40 @@ pub enum AppServerOutcome {
     Completed,
     Interrupted,
     Failed(String),
+    /// HS2-1V5KRJ: a failure the app-server typed as a usage or rate limit.
+    Limited {
+        message: String,
+        /// The halt-path error type (`usage_limit_exceeded` or `rate_limit_exceeded`).
+        error_type: String,
+        limit: hotsheet_ticketing::sync_ai::ProviderLimit,
+    },
+}
+
+impl AppServerOutcome {
+    /// The drive's view of this outcome.
+    pub fn done_reason(&self) -> crate::drive::DoneReason {
+        use crate::drive::DoneReason;
+        match self {
+            Self::Completed => DoneReason::Completed,
+            Self::Interrupted => DoneReason::Interrupted,
+            Self::Failed(message) => DoneReason::failed(1, message.clone()),
+            Self::Limited {
+                message,
+                error_type,
+                limit,
+            } => match DoneReason::failed(1, message.clone()) {
+                DoneReason::Failed {
+                    exit_code, message, ..
+                } => DoneReason::Failed {
+                    exit_code,
+                    message,
+                    error_type: Some(error_type.clone()),
+                    provider_limit: Some(*limit),
+                },
+                other => other,
+            },
+        }
+    }
 }
 
 /// An app-server connection/protocol failure.

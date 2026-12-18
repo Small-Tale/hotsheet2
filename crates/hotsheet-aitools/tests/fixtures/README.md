@@ -70,3 +70,12 @@ posted these lines, and the idle session answered them as a new turn. At capture
 went through the spike's message route; the shared `claude-inbox` session-push adapter that
 replaced it writes the same frame. The socket path, token, and session id are redacted. The
 socket writes no reply.
+
+`codex-0.177.0-turn-limit-schema.json` (HS2-1V5KRJ) is **schema-derived, not a live capture**.
+A usage or rate limit cannot be triggered on demand. The turns follow the app-server schema that
+`codex app-server generate-json-schema` writes for codex-cli 0.177.0: `TurnError
+{message, codexErrorInfo, additionalDetails}` on a failed `turn/completed` and on the `error`
+notification (with `willRetry`), and the `ThreadItem` vocabulary. Its `schema` section keeps the
+generated `CodexErrorInfo` unit variants, item types, and required fields, which the tests check
+the turns against. Text, paths, and ids are synthetic. Replace it with a sanitized live capture
+when a limit is observed.

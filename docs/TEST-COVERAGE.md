@@ -8303,6 +8303,16 @@ and terminal dependencies anywhere in that chain.
 - End to end: `crates/hotsheet-server/tests/http.rs # hs2_e0qb55_a_refused_first_turn_reports_its_limit_and_the_next_default_skips_it` (the real `done` event's `provider_limit`, the next default launch skipping the provider, a named pick still starting it). `clients/web/tests/first-turn-fallback.spec.ts` (Chromium and WebKit) runs a real server with a synthetic Claude stream-json tool that refuses at its limit and a synthetic spawn backup: the default chat's first message moves to the backup, the original tab leaves, the toast names the limit, nothing is unread and no halt popup shows; Drive then goes to the backup's Drive chat; the limited provider stays a named pick. It captures 1440, 900, 390 and 1440 in both schemes.
 - Manual: `docs/manual-test-plan.md` (Drive and refused first turns).
 
+### Codex and ACP first-turn refusal signal (HS2-1V5KRJ)
+
+- Behavior: a Codex app-server turn that fails with `codexErrorInfo` `usageLimitExceeded` or `rateLimitExceeded` (on `turn/completed`, else the last non-retrying `error` notification) reports `error_type` and `provider_limit`. `refused_before_execution` is true only when no routed item other than the prompt's `userMessage` or a `hookPrompt`, no item delta, no plan or diff update, and no output tokens came first. An ACP turn whose failure carries a limit derives the flag from its `session/update`s; no ACP failure carries a limit until HS2-MJZ2QV.
+- Fixture: `crates/hotsheet-aitools/tests/fixtures/codex-0.177.0-turn-limit-schema.json` is schema-derived from codex-cli 0.177.0's generated app-server schema, not a live capture (see the fixtures README).
+- Unit:
+  - `crates/hotsheet-aitools/src/codex/turn_limit_tests.rs`: refused usage and rate limits, the final non-retrying error, work after an agent delta, a reasoning item, a command, output tokens or in the completed items, other failures, other threads, unknown items failing closed, a variant's reset, and the fixture checked against the schema's variants, item types and required fields.
+  - `crates/hotsheet-aitools/src/codex.rs # hs2_1v5krj_a_refused_limit_reaches_the_done_event_and_wait, hs2_1v5krj_a_limit_after_streamed_output_is_not_a_refusal` (the streamed `Done` and the `wait` path).
+  - `crates/hotsheet-aitools/src/acp.rs # hs2_1v5krj_a_limit_is_a_refusal_only_without_work_updates` (bookkeeping updates including OpenCode's retry status versus chunks, tool calls, plans and unknown kinds).
+- End to end: the server projection and client move are the HS2-E0QB55 tests above; they consume the same `done` contract.
+
 ### Server timestamps order by instant in the web client (HS2-QYCATJ)
 
 - Behavior: the server trims trailing fraction zeros (`…14.39Z`), so text order disagrees with time order within one second. `clients/web/src/timestamp-order.ts` `compareTimestamps` mirrors the server's `TimestampSortKey` (nanosecond instants; unparseable or missing values first, compared as text). The ticket timeline (entries and confidence notes), the usage timeline (event sort and gap walk), the announcer reel merge and cleared-history mark (`isAfterCleared`, `latestReelTimestamp`), note response links, and feedback order (`after`, latest legacy note) use it. `Date.parse` sites that measure durations or format display values stay at millisecond precision.

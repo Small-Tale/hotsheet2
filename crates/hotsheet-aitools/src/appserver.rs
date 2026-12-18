@@ -23,7 +23,7 @@ use crate::drive::{
     TurnHandle,
 };
 use crate::model_catalog::{RuntimeModelCatalog, RuntimeModelCatalogSource};
-use crate::ports::{AppServerError, AppServerOutcome, AppServerTurn};
+use crate::ports::{AppServerError, AppServerTurn};
 use crate::probe::{self, ProbeFailure};
 
 const MODEL_CATALOG_REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
@@ -459,11 +459,7 @@ impl TurnHandle for AppServerTurnHandle {
         if let Some(d) = &self.done {
             return d.clone();
         }
-        let reason = match self.turn.wait() {
-            AppServerOutcome::Completed => DoneReason::Completed,
-            AppServerOutcome::Interrupted => DoneReason::Interrupted,
-            AppServerOutcome::Failed(message) => DoneReason::failed(1, message),
-        };
+        let reason = self.turn.wait().done_reason();
         self.done = Some(reason.clone());
         reason
     }

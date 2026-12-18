@@ -1,0 +1,691 @@
+{
+  "_source": "Schema-derived, not a live capture (HS2-1V5KRJ). Shapes follow `codex app-server generate-json-schema` from codex-cli 0.177.0; no usage or rate limit could be triggered on demand. Text, paths and ids are synthetic.",
+  "schema": {
+    "codexErrorInfoUnitVariants": [
+      "contextWindowExceeded",
+      "sessionBudgetExceeded",
+      "usageLimitExceeded",
+      "apiKeySpendLimitExceeded",
+      "projectSpendLimitExceeded",
+      "organizationSpendLimitExceeded",
+      "rateLimitExceeded",
+      "flexUnavailable",
+      "serverOverloaded",
+      "modelNotFound",
+      "policyCapacityUnavailable",
+      "cyberPolicy",
+      "bioPolicy",
+      "misalignmentPolicyViolation",
+      "tooManyDenials",
+      "internalServerError",
+      "unauthorized",
+      "badRequest",
+      "threadRollbackFailed",
+      "sandboxError",
+      "other"
+    ],
+    "threadItemTypes": [
+      "userMessage",
+      "hookPrompt",
+      "agentMessage",
+      "functionCallOutput",
+      "plan",
+      "reasoning",
+      "commandExecution",
+      "fileChange",
+      "mcpToolCall",
+      "dynamicToolCall",
+      "collabAgentToolCall",
+      "subAgentActivity",
+      "webSearch",
+      "imageView",
+      "sleep",
+      "imageGeneration",
+      "enteredReviewMode",
+      "exitedReviewMode",
+      "contextCompaction"
+    ],
+    "errorNotificationRequired": [
+      "error",
+      "threadId",
+      "turnId",
+      "willRetry"
+    ],
+    "turnErrorRequired": [
+      "message"
+    ]
+  },
+  "turns": {
+    "refused_usage_limit": [
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/started",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "inProgress"
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "item/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "completedAtMs": 2,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": "usageLimitExceeded",
+              "additionalDetails": null
+            },
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        }
+      }
+    ],
+    "refused_rate_limit": [
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "item/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "completedAtMs": 2,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": "rateLimitExceeded",
+              "additionalDetails": null
+            },
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        }
+      }
+    ],
+    "refused_after_retries_with_final_error": [
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "item/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "completedAtMs": 2,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "error",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "willRetry": true,
+          "error": {
+            "message": "Synthetic limit message.",
+            "codexErrorInfo": "rateLimitExceeded",
+            "additionalDetails": null
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "error",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "willRetry": false,
+          "error": {
+            "message": "Synthetic limit message.",
+            "codexErrorInfo": "usageLimitExceeded",
+            "additionalDetails": null
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": null,
+              "additionalDetails": null
+            }
+          }
+        }
+      }
+    ],
+    "limited_after_agent_delta": [
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "item/agentMessage/delta",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "itemId": "item-answer",
+          "delta": "Synthetic partial answer."
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": "usageLimitExceeded",
+              "additionalDetails": null
+            },
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        }
+      }
+    ],
+    "limited_after_reasoning": [
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-reasoning",
+            "type": "reasoning",
+            "summary": [],
+            "content": []
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": "usageLimitExceeded",
+              "additionalDetails": null
+            },
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        }
+      }
+    ],
+    "limited_after_command": [
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-cmd",
+            "type": "commandExecution",
+            "command": "synthetic",
+            "cwd": "/redacted",
+            "status": "inProgress",
+            "commandActions": [],
+            "aggregatedOutput": null,
+            "durationMs": null,
+            "exitCode": null,
+            "processId": null,
+            "source": null,
+            "scriptPath": null,
+            "pluginId": null
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": "rateLimitExceeded",
+              "additionalDetails": null
+            },
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        }
+      }
+    ],
+    "limited_with_output_tokens": [
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "thread/tokenUsage/updated",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "tokenUsage": {
+            "last": {
+              "inputTokens": 10,
+              "cachedInputTokens": 0,
+              "outputTokens": 3,
+              "reasoningOutputTokens": 0,
+              "totalTokens": 13
+            },
+            "total": {
+              "inputTokens": 10,
+              "cachedInputTokens": 0,
+              "outputTokens": 3,
+              "reasoningOutputTokens": 0,
+              "totalTokens": 13
+            }
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": "usageLimitExceeded",
+              "additionalDetails": null
+            },
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        }
+      }
+    ],
+    "limited_with_work_in_completed_items": [
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [
+              {
+                "id": "item-user",
+                "type": "userMessage",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Synthetic prompt.",
+                    "text_elements": []
+                  }
+                ]
+              },
+              {
+                "id": "item-answer",
+                "type": "agentMessage",
+                "text": "Synthetic answer."
+              }
+            ],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": "usageLimitExceeded",
+              "additionalDetails": null
+            },
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        }
+      }
+    ],
+    "other_failure": [
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": "serverOverloaded",
+              "additionalDetails": null
+            },
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        }
+      }
+    ],
+    "other_thread_work_is_ignored": [
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-2",
+          "turnId": "turn-9",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-cmd",
+            "type": "commandExecution",
+            "command": "synthetic",
+            "cwd": "/redacted",
+            "status": "inProgress",
+            "commandActions": [],
+            "aggregatedOutput": null,
+            "durationMs": null,
+            "exitCode": null,
+            "processId": null,
+            "source": null,
+            "scriptPath": null,
+            "pluginId": null
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "item/started",
+        "params": {
+          "threadId": "thread-1",
+          "turnId": "turn-1",
+          "startedAtMs": 1,
+          "item": {
+            "id": "item-user",
+            "type": "userMessage",
+            "content": [
+              {
+                "type": "text",
+                "text": "Synthetic prompt.",
+                "text_elements": []
+              }
+            ]
+          }
+        }
+      },
+      {
+        "jsonrpc": "2.0",
+        "method": "turn/completed",
+        "params": {
+          "threadId": "thread-1",
+          "turn": {
+            "id": "turn-1",
+            "items": [],
+            "status": "failed",
+            "error": {
+              "message": "Synthetic limit message.",
+              "codexErrorInfo": "usageLimitExceeded",
+              "additionalDetails": null
+            },
+            "startedAt": 1,
+            "completedAt": 2,
+            "durationMs": 1000
+          }
+        }
+      }
+    ]
+  }
+}
