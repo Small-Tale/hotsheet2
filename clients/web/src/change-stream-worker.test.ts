@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent, PollResponse } from './api';
+import type { ChangeEventKind } from './change-stream-protocol';
 import { type ChangeStreamWorkerLike, createChangeStreamWorkerHost } from './change-stream-worker-host';
 import {
   CHANGE_STREAM_CLIENT_BUILD_VERSION,
@@ -16,7 +17,7 @@ import { createChangeStreamWorkerRuntime, createWorkerChangeClient } from './cha
 import type { ProjectChangeSink, ProjectChangeTransportOptions } from './project-change-poll';
 import { createProjectChangeWake } from './project-change-poll';
 
-const event = (cursor: number | undefined, kind = 'changed', slug = 'HS2-ONE'): ChangeEvent => ({
+const event = (cursor: number | undefined, kind: ChangeEventKind = 'changed', slug = 'HS2-ONE'): ChangeEvent => ({
   store: 'local',
   kind,
   id: '01',
@@ -363,7 +364,7 @@ describe('change-stream worker runtime (HS2-SH9179)', () => {
     expect(polls[3]).not.toContain('timeout_ms=0&');
     const delivered = batches(posted).flatMap((batch) =>
       batch.kind === 'deliver'
-        ? batch.response.events.map((item) => item.cursor ?? item.kind)
+        ? batch.response.events.map((item): number | string => item.cursor ?? item.kind)
         : [`resync:${batch.reason}`],
     );
     expect(delivered).toEqual(['resync:initial', 11, 'announce', 13, 14, 15]);

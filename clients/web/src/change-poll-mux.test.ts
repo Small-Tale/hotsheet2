@@ -12,6 +12,7 @@ import {
 } from './change-poll-mux';
 import type { SlotLeaseBus, SlotLeaseMessage } from './change-poll-slot-leases';
 import { DirectPollSlots, type SlotGrant } from './change-poll-slots';
+import type { ChangeEventKind } from './change-stream-protocol';
 import { type ProjectChangeSink, runProjectChangePollTransport } from './project-change-poll';
 import { isProjectSessionLost, PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import { parsePollResponse } from './server-response-parsers';
@@ -28,7 +29,7 @@ interface MuxCall {
   fail(reason: unknown): void;
 }
 
-const page = (cursor: number, kinds: string[] = []): PollResponse => ({
+const page = (cursor: number, kinds: ChangeEventKind[] = []): PollResponse => ({
   cursor,
   overflow: false,
   events: kinds.map((kind, index) => ({ kind, store: 's', id: `t${index}`, slug: `T-${index}` })),
@@ -560,7 +561,7 @@ function heldServer() {
     overflow: false,
     events: log
       .filter((event) => event.project === project && event.seq > since)
-      .map((event) => ({ kind: 'ticket_updated', store: 's', id: `t${event.seq}`, slug: `T-${event.seq}` })),
+      .map((event) => ({ kind: 'updated', store: 's', id: `t${event.seq}`, slug: `T-${event.seq}` })),
   });
   const directFor =
     (project: string): ChangePollFn =>

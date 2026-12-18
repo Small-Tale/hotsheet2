@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CalibrationReport, LiveStoreState } from '../api';
 import type { AwayWindowUsage } from '../away-digest';
+import type { ChangeEventKind } from '../change-stream-protocol';
 import { STANDBY_SETTING_FIELDS } from '../components/standby-settings';
 import type { HostHealthSnapshot } from '../host-health';
 import { createLiveStateStore } from '../live-state';
@@ -135,7 +136,13 @@ describe('standby controller (HS2-EQVZTZ)', () => {
     const { controller } = harness({ api });
     await controller.refreshSettings();
     expect(standbySettings).toHaveBeenCalledTimes(1);
-    const event = (cursor: number, kind = 'standby_settings') => ({ cursor, store: '', kind, id: '', slug: '' });
+    const event = (cursor: number, kind: ChangeEventKind = 'standby_settings') => ({
+      cursor,
+      store: '',
+      kind,
+      id: '',
+      slug: '',
+    });
     // Unrelated events read nothing.
     expect(controller.applySettingsEvents([event(1, 'host_health')])).toBeUndefined();
     // The CLI lowered the threshold: one read re-arms the timer from the last activity.
@@ -172,7 +179,7 @@ describe('standby controller (HS2-EQVZTZ)', () => {
         }),
     );
     const { controller } = harness({ api: { standbySettings, saveStandbySettings: vi.fn() } });
-    const event = (cursor: number) => ({ cursor, store: '', kind: 'standby_settings', id: '', slug: '' });
+    const event = (cursor: number) => ({ cursor, store: '', kind: 'standby_settings' as const, id: '', slug: '' });
     const first = controller.applySettingsEvents([event(1)]);
     void controller.applySettingsEvents([event(2)]);
     void controller.applySettingsEvents([event(3)]);

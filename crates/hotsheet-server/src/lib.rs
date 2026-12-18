@@ -15,6 +15,7 @@ pub mod automation_offered;
 mod blocking_offload;
 pub mod bundled_ticket_sources;
 mod catch_panic;
+mod change_contract;
 pub mod ci_follow;
 pub mod ci_status;
 pub mod claim_conflict_push;

@@ -855,6 +855,15 @@ impl EventLog {
 
     /// Record an event, assigning it the next seq.
     fn push(&mut self, mut event: ChangeEvent) -> ChangeEvent {
+        // HS2-BMG3CP: every kind the test suite emits, including ones passed through
+        // variables, must be named by the change-event contract.
+        #[cfg(test)]
+        assert!(
+            crate::change_contract::is_known_kind(&event.kind),
+            "change-event kind {:?} is missing from change_contract::KNOWN_KINDS and \
+             docs/contracts/v1/change-event.schema.json",
+            event.kind
+        );
         self.seq += 1;
         event.cursor = Some(self.seq);
         if let Some(realtime) = &self.mirror {

@@ -1,6 +1,6 @@
 import { browserRandomId } from './browser-id';
 import { isTicketCollectionRead, responseChangeCursor, ticketReadCursors } from './change-read-gap';
-import { CHANGE_POLL_DEFAULT_TIMEOUT_MS, changePollPath } from './change-stream-protocol';
+import { CHANGE_POLL_DEFAULT_TIMEOUT_MS, type ChangeEventKind, changePollPath } from './change-stream-protocol';
 import type { CheckoutTicketCounts } from './checkout-ticket-counts-schema';
 import { ciClearQuery } from './ci-runs';
 import {
@@ -2080,7 +2080,8 @@ export interface TurnStreamEnvelope {
 export interface ChangeEvent {
   cursor?: number;
   store: string;
-  kind: string;
+  /** Typed by the shared change contract (HS2-BMG3CP) so a misspelt kind fails typecheck. */
+  kind: ChangeEventKind;
   id: string;
   slug: string;
   message?: string;

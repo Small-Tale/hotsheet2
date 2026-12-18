@@ -7,8 +7,9 @@ import {
   responseChangeCursor,
   TicketReadCursors,
 } from './change-read-gap';
+import type { ChangeEventKind } from './change-stream-protocol';
 
-const event = (cursor: number, kind = 'updated'): ChangeEvent => ({
+const event = (cursor: number, kind: ChangeEventKind = 'updated'): ChangeEvent => ({
   cursor,
   kind,
   store: 's',

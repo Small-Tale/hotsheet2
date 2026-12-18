@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent } from './api';
+import type { ChangeEventKind } from './change-stream-protocol';
 import type { HostHealthSnapshot } from './host-health';
 import { createHostHealthResource, createProviderUsageResource } from './host-health-resource';
 import type { ProviderUsageSnapshot } from './provider-allowances';
@@ -9,7 +10,7 @@ import { HOST_HEALTH_SNAPSHOT_TOPIC } from './realtime-protocol';
 import { hostHealthFixture } from './ux-demo/host-health-fixtures';
 
 const snapshot = (level: HostHealthSnapshot['level']) => ({ level }) as HostHealthSnapshot;
-const event = (cursor: number | undefined, kind = 'host_health', id = 'disk'): ChangeEvent => ({
+const event = (cursor: number | undefined, kind: ChangeEventKind = 'host_health', id = 'disk'): ChangeEvent => ({
   cursor,
   store: '',
   kind,

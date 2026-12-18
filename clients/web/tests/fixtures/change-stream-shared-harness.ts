@@ -1,3 +1,4 @@
+import type { ChangeEvent } from '../../src/api';
 import { createChangeStreamSharedHub } from '../../src/change-stream-shared-hub';
 
 /** Browser integration fixture: real SharedWorker/ports and bridge socket, controlled event source. */
@@ -7,13 +8,7 @@ const hub = createChangeStreamSharedHub({
     if (!url || !options.openWebSocket) return;
     const socket = options.openWebSocket(url);
     socket.addEventListener('message', (event) => {
-      const change = JSON.parse(String(event.data)) as {
-        cursor: number;
-        store: string;
-        kind: string;
-        id: string;
-        slug: string;
-      };
+      const change = JSON.parse(String(event.data)) as ChangeEvent & { cursor: number };
       void options.sink.deliver({ cursor: change.cursor, overflow: false, events: [change] }, false);
     });
     signal.addEventListener(

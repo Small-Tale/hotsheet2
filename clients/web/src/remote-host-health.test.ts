@@ -85,7 +85,9 @@ describe('remote project host health (HS2-K4DY5G)', () => {
     const hostHealth = vi.fn(transport('normal').hostHealth);
     const remoteSelection = { projectId: REMOTE, transport: () => ({ hostHealth }), channel: first.channel };
     const resource = remote.resourceFor(REMOTE, remoteSelection.transport);
-    const invalidation = (cursor: number) => [{ kind: 'host_health', id: 'health', slug: '', store: '', cursor }];
+    const invalidation = (cursor: number) => [
+      { kind: 'host_health' as const, id: 'health', slug: '', store: '', cursor },
+    ];
 
     remote.selectSidebar(remoteSelection);
     await resource.applyEvents(invalidation(1));

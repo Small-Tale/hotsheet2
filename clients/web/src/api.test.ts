@@ -550,7 +550,7 @@ describe('change polling transport', () => {
         {
           cursor: 11,
           store: 's',
-          kind: 'turn_event',
+          kind: 'turn_event' as const,
           id: 'c',
           slug: 'codex',
           turn: { connection_id: 'c', event: { type: 'output', content: 'hello', truncated: false } },
@@ -558,7 +558,7 @@ describe('change polling transport', () => {
         {
           cursor: 12,
           store: 's',
-          kind: 'turn_event',
+          kind: 'turn_event' as const,
           id: 'c',
           slug: 'codex',
           turn: { connection_id: 'c', event: { type: 'future_server_event', value: 1 } },
@@ -572,7 +572,7 @@ describe('change polling transport', () => {
       event = {
         cursor: 11,
         store: 's',
-        kind: 'turn_event',
+        kind: 'turn_event' as const,
         id: 'c',
         slug: 'codex',
         turn: { connection_id: 'c', event: { type: 'output', content: 'hello', truncated: false } },

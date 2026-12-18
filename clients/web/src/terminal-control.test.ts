@@ -12,7 +12,13 @@ const paired = {
   apiPath: '/projects/paired',
   terminalControlServerId: 'generation',
 };
-const question = (cursor: number) => ({ kind: 'terminal_question', id: 'synthetic', slug: '', store: '', cursor });
+const question = (cursor: number) => ({
+  kind: 'terminal_question' as const,
+  id: 'synthetic',
+  slug: '',
+  store: '',
+  cursor,
+});
 
 function fixture() {
   const connections: Array<{

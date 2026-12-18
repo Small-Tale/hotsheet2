@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent } from '../api';
+import type { ChangeEventKind } from '../change-stream-protocol';
 import {
   FEATURE_AREAS,
   featureOn,
@@ -16,7 +17,7 @@ const view = (effective: Record<string, boolean>): FeatureSettingsView => ({
   configured: {},
   effective: { ...Object.fromEntries(FEATURE_AREAS.map((area) => [area.id, area.defaultOn])), ...effective },
 });
-const event = (cursor: number | undefined, kind = 'feature_settings'): ChangeEvent => ({
+const event = (cursor: number | undefined, kind: ChangeEventKind = 'feature_settings'): ChangeEvent => ({
   cursor,
   store: '',
   kind,
@@ -45,7 +46,7 @@ describe('feature areas controller (HS2-3GJZGG)', () => {
     const controller = createFeatureAreasController({ api: () => api });
     await controller.refresh();
     expect(featureOn('drive')).toBe(true);
-    expect(controller.applyEvents([event(3, 'ticket_updated')])).toBeUndefined();
+    expect(controller.applyEvents([event(3, 'updated')])).toBeUndefined();
     await controller.applyEvents([event(4)]);
     // The same event through a second project stream reads nothing more.
     expect(controller.applyEvents([event(4)])).toBeUndefined();

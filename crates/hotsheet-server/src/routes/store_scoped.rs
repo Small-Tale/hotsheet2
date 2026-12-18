@@ -516,10 +516,6 @@ async fn ws_loop(
     }
 }
 
-/// The default and max time a long-poll request will wait for a new event.
-const POLL_DEFAULT_MS: u64 = 25_000;
-const POLL_MAX_MS: u64 = 55_000;
-
 #[derive(Debug, Deserialize)]
 pub(crate) struct PollParams {
     secret: Option<SecretString>,
@@ -608,8 +604,9 @@ pub(crate) async fn poll_events(
     let wait = Duration::from_millis(
         params
             .timeout_ms
-            .unwrap_or(POLL_DEFAULT_MS)
-            .min(POLL_MAX_MS),
+            // HS2-BMG3CP: the shared change contract owns the default and ceiling.
+            .unwrap_or(crate::change_contract::POLL_DEFAULT_TIMEOUT_MS)
+            .min(crate::change_contract::POLL_MAX_TIMEOUT_MS),
     );
     // A stopping server ends the wait early with the ordinary empty "timeout" reply, so a
     // long poll never holds the shutdown drain open (HS2-W1KJR4).

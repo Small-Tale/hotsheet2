@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PollResponse } from './api';
+import type { ChangeEventKind } from './change-stream-protocol';
 import {
   containsAutomationChange,
   containsGroupRegistrySyncChange,
@@ -17,7 +18,7 @@ import {
 import { PROJECT_SESSION_LOST_MESSAGE } from './project-session-recovery';
 import { remoteProjectId } from './remote-projects/identity';
 
-const response = (cursor: number, kind?: string, overflow = false): PollResponse => ({
+const response = (cursor: number, kind?: ChangeEventKind, overflow = false): PollResponse => ({
   cursor,
   events: kind ? [{ store: 'local', kind, id: '01', slug: 'HS2-ONE' }] : [],
   overflow,
@@ -811,7 +812,13 @@ describe('project change WebSocket stream', () => {
 
   // HS2-BX4MCH: without a WebSocket, an event that arrives after an early-returning replay
   // page used to wait out the rest of the retry window (up to `maxRetryMs`) undelivered.
-  const event = (cursor: number, kind: string) => ({ cursor, store: 'local', kind, id: '01', slug: 'HS2-ONE' });
+  const event = (cursor: number, kind: ChangeEventKind) => ({
+    cursor,
+    store: 'local',
+    kind,
+    id: '01',
+    slug: 'HS2-ONE',
+  });
   const failingSocket = (sockets: FakeSocket[]) => () => {
     const socket = new FakeSocket();
     sockets.push(socket);

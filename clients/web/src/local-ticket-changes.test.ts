@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ChangeEvent } from './api';
+import type { ChangeEventKind } from './change-stream-protocol';
 import { LocalTicketChangeAcknowledgements } from './local-ticket-changes';
 
-const event = (id: string, kind = 'updated'): ChangeEvent => ({ store: 'local', id, slug: `HS2-${id}`, kind });
+const event = (id: string, kind: ChangeEventKind = 'updated'): ChangeEvent => ({
+  store: 'local',
+  id,
+  slug: `HS2-${id}`,
+  kind,
+});
 
 describe('local ticket change acknowledgements', () => {
   it('consumes one exact stream event for each locally acknowledged write', () => {

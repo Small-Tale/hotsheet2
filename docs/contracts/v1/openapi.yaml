@@ -6175,10 +6175,12 @@ paths:
             minimum: 0
         - name: timeout_ms
           in: query
+          description: Long-poll wait; larger values are clamped to the maximum (HS2-BMG3CP).
           schema:
             type: integer
             minimum: 0
             maximum: 55000
+            default: 25000
         - name: checkout
           in: query
           schema:

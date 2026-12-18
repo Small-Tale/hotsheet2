@@ -66,6 +66,18 @@ provider connection. The v1 change-event field `store` can also carry it.
 persistent store identities. In coordination worker-pool state, `source_id` is the
 full SHA-256 of the Git store’s canonical root and keys the pool’s source match.
 
+## Change-event kinds and long-poll limits
+
+`change-event.schema.json` owns the change-event vocabulary (HS2-BMG3CP): its
+`$defs/known_kind` lists every `kind` the server emits on `/ws/sync` and
+`/ws/poll`, and `kind` stays open, so a client ignores a kind it does not know.
+The server mirrors the list in `crates/hotsheet-server/src/change_contract.rs`
+and the web client in `clients/web/src/change-stream-protocol.ts`, which types
+`ChangeEvent.kind`. The same two modules own the `/ws/poll` default and maximum
+wait that OpenAPI documents. Tests in both pin the mirrors to the contract, and
+a server test fails if a kind the source emits is missing from it, so a new kind
+is added to the schema, the server list and the client list in one change.
+
 ## GET reads that reconcile state
 
 The OpenAPI descriptions identify the live state, live history, permission rules,

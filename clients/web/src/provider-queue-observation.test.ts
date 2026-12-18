@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApiHttpError, type ChangeEvent, type ProviderQueueObservation } from './api';
+import type { ChangeEventKind } from './change-stream-protocol';
 import { createProviderQueueObservation } from './provider-queue-observation';
 
 const source = { projectId: 'checkout', connectionId: 'github', apiPath: '/project-api', locator: 'synthetic/issues' };
 const snapshot = { items: [], truncated: false, watch_ready: true };
-const event = (cursor: number, store = source.connectionId, kind = 'changed'): ChangeEvent => ({
+const event = (cursor: number, store = source.connectionId, kind: ChangeEventKind = 'changed'): ChangeEvent => ({
   cursor,
   store,
   kind,

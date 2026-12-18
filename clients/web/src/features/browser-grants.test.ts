@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent } from '../api';
+import type { ChangeEventKind } from '../change-stream-protocol';
 import {
   browserSessionGrants,
   browserSessionLifetime,
@@ -14,7 +15,7 @@ import {
   remoteSessionEndCode,
 } from './browser-grants';
 
-const event = (cursor: number | undefined, kind = BROWSER_GRANTS_EVENT): ChangeEvent => ({
+const event = (cursor: number | undefined, kind: ChangeEventKind = BROWSER_GRANTS_EVENT): ChangeEvent => ({
   ...(cursor === undefined ? {} : { cursor }),
   store: '',
   kind,
@@ -72,7 +73,7 @@ describe('HS2-A3TDNH browser grants follow the change channel', () => {
   it('ignores other kinds and a grants event it already acted on through another stream', async () => {
     const host = scriptedSession();
     const grants = createBrowserGrants({ request: host.request, remoteMode: () => true });
-    expect(grants.applyEvents([event(1, 'standby_settings'), event(2, 'ticket_updated')])).toBeUndefined();
+    expect(grants.applyEvents([event(1, 'standby_settings'), event(2, 'updated')])).toBeUndefined();
     const first = grants.applyEvents([event(8)]);
     await host.answer(device({ admin: true }));
     await first;

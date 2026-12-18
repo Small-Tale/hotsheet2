@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent } from '../api';
+import type { ChangeEventKind } from '../change-stream-protocol';
 import type { CertificateState, ClientCertificate, RemotePendingDevice } from '../remote-devices-model';
 import {
   createPairingRequests,
@@ -12,7 +13,7 @@ import { REMOTE_DEVICES_PATH } from './remote-devices';
 
 const NOW = 1_000_000;
 
-const event = (cursor: number | undefined, kind = PAIRING_REQUESTS_EVENT): ChangeEvent => ({
+const event = (cursor: number | undefined, kind: ChangeEventKind = PAIRING_REQUESTS_EVENT): ChangeEvent => ({
   ...(cursor === undefined ? {} : { cursor }),
   store: '',
   kind,
@@ -153,7 +154,7 @@ describe('HS2-BZHMEV pairing requests reach device managers over the change chan
 
   it('ignores other kinds and repeated or older cursors; the same event through two streams reads once', async () => {
     const { host, requests } = setup();
-    expect(requests.applyEvents([event(3, 'browser_grants'), event(4, 'ticket_changed')])).toBeUndefined();
+    expect(requests.applyEvents([event(3, 'browser_grants'), event(4, 'changed')])).toBeUndefined();
     const read = requests.applyEvents([event(5)]);
     await host.answer(deviceList([]));
     await read;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangeEvent, JobFeedPage, JobsPage } from './api';
+import type { ChangeEventKind } from './change-stream-protocol';
 import { collectionShowsJobs, createJobsResource } from './jobs-resource';
 import { remoteProjectId } from './remote-projects/identity';
 import { demoJob } from './ux-demo/jobs-fixtures';
@@ -13,7 +14,7 @@ const snapshot = (jobs = [job], epoch = 'epoch'): JobsPage => ({
   jobs,
   unreadable: [],
 });
-const event = (cursor: number, store = job.checkout_id, kind = 'jobs_changed'): ChangeEvent => ({
+const event = (cursor: number, store = job.checkout_id, kind: ChangeEventKind = 'jobs_changed'): ChangeEvent => ({
   cursor,
   store,
   kind,
