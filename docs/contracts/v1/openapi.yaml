@@ -38380,6 +38380,11 @@ components:
           type: array
           items:
             type: string
+        up_next_label:
+          description: >-
+            The label that marks an issue as Up Next in an external source: GitHub's up-next or the Jira source's
+            configured label (default up-next; HS2-W95F5Z). Omitted for sources without one.
+          type: string
       additionalProperties: false
     WorkerView:
       type: object
