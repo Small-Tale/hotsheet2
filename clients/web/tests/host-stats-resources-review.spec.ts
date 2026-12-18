@@ -720,9 +720,16 @@ test('HS2-MS8V19 HS2-DZT1E2 draws per-core bars by tier: highest first, narrower
           3,
           1,
         );
-        // The meter still spans the box (HS2-MKCJZN).
-        const box = (await resources.boundingBox())!;
-        const meterBox = (await meter.boundingBox())!;
+        // The meter still spans the box (HS2-MKCJZN). Both rectangles come from one evaluation, so a
+        // drawer still settling between two separate reads cannot straddle them (HS2-ZCVVM0).
+        const { box, meterBox } = await resources.evaluate(
+          (element, meterElement) => {
+            const outer = element.getBoundingClientRect(),
+              inner = (meterElement as Element).getBoundingClientRect();
+            return { box: { x: outer.x, width: outer.width }, meterBox: { x: inner.x, width: inner.width } };
+          },
+          await meter.elementHandle(),
+        );
         expect(meterBox.x, `${scheme} ${width}`).toBeGreaterThanOrEqual(box.x);
         expect(meterBox.x + meterBox.width, `${scheme} ${width}`).toBeLessThanOrEqual(box.x + box.width + 0.5);
         await resources.screenshot({ path: testInfo.outputPath(`hs2-dzt1e2-${scheme}-${step}-${width}.png`) });
