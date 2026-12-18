@@ -177,6 +177,11 @@ fn after_write(
     if changed {
         state.announce_milestone_settings_changed(checkout);
     }
+    if key == hotsheet_ticketing::setup_refresh::SETTING {
+        // HS2-K99RB5: forget a denial, and withdraw a waiting card once Ask no longer applies.
+        let mode = settings.refresh_on_open().map_err(settings_error)?;
+        crate::routes::setup_refresh_permissions::setting_changed(state, &checkout.id, mode);
+    }
     Ok(())
 }
 

@@ -442,6 +442,7 @@ import { restoreSectionTabs, selectionRestorable, type SessionSectionTabs } from
 import {
   AUTO_GROUP_NEW_TICKETS_KEY,
   AUTOMATION_SCOPED_KEYS,
+  GUIDANCE_SCOPED_KEYS,
   PERMISSION_AUTOMATION_KEY,
   PERMISSIONS_SCOPED_KEYS,
   PROJECT_GENERAL_SCOPED_KEYS,
@@ -3002,7 +3003,11 @@ export async function startHotSheetWebClient(
   }
   function setSettingsCategory(_projectId: string, category: SettingsCategory) {
     selectedSettingsCategory.value = category;
-    if (category === 'guidance') void refreshGuidance();
+    if (category === 'guidance') {
+      void refreshGuidance();
+      // HS2-K99RB5: Update AI Tool Files on Open and its scope chip.
+      if (_projectId) void settingScopes.refresh(_projectId, GUIDANCE_SCOPED_KEYS);
+    }
   }
   const hideVerifiedColumn = () => hideVerifiedByProject.value[selectedProjectId.value] ?? false;
   const canUpdateSelected = () =>
@@ -4545,7 +4550,10 @@ export async function startHotSheetWebClient(
       settingsQuiet = cached && viewMode.value !== 'settings',
       settingsRefresh =
         category === 'guidance'
-          ? refreshGuidance(current, settingsQuiet)
+          ? Promise.all([
+              refreshGuidance(current, settingsQuiet),
+              settingScopes.refresh(current.id, GUIDANCE_SCOPED_KEYS, settingsQuiet),
+            ])
           : category === 'sources'
             ? refreshProviderConnections(current, settingsQuiet)
             : category === 'terminals'

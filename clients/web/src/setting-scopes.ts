@@ -128,5 +128,25 @@ export const TERMINALS_SCOPED_KEYS: readonly string[] = [TERMINAL_SHELL_HISTORY_
 /** Project Settings › Permissions: the automatic decision, stored only on this machine (HS2-BDW1BN). */
 export const PERMISSION_AUTOMATION_KEY = 'permissions.automation';
 export const PERMISSIONS_SCOPED_KEYS: readonly string[] = [PERMISSION_AUTOMATION_KEY];
+/**
+ * Project Settings › Project guidance: whether opening a project updates Hot Sheet's generated AI tool files
+ * (HS2-K99RB5). An app setting (every project on this machine) with a per-project override on this machine.
+ */
+export const REFRESH_ON_OPEN_KEY = 'ai_setup.refresh_on_open';
+export const GUIDANCE_SCOPED_KEYS: readonly string[] = [REFRESH_ON_OPEN_KEY];
+export type RefreshOnOpen = 'automatic' | 'ask' | 'off';
+export const REFRESH_ON_OPEN_CHOICES: readonly { value: RefreshOnOpen; label: string }[] = [
+  { value: 'automatic', label: 'Automatically' },
+  { value: 'ask', label: 'Ask First' },
+  { value: 'off', label: 'Never' },
+];
+export function isRefreshOnOpen(value: unknown): value is RefreshOnOpen {
+  return value === 'automatic' || value === 'ask' || value === 'off';
+}
+/** The effective mode a provenance names; automatic when nothing (or nothing valid) sets it. */
+export function refreshOnOpenMode(provenance: SettingProvenance | undefined): RefreshOnOpen {
+  const value = provenance?.effective ?? provenance?.built_in;
+  return isRefreshOnOpen(value) ? value : 'automatic';
+}
 /** The toast after a write to the committed shared settings (HS2-BDW1BN: toast after a shared write). */
 export const SHARED_SETTING_WRITE_TOAST = 'Saved to Shared with project. Teammates get it after you commit and push.';

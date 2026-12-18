@@ -63,6 +63,38 @@ Identical output is a
 byte-level no-op, and managed instruction markers remain the boundary around content
 Hot Sheet may replace.
 
+**Automatic, ask first, or off (HS2-K99RB5).** The `ai_setup.refresh_on_open` setting
+chooses what the project-open refresh does with generated AI-tool files (managed sections
+of `AGENTS.md` and `CLAUDE.md`, bundled skills, MCP and hook configuration). The
+maintainer chose an app setting with a per-project override that defaults to automatic,
+and a permission card for "ask first" (decided 2026-12-17).
+
+| Mode                  | On project open                                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `automatic` (default) | The refresh runs as above.                                                                                                                                                                                                           |
+| `ask`                 | The server plans the refresh without writing. When the plan would change files, the ordinary permission card (requester kind `setup_refresh`, headed "Hot Sheet", role "AI tool setup") lists them with **Allow** and **Deny** only. |
+| `off`                 | Nothing generated is written. Settings migration still runs.                                                                                                                                                                         |
+
+- The value lives in Global (every project on this machine, the default) or Local (this
+  project on this machine). Shared is refused. Settings migration runs before the mode is read.
+- One card per checkout. A repeated open with the same update adds nothing; a changed
+  update replaces the waiting card.
+- **Allow** plans again and applies only when the plan's fingerprint (a digest of the exact
+  operations) still matches the card. Otherwise it shows the new update instead of writing
+  bytes the person was not shown.
+- **Deny** writes nothing. That exact update is not asked about again until it changes, the
+  setting changes, or the server restarts.
+- No automatic permission decision answers the card, and it offers no AI-session or
+  remembered answer; `POST /permissions/{id}` refuses those scopes.
+- A write or Reset of the setting in the settings view withdraws a waiting card once the
+  effective mode is no longer Ask.
+- Headless: `hotsheet-cli settings set ai_setup.refresh_on_open ask` (Global by default,
+  `--scope local` for the project override), `settings unset … --scope local` (Reset), and
+  `setup --refresh --on-open`, which honors the setting. An explicit `setup --refresh` always
+  applies and is the headless Allow.
+- Explicit setup, bootstrap and the per-tool Setup action are explicit requests and are not
+  governed by this setting.
+
 **Existing configs are merged, never replaced (HS2-RMQ5XX).** The MCP and hook
 writers start from an empty config only when the file is missing. A config that
 exists but cannot be read or parsed (invalid JSON or TOML, a top level that is not

@@ -99,42 +99,33 @@ fn schedule_setup_freshness(state: &AppState, checkout: &hotsheet_ticketing::che
         return;
     }
     let active = state.setup_refreshes.clone();
-    let project = std::path::PathBuf::from(&checkout.root);
-    // Custom plugins may still use a store path; built-in MCP entries use the project.
-    // Choose any linked Git source without consulting the default source.
-    let store = checkout
-        .sources
-        .iter()
-        .find(|source| source.provider == "git")
-        .map_or_else(
-            || state.store.root().to_path_buf(),
-            |source| std::path::PathBuf::from(&source.locator),
-        );
-    let plugin_dirs = state.plugin_dirs.as_ref().clone();
+    let inputs = SetupRefreshInputs::of(state, checkout);
     let observer = state.open_background_observer();
     let state = state.clone();
-    let checkout_id = id.clone();
+    let checkout = checkout.clone();
     tokio::task::spawn_blocking(move || {
         observer.notify(crate::OpenBackgroundWork::SetupRefreshStarted);
         if let Err(error) = settings.migrate_existing() {
             tracing::warn!(%error, "settings migration failed");
         }
-        // Same resolution as the CLI: an explicit empty list disables every tool (HS2-8B3VJP).
-        let enabled = hotsheet_plugins::enabled_plugins_from_setting(
-            settings
-                .get("enabled_plugins", hotsheet_ticketing::Scope::Shared)
-                .ok()
-                .flatten()
-                .as_ref(),
-        );
-        refresh_setup_reporting_refusals(
-            &state,
-            &checkout_id,
-            &store,
-            &project,
-            enabled.as_ref(),
-            &plugin_dirs,
-        );
+        // HS2-K99RB5: the app setting, or this project's override, chooses whether opening
+        // refreshes generated AI-tool files, asks first, or leaves them alone. Read after
+        // migration, with the Global layer in this server's machine home.
+        let mode = settings
+            .global_home_at(state.machine_home())
+            .refresh_on_open()
+            .unwrap_or_default();
+        match mode {
+            hotsheet_ticketing::setup_refresh::RefreshOnOpen::Automatic => {
+                refresh_setup_reporting_refusals(&state, &checkout.id, &inputs);
+            }
+            hotsheet_ticketing::setup_refresh::RefreshOnOpen::Ask => {
+                crate::routes::setup_refresh_permissions::ask(&state, &checkout, &inputs);
+            }
+            hotsheet_ticketing::setup_refresh::RefreshOnOpen::Off => {
+                tracing::debug!(checkout = %checkout.id, "project-open setup refresh is off");
+            }
+        }
         {
             let mut active = active.lock_or_recover();
             active.remove(&id);
@@ -143,27 +134,63 @@ fn schedule_setup_freshness(state: &AppState, checkout: &hotsheet_ticketing::che
     });
 }
 
+/// What a project's setup refresh runs against: the store custom plugins may still name,
+/// the project, the enabled tools and the plugin search path.
+pub(crate) struct SetupRefreshInputs {
+    pub(crate) store: std::path::PathBuf,
+    pub(crate) project: std::path::PathBuf,
+    pub(crate) enabled: Option<std::collections::HashSet<String>>,
+    pub(crate) plugin_dirs: Vec<std::path::PathBuf>,
+}
+
+impl SetupRefreshInputs {
+    pub(crate) fn of(state: &AppState, checkout: &hotsheet_ticketing::checkouts::Checkout) -> Self {
+        let settings = checkout.settings();
+        // Custom plugins may still use a store path; built-in MCP entries use the project.
+        // Choose any linked Git source without consulting the default source.
+        let store = checkout
+            .sources
+            .iter()
+            .find(|source| source.provider == "git")
+            .map_or_else(
+                || state.store.root().to_path_buf(),
+                |source| std::path::PathBuf::from(&source.locator),
+            );
+        // Same resolution as the CLI: an explicit empty list disables every tool (HS2-8B3VJP).
+        let enabled = hotsheet_plugins::enabled_plugins_from_setting(
+            settings
+                .get("enabled_plugins", hotsheet_ticketing::Scope::Shared)
+                .ok()
+                .flatten()
+                .as_ref(),
+        );
+        Self {
+            store,
+            project: std::path::PathBuf::from(&checkout.root),
+            enabled,
+            plugin_dirs: state.plugin_dirs.as_ref().clone(),
+        }
+    }
+}
+
 /// The project-open AI-tool refresh (HS2-52X9PN). A tool whose existing config setup
 /// refuses to replace ([`hotsheet_plugins::SetupError::UnreadableConfig`]) is held for
 /// this run, so every other tool still refreshes, and each refusal is logged and
 /// published as a checkout-scoped warning in the notification inbox the client shows.
 /// Any other refusal stops the run (nothing was written) and is reported the same way.
 /// The message names the file and the headless `hotsheet-cli setup <tool>` rerun.
-fn refresh_setup_reporting_refusals(
+pub(crate) fn refresh_setup_reporting_refusals(
     state: &AppState,
     checkout_id: &str,
-    store: &FsPath,
-    project: &FsPath,
-    enabled: Option<&std::collections::HashSet<String>>,
-    plugin_dirs: &[std::path::PathBuf],
+    inputs: &SetupRefreshInputs,
 ) {
     let mut held = std::collections::HashSet::new();
     loop {
         let error = match hotsheet_plugins::refresh_setup_holding(
-            store,
-            project,
-            enabled,
-            plugin_dirs,
+            &inputs.store,
+            &inputs.project,
+            inputs.enabled.as_ref(),
+            &inputs.plugin_dirs,
             &held,
         ) {
             Ok(report) => {
@@ -172,26 +199,37 @@ fn refresh_setup_reporting_refusals(
             }
             Err(error) => error,
         };
-        let (key, retry) = match &error {
-            hotsheet_plugins::SetupError::UnreadableConfig { tool, path, .. } => {
-                (format!("{tool}:{path}"), held.insert(tool.clone()))
-            }
-            _ => ("refresh".to_string(), false),
-        };
-        tracing::warn!(checkout = %checkout_id, %error, "AI tool setup refresh refused");
-        state.publish_notification(crate::notifications::NewNotification {
-            message: format!("AI tool setup refresh\n{error}"),
-            severity: "warning".into(),
-            checkout: Some(checkout_id.to_string()),
-            store: None,
-            ticket: None,
-            recipient: None,
-            dedupe_key: Some(format!("setup-refresh:{checkout_id}:{key}")),
-        });
-        if !retry {
+        if !publish_setup_refusal(state, checkout_id, &error, &mut held) {
             return;
         }
     }
+}
+
+/// Log and publish one refused setup refresh as a checkout-scoped inbox warning. Returns
+/// whether the run can continue: a refused config holds only its tool (HS2-52X9PN).
+pub(crate) fn publish_setup_refusal(
+    state: &AppState,
+    checkout_id: &str,
+    error: &hotsheet_plugins::SetupError,
+    held: &mut std::collections::HashSet<String>,
+) -> bool {
+    let (key, retry) = match error {
+        hotsheet_plugins::SetupError::UnreadableConfig { tool, path, .. } => {
+            (format!("{tool}:{path}"), held.insert(tool.clone()))
+        }
+        _ => ("refresh".to_string(), false),
+    };
+    tracing::warn!(checkout = %checkout_id, %error, "AI tool setup refresh refused");
+    state.publish_notification(crate::notifications::NewNotification {
+        message: format!("AI tool setup refresh\n{error}"),
+        severity: "warning".into(),
+        checkout: Some(checkout_id.to_string()),
+        store: None,
+        ticket: None,
+        recipient: None,
+        dedupe_key: Some(format!("setup-refresh:{checkout_id}:{key}")),
+    });
+    retry
 }
 
 /// HS2-W3EZNE: a project-open refresh that removed or edited setup files of tools the
@@ -199,7 +237,7 @@ fn refresh_setup_reporting_refusals(
 /// client shows (pushed on the live-update stream, never polled). It lists each tool's
 /// project-relative paths. A refresh that changed nothing reports nothing, so reopening a
 /// settled project stays quiet.
-fn report_setup_removals(
+pub(crate) fn report_setup_removals(
     state: &AppState,
     checkout_id: &str,
     removed: &[hotsheet_plugins::RemovalReport],

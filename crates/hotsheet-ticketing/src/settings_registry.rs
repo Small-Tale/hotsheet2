@@ -85,6 +85,13 @@ pub const REGISTRY: &[SettingSpec] = &[
         scopes: LOCAL_ONLY,
         default_scope: Scope::Local,
     },
+    // Project › Project guidance (HS2-K99RB5): an app setting (every project on this machine)
+    // with a per-project override on this machine; never committed, as it is consent to write.
+    SettingSpec {
+        key: crate::setup_refresh::SETTING,
+        scopes: MACHINE,
+        default_scope: Scope::Global,
+    },
 ];
 
 /// The registered spec for `key`, if any.
@@ -205,6 +212,9 @@ fn built_in(key: &str) -> Option<Value> {
         crate::permission_automation::SETTING => {
             serde_json::to_value(crate::permission_automation::PermissionAutomation::default()).ok()
         }
+        crate::setup_refresh::SETTING => Some(Value::from(
+            crate::setup_refresh::RefreshOnOpen::default().as_str(),
+        )),
         _ => None,
     }
 }
@@ -391,6 +401,29 @@ mod tests {
         assert_eq!(terminal.built_in, Some(json!(false)));
         assert_eq!(terminal.scopes, MACHINE);
         assert_eq!(terminal.default_scope, Scope::Local);
+    }
+
+    #[test]
+    fn hs2_k99rb5_refresh_on_open_is_an_app_setting_with_a_project_override() {
+        let none = Map::new();
+        let spec = spec(crate::setup_refresh::SETTING).unwrap();
+        assert_eq!(spec.scopes, MACHINE);
+        assert_eq!(spec.default_scope, Scope::Global);
+        let builtin = provenance_from_maps(spec, &none, &none, &none);
+        assert_eq!(builtin.built_in, Some(json!("automatic")));
+        assert_eq!(builtin.source, None);
+        let global = map(&[(crate::setup_refresh::SETTING, json!("ask"))]);
+        let local = map(&[(crate::setup_refresh::SETTING, json!("off"))]);
+        let app = provenance_from_maps(spec, &global, &none, &none);
+        assert_eq!(
+            (app.source, app.effective),
+            (Some(Scope::Global), Some(json!("ask")))
+        );
+        let project = provenance_from_maps(spec, &global, &none, &local);
+        assert_eq!(
+            (project.source, project.effective),
+            (Some(Scope::Local), Some(json!("off")))
+        );
     }
 
     #[test]

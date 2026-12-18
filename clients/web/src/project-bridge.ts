@@ -647,9 +647,11 @@ export async function refreshLocalProjectSetup(
   await restoreLegacyCodexHookCli(root, hookCliBinary());
   let output: string;
   try {
+    // HS2-K99RB5: `--on-open` honors ai_setup.refresh_on_open. Under Ask or Off it writes
+    // nothing; under Ask the server's project-open refresh shows the permission card.
     output = await runner(
       toolBinary(),
-      ['-C', store, 'setup', '--refresh', '--project', root, '--json'],
+      ['-C', store, 'setup', '--refresh', '--on-open', '--project', root, '--json'],
       developmentRepositoryRoot(),
     );
   } catch (error) {

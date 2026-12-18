@@ -34,6 +34,7 @@ import type {
   PermissionAutomation,
   PermissionPattern,
   PermissionSecretSuggestion,
+  SetupRefreshAsk,
 } from './permission-notifications';
 import { prioritiesToWire } from './priority-wire';
 import { parseProviderUsageSnapshot } from './provider-allowances';
@@ -1440,9 +1441,10 @@ export interface PermissionRequest {
   agent?: string;
   always_allow_supported?: boolean;
   suggestions?: PermissionSecretSuggestion[];
-  /** HS2-XHQ1EH: `orchestrator` for an orchestration project's request. */
-  requester?: 'orchestrator';
+  /** HS2-XHQ1EH: `orchestrator` for an orchestration project's request; HS2-K99RB5: `setup_refresh`. */
+  requester?: 'orchestrator' | 'setup_refresh';
   orchestrator?: OrchestratorAsk;
+  setup_refresh?: SetupRefreshAsk;
 }
 export interface AiModelDescriptor {
   id: string;

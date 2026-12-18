@@ -85,6 +85,7 @@ pub mod search_expression;
 pub mod secrets;
 pub mod settings;
 pub mod settings_registry;
+pub mod setup_refresh;
 pub mod slash_path;
 pub mod standby;
 pub mod store;

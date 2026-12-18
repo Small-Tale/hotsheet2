@@ -879,6 +879,18 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
         suggestions: [{ start: 6, end: 10, label: 'Secret assignment', placeholder: 'token' }],
       },
     ],
+    // HS2-K99RB5: an "ask first" project-open setup refresh.
+    [
+      parsePermissionRequest,
+      {
+        id: 2,
+        connection: 'setup-refresh:app',
+        tool: 'Hot Sheet',
+        action: 'Update',
+        requester: 'setup_refresh',
+        setup_refresh: { checkout_id: 'app', project_label: 'App', files: ['AGENTS.md'], fingerprint: 'f' },
+      },
+    ],
   ];
   const invalid: Array<[ResponseParser<unknown>, unknown]> = [
     // HS2-AZ15GA: a link without its relation, or with a non-string id, is drift.
@@ -923,6 +935,18 @@ describe('endpoint DTO parsers (HS2-E0AG5E)', () => {
         suggestions: [{ start: 6, end: 10, label: 'Secret assignment', placeholder: 'anything' }],
       },
     ],
+    [
+      parsePermissionRequest,
+      {
+        id: 2,
+        connection: 'c',
+        tool: 'Hot Sheet',
+        action: 'Update',
+        requester: 'setup_refresh',
+        setup_refresh: { checkout_id: 'app', project_label: 'App', files: [1], fingerprint: 'f' },
+      },
+    ],
+    [parsePermissionRequest, { id: 2, connection: 'c', tool: 'Hot Sheet', action: 'Update', requester: 'other' }],
     [parseTrashSettings, { trash_cleanup_days: Number.NaN }],
     [parseTimeZoneSettings, {}],
     [

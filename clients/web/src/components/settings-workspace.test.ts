@@ -40,6 +40,66 @@ describe('SettingsWorkspace', () => {
     expect(aiTab).not.toContain('data-component="guidance-settings"');
   });
 
+  it('HS2-K99RB5 shows Update AI Tool Files on Open with its app and project scopes', () => {
+    const guidance: NonNullable<SettingsWorkspaceProps['guidance']> = {
+      loading: false,
+      message: '',
+      query: '',
+      repository: '',
+      sourceRef: 'main',
+      sourceId: 'ai-playbook',
+      ownerFilter: '',
+      tagFilter: '',
+    };
+    const entry = (layers: SettingProvenance['layers']): SettingProvenance => {
+      const source = layers.local !== null ? 'local' : layers.global !== null ? 'global' : null;
+      return {
+        key: 'ai_setup.refresh_on_open',
+        scopes: ['global', 'local'],
+        default_scope: 'global',
+        effective: source ? layers[source] : null,
+        source,
+        layers,
+        built_in: 'automatic',
+      };
+    };
+    const render = (layers: SettingProvenance['layers'], busy = false) =>
+      String(
+        SettingsWorkspace({
+          ...props,
+          category: 'guidance',
+          guidance,
+          scopes: {
+            provenance: (key) => (key === 'ai_setup.refresh_on_open' ? entry(layers) : undefined),
+            busy: () => busy,
+            machine: 'studio-mac',
+          },
+        }),
+      );
+    const builtIn = render({ global: null, shared: null, local: null });
+    expect(builtIn).toContain('name="guidance-refresh-on-open"');
+    expect(builtIn).toContain('Update AI Tool Files on Open');
+    expect(builtIn).toMatch(
+      /name="guidance-refresh-on-open"[^>]*value="automatic"|value="automatic"[^>]*name="guidance-refresh-on-open"/,
+    );
+    expect(builtIn).toContain('Built-in default');
+    const app = render({ global: 'ask', shared: null, local: null });
+    expect(app).toContain('All projects on studio-mac');
+    expect(app).toMatch(/value="ask"/);
+    const project = render({ global: 'ask', shared: null, local: 'off' });
+    expect(project).toContain('Only on studio-mac');
+    expect(project).toMatch(/value="off"/);
+    // The chip never offers the committed project scope for this setting.
+    expect(project).not.toContain('Shared with project');
+    // Busy while a scope move runs; absent before the provenance loads (an older server).
+    expect(render({ global: null, shared: null, local: 'ask' }, true)).toMatch(
+      /name="guidance-refresh-on-open"[^>]*disabled/,
+    );
+    expect(String(SettingsWorkspace({ ...props, category: 'guidance', guidance }))).not.toContain(
+      'guidance-refresh-on-open',
+    );
+  });
+
   it('renders the selected category with its stable delegated action', () => {
     const general = String(SettingsWorkspace(props));
     expect(general).toContain('data-component="settings-workspace"');

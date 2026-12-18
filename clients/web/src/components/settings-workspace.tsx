@@ -19,7 +19,12 @@ import {
   permissionDelaysFor,
   type PermissionRule,
 } from '../permission-notifications';
-import { PERMISSION_AUTOMATION_KEY, TERMINAL_SHELL_HISTORY_KEY } from '../setting-scopes';
+import {
+  PERMISSION_AUTOMATION_KEY,
+  REFRESH_ON_OPEN_KEY,
+  refreshOnOpenMode,
+  TERMINAL_SHELL_HISTORY_KEY,
+} from '../setting-scopes';
 import type { ThemePreference } from '../theme-preference';
 import { AccountsSettings, type AccountsSettingsProps } from './accounts-settings';
 import { type AiBackupDialogState, AiToolSettings } from './ai-tool-settings';
@@ -203,7 +208,19 @@ export function SettingsWorkspace({
       data-settings-category={category}
     >
       {category === 'guidance' && guidance ? (
-        <GuidanceSettings {...guidance} />
+        <GuidanceSettings
+          {...guidance}
+          {...(scopes?.provenance(REFRESH_ON_OPEN_KEY)
+            ? {
+                // HS2-K99RB5: the app setting with this project's override, from the registry provenance.
+                refreshOnOpen: {
+                  value: refreshOnOpenMode(scopes.provenance(REFRESH_ON_OPEN_KEY)),
+                  scope: scopeLine(scopes, REFRESH_ON_OPEN_KEY, 'Update AI Tool Files on Open'),
+                  disabled: scopes.busy?.(REFRESH_ON_OPEN_KEY) ?? false,
+                },
+              }
+            : {})}
+        />
       ) : (
         <List contentWidth="wide" inset="document">
           {category === 'orchestration' && <OrchestrationSettings {...orchestration} />}

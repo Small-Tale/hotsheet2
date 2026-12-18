@@ -63,6 +63,15 @@ describe('PermissionRequestCard demo Settings', () => {
     expect(markup).toContain('Wants permission to run a command');
     expect(markup).toContain('Auto-deny in');
 
+    // HS2-K99RB5: Hot Sheet's own ask lists the files, offers Allow and Deny, and runs no countdown.
+    permissionRequestSettings.request.value = 'setup-refresh';
+    markup = String(PermissionRequestDemo());
+    expect(markup).toContain('Hot Sheet: Update 3 generated AI tool files');
+    expect(markup).toContain('.claude/skills/hotsheet/SKILL.md');
+    expect(markup).not.toContain('Always Allow');
+    expect(markup).not.toContain('Allow This AI Session');
+    expect(markup).not.toContain('Auto-deny in');
+
     permissionRequestSettings.request.value = 'tool-without-details';
     permissionRequestSettings.alwaysSupported.value = false;
     permissionRequestSettings.explanation.value = false;

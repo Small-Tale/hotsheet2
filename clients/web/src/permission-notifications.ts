@@ -28,6 +28,16 @@ export interface OrchestratorAsk {
   operation_id: string;
   each_time?: boolean;
 }
+/**
+ * HS2-K99RB5: what an "ask first" project-open refresh of generated AI tool files would change. Allow applies
+ * exactly that update; the server asks again when the project changed meanwhile.
+ */
+export interface SetupRefreshAsk {
+  checkout_id: string;
+  project_label: string;
+  files: string[];
+  fingerprint: string;
+}
 /** HS2-XHQ1EH: a remembered orchestrator rule's key, as Settings → Permissions lists it. */
 export interface OrchestratorRule {
   rule_id: string;
@@ -48,14 +58,25 @@ export interface WirePermissionRequest {
   agent?: string;
   always_allow_supported?: boolean;
   suggestions?: PermissionSecretSuggestion[];
-  /** HS2-XHQ1EH: `orchestrator` for an orchestration project's request. */
-  requester?: 'orchestrator';
+  /** HS2-XHQ1EH: `orchestrator` for an orchestration project's request; HS2-K99RB5: `setup_refresh`. */
+  requester?: 'orchestrator' | 'setup_refresh';
   orchestrator?: OrchestratorAsk;
+  setup_refresh?: SetupRefreshAsk;
 }
 
 /** HS2-XHQ1EH: who asks, for a card's identity line: the orchestrator and its project. */
 export function orchestratorIdentity(orchestrator: OrchestratorAsk): { agent: string; role: string } {
   return { agent: 'Orchestrator', role: `${orchestrator.owner_label} orchestration` };
+}
+
+/** HS2-K99RB5: Hot Sheet itself asks before updating a project's generated AI tool files. */
+export function setupRefreshIdentity(): { agent: string; role: string } {
+  return { agent: 'Hot Sheet', role: 'AI tool setup' };
+}
+
+/** HS2-K99RB5: the card's detail line, naming each file the update writes or removes. */
+export function setupRefreshDetails(ask: SetupRefreshAsk): string {
+  return ask.files.join('\n');
 }
 export interface ToolConnection {
   id: string;
@@ -190,8 +211,11 @@ export function allowsImmediately(automation: PermissionAutomation): boolean {
  * Neither is a machine-scope request (HS2-VA5MGY): it belongs to no project, so no project's
  * automatic decision applies to it.
  */
-export function automationDecides(item: Pick<PermissionItem, 'orchestrator' | 'machineScope'>): boolean {
-  return item.orchestrator === undefined && item.machineScope === undefined;
+export function automationDecides(
+  item: Pick<PermissionItem, 'orchestrator' | 'machineScope' | 'setup_refresh'>,
+): boolean {
+  // HS2-K99RB5: the project-open setup refresh asks a person; no automatic decision answers it.
+  return item.orchestrator === undefined && item.setup_refresh === undefined && item.machineScope === undefined;
 }
 
 /**
@@ -387,7 +411,11 @@ export class PermissionInbox {
         existing = this.pendingItems.get(key),
         connection = connections.find((item) => item.id === request.connection);
       // HS2-XHQ1EH: an orchestrator request has no tool connection; it names its project.
-      const identity = request.orchestrator ? orchestratorIdentity(request.orchestrator) : undefined;
+      const identity = request.orchestrator
+        ? orchestratorIdentity(request.orchestrator)
+        : request.setup_refresh
+          ? setupRefreshIdentity()
+          : undefined;
       if (!existing) {
         this.pendingItems.set(key, {
           ...request,

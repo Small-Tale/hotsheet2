@@ -565,6 +565,10 @@ impl Settings {
         if key == TRASH_CLEANUP_DAYS_SETTING {
             parse_trash_cleanup_days(value.clone())?;
         }
+        if key == crate::setup_refresh::SETTING {
+            // HS2-K99RB5: this machine or all its projects, never committed for the team.
+            crate::setup_refresh::validate(value, scope)?;
+        }
         if key == crate::milestone_rollup::THRESHOLDS_SETTING {
             let spec = crate::settings_registry::require(key)?;
             crate::settings_registry::require_scope(spec, scope)?;

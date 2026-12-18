@@ -20,6 +20,7 @@ import {
 import { PermissionRequestPopup } from '../components/permission-request-popup';
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
 import {
+  automationDecides,
   formatPermissionCountdown,
   type PermissionDecision,
   type PermissionHistoryItem,
@@ -81,7 +82,8 @@ const history: PermissionHistoryItem[] = [
 ];
 
 export type PermissionDemoVariant = PermissionRequestCardState | 'allowed' | 'denied' | 'external';
-export type PermissionDemoRequest = 'command' | 'secret-command' | 'edit' | 'read' | 'tool-without-details';
+export type PermissionDemoRequest =
+  'command' | 'secret-command' | 'edit' | 'read' | 'tool-without-details' | 'setup-refresh';
 
 /** Synthetic secrets the server would flag as possible secret spans (HS2-9TA5HH). */
 const secretCommand = "curl -H 'Authorization: Bearer demo0token0001' https://api.example.test --token=demo0secret02";
@@ -171,11 +173,31 @@ function demoItem(): PermissionItem {
         return { tool: 'Read', action: '~/Documents/hotsheet2/CLAUDE.md' };
       case 'tool-without-details':
         return { tool: 'ToolSearch', action: '' };
+      case 'setup-refresh':
+        // HS2-K99RB5: Hot Sheet asks before the project-open refresh of generated AI tool files.
+        return {
+          tool: 'Hot Sheet',
+          action: 'Update 3 generated AI tool files',
+          connection: 'setup-refresh:hotsheet2',
+          requester: 'setup_refresh' as const,
+          setup_refresh: {
+            checkout_id: 'hotsheet2',
+            project_label: 'Hot Sheet 2',
+            files: ['AGENTS.md', 'CLAUDE.md', '.claude/skills/hotsheet/SKILL.md'],
+            fingerprint: 'demo',
+          },
+          agent: 'Hot Sheet',
+          role: 'AI tool setup',
+        };
       default:
         return request satisfies never;
     }
   })();
-  return { ...pending, ...operation, always_allow_supported: permissionRequestSettings.alwaysSupported.value };
+  return {
+    ...pending,
+    ...operation,
+    always_allow_supported: request === 'setup-refresh' ? false : permissionRequestSettings.alwaysSupported.value,
+  };
 }
 
 function demoHistory(item: PermissionItem, variant: 'allowed' | 'denied' | 'external'): PermissionHistoryItem {
@@ -307,7 +329,11 @@ export function PermissionRequestDemo() {
   const props = {
     item: displayItem,
     state: resolved ? undefined : variant,
-    countdown: !resolved && automation !== 'none' ? formatPermissionCountdown(permissionDemoRemainingMs) : undefined,
+    // A request no automatic decision answers (HS2-K99RB5) shows no countdown.
+    countdown:
+      !resolved && automation !== 'none' && automationDecides(item)
+        ? formatPermissionCountdown(permissionDemoRemainingMs)
+        : undefined,
     countdownAction: automation === 'deny' ? ('deny' as const) : ('allow' as const),
     explanation: permissionRequestSettings.explanation.value
       ? 'The agent is updating the notification surface requested for this project.'
@@ -391,6 +417,7 @@ export function PermissionRequestSettings() {
           { value: 'edit', label: 'Edit File' },
           { value: 'read', label: 'Read File' },
           { value: 'tool-without-details', label: 'Tool Without Details' },
+          { value: 'setup-refresh', label: 'Update AI Tool Files' },
         ]}
       />
       <Select

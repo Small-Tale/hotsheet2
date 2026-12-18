@@ -467,6 +467,22 @@ pub(crate) async fn list_permissions(State(state): State<AppState>) -> Json<Vec<
             .map(|request| {
                 let suggestions =
                     hotsheet_aitools::suggest_secret_spans(&request.tool, &request.action);
+                if let Some(setup_refresh) = request.setup_refresh {
+                    // HS2-K99RB5: a person allows or denies a project-open refresh once.
+                    return PermissionInfo {
+                        id: request.id,
+                        project: request.project,
+                        connection: request.connection,
+                        tool: request.tool,
+                        action: request.action,
+                        agent: request.agent,
+                        always_allow_supported: false,
+                        suggestions: Vec::new(),
+                        requester: Some("setup_refresh"),
+                        orchestrator: None,
+                        setup_refresh: Some(setup_refresh),
+                    };
+                }
                 if let Some(orchestrator) = request.orchestrator {
                     // HS2-XHQ1EH: the orchestration runtime remembers its own rules;
                     // a request asked each time offers no Always Allow.
@@ -481,6 +497,7 @@ pub(crate) async fn list_permissions(State(state): State<AppState>) -> Json<Vec<
                         suggestions: Vec::new(),
                         requester: Some("orchestrator"),
                         orchestrator: Some(orchestrator),
+                        setup_refresh: None,
                     };
                 }
                 PermissionInfo {
@@ -492,6 +509,7 @@ pub(crate) async fn list_permissions(State(state): State<AppState>) -> Json<Vec<
                     agent: request.agent,
                     requester: None,
                     orchestrator: None,
+                    setup_refresh: None,
                     always_allow_supported: !state
                         .permission_rules_loading
                         .load(std::sync::atomic::Ordering::Acquire)
@@ -528,12 +546,15 @@ pub(crate) struct PermissionInfo {
     agent: Option<String>,
     always_allow_supported: bool,
     suggestions: Vec<hotsheet_aitools::PermissionSecretSuggestion>,
-    /// HS2-XHQ1EH: `orchestrator` for an orchestration project's request; absent for
-    /// an AI tool's.
+    /// HS2-XHQ1EH: `orchestrator` for an orchestration project's request, HS2-K99RB5:
+    /// `setup_refresh` for an "ask first" project-open refresh; absent for an AI tool's.
     #[serde(skip_serializing_if = "Option::is_none")]
     requester: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     orchestrator: Option<hotsheet_aitools::OrchestratorAsk>,
+    /// HS2-K99RB5: what a `setup_refresh` request would change.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    setup_refresh: Option<hotsheet_aitools::SetupRefreshAsk>,
 }
 
 /// Body for `POST /permissions/ask`: who's asking + what.

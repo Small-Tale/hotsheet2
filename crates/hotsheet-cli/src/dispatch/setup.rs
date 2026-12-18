@@ -546,6 +546,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             tool,
             detect,
             refresh,
+            on_open,
             diagnose: diagnostic,
             diagnose_tool,
             guidance_owner,
@@ -560,7 +561,21 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
                     json,
                 )
             } else {
-                cmd_setup(path, tool, detect, refresh, project, json, guidance_owner)
+                cmd_setup(
+                    path,
+                    tool,
+                    detect,
+                    if on_open {
+                        Refresh::OnOpen
+                    } else if refresh {
+                        Refresh::Explicit
+                    } else {
+                        Refresh::No
+                    },
+                    project,
+                    json,
+                    guidance_owner,
+                )
             }
         }
         Cmd::Plugin { cmd } => cmd_plugin(cmd),
@@ -1399,15 +1414,26 @@ pub(crate) fn cmd_hook_diagnose(json: bool) -> Result<()> {
     Ok(())
 }
 
+/// Whether `setup` refreshes, and whether it honors `ai_setup.refresh_on_open` (HS2-K99RB5).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refresh {
+    No,
+    /// `setup --refresh`: always applies; the headless Allow.
+    Explicit,
+    /// `setup --refresh --on-open`: as opening a project does.
+    OnOpen,
+}
+
 pub(crate) fn cmd_setup(
     store: &Path,
     tool: Option<String>,
     detect: bool,
-    refresh: bool,
+    refresh_mode: Refresh,
     project: Option<PathBuf>,
     json: bool,
     guidance_owner: Option<String>,
 ) -> Result<()> {
+    let refresh = refresh_mode != Refresh::No;
     let project_dir = project.unwrap_or_else(|| store.to_path_buf());
     // HS2-VZT5A4: format refusal precedes admission locks and every setup writer.
     // A project without store metadata still supports source-free setup.
@@ -1509,7 +1535,16 @@ pub(crate) fn cmd_setup(
             },
         )?;
     let (reports, removed) = if refresh {
-        let report = hotsheet_cli::setup::refresh_setup(store, &project_dir)?;
+        let report = if refresh_mode == Refresh::OnOpen {
+            match hotsheet_cli::setup::refresh_setup_on_open(store, &project_dir)? {
+                hotsheet_cli::setup::OnOpenRefresh::Applied(report) => report,
+                hotsheet_cli::setup::OnOpenRefresh::Held { mode, changes } => {
+                    return print_held_refresh(store, &project_dir, mode, &changes, json);
+                }
+            }
+        } else {
+            hotsheet_cli::setup::refresh_setup(store, &project_dir)?
+        };
         if report.is_empty() && !json {
             println!("Setup is current; no applicable AI-tool integrations found.");
         }
@@ -1552,6 +1587,59 @@ pub(crate) fn cmd_setup(
         }
         for path in &r.edited {
             println!("  edited {path}");
+        }
+    }
+    Ok(())
+}
+
+/// HS2-K99RB5: the on-open refresh held by `ai_setup.refresh_on_open`. Nothing was written;
+/// the output names the exact command that applies the update.
+fn print_held_refresh(
+    store: &Path,
+    project: &Path,
+    mode: hotsheet_ticketing::setup_refresh::RefreshOnOpen,
+    changes: &[hotsheet_plugins::PlannedChange],
+    json: bool,
+) -> Result<()> {
+    let apply = format!(
+        "hotsheet-cli -C {} setup --refresh --project {}",
+        store.display(),
+        project.display()
+    );
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "set_up": [],
+                "removed": [],
+                "held": {"mode": mode.as_str(), "changes": changes, "apply": apply},
+            })
+        );
+        return Ok(());
+    }
+    match mode {
+        hotsheet_ticketing::setup_refresh::RefreshOnOpen::Ask if changes.is_empty() => {
+            println!("Setup is current; nothing to ask about.");
+        }
+        hotsheet_ticketing::setup_refresh::RefreshOnOpen::Ask => {
+            println!(
+                "{} is ask: Hot Sheet asks before updating generated AI tool files. Nothing was written. It would update:",
+                hotsheet_ticketing::setup_refresh::SETTING
+            );
+            for change in changes {
+                let verb = match change.action {
+                    hotsheet_plugins::PlannedAction::Write => "write",
+                    hotsheet_plugins::PlannedAction::Remove => "remove",
+                };
+                println!("  {verb} {}", change.path);
+            }
+            println!("To apply them, run: {apply}");
+        }
+        _ => {
+            println!(
+                "{} is off: opening the project does not update generated AI tool files. To update them now, run: {apply}",
+                hotsheet_ticketing::setup_refresh::SETTING
+            );
         }
     }
     Ok(())
@@ -1917,6 +2005,11 @@ pub(crate) fn cmd_settings(store: &Path, cwd: &Path, cmd: SettingsCmd) -> Result
             {
                 bail!("{key} is project-local; use --scope local");
             }
+            // HS2-K99RB5: the effective project-open refresh mode, the built-in included.
+            if key == hotsheet_ticketing::setup_refresh::SETTING && requested_scope.is_none() {
+                println!("{}", settings.refresh_on_open()?.as_str());
+                return Ok(());
+            }
             let value = match requested_scope {
                 Some(s) => settings.get(&key, s)?,
                 None if key == hotsheet_ticketing::permission_automation::SETTING => {
@@ -1966,6 +2059,8 @@ pub(crate) fn cmd_settings(store: &Path, cwd: &Path, cmd: SettingsCmd) -> Result
                 (Some(Scope::Global) | None, true) => Scope::Global,
                 (Some(_), true) => bail!("{key} is machine-wide; use --scope global"),
                 (Some(Scope::Local) | None, false) if permission_automation => Scope::Local,
+                // HS2-K99RB5: the app setting by default; `--scope local` overrides one project.
+                (None, false) if key == hotsheet_ticketing::setup_refresh::SETTING => Scope::Global,
                 (Some(_), false) if permission_automation => {
                     bail!("{key} is project-local; use --scope local")
                 }
@@ -2031,6 +2126,19 @@ pub(crate) fn cmd_settings(store: &Path, cwd: &Path, cmd: SettingsCmd) -> Result
                 Scope::Local => "local (gitignored)",
             };
             println!("Set {key} in {where_}");
+        }
+        SettingsCmd::Unset { key, scope } => {
+            let Some(scope) = parse_scope(&Some(scope))? else {
+                bail!("--scope is required");
+            };
+            if let Some(spec) = hotsheet_ticketing::settings_registry::spec(&key) {
+                hotsheet_ticketing::settings_registry::require_scope(spec, scope)?;
+            }
+            if settings.unset(&key, scope)? {
+                println!("Removed {key} from {}", scope.as_str());
+            } else {
+                println!("{key} was not set in {}", scope.as_str());
+            }
         }
         SettingsCmd::List { scope } => {
             let mut map = match parse_scope(&scope)? {
@@ -2177,6 +2285,14 @@ pub(crate) enum SettingsCmd {
     List {
         #[arg(long)]
         scope: Option<String>,
+    },
+    /// Remove a setting from one scope (Reset), so a wider scope or the built-in default
+    /// applies again. Repeating it changes nothing (HS2-K99RB5).
+    Unset {
+        key: String,
+        /// global | shared | local.
+        #[arg(long)]
+        scope: String,
     },
 }
 

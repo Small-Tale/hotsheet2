@@ -493,6 +493,10 @@ pub struct AppState {
     ai_tool_discovery: Arc<ai_tool_discovery::AiToolDiscoveryConfig>,
     /// Checkout ids with a background setup refresh in flight; repeated opens coalesce.
     setup_refreshes: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// HS2-K99RB5: the "ask first" setup refresh a person denied, by checkout id, as the
+    /// plan fingerprint denied. That exact update is not asked about again until the
+    /// update changes, the setting changes, or this server restarts.
+    setup_refresh_denied: Arc<Mutex<std::collections::HashMap<String, String>>>,
     /// Test observer of a project open's background work (HS2-DRWSTR); `None` in production.
     open_background_hook: Option<OpenBackgroundHook>,
     /// Public URL injected into manifest-launched terminal tools for permission route-back.
@@ -840,6 +844,7 @@ impl AppState {
             ai_tool_generation: Arc::default(),
             ai_tool_discovery: Arc::default(),
             setup_refreshes: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            setup_refresh_denied: Arc::default(),
             open_background_hook: None,
             terminal_server_url: Arc::new(Mutex::new(None)),
             terminal_halts: Arc::new(Mutex::new(std::collections::HashMap::new())),

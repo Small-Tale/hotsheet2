@@ -277,6 +277,7 @@ pub enum ArtifactStatus {
     Disabled,
 }
 
+#[derive(Debug)]
 enum PlannedOperation {
     Write(PathBuf, Vec<u8>),
     Remove(PathBuf, PathBuf),
@@ -487,6 +488,30 @@ impl PlanFs {
                 })
             })
             .collect()
+    }
+}
+
+impl SetupPlan {
+    /// A stable digest of exactly what applying this plan would write or remove (HS2-K99RB5).
+    /// The project-open "ask first" card is answered for one plan: a refresh whose digest
+    /// differs from the one a person allowed asks again rather than writing other bytes.
+    pub fn fingerprint(&self) -> String {
+        let mut digest = Sha256::new();
+        for operation in &self.operations {
+            digest.update(format!("{operation:?}").as_bytes());
+            digest.update([0]);
+        }
+        digest
+            .finalize()
+            .iter()
+            .take(16)
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    /// Whether applying the plan would change any file.
+    pub fn is_noop(&self) -> bool {
+        self.changes.is_empty()
     }
 }
 
@@ -1353,7 +1378,8 @@ pub fn plan_refresh_setup_in(
     )
 }
 
-fn plan_refresh_setup_holding(
+/// [`plan_refresh_setup_in`] that leaves the `held` tools exactly as they are (HS2-K99RB5).
+pub fn plan_refresh_setup_holding(
     store_path: &Path,
     project_dir: &Path,
     enabled: Option<&HashSet<String>>,
@@ -4802,6 +4828,52 @@ pub(crate) mod tests_support {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_k99rb5_a_plan_fingerprint_names_exactly_what_it_would_write() {
+        let store = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        run_setup_in(
+            store.path(),
+            project.path(),
+            Some("claude"),
+            false,
+            None,
+            &[],
+        )
+        .unwrap();
+        // Only Claude, so a tool installed on the machine running the test adds nothing.
+        let claude = HashSet::from(["claude".to_string()]);
+        let settled =
+            plan_refresh_setup_in(store.path(), project.path(), Some(&claude), &[]).unwrap();
+        assert!(settled.is_noop(), "{:?}", settled.changes);
+        let target = project.path().join(".claude/skills/hotsheet/SKILL.md");
+        std::fs::write(&target, "<!-- hotsheet-skill-version: 0 -->\nold\n").unwrap();
+        let first =
+            plan_refresh_setup_in(store.path(), project.path(), Some(&claude), &[]).unwrap();
+        let again =
+            plan_refresh_setup_in(store.path(), project.path(), Some(&claude), &[]).unwrap();
+        assert!(!first.is_noop());
+        // Planning writes nothing, and the same stale bytes plan the same update.
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "<!-- hotsheet-skill-version: 0 -->\nold\n"
+        );
+        assert_eq!(first.fingerprint(), again.fingerprint());
+        assert_ne!(first.fingerprint(), settled.fingerprint());
+        std::fs::write(&target, "<!-- hotsheet-skill-version: 0 -->\nolder\n").unwrap();
+        let other =
+            plan_refresh_setup_in(store.path(), project.path(), Some(&claude), &[]).unwrap();
+        // Other stale bytes still plan the same write, so the update is the same one.
+        assert_eq!(other.changes, first.changes);
+        assert_eq!(other.fingerprint(), first.fingerprint());
+        apply_setup_plan(other).unwrap();
+        assert!(
+            plan_refresh_setup_in(store.path(), project.path(), Some(&claude), &[])
+                .unwrap()
+                .is_noop()
+        );
+    }
 
     #[test]
     fn hs2_7e5r4a_setup_and_refresh_install_three_roles_for_codex_and_claude() {

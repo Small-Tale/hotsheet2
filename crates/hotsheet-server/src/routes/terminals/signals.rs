@@ -1588,6 +1588,32 @@ pub(crate) async fn resolve_permission(
     Path(id): Path<u64>,
     Json(body): Json<PermissionAnswer>,
 ) -> Result<Json<PermissionResolved>, ApiError> {
+    // HS2-K99RB5: a project-open setup refresh request has no waiter either; allowing it
+    // applies the refresh it showed.
+    if let Some(request) =
+        crate::routes::setup_refresh_permissions::pending_setup_refresh(&state, id)
+    {
+        if body.description.is_some() || body.pattern.is_some() {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "an AI tool setup refresh has no rule to review",
+            ));
+        }
+        let connection = crate::routes::setup_refresh_permissions::resolve(
+            &state,
+            request,
+            body.decision,
+            body.scope,
+            body.continue_review,
+        )
+        .await?;
+        return Ok(Json(PermissionResolved {
+            connection,
+            decision: body.decision,
+            persisted: false,
+            also_resolved: Vec::new(),
+        }));
+    }
     // HS2-XHQ1EH: an orchestrator request has no waiter and no bridge rule; its answer
     // goes to the orchestration runtime.
     if let Some(request) =

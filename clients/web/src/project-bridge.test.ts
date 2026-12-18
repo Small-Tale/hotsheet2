@@ -413,7 +413,7 @@ describe('project setup compatibility', () => {
     expect(runner).toHaveBeenNthCalledWith(
       2,
       expect.stringContaining('hotsheet-cli'),
-      ['-C', '/work/tickets.hs2', 'setup', '--refresh', '--project', '/work/code', '--json'],
+      ['-C', '/work/tickets.hs2', 'setup', '--refresh', '--on-open', '--project', '/work/code', '--json'],
       expect.any(String),
     );
   });

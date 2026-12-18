@@ -69,8 +69,10 @@ import { saveShortcutOverrides, type ShortcutChord } from '../keyboard-shortcuts
 import { loadLucideCatalog } from '../lucide-catalog';
 import {
   AUTOMATION_SCOPED_KEYS,
+  isRefreshOnOpen,
   PERMISSIONS_SCOPED_KEYS,
   PROJECT_GENERAL_SCOPED_KEYS,
+  REFRESH_ON_OPEN_KEY,
   SHARED_SETTING_WRITE_TOAST,
   TERMINALS_SCOPED_KEYS,
   TRASH_CLEANUP_DAYS_KEY,
@@ -1431,6 +1433,18 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
   lifetime.add(
     delegate(document.body, 'change', 'kui-select[name="guidance-tag-filter"]', (_event, target) => {
       guidanceTagFilter.value = (target as HTMLSelectElement).value;
+    }),
+  );
+  lifetime.add(
+    // HS2-K99RB5: written to the scope that supplies the value (all projects here, or this project's override).
+    delegate(document.body, 'change', 'kui-select[name="guidance-refresh-on-open"]', (_event, target) => {
+      const current = project(),
+        mode = (target as HTMLSelectElement).value;
+      if (!current || !settingScopes || !isRefreshOnOpen(mode)) return;
+      settingScopes.write(current.id, REFRESH_ON_OPEN_KEY, mode).catch((reason: unknown) => {
+        showToast(`Could not save Update AI Tool Files on Open. ${errorText(reason)}`);
+        void settingScopes.refresh(current.id, [REFRESH_ON_OPEN_KEY], true);
+      });
     }),
   );
   lifetime.add(

@@ -293,6 +293,7 @@ commands-and-ai	delegate	document.body	'click'	'[data-action="review-guidance-ba
 commands-and-ai	delegate	document.body	'click'	'[data-action="register-guidance-batch"]'
 commands-and-ai	delegate	document.body	'change'	'kui-select[name="guidance-owner-filter"]'
 commands-and-ai	delegate	document.body	'change'	'kui-select[name="guidance-tag-filter"]'
+commands-and-ai	delegate	document.body	'change'	'kui-select[name="guidance-refresh-on-open"]'
 commands-and-ai	delegate	document.body	'change'	'kui-select[name="guidance-owner"]'
 commands-and-ai	delegate	document.body	'click'	'[data-action="register-guidance-source"]'
 commands-and-ai	delegate	document.body	'click'	'[data-action="check-guidance-updates"]'

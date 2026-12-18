@@ -2093,7 +2093,11 @@ The `plugin` and `ai-tools` commands use machine-local state from any directory
 and leave a linked checkout's ticket index and worklist untouched (HS2-APV5X0).
 
 `hotsheet setup --refresh --project <code-repo>` is the explicit headless freshness
-check (HS2-40HZMB). It migrates existing readable settings, then refreshes enabled
+check (HS2-40HZMB). It always applies. `--on-open` makes it behave as opening the project
+does under `ai_setup.refresh_on_open` (HS2-K99RB5, [05](05-ai-tool-plugins.md) §5.1a):
+`ask` prints the files it would change and the exact `setup --refresh` command, `off`
+writes nothing, and `--json` adds `held: {mode, changes, apply}` to the report. The local
+development bridge passes `--on-open`. It migrates existing readable settings, then refreshes enabled
 tools that are detected or already have Hot Sheet-managed setup. The server schedules
 that same core refresh in the background whenever a project opens or reopens (including
 remembered projects restored at client startup), so opening is not blocked by filesystem
@@ -2279,10 +2283,15 @@ reused user connections remain open (see §6 scheduled command delivery).
 **Project settings (core-owned; shared + local scopes — §4.9):**
 
 ```
-hotsheet settings get <key> [--scope shared|local]
-hotsheet settings set <key> <value> [--scope shared|local]
-hotsheet settings list [--scope shared|local]
+hotsheet settings get <key> [--scope global|shared|local]
+hotsheet settings set <key> <value> [--scope global|shared|local]
+hotsheet settings unset <key> --scope global|shared|local   # Reset (HS2-K99RB5)
+hotsheet settings list [--scope global|shared|local]
 ```
+
+`settings unset` removes a key from one scope, so a wider scope or the built-in default
+applies again; it is the headless twin of the settings view's Reset and refuses a scope a
+registered key does not allow. Repeating it changes nothing.
 
 Terminal history isolation is the default. The explicit opt-out is local-only:
 `hotsheet-cli settings set terminal.inherit_global_shell_history true --scope local`.
@@ -2878,7 +2887,7 @@ feature route, because it is read when each ticket is served. Its provenance als
 layers. Keys with a fixed default carry it in `built_in` too (HS2-BDW1BN): `true` for
 `auto_group_new_tickets`, `30` for `trash_cleanup_days`, `false` for
 `terminal.inherit_global_shell_history`, and Off after 60 seconds for
-`permissions.automation`. Choosing a scope from the built-in default writes that value, and a
+`permissions.automation`, and `"automatic"` for `ai_setup.refresh_on_open`. Choosing a scope from the built-in default writes that value, and a
 test pins that each one passes its key's write validation. Keys without a fixed default,
 such as `time_zone`, omit the field. `Settings::set` validates every `auto_context` write:
 the value must be a list of `{type, key, text}` entries, every key must be non-blank, and
@@ -2891,6 +2900,12 @@ the machine home, so a value for every project on this machine applies to a proj
 its own. `Settings::set` refuses a non-boolean value. `permissions.automation` (Project ›
 Permissions) is Local only, as `Settings::set` already enforces; Reset removes it, so the
 built-in Off applies. Neither key's feature route has side effects to reproduce.
+`ai_setup.refresh_on_open` (Project › Project guidance, HS2-K99RB5) is an app setting with a
+per-project override: it allows Global (the default write scope, every project on this
+machine) and Local (this project on this machine) and refuses Shared, because whether to be
+asked before Hot Sheet writes is each person's consent. `Settings::set` refuses any value but
+`automatic`, `ask` or `off`. After a write or Reset the generic route forgets a denied update
+for that checkout and withdraws its waiting card when the effective mode is no longer Ask.
 `project_type` goes through
 orchestration logic and is not listed. HS2-KGAA88 admits the other keys as each settings
 view adopts the chip. The CLI's `settings get|set --scope` remains the headless path for

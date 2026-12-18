@@ -536,6 +536,11 @@ enum Cmd {
         /// Migrate settings and refresh every detected or previously managed tool.
         #[arg(long, conflicts_with = "tool")]
         refresh: bool,
+        /// With --refresh: honor the `ai_setup.refresh_on_open` setting as opening a
+        /// project does. `ask` lists the pending changes and `off` writes nothing; run
+        /// `setup --refresh` without this flag to apply them (HS2-K99RB5).
+        #[arg(long, requires = "refresh")]
+        on_open: bool,
         /// Explain setup and connection problems without changing any files.
         #[arg(long, conflicts_with_all = ["refresh", "detect", "tool"])]
         diagnose: bool,

@@ -1,8 +1,41 @@
 import { CatalogExample } from '@kerfjs/ui/catalog';
 
-import type { GuidanceInterviewReview, GuidanceOverview, GuidanceRecommendationReport } from '../api';
+import type {
+  GuidanceInterviewReview,
+  GuidanceOverview,
+  GuidanceRecommendationReport,
+  SettingProvenance,
+} from '../api';
 import { GuidanceSettings } from '../components/guidance-settings';
+import { SettingScopeControl } from '../components/setting-scope-control';
+import { REFRESH_ON_OPEN_KEY, type RefreshOnOpen, refreshOnOpenMode } from '../setting-scopes';
 import type { DemoModule } from './demo-module';
+
+/** HS2-K99RB5: Update AI Tool Files on Open from the built-in, the app setting, or this project's override. */
+function refreshOnOpenDemo(layers: { global?: RefreshOnOpen; local?: RefreshOnOpen }, disabled = false) {
+  const source = layers.local ? 'local' : layers.global ? 'global' : null;
+  const provenance: SettingProvenance = {
+    key: REFRESH_ON_OPEN_KEY,
+    scopes: ['global', 'local'],
+    default_scope: 'global',
+    effective: source ? layers[source] : null,
+    source,
+    layers: { global: layers.global ?? null, shared: null, local: layers.local ?? null },
+    built_in: 'automatic',
+  };
+  return {
+    value: refreshOnOpenMode(provenance),
+    disabled,
+    scope: (
+      <SettingScopeControl
+        label="Update AI Tool Files on Open"
+        machine="studio-mac"
+        provenance={provenance}
+        disabled={disabled}
+      />
+    ),
+  };
+}
 
 export function GuidanceSettingsDemo() {
   const interview: GuidanceInterviewReview = {
@@ -108,8 +141,31 @@ export function GuidanceSettingsDemo() {
     other_refs: [{ reference: 'refs/tags/v2', commit: '3333333333333333333333333333333333333333' }],
     other_refs_truncated: false,
   };
+  const plain = {
+    loading: false,
+    message: '',
+    query: '',
+    repository: '',
+    sourceRef: 'main',
+    sourceId: 'playbook',
+    ownerFilter: '',
+    tagFilter: '',
+    overview: updateOverview,
+  };
   return (
     <>
+      <CatalogExample label="Update AI Tool Files on Open: Built-in Automatically">
+        <GuidanceSettings {...plain} refreshOnOpen={refreshOnOpenDemo({})} />
+      </CatalogExample>
+      <CatalogExample label="Update AI Tool Files on Open: Ask First for All Projects">
+        <GuidanceSettings {...plain} refreshOnOpen={refreshOnOpenDemo({ global: 'ask' })} />
+      </CatalogExample>
+      <CatalogExample label="Update AI Tool Files on Open: Never for This Project">
+        <GuidanceSettings {...plain} refreshOnOpen={refreshOnOpenDemo({ global: 'ask', local: 'off' })} />
+      </CatalogExample>
+      <CatalogExample label="Update AI Tool Files on Open: Saving">
+        <GuidanceSettings {...plain} refreshOnOpen={refreshOnOpenDemo({ local: 'ask' }, true)} />
+      </CatalogExample>
       <CatalogExample label="Guidance Interview: Preview and Consent">
         <GuidanceSettings
           loading={false}

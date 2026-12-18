@@ -35,6 +35,8 @@ const ACTION_FINGERPRINT_PREFIX: &str = "hmac-sha256:v2:";
 pub type ActionKey = [u8; 32];
 /// HS2-XHQ1EH: the tool name of an orchestrator permission request.
 pub const ORCHESTRATOR_TOOL: &str = "Orchestrator";
+/// HS2-K99RB5: the tool name of a project-open AI-tool setup refresh request.
+pub const SETUP_REFRESH_TOOL: &str = "Hot Sheet";
 
 /// Describe common Bash operations with fixed words only. This must never copy an
 /// argument, path, environment assignment, or arbitrary command into a rule file.
@@ -268,6 +270,23 @@ pub struct Request {
     /// of this bridge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub orchestrator: Option<OrchestratorAsk>,
+    /// HS2-K99RB5: set for the `setup_refresh` requester kind: the project-open refresh
+    /// of generated AI-tool files, asked first. Like an orchestrator request it has no
+    /// waiter; the server applies the refresh when a person allows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub setup_refresh: Option<SetupRefreshAsk>,
+}
+
+/// HS2-K99RB5: what a project-open setup refresh would change, by project-relative paths
+/// and a digest of the exact bytes. Allowing it applies only that plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetupRefreshAsk {
+    pub checkout_id: String,
+    pub project_label: String,
+    /// The files the refresh would write or remove, project-relative where possible.
+    pub files: Vec<String>,
+    /// The setup plan's fingerprint: the exact update shown.
+    pub fingerprint: String,
 }
 
 /// HS2-XHQ1EH: what an orchestrator permission request concerns, by identifiers and
@@ -669,6 +688,7 @@ impl PermissionBridge {
             action,
             agent,
             orchestrator: None,
+            setup_refresh: None,
         });
         Outcome::Pending(id)
     }
@@ -700,6 +720,7 @@ impl PermissionBridge {
             action,
             agent: Some(ORCHESTRATOR_TOOL.into()),
             orchestrator: Some(ask),
+            setup_refresh: None,
         };
         self.queue.push_back(request.clone());
         Some(request)
@@ -716,6 +737,61 @@ impl PermissionBridge {
             queued.orchestrator.as_ref().is_some_and(|ask| {
                 id.is_some_and(|id| queued.id == id)
                     || request_id.is_some_and(|request_id| ask.request_id == request_id)
+            })
+        })?;
+        self.queue.remove(position)
+    }
+
+    /// HS2-K99RB5: queue a project's setup refresh request, one per checkout. The same
+    /// update already pending adds nothing (`None`); a different update for that checkout
+    /// replaces the waiting one, which is returned as `replaced`.
+    pub fn push_setup_refresh(
+        &mut self,
+        project: String,
+        connection: String,
+        action: String,
+        ask: SetupRefreshAsk,
+    ) -> Option<(Request, Option<Request>)> {
+        let existing = self.queue.iter().position(|queued| {
+            queued
+                .setup_refresh
+                .as_ref()
+                .is_some_and(|queued| queued.checkout_id == ask.checkout_id)
+        });
+        if let Some(position) = existing
+            && self.queue[position]
+                .setup_refresh
+                .as_ref()
+                .is_some_and(|queued| queued.fingerprint == ask.fingerprint)
+        {
+            return None;
+        }
+        let replaced = existing.and_then(|position| self.queue.remove(position));
+        self.next_id += 1;
+        let request = Request {
+            id: self.next_id,
+            project,
+            connection,
+            tool: SETUP_REFRESH_TOOL.into(),
+            action,
+            agent: Some(SETUP_REFRESH_TOOL.into()),
+            orchestrator: None,
+            setup_refresh: Some(ask),
+        };
+        self.queue.push_back(request.clone());
+        Some((request, replaced))
+    }
+
+    /// HS2-K99RB5: remove a pending setup refresh request, by bridge id or by checkout.
+    pub fn take_setup_refresh(
+        &mut self,
+        id: Option<u64>,
+        checkout_id: Option<&str>,
+    ) -> Option<Request> {
+        let position = self.queue.iter().position(|queued| {
+            queued.setup_refresh.as_ref().is_some_and(|ask| {
+                id.is_some_and(|id| queued.id == id)
+                    || checkout_id.is_some_and(|checkout| ask.checkout_id == checkout)
             })
         })?;
         self.queue.remove(position)
@@ -1193,6 +1269,7 @@ impl SharedPermissionBridge {
                 action,
                 agent: None,
                 orchestrator: None,
+                setup_refresh: None,
             });
         }
         // Wait for the answer. If `resolve` already ran (before we started waiting), the
@@ -1352,6 +1429,7 @@ impl SharedPermissionBridge {
             action,
             agent,
             orchestrator: None,
+            setup_refresh: None,
         };
         if let Some(f) = self.on_pending.lock_or_recover().as_ref() {
             f(&request);
@@ -1417,6 +1495,37 @@ impl SharedPermissionBridge {
         self.inner
             .lock_or_recover()
             .take_orchestrator(id, request_id)
+    }
+
+    /// HS2-K99RB5: show a project's setup refresh request (firing the pending observer)
+    /// unless that same update is already shown. Returns the queued request and the
+    /// waiting request for an older update of the same checkout that it replaced.
+    pub fn enqueue_setup_refresh(
+        &self,
+        project: String,
+        connection: String,
+        action: String,
+        ask: SetupRefreshAsk,
+    ) -> Option<(Request, Option<Request>)> {
+        let queued = self
+            .inner
+            .lock_or_recover()
+            .push_setup_refresh(project, connection, action, ask)?;
+        if let Some(f) = self.on_pending.lock_or_recover().as_ref() {
+            f(&queued.0);
+        }
+        Some(queued)
+    }
+
+    /// HS2-K99RB5: stop showing a setup refresh request. Wakes no waiter.
+    pub fn settle_setup_refresh(
+        &self,
+        id: Option<u64>,
+        checkout_id: Option<&str>,
+    ) -> Option<Request> {
+        self.inner
+            .lock_or_recover()
+            .take_setup_refresh(id, checkout_id)
     }
 
     /// The pending requests (for the server to push over the WS to clients).
@@ -2171,6 +2280,93 @@ mod tests {
         };
         assert!(shared.settle_orchestrator(Some(tool_id), None).is_none());
         assert_eq!(shared.pending().len(), 1);
+    }
+
+    fn setup_ask(checkout: &str, fingerprint: &str) -> SetupRefreshAsk {
+        SetupRefreshAsk {
+            checkout_id: checkout.into(),
+            project_label: "App".into(),
+            files: vec!["AGENTS.md".into(), "CLAUDE.md".into()],
+            fingerprint: fingerprint.into(),
+        }
+    }
+
+    /// HS2-K99RB5: one setup refresh card per checkout. Asking again for the same update
+    /// adds nothing, a changed update replaces the waiting card, no bridge rule answers
+    /// it, and settling it wakes nothing.
+    #[test]
+    fn hs2_k99rb5_setup_refresh_requests_are_one_per_checkout_and_detached() {
+        let shared = SharedPermissionBridge::default();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed = seen.clone();
+        shared.set_on_pending(move |request| {
+            observed.lock().unwrap().push(request.id);
+        });
+        shared.add_rules([Rule {
+            project: "checkout:app".into(),
+            tool: SETUP_REFRESH_TOOL.into(),
+            action: "Update generated AI tool files".into(),
+            exact_action: Some("Update generated AI tool files".into()),
+            pattern: None,
+            description: None,
+            decision: Decision::Allow,
+            persist: false,
+            connection: None,
+            tool_wide: false,
+        }]);
+        let raise = |checkout: &str, fingerprint: &str| {
+            shared.enqueue_setup_refresh(
+                format!("checkout:{checkout}"),
+                format!("setup-refresh:{checkout}"),
+                "Update generated AI tool files".into(),
+                setup_ask(checkout, fingerprint),
+            )
+        };
+        let (first, replaced) = raise("app", "aaa").unwrap();
+        assert!(replaced.is_none());
+        assert_eq!(first.tool, SETUP_REFRESH_TOOL);
+        assert!(first.orchestrator.is_none());
+        // Repeated opens with the same update show nothing new.
+        assert!(raise("app", "aaa").is_none());
+        assert!(raise("app", "aaa").is_none());
+        let other = raise("api", "aaa").unwrap().0;
+        // A changed update replaces the waiting card for that checkout only.
+        let (second, replaced) = raise("app", "bbb").unwrap();
+        assert_eq!(replaced.map(|request| request.id), Some(first.id));
+        assert_eq!(*seen.lock().unwrap(), [first.id, other.id, second.id]);
+        assert_eq!(shared.pending().len(), 2);
+        assert!(shared.settle_setup_refresh(Some(first.id), None).is_none());
+        assert_eq!(
+            shared
+                .settle_setup_refresh(None, Some("app"))
+                .map(|request| request.id),
+            Some(second.id)
+        );
+        assert_eq!(
+            shared
+                .settle_setup_refresh(Some(other.id), None)
+                .map(|request| request.id),
+            Some(other.id)
+        );
+        assert!(shared.pending().is_empty());
+        assert!(shared.results.lock().unwrap().is_empty());
+        // An orchestrator request is never taken as a setup refresh, nor the reverse.
+        let orchestrator = shared
+            .enqueue_orchestrator(
+                "checkout:app".into(),
+                "orchestrator:app".into(),
+                "Start".into(),
+                orchestrator_ask("01ARZ3NDEKTSV4RRFFQ69G5FB2"),
+            )
+            .unwrap();
+        assert!(
+            shared
+                .settle_setup_refresh(Some(orchestrator.id), None)
+                .is_none()
+        );
+        let refresh = raise("app", "ccc").unwrap().0;
+        assert!(shared.settle_orchestrator(Some(refresh.id), None).is_none());
+        assert_eq!(shared.pending().len(), 2);
     }
 
     #[test]

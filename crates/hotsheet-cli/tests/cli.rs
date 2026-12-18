@@ -2461,6 +2461,172 @@ fn setup_diagnose_is_read_only_and_predicts_refresh_paths() {
     assert_eq!(files(root.path()), before_invalid);
 }
 
+/// HS2-K99RB5: the headless path of the project-open refresh setting. `setup --refresh
+/// --on-open` honors `ai_setup.refresh_on_open` as opening a project does; an explicit
+/// `setup --refresh` always applies (the headless Allow); `settings unset` resets the
+/// project override so the app setting applies again.
+#[test]
+fn hs2_k99rb5_on_open_refresh_honors_the_app_setting_and_project_override() {
+    let root = tempfile::tempdir().unwrap();
+    let store = root.path().join("store");
+    let project = root.path().join("project");
+    let home = root.path().join("home");
+    std::fs::create_dir_all(&project).unwrap();
+    hotsheet_ticketing::FsStore::init_git(&store, &hotsheet_ticketing::StoreMetadata::new("HS"))
+        .unwrap();
+    // Only Claude, so an AI tool installed where the test runs adds nothing.
+    std::fs::create_dir_all(project.join(".hotsheet2")).unwrap();
+    std::fs::write(
+        project.join(".hotsheet2/settings.json"),
+        r#"{"$hotsheetSchema":1,"enabled_plugins":["claude"]}"#,
+    )
+    .unwrap();
+    let cli = |args: &[&str]| {
+        let mut command = hs(&store);
+        command
+            .current_dir(&project)
+            .env("HOTSHEET_HOME", &home)
+            .args(args);
+        command
+    };
+    let stdout = |args: &[&str]| {
+        String::from_utf8(cli(args).assert().success().get_output().stdout.clone()).unwrap()
+    };
+    let project_arg = project.to_str().unwrap();
+    stdout(&["setup", "claude", "--project", project_arg]);
+    let skill = project.join(".claude/skills/hotsheet/SKILL.md");
+    let stale = "<!-- hotsheet-skill-version: 0 -->\nold\n";
+    std::fs::write(&skill, stale).unwrap();
+    let on_open = || -> serde_json::Value {
+        serde_json::from_str(&stdout(&[
+            "setup",
+            "--refresh",
+            "--on-open",
+            "--project",
+            project_arg,
+            "--json",
+        ]))
+        .unwrap()
+    };
+
+    // The built-in default stays automatic.
+    assert_eq!(
+        stdout(&["settings", "get", "ai_setup.refresh_on_open"]).trim(),
+        "automatic"
+    );
+    // The app setting (Global by default) asks first: nothing is written, and the report
+    // lists the pending change and the command that applies it.
+    stdout(&["settings", "set", "ai_setup.refresh_on_open", "ask"]);
+    let settings: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(home.join("settings.json")).unwrap())
+            .unwrap();
+    assert_eq!(settings["ai_setup.refresh_on_open"], "ask");
+    let held = on_open();
+    assert_eq!(held["held"]["mode"], "ask");
+    assert!(
+        held["held"]["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|change| change["path"] == ".claude/skills/hotsheet/SKILL.md")
+    );
+    assert!(
+        held["held"]["apply"]
+            .as_str()
+            .unwrap()
+            .contains("setup --refresh --project")
+    );
+    assert_eq!(std::fs::read_to_string(&skill).unwrap(), stale);
+    // Repeating it is idempotent.
+    assert_eq!(on_open(), held);
+    let human = stdout(&["setup", "--refresh", "--on-open", "--project", project_arg]);
+    assert!(human.contains("Nothing was written"), "{human}");
+    assert!(
+        human.contains("write .claude/skills/hotsheet/SKILL.md"),
+        "{human}"
+    );
+
+    // Shared is refused: the choice is personal.
+    cli(&[
+        "settings",
+        "set",
+        "ai_setup.refresh_on_open",
+        "off",
+        "--scope",
+        "shared",
+    ])
+    .assert()
+    .failure();
+    cli(&["settings", "set", "ai_setup.refresh_on_open", "sometimes"])
+        .assert()
+        .failure();
+
+    // The project override wins: Off writes nothing and plans nothing.
+    stdout(&[
+        "settings",
+        "set",
+        "ai_setup.refresh_on_open",
+        "off",
+        "--scope",
+        "local",
+    ]);
+    let off = on_open();
+    assert_eq!(off["held"]["mode"], "off");
+    assert_eq!(off["held"]["changes"], serde_json::json!([]));
+    assert_eq!(std::fs::read_to_string(&skill).unwrap(), stale);
+
+    // Reset removes the override; the app setting (Ask) applies again.
+    stdout(&[
+        "settings",
+        "unset",
+        "ai_setup.refresh_on_open",
+        "--scope",
+        "local",
+    ]);
+    assert_eq!(
+        stdout(&["settings", "get", "ai_setup.refresh_on_open"]).trim(),
+        "ask"
+    );
+    assert_eq!(on_open()["held"]["mode"], "ask");
+    assert!(
+        stdout(&[
+            "settings",
+            "unset",
+            "ai_setup.refresh_on_open",
+            "--scope",
+            "local",
+        ])
+        .contains("was not set")
+    );
+
+    // The explicit refresh is the headless Allow: it applies whatever the setting says.
+    let applied: serde_json::Value = serde_json::from_str(&stdout(&[
+        "setup",
+        "--refresh",
+        "--project",
+        project_arg,
+        "--json",
+    ]))
+    .unwrap();
+    assert!(applied.get("held").is_none());
+    assert_ne!(std::fs::read_to_string(&skill).unwrap(), stale);
+    // Current now: Ask has nothing to ask about.
+    assert_eq!(on_open()["held"]["changes"], serde_json::json!([]));
+
+    // Automatic for this project refreshes on open again.
+    std::fs::write(&skill, stale).unwrap();
+    stdout(&[
+        "settings",
+        "set",
+        "ai_setup.refresh_on_open",
+        "automatic",
+        "--scope",
+        "local",
+    ]);
+    assert!(on_open().get("held").is_none());
+    assert_ne!(std::fs::read_to_string(&skill).unwrap(), stale);
+}
+
 #[test]
 fn setup_diagnose_and_refresh_report_blocked_bundled_guidance_without_replacing_it() {
     let root = tempfile::tempdir().unwrap();

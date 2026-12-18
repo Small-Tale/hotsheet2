@@ -7,7 +7,12 @@ import { Mark } from '@kerfjs/ui/text';
 import { Check, CircleAlert, Clock3, ExternalLink, Pause, ShieldCheck, X } from 'lucide';
 
 import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notifications-and-links';
-import type { PermissionHistoryItem, PermissionItem, PermissionPattern } from '../permission-notifications';
+import {
+  type PermissionHistoryItem,
+  type PermissionItem,
+  type PermissionPattern,
+  setupRefreshDetails,
+} from '../permission-notifications';
 import { TOP_LAYER_DISMISS_ATTRIBUTE } from '../top-layer-overlay';
 import { NotificationCard } from './notification-card';
 import { PromptMinimizeButton } from './prompt-minimize-button';
@@ -181,6 +186,8 @@ export function PermissionRequestCard({
   const preview = history ? undefined : rememberedPermissionPreview(item.key);
   const previewScope = preview?.scope;
   const orchestrator = item.orchestrator;
+  // HS2-K99RB5: Hot Sheet asking before it updates the project's generated AI tool files.
+  const setupRefresh = item.setup_refresh;
   // HS2-VA5MGY: a machine-scope request names no open project; its pill names the machine.
   const ruleOwner = orchestrator
     ? `Orchestration project: ${orchestrator.owner_label}`
@@ -197,7 +204,9 @@ export function PermissionRequestCard({
       ? `${item.tool}: this request was allowed`
       : orchestrator
         ? `Orchestrator: ${item.action}`
-        : operationLabel(item);
+        : setupRefresh
+          ? `Hot Sheet: ${item.action}`
+          : operationLabel(item);
   const timestamp = history ? item.resolvedAt : item.receivedAt;
   const stateIcon = history
     ? item.decision === 'allow'
@@ -431,12 +440,12 @@ export function PermissionRequestCard({
         </span>
         <div
           class="permission-request-card__allows"
-          data-allow-count={String((alwaysSupported ? 2 : 1) + (orchestrator ? 0 : 1))}
+          data-allow-count={String((alwaysSupported ? 2 : 1) + (orchestrator || setupRefresh ? 0 : 1))}
           role="group"
           aria-label="Allow duration"
         >
-          {/* HS2-XHQ1EH: an orchestrator request belongs to no AI session. */}
-          {!orchestrator && (
+          {/* HS2-XHQ1EH, HS2-K99RB5: an orchestrator or setup refresh request belongs to no AI session. */}
+          {!orchestrator && !setupRefresh && (
             <span class="permission-request-card__decision">
               <Button
                 emphasis="secondary"
@@ -568,7 +577,10 @@ export function PermissionRequestCard({
       projectName={item.projectName}
       time={relativeTime(timestamp)}
       summary={{ icon: stateIcon, iconName, label: statusLabel, color: summaryColor }}
-      details={{ text: orchestratorDetails(item) ?? item.action, bounded: true }}
+      details={{
+        text: orchestratorDetails(item) ?? (setupRefresh ? setupRefreshDetails(setupRefresh) : item.action),
+        bounded: true,
+      }}
       endActions={decisions}
     >
       <>

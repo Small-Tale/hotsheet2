@@ -277,6 +277,45 @@ describe('permission presentation components', () => {
   });
 });
 
+describe('HS2-K99RB5 setup refresh permission requests', () => {
+  const refresh: PermissionItem = {
+    ...pending,
+    id: 12,
+    key: 'app:12',
+    project: 'checkout:app',
+    connection: 'setup-refresh:app',
+    tool: 'Hot Sheet',
+    action: 'Update 2 generated AI tool files',
+    always_allow_supported: false,
+    requester: 'setup_refresh',
+    setup_refresh: { checkout_id: 'app', project_label: 'App', files: ['AGENTS.md', 'CLAUDE.md'], fingerprint: 'abc' },
+    agent: 'Hot Sheet',
+    role: 'AI tool setup',
+  };
+
+  it('names Hot Sheet and every file, and offers only Allow and Deny', () => {
+    vi.spyOn(Date, 'now').mockReturnValue(10);
+    const markup = String(PermissionRequestCard({ item: refresh, presentation: 'popup' }));
+    expect(markup).toContain('Hot Sheet: Update 2 generated AI tool files');
+    expect(markup).toContain('AI tool setup');
+    expect(markup).toContain('AGENTS.md\nCLAUDE.md');
+    expect(markup).not.toContain('Allow This AI Session');
+    expect(markup).not.toContain('Always Allow');
+    expect(markup).not.toContain('data-scope="chat"');
+    expect(markup).toContain('data-allow-count="1"');
+    expect(markup).toContain('>Allow<');
+    expect(markup).toContain('data-decision="deny"');
+    expect(markup).not.toContain('Wants permission to use Hot Sheet');
+  });
+
+  it('records the answer in history', () => {
+    const history: PermissionHistoryItem = { ...refresh, decision: 'deny', scope: 'once', resolvedAt: 20 };
+    const markup = String(PermissionRequestCard({ item: history }));
+    expect(markup).toContain('Hot Sheet: denied permission');
+    expect(markup).not.toContain('data-decision=');
+  });
+});
+
 describe('orchestrator permission requests (HS2-XHQ1EH)', () => {
   const ask = {
     request_id: '01ARZ3NDEKTSV4RRFFQ69G5FAV',

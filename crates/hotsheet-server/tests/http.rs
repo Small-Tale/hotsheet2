@@ -10684,6 +10684,350 @@ args = ["--path", "{store}"]
     );
 }
 
+/// HS2-K99RB5: a project with stale managed setup from a fixture plugin, for the
+/// `ai_setup.refresh_on_open` tests. Returns the checkout, its ticket store and the plugin
+/// search directory.
+fn hs2_k99rb5_fixture(
+    workspace: &std::path::Path,
+) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    let checkout = workspace.join("app");
+    let ticket_store = workspace.join("app.hs2");
+    std::fs::create_dir(&checkout).unwrap();
+    FsStore::init_git(&ticket_store, &StoreMetadata::new("APP")).unwrap();
+    std::fs::write(
+        checkout.join("AGENTS.md"),
+        "User instructions.\n\n<!-- BEGIN hotsheet:fixture -->\nstale\n<!-- END hotsheet:fixture -->\n",
+    )
+    .unwrap();
+    std::fs::create_dir(checkout.join(".hotsheet2")).unwrap();
+    std::fs::write(
+        checkout.join(".hotsheet2/settings.json"),
+        r#"{"$hotsheetSchema":1,"enabled_plugins":["fixture"]}"#,
+    )
+    .unwrap();
+    let plugins = workspace.join("plugins");
+    let fixture = plugins.join("fixture");
+    std::fs::create_dir_all(&fixture).unwrap();
+    std::fs::write(
+        fixture.join("instructions.md"),
+        "Current managed instructions.\n",
+    )
+    .unwrap();
+    std::fs::write(fixture.join("SKILL.md"), "Current managed skill.\n").unwrap();
+    std::fs::write(
+        fixture.join("manifest.toml"),
+        r#"
+id = "fixture"
+display_name = "Fixture"
+product_name = "Fixture Tool"
+tier = "cli-agent"
+[detection]
+binaries = ["definitely-not-installed-hotsheet-fixture"]
+[instructions]
+target = "AGENTS.md"
+section = "instructions.md"
+[skills]
+target = ".fixture/skills/hotsheet/SKILL.md"
+source = "SKILL.md"
+[mcp]
+target = ".fixture/mcp.json"
+format = "claude-json"
+server_name = "hotsheet"
+command = "hotsheet-mcp"
+args = ["--path", "{store}"]
+"#,
+    )
+    .unwrap();
+    (checkout, ticket_store, plugins)
+}
+
+/// HS2-K99RB5: open the project and wait until its background setup refresh finished.
+async fn hs2_k99rb5_open(
+    application: &axum::Router,
+    gate: &mut OpenBackgroundGate,
+    checkout: &std::path::Path,
+    ticket_store: &std::path::Path,
+) -> String {
+    let opened = application
+        .clone()
+        .oneshot(authed(
+            "POST",
+            "/projects/open",
+            Some(&serde_json::json!({"root":checkout,"stores":[ticket_store]}).to_string()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(opened.status(), StatusCode::CREATED);
+    let id = body_json(opened).await["checkout"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    gate.release_and_finish().await;
+    id
+}
+
+/// HS2-K99RB5: the waiting setup refresh cards.
+async fn hs2_k99rb5_cards(application: &axum::Router) -> Vec<serde_json::Value> {
+    let listed = application
+        .clone()
+        .oneshot(authed("GET", "/permissions", None))
+        .await
+        .unwrap();
+    assert_eq!(listed.status(), StatusCode::OK);
+    body_json(listed)
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["requester"] == "setup_refresh")
+        .cloned()
+        .collect()
+}
+
+async fn hs2_k99rb5_answer(
+    application: &axum::Router,
+    id: &serde_json::Value,
+    decision: &str,
+    scope: &str,
+) -> StatusCode {
+    application
+        .clone()
+        .oneshot(authed(
+            "POST",
+            &format!("/permissions/{id}"),
+            Some(&serde_json::json!({"decision": decision, "scope": scope}).to_string()),
+        ))
+        .await
+        .unwrap()
+        .status()
+}
+
+async fn hs2_k99rb5_setting(
+    application: &axum::Router,
+    checkout_id: &str,
+    write: Option<(&str, &str)>,
+    reset: Option<&str>,
+) {
+    let key = hotsheet_ticketing::setup_refresh::SETTING;
+    let request = match (write, reset) {
+        (Some((scope, value)), None) => authed(
+            "PUT",
+            &format!("/checkouts/{checkout_id}/settings/{key}"),
+            Some(&serde_json::json!({"scope": scope, "value": value}).to_string()),
+        ),
+        (None, Some(scope)) => authed(
+            "DELETE",
+            &format!("/checkouts/{checkout_id}/settings/{key}?scope={scope}"),
+            None,
+        ),
+        _ => unreachable!(),
+    };
+    let response = application.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+fn hs2_k99rb5_stale(checkout: &std::path::Path) -> bool {
+    std::fs::read_to_string(checkout.join("AGENTS.md"))
+        .unwrap()
+        .contains("stale")
+}
+
+#[tokio::test]
+async fn hs2_k99rb5_ask_first_shows_one_card_and_allow_applies_the_update_shown() {
+    let (_primary, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (checkout, ticket_store, plugins) = hs2_k99rb5_fixture(workspace.path());
+    // The app setting (every project on this machine) asks first.
+    Settings::with_global_home(&checkout, home.path())
+        .set(
+            hotsheet_ticketing::setup_refresh::SETTING,
+            serde_json::json!("ask"),
+            Scope::Global,
+        )
+        .unwrap();
+    let (st, mut gate) = OpenBackgroundGate::install(
+        st.with_machine_home(home.path())
+            .with_checkout_registry(workspace.path().join("checkouts.json"))
+            .with_plugin_dirs(vec![plugins.clone()]),
+        hotsheet_server::OpenBackgroundWork::SetupRefreshStarted,
+        hotsheet_server::OpenBackgroundWork::SetupRefreshFinished,
+    );
+    let application = app(st);
+    let checkout_id = hs2_k99rb5_open(&application, &mut gate, &checkout, &ticket_store).await;
+    assert!(
+        hs2_k99rb5_stale(&checkout),
+        "Ask first writes nothing before Allow"
+    );
+    assert!(!checkout.join(".fixture/mcp.json").exists());
+    let cards = hs2_k99rb5_cards(&application).await;
+    assert_eq!(cards.len(), 1);
+    let card = &cards[0];
+    assert_eq!(card["project"], format!("checkout:{checkout_id}"));
+    assert_eq!(card["always_allow_supported"], false);
+    assert_eq!(card["tool"], hotsheet_aitools::SETUP_REFRESH_TOOL);
+    assert_eq!(card["setup_refresh"]["checkout_id"], checkout_id.as_str());
+    let files = card["setup_refresh"]["files"].as_array().unwrap();
+    assert!(files.iter().any(|file| file == "AGENTS.md"), "{files:?}");
+    assert!(
+        files.iter().any(|file| file == ".fixture/mcp.json"),
+        "{files:?}"
+    );
+    assert!(card["action"].as_str().unwrap().starts_with("Update "));
+
+    // Repeated opens with the same update add no second card.
+    for _ in 0..2 {
+        hs2_k99rb5_open(&application, &mut gate, &checkout, &ticket_store).await;
+        let again = hs2_k99rb5_cards(&application).await;
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0]["id"], card["id"]);
+    }
+
+    // Only Allow or Deny, once: no AI-session or remembered answer.
+    for scope in ["chat", "always"] {
+        assert_eq!(
+            hs2_k99rb5_answer(&application, &card["id"], "allow", scope).await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    // The update changes after the card was shown: Allow writes nothing it did not show
+    // and asks again with the new update.
+    std::fs::write(
+        checkout.join("AGENTS.md"),
+        "Edited user instructions.\n\n<!-- BEGIN hotsheet:fixture -->\nstale\n<!-- END hotsheet:fixture -->\n",
+    )
+    .unwrap();
+    assert_eq!(
+        hs2_k99rb5_answer(&application, &card["id"], "allow", "once").await,
+        StatusCode::OK
+    );
+    assert!(hs2_k99rb5_stale(&checkout));
+    let renewed = hs2_k99rb5_cards(&application).await;
+    assert_eq!(renewed.len(), 1);
+    assert_ne!(renewed[0]["id"], card["id"]);
+    assert_ne!(
+        renewed[0]["setup_refresh"]["fingerprint"],
+        card["setup_refresh"]["fingerprint"]
+    );
+    // A repeated answer to the settled card finds nothing.
+    assert_eq!(
+        hs2_k99rb5_answer(&application, &card["id"], "allow", "once").await,
+        StatusCode::NOT_FOUND
+    );
+
+    assert_eq!(
+        hs2_k99rb5_answer(&application, &renewed[0]["id"], "allow", "once").await,
+        StatusCode::OK
+    );
+    let instructions = std::fs::read_to_string(checkout.join("AGENTS.md")).unwrap();
+    assert!(instructions.contains("Edited user instructions."));
+    assert!(instructions.contains("Current managed instructions."));
+    assert!(checkout.join(".fixture/mcp.json").is_file());
+    assert!(hs2_k99rb5_cards(&application).await.is_empty());
+
+    // A current project asks nothing on its next open.
+    hs2_k99rb5_open(&application, &mut gate, &checkout, &ticket_store).await;
+    assert!(hs2_k99rb5_cards(&application).await.is_empty());
+}
+
+#[tokio::test]
+async fn hs2_k99rb5_deny_off_project_override_and_reset_follow_the_setting() {
+    let (_primary, st) = state();
+    let workspace = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (checkout, ticket_store, plugins) = hs2_k99rb5_fixture(workspace.path());
+    Settings::with_global_home(&checkout, home.path())
+        .set(
+            hotsheet_ticketing::setup_refresh::SETTING,
+            serde_json::json!("ask"),
+            Scope::Global,
+        )
+        .unwrap();
+    let (st, mut gate) = OpenBackgroundGate::install(
+        st.with_machine_home(home.path())
+            .with_checkout_registry(workspace.path().join("checkouts.json"))
+            .with_plugin_dirs(vec![plugins.clone()]),
+        hotsheet_server::OpenBackgroundWork::SetupRefreshStarted,
+        hotsheet_server::OpenBackgroundWork::SetupRefreshFinished,
+    );
+    let application = app(st);
+    let checkout_id = hs2_k99rb5_open(&application, &mut gate, &checkout, &ticket_store).await;
+    let card = hs2_k99rb5_cards(&application).await.remove(0);
+
+    // Deny writes nothing, and that same update is not asked about again.
+    assert_eq!(
+        hs2_k99rb5_answer(&application, &card["id"], "deny", "once").await,
+        StatusCode::OK
+    );
+    assert!(hs2_k99rb5_stale(&checkout));
+    hs2_k99rb5_open(&application, &mut gate, &checkout, &ticket_store).await;
+    assert!(hs2_k99rb5_cards(&application).await.is_empty());
+    assert!(hs2_k99rb5_stale(&checkout));
+
+    // The project's override (this machine) wins over the app setting: Off writes nothing.
+    hs2_k99rb5_setting(&application, &checkout_id, Some(("local", "off")), None).await;
+    hs2_k99rb5_open(&application, &mut gate, &checkout, &ticket_store).await;
+    assert!(hs2_k99rb5_cards(&application).await.is_empty());
+    assert!(hs2_k99rb5_stale(&checkout));
+    assert!(!checkout.join(".fixture/mcp.json").exists());
+
+    // Reset removes the override, so the app setting (Ask) applies again, and the changed
+    // setting forgot the denial: the next open asks.
+    hs2_k99rb5_setting(&application, &checkout_id, None, Some("local")).await;
+    let provenance = body_json(
+        application
+            .clone()
+            .oneshot(authed(
+                "GET",
+                &format!(
+                    "/checkouts/{checkout_id}/settings?keys={}",
+                    hotsheet_ticketing::setup_refresh::SETTING
+                ),
+                None,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(provenance["settings"][0]["source"], "global");
+    assert_eq!(provenance["settings"][0]["effective"], "ask");
+    assert_eq!(provenance["settings"][0]["built_in"], "automatic");
+    hs2_k99rb5_open(&application, &mut gate, &checkout, &ticket_store).await;
+    assert_eq!(hs2_k99rb5_cards(&application).await.len(), 1);
+    assert!(hs2_k99rb5_stale(&checkout));
+
+    // Shared is refused: whether to be asked is each person's choice.
+    let shared = application
+        .clone()
+        .oneshot(authed(
+            "PUT",
+            &format!(
+                "/checkouts/{checkout_id}/settings/{}",
+                hotsheet_ticketing::setup_refresh::SETTING
+            ),
+            Some(r#"{"scope":"shared","value":"off"}"#),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(shared.status(), StatusCode::BAD_REQUEST);
+
+    // Choosing Automatically for this project withdraws the waiting card, and the next
+    // open refreshes without asking.
+    hs2_k99rb5_setting(
+        &application,
+        &checkout_id,
+        Some(("local", "automatic")),
+        None,
+    )
+    .await;
+    assert!(hs2_k99rb5_cards(&application).await.is_empty());
+    hs2_k99rb5_open(&application, &mut gate, &checkout, &ticket_store).await;
+    assert!(!hs2_k99rb5_stale(&checkout));
+    assert!(checkout.join(".fixture/mcp.json").is_file());
+    assert!(hs2_k99rb5_cards(&application).await.is_empty());
+}
+
 #[tokio::test]
 async fn hs2_0ewzrf_hosted_sessions_negotiates_the_loopback_proof() {
     let (_primary, state) = state();

@@ -1394,7 +1394,15 @@ export const parsePermissionRequest = shape<PermissionRequest>(
     always_allow_supported: isBoolean,
     suggestions: listOf(parsePermissionSecretSuggestion.check),
     // HS2-XHQ1EH: the orchestrator requester kind and what it concerns.
-    requester: (field) => field === 'orchestrator',
+    requester: (field) => field === 'orchestrator' || field === 'setup_refresh',
+    // HS2-K99RB5: the files an "ask first" project-open refresh would change.
+    setup_refresh: (field) =>
+      isRecord(field) &&
+      typeof field.checkout_id === 'string' &&
+      typeof field.project_label === 'string' &&
+      typeof field.fingerprint === 'string' &&
+      Array.isArray(field.files) &&
+      field.files.every((file) => typeof file === 'string'),
     orchestrator: (field) =>
       isRecord(field) &&
       typeof field.request_id === 'string' &&

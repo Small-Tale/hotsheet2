@@ -204,6 +204,12 @@ describe('permission notifications', () => {
         },
       }),
     ).toBe(false);
+    // HS2-K99RB5: neither is a project-open setup refresh.
+    expect(
+      automationDecides({
+        setup_refresh: { checkout_id: 'app', project_label: 'App', files: ['AGENTS.md'], fingerprint: 'f' },
+      }),
+    ).toBe(false);
     const timer = new VisiblePermissionTimer();
     expect(timer.isCancelled('p:1')).toBe(false);
     timer.cancel('p:1');

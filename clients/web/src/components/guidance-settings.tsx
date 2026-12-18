@@ -13,6 +13,7 @@ import { StateBanner } from '@kerfjs/ui/state-banner';
 import { DialogSurface } from '@kerfjs/ui/surface-scaffold';
 import { Text } from '@kerfjs/ui/text';
 import { TextField } from '@kerfjs/ui/text-field';
+import type { SafeHtml } from 'kerfjs';
 
 import type {
   GuidanceBatchReview,
@@ -26,6 +27,7 @@ import type {
 } from '../api';
 import { createGuidanceSearchModel, guidanceRuleMatches } from '../guidance-search-model';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
+import { REFRESH_ON_OPEN_CHOICES, type RefreshOnOpen } from '../setting-scopes';
 
 export interface GuidanceSettingsProps {
   overview?: GuidanceOverview;
@@ -70,6 +72,11 @@ export interface GuidanceSettingsProps {
     result?: GuidanceRulePreview;
   };
   olderCommitDrafts?: Readonly<Record<string, string>>;
+  /**
+   * HS2-K99RB5: whether opening the project updates Hot Sheet's generated AI tool files, with its scope chip
+   * (all projects on this machine, or only this project here). Absent until the setting's provenance loads.
+   */
+  refreshOnOpen?: { value: RefreshOnOpen; scope?: SafeHtml; disabled?: boolean };
   bundledGuidanceBlocked?: readonly {
     path: string;
     section: string;
@@ -126,6 +133,23 @@ export function GuidanceSettings(props: GuidanceSettingsProps) {
       aria-busy={String(loading)}
     >
       <List gap="l" contentWidth="wide" inset="document" scrollable flex id="guidance-content">
+        {props.refreshOnOpen && (
+          <List gap="xs" rootAttributes={{ 'data-key': 'guidance-refresh-on-open' }}>
+            <Select
+              name="guidance-refresh-on-open"
+              label="Update AI Tool Files on Open"
+              value={props.refreshOnOpen.value}
+              disabled={props.refreshOnOpen.disabled ?? false}
+              choices={REFRESH_ON_OPEN_CHOICES}
+            />
+            <Text tone="quiet" size="compact" data-refresh-on-open-note="true">
+              When a project opens, Hot Sheet updates the guidance, skills, and MCP settings it manages in AGENTS.md,
+              CLAUDE.md, and AI tool folders. Ask First shows a permission request listing the files; Never leaves them
+              until you set up a tool again.
+            </Text>
+            {props.refreshOnOpen.scope}
+          </List>
+        )}
         <Select
           name="guidance-owner"
           label="Instruction Writer"

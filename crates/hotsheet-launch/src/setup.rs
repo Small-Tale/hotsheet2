@@ -89,6 +89,42 @@ pub fn refresh_setup_in(
     )?)
 }
 
+/// What the project-open refresh did under the project's `ai_setup.refresh_on_open`
+/// setting (HS2-K99RB5).
+pub enum OnOpenRefresh {
+    /// Automatic: the refresh ran.
+    Applied(RefreshReport),
+    /// Ask or Off: nothing was written. Under Ask, `changes` lists what the refresh would
+    /// write or remove; under Off it is not planned and stays empty.
+    Held {
+        mode: hotsheet_ticketing::setup_refresh::RefreshOnOpen,
+        changes: Vec<hotsheet_plugins::PlannedChange>,
+    },
+}
+
+/// The project-open refresh the desktop and development bridges run (HS2-K99RB5): settings
+/// migration as [`refresh_setup`], then the refresh only when the effective
+/// `ai_setup.refresh_on_open` (this project on this machine, else every project on it)
+/// is automatic. An explicit [`refresh_setup`] always applies; it is the headless Allow.
+pub fn refresh_setup_on_open(store_path: &Path, project_dir: &Path) -> Result<OnOpenRefresh> {
+    let settings = hotsheet_ticketing::Settings::with_legacy_stores(project_dir, [store_path]);
+    settings.migrate_existing()?;
+    let mode = settings.refresh_on_open()?;
+    match mode {
+        hotsheet_ticketing::setup_refresh::RefreshOnOpen::Automatic => Ok(OnOpenRefresh::Applied(
+            refresh_setup(store_path, project_dir)?,
+        )),
+        hotsheet_ticketing::setup_refresh::RefreshOnOpen::Ask => Ok(OnOpenRefresh::Held {
+            mode,
+            changes: plan_refresh_setup(store_path, project_dir)?.changes,
+        }),
+        hotsheet_ticketing::setup_refresh::RefreshOnOpen::Off => Ok(OnOpenRefresh::Held {
+            mode,
+            changes: Vec::new(),
+        }),
+    }
+}
+
 /// The project's `enabled_plugins` shared setting as a set of ids: `None` when unset (no
 /// restriction), `Some(empty)` for an explicit empty list (no tool enabled). Resolution is
 /// shared with the server's project-open refresh through

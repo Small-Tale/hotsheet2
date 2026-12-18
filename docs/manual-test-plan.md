@@ -402,6 +402,18 @@ network log shows one `POST /__hotsheet/remotes/<binding>/projects/<checkout>/op
 `/__hotsheet/projects/open`, and its tickets read again. No pairing or approval prompt
 appears.
 
+### Update AI Tool Files on Open (HS2-K99RB5)
+
+Automated server, CLI and unit tests cover the modes, the card answers and the scope moves. Check the real app once per release with a scratch project whose managed setup is stale (edit a line inside a `hotsheet:` managed block of its `AGENTS.md`):
+
+1. Project Settings › Project guidance: **Update AI Tool Files on Open** reads Automatically with the Built-in default chip. Choose Ask First; the chip reads All projects on this machine.
+2. Reopen the project (close its tab and open it again). A permission card headed Hot Sheet · AI tool setup lists the files, offers Allow and Deny only, and shows no automatic countdown. `AGENTS.md` is unchanged.
+3. Reopen again: still one card. Deny: the file stays unchanged, and reopening asks nothing.
+4. Move the chip to Only on this machine and choose Never: reopening asks nothing and writes nothing. Reset the chip: Ask First (all projects) applies again and the next reopen asks.
+5. Allow: the managed block is current, user text outside it is kept, and the next reopen asks nothing.
+6. Choose Automatically while a card waits: the card leaves Pending.
+7. Headless: `hotsheet-cli settings get ai_setup.refresh_on_open`, `setup --refresh --on-open --project <root>` (lists the pending files under Ask) and `setup --refresh --project <root>` (applies).
+
 ### Refused instant-apply Settings saves (HS2-Q9PNG0)
 
 In an isolated project, make the Settings service refuse a save under Project
