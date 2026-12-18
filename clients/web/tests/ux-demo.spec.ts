@@ -3445,7 +3445,9 @@ test('keeps a long GitHub issue title scannable in a 228px TicketRow (HS2-KWPCFP
   });
   expect(metrics.rowWidth).toBeGreaterThanOrEqual(220);
   expect(metrics.rowWidth).toBeLessThanOrEqual(235);
-  expect(metrics.lines).toBeCloseTo(2, 1);
+  // A list row 260px wide or narrower allows a third title line (HS2-KWPCFP), restored through
+  // Kerf's responsive titleLines once KF-WC3YC4 shipped (HS2-W5GA81, HS2-YRPRZ9).
+  expect(metrics.lines).toBeCloseTo(3, 1);
   expect(metrics.visibleTitleCharacters).toBeGreaterThanOrEqual(12);
   await expect(row).toHaveAttribute('aria-label', `Small-Tale/hotsheet2#5: ${title}`);
   await row.screenshot({ path: test.info().outputPath('github-issue-title-390.png') });
