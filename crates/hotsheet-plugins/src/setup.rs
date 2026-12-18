@@ -22,6 +22,14 @@ use sha2::{Digest, Sha256};
 use crate::mcp_local_layer::{LocalMcpBlock, LocalMcpEdit, LocalMcpOutcome};
 use crate::{Plugin, all_plugins, default_dirs};
 
+mod guidance_section_merge;
+#[cfg(test)]
+mod guidance_section_merge_tests;
+pub use guidance_section_merge::{
+    GuidanceSectionReview, SectionResolution, SectionStatus, resolve_guidance_section_in,
+    review_guidance_section_in,
+};
+
 pub const PUSH_POLICY_SETTING: &str = "push_policy";
 const SHARED_SETTINGS_PATH: &str = ".hotsheet2/settings.json";
 const POLICY_BEGIN: &str = "<!-- hotsheet:push-policy:begin -->";
@@ -141,6 +149,22 @@ pub enum SetupNotice {
         installed_version: u64,
         bundled_version: u64,
     },
+    /// HS2-762WT3: a locally edited managed section took the new version's changes through a
+    /// clean three-way merge, keeping the local edits ("Merged automatically").
+    GuidanceMerged {
+        path: String,
+        section: String,
+        installed_version: u64,
+        new_version: u64,
+    },
+    /// HS2-762WT3: the local edits of a managed section conflict with the new version's
+    /// changes, so nothing was applied; `guidance merge` resolves it.
+    GuidanceMergeConflict {
+        path: String,
+        section: String,
+        installed_version: u64,
+        new_version: u64,
+    },
     /// HS2-PN848F: `path` is shared with other MCP servers, so its Hot Sheet entry is the
     /// portable `hotsheet-mcp --project .`, and the client has no per-checkout local layer
     /// that could carry absolute paths.
@@ -179,6 +203,22 @@ impl SetupNotice {
                 bundled_version,
             } => format!(
                 "Bundled guidance section {section} v{bundled_version} was preserved in {path} because its local v{installed_version} body differs. Review the section and setup diagnosis before editing it."
+            ),
+            Self::GuidanceMerged {
+                path,
+                section,
+                installed_version,
+                new_version,
+            } => format!(
+                "Merged automatically: guidance section {section} in {path} kept your local edits and took the changes from v{installed_version} to v{new_version}."
+            ),
+            Self::GuidanceMergeConflict {
+                path,
+                section,
+                installed_version,
+                new_version,
+            } => format!(
+                "Guidance section {section} v{new_version} was not applied to {path}: your local edits to v{installed_version} conflict with its changes. Review it with `hotsheet-cli guidance --project <project> merge --section {section} --file {path}`."
             ),
             Self::SharedMcpWithoutLocalLayer { tool, path } => format!(
                 "{path} is shared with other MCP servers, so its Hot Sheet entry runs the portable `hotsheet-mcp --project .`. {tool} has no per-checkout local MCP config for absolute paths, so it starts Hot Sheet only when hotsheet-mcp is on its PATH and it launches the server in this checkout. An app opened from the Dock or Finder may have neither; start {tool} from a shell in this checkout or add hotsheet-mcp's directory to the GUI PATH."
@@ -968,6 +1008,22 @@ pub fn preview_guidance_rule_in(
         after,
         outcome,
     })
+}
+
+/// What `apply_selected_guidance_in` would merge or hold in AGENTS.md (HS2-762WT3), read
+/// before it writes.
+pub fn guidance_apply_notices_in(project: &Path) -> Result<Vec<SetupNotice>, SetupError> {
+    let fs = PlanFs::default();
+    let existing =
+        read_existing_text(&fs, project, &project.join("AGENTS.md"))?.unwrap_or_default();
+    let config = crate::guidance_sources::load(project)?;
+    let policy = read_push_policy(&fs, project)?;
+    Ok(guidance_upgrade_notices(
+        &existing,
+        "AGENTS.md",
+        &config,
+        Some(&policy),
+    ))
 }
 
 /// Reconcile selected rules and skills without requiring a Git ticket store or an AI tool
@@ -2539,9 +2595,8 @@ fn setup_plugins_with_fs(
     let mut blocked_guidance = BTreeMap::<String, Vec<SetupNotice>>::new();
     // A turned-off section (HS2-0CE1A1) is never reported as a blocked update. The notice is
     // advisory, so an unreadable guidance config reports every section as before.
-    let disabled_sections = crate::guidance_sources::load(project_dir)
-        .map(|config| config.disabled_sections)
-        .unwrap_or_default();
+    let guidance_config = crate::guidance_sources::load(project_dir).unwrap_or_default();
+    let guidance_policy = read_push_policy(fs, project_dir).ok();
     if !external_guidance {
         for plugin in &plugins {
             if !plugin.manifest.instructions.shared_guidance {
@@ -2551,7 +2606,14 @@ fn setup_plugins_with_fs(
             blocked_guidance.entry(target.clone()).or_insert_with(|| {
                 fs.read_to_string(&project_dir.join(target))
                     .ok()
-                    .map(|contents| blocked_bundled_guidance(&contents, target, &disabled_sections))
+                    .map(|contents| {
+                        guidance_upgrade_notices(
+                            &contents,
+                            target,
+                            &guidance_config,
+                            guidance_policy.as_ref(),
+                        )
+                    })
                     .unwrap_or_default()
             });
         }
@@ -2875,38 +2937,171 @@ fn guidance_with_specifics(template: &str, name: &str, specifics: Option<&str>) 
     )
 }
 
-/// Only a newer bundled section that the normal exact-predecessor migration will
-/// preserve is a blocked update. Equal-version edits and newer local sections are
-/// local choices, while known legacy bodies are upgraded automatically.
-fn blocked_bundled_guidance(existing: &str, path: &str, disabled: &[String]) -> Vec<SetupNotice> {
-    GUIDANCE_SECTIONS
-        .iter()
-        .filter(|section| !disabled.iter().any(|name| name == section.name))
-        .filter_map(|section| {
-            let (start, finish) = guidance_bounds(existing, section.name)?;
-            let installed = &existing[start..finish];
-            let bundled = section.current.trim();
-            let installed_version = guidance_section_version(installed, section.name)?;
-            let bundled_version = guidance_section_version(bundled, section.name)?;
-            if installed_version >= bundled_version {
-                return None;
-            }
-            let generic = guidance_parts(installed, section.name).map(|(generic, _)| generic);
-            if generic.as_deref() == Some(bundled)
-                || generic.as_ref().is_some_and(|generic| {
-                    section.legacy.iter().any(|legacy| generic == legacy.trim())
-                })
-            {
-                return None;
-            }
-            Some(SetupNotice::BundledGuidanceBlocked {
-                path: path.to_owned(),
-                section: section.name.to_owned(),
-                installed_version,
-                bundled_version,
+/// Upgrade notices for the managed sections in `existing` (HS2-762WT3): a section merged
+/// automatically, a conflicting one, and a newer bundled section whose local body has no
+/// known base and stays protected. They come from the same renderers refresh and apply use.
+fn guidance_upgrade_notices(
+    existing: &str,
+    path: &str,
+    config: &crate::guidance_sources::GuidanceConfig,
+    policy: Option<&PushPolicy>,
+) -> Vec<SetupNotice> {
+    let mut events = Vec::new();
+    let rendered =
+        render_guidance_sections_with(existing, true, &config.disabled_sections, &mut events);
+    if path == "AGENTS.md"
+        && let Some(policy) = policy
+    {
+        render_selected_guidance_with(&rendered, config, true, policy, &mut events);
+    }
+    // A section both stages touched reports its final outcome once.
+    let mut latest: Vec<SectionEvent> = Vec::new();
+    for event in events {
+        latest.retain(|seen| seen.section != event.section);
+        latest.push(event);
+    }
+    latest
+        .into_iter()
+        .filter_map(|event| {
+            let (path, section) = (path.to_owned(), event.section);
+            let (installed_version, new_version) = (event.installed_version, event.new_version);
+            Some(match event.outcome {
+                SectionOutcome::Merged => SetupNotice::GuidanceMerged {
+                    path,
+                    section,
+                    installed_version,
+                    new_version,
+                },
+                SectionOutcome::Conflict => SetupNotice::GuidanceMergeConflict {
+                    path,
+                    section,
+                    installed_version,
+                    new_version,
+                },
+                SectionOutcome::UnknownBase { bundled: true } => {
+                    SetupNotice::BundledGuidanceBlocked {
+                        path,
+                        section,
+                        installed_version,
+                        bundled_version: new_version,
+                    }
+                }
+                SectionOutcome::UnknownBase { bundled: false } => return None,
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+fn blocked_bundled_guidance(existing: &str, path: &str, disabled: &[String]) -> Vec<SetupNotice> {
+    let config = crate::guidance_sources::GuidanceConfig {
+        disabled_sections: disabled.to_vec(),
+        ..Default::default()
+    };
+    guidance_upgrade_notices(existing, path, &config, None)
+}
+
+/// What refresh did with one locally edited managed section older than its new version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SectionEvent {
+    section: String,
+    installed_version: u64,
+    new_version: u64,
+    outcome: SectionOutcome,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SectionOutcome {
+    Merged,
+    Conflict,
+    /// No known generated body has the installed version, so the edit stays protected.
+    UnknownBase {
+        bundled: bool,
+    },
+}
+
+/// A three-way merge of one edited managed section (HS2-762WT3).
+pub(crate) struct SectionMerge {
+    pub(crate) installed_version: u64,
+    pub(crate) new_version: u64,
+    /// The generated body the local edit started from, when it is known.
+    pub(crate) base: Option<String>,
+    pub(crate) merge: Option<crate::guidance_merge::Merge>,
+}
+
+/// Merge an edited section's generic text (`yours`, markers included) toward `new_body`.
+/// The base is the one known generated body whose begin marker carries the installed
+/// version; none (or several different ones) means there is no automatic merge. A merge
+/// whose result lost the new begin or end marker counts as a conflict.
+fn merge_customized_section<'a>(
+    name: &str,
+    yours: &str,
+    new_body: &str,
+    known: impl IntoIterator<Item = &'a str>,
+) -> Option<SectionMerge> {
+    let installed_version = guidance_section_version(yours, name)?;
+    let new_version = guidance_section_version(new_body, name)?;
+    if installed_version >= new_version {
+        return None;
+    }
+    let mut bases = known
+        .into_iter()
+        .map(str::trim)
+        .filter(|body| guidance_section_version(body, name) == Some(installed_version))
+        .collect::<Vec<_>>();
+    bases.sort_unstable();
+    bases.dedup();
+    let [base] = bases[..] else {
+        return Some(SectionMerge {
+            installed_version,
+            new_version,
+            base: None,
+            merge: None,
+        });
+    };
+    let mut merge = crate::guidance_merge::merge3(base, yours, new_body);
+    let end = format!("<!-- hotsheet:end section={name} -->");
+    if merge.is_clean()
+        && (merge.text.lines().next() != new_body.lines().next()
+            || merge.text.lines().last().map(str::trim) != Some(end.as_str()))
+    {
+        merge.conflicts = 1;
+    }
+    Some(SectionMerge {
+        installed_version,
+        new_version,
+        base: Some(base.to_owned()),
+        merge: Some(merge),
+    })
+}
+
+impl SectionMerge {
+    fn event(&self, section: &str, bundled: bool) -> SectionEvent {
+        SectionEvent {
+            section: section.to_owned(),
+            installed_version: self.installed_version,
+            new_version: self.new_version,
+            outcome: match &self.merge {
+                Some(merge) if merge.is_clean() => SectionOutcome::Merged,
+                Some(_) => SectionOutcome::Conflict,
+                None => SectionOutcome::UnknownBase { bundled },
+            },
+        }
+    }
+
+    /// The merged generic text when the merge is clean.
+    fn clean_text(&self) -> Option<&str> {
+        self.merge
+            .as_ref()
+            .filter(|merge| merge.is_clean())
+            .map(|merge| merge.text.as_str())
+    }
+}
+
+/// Every generated body a bundled section has shipped, newest first.
+fn bundled_bodies<'a>(section: &'a GuidanceSection) -> impl Iterator<Item = &'a str> + 'a {
+    let legacy: &'a [&'a str] = section.legacy;
+    std::iter::once(section.current).chain(legacy.iter().copied())
 }
 
 fn guidance_section_version(block: &str, name: &str) -> Option<u64> {
@@ -2920,11 +3115,21 @@ fn guidance_section_version(block: &str, name: &str) -> Option<u64> {
         .ok()
 }
 
-/// Install fresh sections and upgrade only an exact known predecessor. A newer version,
-/// an equal-version edit, or an unknown older body is treated as project customization.
+/// Install fresh sections and upgrade only an exact known predecessor. A section edited
+/// locally takes a newer version through a clean three-way merge (HS2-762WT3); a conflict,
+/// an unknown base, an equal-version edit or a newer local section stays as it is.
 /// A section the project turned off (HS2-0CE1A1) is rendered as inactive: its exact
 /// bundled body leaves, while a customized one or one with specifics stays.
 fn render_guidance_sections(existing: &str, active: bool, disabled: &[String]) -> String {
+    render_guidance_sections_with(existing, active, disabled, &mut Vec::new())
+}
+
+fn render_guidance_sections_with(
+    existing: &str,
+    active: bool,
+    disabled: &[String],
+    events: &mut Vec<SectionEvent>,
+) -> String {
     let mut rendered = existing.to_string();
     for section in GUIDANCE_SECTIONS {
         let active = active && !disabled.iter().any(|name| name == section.name);
@@ -2947,6 +3152,20 @@ fn render_guidance_sections(existing: &str, active: bool, disabled: &[String]) -
             continue;
         }
         if !section.legacy.iter().any(|legacy| generic == legacy.trim()) {
+            if active
+                && let Some(merge) = merge_customized_section(
+                    section.name,
+                    &generic,
+                    current,
+                    bundled_bodies(section),
+                )
+            {
+                events.push(merge.event(section.name, true));
+                if let Some(merged) = merge.clean_text() {
+                    let replacement = guidance_with_specifics(merged, section.name, specifics);
+                    rendered.replace_range(start..finish, &replacement);
+                }
+            }
             continue;
         }
         if active {
@@ -2964,6 +3183,16 @@ fn render_selected_guidance(
     config: &crate::guidance_sources::GuidanceConfig,
     active: bool,
     policy: &PushPolicy,
+) -> String {
+    render_selected_guidance_with(existing, config, active, policy, &mut Vec::new())
+}
+
+fn render_selected_guidance_with(
+    existing: &str,
+    config: &crate::guidance_sources::GuidanceConfig,
+    active: bool,
+    policy: &PushPolicy,
+    events: &mut Vec<SectionEvent>,
 ) -> String {
     if !config.explicit_selection {
         return existing.to_owned();
@@ -3138,6 +3367,32 @@ fn render_selected_guidance(
                     || section.legacy.iter().any(|old| generic == old.trim()))
         });
         if !known {
+            // HS2-762WT3: an edited selected section takes a newer selected version through
+            // a clean three-way merge against the offered body its version started from.
+            if let Some(body) = desired {
+                let mut bases: Vec<&str> = offered
+                    .iter()
+                    .copied()
+                    .flat_map(|rule| {
+                        std::iter::once(rule.body.as_str())
+                            .chain(rule.known_bodies.iter().map(String::as_str))
+                            .chain(rule.historical_versions.iter().map(|old| old.body.as_str()))
+                    })
+                    .collect();
+                bases.extend(
+                    GUIDANCE_SECTIONS
+                        .iter()
+                        .filter(|section| section.name == name)
+                        .flat_map(bundled_bodies),
+                );
+                if let Some(merge) = merge_customized_section(name, &generic, body, bases) {
+                    events.push(merge.event(name, false));
+                    if let Some(merged) = merge.clean_text() {
+                        let replacement = guidance_with_specifics(merged, name, specifics);
+                        rendered.replace_range(start..finish, &replacement);
+                    }
+                }
+            }
             continue;
         }
         match desired {
@@ -5835,9 +6090,13 @@ args = ["--path", "{{store}}"]
         assert_ne!(customized, stock);
         let enabled = HashSet::from(["codex".to_owned()]);
 
+        // HS2-762WT3: the customized v7 heading merges into the current version.
+        let local_current = current.replace("## Ticket-Driven Work", "## Local Ticket-Driven Work");
+        let merged = with_specifics(&local_current);
+        assert_ne!(merged, with_specifics(current));
         for (kind, installed, expected) in [
             ("stock", stock, with_specifics(current)),
-            ("customized", customized.clone(), customized),
+            ("customized", customized, merged),
         ] {
             let input = fresh.replace(current, &installed) + "\nUser footer remains.\n";
             let expected = fresh.replace(current, &expected) + "\nUser footer remains.\n";
@@ -5878,9 +6137,24 @@ args = ["--path", "{{store}}"]
                 assert!(upgraded.starts_with("User preface.\n"));
                 assert!(upgraded.contains("User footer.\n"));
                 assert_eq!(render_guidance_sections(&upgraded, true, &[]), upgraded);
+                // HS2-762WT3: a customized older section merges its edits into the current
+                // one, or stays as it is when they conflict.
                 let customized_older = legacy.replace("## ", "## Customized ");
                 let input = format!("Before.\n\n{customized_older}\n\nAfter.\n");
-                assert!(render_guidance_sections(&input, true, &[]).contains(&customized_older));
+                let merged = render_guidance_sections(&input, true, &[]);
+                let outcome = crate::guidance_merge::merge3(legacy, &customized_older, current);
+                let expected = if outcome.is_clean() {
+                    outcome.text
+                } else {
+                    customized_older.clone()
+                };
+                assert!(
+                    merged.contains(&expected),
+                    "{} {}: customized section was not merged or kept",
+                    section.name,
+                    legacy.lines().next().unwrap()
+                );
+                assert_eq!(render_guidance_sections(&merged, true, &[]), merged);
             }
 
             for protected in [
@@ -10265,6 +10539,8 @@ args = []
             match notice {
                 SetupNotice::CodexHooksChanged { .. } => "codex_hooks_changed",
                 SetupNotice::BundledGuidanceBlocked { .. } => "bundled_guidance_blocked",
+                SetupNotice::GuidanceMerged { .. } => "guidance_merged",
+                SetupNotice::GuidanceMergeConflict { .. } => "guidance_merge_conflict",
                 SetupNotice::SharedMcpWithoutLocalLayer { .. } => "shared_mcp_without_local_layer",
                 SetupNotice::McpLocalOverrideSkipped { .. } => "mcp_local_override_skipped",
                 SetupNotice::CodexInstructionBudgetLow { .. } => "codex_instruction_budget_low",
@@ -10277,6 +10553,18 @@ args = []
                 section: "s".into(),
                 installed_version: 1,
                 bundled_version: 2,
+            },
+            SetupNotice::GuidanceMerged {
+                path: "p".into(),
+                section: "s".into(),
+                installed_version: 1,
+                new_version: 2,
+            },
+            SetupNotice::GuidanceMergeConflict {
+                path: "p".into(),
+                section: "s".into(),
+                installed_version: 1,
+                new_version: 2,
             },
             SetupNotice::SharedMcpWithoutLocalLayer {
                 tool: "t".into(),

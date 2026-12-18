@@ -170,7 +170,9 @@ pub(super) fn run(
         "live": live,
         "tools": tools,
         "guidance_notices": plan.report.set_up.iter().flat_map(|tool| &tool.notices)
-            .filter(|notice| matches!(notice, hotsheet_plugins::setup::SetupNotice::BundledGuidanceBlocked { .. }))
+            .filter(|notice| matches!(notice, hotsheet_plugins::setup::SetupNotice::BundledGuidanceBlocked { .. }
+                | hotsheet_plugins::setup::SetupNotice::GuidanceMerged { .. }
+                | hotsheet_plugins::setup::SetupNotice::GuidanceMergeConflict { .. }))
             .collect::<Vec<_>>(),
         "push_policy": push_policy,
         "would_change": would_change,

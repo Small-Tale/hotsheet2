@@ -448,8 +448,9 @@ existing cross-source collision check. Headless clients write an array of
 register-batch --review-file <file>`.
 
 Bundled Hot Sheet shared guidance is a separate offline channel. On setup refresh,
-an exact known predecessor upgrades automatically. If a locally changed older section
-cannot be safely replaced, the setup report emits `bundled_guidance_blocked` with
+an exact known predecessor upgrades automatically. A locally changed older section
+first tries a three-way merge (below). If no known base exists for its version, it
+cannot be safely replaced, and the setup report emits `bundled_guidance_blocked` with
 its project-relative path, section, and installed/bundled versions; Project guidance
 shows a review notice. `hotsheet-cli -C <ticket-store> setup --diagnose --project
 <code-project> --json` exposes the same case in `guidance_notices` without writing.
@@ -458,6 +459,53 @@ changes deliberately, then run `hotsheet-cli -C <ticket-store> setup --refresh
 --project <code-project>`. An unchanged section, a known legacy body that refresh
 can upgrade, an equal-version local edit, or Rulesync-owned instructions do not
 claim a newer blocked bundled update (HS2-29BHX8).
+
+**Customizing a managed section (HS2-762WT3).** A user may edit any `section=<name>`
+block, bundled or from a selected source rule. When setup refresh or `guidance apply`
+would install a newer version, Hot Sheet merges three versions:
+
+- **Base:** the generated text the edit started from. This is the one known body whose
+  begin marker has the installed `v=N`. Bundled sections compile in every earlier
+  version, and source rules keep their `known_bodies` and `historical_versions` in
+  `.hotsheet2/guidance-sources.json`. No new state is stored.
+- **Your version:** the edited section without its project specifics.
+- **New version:** the version Hot Sheet would install now.
+
+The merge works line by line. A region one side left unchanged takes the other side's
+change, identical changes merge, and anything else conflicts. Adjacent edits conflict,
+as in Git.
+
+- **Clean merge.** It is written automatically, and the specifics are kept. The setup
+  report and `guidance apply` print `guidance_merged` ("Merged automatically").
+- **Conflict.** Nothing is written. The report emits `guidance_merge_conflict` with the
+  path, section and both versions. Project guidance shows it in the existing review
+  notice until the merge screen ships (HS2-7QHYWQ).
+- **Unknown or ambiguous base.** No merge is attempted, and the section stays protected
+  as before.
+
+`setup --diagnose` lists all three notices in `guidance_notices`. After a merge, the
+section is an edit at the new version, so a repeated refresh changes nothing, and
+later edits stay local until the next version ships.
+
+Headless review and resolution:
+
+- `hotsheet-cli guidance --project <code-project> merge --section <name> [--file
+AGENTS.md|CLAUDE.md]` prints JSON with:
+  - `status`: `current`, `upgrade`, `customized`, `clean`, `conflict` or `unknown_base`;
+  - `base`, `yours`, `new`;
+  - `proposed`, with `<<<<<<< Your version` / `=======` / `>>>>>>> New version`
+    markers;
+  - `conflicts` and `yours_sha256`.
+- Save a resolution with one of:
+  - `--result-file <file>` for a hand-merged section. It must keep its begin and end
+    markers, and no conflict marker may remain.
+  - `--keep-mine`, which keeps your text and marks it as the new version.
+  - `--use-new`, which resets the section to the managed text.
+- `--expected-sha256 <yours_sha256>` refuses the save if the section changed since the
+  review.
+- The saved section always carries the new version.
+
+Rulesync-owned projects and the workflow block are not merged yet (HS2-QCMBN0).
 
 Standalone Rulesync projects with `rulesync.jsonc` and no
 `.hotsheet2/guidance-sources.json` have a separate read-only lock check:

@@ -1888,6 +1888,27 @@ and the exact v7 ticket-driven-work body from ai-playbook v1.7.0. Both stock
 bodies upgrade and both customized bodies are preserved. Project specifics and
 surrounding local text survive repeated refreshes. The embedded-assets check
 covers the v7 legacy file.
+HS2-762WT3 covers customized managed sections. `crates/hotsheet-plugins/src/guidance_merge.rs`
+pins the merge matrix: an unchanged side takes the other's change, identical changes merge,
+overlapping or edit-against-delete regions conflict with markers, inserts at either end,
+empty inputs, and a stable re-merge. `crates/hotsheet-plugins/src/setup/guidance_section_merge_tests.rs`
+drives the real apply path through each transition:
+
+- an unedited upgrade;
+- an edited clean merge, reported as `guidance_merged`, with specifics kept;
+- a repeated refresh, and edits after a merge;
+- a conflict that writes nothing, then refused unresolved, unmarked and stale saves, then a
+  resolved save that later refreshes keep;
+- keep mine, then reset to managed;
+- an unknown base that stays protected;
+- a selected source rule's merge and conflict;
+- refusal of unmanaged inputs and of Rulesync-owned projects.
+
+`crates/hotsheet-cli/tests/cli.rs # hs2_762wt3_guidance_merge_reports_and_resolves_customized_sections`
+runs `guidance apply`, `setup --refresh` and `guidance merge` end to end.
+`setup.rs # hs2_jvjr0s_setup_notice_contract_matches_every_variant` pins both new notices in
+OpenAPI, and `clients/web/src/project-bridge.test.ts` pins the conflict notice reaching the
+existing review banner. The merge screen and its browser coverage are HS2-7QHYWQ.
 HS2-8HCBA1 moves the snapshot to v1.9.0 (workflow v67 with the
 `merge-pending/<SLUG>` completion rule) and checks that both exact v65 workflow
 bodies upgrade while a customized v65 body is preserved

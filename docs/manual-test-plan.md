@@ -414,6 +414,17 @@ Automated server, CLI and unit tests cover the modes, the card answers and the s
 6. Choose Automatically while a card waits: the card leaves Pending.
 7. Headless: `hotsheet-cli settings get ai_setup.refresh_on_open`, `setup --refresh --on-open --project <root>` (lists the pending files under Ask) and `setup --refresh --project <root>` (applies).
 
+### Customized guidance section merge (HS2-762WT3)
+
+Automated plugin and CLI tests cover the merge transitions. Once per release, check a scratch project with a real ai-playbook upgrade:
+
+1. In `AGENTS.md`, edit the heading line of an older managed section (for example, install an earlier `sandbox-recovery` v1 body and rename its `##` heading).
+2. Run `hotsheet-cli guidance --project <root> apply`. It prints "Notice: Merged automatically: guidance section …". The section has the new `v=`, keeps your heading, and the text outside the section is unchanged.
+3. Edit a line that the new version also rewrote, then reinstall the older marker. Apply prints a "was not applied" notice, the file is unchanged, and Project guidance shows the review notice.
+4. Run `guidance merge --section <name>` and read `yours`, `new` and the marked `proposed` text.
+5. Save a hand-resolved file with `--result-file` and `--expected-sha256` from step 4. Apply again: nothing changes.
+6. Run `--use-new`. The section matches the bundled text.
+
 ### Refused instant-apply Settings saves (HS2-Q9PNG0)
 
 In an isolated project, make the Settings service refuse a save under Project

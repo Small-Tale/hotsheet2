@@ -2074,6 +2074,7 @@ hotsheet guidance --project <code-repo> list [--query <text>] [--owner <owner>] 
 hotsheet guidance --project <code-repo> select --source <id> --rule <name> [--skill <name>] # replace this source's selection
 hotsheet guidance --project <code-repo> owner builtin|rulesync # select instruction writer
 hotsheet guidance --project <code-repo> apply # reconcile selected rules and skills offline
+hotsheet guidance --project <code-repo> merge --section <name> [--file AGENTS.md|CLAUDE.md] [--result-file <f> | --keep-mine | --use-new] [--expected-sha256 <sha>] # review or resolve a customized section [HS2-762WT3]
 hotsheet plugin list           # installed + detected AI-tool plugins            [HS2-92]
 hotsheet plugin install <path|url>   # add an external plugin (trust-gated)      [HS2-93]
 hotsheet plugin verify <id>    # run the conformance suite against a plugin      [HS2-93]

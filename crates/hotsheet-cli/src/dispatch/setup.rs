@@ -345,10 +345,49 @@ fn cmd_guidance(store: &Path, project: &Path, cmd: GuidanceCmd) -> Result<()> {
                     queue_consolidation(store, project, true)?;
                 }
             } else {
+                // HS2-762WT3: report each customized section the apply merges or holds.
+                let notices = hotsheet_plugins::setup::guidance_apply_notices_in(project)?;
                 hotsheet_plugins::setup::apply_selected_guidance_in(project)?;
+                for notice in notices {
+                    println!("Notice: {}", notice.message());
+                }
             }
             println!("Applied selected guidance to {}", project.display());
             print_guidance_review(project);
+        }
+        GuidanceCmd::Merge {
+            section,
+            file,
+            result_file,
+            keep_mine,
+            use_new,
+            expected_sha256,
+        } => {
+            use hotsheet_plugins::setup::SectionResolution;
+            let resolution = if keep_mine {
+                Some(SectionResolution::KeepMine)
+            } else if use_new {
+                Some(SectionResolution::UseNew)
+            } else if let Some(result) = result_file {
+                let text = std::fs::read_to_string(&result)
+                    .with_context(|| format!("reading {}", result.display()))?;
+                Some(SectionResolution::Merged(text))
+            } else {
+                None
+            };
+            let review = match resolution {
+                Some(resolution) => hotsheet_plugins::setup::resolve_guidance_section_in(
+                    project,
+                    &file,
+                    &section,
+                    &resolution,
+                    expected_sha256.as_deref(),
+                )?,
+                None => {
+                    hotsheet_plugins::setup::review_guidance_section_in(project, &file, &section)?
+                }
+            };
+            println!("{}", serde_json::to_string_pretty(&review)?);
         }
         GuidanceCmd::Commit { check: _, apply } => {
             guidance_commit::run(project, apply)?;

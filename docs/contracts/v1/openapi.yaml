@@ -42166,6 +42166,44 @@ components:
         - type: object
           required:
             - kind
+            - path
+            - section
+            - installed_version
+            - new_version
+          properties:
+            kind:
+              const: guidance_merged
+            path:
+              type: string
+            section:
+              type: string
+            installed_version:
+              type: integer
+            new_version:
+              type: integer
+          additionalProperties: false
+        - type: object
+          required:
+            - kind
+            - path
+            - section
+            - installed_version
+            - new_version
+          properties:
+            kind:
+              const: guidance_merge_conflict
+            path:
+              type: string
+            section:
+              type: string
+            installed_version:
+              type: integer
+            new_version:
+              type: integer
+          additionalProperties: false
+        - type: object
+          required:
+            - kind
             - tool
             - path
           properties:

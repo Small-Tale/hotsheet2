@@ -585,6 +585,30 @@ export function setupRefreshNotices(report: unknown): ProjectSetupRefreshResult 
           installedVersion: notice.installed_version,
           bundledVersion: notice.bundled_version,
         });
+      // HS2-762WT3: a customized section whose merge conflicts is held like a blocked one,
+      // so it keeps the same review notice until the merge screen (HS2-7QHYWQ) ships.
+      if (
+        notice &&
+        typeof notice === 'object' &&
+        'kind' in notice &&
+        notice.kind === 'guidance_merge_conflict' &&
+        'path' in notice &&
+        typeof notice.path === 'string' &&
+        'section' in notice &&
+        typeof notice.section === 'string' &&
+        'installed_version' in notice &&
+        typeof notice.installed_version === 'number' &&
+        Number.isSafeInteger(notice.installed_version) &&
+        'new_version' in notice &&
+        typeof notice.new_version === 'number' &&
+        Number.isSafeInteger(notice.new_version)
+      )
+        (result.bundledGuidanceBlocked ??= []).push({
+          path: notice.path,
+          section: notice.section,
+          installedVersion: notice.installed_version,
+          bundledVersion: notice.new_version,
+        });
       // HS2-CATASJ: an AI tool may not start Hot Sheet when launched from the Dock or Finder.
       const launch = mcpLaunchNotice(notice);
       if (launch) (result.mcpLaunchNotices ??= []).push(launch);

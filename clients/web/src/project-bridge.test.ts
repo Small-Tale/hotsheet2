@@ -593,6 +593,36 @@ describe('project setup compatibility', () => {
         { path: 'AGENTS.md', section: 'ticket-driven-work', installedVersion: 1, bundledVersion: 6 },
       ],
     });
+    // HS2-762WT3: a merge conflict reaches the same review notice; a clean merge adds none.
+    expect(
+      setupRefreshNotices({
+        set_up: [
+          {
+            notices: [
+              {
+                kind: 'guidance_merge_conflict',
+                path: 'AGENTS.md',
+                section: 'sandbox-recovery',
+                installed_version: 1,
+                new_version: 2,
+              },
+              {
+                kind: 'guidance_merged',
+                path: 'AGENTS.md',
+                section: 'visual-qa',
+                installed_version: 1,
+                new_version: 2,
+              },
+              { kind: 'guidance_merge_conflict', path: 'AGENTS.md', section: 'invalid', installed_version: 1 },
+            ],
+          },
+        ],
+      }),
+    ).toEqual({
+      bundledGuidanceBlocked: [
+        { path: 'AGENTS.md', section: 'sandbox-recovery', installedVersion: 1, bundledVersion: 2 },
+      ],
+    });
     expect(setupRefreshNotices({ set_up: [{ tool: 'Codex', wrote: ['.codex/hooks.json'] }] })).toEqual({});
     expect(
       setupRefreshNotices({

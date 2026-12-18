@@ -194,6 +194,11 @@ The consolidation module keeps only a machine-local digest under the Hot Sheet
 home so standalone Rulesync changes can be recognized at the next update check.
 Checkout source registration in CLI and server retries a pending review; the
 guidance overview exposes the pending flag for the Settings notice (HS2-C9FC2K).
+`crates/hotsheet-plugins/src/guidance_merge.rs` is the pure line-based three-way merge, and
+`crates/hotsheet-plugins/src/setup/guidance_section_merge.rs` reviews and resolves one customized
+managed section for `hotsheet-cli guidance merge` (HS2-762WT3). Setup refresh and apply merge a
+cleanly mergeable edit in `setup.rs` (`merge_customized_section`) and report
+`guidance_merged`/`guidance_merge_conflict` setup notices.
 `crates/hotsheet-plugins/src/guidance_sources.rs` validates and caches project-pinned
 rule/skill repositories in `.hotsheet2/guidance-sources.json`. The CLI `guidance`
 subcommands and authenticated checkout guidance route share its selection and apply

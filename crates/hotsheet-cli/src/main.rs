@@ -1450,6 +1450,30 @@ enum GuidanceCmd {
     },
     /// Apply selected guidance through the project's chosen writer.
     Apply,
+    /// Review one customized managed guidance section against its new version, or save a
+    /// resolution (HS2-762WT3). Without a resolution flag it prints the base, your version,
+    /// the new version and a proposal with conflict markers as JSON.
+    Merge {
+        /// The section name, as in `<!-- hotsheet:begin section=<name> v=N -->`.
+        #[arg(long)]
+        section: String,
+        /// The project-relative instruction file holding the section.
+        #[arg(long, default_value = "AGENTS.md", value_parser = ["AGENTS.md", "CLAUDE.md"])]
+        file: String,
+        /// Save this hand-merged section; it keeps the begin and end markers and no
+        /// conflict marker may remain.
+        #[arg(long, group = "resolution")]
+        result_file: Option<PathBuf>,
+        /// Keep your version and mark it as the new version.
+        #[arg(long, group = "resolution")]
+        keep_mine: bool,
+        /// Replace your version with the new version (reset to managed); specifics stay.
+        #[arg(long, group = "resolution")]
+        use_new: bool,
+        /// Refuse the save when your version no longer has this `yours_sha256` from a review.
+        #[arg(long, requires = "resolution")]
+        expected_sha256: Option<String>,
+    },
     /// Review managed guidance changes and optionally commit the approved files.
     Commit {
         /// Review without writing. This is the default.

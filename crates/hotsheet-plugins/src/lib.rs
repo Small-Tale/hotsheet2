@@ -23,6 +23,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 pub mod guidance_interview;
+pub mod guidance_merge;
 pub mod guidance_recommendations;
 pub mod guidance_sources;
 pub mod guidance_updates;

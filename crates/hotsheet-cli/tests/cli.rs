@@ -903,6 +903,160 @@ fn hs2_0ce1a1_guidance_sections_turns_bundled_sections_off_and_on() {
     assert!(apply().contains("<!-- hotsheet:begin section=visual-qa v="));
 }
 
+/// HS2-762WT3: `guidance apply` and `setup --refresh` merge a cleanly mergeable edit of a
+/// managed section and report it; a conflict writes nothing and `guidance merge` reviews
+/// and resolves it with the review's revision check.
+#[test]
+fn hs2_762wt3_guidance_merge_reports_and_resolves_customized_sections() {
+    let root = tempfile::tempdir().unwrap();
+    let (project, store) = (root.path().join("project"), root.path().join("store"));
+    std::fs::create_dir_all(&project).unwrap();
+    hotsheet_ticketing::FsStore::init(&store, &hotsheet_ticketing::StoreMetadata::new("HS"))
+        .unwrap();
+    let v1 = include_str!("../../../plugins/shared/legacy-sandbox-recovery-v1.md").trim();
+    let guidance = |args: &[&str]| -> String {
+        let output = hs(&project)
+            .args(["guidance", "--project"])
+            .arg(&project)
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        String::from_utf8(output).unwrap()
+    };
+    let agents = || std::fs::read_to_string(project.join("AGENTS.md")).unwrap();
+    hs(&store)
+        .args(["setup", "codex", "--project"])
+        .arg(&project)
+        .assert()
+        .success();
+    let settled = agents();
+    let begin = "<!-- hotsheet:begin section=sandbox-recovery v=2 -->";
+    let end = "<!-- hotsheet:end section=sandbox-recovery -->";
+    let (start, finish) = (
+        settled.find(begin).unwrap(),
+        settled.find(end).unwrap() + end.len(),
+    );
+    let current = settled[start..finish].to_owned();
+    let with_section = |section: &str| settled.replace(&current, section);
+    // Refresh may also rewrite the workflow block, so the checks read this section alone.
+    let section = || {
+        let agents = agents();
+        let start = agents
+            .find("<!-- hotsheet:begin section=sandbox-recovery v=")
+            .unwrap();
+        let finish = agents.find(end).unwrap() + end.len();
+        agents[start..finish].to_owned()
+    };
+
+    // Edited and clean: apply merges it and says so; a repeat says nothing more.
+    let heading = "## Launched-session sandbox recovery";
+    std::fs::write(
+        project.join("AGENTS.md"),
+        with_section(&v1.replace(heading, "## Local recovery")),
+    )
+    .unwrap();
+    let output = guidance(&["apply"]);
+    assert!(
+        output.contains("Notice: Merged automatically: guidance section sandbox-recovery"),
+        "{output}"
+    );
+    assert_eq!(section(), current.replace(heading, "## Local recovery"));
+    assert!(!guidance(&["apply"]).contains("Notice:"));
+
+    // A conflict writes nothing, through apply and through setup --refresh.
+    let conflicting = v1.replace(
+        "When a Hot Sheet-launched session's `hotsheet-cli` command fails while",
+        "Local store fallback wording,",
+    );
+    std::fs::write(project.join("AGENTS.md"), with_section(&conflicting)).unwrap();
+    let held = section();
+    let output = guidance(&["apply"]);
+    assert!(
+        output
+            .contains("Notice: Guidance section sandbox-recovery v2 was not applied to AGENTS.md"),
+        "{output}"
+    );
+    assert_eq!(section(), held);
+    let refresh = hs(&store)
+        .args(["setup", "--refresh", "--project"])
+        .arg(&project)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let refresh = String::from_utf8(refresh).unwrap();
+    assert!(
+        refresh.contains("merge --section sandbox-recovery"),
+        "{refresh}"
+    );
+    assert_eq!(section(), held);
+
+    // Review, a refused stale save, then a resolved save that later refreshes keep.
+    let review: serde_json::Value =
+        serde_json::from_str(&guidance(&["merge", "--section", "sandbox-recovery"])).unwrap();
+    assert_eq!(review["status"], "conflict");
+    assert_eq!(review["installed_version"], 1);
+    assert_eq!(review["new_version"], 2);
+    assert!(
+        review["proposed"]
+            .as_str()
+            .unwrap()
+            .contains("<<<<<<< Your version")
+    );
+    let resolved = root.path().join("resolved.md");
+    std::fs::write(
+        &resolved,
+        current.replace("For FSEvents", "Local store fallback. For FSEvents"),
+    )
+    .unwrap();
+    let resolved_arg = resolved.to_str().unwrap();
+    hs(&project)
+        .args(["guidance", "--project"])
+        .arg(&project)
+        .args([
+            "merge",
+            "--section",
+            "sandbox-recovery",
+            "--result-file",
+            resolved_arg,
+        ])
+        .args(["--expected-sha256", &"0".repeat(64)])
+        .assert()
+        .failure();
+    assert_eq!(section(), held);
+    let sha = review["yours_sha256"].as_str().unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&guidance(&[
+        "merge",
+        "--section",
+        "sandbox-recovery",
+        "--result-file",
+        resolved_arg,
+        "--expected-sha256",
+        sha,
+    ]))
+    .unwrap();
+    assert_eq!(saved["status"], "customized");
+    let kept = section();
+    assert!(kept.contains("Local store fallback. For FSEvents"));
+    assert!(!guidance(&["apply"]).contains("Notice:"));
+    assert_eq!(section(), kept);
+
+    // Reset to managed.
+    let reset: serde_json::Value = serde_json::from_str(&guidance(&[
+        "merge",
+        "--section",
+        "sandbox-recovery",
+        "--use-new",
+    ]))
+    .unwrap();
+    assert_eq!(reset["status"], "current");
+    assert_eq!(section(), current);
+}
+
 #[test]
 fn guidance_cli_pins_lists_selects_and_applies_a_source() {
     let root = tempfile::tempdir().unwrap();
