@@ -1856,7 +1856,10 @@ ticket-remote owner, live-claim reservation and receipt transaction
 `distclaim.rs` preserves an admitted reservation during passive lease expiry
 cleanup. `managed_completion_serial.rs` binds the registered Git ticket source,
 prepares an isolated terminal Git object and checks whether a historical receipt
-still covers the current completion cycle. The runnable serial integration entry
+still covers the current completion cycle. `managed_completion_admission.rs`
+(HS2-QPHVC6) adds the pending batch-member admission at handoff, its serial
+finalization at batch green or promotion and its abandonment;
+`managed_admission_tests.rs` pins it. The runnable serial integration entry
 point and code-publication proof binding are tracked in HS2-RZ7DB9.
 `ops.rs` guards ordinary lifecycle changes to managed tickets.
 `provider.rs` checks source retirement before a provider Move may create a

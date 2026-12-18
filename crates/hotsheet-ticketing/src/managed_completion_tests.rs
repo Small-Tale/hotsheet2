@@ -7,6 +7,9 @@ use hotsheet_model::{StartedPhase, Ticket, Timestamp, to_file_string};
 const BRANCH: &str = "refs/heads/main";
 const EXPIRY: u64 = 20_000;
 
+#[path = "managed_admission_tests.rs"]
+mod admission;
+
 #[path = "managed_handover_tests.rs"]
 mod handover;
 

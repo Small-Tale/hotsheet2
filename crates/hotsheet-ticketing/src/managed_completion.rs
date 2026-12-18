@@ -548,6 +548,23 @@ impl<'a> CompletionStore<'a> {
         retain_publication: bool,
         paired: Option<&PairedOwnerObservation>,
     ) -> Result<(String, CompletionReservation), CompletionError> {
+        self.reserve_checked(
+            request,
+            ClaimCheck::Live(now_ms),
+            retain_publication,
+            paired,
+        )
+    }
+
+    /// The one serial reservation transaction. A live lease, or a pending admission
+    /// recorded while the lease was live (HS2-QPHVC6), authorizes the exact claim.
+    fn reserve_checked<F: FnOnce() -> u64>(
+        &self,
+        request: &CompletionRequest,
+        claim_check: ClaimCheck<'_, F>,
+        retain_publication: bool,
+        paired: Option<&PairedOwnerObservation>,
+    ) -> Result<(String, CompletionReservation), CompletionError> {
         Self::validate_request(request)?;
         let reservation_ref = reservation_ref(request.operation);
         if let Some((oid, reservation)) = self.reservation(&reservation_ref)? {
@@ -557,6 +574,13 @@ impl<'a> CompletionStore<'a> {
             self.require_paired_ticket_origin(paired)?;
             self.check_reserved_admission(&reservation, paired)?;
             return Ok((oid, reservation));
+        }
+        // HS2-QPHVC6: an admitted operation completes only through its admission, so a
+        // live reservation of the same operation cannot bypass the batch.
+        if matches!(claim_check, ClaimCheck::Live(_))
+            && self.admission(request.operation)?.is_some()
+        {
+            return Err(CompletionError::OperationConflict);
         }
         let (owner_oid, owner) = self.owner(request.owner)?;
         owner.require_authority(&owner_oid, paired)?;
@@ -578,10 +602,27 @@ impl<'a> CompletionStore<'a> {
             .map_err(|_| CompletionError::RemoteUnconfirmed)?
             .filter(|(oid, claim)| oid == &request.claim && !claim.claim_id.is_empty())
             .ok_or(CompletionError::ClaimChanged)?;
-        claim.metadata.insert(
-            COMPLETION_RESERVATION_KEY.into(),
-            request.operation.to_string(),
-        );
+        let operation = request.operation.to_string();
+        match (&claim_check, claim.metadata.get(COMPLETION_RESERVATION_KEY)) {
+            (ClaimCheck::Admitted { admission, .. }, held) => {
+                if held != Some(&operation) || !self.admitted_identity(admission, &claim)? {
+                    return Err(CompletionError::ClaimChanged);
+                }
+            }
+            // HS2-QPHVC6: a claim keyed to another operation's pending admission belongs
+            // to that batch member until the admission finalizes or is abandoned. A
+            // serial reservation fenced by an owner change still yields, as before.
+            (ClaimCheck::Live(_), Some(held)) if held != &operation => {
+                let held = Ulid::from_string(held).map_err(|_| CompletionError::Invalid)?;
+                if self.admission(held)?.is_some() {
+                    return Err(CompletionError::OperationConflict);
+                }
+            }
+            (ClaimCheck::Live(_), _) => {}
+        }
+        claim
+            .metadata
+            .insert(COMPLETION_RESERVATION_KEY.into(), operation);
         let admitted_claim = self.marker(&claim, &[&claim_oid])?;
         let owner_marker = self.marker(
             &owner.advance(OwnerState::Reserved(request.operation)),
@@ -601,8 +642,15 @@ impl<'a> CompletionStore<'a> {
         if retain_publication {
             parents.push(&request.publication);
         }
+        let live = match claim_check {
+            ClaimCheck::Live(now_ms) => Some(now_ms),
+            ClaimCheck::Admitted { anchor, .. } => {
+                parents.push(anchor);
+                None
+            }
+        };
         let reservation_marker = self.marker(&reservation, &parents)?;
-        if !claim.is_live(now_ms()) {
+        if live.is_some_and(|now_ms| !claim.is_live(now_ms())) {
             return Err(CompletionError::ClaimChanged);
         }
         self.require_paired_ticket_origin(paired)?;
@@ -1234,12 +1282,16 @@ fn valid_oid(oid: &str) -> bool {
         && oid.bytes().any(|byte| byte != b'0')
 }
 
+#[path = "managed_completion_admission.rs"]
+mod admission;
 #[path = "managed_first_owner.rs"]
 mod first_owner;
 #[path = "managed_publication.rs"]
 mod publication;
 #[path = "managed_completion_serial.rs"]
 mod serial;
+use admission::ClaimCheck;
+pub use admission::{AdmissionRequest, CompletionAdmission};
 pub use publication::{
     CodeOwnerAcquisition, GithubCodeOrigin, GithubRepository, GithubRun, PublicationCheck,
     VerifiedPublication,

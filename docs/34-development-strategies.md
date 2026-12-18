@@ -193,6 +193,32 @@ branch. After an interrupted acknowledgement, inspect the receipt against the
 canonical branch before retrying or updating any local integration records.
 Repositories without atomic push support leave shared completion unavailable.
 
+#### Batch member admission (HS2-QPHVC6)
+
+A batch member hands off long before its shipping commit exists, and the owner
+holds one reservation at a time. So the worker records a pending admission while
+its exact claim is still live. One atomic push keys the claim marker with the
+operation and creates `refs/hotsheet/completion-admissions/<operation>`. The
+admission binds no ticket-branch base, completed ticket commit or publication,
+and leaves the owner and canonical branch untouched, so every member of a batch
+can hold one. The keyed claim survives the worker's release and the expiry
+sweep. A replacement claim still fences it.
+
+When the batch is green, or a staged batch is promoted, the owner finalizes each
+member in turn through the same reservation and terminal transaction. The
+admitted claim identity stands in for the expired lease. Each member's
+completed ticket commit is prepared on the current canonical branch, so a
+member prepared before another member's completion is rebuilt on the new
+branch tip. One operation keeps one reservation and one receipt. A retry
+returns the receipt, and an interrupted finalization finishes the recorded
+reservation rather than a newly prepared candidate. An owner that moved hosts
+finalizes under its new epoch and fences the old one. A red or aborted batch
+abandons the admission. The same push removes the operation key from a
+surviving admitted claim, and the canonical branch is never touched. Once a
+reservation or receipt exists, only the serial abandonment or the receipt
+decides the operation. A live serial reservation cannot take an admitted
+operation or a claim keyed to another member's pending admission.
+
 The serial managed writer can prepare publication evidence with
 `scripts/push.sh --completion-intent <reviewed-file>` and the normal exact
 `--gate-arg --ticket --gate-arg <connection>:<native-id>` selection (HS2-RZ7DB9).
