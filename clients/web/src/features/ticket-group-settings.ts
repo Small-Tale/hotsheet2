@@ -41,8 +41,9 @@ const quoted = (names: readonly string[]) => names.map((name) => `“${name}”`
  * Project Settings › Ticket groups (HS2-GXKX1Q): the project's whole group list, and Rename, Merge
  * into…, and Delete group… over it, plus Merge Groups… and Delete Groups… over a multi-selection
  * (HS2-4RBNTY). Merge and delete rewrite every member on the server, in one write per source and
- * group; while one runs, a non-blocking banner says so and its groups' rows are busy. Each read keeps
- * only the newest answer for a project, so a slow earlier read cannot replace it.
+ * group; while one runs, a non-blocking banner says so and its groups' rows are busy. Migrate Groups…
+ * gives legacy group names registry ids (HS2-9MDX5N). Each read keeps only the newest answer for a
+ * project, so a slow earlier read cannot replace it.
  */
 export function createTicketGroupSettingsController(dependencies: TicketGroupSettingsDependencies) {
   const { project, api, confirm, refreshProject, refreshTicketGroups, showToast } = dependencies;
@@ -83,19 +84,32 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
       });
   }
 
-  /** Run one member-rewriting operation with the banner up, then re-read everything it changed. */
-  async function run(current: Project, groupIds: readonly string[], title: string, operation: () => Promise<string>) {
+  /**
+   * Run one member-rewriting operation with the banner up, then re-read everything it changed. A
+   * failure is toasted and, when `failed` is given, also handed to it to keep beside the action.
+   */
+  async function run(
+    current: Project,
+    groupIds: readonly string[],
+    title: string,
+    operation: () => Promise<string>,
+    failed?: (message: string) => void,
+  ) {
     if (ticketGroupOperation.value) return false;
     ticketGroupOperation.value = { projectId: current.id, projectName: current.name, groupIds, title };
+    let failure: string | undefined;
     try {
       showToast(await operation());
       return true;
     } catch (reason) {
-      showToast(`${title} failed: ${errorText(reason)}`);
+      failure = `${title} failed: ${errorText(reason)}`;
+      showToast(failure);
       return false;
     } finally {
       ticketGroupOperation.value = undefined;
       await Promise.all([refresh(current), refreshTicketGroups(), refreshProject()]);
+      // The re-read replaced the page state, so the failure is kept after it.
+      if (failure !== undefined) failed?.(failure);
     }
   }
 
@@ -265,8 +279,51 @@ export function createTicketGroupSettingsController(dependencies: TicketGroupSet
     );
   }
 
+  /**
+   * Migrate Groups… (HS2-9MDX5N): after one confirmation, give every legacy group name a registry id
+   * and rewrite its members, the same idempotent workflow as `hotsheet-cli group migrate`. A failure
+   * stays beside the notice until the next attempt, since the notice is still shown; a rerun finishes
+   * what an interrupted one left.
+   */
+  async function migrate(): Promise<void> {
+    const current = project();
+    if (!current || ticketGroupOperation.value) return;
+    const legacy = listed(current.id).filter((group) => group.legacy);
+    if (legacy.length === 0) return;
+    const members = legacy.reduce((sum, group) => sum + group.count, 0),
+      names = quoted(legacy.map((group) => group.name));
+    const confirmed = await confirm({
+      title: legacy.length === 1 ? `Migrate “${legacy[0].name}”?` : `Migrate ${legacy.length} groups?`,
+      message:
+        members > 0
+          ? `${names} ${legacy.length === 1 ? 'gets a group id' : 'get group ids'}, and ${tickets(members)} ${members === 1 ? 'is' : 'are'} updated to use ${legacy.length === 1 ? 'it' : 'them'}. Tickets keep their groups.`
+          : `${names} ${legacy.length === 1 ? 'gets a group id' : 'get group ids'}. Tickets keep their groups.`,
+      confirmLabel: 'Migrate Groups',
+    });
+    // `run` refuses when another group change started while the question was open.
+    if (!confirmed) return;
+    const state = ticketGroupSettingsByProject.value[current.id];
+    if (state?.migrationError) store(current.id, { ...state, migrationError: undefined });
+    await run(
+      current,
+      legacy.map((group) => group.id),
+      'Migrating groups',
+      async () => {
+        const result = await api().migrateCheckoutGroups(current.id),
+          migrated = result.created + result.reused;
+        return migrated > 0
+          ? `Migrated ${migrated} group${migrated === 1 ? '' : 's'}; ${tickets(result.updated)} updated.`
+          : 'No groups needed migrating.';
+      },
+      (message) => {
+        store(current.id, { ...ticketGroupSettingsByProject.value[current.id], migrationError: message });
+      },
+    );
+  }
+
   return {
     refresh,
+    migrate,
     newGroup: () => {
       dependencies.openNewGroup();
     },

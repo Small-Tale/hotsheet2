@@ -1888,7 +1888,8 @@ commands`, and the server's command saves). Switching between Archive and Delete
   selection's View tickets, Rename…, Merge into…, and Delete group… (or, for several groups, Merge
   Groups… and Delete Groups…) open from a right-click, the keyboard menu key, and the workspace
   toolbar's "…" (HS2-GXKX1Q, HS2-BR75V8, HS2-CK4088, HS2-D66S3D, HS2-4RBNTY;
-  [35-ticket-groups.md](35-ticket-groups.md) §35.5.1).
+  [35-ticket-groups.md](35-ticket-groups.md) §35.5.1). While legacy group names remain, a notice
+  above the rows offers Migrate Groups…, after a confirmation (HS2-9MDX5N).
   **Project Settings → Automation**, after Milestones, lists the built-in Group new tickets rule
   (moved from General) and the project's own automation rules, each a switch with a "…" menu, with
   New Rule… in the heading and the Edit Automation Rule dialog (HS2-Q60S9A;

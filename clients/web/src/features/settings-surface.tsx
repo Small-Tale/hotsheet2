@@ -238,6 +238,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
         groups={{
           groups: ticketGroupSettingsByProject.value[current.id]?.groups,
           error: ticketGroupSettingsByProject.value[current.id]?.error,
+          migrationError: ticketGroupSettingsByProject.value[current.id]?.migrationError,
           busyGroups:
             ticketGroupOperation.value?.projectId === current.id ? ticketGroupOperation.value.groupIds : undefined,
           busyReason: ticketGroupBusyReason(ticketGroupOperation.value, current.id),

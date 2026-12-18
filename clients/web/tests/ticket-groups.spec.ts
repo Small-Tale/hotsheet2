@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
@@ -2046,6 +2046,147 @@ async function groupHeaderGeometry(container: Locator) {
     return { lines, header: box(header), overflow: box(overflow), card: card ? box(card) : null };
   });
 }
+
+/**
+ * Legacy group names (HS2-9KZSD4) as a project from before the group registry stores them: the ticket
+ * file's `group` holds the display name. The fixture CLI creates each ticket, then its file gets that
+ * name, before the server starts. Every ticket is synthetic.
+ */
+const LEGACY_SEEDS: readonly { title: string; group?: string }[] = [
+  { title: 'Drag a card between columns', group: 'Board drag' },
+  { title: 'Keep column widths per view', group: 'Board drag' },
+  { title: 'Parse quoted search values', group: 'Search syntax' },
+  { title: 'Review onboarding copy' },
+];
+async function legacyGroupServer() {
+  return realTicketServer({
+    seed: ({ store, root, env, cli }) => {
+      for (const item of LEGACY_SEEDS) {
+        const output = execFileSync(cli, ['-C', store, 'new', item.title, '--category', 'task'], {
+          cwd: root,
+          env,
+          encoding: 'utf8',
+        });
+        const path = /\(([^)]+\.md)\)/.exec(output)?.[1];
+        if (!path) throw new Error('The fixture CLI did not name the ticket file it wrote.');
+        if (!item.group) continue;
+        const file = isAbsolute(path) ? path : join(root, path),
+          text = readFileSync(file, 'utf8');
+        if (!/^status: .*$/m.test(text)) throw new Error('The seeded ticket has no status line.');
+        writeFileSync(file, text.replace(/^(status: .*)$/m, `$1\ngroup: ${item.group}`));
+      }
+      return Promise.resolve();
+    },
+  });
+}
+
+test('HS2-9MDX5N offers Migrate Groups… in Project Settings only while legacy group names remain', async ({ page }) => {
+  test.setTimeout(300_000);
+  const server = await legacyGroupServer();
+  try {
+    await open(page, server);
+    const checkout = `/checkouts/${server.checkoutId}`,
+      all = () =>
+        server.request<{ groups: { id: string; name: string; count: number; legacy: boolean }[] }>(
+          `${checkout}/groups?all=true`,
+        );
+    expect((await all()).groups.map(({ name, count, legacy }) => [name, count, legacy])).toEqual([
+      ['Board drag', 2, true],
+      ['Search syntax', 1, true],
+    ]);
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'Ticket groups' })
+      .click();
+    const settings = page.locator('[data-component="ticket-group-settings"]'),
+      notice = settings.locator('[data-legacy-group-notice]'),
+      migrate = notice.getByRole('button', { name: 'Migrate Groups…' }),
+      confirm = page.locator('[data-confirmation-dialog="true"]'),
+      row = (name: string) => settings.locator('[data-group-row]').filter({ hasText: name });
+    await expect(notice).toContainText('2 groups still use stored names');
+    await expect(row('Board drag')).toBeVisible();
+    await expect(migrate).toBeEnabled();
+
+    // Visual QA (HS2-9MDX5N): wide, medium, and narrow, then wide again, in light and dark.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [step, width] of [1440, 900, 600, 1440].entries()) {
+        await page.setViewportSize({ width, height: 900 });
+        await settle(page);
+        const box = (await notice.boundingBox())!,
+          button = (await migrate.boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(button.x + button.width).toBeLessThanOrEqual(box.x + box.width);
+        await capture(page, `hs2-9mdx5n-notice-${scheme}-${step + 1}-${width}`);
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await settle(page);
+
+    // Cancel changes nothing.
+    await migrate.click();
+    await expect(confirm).toContainText('Migrate 2 groups?');
+    await expect(confirm).toContainText(
+      '“Board drag”, “Search syntax” get group ids, and 3 tickets are updated to use them. Tickets keep their groups.',
+    );
+    await capture(page, 'hs2-9mdx5n-confirm-light-1440');
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(confirm).toHaveCount(0);
+    expect((await all()).groups.every((group) => group.legacy)).toBe(true);
+
+    // A refused migration stays beside the notice, which keeps offering the action.
+    await page.route('**/groups/migrate', (route) =>
+      route.fulfill({ status: 409, json: { error: 'The ticket store is locked by another writer.' } }),
+    );
+    await migrate.click();
+    await confirm.getByRole('button', { name: 'Migrate Groups' }).click();
+    const failure = settings.getByRole('alert').filter({ hasText: 'Migrating groups failed' });
+    await expect(failure).toContainText('The ticket store is locked by another writer.');
+    await expect(notice).toBeVisible();
+    await expect(migrate).toBeEnabled();
+    expect((await all()).groups.every((group) => group.legacy)).toBe(true);
+    await capture(page, 'hs2-9mdx5n-failed-light-1440');
+    await page.unroute('**/groups/migrate');
+
+    // Migrate: the real server gives both names registry ids, and the notice and failure go.
+    await migrate.click();
+    await confirm.getByRole('button', { name: 'Migrate Groups' }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(failure).toHaveCount(0);
+    await expect(row('Board drag').locator('[data-group-count]')).toHaveText('2');
+    await expect(row('Search syntax').locator('[data-group-count]')).toHaveText('1');
+    const migrated = (await all()).groups;
+    expect(migrated.map(({ name, count, legacy }) => [name, count, legacy])).toEqual([
+      ['Board drag', 2, false],
+      ['Search syntax', 1, false],
+    ]);
+    await capture(page, 'hs2-9mdx5n-migrated-light-1440');
+    // A migrated group is now an ordinary merge destination.
+    await row('Search syntax').click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Merge into…' })).toBeEnabled();
+    await page.keyboard.press('Escape');
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-9MDX5N shows no migration notice for a project whose groups all have ids', async ({ page }) => {
+  test.setTimeout(240_000);
+  await withServer(async (server) => {
+    await open(page, server);
+    await page.getByLabel('Settings View').click();
+    await page
+      .getByRole('navigation', { name: 'Project Settings' })
+      .getByRole('button', { name: 'Ticket groups' })
+      .click();
+    const settings = page.locator('[data-component="ticket-group-settings"]');
+    await expect(settings.locator('[data-group-row]').filter({ hasText: BOARD })).toBeVisible();
+    await expect(settings.locator('[data-legacy-group-notice]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Migrate Groups…' })).toHaveCount(0);
+  }, page);
+});
 
 test('HS2-0J112R keeps a long group title inside its header in Columns and List', async ({ page }) => {
   test.setTimeout(240_000);

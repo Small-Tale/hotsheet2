@@ -34,6 +34,8 @@ export const TICKET_GROUP_SETTINGS_ACTIONS = {
   deleteSettingsGroup: action('delete-settings-group'),
   mergeSelectedGroups: action('merge-selected-settings-groups'),
   deleteSelectedGroups: action('delete-selected-settings-groups'),
+  /** Migrate Groups…: give every legacy group name a registry id, after a confirmation (HS2-9MDX5N). */
+  migrateSettingsGroups: action('migrate-settings-groups'),
   submitGroupMerge: action('submit-group-merge'),
   cancelGroupMerge: action('cancel-group-merge'),
 } as const;

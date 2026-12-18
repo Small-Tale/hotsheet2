@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CheckoutGroupSummary } from '../server-response-parsers';
 import { TicketGroupMergeDialog } from './ticket-group-merge-dialog';
 import { TicketGroupOperationBanner } from './ticket-group-operation-banner';
-import { TicketGroupSettings, ticketGroupShortId } from './ticket-group-settings';
+import { legacyTicketGroupTitle, TicketGroupSettings, ticketGroupShortId } from './ticket-group-settings';
 import { TicketGroupSettingsMenu } from './ticket-group-settings-menu';
 
 const group = (id: string, name: string, count: number, extra: Partial<CheckoutGroupSummary> = {}) => ({
@@ -101,6 +101,61 @@ describe('TicketGroupSettings (HS2-GXKX1Q)', () => {
     const row = (id: string) => new RegExp(`data-group-id="${id}"[^>]*>`).exec(busy)?.[0] ?? '';
     expect(busy.match(/aria-busy="true"/g) ?? []).toHaveLength(1);
     expect(row('01M7P6A000')).not.toContain('aria-busy');
+  });
+});
+
+describe('TicketGroupSettings legacy-group notice (HS2-9MDX5N)', () => {
+  const board = group('Board drag', 'Board drag', 4, { legacy: true }),
+    search = group('Search syntax', 'Search syntax', 2, { legacy: true });
+  const notice = (markup: string) =>
+    /<[^>]*data-legacy-group-notice="[^"]*"[\s\S]*?Migrate Groups…[\s\S]*?<\/button>/.exec(markup)?.[0] ?? '';
+
+  it('shows no notice while no listed group is legacy, nor while loading or empty', () => {
+    for (const props of [{ groups }, {}, { groups: [] }])
+      expect(String(TicketGroupSettings(props))).not.toContain('data-legacy-group-notice');
+  });
+
+  it('offers Migrate Groups… in an info notice above the rows while legacy groups remain', () => {
+    const markup = String(TicketGroupSettings({ groups: [board, search, ...groups] }));
+    const banner = notice(markup);
+    expect(banner).toContain('data-legacy-group-notice="2"');
+    expect(banner).toContain('data-tone="info"');
+    expect(banner).toContain('2 groups still use stored names');
+    expect(banner).toContain('Tickets keep their groups.');
+    expect(banner).toContain('data-lucide="folder-sync"');
+    expect(banner).toMatch(/<button[^>]*data-action="migrate-settings-groups"[^>]*>/);
+    expect(banner).not.toMatch(/<button[^>]*data-action="migrate-settings-groups"[^>]*disabled/);
+    // The notice sits above the rows, and the legacy rows are still listed.
+    expect(markup.indexOf('data-legacy-group-notice')).toBeLessThan(markup.indexOf('data-group-row'));
+    expect(markup).toContain('data-group-id="Board drag"');
+    expect(markup).not.toContain('data-legacy-group-error');
+  });
+
+  it('names a single legacy group', () => {
+    expect(legacyTicketGroupTitle([board])).toBe('“Board drag” still uses a stored name');
+    expect(legacyTicketGroupTitle([board, search])).toBe('2 groups still use stored names');
+  });
+
+  it('keeps Migrate Groups… mounted but disabled, with the reason, while a group change runs', () => {
+    for (const props of [
+      { groups: [board, ...groups], busyGroups: [board.id] },
+      { groups: [board, ...groups], busyReason: 'Wait for the group change in Alpha to finish.' },
+    ]) {
+      const banner = notice(String(TicketGroupSettings(props)));
+      expect(banner).toMatch(/<button[^>]*data-action="migrate-settings-groups"[^>]*disabled/);
+      expect(banner).toContain(props.busyReason ?? 'Wait for the running group change to finish.');
+    }
+  });
+
+  it('keeps a failed migration beside the notice as an alert', () => {
+    const markup = String(
+      TicketGroupSettings({ groups: [board, ...groups], migrationError: 'Migrating groups failed: Locked.' }),
+    );
+    expect(markup).toMatch(/role="alert"[^>]*>[\s\S]*Migrating groups failed: Locked\./);
+    // With no legacy group left, there is no notice and no stale failure either.
+    expect(String(TicketGroupSettings({ groups, migrationError: 'Migrating groups failed: Locked.' }))).not.toContain(
+      'Migrating groups failed',
+    );
   });
 });
 

@@ -9272,6 +9272,9 @@ export async function startHotSheetWebClient(
       void ticketGroupSettings.remove(group);
     },
     mergeSelected: ticketGroupSettings.openMergeSelected,
+    migrate: () => {
+      void ticketGroupSettings.migrate();
+    },
     removeSelected: () => {
       void ticketGroupSettings.removeSelected();
     },

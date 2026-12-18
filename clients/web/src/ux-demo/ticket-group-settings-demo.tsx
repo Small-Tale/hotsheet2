@@ -32,14 +32,33 @@ const group = (id: string, name: string, count: number, duplicate = false): Chec
   legacy: false,
   duplicate,
 });
+/** A legacy group: its stored name is its value (HS2-9KZSD4, HS2-9MDX5N). */
+const legacyGroup = (name: string, count: number): CheckoutGroupSummary => ({
+  id: name,
+  name,
+  count,
+  named: true,
+  legacy: true,
+  duplicate: false,
+});
 const LIST = [
   group('01M7P6A000', 'Launch readiness', 18),
   group('01M7P6B000', 'Design system', 7),
   group('01M7P6C000', 'Research', 3),
   group('01M7P6D000', 'Future work', 0),
 ];
+const LEGACY = [legacyGroup('Board drag', 4), legacyGroup('Search syntax', 2), ...LIST.slice(0, 2)];
 const STATES = {
   list: { label: 'Groups', groups: LIST },
+  // HS2-9MDX5N: legacy group names remain, so the notice offers Migrate Groups….
+  legacy: { label: 'Legacy Names', groups: LEGACY },
+  legacyOne: { label: 'One Legacy Name', groups: [legacyGroup('Board drag', 4), ...LIST.slice(0, 2)] },
+  legacyBusy: { label: 'Legacy Names, Migration Running', groups: LEGACY, busyGroups: ['Board drag', 'Search syntax'] },
+  legacyFailed: {
+    label: 'Legacy Names, Migration Failed',
+    groups: LEGACY,
+    migrationError: 'Migrating groups failed: the ticket store is locked by another writer.',
+  },
   duplicates: {
     label: 'Duplicate Names',
     groups: [
@@ -70,6 +89,7 @@ const STATES = {
     busyReason?: string;
     selected?: readonly string[];
     error?: string;
+    migrationError?: string;
   }
 >;
 type DemoState = keyof typeof STATES;
@@ -127,6 +147,7 @@ export function TicketGroupSettingsDemo() {
     busyGroups?: readonly string[];
     busyReason?: string;
     error?: string;
+    migrationError?: string;
   } = STATES[ticketGroupSettingsDemo.state.value];
   return (
     <>
@@ -136,6 +157,7 @@ export function TicketGroupSettingsDemo() {
           busyGroups={state.busyGroups}
           busyReason={state.busyReason}
           error={state.error}
+          migrationError={state.migrationError}
           selectedIds={ticketGroupSettingsDemo.selection.value.ids}
           menu={ticketGroupSettingsDemo.menu.value}
         />
@@ -195,6 +217,12 @@ function wireTicketGroupSettingsDemo(root: HTMLElement): () => void {
       },
       removeSelected: () => {
         report(`Delete Groups: asks once to confirm deleting ${names(ticketGroupSettingsDemo.selection.value.ids)}.`);
+      },
+      migrate: () => {
+        const legacy = shownGroups().filter((item) => item.legacy);
+        report(
+          `Migrate Groups: asks once to confirm, then gives ${legacy.map((item) => `“${item.name}”`).join(', ')} group ids.`,
+        );
       },
       chooseMergeDestination: (id) => {
         const dialog = ticketGroupSettingsDemo.merge.value;

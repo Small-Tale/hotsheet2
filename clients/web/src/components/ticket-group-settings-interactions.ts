@@ -13,6 +13,8 @@ export interface TicketGroupSettingsBindings {
   /** Merge Groups… and Delete Groups… act on the page's selection (HS2-4RBNTY). */
   mergeSelected(): void;
   removeSelected(): void;
+  /** Migrate Groups… in the legacy-group notice (HS2-9MDX5N). */
+  migrate(): void;
   chooseMergeDestination(group: string): void;
   submitMerge(): void;
   cancelMerge(): void;
@@ -25,7 +27,7 @@ function groupOf(target: Element): string | undefined {
 
 /**
  * Wire Project Settings › Ticket groups (HS2-GXKX1Q): the toolbar's New group, the selection menu's
- * commands (HS2-CK4088, HS2-4RBNTY), and the Merge dialog. Row selection and opening the menu are the
+ * commands (HS2-CK4088, HS2-4RBNTY), the legacy-group notice's Migrate Groups… (HS2-9MDX5N), and the Merge dialog. Row selection and opening the menu are the
  * shared `wireSettingsSelection`. Shared by the app and its UX demo; returns a disposer.
  */
 export function wireTicketGroupSettings(root: HTMLElement, bindings: TicketGroupSettingsBindings): () => void {
@@ -63,6 +65,11 @@ export function wireTicketGroupSettings(root: HTMLElement, bindings: TicketGroup
   lifetime.add(
     delegate(root, 'click', TICKET_GROUP_SETTINGS_ACTIONS.deleteSelectedGroups.selector, () => {
       bindings.removeSelected();
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', TICKET_GROUP_SETTINGS_ACTIONS.migrateSettingsGroups.selector, () => {
+      bindings.migrate();
     }),
   );
   lifetime.add(

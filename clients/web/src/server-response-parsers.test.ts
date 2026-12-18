@@ -22,6 +22,7 @@ import {
   parseGitHubAuthStatus,
   parseGroupCreate,
   parseGroupList,
+  parseGroupMigrate,
   parseGroupRename,
   parseGroupUngroup,
   parseGuidanceBatchReview,
@@ -586,6 +587,12 @@ describe('server response parsers (HS2-34P6XY)', () => {
     expect(parseTrashPurge(kept)).toEqual(kept);
     expect(parseGroupRename({ name: 'Board', updated: 2 })).toEqual({ name: 'Board', updated: 2 });
     expect(parseGroupUngroup({ updated: 2 })).toEqual({ updated: 2 });
+    // HS2-9MDX5N: Migrate Groups… reads the server's counts and drops anything else.
+    expect(parseGroupMigrate({ created: 2, reused: 1, updated: 4, extra: true })).toStrictEqual({
+      created: 2,
+      reused: 1,
+      updated: 4,
+    });
     // A server before the registry (HS2-9KZSD4) lists names only: each reads as a legacy group.
     expect(parseGroupList({ groups: [{ name: 'Board', count: 2 }] })).toEqual({
       registry: false,
@@ -665,6 +672,8 @@ describe('server response parsers (HS2-34P6XY)', () => {
     ['trash purge', () => parseTrashPurge({ purged: 0, tickets: [], unavailable: {} })],
     ['group rename', () => parseGroupRename({ name: 'Board', updated: '2' })],
     ['group ungroup', () => parseGroupUngroup({})],
+    ['group migrate', () => parseGroupMigrate({ created: 1, reused: 0 })],
+    ['group migrate', () => parseGroupMigrate({ created: '1', reused: 0, updated: 0 })],
     ['group list', () => parseGroupList({ groups: [{ name: 'Board' }] })],
     ['group list', () => parseGroupList({ groups: [{ id: 7, name: 'Board', count: 1 }] })],
     ['group list', () => parseGroupList({ groups: [{ id: 'X', name: 'Board', count: 1, duplicate: 'yes' }] })],

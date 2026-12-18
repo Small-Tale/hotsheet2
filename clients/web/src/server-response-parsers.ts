@@ -535,6 +535,19 @@ export const parseGroupDelete: ResponseParser<{ name: string; updated: number }>
   return body as { name: string; updated: number };
 };
 
+/** `POST /checkouts/{reference}/groups/migrate` (HS2-9KZSD4, HS2-9MDX5N): registry entries created or reused and tickets rewritten. */
+export interface GroupMigrateResult {
+  created: number;
+  reused: number;
+  updated: number;
+}
+export const parseGroupMigrate: ResponseParser<GroupMigrateResult> = (value) => {
+  const body = record(value, 'group migrate');
+  if (typeof body.created !== 'number' || typeof body.reused !== 'number' || typeof body.updated !== 'number')
+    invalid('group migrate');
+  return { created: body.created, reused: body.reused, updated: body.updated };
+};
+
 /* ---- Declarative DTO shapes (HS2-E0AG5E) -------------------------------------------------
  * Each shape names the fields callers rely on. Required fields must have the stated type;
  * optional fields may be absent or `null` (the Rust DTOs serialize `Option::None` as `null`

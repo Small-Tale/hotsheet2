@@ -35,6 +35,7 @@ function setup(list: CheckoutGroupSummary[] = [launch, design, future, legacy]) 
     allCheckoutGroups: vi.fn(() => Promise.resolve({ registry: true, groups: list })),
     mergeCheckoutGroups: vi.fn(() => Promise.resolve({ id: design.id, name: design.name, updated: 18 })),
     deleteCheckoutGroup: vi.fn(() => Promise.resolve({ name: launch.name, updated: 18 })),
+    migrateCheckoutGroups: vi.fn(() => Promise.resolve({ created: 1, reused: 0, updated: 1 })),
   };
   let selected: readonly string[] = [];
   const dependencies = {
@@ -336,5 +337,113 @@ describe('Ticket groups batch actions (HS2-4RBNTY)', () => {
     await controller.removeSelected();
     expect(dependencies.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Delete “Future work”?' }));
     expect(dependencies.showToast).toHaveBeenLastCalledWith('Deleted “Future work”.');
+  });
+});
+
+describe('Ticket groups Migrate Groups… (HS2-9MDX5N)', () => {
+  const second = group('Board', 'Board', 3, { legacy: true });
+
+  it('migrates every legacy group after one confirmation, with the banner up, then re-reads', async () => {
+    const { api, dependencies, controller } = setup([launch, legacy, second]);
+    await controller.refresh();
+    dependencies.confirm.mockResolvedValueOnce(false);
+    await controller.migrate();
+    expect(dependencies.confirm).toHaveBeenCalledWith({
+      title: 'Migrate 2 groups?',
+      message: '“Old name”, “Board” get group ids, and 4 tickets are updated to use them. Tickets keep their groups.',
+      confirmLabel: 'Migrate Groups',
+    });
+    expect(api.migrateCheckoutGroups).not.toHaveBeenCalled();
+
+    const answer = deferred<{ created: number; reused: number; updated: number }>();
+    api.migrateCheckoutGroups.mockReturnValueOnce(answer.promise);
+    const running = controller.migrate();
+    await vi.waitFor(() => {
+      expect(api.migrateCheckoutGroups).toHaveBeenCalledWith('project');
+    });
+    expect(ticketGroupOperation.value).toEqual({
+      projectId: 'project',
+      projectName: 'Project',
+      groupIds: [legacy.id, second.id],
+      title: 'Migrating groups',
+    });
+    const reads = api.allCheckoutGroups.mock.calls.length;
+    answer.resolve({ created: 1, reused: 1, updated: 4 });
+    await running;
+    expect(ticketGroupOperation.value).toBeUndefined();
+    expect(dependencies.showToast).toHaveBeenLastCalledWith('Migrated 2 groups; 4 tickets updated.');
+    expect(api.allCheckoutGroups.mock.calls.length).toBe(reads + 1);
+    expect(dependencies.refreshTicketGroups).toHaveBeenCalled();
+    expect(dependencies.refreshProject).toHaveBeenCalled();
+  });
+
+  it('names one legacy group, and one with no tickets, in the question', async () => {
+    const { dependencies, controller } = setup([launch, legacy]);
+    await controller.refresh();
+    await controller.migrate();
+    expect(dependencies.confirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        title: 'Migrate “Old name”?',
+        message: '“Old name” gets a group id, and 1 ticket is updated to use it. Tickets keep their groups.',
+      }),
+    );
+    expect(dependencies.showToast).toHaveBeenLastCalledWith('Migrated 1 group; 1 ticket updated.');
+    const empty = setup([group('Idle', 'Idle', 0, { legacy: true })]);
+    empty.api.migrateCheckoutGroups.mockResolvedValueOnce({ created: 0, reused: 0, updated: 0 });
+    await empty.controller.refresh();
+    await empty.controller.migrate();
+    expect(empty.dependencies.confirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: '“Idle” gets a group id. Tickets keep their groups.' }),
+    );
+    expect(empty.dependencies.showToast).toHaveBeenLastCalledWith('No groups needed migrating.');
+  });
+
+  it('keeps a failure beside the notice after the re-read, and clears it on the next attempt', async () => {
+    const { api, dependencies, controller } = setup([launch, legacy]);
+    await controller.refresh();
+    api.migrateCheckoutGroups.mockRejectedValueOnce(new Error('The store is locked.'));
+    await controller.migrate();
+    expect(dependencies.showToast).toHaveBeenLastCalledWith('Migrating groups failed: The store is locked.');
+    expect(ticketGroupSettingsByProject.value.project).toEqual({
+      groups: [launch, legacy],
+      migrationError: 'Migrating groups failed: The store is locked.',
+    });
+    // The next attempt clears the failure before it runs; a successful re-read keeps it cleared.
+    const answer = deferred<{ created: number; reused: number; updated: number }>();
+    api.migrateCheckoutGroups.mockReturnValueOnce(answer.promise);
+    const running = controller.migrate();
+    await vi.waitFor(() => {
+      expect(ticketGroupSettingsByProject.value.project?.migrationError).toBeUndefined();
+    });
+    answer.resolve({ created: 1, reused: 0, updated: 1 });
+    await running;
+    expect(ticketGroupSettingsByProject.value.project?.migrationError).toBeUndefined();
+  });
+
+  it('does nothing without legacy groups, without a project, or while a group change runs', async () => {
+    const plain = setup([launch, design]);
+    await plain.controller.refresh();
+    await plain.controller.migrate();
+    expect(plain.dependencies.confirm).not.toHaveBeenCalled();
+
+    const { api, dependencies, controller } = setup([launch, legacy]);
+    await controller.refresh();
+    ticketGroupOperation.value = { projectId: 'other', groupIds: [], title: 'Deleting Alpha' };
+    await controller.migrate();
+    expect(dependencies.confirm).not.toHaveBeenCalled();
+    // A change that starts while the question is open wins; the migration does not start.
+    ticketGroupOperation.value = undefined;
+    dependencies.confirm.mockImplementationOnce(() => {
+      ticketGroupOperation.value = { projectId: 'other', groupIds: [], title: 'Deleting Alpha' };
+      return Promise.resolve(true);
+    });
+    await controller.migrate();
+    expect(api.migrateCheckoutGroups).not.toHaveBeenCalled();
+
+    const none = setup([legacy]);
+    none.dependencies.project = () => undefined as unknown as Project;
+    const detached = createTicketGroupSettingsController(none.dependencies);
+    await detached.migrate();
+    expect(none.dependencies.confirm).not.toHaveBeenCalled();
   });
 });

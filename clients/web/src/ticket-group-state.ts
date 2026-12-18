@@ -147,6 +147,8 @@ export function ticketGroupSearchNames(tickets: readonly { group?: string | null
 export interface TicketGroupSettingsState {
   groups?: readonly CheckoutGroupSummary[];
   error?: string;
+  /** Why the last legacy-group migration failed, kept beside the Migrate action until the next try (HS2-9MDX5N). */
+  migrationError?: string;
 }
 export const ticketGroupSettingsByProject = signal<Readonly<Partial<Record<string, TicketGroupSettingsState>>>>({});
 

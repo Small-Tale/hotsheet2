@@ -89,6 +89,7 @@ import {
   parseGroupCreate,
   parseGroupDelete,
   parseGroupList,
+  parseGroupMigrate,
   parseGroupRename,
   parseGroupUngroup,
   parseGuidanceBatchReview,
@@ -3659,6 +3660,12 @@ export class Api {
     this.parsed(parseGroupUngroup, `/checkouts/${encodeURIComponent(checkout)}/groups/ungroup`, {
       method: 'POST',
       body: JSON.stringify({ group }),
+    });
+  /** Give every legacy group name a registry id and rewrite its members; idempotent (HS2-9KZSD4, HS2-9MDX5N). */
+  migrateCheckoutGroups = (checkout: string) =>
+    this.parsed(parseGroupMigrate, `/checkouts/${encodeURIComponent(checkout)}/groups/migrate`, {
+      method: 'POST',
+      body: '{}',
     });
   /** Move every member of `from` into `into`, as when merging duplicate groups (HS2-9KZSD4). */
   mergeCheckoutGroups = (checkout: string, from: string, into: string, removeSource = false) =>

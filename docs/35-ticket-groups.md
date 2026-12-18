@@ -110,7 +110,9 @@ refused; changing only the casing of a group's own name is allowed.
 [19-format-compatibility.md](19-format-compatibility.md) §19.1: reads never migrate on
 their own. It creates one registry entry per distinct legacy name key, reusing an existing
 entry with that key, and rewrites every ticket that still stores the name, Trash included,
-in one write and one commit per store. A rerun finds nothing and changes nothing.
+in one write and one commit per store. A rerun finds nothing and changes nothing. In the app,
+Project Settings › Ticket groups offers the same migration while legacy names remain
+(§35.5.1, HS2-9MDX5N).
 
 ## 35.3 Rendering (HS2-WZ3JGZ, HS2-HV8S4Y)
 
@@ -297,7 +299,8 @@ New Group and enforces unique names; it is a registry edit by id, and it also na
 placeholder group. A group flagged as a duplicate also offers **Merge Duplicate Groups**
 (Lucide `merge`), which moves every other group with the same name into this one. These
 actions go through the server so they also reach members that the current view has not
-loaded. Migration has no graphical entry point; it is headless (§35.2).
+loaded. Ticket group headers offer no migration; it runs from Project Settings › Ticket
+groups (§35.5.1, HS2-9MDX5N) or headless (§35.2).
 
 The overflow button is Kerf's `ListHeader` `overflowAction` (shipped as
 `KF-X2MRCT`), following Kerf's Lists and selection convention: a collapsible
@@ -369,6 +372,21 @@ running project ("Deleting _n_ groups in _project_…") with "Group merges and d
 project wait until it finishes." An enabled entry never silently does nothing. Afterwards a toast reports the
 result or the failure, and the settings list, the ticket views' group summaries, and the
 tickets are read again. The page also rereads when another client changes the registry.
+
+**Legacy group names (HS2-9MDX5N).** While the list includes a legacy group (§35.2), a Kerf
+`StateBanner` (info tone, Lucide `folder-sync`) sits above the rows: "“_name_” still uses
+a stored name" or "_n_ groups still use stored names", with "Migrating gives each one a
+group id, so it can be renamed and merged like any other group. Tickets keep their groups."
+Its **Migrate Groups…** pill asks first in the shared confirmation ("Migrate _n_ groups?" or
+"Migrate “_name_”?", naming the groups and how many tickets are updated; confirm label
+**Migrate Groups**), then runs `POST /checkouts/{reference}/groups/migrate` as a group
+change: the legacy rows are busy, the shell banner says "Migrating groups…", and the one
+group change at a time rule applies (while any change runs, the pill stays in place,
+disabled, and the notice adds the wait reason). A toast reports "Migrated _n_ groups; _m_
+tickets updated." The list, the ticket views' group summaries, and the tickets are read
+again, and the notice is gone once no legacy group is listed. A failure is toasted and also
+kept as an alert line below the notice until the next attempt; because the migration is
+idempotent, a rerun finishes what an interrupted one left. There is no app-wide banner.
 The server rewrites each source's members in one write and reports no progress while it
 runs, so the ring is indeterminate; a durable job with counted progress and per-source
 retry is a follow-up.
