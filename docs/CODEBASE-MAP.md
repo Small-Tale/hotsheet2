@@ -41,6 +41,11 @@ and its sibling tests, with headless commands in the same CLI module (HS2-CAJY7Q
 The bounded registry serializes atomic writes and gives replacements fresh generations;
 automatic host billing refresh remains unfinished.
 
+Jira write-behind recovery: `crates/hotsheet-server/src/provider_write_behind.rs` owns the
+idempotent list, retry and discard routes; `crates/hotsheet-cli/src/dispatch/provider_outbox.rs`
+(`provider-outbox`) and the `hotsheet_provider_outbox` tool in `crates/hotsheet-mcp/src/lib.rs`
+call them on the running host (HS2-FGM2K4).
+
 Explicit OpenAI API billing uses `crates/hotsheet-cli/src/dispatch/provider_billing.rs`
 for the machine credential namespace and `crates/hotsheet-aitools/src/openai_billing/`
 for fixed-host Admin request construction and sanitized results (HS2-GBRC9J).

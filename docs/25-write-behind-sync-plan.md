@@ -317,7 +317,13 @@ removed. A never-sent edit can be discarded while Jira is offline. The web
 client submits eligible single and homogeneous batch Jira field edits with stable
 operation IDs, keeps the provisional ticket visible, and shows pending counts and
 states in ticket rows and the inspector. The inspector offers retry and discard
-when those transitions are available. Other providers and non-field Jira edits
+when those transitions are available. `hotsheet-cli provider-outbox` and the
+`hotsheet_provider_outbox` MCP tool call the same routes on the running host for
+headless recovery (HS2-FGM2K4). Retry and discard are idempotent for every caller:
+retrying an operation that is already pending or confirmed, or discarding one that is
+already discarded or confirmed, returns its unchanged status without a Jira request.
+Retrying a discarded operation is refused, so a withdrawn edit is never resent. A
+server without the outbox refuses all three routes with `write_behind_unavailable`. Other providers and non-field Jira edits
 remain synchronous.
 
 ### Settled outbox retention (HS2-X5AJ7M)

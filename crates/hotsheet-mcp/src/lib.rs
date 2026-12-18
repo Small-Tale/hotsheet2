@@ -179,6 +179,15 @@ fn base_tools_list() -> Value {
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
+            "name": "hotsheet_provider_outbox",
+            "description": "List, retry, or discard queued Jira write-behind edits for one connection through the running Hot Sheet host, the same routes the web inspector uses (`hotsheet-cli provider-outbox`). retry requeues a needs_attention operation; discard withdraws one that is not being sent, and after an attempted send the host reads Jira first and marks an applied edit confirmed. Both are idempotent: repeating either, or calling it after Jira confirmed the edit, returns the unchanged status. Retrying a discarded operation is refused; queue the edit again instead.",
+            "inputSchema": { "type": "object", "properties": {
+                "connection": str_prop("Jira connection id"),
+                "action": { "type": "string", "enum": ["list", "retry", "discard"], "description": "list pending and recent operations, retry one, or discard one" },
+                "operation_id": str_prop("operation id from list; required for retry and discard")
+            }, "required": ["connection", "action"], "additionalProperties": false }
+        },
+        {
             "name": "hotsheet_providers",
             "description": "List configured ticket-provider connections and their structured capabilities.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -1008,6 +1017,7 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 .map_err(be_msg)?;
             Ok(value.get("ticket").cloned().unwrap_or(value))
         }
+        "hotsheet_provider_outbox" => provider_outbox(args, backend),
         "hotsheet_providers" => backend.get("/providers", &[]).map_err(be_msg),
         "hotsheet_confidence_report" => {
             if args
@@ -1569,6 +1579,44 @@ fn query_pairs(args: &Value) -> Vec<(String, String)> {
         }
     }
     pairs
+}
+
+/// HS2-FGM2K4: the Jira write-behind operation controls over the host's
+/// `/providers/{connection}/outbox` routes. The routes own idempotency.
+fn provider_outbox(args: &Value, backend: &dyn Backend) -> Result<Value, String> {
+    let connection = arg_str(args, "connection")?;
+    let base = format!(
+        "/providers/{}/outbox",
+        encode_checkout_reference(&connection)
+    );
+    let operation = || {
+        arg_str(args, "operation_id")
+            .map(|operation| format!("{base}/{}", encode_checkout_reference(&operation)))
+    };
+    match arg_str(args, "action")?.as_str() {
+        "list" => backend.get(&base, &[]),
+        "retry" => backend.send("POST", &operation()?, &json!({})),
+        "discard" => backend.send("DELETE", &operation()?, &json!({})),
+        other => {
+            return Err(format!(
+                "action must be list, retry, or discard, not '{other}'"
+            ));
+        }
+    }
+    .map_err(be_msg)
+}
+
+/// Whether `path` is a `/providers/{connection}/outbox[/{operation}]` route (HS2-FGM2K4).
+fn is_provider_outbox_path(path: &str) -> bool {
+    path.strip_prefix("/providers/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(connection, rest)| {
+            !connection.is_empty()
+                && (rest == "outbox"
+                    || rest
+                        .strip_prefix("outbox/")
+                        .is_some_and(|operation| !operation.is_empty() && !operation.contains('/')))
+        })
 }
 
 fn arg_str(args: &Value, key: &str) -> Result<String, String> {
@@ -3313,6 +3361,9 @@ mod core_backend {
                 let settings = Settings::with_global_home(self.store.root(), self.machine_home());
                 return feature_tools::read(&settings);
             }
+            if crate::is_provider_outbox_path(path) {
+                return self.forward_outbox("GET", path, &Value::Null);
+            }
             if let Some(result) = crate::job_tools::local_request(
                 &self.checkout_registry,
                 "GET",
@@ -3834,6 +3885,9 @@ mod core_backend {
                 let settings = Settings::with_global_home(self.store.root(), &home);
                 return feature_tools::write(&settings, &home, body);
             }
+            if crate::is_provider_outbox_path(path) {
+                return self.forward_outbox(method, path, body);
+            }
             let watch = (!path.starts_with("/checkouts/")
                 && provider_ticket_suffix(path).is_none())
             .then(|| Watch::before(&hotsheet_home(), self.store.root()))
@@ -3847,6 +3901,37 @@ mod core_backend {
     }
 
     impl CoreBackend {
+        /// HS2-FGM2K4: Jira write-behind lives in the running host (its outbox, dispatcher
+        /// and discard read-back), so a serverless call is forwarded to the host serving this
+        /// store, the same discovery `hotsheet-cli provider-outbox` uses. With no host, or a
+        /// library caller that did not opt in to host discovery, the call is refused.
+        fn forward_outbox(
+            &self,
+            method: &str,
+            path: &str,
+            body: &Value,
+        ) -> Result<Value, BackendError> {
+            let unavailable = || BackendError {
+                status: Some(503),
+                message: "Jira write-behind operations need a running Hot Sheet host; open the \
+                          Hot Sheet app or run `hotsheet-cli serve`"
+                    .into(),
+            };
+            let home = self.host_sync_home.as_ref().ok_or_else(unavailable)?;
+            let instance = hotsheet_remotes::local_host::discover_local_host(
+                self.store.root(),
+                home,
+                hotsheet_remotes::local_host::HostScope::Project,
+            )
+            .map_err(|_| unavailable())?;
+            let host = crate::HttpBackend::new(instance.url, instance.secret.into_inner());
+            if method == "GET" {
+                host.get(path, &[])
+            } else {
+                host.send(method, path, body)
+            }
+        }
+
         /// The serverless counterpart of `POST /checkouts/{reference}/corrupt-tickets/
         /// repair-attachment-names` (HS2-39CT3J): the same shared store decision on each of
         /// the checkout's linked Git sources, in order.
@@ -6516,6 +6601,66 @@ mod tests {
                 .unwrap_err()
                 .contains("needs a running Hot Sheet host")
         );
+    }
+
+    #[test]
+    fn hs2_fgm2k4_outbox_tool_calls_the_inspector_routes() {
+        let backend = FakeBackend::default();
+        for (action, operation) in [
+            ("list", None),
+            ("retry", Some("v2:1:a/b")),
+            ("discard", Some("op")),
+        ] {
+            let mut args = json!({"connection":"jira eng","action":action});
+            if let Some(operation) = operation {
+                args["operation_id"] = operation.into();
+            }
+            dispatch("hotsheet_provider_outbox", &args, &backend).unwrap();
+        }
+        assert_eq!(
+            backend.calls.into_inner(),
+            [
+                "GET /providers/jira%20eng/outbox []",
+                "POST /providers/jira%20eng/outbox/v2%3A1%3Aa%2Fb {}",
+                "DELETE /providers/jira%20eng/outbox/op {}",
+            ]
+        );
+        let backend = FakeBackend::default();
+        for args in [
+            json!({"connection":"jira","action":"retry"}),
+            json!({"connection":"jira","action":"resend","operation_id":"op"}),
+            json!({"action":"list"}),
+        ] {
+            assert!(
+                dispatch("hotsheet_provider_outbox", &args, &backend).is_err(),
+                "{args}"
+            );
+        }
+        assert!(backend.calls.into_inner().is_empty());
+    }
+
+    #[test]
+    fn hs2_fgm2k4_serverless_outbox_needs_a_running_host() {
+        let (_dir, offline) = core();
+        for args in [
+            json!({"connection":"jira","action":"list"}),
+            json!({"connection":"jira","action":"retry","operation_id":"op"}),
+            json!({"connection":"jira","action":"discard","operation_id":"op"}),
+        ] {
+            let error = dispatch("hotsheet_provider_outbox", &args, &offline).unwrap_err();
+            assert!(error.contains("need a running Hot Sheet host"), "{error}");
+        }
+        assert!(is_provider_outbox_path("/providers/jira/outbox"));
+        assert!(is_provider_outbox_path("/providers/jira/outbox/op%2F1"));
+        for path in [
+            "/providers//outbox",
+            "/providers/jira/outbox/",
+            "/providers/jira/outbox/a/b",
+            "/providers/jira/tickets/outbox",
+            "/providers/jira/outboxes",
+        ] {
+            assert!(!is_provider_outbox_path(path), "{path}");
+        }
     }
 
     #[test]

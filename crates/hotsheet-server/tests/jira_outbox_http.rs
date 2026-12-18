@@ -1597,3 +1597,144 @@ fn isolated_state(
     let home = store.root().join("machine-home");
     Ok(AppState::new(store, secret)?.with_machine_home(home))
 }
+
+// ---- HS2-FGM2K4: idempotent retry and discard for headless callers ----
+
+async fn operation_call(
+    server: &axum::Router,
+    method: &str,
+    operation: &str,
+) -> (StatusCode, Value) {
+    let response = server
+        .clone()
+        .oneshot(request(
+            method,
+            &format!("/providers/{CONNECTION}/outbox/{operation}"),
+            None,
+        ))
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+fn jira_calls(fake: &FakeJira) -> usize {
+    fake.requests.lock().unwrap().len()
+}
+
+fn jira_writes(fake: &FakeJira) -> usize {
+    fake.requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(method, _)| method == "PUT")
+        .count()
+}
+
+#[tokio::test]
+async fn repeated_retry_and_discard_keep_one_outcome_hs2_fgm2k4() {
+    let dir = tempfile::tempdir().unwrap();
+    FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let fake = Arc::new(FakeJira::default());
+    let state = outbox_state(dir.path(), &fake);
+    let server = app(state.clone());
+    let (status, _) = queue(&server, json!([edit("again", "Delivered once")])).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    fake.reject_once.store(true, Ordering::SeqCst);
+    assert_eq!(dispatch_jira_at(&state, 100).await.unwrap(), 1);
+
+    // Repeated retry: the first requeues the attention row, the second changes nothing.
+    let (status, first) = operation_call(&server, "POST", "again").await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["state"], "queued", "{first}");
+    let calls = jira_calls(&fake);
+    let (status, second) = operation_call(&server, "POST", "again").await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(
+        second, first,
+        "a repeated retry reports the same queued row"
+    );
+    assert_eq!(
+        jira_calls(&fake),
+        calls,
+        "a repeated retry never reaches Jira"
+    );
+    assert_eq!(dispatch_jira_at(&state, 101).await.unwrap(), 1);
+    assert_eq!(*fake.title.lock().unwrap(), "Delivered once");
+
+    // Retry after success, then discard after success: both report the confirmed row.
+    let writes = jira_writes(&fake);
+    let calls = jira_calls(&fake);
+    for method in ["POST", "DELETE", "POST"] {
+        let (status, settled) = operation_call(&server, method, "again").await;
+        assert_eq!(status, StatusCode::OK, "{method} {settled}");
+        assert_eq!(settled["state"], "confirmed", "{method} {settled}");
+    }
+    assert_eq!(jira_calls(&fake), calls, "settled rows need no Jira read");
+    assert_eq!(dispatch_jira_at(&state, 102).await.unwrap(), 0);
+    assert_eq!(
+        jira_writes(&fake),
+        writes,
+        "nothing was resent after success"
+    );
+
+    // Discard, discard again, then retry: the edit stays withdrawn and never reaches Jira.
+    let (status, _) = queue(&server, json!([edit("withdrawn", "Never sent")])).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let (status, discarded) = operation_call(&server, "DELETE", "withdrawn").await;
+    assert_eq!(status, StatusCode::OK, "{discarded}");
+    assert_eq!(discarded["state"], "discarded", "{discarded}");
+    let (status, repeated) = operation_call(&server, "DELETE", "withdrawn").await;
+    assert_eq!(status, StatusCode::OK, "{repeated}");
+    assert_eq!(repeated, discarded);
+    let (status, refused) = operation_call(&server, "POST", "withdrawn").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert!(
+        refused["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("discarded")),
+        "{refused}"
+    );
+    assert_eq!(dispatch_jira_at(&state, 103).await.unwrap(), 0);
+    assert_eq!(*fake.title.lock().unwrap(), "Delivered once");
+    assert_eq!(jira_writes(&fake), writes);
+
+    // An unknown operation is still a 404, not a silent success.
+    assert_eq!(
+        operation_call(&server, "POST", "missing").await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn disabled_write_behind_refuses_outbox_controls_with_a_typed_code_hs2_fgm2k4() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let state = isolated_state(store, SECRET.into())
+        .unwrap()
+        .with_ticket_provider(Arc::new(provider(Arc::new(FakeJira::default()))));
+    let server = app(state);
+    for method in ["POST", "DELETE"] {
+        let (status, body) = operation_call(&server, method, "any").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["code"], "write_behind_unavailable", "{body}");
+        assert!(
+            body["error"]
+                .as_str()
+                .is_some_and(|error| error.contains("HOTSHEET_JIRA_WRITE_BEHIND=1")),
+            "{body}"
+        );
+    }
+    let response = server
+        .oneshot(request(
+            "GET",
+            &format!("/providers/{CONNECTION}/outbox"),
+            None,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = json_body(response).await;
+    assert_eq!(body["code"], "write_behind_unavailable", "{body}");
+}

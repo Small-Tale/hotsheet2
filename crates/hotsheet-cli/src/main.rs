@@ -408,6 +408,18 @@ enum Cmd {
         #[arg(long)]
         expected_token: Option<String>,
     },
+    /// List, retry, or discard queued Jira write-behind edits through the running host
+    /// (HS2-FGM2K4). Retry and discard are idempotent.
+    #[command(display_order = root_help::PROVIDERS)]
+    ProviderOutbox {
+        /// Jira connection id.
+        connection: String,
+        /// Print the host's JSON instead of one line per operation.
+        #[arg(long, global = true)]
+        json: bool,
+        #[command(subcommand)]
+        cmd: dispatch::provider_outbox::ProviderOutboxCmd,
+    },
     /// Print a ticket's file by slug or ULID.
     #[command(display_order = root_help::TICKETS)]
     Show { id: String },

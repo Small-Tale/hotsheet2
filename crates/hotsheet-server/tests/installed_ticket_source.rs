@@ -47,6 +47,8 @@ mod hosted_page;
 mod hosted_update;
 #[path = "installed_ticket_source/jira_create.rs"]
 mod jira_create;
+#[path = "installed_ticket_source/jira_outbox_headless.rs"]
+mod jira_outbox_headless;
 #[path = "installed_ticket_source/jira_overlay.rs"]
 mod jira_overlay;
 #[path = "installed_ticket_source/note_append.rs"]

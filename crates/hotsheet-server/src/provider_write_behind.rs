@@ -58,15 +58,14 @@ pub(super) async fn list_jira_operations(
 ) -> Result<Json<Vec<OutboxStatus>>, ApiError> {
     let provider = provider_for(&state, &connection_id)?;
     if !provider.descriptor().capabilities.write_behind {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::write_behind_unavailable(
             "write-behind is unavailable for this connection",
         ));
     }
     let outbox = state
         .jira_outbox
         .as_ref()
-        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "write-behind is disabled"))?;
+        .ok_or_else(write_behind_disabled)?;
     let operations = outbox
         .lock_or_recover()
         .recent_for_connection(&connection_id, 1_000)
@@ -84,13 +83,30 @@ pub(super) async fn retry_jira_operation(
     let outbox = state
         .jira_outbox
         .as_ref()
-        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "write-behind is disabled"))?;
+        .ok_or_else(write_behind_disabled)?;
     let mut guard = outbox.lock_or_recover();
     let current = guard
         .get(&operation_id)
         .map_err(outbox_error)?
         .filter(|operation| operation.connection_id == connection_id)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such operation"))?;
+    // HS2-FGM2K4: retry is idempotent for every caller (inspector, `hotsheet-cli
+    // provider-outbox`, `hotsheet_provider_outbox`). An operation that is already pending
+    // or already confirmed answers with its unchanged status; a discarded one stays
+    // discarded, because reviving it would resend an edit the user withdrew.
+    match current.dispatch_state {
+        DispatchState::NeedsAttention => {}
+        DispatchState::Discarded => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "discarded operations cannot be retried; queue the edit again",
+            ));
+        }
+        DispatchState::Queued
+        | DispatchState::Sending
+        | DispatchState::RateLimited
+        | DispatchState::Confirmed => return Ok(Json(OutboxStatus::from(current))),
+    }
     guard.retry(&operation_id).map_err(outbox_error)?;
     let result = OutboxStatus::from(
         guard
@@ -112,18 +128,26 @@ pub(super) async fn discard_jira_operation(
     let outbox = state
         .jira_outbox
         .as_ref()
-        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "write-behind is disabled"))?;
+        .ok_or_else(write_behind_disabled)?;
     let current = outbox
         .lock_or_recover()
         .get(&operation_id)
         .map_err(outbox_error)?
         .filter(|operation| operation.connection_id == connection_id)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such operation"))?;
-    if current.dispatch_state == DispatchState::Sending {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "sending operations cannot be discarded",
-        ));
+    match current.dispatch_state {
+        DispatchState::Sending => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "sending operations cannot be discarded",
+            ));
+        }
+        // HS2-FGM2K4: a repeated discard, or one after Jira confirmed the edit, answers
+        // with the settled status unchanged and makes no Jira read.
+        DispatchState::Discarded | DispatchState::Confirmed => {
+            return Ok(Json(OutboxStatus::from(current)));
+        }
+        DispatchState::Queued | DispatchState::RateLimited | DispatchState::NeedsAttention => {}
     }
     // An operation never claimed by the dispatcher cannot have reached Jira. Once
     // a send was attempted, read back before discarding because a timeout may
@@ -587,6 +611,14 @@ fn outbox_error(error: OutboxError) -> ApiError {
         }
     };
     ApiError::new(status, error.to_string())
+}
+
+/// HS2-FGM2K4: a server started without `HOTSHEET_JIRA_WRITE_BEHIND=1` has no outbox. The typed
+/// code lets headless callers tell this refusal from an operation conflict.
+fn write_behind_disabled() -> ApiError {
+    ApiError::write_behind_unavailable(
+        "write-behind is disabled; start the Hot Sheet server with HOTSHEET_JIRA_WRITE_BEHIND=1",
+    )
 }
 
 fn internal_json_error(error: serde_json::Error) -> ApiError {

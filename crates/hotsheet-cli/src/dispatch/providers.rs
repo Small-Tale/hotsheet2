@@ -242,6 +242,11 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             id,
             note_id,
         } => cmd_provider_delete_note(path, &connection, &id, &note_id),
+        Cmd::ProviderOutbox {
+            connection,
+            json,
+            cmd,
+        } => super::provider_outbox::run(path, &connection, json, cmd),
         Cmd::ProviderCopy {
             id,
             to,
