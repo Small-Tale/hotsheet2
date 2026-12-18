@@ -799,7 +799,9 @@ same targeted rerun rule.
   idempotence); drive the `hotsheet_*` MCP tools via a test MCP client.
 
 For a local macOS `LEAK` marker, record `cargo nextest --version` and repeat the
-affected test with retries off. Versions before 0.9.145 can let a concurrently
+affected test with retries off. `scripts/check.sh` logs the runner version and
+records it in the receipt's `nextest` field whenever it runs a nextest stage
+(HS2-9RG6X7). Versions before 0.9.145 can let a concurrently
 spawned sibling inherit the target test's capture pipe. Nextest then attributes
 the still-open pipe to the exiting test, even when that test starts no child.
 Recheck with 0.9.145 or newer and inspect any remaining marker for a process

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,6 +13,9 @@ import {
   inspectTimings,
   instrumentedCommand,
   macosSaverStages,
+  NEXTEST_LEAK_FIX_VERSION,
+  nextestVersionCheck,
+  parseNextestVersion,
   parseToolVersion,
   performanceStages,
   prepare,
@@ -79,6 +82,88 @@ test('HS2-RS0FFT tool versions exclude changing login-shell session messages', R
   assert.equal(parseToolVersion('node --version', 'Restored session: another time\nv22.23.2\n'), 'v22.23.2');
   assert.throws(() => parseToolVersion('cargo --version', 'no version'), /unavailable/);
 });
+test('HS2-9RG6X7 nextest version check warns below the capture-pipe fix and on missing or unreadable output', ROOT_TEST_OPTIONS, () => {
+  assert.equal(NEXTEST_LEAK_FIX_VERSION, '0.9.145');
+  const run = (stdout) => nextestVersionCheck({ status: 0, stdout });
+  assert.equal(
+    parseNextestVersion('Restored session: synthetic\ncargo-nextest 0.9.151 (abc123 2026-11-01)\nrelease: 0.9.151\n'),
+    '0.9.151',
+  );
+  // Older: patch, minor and major orderings compare numerically, not as text.
+  for (const older of ['0.9.114', '0.9.99', '0.8.200']) {
+    const check = run(`cargo-nextest ${older}\n`);
+    assert.equal(check.version, older);
+    assert.ok(check.warning.startsWith(`cargo-nextest ${older} is below 0.9.145;`), check.warning);
+  }
+  // Equal and newer are known good.
+  for (const good of ['0.9.145', '0.9.151', '0.10.0', '1.0.0'])
+    assert.deepEqual(run(`cargo-nextest ${good} (synthetic)\n`), { version: good, warning: null });
+  // Missing binary: spawn error, or cargo's "no such command" exit.
+  for (const probe of [
+    { error: Object.assign(new Error('spawn cargo ENOENT'), { code: 'ENOENT' }), status: null, stdout: '' },
+    { status: 101, stdout: '', stderr: 'error: no such command: `nextest`' },
+    null,
+  ]) {
+    const check = nextestVersionCheck(probe);
+    assert.equal(check.version, null);
+    assert.match(check.warning, /version unavailable/);
+  }
+  // Unparsable output.
+  for (const stdout of ['', 'cargo-nextest unknown\n', 'nextest 0.9.151\n']) {
+    const check = run(stdout);
+    assert.equal(check.version, null);
+    assert.match(check.warning, /version unreadable/);
+  }
+});
+
+test('HS2-9RG6X7 a nextest stage logs the runner version, warns when old, and records it in the receipt', ROOT_TEST_OPTIONS, (t) => {
+  const f = fixture(t);
+  const probes = [];
+  const nextestProbe = () => {
+    probes.push(1);
+    return { status: 0, stdout: 'cargo-nextest 0.9.114\n' };
+  };
+  // A web-only change selects no nextest stage, so nothing is probed or recorded.
+  assert.equal(runGate({ ...f.options, nextestProbe, runner: () => ({ status: 0 }) }), 0);
+  assert.equal(probes.length, 0);
+
+  f.put('crates/synthetic/src/lib.rs', 'pub fn value() -> u8 { 1 }\n');
+  f.git('add', '.');
+  f.git('commit', '--quiet', '-m', 'Rust change');
+  const lines = [];
+  const ran = [];
+  const runner = (stage) => {
+    ran.push(stage.command);
+    return { status: 0 };
+  };
+  assert.equal(runGate({ ...f.options, log: (line) => lines.push(line), nextestProbe, runner }), 0);
+  assert.ok(ran.some((command) => command.startsWith('cargo nextest run ')));
+  assert.equal(probes.length, 1);
+  assert.ok(lines.includes('cargo-nextest 0.9.114'));
+  assert.ok(lines.some((line) => line.startsWith('Warning: cargo-nextest 0.9.114 is below 0.9.145;')));
+  const cache = join(f.git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'hotsheet-local-gate');
+  const tree = f.git('rev-parse', 'HEAD^{tree}');
+  const receipts = readdirSync(cache)
+    .filter((name) => /^[0-9a-f]{64}\.json$/.test(name))
+    .map((name) => JSON.parse(readFileSync(join(cache, name), 'utf8')))
+    .filter((receipt) => receipt.tree === tree);
+  assert.equal(receipts.length, 1);
+  assert.deepEqual(receipts[0].nextest, nextestVersionCheck({ status: 0, stdout: 'cargo-nextest 0.9.114\n' }));
+
+  // The runner version is evidence, not a receipt input: a newer runner reuses the exact receipt.
+  const reused = [];
+  assert.equal(
+    runGate({
+      ...f.options,
+      log: (line) => reused.push(line),
+      nextestProbe: () => ({ status: 0, stdout: 'cargo-nextest 0.9.151\n' }),
+      runner: () => assert.fail('exact receipt should reuse'),
+    }),
+    0,
+  );
+  assert.ok(reused.some((line) => /reused exact receipt/.test(line)));
+});
+
 function fixture(t) {
   const repo = mkdtempSync(join(tmpdir(), 'hs2-rs0fft-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));

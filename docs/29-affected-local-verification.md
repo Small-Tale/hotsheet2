@@ -967,6 +967,16 @@ requires an expected skip with a skipped result before treating a case as
 intentionally skipped. A shell exit that encodes a signal also invalidates the
 retry record (HS2-7KCRKQ). Playwright and Vitest stages set no failure limit.
 
+When the selection runs a nextest stage, the gate first runs `cargo nextest
+--version` and logs `cargo-nextest <version>` (HS2-9RG6X7). It logs a warning when
+the version is below 0.9.145, the capture-pipe fix that removes false `LEAK`
+markers (docs/12 §12.7.1, HS2-9NYMFS), or when the version is missing or
+unreadable. The warning never fails the gate. The receipt records the result as
+`nextest: { version, warning }`, so a leak marker in that run names its runner.
+The version is not a receipt input: upgrading nextest reuses an exact receipt.
+CI installs the latest release through `taiki-e/install-action@nextest`, which
+is above the floor.
+
 Receipts live under the Git common directory's `hotsheet-local-gate` directory.
 The existing per-worktree `hotsheet-root-gate/<tree>` compatibility marker is written
 only after successful verification. Push and its hook call the same executor;

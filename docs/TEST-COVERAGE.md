@@ -2773,6 +2773,12 @@ after cancellation in both the original and the narrowed attempt.
 HS2-RS0SYH: `scripts/local-gate.test.mjs` pins `instrumentedCommand`, which adds
 `--no-fail-fast` to every full and narrowed nextest stage (never twice, before a `--`
 passthrough) while keeping the Playwright and Vitest reporter arguments.
+HS2-9RG6X7: `scripts/local-gate.test.mjs` pins the nextest version check
+(older by patch, minor and major; equal; newer; missing binary or failed
+command; unparsable output) and drives `runGate` to show a web-only selection
+never probes, a Rust selection logs the version and the below-0.9.145 warning
+and records `nextest` in the receipt, and a newer runner reuses that receipt.
+The real probe read 0.9.151 on the macOS host.
 
 HS2-RRNZYN adds synthetic plan-persistence, changed-diff rejection, mandatory
 floor, configured-strategy resolution, complete deferral disclosure, and

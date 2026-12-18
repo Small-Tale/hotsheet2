@@ -84,6 +84,43 @@ export function parseToolVersion(command, output) {
   if (!version) throw new Error(`Toolchain version unavailable: ${command}`);
   return version;
 }
+/**
+ * HS2-9RG6X7: cargo-nextest before 0.9.145 can let a concurrently spawned sibling inherit a test's
+ * capture pipe and report a false `LEAK` (docs/12 §12.7.1, HS2-9NYMFS). The gate names the runner
+ * it used and warns below this floor; it does not refuse, and the version is not a receipt input.
+ */
+export const NEXTEST_LEAK_FIX_VERSION = '0.9.145';
+/** The `x.y.z` release from `cargo nextest --version` output, or null when none is present. */
+export function parseNextestVersion(output) {
+  const match = String(output ?? '').match(/^cargo-nextest (\d+)\.(\d+)\.(\d+)\b/m);
+  return match ? match.slice(1, 4).join('.') : null;
+}
+/** The runner evidence the gate logs and records: version (or null), and a warning when it is not known good. */
+export function nextestVersionCheck(probe) {
+  if (!probe || probe.error || probe.status !== 0)
+    return {
+      version: null,
+      warning: `cargo-nextest version unavailable (\`cargo nextest --version\` failed); LEAK markers cannot be attributed to a runner at or above ${NEXTEST_LEAK_FIX_VERSION} (HS2-9RG6X7).`,
+    };
+  const version = parseNextestVersion(probe.stdout);
+  if (!version)
+    return {
+      version: null,
+      warning: `cargo-nextest version unreadable from \`cargo nextest --version\`; LEAK markers cannot be attributed to a runner at or above ${NEXTEST_LEAK_FIX_VERSION} (HS2-9RG6X7).`,
+    };
+  const parts = (value) => value.split('.').map(Number);
+  const [have, floor] = [parts(version), parts(NEXTEST_LEAK_FIX_VERSION)];
+  const index = have.findIndex((part, at) => part !== floor[at]);
+  const below = index !== -1 && have[index] < floor[index];
+  return {
+    version,
+    warning: below
+      ? `cargo-nextest ${version} is below ${NEXTEST_LEAK_FIX_VERSION}; its LEAK markers may come from capture-pipe inheritance (docs/12 §12.7.1). Upgrade cargo-nextest (HS2-9RG6X7).`
+      : null,
+  };
+}
+const probeNextestVersion = (repo, env) =>
+  spawnSync('cargo', ['nextest', '--version'], { cwd: repo, env, encoding: 'utf8', timeout: 60_000 });
 /** A path's text at a revision, or null when it does not exist there (a new file). */
 const gitText = (repo, args) => {
   const result = spawnSync('git', args, {
@@ -1290,6 +1327,8 @@ export function runGate(options = {}) {
     smoke = false,
     hostOnly = false,
     cargoOutputs = runner ? undefined : cargoGateOutputs(repo),
+    // Test seam (HS2-9RG6X7): the `cargo nextest --version` probe; null skips it.
+    nextestProbe = runner ? null : probeNextestVersion,
     log = console.log,
     env = withoutGitRepositoryEnv(process.env),
     // Test seam: the clock the best-effort budget is measured on (HS2-ZGS7JP).
@@ -1473,6 +1512,13 @@ export function runGate(options = {}) {
   clearMarker();
   if (verify) throw new Error('No valid exact-input local gate receipt; run scripts/check.sh before pushing.');
   remember();
+  // HS2-9RG6X7: name the runner behind any nextest LEAK marker, and warn below the capture-pipe fix.
+  const nextest =
+    nextestProbe && before.checks.some((stage) => /(^|\s)cargo nextest run\s/.test(stage.command))
+      ? nextestVersionCheck(nextestProbe(repo, env))
+      : null;
+  if (nextest?.version) log(`cargo-nextest ${nextest.version}`);
+  if (nextest?.warning) log(`Warning: ${nextest.warning}`);
   const results = [];
   const observations = [];
   const flaky = [];
@@ -1699,6 +1745,7 @@ export function runGate(options = {}) {
       ...(before.hostOnly ? { hostOnly: before.hostOnly } : {}),
       platformCfg: before.platformCfg,
       linuxWatcher: before.linuxWatcher,
+      ...(nextest ? { nextest } : {}),
       results,
       flaky,
     }),
