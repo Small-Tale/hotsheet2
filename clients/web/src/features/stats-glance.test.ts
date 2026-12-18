@@ -367,3 +367,156 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
     expect(second.running()).toBe(false);
   });
 });
+
+describe('HS2-0TRWE1 Stats host section for a remote project tab', () => {
+  const remoteId = 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:api-c3d4';
+
+  function remoteSetup(withRemote = true) {
+    const shellMode = signal<ProjectTabBarMode>('stats');
+    const pageVisible = signal(true);
+    const statsProjectId = signal<string | undefined>(undefined);
+    const projects = signal<Project[]>([
+      { id: 'launch-a1b2', name: 'Launch', apiPath: '/local' } as unknown as Project,
+      { id: remoteId, name: 'Build Host · API', apiPath: '/remote', remoteHost: 'Build Host' } as unknown as Project,
+    ]);
+    const local = signal<HostHealthResourceState>({ snapshot: hostHealthFixture('normal'), loading: false });
+    const readings = signal<Record<string, HostHealthResourceState>>({});
+    const localChannel: HostHealthChannel = { ...hostChannel(), status: 'open', topicAvailable: () => true };
+    const localStops: Array<ReturnType<typeof vi.fn>> = [];
+    const followLatest = vi.fn<(channel: HostHealthChannel) => () => void>(() => {
+      const stop = vi.fn();
+      localStops.push(stop);
+      return stop;
+    });
+    const remoteStops: Array<ReturnType<typeof vi.fn>> = [];
+    const follow = vi.fn<(projectId: string, apiPath: string) => () => void>(() => {
+      const stop = vi.fn();
+      remoteStops.push(stop);
+      return stop;
+    });
+    const feeds = new Map<string, { running: () => boolean; state: ReturnType<typeof signal<HostCpuFeedState>> }>();
+    const createFeed = vi.fn((path: string) => {
+      let running = false;
+      const feed = {
+        state: signal<HostCpuFeedState>({}),
+        start: () => {
+          running = true;
+        },
+        stop: () => {
+          running = false;
+        },
+        running: () => running,
+      };
+      feeds.set(path, feed);
+      return feed;
+    });
+    const controller = createStatsGlanceController({
+      projects,
+      shellMode,
+      statsProjectId,
+      liveStates: createLiveStateStore(),
+      analyticsByProject: signal<Record<string, StatsDashboardState>>({}),
+      terminalGroups: signal<TerminalDashboardGroup[]>([]),
+      hostHealth: { state: local },
+      hostHealthFeed: { channel: () => localChannel, followLatest },
+      ...(withRemote ? { remoteHostHealth: { reading: (id: string) => readings.value[id], follow } } : {}),
+      hostCpu: { apiPath: () => '/local', createFeed },
+      pageVisible,
+      setInterval: () => 1,
+      clearInterval: () => undefined,
+    });
+    return {
+      controller,
+      shellMode,
+      pageVisible,
+      statsProjectId,
+      local,
+      readings,
+      followLatest,
+      localStops,
+      follow,
+      remoteStops,
+      createFeed,
+      feeds,
+    };
+  }
+
+  it("switches local → remote → local, showing the remote's own state and never local numbers", () => {
+    const t = remoteSetup();
+    expect(t.controller.thisMac()).toEqual({ state: t.local.value });
+    expect(t.followLatest).toHaveBeenCalledOnce();
+    expect(t.follow).not.toHaveBeenCalled();
+
+    t.statsProjectId.value = remoteId;
+    // Not reported yet: loading for Build Host, never this machine's snapshot.
+    expect(t.controller.thisMac()).toEqual({
+      state: { loading: true },
+      context: 'Paired Remote',
+      machineName: 'Build Host',
+      diskChoices: 'elsewhere',
+    });
+    expect(t.localStops[0]).toHaveBeenCalledOnce();
+    expect(t.follow).toHaveBeenLastCalledWith(remoteId, '/remote');
+
+    t.readings.value = { [remoteId]: { loading: false, error: 'The remote did not answer.' } };
+    expect(t.controller.thisMac()?.state).toEqual({ loading: false, error: 'The remote did not answer.' });
+    const remoteSnapshot = {
+      ...hostHealthFixture('crossed'),
+      host: { ...hostHealthFixture('crossed').host, name: 'build' },
+    };
+    t.readings.value = { [remoteId]: { loading: false, snapshot: remoteSnapshot } };
+    expect(t.controller.thisMac()?.state.snapshot?.host.name).toBe('build');
+
+    t.statsProjectId.value = 'launch-a1b2';
+    expect(t.remoteStops[0]).toHaveBeenCalledOnce();
+    expect(t.followLatest).toHaveBeenCalledTimes(2);
+    expect(t.controller.thisMac()).toEqual({ state: t.local.value });
+    // All projects describes the same local machine through the same channel: no re-follow.
+    t.statsProjectId.value = undefined;
+    expect(t.followLatest).toHaveBeenCalledTimes(2);
+    t.controller.dispose();
+    expect(t.localStops[1]).toHaveBeenCalledOnce();
+  });
+
+  it("follows the remote only while Stats shows on a visible page, and reads its live CPU through the tab's path", () => {
+    const t = remoteSetup();
+    t.statsProjectId.value = remoteId;
+    expect(t.createFeed.mock.calls).toEqual([['/local'], ['/remote']]);
+    expect(t.feeds.get('/local')?.running()).toBe(false);
+    expect(t.feeds.get('/remote')?.running()).toBe(true);
+    const frame = {
+      seq: 1,
+      status: 'live' as const,
+      sampled_at: null,
+      busy_percent: 41,
+      core_percent: [41],
+      interval_ms: 2000,
+    };
+    t.feeds.get('/remote')!.state.value = { frame };
+    expect(t.controller.thisMac()?.liveCpu).toEqual(frame);
+
+    t.pageVisible.value = false;
+    expect(t.remoteStops[0]).toHaveBeenCalledOnce();
+    expect(t.feeds.get('/remote')?.running()).toBe(false);
+    expect(t.controller.thisMac()?.liveCpu).toBeUndefined();
+    t.pageVisible.value = true;
+    expect(t.follow).toHaveBeenCalledTimes(2);
+    t.shellMode.value = 'project';
+    expect(t.remoteStops[1]).toHaveBeenCalledOnce();
+    t.shellMode.value = 'stats';
+    expect(t.follow).toHaveBeenCalledTimes(3);
+    // Closing the remote tab while scoped to it falls back to this machine.
+    t.statsProjectId.value = 'closed-e5f6';
+    expect(t.remoteStops[2]).toHaveBeenCalledOnce();
+    expect(t.controller.thisMac()).toEqual({ state: t.local.value });
+    t.controller.dispose();
+  });
+
+  it('shows no host section rather than local numbers when no remote reading exists', () => {
+    const t = remoteSetup(false);
+    t.statsProjectId.value = remoteId;
+    expect(t.controller.thisMac()).toBeUndefined();
+    expect(t.localStops[0]).toHaveBeenCalledOnce();
+    t.controller.dispose();
+  });
+});

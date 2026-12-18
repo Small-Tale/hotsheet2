@@ -1672,6 +1672,19 @@ than naming a directory the walk did not reach. Check the server log and a `/ws/
 neither contains the worktree name, only the `disk_growth` status. This check stays manual
 because automated tests cannot wait for the hourly cadence on a real volume.
 
+### Remote project Stats on a real paired remote (HS2-0TRWE1)
+
+On a desktop paired with a real remote server on a different machine, open a local project and a
+remote project. Open the local project's Stats: the host section names this machine with "Server
+host". Select the remote tab while Stats shows: the section names the remote's host with "Paired
+Remote", and its disk, memory and CPU match the remote machine, not this one. The CPU card's
+per-core meter moves at the remote's own load. Stop the remote server: the section keeps the last
+snapshot under "Host health may be out of date." and never switches to this machine's numbers;
+start it again and the warning clears without a reload. Attach a new disk to the remote and
+confirm the banner names it and says the choice is made in Hot Sheet on that machine, with no
+Monitor or Ignore. Select the local tab: this machine returns. This stays manual because the
+automated test plays both machines with one server.
+
 ### Selected host gauges and CI layout
 
 Open the Project Live sidebar and Workspace Grid Gauges with synthetic projects. On a supported

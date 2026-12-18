@@ -288,6 +288,11 @@ long polling for the fast CPU feed.
   coalesces bursts into one follow-up read. It dedupes the same event cursor arriving through
   several project streams of one server, and it resets that cursor on resync, because a
   restarted server restarts its cursors.
+- **Remote servers.** Each remote project tab owns its own resource, read through its bridge path
+  and fed by its own stream (HS2-K4DY5G). Stats scoped to a remote tab shows that resource and,
+  while visible, follows the remote's `host_health_snapshot` topic through the same path
+  (HS2-0TRWE1, `docs/34-glance-surfaces.md` §34.8). The remote session sees only what this contract
+  already gives it, including the largest growing directory's label.
 
 Event values are metrics and stable codes only. No ticket, path, or customer content appears in
 them. The largest growing directory (HS2-KK02QB) is named only in the snapshot; its

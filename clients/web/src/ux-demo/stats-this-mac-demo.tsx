@@ -12,9 +12,15 @@ import { hostHealthFixture, type HostHealthScenario } from './host-health-fixtur
 import { syncSettingsControls } from './settings-controls';
 
 type Scenario = HostHealthScenario | 'loading' | 'failed' | 'stale';
+type Machine = 'server' | 'remote';
 
 const DEMO_ID = 'stats-this-mac';
 const DEFAULT_SCENARIO: Scenario = 'normal';
+const DEFAULT_MACHINE: Machine = 'server';
+const MACHINE_CHOICES: ReadonlyArray<{ value: Machine; label: string }> = [
+  { value: 'server', label: 'Server Host' },
+  { value: 'remote', label: 'Paired Remote' },
+];
 const SCENARIO_CHOICES: ReadonlyArray<{ value: Scenario; label: string }> = [
   { value: 'normal', label: 'All Normal' },
   { value: 'crossed', label: 'Disk, CPU, and Network Crossed' },
@@ -40,11 +46,14 @@ export function initialStatsThisMacScenario(search: string): Scenario {
 
 export const statsThisMacSettings = {
   scenario: signal(initialStatsThisMacScenario(typeof location === 'undefined' ? '' : location.search)),
+  /** HS2-0TRWE1: Stats scoped to a remote tab shows that server read-only, as Stats renders it. */
+  machine: signal<Machine>(DEFAULT_MACHINE),
 };
 
 export function resetStatsThisMacDemo(root?: ParentNode): void {
   statsThisMacSettings.scenario.value = DEFAULT_SCENARIO;
-  if (root) syncSettingsControls(root, DEMO_ID, { values: { scenario: DEFAULT_SCENARIO } });
+  statsThisMacSettings.machine.value = DEFAULT_MACHINE;
+  if (root) syncSettingsControls(root, DEMO_ID, { values: { scenario: DEFAULT_SCENARIO, machine: DEFAULT_MACHINE } });
 }
 
 function demoState(scenario: Scenario): HostHealthResourceState {
@@ -64,7 +73,12 @@ export function StatsThisMacDemo() {
         note="Cards tint only after a threshold is crossed; network and thermal appear only while degraded. Unsupported signals say so."
         viewport={{ width: 'full' }}
       >
-        {StatsThisMac({ state: demoState(statsThisMacSettings.scenario.value) })}
+        {StatsThisMac({
+          state: demoState(statsThisMacSettings.scenario.value),
+          ...(statsThisMacSettings.machine.value === 'remote'
+            ? { context: 'Paired Remote', machineName: 'Build Host', diskChoices: 'elsewhere' as const }
+            : {}),
+        })}
       </CatalogExample>
     </CatalogExampleStack>
   );
@@ -74,6 +88,7 @@ export function StatsThisMacSettings() {
   return (
     <DemoSettingsForm settings={DEMO_ID}>
       <Select name="scenario" label="Scenario" value={statsThisMacSettings.scenario.value} choices={SCENARIO_CHOICES} />
+      <Select name="machine" label="Machine" value={statsThisMacSettings.machine.value} choices={MACHINE_CHOICES} />
       <Button type="button" action={'reset-settings'}>
         Reset
       </Button>
@@ -87,6 +102,7 @@ function wireStatsThisMacDemo(root: HTMLElement): () => void {
     delegate(root, 'change', '[data-settings="stats-this-mac"] [name]', (_event, target) => {
       const control = target as FormControl;
       if (control.getAttribute('name') === 'scenario') statsThisMacSettings.scenario.value = control.value as Scenario;
+      if (control.getAttribute('name') === 'machine') statsThisMacSettings.machine.value = control.value as Machine;
     }),
   );
   return () => {

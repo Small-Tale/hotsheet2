@@ -135,3 +135,44 @@ describe('HS2-KK02QB StatsThisMac growth line', () => {
     expect(html).toContain('No growth measured yet');
   });
 });
+
+describe('HS2-0TRWE1 StatsThisMac for a paired remote', () => {
+  const remote = { context: 'Paired Remote', machineName: 'Build Host', diskChoices: 'elsewhere' as const };
+
+  it('names the remote machine while it loads or cannot be read, never the local server', () => {
+    const loading = String(StatsThisMac({ state: { loading: true }, ...remote }));
+    expect(loading).toContain('Loading Build Host Health');
+    expect(loading).toContain('aria-label="Paired Remote Build Host"');
+    expect(loading).not.toContain('Server Host');
+    const failed = String(StatsThisMac({ state: { loading: false, error: 'The remote did not answer.' }, ...remote }));
+    expect(failed).toContain('Build Host health is unavailable.');
+    expect(failed).toContain('The remote did not answer.');
+    expect(failed).not.toContain('data-card=');
+  });
+
+  it('heads a read snapshot with its own host name and the Paired Remote context', () => {
+    const html = String(StatsThisMac({ state: { snapshot: hostHealthFixture('normal'), loading: false }, ...remote }));
+    expect(html).toContain('aria-label="Paired Remote studio"');
+    expect(html).toMatch(/Paired Remote · macOS · aarch64 · sampled \d/u);
+    const stale = String(
+      StatsThisMac({ state: { snapshot: hostHealthFixture('normal'), loading: false, error: 'offline' }, ...remote }),
+    );
+    expect(stale).toContain('Host health may be out of date.');
+    expect(stale).toContain('data-card="disk"');
+  });
+
+  it('names a new disk with where to choose instead of choices that would save on this server', () => {
+    const html = String(StatsThisMac({ state: { snapshot: hostHealthFixture('disks'), loading: false }, ...remote }));
+    expect(html).toContain('New Disk Detected: Scratch');
+    expect(html).toContain('Choose whether host health watches its free space in Hot Sheet on studio.');
+    expect(html).not.toContain('data-action="choose-host-disk"');
+    expect(html).not.toContain('Should host health watch its free space?');
+    // The default and Systems' remote form are unchanged.
+    const local = String(StatsThisMac({ state: { snapshot: hostHealthFixture('disks'), loading: false } }));
+    expect(local.match(/data-action="choose-host-disk"/gu)).toHaveLength(2);
+    const systemsRemote = String(
+      StatsThisMac({ state: { snapshot: hostHealthFixture('disks'), loading: false }, diskChoices: false }),
+    );
+    expect(systemsRemote).not.toContain('New Disk Detected');
+  });
+});

@@ -1,4 +1,4 @@
-import { effect, type Signal, signal } from 'kerfjs';
+import { computed, effect, type Signal, signal } from 'kerfjs';
 
 import type { LiveHistoryList, LiveStoreState } from '../api';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
@@ -17,6 +17,7 @@ import { extendSegments, hourTicks, overnightFrom, type OvernightWindow, timelin
 import type { RealtimeChannel } from '../realtime-channel';
 import { isRemoteProjectId } from '../remote-projects/identity';
 import { parseLiveStoreState } from '../server-response-parsers';
+import { REMOTE_HOST_CONTEXT, statsHostKey, statsHostTargets } from '../stats-hosts';
 import { completedSinceUtcMidnight, rightNowRows, rightNowTiles } from '../stats-right-now';
 
 /** How often the Stats glance re-renders ages and decaying rates. A local display timer only. */
@@ -37,6 +38,15 @@ export interface StatsGlanceDependencies {
   /** The server host's health for the This Mac cards (HS2-NS0AYR). */
   hostHealth?: { state: Signal<HostHealthResourceState> };
   hostHealthFeed?: { channel(): HostHealthChannel | undefined; followLatest(channel: HostHealthChannel): () => void };
+  /**
+   * A remote project tab's own server's health (HS2-0TRWE1): the tab's resource, fed by its change
+   * stream (HS2-K4DY5G), and a follow of that server's `host_health_snapshot` topic through the tab's
+   * bridge path while Stats shows it. `reading` is `undefined` before the tab's stream has opened.
+   */
+  remoteHostHealth?: {
+    reading(projectId: string): HostHealthResourceState | undefined;
+    follow(projectId: string, apiPath: string): () => void;
+  };
   /** A live feed for the local host reached through the current project API path (HS2-A6AYZ7). */
   hostCpu?: { apiPath(): string; createFeed(apiPath: string): HostCpuFeed };
   /** The existing local project's host channel for visible Stats live-state snapshots (HS2-5K3XFW). */
@@ -125,8 +135,11 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     void refreshOvernight();
   }
 
+  /** The machines the host section describes: the Stats remote tab's server, else this one (HS2-0TRWE1). */
+  const hostTargets = computed(() => statsHostTargets(projects.value, statsProjectId.value));
   const cpu = signal<{ apiPath: string; feed: HostCpuFeed } | undefined>(undefined);
-  // Visibility and path changes bound the Stats subscription (HS2-CPFBWP, HS2-A6AYZ7).
+  // Visibility and path changes bound the Stats subscription (HS2-CPFBWP, HS2-A6AYZ7). A remote tab's
+  // live CPU comes from its own server through the tab's bridge path, as the sidebar gauge's does.
   const disposeCpu = effect(() => {
     const watching = shellMode.value === 'stats' && (dependencies.pageVisible?.value ?? true);
     const source = dependencies.hostCpu;
@@ -135,7 +148,8 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
       current?.feed.stop();
       return;
     }
-    const apiPath = source.apiPath();
+    const primary = hostTargets.value[0];
+    const apiPath = primary.kind === 'remote' ? primary.apiPath : source.apiPath();
     if (current?.apiPath === apiPath) {
       current.feed.start();
       return;
@@ -145,16 +159,32 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     feed.start();
     cpu.value = { apiPath, feed };
   });
-  let healthChannel: HostHealthChannel | undefined;
-  let stopHostHealth: (() => void) | undefined;
+  // Each shown machine's snapshot follow, by target; the local one re-follows when its channel changes.
+  const healthFollows = new Map<string, { channel?: HostHealthChannel; stop: () => void }>();
+  function stopHostHealth() {
+    for (const follow of healthFollows.values()) follow.stop();
+    healthFollows.clear();
+  }
   const disposeHostHealth = effect(() => {
     const watching = shellMode.value === 'stats' && (dependencies.pageVisible?.value ?? true);
-    const feed = dependencies.hostHealthFeed;
-    const channel = watching ? feed?.channel() : undefined;
-    if (channel === healthChannel) return;
-    stopHostHealth?.();
-    healthChannel = channel;
-    stopHostHealth = channel ? feed?.followLatest(channel) : undefined;
+    const wanted = new Map<string, { channel?: HostHealthChannel; start: () => () => void }>();
+    for (const target of watching ? hostTargets.value : []) {
+      if (target.kind === 'local') {
+        const feed = dependencies.hostHealthFeed;
+        const channel = feed?.channel();
+        if (feed && channel) wanted.set('local', { channel, start: () => feed.followLatest(channel) });
+      } else {
+        const remote = dependencies.remoteHostHealth;
+        if (remote) wanted.set(statsHostKey(target), { start: () => remote.follow(target.projectId, target.apiPath) });
+      }
+    }
+    for (const [key, follow] of healthFollows) {
+      if (wanted.has(key) && wanted.get(key)?.channel === follow.channel) continue;
+      follow.stop();
+      healthFollows.delete(key);
+    }
+    for (const [key, next] of wanted)
+      if (!healthFollows.has(key)) healthFollows.set(key, { channel: next.channel, stop: next.start() });
   });
   let liveStateChannel: StatsLiveStateChannel | undefined;
   const liveStateSubscriptions = new Map<string, () => void>();
@@ -319,14 +349,32 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     };
   }
 
-  /** The This Mac cards' input: the pushed server-host snapshot (HS2-NS0AYR). */
+  /**
+   * The This Mac cards' input: the pushed server-host snapshot (HS2-NS0AYR). Scoped to a remote tab,
+   * it is that tab's server's, and before that server has answered it is loading, never this
+   * machine's numbers (HS2-0TRWE1).
+   */
   function thisMac(): StatsThisMacProps | undefined {
-    if (!dependencies.hostHealth) return undefined;
+    const target = hostTargets.value[0];
     const feed = cpu.value?.feed,
-      frame = feed?.state.value.frame;
+      frame = feed?.state.value.frame,
+      live = frame !== undefined && feed?.running() === true ? { liveCpu: frame } : {};
+    if (target.kind === 'remote') {
+      const remote = dependencies.remoteHostHealth;
+      if (!remote) return undefined;
+      return {
+        state: remote.reading(target.projectId) ?? { loading: true },
+        ...live,
+        context: REMOTE_HOST_CONTEXT,
+        machineName: target.name,
+        // A disk choice saves on this app's own server, so a remote's is made on that machine.
+        diskChoices: 'elsewhere',
+      };
+    }
+    if (!dependencies.hostHealth) return undefined;
     return {
       state: dependencies.hostHealth.state.value,
-      ...(frame !== undefined && feed?.running() === true ? { liveCpu: frame } : {}),
+      ...live,
       ...(dependencies.hostDiskMessage?.value === undefined ? {} : { diskMessage: dependencies.hostDiskMessage.value }),
     };
   }
@@ -335,7 +383,7 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     disposeCpu();
     cpu.peek()?.feed.stop();
     disposeHostHealth();
-    stopHostHealth?.();
+    stopHostHealth();
     disposeLiveState();
     stopLiveState();
     disposeApplied();

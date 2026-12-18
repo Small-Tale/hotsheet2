@@ -7694,6 +7694,15 @@ export async function startHotSheetWebClient(
       },
       followLatest: hostHealth.followLatest,
     },
+    // HS2-0TRWE1: Stats scoped to a remote tab shows that tab's server, read and followed through
+    // the tab's bridge path exactly as its sidebar callouts are (HS2-K4DY5G).
+    remoteHostHealth: {
+      reading: (projectId) => remoteHostHealth.reading(projectId),
+      follow: (projectId, apiPath) =>
+        remoteHostHealth
+          .resourceFor(projectId, () => new Api(apiPath))
+          .followLatest(realtimeChannels.get(apiPath, 'host')),
+    },
     hostLiveState: (apiPath) => realtimeChannels.get(apiPath, 'host'),
     pageVisible,
     hostDiskMessage: hostDisks.message,

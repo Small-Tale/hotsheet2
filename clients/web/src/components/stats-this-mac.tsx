@@ -33,9 +33,16 @@ export interface StatsThisMacProps {
   context?: string;
   /**
    * Whether a newly detected disk asks Monitor or Ignore here. The choice acts on this app's own
-   * server, so Systems turns it off for a remote machine (HS2-DR0ZSQ).
+   * server, so Systems turns it off for a remote machine (HS2-DR0ZSQ). `elsewhere` still names the new
+   * disk but, instead of the choices, says the choice is made in Hot Sheet on that machine
+   * (HS2-0TRWE1).
    */
-  diskChoices?: boolean;
+  diskChoices?: boolean | 'elsewhere';
+  /**
+   * The machine's name before its first snapshot names it, so the loading and unavailable states
+   * say which machine they wait on (a remote tab's host label, HS2-0TRWE1).
+   */
+  machineName?: string;
 }
 
 const ICONS: Record<HostHealthSignalId, { icon: IconNode; name: string }> = {
@@ -56,6 +63,33 @@ function appearance(status: HostHealthStatus) {
 
 const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
+/** A newly detected disk's Monitor and Ignore choices, saved on this app's own server (HS2-NHK8V8). */
+function diskChoiceActions(id: string) {
+  // The action zone lays the two choices out itself (KF-8TF7Y8, HS2-W77711).
+  return (
+    <>
+      <Button
+        type="button"
+        size="compact"
+        shape="pill"
+        action={SHELL_AND_GLOBAL_ACTIONS.chooseHostDisk.value}
+        rootAttributes={{ 'data-disk-id': id, 'data-disk-monitor': 'true' }}
+      >
+        Monitor
+      </Button>
+      <Button
+        type="button"
+        size="compact"
+        shape="pill"
+        action={SHELL_AND_GLOBAL_ACTIONS.chooseHostDisk.value}
+        rootAttributes={{ 'data-disk-id': id, 'data-disk-monitor': 'false' }}
+      >
+        Ignore
+      </Button>
+    </>
+  );
+}
+
 /**
  * The Stats page's **This Mac** cards (HS2-NS0AYR, docs/34-glance-surfaces.md §34.8, mock
  * `m3-stats-right-now`): the server host's disk, memory, CPU, and power, plus network and thermal
@@ -69,18 +103,24 @@ export function StatsThisMac({
   diskMessage,
   context = 'Server host',
   diskChoices = true,
+  machineName,
 }: StatsThisMacProps) {
   const { snapshot } = state;
   // The empty states name the machine as the context line does, in title case.
   const subject = context.replace(/\b\w/gu, (letter) => letter.toUpperCase());
   if (!snapshot)
     return (
-      <section class="stats-this-mac" data-component="stats-this-mac" aria-label={subject} data-state="empty">
+      <section
+        class="stats-this-mac"
+        data-component="stats-this-mac"
+        aria-label={machineName === undefined ? subject : `${subject} ${machineName}`}
+        data-state="empty"
+      >
         {state.error === undefined ? (
-          <EmptyState busy={state.loading} title={`Loading ${subject} Health`} />
+          <EmptyState busy={state.loading} title={`Loading ${machineName ?? subject} Health`} />
         ) : (
           <StateBanner
-            title={`${context.charAt(0).toUpperCase()}${context.slice(1)} health is unavailable.`}
+            title={`${machineName ?? `${context.charAt(0).toUpperCase()}${context.slice(1)}`} health is unavailable.`}
             detail={state.error}
             tone="warning"
             copyLayout="stacked"
@@ -123,31 +163,13 @@ export function StatsThisMac({
             tone="info"
             copyLayout="stacked"
             title={`New Disk Detected: ${disk.label}`}
-            detail={`${disk.total_bytes === null ? 'A disk' : formatBytes(disk.total_bytes)}${disk.mount === null ? '' : ` at ${disk.mount}`}. Should host health watch its free space?`}
+            detail={`${disk.total_bytes === null ? 'A disk' : formatBytes(disk.total_bytes)}${disk.mount === null ? '' : ` at ${disk.mount}`}. ${
+              diskChoices === 'elsewhere'
+                ? `Choose whether host health watches its free space in Hot Sheet on ${snapshot.host.name}.`
+                : 'Should host health watch its free space?'
+            }`}
             rootAttributes={{ 'data-key': `pending-disk:${disk.id}`, 'data-pending-disk': disk.id }}
-            action={
-              // The action zone lays the two choices out itself (KF-8TF7Y8, HS2-W77711).
-              <>
-                <Button
-                  type="button"
-                  size="compact"
-                  shape="pill"
-                  action={SHELL_AND_GLOBAL_ACTIONS.chooseHostDisk.value}
-                  rootAttributes={{ 'data-disk-id': disk.id, 'data-disk-monitor': 'true' }}
-                >
-                  Monitor
-                </Button>
-                <Button
-                  type="button"
-                  size="compact"
-                  shape="pill"
-                  action={SHELL_AND_GLOBAL_ACTIONS.chooseHostDisk.value}
-                  rootAttributes={{ 'data-disk-id': disk.id, 'data-disk-monitor': 'false' }}
-                >
-                  Ignore
-                </Button>
-              </>
-            }
+            {...(diskChoices === 'elsewhere' ? {} : { action: diskChoiceActions(disk.id) })}
           />
         ))}
         {diskMessage ? (

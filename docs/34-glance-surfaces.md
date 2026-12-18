@@ -570,6 +570,24 @@ A **Right now** section above the existing "Ticket flow and usage" on the Stats 
   two walks can be compared. The name appears only in the snapshot, never in events or logs
   (`docs/host-health.md`, "Largest growing directory"). The left column beside the cards is
   reserved for the Overnight timeline.
+- **Remote project Stats (HS2-0TRWE1, shipped).** Stats scoped to a remote project tab shows that
+  tab's own server, never this machine. `clients/web/src/stats-hosts.ts` picks the machine: the
+  remote tab's server, else this one. The same `StatsThisMac` renders it:
+  - The header is the remote's host name with "Paired Remote · platform · sampled time", the name
+    Systems uses for the same machine.
+  - The data is the tab's own host-health resource (HS2-K4DY5G), fed by its change stream. While
+    Stats shows on a visible page it also follows the remote's `host_health_snapshot` topic through
+    the tab's bridge path; the realtime channel owns reconnect backoff. Nothing reads on a timer.
+  - Until the remote has answered, the section reads "Loading <remote host> Health". A failed first
+    read reads "<remote host> health is unavailable." with the reason; a failed later read keeps the
+    last snapshot under the stale banner. This machine's numbers never stand in.
+  - The CPU card follows the remote's live CPU feed through the tab's path, as the sidebar gauge does.
+  - A disk choice saves on this app's own server, so a newly detected remote disk is named without
+    Monitor or Ignore, and says the choice is made in Hot Sheet on that machine.
+  - The data is the same `GET /host-health` / `host_health_snapshot` contract the remote tab's sidebar
+    and Systems already read through the remote session, so the remote's authorization decides what
+    the section shows.
+  - Selecting a local tab, or all projects, shows this machine again.
 - **Host health sampler (HS2-DTAVQA):** a server-side sampler of those signals pushes threshold crossings
   and coarse snapshots over the existing WebSocket; sampling cadence is server-local and clients never
   poll. Thresholds are configurable with CLI and REST parity, and use hysteresis so they do not flap. macOS
