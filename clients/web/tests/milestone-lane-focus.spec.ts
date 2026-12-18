@@ -202,3 +202,70 @@ test('HS2-Z974RD follows a focused row that another client moves, and not after 
     await server.stop();
   }
 });
+
+/** How far the phone's paged lane track sits from lane `column`'s start, in pixels (HS2-ZRP82Y). */
+async function pageOffsetFrom(page: Page, column: string) {
+  return page.locator('[data-key="ticket-board:paged"]').evaluate((board, id) => {
+    const lane = board.querySelector<HTMLElement>(`[data-column-id="${id}"]`);
+    if (!lane) return Number.POSITIVE_INFINITY;
+    return Math.abs(lane.getBoundingClientRect().left - board.getBoundingClientRect().left);
+  }, column);
+}
+
+/** Focus a row without opening it; rows fade in and cannot take focus while hidden. */
+async function focusRow(page: Page, row: Locator) {
+  await expect(async () => {
+    await row.focus();
+    await expect(row).toBeFocused({ timeout: 500 });
+  }).toPass();
+}
+
+/** Swipe the phone board to lane `column`, as the person does. */
+async function swipeTo(page: Page, column: string) {
+  await page.locator(`[data-column-id="${column}"]`).evaluate((lane) => {
+    lane.scrollIntoView({ inline: 'start', block: 'nearest', behavior: 'instant' });
+  });
+  await expect.poll(() => pageOffsetFrom(page, column)).toBeLessThan(40);
+}
+
+test('HS2-ZRP82Y turns a phone board to the lane of a row the person moved, and not for moves elsewhere @ci-webkit', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const { server, stable, beta, loose, planned, readTicket, setMilestone } = await laneFixture(page);
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const otherLane = 'milestone-other',
+      betaLane = `milestone:${beta}`,
+      stableLane = `milestone:${stable}`;
+    // The person swipes to Other Milestones and moves its row to Public Beta from the row's menu.
+    await swipeTo(page, otherLane);
+    // A tap opens Ticket details on a phone; a long press opens the row's menu.
+    await focusRow(page, laneRow(page, 'other', loose));
+    await laneRow(page, 'other', loose).dispatchEvent('contextmenu', { button: 2 });
+    await page.getByRole('menuitem', { name: 'Set Milestone…' }).click();
+    await chooseMilestoneAndSave(page, false);
+    await expect.poll(async () => (await readTicket(loose)).milestone).toBe(beta);
+    await expectFocusedAndSelected(laneRow(page, beta, loose));
+    await expect.poll(() => pageOffsetFrom(page, betaLane)).toBeLessThan(40);
+    await expect(laneRow(page, beta, loose)).toBeInViewport();
+    await page.screenshot({ path: testInfo.outputPath('own-move-turns-page.png'), animations: 'disabled' });
+
+    // Undo is the person's own move too: the board turns back with the row.
+    await page.keyboard.press(`${await appCommandModifier(page)}+z`);
+    await expect.poll(async () => (await readTicket(loose)).milestone).toBeUndefined();
+    await expectFocusedAndSelected(laneRow(page, 'other', loose));
+    await expect.poll(() => pageOffsetFrom(page, otherLane)).toBeLessThan(40);
+
+    // A move made elsewhere keeps focus on the row but leaves the page the person is reading.
+    await swipeTo(page, stableLane);
+    await focusRow(page, laneRow(page, stable, planned));
+    await setMilestone(planned, beta);
+    await expect(laneRow(page, beta, planned)).toBeFocused();
+    await expect.poll(() => pageOffsetFrom(page, stableLane)).toBeLessThan(40);
+    await page.screenshot({ path: testInfo.outputPath('remote-move-keeps-page.png'), animations: 'disabled' });
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await server.stop();
+  }
+});

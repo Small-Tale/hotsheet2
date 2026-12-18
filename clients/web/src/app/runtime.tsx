@@ -721,7 +721,18 @@ export async function startHotSheetWebClient(
   // A render must not move a list under the person, even when it shrinks a scroller for a frame (HS2-0267SC).
   const ticketScrollClamps = new TicketScrollClampGuard(browserClampGuardHost());
   const ticketScrollMemory = new TicketScrollMemory(ticketScrollClamps);
-  const ticketRowFocus = createTicketRowFocusContinuity(document);
+  // HS2-ZRP82Y: a phone's paged board turns to the lane the person's own move took the focused row
+  // to. The start is cleared once the board has applied it, so the next move to the same lane turns
+  // the board again (Kerf applies a ColumnTrack start whenever it changes).
+  const pagedBoardStart = signal<string | undefined>(undefined);
+  const ticketRowFocus = createTicketRowFocusContinuity(document, undefined, (column) => {
+    pagedBoardStart.value = column;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (pagedBoardStart.value === column) pagedBoardStart.value = undefined;
+      }),
+    );
+  });
   const conversationRowFocus = createConversationRowFocusContinuity(document);
   const shellMode = signal<ProjectTabBarMode>('project'),
     statsProjectId = signal<string | undefined>(undefined),
@@ -8507,6 +8518,7 @@ export async function startHotSheetWebClient(
     },
     selectedTicketQualifiedId: () => selectedTicket.value?.qualified_id,
     milestoneFocus: milestoneFocusFor,
+    pagedBoardStart: () => pagedBoardStart.value,
     systemJobs: () => {
       trackReactiveRead(jobsClock.value);
       return systemJobColumns(

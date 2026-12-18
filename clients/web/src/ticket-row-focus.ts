@@ -18,6 +18,11 @@
  * records the focused row as its opener and, once that row's node is removed, hands focus to the
  * rail's own control (KF-SDRK72). Such a script move neither ends the follow nor keeps focus from
  * the row; only the person's press, click, or a transient surface does.
+ *
+ * On a phone's paged board (HS2-ZRP82Y) a row that moved to another lane lands on a page the person
+ * is not looking at. When this client made the move (the person pressed a key, used a dialog, or
+ * pressed outside the row shortly before), the board turns to the row's new lane through
+ * `onOwnLaneMove`; a move made elsewhere keeps the page the person chose.
  */
 import { TICKET_SELECTION_ACTIONS } from './interaction-attrs/ticket-selection';
 import { waitForTicketMotionSettled } from './ticket-motion';
@@ -30,6 +35,15 @@ const TRANSIENT_SELECTOR = 'dialog, [popover], [role="menu"]';
 export interface FollowedTicketRow {
   readonly key: string;
   readonly row: HTMLElement;
+}
+
+/** How long after the person's own press a lane move still counts as theirs (HS2-ZRP82Y). */
+export const OWN_MOVE_WINDOW_MS = 15_000;
+
+/** The lane (`data-column-id`) holding `row`, when it sits on a paged board (HS2-ZRP82Y). */
+export function pagedLaneOf(row: Element): string | undefined {
+  if (!row.closest('[data-layout="paged"]')) return undefined;
+  return row.closest<HTMLElement>('[data-column-id]')?.dataset.columnId;
 }
 
 /** A row's selection key (HS2-0SB96H): its source-qualified id, or its slug where none is drawn. */
@@ -101,11 +115,23 @@ export interface TicketRowFocusContinuity {
 export function createTicketRowFocusContinuity(
   document: Document,
   settled: () => Promise<void> = waitForTicketMotionSettled,
+  onOwnLaneMove: (column: string) => void = () => undefined,
+  now: () => number = () => Date.now(),
 ): TicketRowFocusContinuity {
   let followed: FollowedTicketRow | undefined;
+  /** The paged lane the followed row was last seen in, and when the person last acted on it. */
+  let followedLane: string | undefined;
+  let actedAt = Number.NEGATIVE_INFINITY;
   /** The follow whose drawn row waits for ticket motion, and whether the person pressed or clicked since. */
   let waiting: { readonly followed: FollowedTicketRow; personActed: boolean } | undefined;
   const focus = (row: HTMLElement) => {
+    // HS2-ZRP82Y: the person's own move to another paged lane turns the board to that lane.
+    const lane = pagedLaneOf(row);
+    if (lane && followedLane && lane !== followedLane && now() - actedAt <= OWN_MOVE_WINDOW_MS) {
+      actedAt = Number.NEGATIVE_INFINITY;
+      onOwnLaneMove(lane);
+    }
+    followedLane = lane ?? followedLane;
     row.focus({ preventScroll: true });
     if (document.activeElement !== row) return false;
     revealRowInScroller(row);
@@ -134,15 +160,25 @@ export function createTicketRowFocusContinuity(
           // Code that moves focus off the page while the row waits does not end the follow.
           if (event.type === 'focusin' && !next && waiting && !waiting.personActed) return;
           if (next !== followed) waiting = undefined;
+          // A press outside the followed row (a menu item, a dialog button) may move it (HS2-ZRP82Y).
+          if (event.type === 'pointerdown' && followed && !followed.row.contains(event.target as Node)) actedAt = now();
+          if (next?.key !== followed?.key) {
+            // Choosing another row starts a new follow; the press that chose it moves nothing.
+            followedLane = next && pagedLaneOf(next.row);
+            actedAt = Number.NEGATIVE_INFINITY;
+          } else if (next?.row.isConnected) followedLane = pagedLaneOf(next.row) ?? followedLane;
           followed = next;
         },
         // A key the person presses while the row waits is their own move; focus it lands is theirs.
         pressed = () => {
           if (waiting) waiting.personActed = true;
+          if (followed) actedAt = now();
         },
         // The browser has already returned focus to the dialog's opener when `close` fires.
         closed = (event: Event) => {
-          if (event.target instanceof HTMLDialogElement) restore(true);
+          if (!(event.target instanceof HTMLDialogElement)) return;
+          if (followed) actedAt = now();
+          restore(true);
         };
       owner.addEventListener('focusin', follow, true);
       owner.addEventListener('pointerdown', follow, true);
@@ -155,6 +191,8 @@ export function createTicketRowFocusContinuity(
         owner.removeEventListener('close', closed, true);
         followed = undefined;
         waiting = undefined;
+        followedLane = undefined;
+        actedAt = Number.NEGATIVE_INFINITY;
       };
     },
     sync() {

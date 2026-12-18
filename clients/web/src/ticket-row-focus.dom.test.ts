@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createTicketRowFocusContinuity,
   nextFollowedTicketRow,
+  OWN_MOVE_WINDOW_MS,
+  pagedLaneOf,
   revealRowInScroller,
   ticketRowFocusTarget,
 } from './ticket-row-focus';
@@ -370,6 +372,152 @@ describe('revealRowInScroller (HS2-Z974RD)', () => {
     continuity.sync();
     expect(document.activeElement).toBe(row);
     expect(lane.scrollTop).toBe(530);
+    dispose();
+  });
+});
+
+describe('paged lane follow (HS2-ZRP82Y)', () => {
+  /** A row drawn inside lane `lane` of a board laid out as `layout`, as TicketBoard renders it. */
+  function drawBoardRow(key: string, lane: string, layout: 'paged' | 'grid' = 'paged') {
+    let board = document.querySelector<HTMLElement>(`[data-layout="${layout}"]`);
+    if (!board) {
+      board = document.createElement('div');
+      board.dataset.layout = layout;
+      document.body.append(board);
+    }
+    let column = board.querySelector<HTMLElement>(`[data-column-id="${lane}"]`);
+    if (!column) {
+      column = document.createElement('div');
+      column.dataset.columnId = lane;
+      const scroller = document.createElement('div');
+      scroller.dataset.ticketScrollOwner = `column:${lane}`;
+      column.append(scroller);
+      board.append(column);
+    }
+    const row = document.createElement('div');
+    row.tabIndex = 0;
+    row.dataset.action = 'select-ticket-row';
+    row.dataset.ticketKey = key;
+    row.dataset.ticketSlug = `slug-${key}`;
+    column.firstElementChild!.append(row);
+    return row;
+  }
+
+  function moveBoardRow(row: HTMLElement, key: string, lane: string, layout: 'paged' | 'grid' = 'paged') {
+    row.remove();
+    return drawBoardRow(key, lane, layout);
+  }
+
+  function setup() {
+    let clock = 1_000;
+    const turned: string[] = [],
+      continuity = createTicketRowFocusContinuity(
+        document,
+        () => Promise.resolve(),
+        (column) => turned.push(column),
+        () => clock,
+      ),
+      dispose = continuity.wire(document.body);
+    return {
+      continuity,
+      dispose,
+      turned,
+      advance: (ms: number) => {
+        clock += ms;
+      },
+    };
+  }
+
+  it('reports the paged lane only inside a paged board', () => {
+    expect(pagedLaneOf(drawBoardRow('a', 'milestone:one'))).toBe('milestone:one');
+    expect(pagedLaneOf(drawBoardRow('b', 'milestone:one', 'grid'))).toBeUndefined();
+    expect(pagedLaneOf(drawRow('c', 'loose'))).toBeUndefined();
+  });
+
+  it('turns to the new lane after the person moved the row from a dialog, and again after a later move', () => {
+    const { continuity, dispose, turned } = setup();
+    let row = drawBoardRow('a', 'milestone:one');
+    drawBoardRow('b', 'milestone:one');
+    row.focus();
+    for (const lane of ['milestone:two', 'milestone:one', 'milestone:two']) {
+      const { element } = dialog();
+      element.dispatchEvent(new Event('close'));
+      row = moveBoardRow(row, 'a', lane);
+      continuity.sync();
+      expect(document.activeElement).toBe(row);
+      expect(turned.at(-1)).toBe(lane);
+      element.remove();
+    }
+    expect(turned).toHaveLength(3);
+    dispose();
+  });
+
+  it('turns after a key press or a press outside the row, such as a menu item', () => {
+    const { continuity, dispose, turned } = setup();
+    let row = drawBoardRow('a', 'milestone:one');
+    row.focus();
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true }));
+    row = moveBoardRow(row, 'a', 'milestone:two');
+    continuity.sync();
+    expect(turned).toEqual(['milestone:two']);
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const item = document.createElement('button');
+    menu.append(item);
+    document.body.append(menu);
+    item.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    row = moveBoardRow(row, 'a', 'milestone:one');
+    continuity.sync();
+    expect(document.activeElement).toBe(row);
+    expect(turned).toEqual(['milestone:two', 'milestone:one']);
+    dispose();
+  });
+
+  it('keeps the page for a move made elsewhere, after the window, inside the same lane, or off a paged board', () => {
+    const { continuity, dispose, turned, advance } = setup();
+    let row = drawBoardRow('a', 'milestone:one');
+    // Choosing the row by pointer starts the follow; that press moves nothing.
+    row.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    row.focus();
+    row = moveBoardRow(row, 'a', 'milestone:two');
+    continuity.sync();
+    expect(document.activeElement).toBe(row);
+    // An own press long before the move no longer counts.
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+    advance(OWN_MOVE_WINDOW_MS + 1);
+    row = moveBoardRow(row, 'a', 'milestone:one');
+    continuity.sync();
+    // A redraw in the same lane is not a lane move.
+    row.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+    row = moveBoardRow(row, 'a', 'milestone:one');
+    continuity.sync();
+    expect(document.activeElement).toBe(row);
+    expect(turned).toEqual([]);
+    dispose();
+    document.body.replaceChildren();
+    const grid = setup();
+    let gridRow = drawBoardRow('g', 'milestone:one', 'grid');
+    gridRow.focus();
+    gridRow.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+    gridRow = moveBoardRow(gridRow, 'g', 'milestone:two', 'grid');
+    grid.continuity.sync();
+    expect(document.activeElement).toBe(gridRow);
+    expect(grid.turned).toEqual([]);
+    grid.dispose();
+  });
+
+  it('forgets an earlier press once another row is chosen', () => {
+    const { continuity, dispose, turned } = setup();
+    const first = drawBoardRow('a', 'milestone:one');
+    let second = drawBoardRow('b', 'milestone:one');
+    first.focus();
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }));
+    second.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    second.focus();
+    second = moveBoardRow(second, 'b', 'milestone:two');
+    continuity.sync();
+    expect(document.activeElement).toBe(second);
+    expect(turned).toEqual([]);
     dispose();
   });
 });

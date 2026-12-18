@@ -2611,6 +2611,10 @@ the CLI while it has focus and check that focus follows; click the search button
 that it does not. Repeat at 1440, 1100 and 390 px and after returning to 1440 px, in light and
 dark schemes, in Chromium and WebKit.
 
+At 390 px (HS2-ZRP82Y), swipe to **Other Milestones**, long-press a row and use **Set Milestone…**:
+the pager turns to the row's new lane. Cmd/Ctrl+Z turns it back. Swipe to another lane, focus a
+row and change its milestone from the CLI: focus follows the row but the pager stays put.
+
 ### Ticket milestone assignment and due dates (HS2-Y9V4NB)
 
 Open a linked ticket's Timeline and check the milestone title, date, progress, and effective

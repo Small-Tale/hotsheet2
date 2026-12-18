@@ -613,6 +613,9 @@ The Milestones view follows the Design v3 references attached to HS2-NSVKGE in t
     returns focus to the row when it closes. Focus stays wherever the person put it after leaving
     the row; focus that other code moves while the row is still settling into its lane, such as a
     reopened sidebar handing focus to its own control, does not count as leaving it.
+    On a phone's paged lanes (HS2-ZRP82Y), the person's own move (from the row's menu, a dialog,
+    or a key such as Cmd/Ctrl+Z) turns the pager to the row's new lane. A move made elsewhere keeps
+    focus on the row but leaves the pager on the lane the person is reading.
   - **Focus strip.** Every ticket view shows a one-row strip above its Columns View board and its
     List View lanes (HS2-FTX6RC): **All**, **Pinned**, and one choice per shown milestone. **Pinned** appears only while
     the viewer has an eligible pin, and shows tickets in the pinned milestones only, not the default

@@ -106,6 +106,8 @@ export interface WorkspaceSurfaceDependencies {
    * pins, HS2-P7VXRC) in lane order, the eligible pins among them, and the focus `scope` remembers.
    */
   milestoneFocus?: (scope: TicketScope) => FocusMilestones & { focus?: MilestoneFocus };
+  /** HS2-ZRP82Y: the lane a phone's paged board turns to after the person's own lane move. */
+  pagedBoardStart?: () => string | undefined;
   jobs?: () => JobsListProps | undefined;
   systemJobs?: () => readonly SystemJobColumn[];
 }
@@ -166,6 +168,12 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
   // HS2-N7T4HV: while a refined Workers search waits for its answer the columns keep the previous
   // matches rather than flashing every ticket back; the first search shows every ticket until then.
   let workerSearchMatches: ReadonlySet<string> | undefined;
+  /** A paged board opens on the lane the person's own move took the focused row to (HS2-ZRP82Y). */
+  function pagedStart(layout: 'paged' | 'grid'): { column: string } | undefined {
+    const column = layout === 'paged' ? dependencies.pagedBoardStart?.() : undefined;
+    return column ? { column } : undefined;
+  }
+
   function workerColumnMatches(): ReadonlySet<string> | undefined {
     if (!workspaceSearchActive()) return (workerSearchMatches = undefined);
     return (workerSearchMatches = searchMatchKeys.value ?? workerSearchMatches);
@@ -334,7 +342,15 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
       const layout = viewportMobile.value ? 'paged' : 'grid';
       return {
         kind: 'board',
-        board: { columns, label: 'Project board', emptyState, layout, focus: focusStrip, listKey: WORKSPACE_LIST_KEY },
+        board: {
+          columns,
+          label: 'Project board',
+          emptyState,
+          layout,
+          start: pagedStart(layout),
+          focus: focusStrip,
+          listKey: WORKSPACE_LIST_KEY,
+        },
       };
     }
     // HS2-HC6CVE, HS2-FTX6RC: with a shown milestone (the default set or a pin, HS2-P7VXRC), every
@@ -373,6 +389,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
           label: 'Milestone lanes',
           emptyState,
           layout: viewportMobile.value ? 'paged' : 'grid',
+          start: pagedStart(viewportMobile.value ? 'paged' : 'grid'),
           focus:
             current && isMilestoneFocusView(scope)
               ? { projectId: current.id, view: scope, value: focus, choices: milestoneFocusChoices(milestones) }
