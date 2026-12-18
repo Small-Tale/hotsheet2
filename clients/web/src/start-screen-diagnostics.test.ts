@@ -34,3 +34,53 @@ test('HS2-EGMEC6 reports unfinished boot transfers after response headers arrive
   );
   expect(diagnostics).toContain('  - GET /failed.js: net::ERR_ABORTED\n- error responses: 1\n  - GET /missing.js: 404');
 });
+
+function consoleMessage(type: string, text: string, url = '') {
+  return { type: () => type, text: () => text, location: () => ({ url, lineNumber: 0, columnNumber: 0 }) };
+}
+
+test('HS2-R6WQ64 names each failed resource load and classifies a host network change', async () => {
+  const page = {
+    evaluate: async () => undefined,
+    pageErrors: async () => [],
+    consoleMessages: async () => [
+      consoleMessage(
+        'error',
+        'Failed to load resource: net::ERR_NETWORK_CHANGED',
+        'http://fixture.invalid/src/main.tsx',
+      ),
+      consoleMessage(
+        'error',
+        'Failed to load resource: net::ERR_NETWORK_CHANGED',
+        'http://fixture.invalid/src/app.ts?v=1',
+      ),
+      consoleMessage('warning', 'Unrelated warning', 'http://fixture.invalid/src/other.ts'),
+      consoleMessage('log', 'Ignored log'),
+    ],
+    requests: async () => [],
+  } as unknown as Page;
+
+  const diagnostics = await bootDiagnostics(page);
+  expect(diagnostics).toContain(
+    [
+      '- console errors and warnings: 3',
+      '  - error: Failed to load resource: net::ERR_NETWORK_CHANGED @ /src/main.tsx',
+      '  - error: Failed to load resource: net::ERR_NETWORK_CHANGED @ /src/app.ts?v=1',
+      '  - warning: Unrelated warning',
+      '- host network change: 2 load(s) aborted with net::ERR_NETWORK_CHANGED (a host interface or address changed during boot)',
+    ].join('\n'),
+  );
+});
+
+test('HS2-R6WQ64 omits the network change line when no load was aborted by one', async () => {
+  const page = {
+    evaluate: async () => undefined,
+    pageErrors: async () => [],
+    consoleMessages: async () => [consoleMessage('error', 'Failed to load resource: net::ERR_ABORTED', 'not a url')],
+    requests: async () => [],
+  } as unknown as Page;
+
+  const diagnostics = await bootDiagnostics(page);
+  expect(diagnostics).toContain('  - error: Failed to load resource: net::ERR_ABORTED @ not a url');
+  expect(diagnostics).not.toContain('host network change');
+});

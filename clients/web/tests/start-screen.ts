@@ -50,6 +50,17 @@ function requestLine(request: Request): string {
   return `${request.method()} ${url.origin === 'null' ? request.url() : `${url.pathname}${url.search}`}`;
 }
 
+/** A console location's resource as its path, or the raw value when it is not a URL. */
+function resourcePath(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === 'null' ? url : `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
+
 /** What the page's boot did: its launch state, page errors, console errors and unfinished requests. */
 export async function bootDiagnostics(page: Page): Promise<string> {
   const lines: string[] = ['Boot diagnostics (HS2-C10P75):'];
@@ -88,7 +99,21 @@ export async function bootDiagnostics(page: Page): Promise<string> {
     ['error', 'warning'].includes(message.type()),
   );
   lines.push(`- console errors and warnings: ${console.length}`);
-  for (const message of tail(console)) lines.push(`  - ${message.type()}: ${message.text().slice(0, 300)}`);
+  // HS2-R6WQ64: a "Failed to load resource" error names its resource only in its location, and
+  // `page.requests()` does not mark those loads failed, so print the resource path.
+  for (const message of tail(console)) {
+    const text = message.text();
+    const resource = /^Failed to load resource/u.test(text) ? resourcePath(message.location().url) : undefined;
+    lines.push(`  - ${message.type()}: ${text.slice(0, 300)}${resource ? ` @ ${resource}` : ''}`);
+  }
+  // HS2-R6WQ64, HS2-3VMMAD: Chromium aborts every in-flight load with this code when the host's network
+  // interfaces or addresses change. The boot then fails before the app runs; neither Vite nor the app
+  // caused it.
+  const networkChanged = console.filter((message) => message.text().includes('net::ERR_NETWORK_CHANGED')).length;
+  if (networkChanged > 0)
+    lines.push(
+      `- host network change: ${networkChanged} load(s) aborted with net::ERR_NETWORK_CHANGED (a host interface or address changed during boot)`,
+    );
 
   const requests = await bounded(page.requests(), []);
   const pending = requests.filter((request) => !request.failure() && request.timing().responseEnd === -1);

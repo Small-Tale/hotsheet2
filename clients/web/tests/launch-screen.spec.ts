@@ -277,3 +277,21 @@ test('HS2-C10P75 a start screen wait names the stalled entry module', async ({ p
   await bundle.release((route) => route.continue());
   await waitForStartScreen(page);
 });
+
+test('HS2-R6WQ64 a start screen wait names the entry module whose load was aborted', async ({ page }) => {
+  // A host network change aborts the entry load the same way, with net::ERR_NETWORK_CHANGED, which
+  // Playwright cannot synthesize; any aborted load reaches the console as "Failed to load resource".
+  await page.route('**/src/main.tsx*', (route) => route.abort('connectionfailed'));
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toHaveAttribute('data-launch-phase', 'failed');
+  const failure = await waitForStartScreen(page, 500).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(Error);
+  const message = (failure as Error).message;
+  expect(message).toContain('launch phase: failed');
+  expect(message).toContain('launch failure: Could not load /src/main.tsx');
+  expect(message).toMatch(/ {2}- error: Failed to load resource: net::ERR_\w+ @ \/src\/main\.tsx/u);
+  expect(message).not.toContain('host network change');
+});
