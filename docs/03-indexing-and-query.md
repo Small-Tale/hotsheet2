@@ -327,7 +327,10 @@ registration that went stale while it was made (a path changed between resolving
 it) is never kept, since the notice that would correct it may already be taken; an existing
 directory the platform refuses to register counts as missing, so this ends. On Linux a path
 missing during the watch attempt is checked again when validating the registration, so a parent
-recreated during the attempt can become the anchor (HS2-4HVKD6). Names
+recreated during the attempt can become the anchor (HS2-4HVKD6). A store seen at its path while
+the anchor was above its parent (a registration made while an ancestor was briefly moved away) was
+unwatched, so a move away and back then left no notice; the registration that anchors on the
+parent again reports it (HS2-FPKFP6). Names
 compare without case on Windows. A root watch that cannot start falls back to the parent
 registration. The Windows adapter is built and its decisions are unit-tested on every host, but it
 has not run on Windows yet, so `RootWatch::supported()` is false there and Windows production keeps

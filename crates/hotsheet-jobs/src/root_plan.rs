@@ -17,6 +17,8 @@
 //! - [`Plan::moves_root`]: whether a wake means the directory may have left its path,
 //!   which is reported even when it is back by the time anyone looks.
 //! - [`report`]: report on such a wake, or when the directory object at the path changed.
+//!   A root seen at its path while the anchor was above its parent was unwatched, so the
+//!   registration that anchors on the parent again reports too (HS2-FPKFP6).
 //! - [`run`]: the watch loop. Every relevant wake registers again while the old
 //!   registration stays in place and collects anything raised in between, then retires it,
 //!   so a move away and straight back is never lost between two registrations.
@@ -259,6 +261,11 @@ pub(crate) struct Watching<B: Backend> {
     moved: bool,
     /// The directory object at the path when the handler last ran (or at the start).
     last: Option<Identity>,
+    /// Whether a look found the root at its path while the plan was anchored above its
+    /// parent (HS2-FPKFP6). Nothing watched the root or the parent's entries then, so a
+    /// move away and back raised no notice and left the identity unchanged; the next
+    /// registration anchored on the parent reports it.
+    unwatched: bool,
 }
 
 impl<B: Backend> Watching<B> {
@@ -266,7 +273,12 @@ impl<B: Backend> Watching<B> {
     pub(crate) fn start(backend: &mut B, root: &Path) -> Option<Self> {
         let last = backend.identity(root);
         let (held, moved) = reregister(backend, root, None)?;
-        Some(Self { held, moved, last })
+        Some(Self {
+            held,
+            moved,
+            last,
+            unwatched: false,
+        })
     }
 
     /// Look at the path: whether the handler should run now.
@@ -279,6 +291,7 @@ impl<B: Backend> Watching<B> {
         }
         self.last = now;
         self.moved = false;
+        self.unwatched |= now.is_some() && !self.held.0.anchor_is_parent;
         changed
     }
 
@@ -297,10 +310,12 @@ impl<B: Backend> Watching<B> {
         }
         let woke_moved = any_moves(backend, raws, &[&self.held]);
         let (held, reregistered_moved) = reregister(backend, root, Some(self.held))?;
+        let rearmed = self.unwatched && held.0.anchor_is_parent;
         Some(Self {
             held,
-            moved: self.moved || woke_moved || reregistered_moved,
+            moved: self.moved || woke_moved || reregistered_moved || rearmed,
             last: self.last,
+            unwatched: self.unwatched && !rearmed,
         })
     }
 }
@@ -1045,6 +1060,84 @@ mod tests {
         assert!(watching.look(&backend, root));
         assert!(watching.held.0.anchor_is_parent);
         assert!(watching.held.0.root_present);
+    }
+
+    /// HS2-FPKFP6 (found on Linux CI): a registration made while the grandparent was
+    /// briefly moved away anchors above the parent. A look before the next wake finds the
+    /// root back at its path, unwatched, so a move away and back then raises no notice and
+    /// leaves the identity unchanged. The registration that anchors on the parent again
+    /// still reports it.
+    #[test]
+    fn hs2_fpkfp6_a_root_seen_while_anchored_above_its_parent_reports_on_the_rearm() {
+        let world = world();
+        let mut backend = FakeBackend(world.clone());
+        let root = Path::new(ROOT);
+        let mut watching = Watching::start(&mut backend, root).unwrap();
+        assert!(!watching.look(&backend, root));
+
+        // The grandparent leaves; the registration it wakes anchors on `/`.
+        world.lock().unwrap().rename("/a", "/b");
+        let raws = backend.notices(false).unwrap();
+        watching = watching.wake(&mut backend, root, &raws).unwrap();
+        assert_eq!(watching.held.0.anchor.as_deref(), Some(Path::new("/")));
+        // It returns before the look: the root is seen at its path, from above.
+        world.lock().unwrap().rename("/b", "/a");
+        assert!(watching.look(&backend, root), "the grandparent's move");
+        // The root moves away and back while nothing below `/` is watched.
+        {
+            let mut world = world.lock().unwrap();
+            world.rename(ROOT, "/a/p/away");
+            world.rename("/a/p/away", ROOT);
+        }
+        // Only the grandparent's return is queued; it anchors on the parent again.
+        let raws = backend.notices(false).unwrap();
+        watching = watching.wake(&mut backend, root, &raws).unwrap();
+        assert!(watching.held.0.anchor_is_parent);
+        assert!(watching.look(&backend, root), "the unwatched root's flip");
+        // Covered again: churn beside the root reports nothing, a flip reports once.
+        world.lock().unwrap().mkdir("/a/p/other");
+        let raws = backend.notices(false).unwrap();
+        watching = watching.wake(&mut backend, root, &raws).unwrap();
+        assert!(!watching.look(&backend, root));
+        {
+            let mut world = world.lock().unwrap();
+            world.rename(ROOT, "/a/p/away");
+            world.rename("/a/p/away", ROOT);
+        }
+        let raws = backend.notices(false).unwrap();
+        watching = watching.wake(&mut backend, root, &raws).unwrap();
+        assert!(watching.look(&backend, root));
+        assert!(!watching.look(&backend, root));
+    }
+
+    /// HS2-FPKFP6: while the parent stays refused, the pending report waits for the
+    /// registration that anchors on it; wakes beside the root do not report meanwhile.
+    #[test]
+    fn hs2_fpkfp6_an_unwatched_root_waits_for_the_parent_anchor_to_report() {
+        let world = world();
+        world.lock().unwrap().refused.push(PathBuf::from("/a/p"));
+        let mut backend = FakeBackend(world.clone());
+        let root = Path::new(ROOT);
+        let mut watching = Watching::start(&mut backend, root).unwrap();
+        assert!(!watching.look(&backend, root));
+        // Churn under another name in `/a`: no replan, nothing reported.
+        world.lock().unwrap().mkdir("/a/q");
+        let raws = backend.notices(false).unwrap();
+        watching = watching.wake(&mut backend, root, &raws).unwrap();
+        assert!(!watching.held.0.anchor_is_parent);
+        assert!(!watching.look(&backend, root));
+        // The parent becomes usable and its entry is touched: the rearm reports.
+        {
+            let mut world = world.lock().unwrap();
+            world.refused.clear();
+            world.mkdir("/a/p/sibling-2");
+            world.entry_changed(Path::new("/a/p"));
+        }
+        let raws = backend.notices(false).unwrap();
+        watching = watching.wake(&mut backend, root, &raws).unwrap();
+        assert!(watching.held.0.anchor_is_parent);
+        assert!(watching.look(&backend, root));
+        assert!(!watching.look(&backend, root));
     }
 
     #[test]

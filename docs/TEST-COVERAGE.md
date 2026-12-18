@@ -8168,7 +8168,10 @@ the recreated root and its immediate parent before moving the root again (HS2-DZ
   on the settled tree (keeping the ninth lost a recreated parent on Linux); a tree that keeps
   raising notices stops re-registering after the bound once current and retires every older
   registration; a parent that exists but cannot be registered is skipped without registering
-  forever, and anchors again once it can be; a stop ends the thread;
+  forever, and anchors again once it can be; a root seen at its path while anchored above its
+  parent (the grandparent back before the look) reports its unwatched flip on the rearm to the
+  parent, and while the parent stays refused that report waits for the parent anchor
+  (HS2-FPKFP6); a stop ends the thread;
 - the Windows `FILE_NOTIFY_INFORMATION` record chain parser, including truncated records.
 
 The Linux adapter fixtures (HS2-4HVKD6) recreate a missing parent after its watch attempt
