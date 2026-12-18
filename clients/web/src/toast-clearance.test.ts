@@ -199,10 +199,7 @@ describe('toast clearance (HS2-DSW9TY)', () => {
     try {
       const { host, value } = fakeHost();
       const footer = strip(794, 50);
-      const clearance = createBrowserToastClearance(
-        host as unknown as HTMLElement,
-        () => footer.node as unknown as Element,
-      );
+      const clearance = createBrowserToastClearance(host, () => footer.node as unknown as Element);
       clearance.track();
       expect(observed).toEqual([footer.node]);
       expect(value()).toBe('50px');

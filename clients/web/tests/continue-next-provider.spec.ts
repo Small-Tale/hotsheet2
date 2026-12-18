@@ -190,7 +190,7 @@ test('HS2-NAR3Y0 a chat at its limit offers Continue, keeps the original, and hi
     await expect.poll(() => turns.length).toBe(1);
     expect(turns[0]).toContain('transcript of my earlier conversation with Limited Agent');
     expect(turns[0]).toContain('Summarize the synthetic plan.');
-    await expect(page.locator('.app-toast')).toContainText(
+    await expect(page.locator('[data-app-toast]')).toContainText(
       'Continued on Backup Agent with the Limited Agent transcript.',
     );
     await expect(original).toBeVisible();

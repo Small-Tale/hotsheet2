@@ -2158,28 +2158,27 @@ commands`, and the server's command saves). Switching between Archive and Delete
   so component selectors cannot drift back into the global sheet (HS2-JH0112).
   Root loading follows the active operation through a neutral Kerf `StateBanner` and
   labeled `LoadingSpinner`; application failures use a dismissible danger `StateBanner`.
-  Short confirmations use Web Awesome Toast/ToastItem, with Hot Sheet owning the lifetime
-  and replacement/dismissal state so an older hide cannot clear a newer message
+  Short confirmations use Kerf's overlay `toast()` (`kerfjs/overlay`, HS2-E4F1WM), with Hot Sheet
+  owning the lifetime and replacement/dismissal state so an older hide cannot clear a newer message
   (HS2-KEHG7H). Every toast stays up for its message's reading time: 300 ms a word, never
   less than 2.5 seconds or more than 20 seconds. The rule is central, so no call opts in; a
   caller may still pass an explicit lifetime, or a persistent one that stays until dismissed
-  or replaced (HS2-PC7VRA). The root uses the public asynchronous `Toast.create()` factory so a
-  first bottom-end toast enters at its placement rather than crossing the workspace;
-  pending factory results are guarded against replacement, expiration and disposal (HS2-QHH1ZP).
-  While a toast shows over the media gallery, the stack's bottom edge follows the measured top of
-  the gallery footer (also as the footer changes height when markup finishes), so the toast never
-  covers the zoom or markup toolbars at wide or phone widths; each new toast also reopens the stack
-  so it draws above a modal opened since the previous one (HS2-DSW9TY).
-  With no gallery open, the stack instead rises above the collapsed terminal drawer's round restore
-  button, which shares its bottom-end corner, and follows that button through window resizes, so
-  the button never covers the toast's first words (HS2-T90WCZ).
+  or replaced (HS2-PC7VRA). One toast shows at a time in Kerf's bottom-centered region. Its
+  content is Kerf's StateBanner-only toast: the message as the banner's title and one icon-only
+  Close button (`clients/web/src/app-toast.tsx`). Late presentation and hide results are guarded
+  against replacement, expiration and disposal (HS2-QHH1ZP).
+  While a toast shows over the media gallery, it rises above the measured top of the gallery
+  footer (also as the footer changes height when markup finishes), so it never covers the zoom
+  or markup toolbars at wide or phone widths (HS2-DSW9TY). With no gallery open, it instead rises
+  above the collapsed terminal drawer's round restore button and follows that button through
+  window resizes, so the button never covers the toast's first words (HS2-T90WCZ). Both set
+  Kerf's public `--kui-overlay-toast-offset-block-end` on the document root while a toast shows
+  and remove it after (KF-9NQ3Q6, `clients/web/src/toast-clearance.ts`).
   Toasts stay dismissible over modal surfaces (HS2-M2G31B): a modal `<dialog>` makes everything
-  outside it inert, so while a toast shows the stack lives inside the topmost open modal dialog
-  (in an app-inserted `data-morph-preserve` host, `display: contents`, that Kerf re-renders keep)
-  and its close button can be focused and clicked. A toast already up when a modal opens moves into
-  it and is lifted above the gallery footer at once; when the modal closes or unmounts the stack
-  returns to the page. One mutation watcher runs only while a toast shows or the stack is still
-  inside a modal (`clients/web/src/toast-modal-host.ts`).
+  outside it inert, so while a toast shows Kerf hosts its region in the topmost open modal dialog,
+  in the top layer, where its Close button can be focused and clicked. A toast already up when a
+  modal opens moves into it and is lifted above the gallery footer; when the modal closes the
+  region returns to the page (KF-9NQ3Q6).
   The primary project and terminal layouts follow the same ownership boundary:
   `components/workspace-composition-surfaces.tsx` owns the ticket workspace, terminal ticket
   rail, and terminal-operations panel compositions (the shell renders the operations sidebar

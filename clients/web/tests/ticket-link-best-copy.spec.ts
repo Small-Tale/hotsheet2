@@ -296,7 +296,7 @@ test('a linked miss explains when the bounded lookup was truncated (HS2-34GBG0)'
   });
   const inspector = await openSource(page);
   const readsBeforeLookup = [...fullReads];
-  const toast = page.locator('wa-toast-item');
+  const toast = page.locator('[data-app-toast]');
   await inspector.getByRole('link', { name: missingLink, exact: true }).click();
   await expect(toast.getByText(`No exact match for ${missingLink}.`, { exact: true })).toBeVisible();
   await inspector.getByRole('link', { name: truncatedLink, exact: true }).click();

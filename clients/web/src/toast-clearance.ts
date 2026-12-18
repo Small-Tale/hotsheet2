@@ -1,9 +1,10 @@
-import './toast-clearance.css';
-
 import { INSPECTOR_AND_EDITOR_ACTIONS } from './interaction-attrs/inspector-and-editor';
 
-/** The custom property `.app-toast-stack` lifts its bottom edge by (`toast-clearance.css`). */
-export const TOAST_CLEARANCE_PROPERTY = '--app-toast-clearance';
+/**
+ * Kerf's public toast-region offset (KF-9NQ3Q6): while it is set on the document root, new and shown
+ * toasts rise above a fixed bottom strip by that much (HS2-E4F1WM).
+ */
+export const TOAST_CLEARANCE_PROPERTY = '--kui-overlay-toast-offset-block-end';
 
 /** The parts of the toast stack host and of an obstacle element the clearance reads or writes. */
 export interface ToastClearanceHost {
@@ -136,16 +137,23 @@ const ACTIVE_COMPACT_READER =
 const TICKET_CONFLICT = '[data-component="ticket-field-conflict"]';
 
 /** Measure bottom controls and, while a toast is up, follow the compact reader as it scrolls or
- * renders a conflict. The modal gallery has its own controls and takes precedence.
+ * renders a conflict. The modal gallery has its own controls and takes precedence. `toastElement` is
+ * the shown toast, if any; Kerf moves it into an open modal dialog (KF-9NQ3Q6). `host` carries the
+ * offset: the document root in the app.
  */
-export function createBrowserToastClearance(host: HTMLElement, findObstacle: () => Element | null) {
+export function createBrowserToastClearance(
+  host: ToastClearanceHost,
+  findObstacle: () => Element | null,
+  toastElement: () => HTMLElement | undefined = () => undefined,
+) {
   const clearance = createToastClearance(host, {
     ...browserEnvironment(findObstacle),
     clearConflict(base, current) {
-      if (!host.isConnected || host.closest('dialog')) return base;
+      const shown = toastElement();
+      if (!shown?.isConnected || shown.closest('dialog')) return base;
       const conflict = document.querySelector(`${ACTIVE_COMPACT_READER} ${TICKET_CONFLICT}`);
-      const toast = host.firstElementChild?.getBoundingClientRect();
-      if (!conflict?.getClientRects().length || !toast) return base;
+      const toast = shown.getBoundingClientRect();
+      if (!conflict?.getClientRects().length) return base;
       const card = conflict.getBoundingClientRect();
       // A long card can extend above the scrollport. Keep its choices clear even when there is
       // no room to place the whole toast above the card.
@@ -175,9 +183,12 @@ export function createBrowserToastClearance(host: HTMLElement, findObstacle: () 
   return {
     track() {
       clearance.track();
-      if (observer || !host.isConnected) return;
+      // Without a document (node unit tests) there is nothing to observe.
+      if (observer || typeof document === 'undefined') return;
       observer = new MutationObserver(remeasure);
-      observer.observe(host, { childList: true });
+      // A modal dialog opening or closing under a shown toast changes what it must clear, such as the
+      // media gallery's footer (HS2-DSW9TY, HS2-M2G31B).
+      observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
       const navigation = document.getElementById('app-compact-navigation');
       if (navigation)
         observer.observe(navigation, {

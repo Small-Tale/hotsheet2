@@ -329,7 +329,7 @@ test('a project the restarted host cannot reopen says so once, then recovers on 
     state.reconnectNotices = 0;
     const seen = new WeakSet<Element>();
     new MutationObserver(() => {
-      for (const toast of document.querySelectorAll('wa-toast-item'))
+      for (const toast of document.querySelectorAll('[data-app-toast]'))
         if (!seen.has(toast) && toast.textContent.includes('Could not reconnect')) {
           seen.add(toast);
           state.reconnectNotices += 1;
@@ -340,7 +340,7 @@ test('a project the restarted host cannot reopen says so once, then recovers on 
   host.openFailure = 'The project folder is not available.';
   await restartHost(host);
   const notice = page
-    .locator('wa-toast-item')
+    .locator('[data-app-toast]')
     .getByText('Could not reconnect Restart after the host restarted: The project folder is not available.');
   await expect(notice).toBeVisible({ timeout: 30_000 });
   for (const [index, width] of [1440, 1024, 390, 1440].entries()) {
@@ -402,7 +402,7 @@ test('a host restart under an open remote tab reopens it through the reviewed re
   host.openFailure = 'This remote project is unavailable. Retry discovery.';
   await restartHost(host);
   const notice = page
-    .locator('wa-toast-item')
+    .locator('[data-app-toast]')
     .getByText(`Could not reconnect ${remoteProject.name} after the host restarted: ${host.openFailure}`);
   await expect(notice).toBeVisible({ timeout: 30_000 });
   for (const [index, width] of [1440, 1024, 390, 1440].entries()) {
@@ -434,7 +434,7 @@ test('a reopen that does not restore the session backs off instead of spinning, 
     state.futileNotices = 0;
     const seen = new WeakSet<Element>();
     new MutationObserver(() => {
-      for (const toast of document.querySelectorAll('wa-toast-item'))
+      for (const toast of document.querySelectorAll('[data-app-toast]'))
         if (!seen.has(toast) && toast.textContent.includes(text)) {
           seen.add(toast);
           state.futileNotices += 1;
@@ -450,7 +450,7 @@ test('a reopen that does not restore the session backs off instead of spinning, 
   const opensBefore = host.opens.length;
   await restartHost(host);
   await expect.poll(() => host.opens.length, { timeout: 30_000 }).toBeGreaterThan(opensBefore);
-  const notice = page.locator('wa-toast-item').getByText(futile);
+  const notice = page.locator('[data-app-toast]').getByText(futile);
   await expect(notice).toBeVisible({ timeout: 30_000 });
   for (const [index, width] of [1440, 1024, 390, 1440].entries()) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });

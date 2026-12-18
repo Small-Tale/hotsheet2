@@ -9,7 +9,8 @@
  * - Reports: a console warning, a non-blocking dev toast, and a debounced POST to the dev bridge's
  *   durable log (`/__hotsheet/dev/latency`). Reporting is event-driven, never polled.
  */
-import '@awesome.me/webawesome/dist/components/toast/toast.js';
+import { StateBanner } from '@kerfjs/ui/state-banner';
+import { toast, type ToastHandle } from 'kerfjs/overlay';
 
 import {
   createInteractionTracker,
@@ -77,6 +78,10 @@ function readSetting(): string | null {
   }
 }
 
+/** The dev indicator's content: a warning StateBanner naming the report kind. */
+const devLatencyToast = (message: string, kind: string) =>
+  StateBanner({ title: message, tone: 'warning', rootAttributes: { 'data-dev-latency-toast': kind } });
+
 /** Install the monitor; returns its disposer (or a no-op when disabled). */
 export function installDevLatencyMonitor(): () => void {
   if (!devLatencyEnabled(readSetting(), navigator.webdriver)) return () => {};
@@ -85,10 +90,8 @@ export function installDevLatencyMonitor(): () => void {
     flushTimer: ReturnType<typeof setTimeout> | undefined,
     slowCount = 0;
 
-  const toastHost = document.createElement('wa-toast');
-  toastHost.dataset.devLatency = '';
-  (toastHost as HTMLElement & { placement: string }).placement = 'bottom-start';
-  document.body.append(toastHost);
+  // The dev indicator is Kerf's overlay toast, like the application toast (HS2-E4F1WM).
+  let shown: { handle: ToastHandle; kind: DevLatencyReport['kind'] } | undefined;
 
   const flush = () => {
     flushTimer = undefined;
@@ -129,20 +132,16 @@ export function installDevLatencyMonitor(): () => void {
     flushTimer ??= setTimeout(flush, BRIDGE_FLUSH_MS);
     // One toast at a time. An interaction report (what the user felt) is not replaced by a later
     // request report while it is still showing; the full detail stays in the console and the log.
-    const showing = toastHost.querySelector<HTMLElement>('[data-dev-latency-toast]');
-    if (entry.kind === 'request' && showing?.dataset.devLatencyToast === 'interaction') return;
-    toastHost.replaceChildren();
-    // Re-open the stack so it is raised above any dialog or drawer opened since it was shown.
-    try {
-      if (toastHost.matches(':popover-open')) toastHost.hidePopover();
-    } catch {
-      // Not yet upgraded: create() opens it.
-    }
-    void toastHost
-      .create(summarizeViolation(violation, slowCount), { duration: 8_000, variant: 'warning' })
-      .then((item: HTMLElement) => {
-        item.dataset.devLatencyToast = entry.kind;
-      });
+    if (shown?.handle.el.isConnected && entry.kind === 'request' && shown.kind === 'interaction') return;
+    shown?.handle.dismiss({ instant: true });
+    shown = {
+      kind: entry.kind,
+      handle: toast(devLatencyToast(summarizeViolation(violation, slowCount), entry.kind), {
+        duration: 8_000,
+        exitClass: 'kui-toast-exit',
+        exitDuration: 200,
+      }),
+    };
   };
 
   const budget = createLatencyBudget();
@@ -218,7 +217,8 @@ export function installDevLatencyMonitor(): () => void {
     };
   });
 
-  const ownToast = (target: EventTarget | null) => target instanceof Element && toastHost.contains(target);
+  const ownToast = (target: EventTarget | null) =>
+    target instanceof Element && shown?.handle.el.contains(target) === true;
   const onClick = (event: MouseEvent) => {
     if (!event.isTrusted || ownToast(event.target)) return;
     tracker.begin(interactionLabel(event.target as Element | null, 'click'), event.timeStamp);
@@ -241,7 +241,8 @@ export function installDevLatencyMonitor(): () => void {
     removeObserver();
     if (flushTimer !== undefined) clearTimeout(flushTimer);
     flush();
-    toastHost.remove();
+    shown?.handle.dismiss({ instant: true });
+    shown = undefined;
     delete window.__hotsheetDevLatency;
   };
 }

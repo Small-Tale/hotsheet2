@@ -266,7 +266,7 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
   mkdirSync(feedbackCaptures, { recursive: true });
   const readReason = 'The settings service is temporarily unavailable.';
   const saveReason = 'The server refused this settings change.';
-  const toast = page.locator('wa-toast-item .app-toast');
+  const toast = page.locator('[data-app-toast]');
   const apiBase = `/__hotsheet/project-api/${server.checkoutId}`;
   const settings = [
     {
@@ -352,7 +352,7 @@ test('HS2-Q9PNG0 refused instant-apply Settings saves announce and restore the l
           path: join(feedbackCaptures, `${setting.name}-${step}-${width}-${browserName}.png`),
         });
         if (step === 0)
-          await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+          await page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
       }
       await expect(toast).toHaveCount(0);
 

@@ -759,8 +759,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
     src/attachment-owner.ts # Which ticket an attachment action acts on: a linked reader frame (its project and attachment capabilities) or the workspace selection; a closed frame resolves to none (HS2-W8VEMP, HS2-KKB9VF)
     src/attachment-label-editing.ts # Per-surface open attachment batch label editor state (begin/restore/end) and its autosave controller (controlled draft, recovery copy, one merged write on blur/page hide), shared by the app and the UX demo (HS2-SG0AZY, HS2-0QQHSZ)
     src/server-clock.ts # Per-project server-clock estimate from stamped turn envelopes and the connections snapshot's `Date` header for remote clients' turn timing (HS2-GA5ASE, HS2-FMZSNY)
-    src/toast-clearance.ts # Lifts the root toast stack above the media gallery footer (HS2-DSW9TY) or the collapsed terminal drawer's restore button (HS2-T90WCZ) while a toast shows
-    src/toast-modal-host.ts # Hosts the root toast stack inside the topmost open modal dialog while a toast shows so it stays dismissible, and back on the body after (HS2-M2G31B)
+    src/toast-clearance.ts # Lifts the Kerf toast region above the media gallery footer (HS2-DSW9TY) or the collapsed terminal drawer's restore button (HS2-T90WCZ) while a toast shows, through --kui-overlay-toast-offset-block-end
+    src/app-toast.tsx # The application toast: Kerf overlay toast() with a StateBanner and Close button; Kerf hosts it over modal dialogs (HS2-E4F1WM, HS2-M2G31B)
     src/toast-lifetime.ts # Root toast's reading-time lifetime (300 ms a word, 2.5–20 s; HS2-PC7VRA) and replacement/dismissal state machine (HS2-KEHG7H)
     src/toast-presentation.ts # Generation-aware asynchronous public Toast.create handoff and disposal (HS2-QHH1ZP)
     src/github-attachment-settings.ts # HS1-compatible GitHub assets-repository setting keys carried through a connection-dialog edit (HS2-HSA64D)

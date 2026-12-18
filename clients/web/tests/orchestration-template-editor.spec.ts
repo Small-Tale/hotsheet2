@@ -144,7 +144,7 @@ async function expectSelectError(editor: Locator, suffix: string, words: string)
     .toContain(words);
 }
 
-const toast = (page: Page, text: string) => page.locator('.app-toast').filter({ hasText: text });
+const toast = (page: Page, text: string) => page.locator('[data-app-toast]').filter({ hasText: text });
 
 test('HS2-QPY06D edits both milestone rules through Settings and keeps them after resize and save', async ({
   page,
@@ -205,7 +205,7 @@ test('HS2-QPY06D edits both milestone rules through Settings and keeps them afte
     await expect(toast(page, 'Saved Release checklist.')).toBeVisible();
     await expect(editor).toBeHidden();
     await page
-      .locator('wa-toast-item')
+      .locator('[data-app-toast]')
       .filter({ hasText: 'Saved Release checklist.' })
       .getByRole('button', { name: 'Close', exact: true })
       .click();

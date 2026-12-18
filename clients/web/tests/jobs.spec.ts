@@ -446,7 +446,7 @@ test('HS2-JR20NM real Jobs stream, List/Started placement and actions @ci-webkit
     await testInfo.attach('board-dark.png', { path: testInfo.outputPath('board-dark.png'), contentType: 'image/png' });
     refuseCancel = true;
     await page.getByRole('button', { name: 'Cancel Check synthetic workspace', exact: true }).click();
-    await expect(page.locator('.app-toast')).toContainText('Synthetic permission refusal');
+    await expect(page.locator('[data-app-toast]')).toContainText('Synthetic permission refusal');
     refuseCancel = false;
     await page.getByRole('button', { name: 'Cancel Check synthetic workspace', exact: true }).click();
     const dismiss = page.getByRole('button', { name: 'Dismiss Check synthetic workspace', exact: true });

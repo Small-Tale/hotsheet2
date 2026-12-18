@@ -146,7 +146,7 @@ async function captureSizes(
 
 /** A toast over the footer would take a click meant for Pause or Resume: wait until each one is gone. */
 async function dismissToasts(page: Page) {
-  await expect(page.locator('wa-toast-item')).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0, { timeout: 30_000 });
 }
 
 /** On a phone, drill from the list into the trigger unless its detail is already pushed. */

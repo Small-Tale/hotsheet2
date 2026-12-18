@@ -34,22 +34,20 @@ async function recordToasts(page: Page) {
         new Error().stack?.includes('toast-lifetime') ? 600_000 : delay,
         ...rest,
       )) as typeof window.setTimeout;
-    const seen = new Map<string, string>();
-    (window as unknown as { hs2Toasts: () => string[] }).hs2Toasts = () => [...seen.values()];
+    // Each shown toast is a new banner element (HS2-E4F1WM), so element identity tells toasts apart.
+    const seen = new WeakSet<Element>(),
+      texts: string[] = [];
+    (window as unknown as { hs2Toasts: () => string[] }).hs2Toasts = () => texts;
     const read = () => {
-      for (const item of document.querySelectorAll<HTMLElement>('[data-toast-generation]')) {
-        const generation = item.dataset.toastGeneration!,
-          text = item.querySelector('.app-toast')?.textContent ?? '';
-        if (text && !seen.has(generation)) seen.set(generation, text);
+      for (const item of document.querySelectorAll('[data-app-toast]')) {
+        const text = item.textContent;
+        if (text && !seen.has(item)) {
+          seen.add(item);
+          texts.push(text);
+        }
       }
     };
-    new MutationObserver(read).observe(document, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ['data-toast-generation'],
-    });
+    new MutationObserver(read).observe(document, { subtree: true, childList: true, characterData: true });
   });
   return (pattern: RegExp) =>
     page.evaluate(
@@ -63,7 +61,7 @@ async function recordToasts(page: Page) {
 
 /** The shown toast at 1440, 1100, 390 and 1440 again, in the light then the dark scheme. */
 async function toastPass(page: Page, ticket: string, state: string, text: RegExp) {
-  const toast = page.locator('wa-toast-item').filter({ has: page.locator('.app-toast', { hasText: text }) });
+  const toast = page.locator('[data-app-toast]', { hasText: text });
   const check = async (width: number) => {
     await expect(toast).toBeVisible();
     const box = (await toast.boundingBox())!;
@@ -71,9 +69,9 @@ async function toastPass(page: Page, ticket: string, state: string, text: RegExp
     expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
     // The message wraps inside the toast instead of running past it.
     expect(
-      await toast
-        .locator('.app-toast')
-        .evaluate((node) => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().width > 0),
+      await toast.evaluate(
+        (node) => node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().width > 0,
+      ),
     ).toBe(true);
   };
   for (const scheme of ['light', 'dark'] as const) {

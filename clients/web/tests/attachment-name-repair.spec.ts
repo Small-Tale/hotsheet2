@@ -86,7 +86,7 @@ test('repairs an unsafe attachment filename from the ticket recovery panel (HS2-
     await expect(repair).toBeVisible();
 
     await repair.click();
-    await expect(page.locator('.app-toast')).toContainText(/Repaired attachment names in HS2-/);
+    await expect(page.locator('[data-app-toast]')).toContainText(/Repaired attachment names in HS2-/);
     await expect(row).toHaveCount(0);
     const [file] = await ticketFiles(join(server.store, 'tickets'));
     expect(await readFile(defined(file), 'utf8')).toContain('filename: screen.png');

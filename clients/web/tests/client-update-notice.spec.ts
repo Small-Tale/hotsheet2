@@ -399,7 +399,7 @@ test('Reload in the newer-client notice saves an open details draft before the p
   expect(await storedDraft(page)).toBeUndefined();
   const editor = await editDetails(page);
   await expect(editor).toHaveValue(draft);
-  await expect(page.locator('.app-toast', { hasText: 'Restored an unsaved edit.' })).toHaveCount(0);
+  await expect(page.locator('[data-app-toast]', { hasText: 'Restored an unsaved edit.' })).toHaveCount(0);
   expect(host.patches).toEqual([draft]);
 });
 
@@ -423,7 +423,7 @@ test('a Reload whose draft save fails on a restarted host restores the draft fro
   host.patchFailure = undefined;
   const editor = await editDetails(page);
   await expect(editor).toHaveValue(draft);
-  await expect(page.locator('.app-toast')).toContainText('Restored an unsaved edit.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Restored an unsaved edit.');
   await editor.blur();
   await expect.poll(() => host.details).toBe(draft);
   await expect.poll(() => storedDraft(page)).toBeUndefined();

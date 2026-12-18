@@ -82,7 +82,7 @@ test('manages notifier channels and rules through App Settings → Notifications
       .toEqual([expect.objectContaining({ id: 'desk-voice', notifier: 'speak', label: 'Desk Voice', enabled: true })]);
     const saved = defined((await server.request<Config>('/notification-config')).channels[0]);
     expect(saved.settings.command).toEqual(['true']);
-    await expect(page.locator('.app-toast').filter({ hasText: 'Channel added.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Channel added.' })).toBeVisible();
 
     // A credential field is a write-only password input that never shows a stored value.
     await settings.getByRole('button', { name: 'Add Channel…' }).click();
@@ -94,7 +94,7 @@ test('manages notifier channels and rules through App Settings → Notifications
     await expect(page.getByRole('dialog', { name: 'Add Channel' })).toBeHidden();
 
     await rowMenu(page, 'Desk Voice', 'Send Test');
-    await expect(page.locator('.app-toast').filter({ hasText: 'Test notification sent.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Test notification sent.' })).toBeVisible();
     await expect(settings.getByText(/Delivered to desk-voice/)).toBeVisible();
 
     // A rule that sends project.stopped to the new channel.
@@ -159,7 +159,7 @@ test('manages notifier channels and rules through App Settings → Notifications
         rules: [],
       });
     await expect(
-      page.locator('.app-toast').filter({ hasText: 'Channel removed with 1 rule that used only it.' }),
+      page.locator('[data-app-toast]').filter({ hasText: 'Channel removed with 1 rule that used only it.' }),
     ).toBeVisible();
     await expect(settings.getByText('No channels yet.')).toBeVisible();
   } finally {
@@ -608,7 +608,7 @@ test('a rapid double Save on the channel dialog writes the channel once', async 
     await expect(dialog).toBeVisible();
     await defined(puts[0]).release();
     await expect(dialog).toBeHidden();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Channel added.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Channel added.' })).toBeVisible();
     await expect(settings.locator('[data-notification-channel="desk-voice"]')).toBeVisible();
     expect(puts).toHaveLength(1);
     expect((await server.request<Config>('/notification-config')).channels).toEqual([
@@ -632,7 +632,9 @@ test('a channel save failing after its dialog was dismissed or replaced shows a 
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await defined(puts[0]).fail(500, 'The notifier store is read-only.');
-    await expect(page.locator('.app-toast').filter({ hasText: 'The notifier store is read-only.' })).toBeVisible();
+    await expect(
+      page.locator('[data-app-toast]').filter({ hasText: 'The notifier store is read-only.' }),
+    ).toBeVisible();
     await expect(dialog).toBeHidden();
     await expect(settings.getByText('No channels yet.')).toBeVisible();
 
@@ -644,7 +646,7 @@ test('a channel save failing after its dialog was dismissed or replaced shows a 
     await expect(dialog).toBeHidden();
     dialog = await fillSpeechChannel(page, settings, 'Pager');
     await defined(puts[1]).fail(500, 'The second write was refused.');
-    await expect(page.locator('.app-toast').filter({ hasText: 'The second write was refused.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'The second write was refused.' })).toBeVisible();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('Name')).toHaveValue('Pager');
     await expect(dialog.getByText('The second write was refused.')).toHaveCount(0);
@@ -687,10 +689,10 @@ test('a channel stays busy until the last of two overlapping actions finishes', 
     await expect.poll(() => puts.length).toBe(1);
     // The first action finishes; the second is still in flight, so the row stays busy.
     await defined(tests[0]).release();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Test notification sent.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Test notification sent.' })).toBeVisible();
     await expect(row).toHaveAttribute('aria-busy', 'true');
     await defined(puts[0]).release();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Channel disabled.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Channel disabled.' })).toBeVisible();
     await expect(row).not.toHaveAttribute('aria-busy', 'true');
     await expect(settings.getByText('Disabled', { exact: true })).toBeVisible();
     expect((await server.request<Config>('/notification-config')).channels[0]?.enabled).toBe(false);

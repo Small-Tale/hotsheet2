@@ -26,16 +26,16 @@ async function observeToastEntrance(page: Page) {
   await page.evaluate(() => {
     (window as unknown as ToastEntranceWindow).__toastEntrance = new Promise((resolve) => {
       const observer = new MutationObserver(() => {
-        const item = document.querySelector('wa-toast-item');
+        const item = document.querySelector('[data-app-toast]');
         if (!item) return;
         observer.disconnect();
         const samples: { top: number; viewportHeight: number; coversTop: boolean }[] = [];
         const sample = () => {
-          if (item.isConnected && item.parentElement?.matches(':popover-open')) {
+          if (item.isConnected) {
             samples.push({
               top: item.getBoundingClientRect().top,
               viewportHeight: window.innerHeight,
-              coversTop: Boolean(document.elementFromPoint(window.innerWidth - 40, 5)?.closest('wa-toast-item')),
+              coversTop: Boolean(document.elementFromPoint(window.innerWidth - 40, 5)?.closest('[data-app-toast]')),
             });
           }
           if (samples.length === 20) resolve(samples);
@@ -369,7 +369,7 @@ test('exposes the phone text-size control in drawer focus mode, cycling with a t
   const before = await textSize.getAttribute('data-columns');
   await observeToastEntrance(page);
   await textSize.click();
-  const toast = page.locator('.app-toast');
+  const toast = page.locator('[data-app-toast]');
   await expect(toast).toHaveText(/^Terminal text size: \d+ columns$/);
   await expectToastEntranceAtBottom(page);
   await page.screenshot({ path: testInfo.outputPath('app-toast-phone.png') });
@@ -396,16 +396,20 @@ test('exposes the phone text-size control in drawer focus mode, cycling with a t
   await expect(toast).toHaveCount(0);
 });
 
-test('shows the application toast through Web Awesome at a wide viewport (HS2-KEHG7H)', async ({ page }, testInfo) => {
+test('shows the application toast through the Kerf overlay toast at a wide viewport (HS2-KEHG7H, HS2-E4F1WM)', async ({
+  page,
+}, testInfo) => {
   await page.setViewportSize({ width: 1100, height: 760 });
   await openDemoProject(page);
   await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-M1"]').click();
   await observeToastEntrance(page);
   await page.getByRole('button', { name: 'Copy ticket number HS2-M1' }).click();
-  const toast = page.locator('wa-toast-item:has(.app-toast)');
+  const toast = page.locator('[data-app-toast]');
   await expect(toast).toBeVisible();
-  await expect(toast.locator('.app-toast')).toContainText('HS2-M1');
-  await expect(page.locator('wa-toast')).toHaveAttribute('placement', 'bottom-end');
+  await expect(toast).toContainText('HS2-M1');
+  // Kerf's region centers the toast along the bottom edge (HS2-E4F1WM).
+  const box = (await toast.boundingBox())!;
+  expect(Math.abs(box.x + box.width / 2 - 1100 / 2)).toBeLessThanOrEqual(1);
   await expectToastEntranceAtBottom(page);
   await page.screenshot({ path: testInfo.outputPath('app-toast-wide.png') });
 });

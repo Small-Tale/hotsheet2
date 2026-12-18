@@ -189,7 +189,7 @@ test('HS2-E0QB55 a refused first turn moves to the next provider, and Drive pass
     const moved = drawer.getByRole('tab', { name: 'Backup Agent chat' });
     await expect(moved).toHaveAttribute('aria-selected', 'true');
     await expect(drawer.getByRole('tab', { name: 'Refusing Agent chat' })).toHaveCount(0);
-    await expect(page.locator('.app-toast').last()).toContainText(
+    await expect(page.locator('[data-app-toast]').last()).toContainText(
       'Started on Backup Agent. Refusing Agent is at its usage limit',
     );
     await expect.poll(() => turns.length).toBe(2);
@@ -223,7 +223,7 @@ test('HS2-E0QB55 a refused first turn moves to the next provider, and Drive pass
     await expect(drawer.getByRole('tab', { name: 'Backup Agent Drive' })).toHaveAttribute('aria-selected', 'true');
     await expect.poll(() => turns.length).toBe(1);
     expect(turns[0]?.path).toContain(`hotsheet-sidebar-${BACKUP}-`);
-    await expect(page.locator('.app-toast').last()).toContainText(
+    await expect(page.locator('[data-app-toast]').last()).toContainText(
       'Started on Backup Agent. Refusing Agent is at its usage limit',
     );
 

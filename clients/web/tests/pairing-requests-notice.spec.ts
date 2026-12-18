@@ -131,7 +131,7 @@ test('a new pairing request badges Settings and Devices and announces itself, wi
   await expect.poll(() => host.reads).toBe(idle + 1);
   await expect(settingsChoice(page)).toHaveAttribute('aria-label', 'Settings View, 1 pairing request waiting');
   await expect(settingsChoice(page).locator('.view-mode-switcher__badge')).toHaveText('1');
-  const notice = page.locator('.app-toast', { hasText: '“Synthetic tablet” asks to pair with this host.' });
+  const notice = page.locator('[data-app-toast]', { hasText: '“Synthetic tablet” asks to pair with this host.' });
   await expect(notice).toBeVisible();
   await expect(notice).toContainText('Open Settings → Devices to approve or reject it.');
   await settled(page);
@@ -162,7 +162,7 @@ test('a new pairing request badges Settings and Devices and announces itself, wi
   // The narrow layout collapses the settings sidebar; opened, its Devices row keeps the count inside the row.
   // Let the transient notice time out first; the badge stays as its record.
   await page.clock.fastForward(30_000);
-  await expect(page.locator('.app-toast')).toHaveCount(0);
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
   await expect(settingsChoice(page).locator('.view-mode-switcher__badge')).toHaveText('2');
   await page.getByRole('button', { name: 'Show Settings Sidebar' }).first().click();
   await devicesRow(page).scrollIntoViewIfNeeded();
@@ -219,7 +219,7 @@ test('HS2-KT2ZKK announces a refused pairing request rejection and lets it be re
   const settings = page.locator('[data-component="remote-devices-settings"]');
   const pending = settings.locator('[data-remote-pending]', { hasText: name });
   const detail = settings.getByText(reason, { exact: true });
-  const toast = page.locator('wa-toast-item .app-toast', { hasText: reason });
+  const toast = page.locator('[data-app-toast]', { hasText: reason });
   async function reject() {
     await page.getByRole('button', { name: `Actions for ${name}` }).click();
     await page.getByRole('menuitem', { name: 'Reject' }).click();
@@ -240,7 +240,7 @@ test('HS2-KT2ZKK announces a refused pairing request rejection and lets it be re
       path: `target/visual-captures/hs2-kt2zkk/refused-${step}-${width}-${browserName}.png`,
       animations: 'disabled',
     });
-    if (step === 0) await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+    if (step === 0) await page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
   }
   await expect(toast).toHaveCount(0);
 

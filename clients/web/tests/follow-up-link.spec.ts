@@ -121,7 +121,7 @@ test('links an existing ticket as a follow-up from the Inspector, idempotently (
     await dialog.getByRole('button', { name: 'Link Follow-Up' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
-      page.locator('.app-toast').filter({ hasText: `${target.slug} is now a follow-up of ${source.slug}.` }),
+      page.locator('[data-app-toast]').filter({ hasText: `${target.slug} is now a follow-up of ${source.slug}.` }),
     ).toBeVisible();
     const rows = section.locator('[data-action="open-follow-up-target"]');
     await expect(rows).toHaveCount(1, { timeout: 20_000 });
@@ -135,7 +135,7 @@ test('links an existing ticket as a follow-up from the Inspector, idempotently (
     await expect(again).toContainText(`${target.slug} is already a follow-up of ${source.slug}.`);
     await again.getByRole('button', { name: 'Link Follow-Up' }).click();
     await expect(
-      page.locator('.app-toast').filter({ hasText: `${target.slug} was already a follow-up of ${source.slug}.` }),
+      page.locator('[data-app-toast]').filter({ hasText: `${target.slug} was already a follow-up of ${source.slug}.` }),
     ).toBeVisible();
     await expect(rows).toHaveCount(1);
     const stored = await server.request<StoredTicket>(`/tickets/${source.id}`);
@@ -251,7 +251,7 @@ test('links an existing follow-up from the modal reader and its linked frames (H
     await dialog.getByRole('button', { name: 'Link Follow-Up' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
-      page.locator('.app-toast').filter({ hasText: `${target.slug} is now a follow-up of ${source.slug}.` }),
+      page.locator('[data-app-toast]').filter({ hasText: `${target.slug} is now a follow-up of ${source.slug}.` }),
     ).toBeVisible();
     // Linking refreshes the reader's own Code Review.
     const rows = section.locator('[data-action="open-follow-up-target"]');

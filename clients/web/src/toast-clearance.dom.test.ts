@@ -29,7 +29,11 @@ it('tracks a conflict that opens under a pending compact reader toast (HS2-TDXW0
     callback?.(0);
   };
 
-  const clearance = createBrowserToastClearance(stack, () => null);
+  const clearance = createBrowserToastClearance(
+    stack,
+    () => null,
+    () => item as HTMLElement,
+  );
   try {
     clearance.track();
     expect(adjustment()).toBe('');

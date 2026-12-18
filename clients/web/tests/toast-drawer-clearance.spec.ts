@@ -58,30 +58,37 @@ test('keeps the app toast clear of the terminal drawer restore button (HS2-T90WC
       .locator('#app-right-rail')
       .getByRole('button', { name: `Copy ticket number ${ticket.slug}` })
       .click();
-    const toast = page.locator('wa-toast-item:has(.app-toast)');
+    const toast = page.locator('[data-app-toast]');
     await expect(toast).toContainText(`${ticket.slug} copied to clipboard.`);
 
-    for (const [label, width] of [
-      ['wide', 1440],
-      ['medium', 760],
-      ['narrow', 390],
-      ['wide-return', 1440],
-    ] as const) {
-      await page.setViewportSize({ width, height: label === 'narrow' ? 844 : 900 });
-      await expect(restore).toBeVisible();
-      await expect(toast).toBeVisible();
-      await expect.poll(() => geometry(page, toast, restore)).toEqual({ clear: true, inside: true });
-      // The restore button stays the topmost element at its centre, so it remains clickable.
-      const box = (await restore.boundingBox())!;
-      expect(
-        await page.evaluate(
-          ([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.getAttribute('aria-label') ?? null,
-          [box.x + box.width / 2, box.y + box.height / 2],
-        ),
-      ).toBe('Show Terminal Drawer');
-      // Let the Web Awesome show animation (inside the item's shadow root) settle for the capture.
-      await waitForSettledMotion(page);
-      await page.screenshot({ path: `target/visual-captures/hs2-t90wcz-toast-${label}-${width}-${browserName}.png` });
+    // HS2-E4F1WM: the Kerf toast in both schemes, at 1440, 1024, 760 and 390 and back to 1440.
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['wide', 1440],
+        ['laptop', 1024],
+        ['medium', 760],
+        ['narrow', 390],
+        ['wide-return', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: label === 'narrow' ? 844 : 900 });
+        await expect(restore).toBeVisible();
+        await expect(toast).toBeVisible();
+        await expect.poll(() => geometry(page, toast, restore)).toEqual({ clear: true, inside: true });
+        // The restore button stays the topmost element at its centre, so it remains clickable.
+        const box = (await restore.boundingBox())!;
+        expect(
+          await page.evaluate(
+            ([x, y]) => document.elementFromPoint(x!, y!)?.closest('button')?.getAttribute('aria-label') ?? null,
+            [box.x + box.width / 2, box.y + box.height / 2],
+          ),
+        ).toBe('Show Terminal Drawer');
+        // Let the toast's show animation settle for the capture.
+        await waitForSettledMotion(page);
+        await page.screenshot({
+          path: `target/visual-captures/hs2-t90wcz-toast-${scheme}-${label}-${width}-${browserName}.png`,
+        });
+      }
     }
   } finally {
     await app.stop();

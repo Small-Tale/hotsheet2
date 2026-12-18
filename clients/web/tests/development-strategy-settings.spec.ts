@@ -68,7 +68,7 @@ test('HS2-NBDXPW saves presets and Custom through the real project API, shows th
     await expect(settings.getByRole('combobox', { name: 'Project Strategy' })).toBeVisible();
     await choose('Project Strategy', 'Steady Main');
     await settings.getByRole('button', { name: 'Save Strategy' }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Development strategy saved.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Development strategy saved.' })).toBeVisible();
     await expect
       .poll(
         async () =>
@@ -115,7 +115,7 @@ test('HS2-NBDXPW saves presets and Custom through the real project API, shows th
     await dialog.getByRole('combobox', { name: 'Minimum Risk Tier' }).click();
     await dialog.getByRole('option', { name: 'T1', exact: true }).click();
     await dialog.getByRole('button', { name: 'Save Strategy' }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Development strategy saved.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Development strategy saved.' })).toBeVisible();
     await expect(dialog).toHaveCount(0);
     // The saved custom shows as one line with Edit, which reopens the dialog on the saved values.
     await expect(settings.locator('[data-development-custom-summary="true"]')).toContainText('minimum T1');
@@ -427,7 +427,7 @@ test('HS2-N0KNHK explains, confirms, and allows CI Staged before saving Risk Gui
     expect(await preset()).toBe('ticket-assured');
     await expect(banner).toHaveCount(0);
     await settings.getByRole('button', { name: 'Save Strategy' }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Development strategy saved.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Development strategy saved.' })).toBeVisible();
     await expect(dialog).toHaveCount(0);
     await expect.poll(preset).toBe('risk-guided');
     await expect(settings).toContainText('integration: ci-staged');
@@ -452,7 +452,9 @@ test('HS2-N0KNHK explains, confirms, and allows CI Staged before saving Risk Gui
     await allowAndSave.click();
     await dialog.getByRole('button', { name: 'Allow and Save' }).click();
     await expect(
-      page.locator('.app-toast').filter({ hasText: 'CI Staged integration allowed and development strategy saved.' }),
+      page
+        .locator('[data-app-toast]')
+        .filter({ hasText: 'CI Staged integration allowed and development strategy saved.' }),
     ).toBeVisible();
     expect(writes).toEqual([integrationPath, developmentPath]);
     await expect.poll(preset).toBe('steady-main');
@@ -523,7 +525,7 @@ test('HS2-NJZ495 allows, defaults and withdraws integration modes from Developme
     await page.getByRole('button', { name: 'Development workflow' }).click();
     const section = page.locator('[data-integration-policy]'),
       row = (mode: string) => section.locator(`[data-integration-mode="${mode}"]`),
-      toast = (text: string) => page.locator('.app-toast').filter({ hasText: text }),
+      toast = (text: string) => page.locator('[data-app-toast]').filter({ hasText: text }),
       labels = { serial: 'Serial', batch: 'Batch', 'ci-staged': 'CI Staged' } as const,
       // Each mode's commands live in its row's "…" menu.
       act = async (mode: keyof typeof labels, item: string) => {

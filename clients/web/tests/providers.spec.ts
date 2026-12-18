@@ -5368,7 +5368,7 @@ test('changes a sole project source color in settings and inspector while cards 
     appearance.locator('.ticket-source-color-picker__preview [data-component="ticket-source-icon"]'),
   ).toHaveCount(8);
   await appearance.locator('input[name="project-source-color"][value="#3b82f6"]').check();
-  await expect(page.locator('.app-toast')).toContainText('Ticket source color updated.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Ticket source color updated.');
   await expect(appearance.locator('input[name="project-source-color"][value="#3b82f6"]')).toBeChecked();
   await page.locator('[data-ticket-source-setup-dialog]').getByRole('button', { name: 'Done' }).click();
   await page.getByLabel('List View').click();
@@ -5433,7 +5433,9 @@ test('changes a git source ticket prefix through the real server on Enter and bl
     await field.fill('hot');
     expect(writes).toEqual([]);
     await field.press('Enter');
-    await expect(page.locator('.app-toast')).toHaveText('Ticket prefix set to HOT. New tickets are named HOT-7F3K9Q.');
+    await expect(page.locator('[data-app-toast]')).toHaveText(
+      'Ticket prefix set to HOT. New tickets are named HOT-7F3K9Q.',
+    );
     await expect(field).toHaveValue('HOT');
     expect(writes).toEqual([JSON.stringify({ ticket_prefix: 'HOT' })]);
     // Wide → medium → narrow → wide: the field stays inside the dialog at every size.
@@ -5534,10 +5536,10 @@ test('relinks a moved git ticket repository from its source dialog (HS2-8BG4W9, 
   await page.setViewportSize({ width: 390, height: 844 });
   await dialog.getByRole('textbox', { name: 'Location' }).fill('/work/renamed.hs2');
   await dialog.getByRole('button', { name: 'Save location' }).click();
-  await expect(page.locator('.app-toast')).toContainText('Ticket repository location updated.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Ticket repository location updated.');
   await expect(dialog.getByRole('textbox', { name: 'Location' })).toHaveValue('/work/renamed.hs2');
   await dialog.getByRole('button', { name: 'Save location' }).click();
-  await expect(page.locator('.app-toast')).toContainText('Location is unchanged.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Location is unchanged.');
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator('[data-source-row][data-source-id="git-moved"]')).toBeVisible();
 });
@@ -5644,7 +5646,7 @@ test('requires review and keeps an unverified recovery visible for a moved legac
   await expect(dialog.getByRole('alert')).toContainText('cannot verify this destination');
   await dialog.locator('input[type="checkbox"][name="review-unverified-recovery"]').click();
   await dialog.getByRole('button', { name: 'Save location' }).click();
-  await expect(page.locator('.app-toast')).toContainText('Ticket repository location updated.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Ticket repository location updated.');
   await dialog.getByRole('button', { name: 'Done' }).click();
   const recovered = page.locator('[data-source-row][data-source-id="git-recovered"]');
   await expect(recovered).toContainText('Unverified recovery');
@@ -5677,7 +5679,7 @@ test('reviews a legacy store at its unchanged path before adopting it (HS2-RQXJQ
   await page.setViewportSize({ width: 1280, height: 720 });
   await dialog.locator('input[type="checkbox"][name="review-unverified-recovery"]').click();
   await dialog.getByRole('button', { name: 'Save location' }).click();
-  await expect(page.locator('.app-toast')).toContainText('Ticket repository location updated.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Ticket repository location updated.');
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator('[data-source-row][data-source-id="git-local"]')).toContainText('Unverified recovery');
   await page.screenshot({ path: 'target/visual-captures/hs2-rqxjqv-same-path-wide.png', animations: 'disabled' });
@@ -6148,7 +6150,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
     attachment_branch: 'media',
   });
   await expect(setup).not.toHaveAttribute('open');
-  await expect(page.locator('.app-toast')).toContainText('GitHub Issues connected.');
+  await expect(page.locator('[data-app-toast]')).toContainText('GitHub Issues connected.');
   await expect(page.locator('[data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
   await page.getByRole('button', { name: 'New ticket…' }).click();
   const composer = page.getByRole('dialog', { name: 'Create ticket' });
@@ -6261,7 +6263,9 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await defaultSelect.locator('.kui-select__trigger').click();
   await defaultSelect.locator('.kui-select__option[data-value="github-small-tale-secondary"]').click();
   await expect.poll(() => defaults).toEqual([{ connection_id: 'github-small-tale-secondary' }]);
-  await expect(page.locator('.app-toast')).toContainText("GitHub Secondary is now this project's default source.");
+  await expect(page.locator('[data-app-toast]')).toContainText(
+    "GitHub Secondary is now this project's default source.",
+  );
   await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Secondary' })).toContainText('Default');
   await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Primary' })).not.toContainText('Default');
   await expect(defaultSelect).toHaveJSProperty('value', 'github-small-tale-secondary');
@@ -6293,7 +6297,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await footer.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(setup).not.toHaveAttribute('open');
   expect(detaches).toEqual(['github-small-tale-secondary']);
-  await expect(page.locator('.app-toast')).toContainText('GitHub Secondary removed from this project.');
+  await expect(page.locator('[data-app-toast]')).toContainText('GitHub Secondary removed from this project.');
   await expect(sourcesPanel.getByRole('button', { name: 'Edit GitHub Secondary' })).toHaveCount(0);
   await expect(defaultSelect).toHaveCount(0);
   const primaryRow = sourcesPanel.getByRole('button', { name: 'Edit GitHub Primary' });
@@ -6311,7 +6315,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   });
   await footer.getByRole('button', { name: 'Disable' }).click();
   await expect(setup).not.toHaveAttribute('open');
-  await expect(page.locator('.app-toast')).toContainText('GitHub Primary disabled.');
+  await expect(page.locator('[data-app-toast]')).toContainText('GitHub Primary disabled.');
   await expect(primaryRow.locator('[data-state="disabled"]')).toHaveText('Disabled');
   await primaryRow.click();
   await expect(footer.getByRole('button', { name: 'Enable' })).toBeVisible();
@@ -6332,7 +6336,7 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
   await page.setViewportSize({ width: 1100, height: 760 });
   await footer.getByRole('button', { name: 'Enable' }).click();
   await expect(setup).not.toHaveAttribute('open');
-  await expect(page.locator('.app-toast')).toContainText('GitHub Primary enabled.');
+  await expect(page.locator('[data-app-toast]')).toContainText('GitHub Primary enabled.');
   await expect(primaryRow.locator('[data-state="disabled"]')).toHaveCount(0);
   expect(toggles).toEqual([{ disabled: true }, { disabled: false }]);
 
@@ -6428,13 +6432,13 @@ test('uses one provider dialog for onboarding, repeated connection creation, and
     await route.fallback();
   });
   await unused.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.locator('.app-toast').filter({ hasText: `Could not sign out. ${refusal}` })).toHaveCount(1);
+  await expect(page.locator('[data-app-toast]').filter({ hasText: `Could not sign out. ${refusal}` })).toHaveCount(1);
   await expect(page.getByText(refusal, { exact: true }).first()).toBeVisible();
   await expect(unused).toBeVisible();
   await unused.getByRole('button', { name: 'Sign out' }).click();
   await expect.poll(accountsFitPhone).toBe(true);
   await expect.poll(() => signOuts).toEqual(['github-app-abandoned', 'github-app-abandoned']);
-  await expect(page.locator('.app-toast')).toContainText('Signed out.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Signed out.');
   await expect(unused).toHaveCount(0);
   await expect(used).toBeVisible();
   await expect(page.locator('.app-error')).toHaveCount(0);
@@ -7167,7 +7171,9 @@ for (const choice of ['Link', 'Create', 'Create in a custom location'] as const)
     }
     await expect(setup).toBeHidden();
     await expect(confirm).toBeHidden();
-    await expect(page.locator('wa-toast-item').getByText('Ticket repository linked.', { exact: true })).toBeVisible();
+    await expect(
+      page.locator('[data-app-toast]').getByText('Ticket repository linked.', { exact: true }),
+    ).toBeVisible();
     expect(linkRequests).toEqual([{ provider: 'git', locator: location, make_default: true }]);
   });
 }
@@ -9569,7 +9575,7 @@ test('HS2-3NE8RA opens a default AI shell on the backup, names its tab from it, 
   await expect(
     drawer.locator(`[data-tab-kind="terminal"][data-terminal-id="${id}"]`).getByRole('tab'),
   ).toHaveAccessibleName('Claude 1');
-  const toast = page.locator('.app-toast');
+  const toast = page.locator('[data-app-toast]');
   await expect(toast).toContainText(/^Started on Claude\. Codex is at its usage limit until 3:40\sPM\.$/u);
   await expect(toast).toHaveCount(1);
   for (const scheme of ['light', 'dark'] as const) {
@@ -10809,7 +10815,7 @@ test('selects and copies chat messages before saving that range without choosing
   expect(optionBoxes[1]?.y).toBeGreaterThan(defined(optionBoxes[0]).y + defined(optionBoxes[0]).height - 1);
   await dialogPanel.screenshot({ path: 'target/visual-captures/hs2-zzpf2b-bundle-options-wide-after.png' });
   await dialog.getByRole('button', { name: 'Save Conversation' }).click();
-  await expect(page.locator('.app-toast')).toContainText('Saved conversation revision 1');
+  await expect(page.locator('[data-app-toast]')).toContainText('Saved conversation revision 1');
   await expect.poll(() => savedPayload).toBeTruthy();
   expect(savedPayload!.request.selectedMessageIds).toEqual([messageIds[1]]);
   expect(savedPayload!.request.reopen).toMatchObject({ lastMessageId: messageIds[1], resumesOriginalSession: false });
@@ -10941,7 +10947,7 @@ test('saves a non-contiguous chat selection with skipped-message markers and sho
   await expect(dialog).toContainText('2 messages selected in the chat.');
   await dialog.locator('[data-action="next-conversation-export-step"]').click();
   await dialog.getByRole('button', { name: 'Save Conversation' }).click();
-  await expect(page.locator('.app-toast')).toContainText('Saved conversation revision 1');
+  await expect(page.locator('[data-app-toast]')).toContainText('Saved conversation revision 1');
   const transcript = readFileSync(join(bundle, 'transcript.md'), 'utf8'),
     manifest = JSON.parse(readFileSync(join(bundle, 'manifest.json'), 'utf8')) as {
       selectedMessageIds: string[];
@@ -11319,7 +11325,7 @@ test('copies and downloads AI chat messages from a scoped context menu (HS2-YR40
   await expect(exportDialog).not.toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('.app-toast')).toHaveCount(0);
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
   await messages.nth(0).focus();
   await page.keyboard.press('Shift+F10');
   await expect(menu.getByRole('menuitem', { name: 'Copy 2 Messages' })).toBeVisible();
@@ -12313,7 +12319,7 @@ test('HS2-1D2JED starts a default AI chat on the backup, names its tab from it, 
   expect(posts[0]).not.toHaveProperty('model');
   const tab = drawer.getByRole('tab', { name: 'Claude chat' });
   await expect(tab).toHaveAttribute('aria-selected', 'true');
-  const toast = page.locator('.app-toast');
+  const toast = page.locator('[data-app-toast]');
   await expect(toast).toContainText(/^Started on Claude\. Codex is at its usage limit until 3:40\sPM\.$/u);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -14355,7 +14361,7 @@ test('browses repository files and commits with host-native actions', async ({ p
   expect(stagedDiff?.paths).toHaveLength(2);
   expect(stagedDiff?.paths).toContain('src/staged.ts');
   expect(stagedDiff).not.toHaveProperty('path');
-  await expect(page.locator('.app-toast')).toContainText('Opened 2 staged files in one diff in Glassbox.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Opened 2 staged files in one diff in Glassbox.');
   await page.screenshot({ path: 'target/visual-captures/hs2-jgfm53-multi-file-menu-wide.png' });
   await staged.dblclick();
   await expect
@@ -14842,7 +14848,7 @@ test('lists associated commits and opens a validated commit or range in the conf
       ),
     )
     .toBe(true);
-  await expect(page.locator('.app-toast')).toContainText('Opened in Glassbox.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Opened in Glassbox.');
   await expect(review.locator('.ticket-code-review__message')).toHaveCount(0);
   await review.getByRole('button', { name: 'Open 2 commit bundle ccc3333 through ddd4444 in Glassbox' }).click();
   await expect
@@ -14876,7 +14882,9 @@ test('lists associated commits and opens a validated commit or range in the conf
     await route.fallback();
   });
   await review.getByRole('button', { name: 'Open Commit bbb2222 in Glassbox' }).click();
-  await expect(page.locator('.app-toast').filter({ hasText: `Could not open the diff. ${refusal}` })).toHaveCount(1);
+  await expect(page.locator('[data-app-toast]').filter({ hasText: `Could not open the diff. ${refusal}` })).toHaveCount(
+    1,
+  );
   await expect(review.locator('.ticket-code-review__message')).toContainText(refusal);
   await page.screenshot({ path: 'target/visual-captures/hs2-ggjed1-code-review-wide.png', fullPage: true });
   await page.setViewportSize({ width: 1024, height: 600 });
@@ -15214,7 +15222,7 @@ test('opens every selected ticket file in one difftool launch (HS2-J7HQ5E)', asy
     .toBe(1);
   const diff = actions.find((action) => action.operation === 'code-review' && action.mode === 'ticket_file');
   expect(diff?.paths).toEqual(['docs/06-clients.md', 'docs/README.md']);
-  await expect(page.locator('.app-toast')).toContainText('Opened 2 files in one diff in Glassbox.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Opened 2 files in one diff in Glassbox.');
 });
 
 test('keeps change evidence interactive when launched from the modal ticket reader (HS2-6EV2ES)', async ({
@@ -15816,7 +15824,7 @@ test('copies the ticket number when the browser refuses the Clipboard API (HS2-1
   const region = page.locator('#app-right-rail');
   await expect(region.locator('[data-component="ticket-inspector-header"]')).toBeVisible();
   await region.getByRole('button', { name: 'Copy ticket number HS2-DEMO01' }).click();
-  await expect(page.locator('.app-toast')).toHaveText('HS2-DEMO01 copied to clipboard.');
+  await expect(page.locator('[data-app-toast]')).toHaveText('HS2-DEMO01 copied to clipboard.');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('HS2-DEMO01');
   await expect(page.getByText(/Copy failed/)).toHaveCount(0);
 });
@@ -15842,7 +15850,7 @@ test('keeps the visible inspector region mounted while a selected ticket loads',
   expect(await region.evaluate((node) => node.getBoundingClientRect().width)).toBe(before);
   await expect(region.locator('[data-component="ticket-inspector-header"]')).toBeVisible();
   await region.getByRole('button', { name: 'Copy ticket number HS2-DEMO01' }).click();
-  await expect(page.locator('.app-toast')).toHaveText('HS2-DEMO01 copied to clipboard.');
+  await expect(page.locator('[data-app-toast]')).toHaveText('HS2-DEMO01 copied to clipboard.');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('HS2-DEMO01');
   await page.setViewportSize({ width: 1024, height: 600 });
   const widthBeforeSwitch = await region.evaluate((node) => node.getBoundingClientRect().width);
@@ -17751,7 +17759,7 @@ test('retries a temporarily failed remembered project and restores every project
   await expect(page.getByRole('tab', { name: 'restored' })).toBeVisible();
   expect(attempts).toBe(2);
   await expect(page.locator('.app-error')).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toHaveCount(0);
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
   await expect(
     page.evaluate(() => JSON.parse(localStorage.getItem('hotsheet.open-projects') ?? '[]')),
   ).resolves.toEqual([project.root, restoredRoot]);
@@ -20000,7 +20008,7 @@ test('queues a custom AI command as an urgent Up Next ticket and signals an avai
     ]);
   const created = page.locator('[data-ticket-slug="HS2-NEW001"]');
   await expect(created).toContainText('Review current changes');
-  await expect(page.locator('.app-toast')).toContainText('Queued HS2-NEW001 and notified Codex.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Queued HS2-NEW001 and notified Codex.');
   await created.screenshot({ path: 'target/visual-captures/hs2-yxgh0c-ai-command-ticket.png' });
 });
 
@@ -20030,7 +20038,7 @@ test('keeps a custom AI command ticket when no AI connection is available', asyn
   await openMockedProject(page);
   await page.getByRole('button', { name: 'Review without a live AI' }).click();
   await expect(page.locator('[data-ticket-slug="HS2-NEW001"]')).toContainText('Review without a live AI');
-  await expect(page.locator('.app-toast')).toContainText('Queued HS2-NEW001.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Queued HS2-NEW001.');
   expect(requests.filter((request) => request.path.endsWith('/tickets'))).toHaveLength(1);
   expect(
     requests.some((request) => request.path.endsWith('/turns') || request.path.endsWith('/commands/review/run')),
@@ -20125,7 +20133,7 @@ for (const accepted of [true, false]) {
       await Promise.all([settings, available]);
       await page.getByRole('button', { name: 'Review through a backup' }).click();
 
-      await expect(page.locator('.app-toast')).toContainText(
+      await expect(page.locator('[data-app-toast]')).toContainText(
         accepted ? 'Queued HS2-NEW001 and notified Claude.' : 'Queued HS2-NEW001; Claude could not be notified.',
       );
       await expect(page.locator('[data-ticket-slug="HS2-NEW001"]')).toContainText('Review through a backup');
@@ -21613,7 +21621,7 @@ test('runs an AI command action chosen in its editor from the sidebar, and sched
     const queuedTicket = await server.request<FullTicket>(`/tickets/${queued.ticket.id}`);
     expect(queuedTicket.tags).toContain('hs2-command:review');
     expect(queuedTicket.claimed_by ?? null).toBeNull();
-    await expect(page.locator('.app-toast', { hasText: `Queued ${queued.ticket.slug}.` })).toBeVisible();
+    await expect(page.locator('[data-app-toast]', { hasText: `Queued ${queued.ticket.slug}.` })).toBeVisible();
 
     // Auto-Start in a New AI Session: the click goes to the host, which reports why no session took it.
     await chooseAction('new_ai_session');
@@ -21634,7 +21642,7 @@ test('runs an AI command action chosen in its editor from the sidebar, and sched
     expect(sessionTicket.claimed_by ?? null).toBeNull();
     expect(sessionTicket.notes.some((note) => note.text.includes('ai_provider_unavailable'))).toBe(true);
     await expect(
-      page.locator('.app-toast', { hasText: `Queued ${session.ticket.slug}; no AI session could start it` }),
+      page.locator('[data-app-toast]', { hasText: `Queued ${session.ticket.slug}; no AI session could start it` }),
     ).toBeVisible();
     expect(aiRuns).toHaveLength(2);
     await expect
@@ -21814,7 +21822,7 @@ test('hides a scheduled AI command from the sidebar until kept, and a kept one r
     const ticket = await server.request<FullTicket>(`/tickets/${run.ticket.id}`);
     expect(ticket.tags).toContain('hs2-command:review');
     expect(ticket.tags.some((tag) => tag.startsWith('hs2-occurrence:'))).toBe(false);
-    await expect(page.locator('.app-toast', { hasText: `Queued ${run.ticket.slug}.` })).toBeVisible();
+    await expect(page.locator('[data-app-toast]', { hasText: `Queued ${run.ticket.slug}.` })).toBeVisible();
     const after = defined((await savedSchedules())[0]);
     expect(after.next_runs).toEqual(scheduledRuns);
     expect(after.history).toEqual([]);
@@ -23455,7 +23463,9 @@ for (const width of [1280, 390]) {
     await pattern.fill('.*');
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
     await expect(editor).toContainText('invalid permission rule change');
-    await expect(page.locator('.app-toast')).toHaveText('Could not update the match. invalid permission rule change');
+    await expect(page.locator('[data-app-toast]')).toHaveText(
+      'Could not update the match. invalid permission rule change',
+    );
     await expect(pattern).toHaveValue('.*');
     await expect(pattern).toHaveAttribute('aria-invalid', 'true');
     await editor.screenshot({
@@ -23556,7 +23566,7 @@ for (const width of [1280, 390]) {
     await editor.getByLabel('Pattern for Bash').fill('^npm test --token=[a-z]+$');
     await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
     await expect(editor).toHaveCount(0);
-    await expect(page.locator('.app-toast')).toHaveText('Reviewed match updated.');
+    await expect(page.locator('[data-app-toast]')).toHaveText('Reviewed match updated.');
     await expect(status).toHaveText('The list could not be refreshed. rule store busy');
     // The last good list stays visible instead of a false "No Remembered Answers".
     await expect(preview).toContainText(action);
@@ -23620,7 +23630,7 @@ test('distinguishes loading, failed read, and empty Permission Rules (HS2-7PW7R2
   const status = rules.getByRole('status');
   const retry = rules.getByRole('button', { name: 'Retry', exact: true });
   const empty = rules.getByText('No Remembered Answers', { exact: true });
-  const toast = page.locator('.app-toast');
+  const toast = page.locator('[data-app-toast]');
 
   await expect(status).toHaveText('Loading remembered answers…');
   await expect(empty).toHaveCount(0);
@@ -23682,7 +23692,7 @@ test('reports a lock found by the refresh after a saved reviewed match (HS2-9YVX
   await editor.getByRole('button', { name: 'Exact Action', exact: true }).click();
   await editor.getByRole('button', { name: 'Save Reviewed Match', exact: true }).click();
   await expect(editor).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toHaveText('Reviewed match updated.');
+  await expect(page.locator('[data-app-toast]')).toHaveText('Reviewed match updated.');
   await expect(preview.getByRole('status').filter({ hasText: /^Remembered answers are locked\./ })).toBeVisible();
   await expect(preview).toContainText('Remembered Answers Locked');
   await expect(preview.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
@@ -23781,7 +23791,7 @@ for (const width of [1280, 390]) {
     state.getFailures.push(500);
     await bulk(['npm test', 'npm run lint'], 'Deny Selected');
     const summary = 'Updated 1 of 2 answers. 1 failed and remain selected for retry.';
-    await expect(page.locator('.app-toast')).toHaveText('Updated 1 of 2 answers. 1 failed.');
+    await expect(page.locator('[data-app-toast]')).toHaveText('Updated 1 of 2 answers. 1 failed.');
     await expect(status).toHaveText(`${summary} The list could not be refreshed. rule store busy 500`);
     await expect(retry).toBeVisible();
     // The last good list stays, with the saved change, and the failed row stays selected.
@@ -24372,7 +24382,7 @@ test('previews three recent permission answers and searches the scrollable full 
   await page.getByRole('menuitem', { name: 'Delete Selected' }).click();
   await dialog.getByRole('button', { name: 'Confirm Delete' }).click();
   await expect(all.locator('[data-permission-rule]')).toHaveCount(5);
-  await expect(page.locator('.app-toast')).toHaveText('Deleted 1 of 1 answers.');
+  await expect(page.locator('[data-app-toast]')).toHaveText('Deleted 1 of 1 answers.');
   await search.fill('not-a-visible-label');
   await expect(dialog).toContainText('No Matching Answers');
   await dialog.getByRole('button', { name: 'Clear' }).click();
@@ -25800,11 +25810,11 @@ test('keeps healthy tickets usable and offers safe reveal plus AI repair recover
     ).toEqual([16, 16]);
   }
   await inspector.getByRole('button', { name: ticketFileRevealLabel }).click();
-  await expect(page.locator('.app-toast')).toContainText('Opened the file location.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Opened the file location.');
   await expect(inspector).not.toContainText('Opened the file location.');
   expect(recoveryRequests.reveal).toEqual({ path: '/work/demo.hs2/tickets/01/01M1DNB977BK0NG7YJ77RVZXTV.md' });
   await inspector.getByRole('button', { name: 'Attempt AI repair' }).click();
-  await expect(page.locator('.app-toast')).toContainText('Queued HS2-REPAIR for AI repair.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Queued HS2-REPAIR for AI repair.');
   await expect(inspector).not.toContainText('Queued HS2-REPAIR for AI repair.');
   expect(recoveryRequests.repair).toEqual({ path: '/work/demo.hs2/tickets/01/01M1DNB977BK0NG7YJ77RVZXTV.md' });
   await page.screenshot({ path: 'target/visual-captures/hs2-j1f744-corrupt-recovery-wide.png', fullPage: true });
@@ -26322,7 +26332,7 @@ test('merges concurrent edits to different words of the same title (HS2-R8TYCG)'
   await title.blur();
   await expect.poll(() => liveFull.title).toBe('Fix the lexer crash');
   await expect(inspector.locator('[data-component="ticket-field-conflict"]')).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toContainText('Merged your edit with a newer change to Title.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Merged your edit with a newer change to Title.');
   await inspector.locator('[data-action="edit-ticket-title"]').dblclick();
   await expect(title).toHaveValue('Fix the lexer crash');
   await page.screenshot({ path: test.info().outputPath('hs2-r8tycg-merged-title-wide.png') });
@@ -28832,7 +28842,7 @@ test('opens a Codex chat without implicitly starting Drive through the productio
       }),
     )
     .toBe(true);
-  await expect(page.locator('.app-toast')).toContainText('AI feedback saved as a ticket note.');
+  await expect(page.locator('[data-app-toast]')).toContainText('AI feedback saved as a ticket note.');
   await page.screenshot({
     path: 'target/visual-captures/hs2-yp9wxv-permission-above-chat-feedback-wide.png',
     fullPage: true,
@@ -31124,7 +31134,7 @@ test('HS2-EK5W6H AI defaults report a refused save and recover on retry', async 
   const category = page.getByRole('button', { name: /AI tools/ });
   const workspace = page.locator('[data-component="ai-tool-settings"]');
   const provider = workspace.locator('kui-select[name="ai-default-tool"]');
-  const toast = page.locator('wa-toast-item .app-toast');
+  const toast = page.locator('[data-app-toast]');
   async function pickClaude() {
     await provider.locator('.kui-select__trigger').click();
     await provider.locator('.kui-select__option[data-value="claude"]').click();
@@ -31147,7 +31157,7 @@ test('HS2-EK5W6H AI defaults report a refused save and recover on retry', async 
       path: `target/visual-captures/hs2-ek5w6h/refused-${step}-${width}-${browserName}.png`,
       animations: 'disabled',
     });
-    if (step === 0) await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+    if (step === 0) await page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
   }
   await expect(toast).toHaveCount(0);
   const refreshed = page.waitForResponse(
@@ -32550,7 +32560,7 @@ test('Stats This Mac asks once about a newly detected disk and shows each monito
   await page.emulateMedia({ colorScheme: 'light' });
 
   // HS2-VJPVCG: a failed Monitor keeps the prompt and reason, and announces the refusal once.
-  const toast = page.locator('.app-toast');
+  const toast = page.locator('[data-app-toast]');
   await page.setViewportSize({ width: 390, height: 900 });
   await prompt.getByRole('button', { name: 'Monitor' }).click();
   await expect(toast).toHaveText('Could not monitor the disk. settings are read-only');
@@ -32699,7 +32709,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
 
   // HS2-VJPVCG: the refused switch keeps the saved state and an inline recovery record.
   const backupSwitch = section.getByRole('switch', { name: 'Backup' });
-  const toast = page.locator('.app-toast');
+  const toast = page.locator('[data-app-toast]');
   const diskMessage = section.locator('[data-key="host-disk-settings-message"]');
   await page.setViewportSize({ width: 820, height: 900 });
   await backupSwitch.click();
@@ -32710,7 +32720,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
     path: test.info().outputPath('hs2-vjpvcg-settings-refused-medium.png'),
     animations: 'disabled',
   });
-  await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(toast).toHaveCount(0);
   await test.step('HS2-R9EDXN the disk message sits on the section text edge, wide → 390 → wide', async () => {
     const heading = section.getByRole('heading', { name: 'Host health disks' });
@@ -32764,8 +32774,8 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   await expect(path).toBeFocused();
   await path.fill('/nowhere');
   await dialog.getByRole('button', { name: 'Add Disk' }).click();
-  await expect(dialog.locator('.app-toast')).toHaveText('Could not add the disk. no volume holds /nowhere');
-  await expect(dialog.locator('.app-toast')).toBeInViewport();
+  await expect(dialog.locator('[data-app-toast]')).toHaveText('Could not add the disk. no volume holds /nowhere');
+  await expect(dialog.locator('[data-app-toast]')).toBeInViewport();
   await expect(dialog).toContainText('no volume holds /nowhere');
   await expect(path).toHaveValue('/nowhere');
   await dialog.screenshot({ path: 'target/visual-captures/hs2-kbvzv1-add-disk-dialog-failed.png' });
@@ -32774,12 +32784,12 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
     animations: 'disabled',
   });
   await page.setViewportSize({ width: 390, height: 900 });
-  await expect(dialog.locator('.app-toast')).toBeInViewport();
+  await expect(dialog.locator('[data-app-toast]')).toBeInViewport();
   await page.screenshot({
     path: test.info().outputPath('hs2-emb33d-add-refusal-phone.png'),
     animations: 'disabled',
   });
-  await dialog.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  await dialog.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(toast).toHaveCount(0);
   await expect(dialog.getByText('no volume holds /nowhere', { exact: true })).toBeVisible();
   await expect(path).toHaveValue('/nowhere');
@@ -32815,7 +32825,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
     path: test.info().outputPath('hs2-emb33d-forget-refusal-wide.png'),
     animations: 'disabled',
   });
-  await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(toast).toHaveCount(0);
   await expect(diskMessage).toHaveText('settings are read-only');
   await forget.click();
@@ -33895,7 +33905,7 @@ test('keeps Markdown attachment images in flow and reports reference copies with
   await page.getByRole('tab', { name: /Attachments/ }).click();
   await page.getByRole('button', { name: 'More Actions for proof.png' }).click();
   await page.locator('[data-context-menu="attachment"]').getByRole('menuitem', { name: 'Copy reference' }).click();
-  await expect(page.locator('.app-toast')).toContainText('Attachment reference copied to clipboard.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Attachment reference copied to clipboard.');
   await expect(page.locator('[data-attachments-status]')).toHaveCount(0);
   await page.screenshot({ path: 'target/visual-captures/hs2-859hq1-attachment-copy-toast.png', fullPage: true });
 });
@@ -33927,7 +33937,7 @@ test('shows the attachment actions menu above the modal ticket reader (HS2-EZ10R
   // A menu item is clickable and performs its action above the modal reader.
   await menu.getByRole('menuitem', { name: 'Copy reference' }).click();
   await expect(menu).toBeHidden();
-  await expect(page.locator('.app-toast')).toContainText('Attachment reference copied to clipboard.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Attachment reference copied to clipboard.');
 });
 
 test('suppresses background app shortcuts while a modal dialog is open (HS2-FW4PYZ)', async ({ page }) => {
@@ -34196,7 +34206,7 @@ test('crops a gallery image and restores hidden original annotations (HS2-VFBYZY
   await expect(gallery.locator('img[data-gallery-media="true"]')).toHaveAttribute('src', /\/original$/);
   await gallery.getByRole('button', { name: 'Finish crop' }).click();
   await expect(gallery.locator('.attachment-gallery__annotation')).toHaveCount(2);
-  await expect(page.locator('.app-toast')).toBeHidden();
+  await expect(page.locator('[data-app-toast]')).toBeHidden();
   await gallery.screenshot({
     path: test.info().outputPath('hs2-vfbyzy-crop-restored-phone.png'),
     animations: 'disabled',
@@ -34488,7 +34498,7 @@ test('draws, edits, resizes, and deletes durable image annotations in the full-s
   await gallery.screenshot({ path: 'target/visual-captures/hs2-grgdze-annotation-batch-wide.png' });
   await gallery.getByRole('button', { name: 'Finish markup' }).click();
   await expect.poll(() => writes.length).toBe(1);
-  await expect(page.locator('.app-toast')).toContainText('Annotations saved.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Annotations saved.');
   await gallery.getByRole('button', { name: 'Annotate media' }).click();
   await updatedAnnotation.click();
   // Erasing asks nothing; markup undo covers it (HS2-6S1346). Undo restores the erased annotation
@@ -34572,7 +34582,7 @@ test('keeps failed gallery markup through retry or discard (HS2-VXCSMZ, HS2-8SD6
   await expect(gallery.locator('.attachment-gallery__annotation')).toHaveCount(1);
   await gallery.getByRole('button', { name: 'Retry Save' }).click();
   await expect(gallery.getByRole('alert')).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toContainText('Annotations saved.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Annotations saved.');
   expect(attempts).toBe(2);
   await gallery.getByRole('button', { name: 'Annotate media, 1 annotation' }).click();
   await gallery.getByRole('button', { name: 'Add rectangle' }).click();
@@ -34607,7 +34617,7 @@ test('keeps the markup-saved toast clear of the gallery zoom controls at wide an
   await openMockedProject(page);
   await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
   const gallery = page.getByRole('dialog', { name: /Image 1 of 1: proof.png/ }),
-    toast = page.locator('wa-toast-item:has(.app-toast)'),
+    toast = page.locator('[data-app-toast]'),
     zoom = gallery.getByRole('toolbar', { name: 'Media Zoom' });
   for (const [width, height] of [
     [1280, 900],
@@ -34624,19 +34634,10 @@ test('keeps the markup-saved toast clear of the gallery zoom controls at wide an
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
     await page.mouse.up();
-    await page.evaluate(() => {
-      const record = window as unknown as { __toastToggles?: string[] };
-      if (!record.__toastToggles)
-        document
-          .querySelector('wa-toast')!
-          .addEventListener('toggle', (event) => record.__toastToggles!.push(event.newState));
-      record.__toastToggles = [];
-    });
     await gallery.getByRole('button', { name: 'Finish markup' }).click();
-    // Wait for the new toast to enter the top layer before measuring it.
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { __toastToggles: string[] }).__toastToggles.at(-1)))
-      .toBe('open');
+    // Wait for the new toast to finish entering before measuring it.
+    await expect(toast).toBeVisible();
+    await waitForSettledMotion(page);
     await expect(toast).toContainText(/saved\./);
     await expect(gallery.getByRole('button', { name: 'Annotate media' })).toBeVisible();
     // The toast sits above the whole footer strip, so the zoom group stays visible and clickable.
@@ -34658,15 +34659,15 @@ test('keeps the markup-saved toast clear of the gallery zoom controls at wide an
     await page.screenshot({ path: `target/visual-captures/hs2-dsw9ty-markup-saved-toast-${width}.png` });
     await gallery.getByRole('button', { name: 'Close image gallery' }).click();
     await expect(gallery).toHaveCount(0);
-    // Closing the gallery returns the live toast to the app, where drawer clearance still applies.
-    await expect(page.locator('body > wa-toast')).toHaveCount(1);
+    // Closing the gallery returns the live toast to the page (KF-9NQ3Q6), where drawer clearance still applies.
+    await expect(page.locator('dialog [data-app-toast]')).toHaveCount(0);
+    await expect(toast).toBeVisible();
     await toast.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(toast).toHaveCount(0);
+    // With no toast showing, the Kerf toast offset is cleared from the document root (HS2-E4F1WM).
     await expect
       .poll(() =>
-        page
-          .locator('wa-toast')
-          .evaluate((node) => (node as HTMLElement).style.getPropertyValue('--app-toast-clearance')),
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--kui-overlay-toast-offset-block-end')),
       )
       .toBe('');
   }
@@ -34681,7 +34682,7 @@ test('keeps a toast dismissible over the modal media gallery and lifts one alrea
   await openMockedProject(page);
   await page.locator('[data-ticket-slug="HS2-DEMO01"]').click();
   const gallery = page.getByRole('dialog', { name: /Image 1 of 1: proof.png/ }),
-    toast = page.locator('wa-toast-item:has(.app-toast)'),
+    toast = page.locator('[data-app-toast]'),
     close = toast.getByRole('button', { name: 'Close' }),
     footerTop = () =>
       gallery.locator('.attachment-gallery__footer').evaluate((node) => node.getBoundingClientRect().top),
@@ -34720,7 +34721,7 @@ test('keeps a toast dismissible over the modal media gallery and lifts one alrea
     await expect.poll(clearsFooter).toBe(true);
     await close.focus();
     await expect(close).toBeFocused();
-    await expect(page.locator('dialog[data-component="attachment-gallery"] wa-toast')).toHaveCount(1);
+    await expect(page.locator('dialog[data-component="attachment-gallery"] [data-app-toast]')).toHaveCount(1);
     await waitForSettledMotion(page);
     await page.screenshot({ path: `target/visual-captures/hs2-m2g31b-toast-over-gallery-${width}.png` });
     await close.click();
@@ -34733,9 +34734,9 @@ test('keeps a toast dismissible over the modal media gallery and lifts one alrea
     await gallery.getByRole('button', { name: 'Close image gallery' }).click();
     await expect(gallery).toHaveCount(0);
     await expect(toast).toBeVisible();
-    await expect(page.locator('body > wa-toast')).toHaveCount(1);
+    await expect(page.locator('dialog [data-app-toast]')).toHaveCount(0);
     await openGallery(width < 1024);
-    await expect(page.locator('dialog[data-component="attachment-gallery"] wa-toast')).toHaveCount(1);
+    await expect(page.locator('dialog[data-component="attachment-gallery"] [data-app-toast]')).toHaveCount(1);
     await expect(toast).toBeVisible();
     await expect.poll(clearsFooter).toBe(true);
     await waitForSettledMotion(page);
@@ -34744,8 +34745,6 @@ test('keeps a toast dismissible over the modal media gallery and lifts one alrea
     await expect(toast).toHaveCount(0);
     await gallery.getByRole('button', { name: 'Close image gallery' }).click();
     await expect(gallery).toHaveCount(0);
-    // The stack is back on the page for the next toast.
-    await expect(page.locator('body > wa-toast')).toHaveCount(1);
   }
 });
 
@@ -35036,7 +35035,7 @@ test('draws all annotation tools and keeps keyboard edits in one markup batch (H
   await gallery.screenshot({ path: test.info().outputPath('hs2-c46j3x-all-tools-image.png'), animations: 'disabled' });
   await gallery.getByRole('button', { name: 'Finish markup' }).click();
   await expect.poll(() => writes.length).toBe(1);
-  await expect(page.locator('.app-toast')).toContainText('Annotations saved.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Annotations saved.');
   await expect(
     gallery.locator('.attachment-gallery__annotation[data-shape="freehand"] .attachment-gallery__annotation-ink'),
   ).toHaveAttribute('d', imageFreehandPath!);
@@ -35369,7 +35368,7 @@ test('scrubs video without swiping and persists timed-annotation interaction bou
   const videoFreehandPath = await videoFreehand.locator('.attachment-gallery__annotation-ink').getAttribute('d');
   await gallery.getByRole('button', { name: 'Finish markup, 5 annotations' }).click();
   await expect.poll(() => annotationWrites.length).toBe(2);
-  await expect(page.locator('.app-toast')).toContainText('Annotations saved.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Annotations saved.');
   expect(annotationWrites[1]?.annotations.at(-1)?.shape?.type).toBe('freehand');
   await expect(videoFreehand.locator('.attachment-gallery__annotation-ink')).toHaveAttribute('d', videoFreehandPath!);
   const swipeStage = gallery.getByLabel(/Video canvas/),
@@ -35701,7 +35700,7 @@ test('renders attachment identity from a selected real ticket', async ({ page })
     node.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }));
   });
   await expect(zone).toHaveAttribute('data-dragging', 'true');
-  await expect(page.locator('.app-toast')).toHaveCount(0);
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
   await zone.scrollIntoViewIfNeeded();
   await zone.screenshot({ path: 'target/visual-captures/hs2-p413mb-drop-hover-wide.png' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -35750,7 +35749,7 @@ test('renders attachment identity from a selected real ticket', async ({ page })
     node.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: transfer }));
   });
   // HS2-M4P3QM: an attachment outcome is a toast, not the app-wide error banner; the tab keeps its line.
-  const unreadable = page.locator('.app-toast').filter({ hasText: 'floating-capture.png' });
+  const unreadable = page.locator('[data-app-toast]').filter({ hasText: 'floating-capture.png' });
   await expect(unreadable).toContainText('Wait for it to appear on the desktop');
   await expect(page.locator('[data-component="app-error"]')).toHaveCount(0);
   await expect(page.locator('[data-attachments-status]')).toContainText('floating-capture.png');
@@ -35770,7 +35769,7 @@ test('renders attachment identity from a selected real ticket', async ({ page })
   await page.getByRole('button', { name: 'More Actions for new-proof.txt' }).click();
   await page.locator('[data-context-menu="attachment"]').getByRole('menuitem', { name: 'Remove' }).click();
   await expect(
-    page.locator('.app-toast').filter({ hasText: `Could not remove the attachment. ${refusal}` }),
+    page.locator('[data-app-toast]').filter({ hasText: `Could not remove the attachment. ${refusal}` }),
   ).toHaveCount(1);
   await expect(page.locator('[data-attachments-status]')).toContainText(`Remove failed: ${refusal}`);
   await expect(page.locator('[data-component="app-error"]')).toHaveCount(0);
@@ -35778,7 +35777,7 @@ test('renders attachment identity from a selected real ticket', async ({ page })
   await page.getByRole('button', { name: 'More Actions for new-proof.txt' }).click();
   await page.locator('[data-context-menu="attachment"]').getByRole('menuitem', { name: 'Remove' }).click();
   await expect(page.locator('[data-attachment-id="A3"]')).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toContainText('Attachment removed.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Attachment removed.');
   await expect(page.locator('[data-attachments-status]')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Info' }).click();
   const referencedNote = page.locator('article[data-note-id="N3"]'),
@@ -37929,7 +37928,7 @@ test('edits inline filters and exposes attachment, lifecycle-date, and syntax he
   // The filtered page renders its row instead of failing on a malformed page (HS2-S47AXH).
   await expect(page.getByText('Searching tickets')).toHaveCount(0);
   await expect(page.locator('[data-component="summary-row"][data-ticket-slug="HS2-DEMO01"]')).toBeVisible();
-  await expect(page.locator('.app-toast')).toHaveCount(0);
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
   const inputBox = (await query.boundingBox())!,
     tokenBox = (await chip.first().boundingBox())!;
   expect(Math.abs(tokenBox.y + tokenBox.height / 2 - (inputBox.y + inputBox.height / 2))).toBeLessThanOrEqual(3);
@@ -38453,8 +38452,8 @@ test('requires confirmation before permanently emptying Trash', async ({ page })
   expect(emptyRequests).toHaveLength(1);
   await page.screenshot({ path: 'target/visual-captures/hs2-rdvwzx-empty-trash-optimistic.png', fullPage: true });
   releaseEmptyTrash();
-  await expect(page.locator('wa-toast-item .app-toast')).toHaveText('Emptied Trash — 1 ticket permanently removed.');
-  await expect(page.locator('wa-toast-item .app-toast')).toBeVisible();
+  await expect(page.locator('[data-app-toast]')).toHaveText('Emptied Trash — 1 ticket permanently removed.');
+  await expect(page.locator('[data-app-toast]')).toBeVisible();
   await page.setViewportSize({ width: 780, height: 760 });
   await page.screenshot({ path: 'target/visual-captures/hs2-rdvwzx-empty-trash-complete-narrow.png', fullPage: true });
 });
@@ -38481,7 +38480,7 @@ test('keeps provider Trash the connection may not delete and explains it after E
         })
       : route.fallback(),
   );
-  const toast = page.locator('wa-toast-item .app-toast');
+  const toast = page.locator('[data-app-toast]');
   const expected = `Emptied Trash — 1 ticket permanently removed. 2 tickets stayed in Trash (acme/repo#5, acme/repo#6): ${notPermitted}.`;
   await page.clock.install();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -39374,7 +39373,7 @@ test('resolves exact ticket links across projects and shows only a compact ambig
   await linked.getByRole('button', { name: 'Close Ticket Reader' }).click();
   inspector = await openSource();
   await inspector.getByRole('link', { name: 'HS2-MISSING', exact: true }).click();
-  await expect(page.locator('.app-toast')).toContainText('No exact match for HS2-MISSING.');
+  await expect(page.locator('[data-app-toast]')).toContainText('No exact match for HS2-MISSING.');
   await inspector.getByRole('link', { name: 'HS2-SHARED1', exact: true }).click();
   const choice = page.locator('[data-dialog-component="ticket-link-choice-dialog"]');
   await expect(choice).toHaveAttribute('open', '');
@@ -39633,7 +39632,7 @@ test('shows non-atomic provider updates in the app loading indicator (HS2-TPF3EB
   await page.getByRole('button', { name: 'Toggle Up Next for Selected Tickets' }).click();
   const loading = page.locator('#app-loading-indicator');
   await expect(loading).toContainText(/Updating tickets… [01] of 2/);
-  await expect(page.locator('.app-toast')).toHaveCount(0);
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('hs2-967bwm-best-effort-progress.png'), fullPage: true });
   await expect.poll(() => patches.filter((patch) => patch.up_next === true).length).toBe(2);
   await expect(loading).toHaveCount(0);
@@ -39679,7 +39678,7 @@ test('keeps successful best-effort writes when another selected ticket fails (HS
     'Updated 1 of 2 tickets. 1 failed; HS2-START02: stale imported ticket',
   );
   await expect(page.locator('#app-loading-indicator')).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toHaveCount(0);
+  await expect(page.locator('[data-app-toast]')).toHaveCount(0);
   await expect.poll(() => patches.filter((patch) => patch.up_next === true).length).toBe(1);
   await expect(first.locator('[data-action="toggle-row-up-next"]')).toHaveAttribute(
     'aria-label',
@@ -39804,7 +39803,7 @@ test('keeps a long toast past the 2.5-second floor for its reading time (HS2-PC7
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await openMockedProject(page);
-  const toast = page.locator('wa-toast-item .app-toast'),
+  const toast = page.locator('[data-app-toast]'),
     expected = `Copy failed: ${reason}`,
     readingTime = expected.split(/\s+/).length * 300;
   expect(readingTime).toBeGreaterThan(5_000);
@@ -40257,7 +40256,7 @@ test('drags single and selected tickets across columns, views, and the duplicate
   await dragTo(duplicateFirst, '[data-ticket-drop-action="duplicate"]');
   // HS2-3AJS22: drag copies through the same server route as paste.
   await expect.poll(() => mutations.filter((value) => value.endsWith('/ticket-copies')).length).toBe(copiesBefore + 2);
-  await expect(page.locator('.app-toast')).toContainText('2 tickets copied to demo.');
+  await expect(page.locator('[data-app-toast]')).toContainText('2 tickets copied to demo.');
   await page.screenshot({ path: 'target/visual-captures/hs2-w2743r-ticket-drag-targets.png', fullPage: true });
 });
 
@@ -40534,7 +40533,7 @@ test('drops selected tickets on another project tab to copy them there', async (
   expect(destinationReads.every((url) => url.searchParams.has('page_size') || url.searchParams.has('text'))).toBe(true);
   expect(creates.map((create) => create.source_checkout)).toEqual(['demo-checkout', 'demo-checkout']);
   expect(creates.every((create) => create.keep_up_next === true && create.drop_dependencies === true)).toBe(true);
-  await expect(page.locator('.app-toast')).toContainText('2 tickets copied to other.');
+  await expect(page.locator('[data-app-toast]')).toContainText('2 tickets copied to other.');
   await expect(page.getByRole('tab', { name: 'demo' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('tab', { name: 'other' }).click();
   await page.getByRole('button', { name: 'Search tickets' }).click();
@@ -42339,9 +42338,9 @@ test('HS2-FPJ3TC announces refused Trash applies and keeps their recovery reason
     apply = settings.getByRole('button', { name: 'Apply Now' }),
     leave = page.locator('[data-dialog-component="trash-retention-leave-dialog"]'),
     error = settings.locator('[data-role="trash-retention-save-error"]'),
-    toast = page.locator('wa-toast-item .app-toast');
+    toast = page.locator('[data-app-toast]');
   const dismissToast = () =>
-    page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+    page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(input).toHaveJSProperty('value', '30');
 
   await input.fill('0');
@@ -42464,7 +42463,7 @@ test('shows and persists the shared Trash retention period in Lifecycle settings
   await input.fill('14');
   await expect(hint).toHaveCount(0);
   await apply.click();
-  await expect(page.locator('wa-toast-item .app-toast')).toHaveText('Trash retention applied.');
+  await expect(page.locator('[data-app-toast]')).toHaveText('Trash retention applied.');
   expect(writes).toEqual([{ trash_cleanup_days: 14 }]);
   expect(previews).toContain('7');
   expect(requests).toEqual([
@@ -43691,7 +43690,7 @@ test('autosaves a production attachment label once on blur, page hide, and Enter
   await title.dblclick();
   await expect(editor).toBeFocused();
   await expect(editor).toHaveValue('Rapid label');
-  await expect(page.locator('.app-toast')).toContainText('Restored an unsaved label edit.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Restored an unsaved label edit.');
   await page.screenshot({ path: test.info().outputPath('hs2-0qqhsz-restored-label-1280.png') });
 
   // Blur writes once; the draft stays visible in the open editor while that write is in flight.
@@ -43901,7 +43900,7 @@ test('keeps an unmergeable attachment label recovery copy in a conflict card and
   await expect(editor).toBeFocused();
   await expect(editor).toHaveValue('ALPHA beta GAMMA');
   await expect(card).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toContainText(
+  await expect(page.locator('[data-app-toast]')).toContainText(
     'Restored an unsaved edit and merged it with a newer change to Attachment Label.',
   );
   await editor.press('Enter');
@@ -44011,7 +44010,9 @@ test('shows the conflict card instead of overwriting when a finished label edit 
   await editor.press('Enter');
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1]).toMatchObject({ batch_label: 'ALPHA beta GAMMA' });
-  await expect(page.locator('.app-toast')).toContainText('Merged your edit with a newer change to Attachment Label.');
+  await expect(page.locator('[data-app-toast]')).toContainText(
+    'Merged your edit with a newer change to Attachment Label.',
+  );
   await expect(card).toHaveCount(0);
   await expect(batch.getByRole('heading', { level: 3 })).toHaveText('ALPHA beta GAMMA');
   await expect.poll(storedDraft).toEqual([]);
@@ -44098,7 +44099,7 @@ test('moves a media thumbnail between batches and removes active media from its 
   await gallery.screenshot({ path: 'target/visual-captures/hs2-edx5j3-gallery-remove-narrow.png' });
   await menu.getByRole('menuitem', { name: 'Remove' }).click();
   await expect(gallery).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toContainText('Attachment removed.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Attachment removed.');
   await expect(page.getByRole('button', { name: 'Open proof.png in media gallery' })).toHaveCount(0);
 });
 
@@ -44440,7 +44441,7 @@ test('closes a ticket as works as designed through the real server (HS2-N11T22)'
     await page.locator('[data-ticket-slug]').filter({ hasText: created.title }).first().click();
     const outcome = page.locator('#app-right-rail [data-close-reason="works_as_designed"]');
     await expect(outcome).toHaveText('Closed as works as designed');
-    await expect(page.locator('.app-toast')).toContainText(`${created.slug} closed as works as designed.`);
+    await expect(page.locator('[data-app-toast]')).toContainText(`${created.slug} closed as works as designed.`);
     await page.screenshot({ path: 'target/visual-captures/claude/hs2-n11t22-closed-outcome.png' });
   } finally {
     await server.stop(page);
@@ -47564,7 +47565,7 @@ test('HS2-4C32A0 groups tickets automatically through a private AI turn and the 
     await openMockedProject(page);
     const rowFor = (ticket: FullTicket) => page.locator(`[data-ticket-slug="${ticket.slug}"]`).first(),
       menu = page.locator('[data-context-menu="ticket"]'),
-      toast = page.locator('.app-toast'),
+      toast = page.locator('[data-app-toast]'),
       corner = page.locator('#app-loading-indicator'),
       automatic = menu.getByRole('menuitem', { name: 'Automatic' });
     /** Wait until finite layout animations, such as a rail collapsing after a resize, have finished. */
@@ -47826,7 +47827,7 @@ test('HS2-5E8Y9R HS2-YP9WXV asks about an AI note kind repair in the conversatio
     expect((await server.request<FullTicket>(`/tickets/${created.id}`)).notes[0]?.kind).toBe('regular');
     await review.getByRole('button', { name: 'Apply Changes' }).click();
     await expect(conversation).toBeHidden();
-    await expect(page.locator('.app-toast')).toContainText('Note repair applied.');
+    await expect(page.locator('[data-app-toast]')).toContainText('Note repair applied.');
     const repaired = (await server.request<FullTicket>(`/tickets/${created.id}`)).notes.find(
       (item) => item.id === note.id,
     )!;
@@ -47957,7 +47958,7 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
     await kindSelect.locator('.kui-select__option[data-value="feedback_needed"]').click();
     await expect(kindSelect.locator('.kui-select__trigger')).toHaveAttribute('aria-expanded', 'false');
     // HS2-SC6TP0: dismiss the prior edit's real toast from inside the type dialog.
-    const toast = kind.locator('wa-toast-item').filter({ hasText: 'Note details updated.' });
+    const toast = kind.locator('[data-app-toast]').filter({ hasText: 'Note details updated.' });
     await toast.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(toast).toHaveCount(0);
     await expect(kindSelect).toHaveJSProperty('value', 'feedback_needed');

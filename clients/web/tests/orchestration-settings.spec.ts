@@ -242,7 +242,7 @@ test('HS2-W27N1D Project Type adds the Orchestration category, which adds, detai
     await redo.click();
     await expect(redo).toBeChecked();
     await policy.getByRole('button', { name: 'Apply Policy' }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Policy saved.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Policy saved.' })).toBeVisible();
     const stored = await server.request<{
       policy: { machine: { max_sessions: number }; speculation: { redo_reopened: boolean } };
     }>(`${base}/policy`);
@@ -601,7 +601,7 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
     await limits.scrollIntoViewIfNeeded();
     await capture('limits-draft-1440');
     await limits.getByRole('button', { name: 'Apply Limits' }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Limits for Web saved.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Limits for Web saved.' })).toBeVisible();
     let stored = await server.request<Stored>(`${base}/policy`);
     expect(stored.policy.targets.map((entry) => entry.target_id)).toEqual([targets.Docs, targets.Web]);
     expect(stored.policy.targets[1]).toMatchObject({
@@ -671,7 +671,7 @@ test('HS2-7WF6JD HS2-YSY7AR edits a project limits, models, resources and a tool
     await account.scrollIntoViewIfNeeded();
     await capture('policy-account-1440');
     await policy.getByRole('button', { name: 'Apply Policy' }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Policy saved.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Policy saved.' })).toBeVisible();
     stored = await server.request<Stored>(`${base}/policy`);
     expect(stored.policy.tools[0]?.accounts).toEqual([
       { account: 'team', max_sessions: 1, budget_cents_per_day: 1250 },
@@ -771,7 +771,7 @@ test('HS2-N3HWP9 tool Sessions and Weight show Auto when empty and store 0 to tu
     }
     await policy.getByRole('button', { name: 'Apply Policy' }).click();
     // With no project added the empty state is a status too; find the save message by its words.
-    await expect(page.locator('.app-toast').filter({ hasText: 'Policy saved.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Policy saved.' })).toBeVisible();
     const stored = await server.request<{ policy: { tools: Record<string, unknown>[] } }>(`${base}/policy`);
     expect(stored.policy.tools[0]).toMatchObject({ max_sessions: 0 });
     expect(stored.policy.tools.every((tool) => !('weight' in tool))).toBe(true);
@@ -988,7 +988,7 @@ test('HS2-92FJXM a remote orchestration project adds the projects open on its se
     await capture('menu-1440');
     // Choosing Web adds it through the hosted route; the server binds it there.
     await menu.getByRole('menuitemcheckbox', { name: 'Web' }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Web added.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Web added.' })).toBeVisible();
     expect(posted).toEqual([`${base}/hosted-projects`]);
     await expect(settings.locator('[data-orchestration-project]').filter({ hasText: 'Web' })).toBeVisible();
     const hosted = await server.request<{ checkout_id: string; added: boolean }[]>(`${base}/hosted-projects`);
@@ -998,7 +998,7 @@ test('HS2-92FJXM a remote orchestration project adds the projects open on its se
     await expect(menu.getByRole('menuitemcheckbox', { name: 'Web' })).toBeChecked();
     await capture('menu-added-1440');
     await menu.getByRole('menuitemcheckbox', { name: 'Web' }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Web is already added.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Web is already added.' })).toBeVisible();
     for (const [index, size] of [{ width: 1100, height: 900 }, { width: 390, height: 844 }, wide].entries()) {
       await page.setViewportSize(size);
       if (size.width === 390) {
@@ -1104,7 +1104,7 @@ test('HS2-89YNGN a remote orchestration project adds a site from the projects op
     const submenu = await openSites();
     await submenu.getByRole('menuitem', { name: /Docs/ }).click();
     // Action results arrive as a toast, never an inline status line (HS2-1K6122).
-    await expect(page.locator('.app-toast').filter({ hasText: 'Docs added as a site of Web.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Docs added as a site of Web.' })).toBeVisible();
     expect(posted).toContain(`${base}/hosted-projects`);
     const declared = await server.request<{ targets: { label: string; site_of?: string }[] }>(`${base}/targets`);
     expect(declared.targets.map((target) => [target.label, target.site_of ?? null])).toEqual([
@@ -1154,7 +1154,7 @@ test('HS2-40CTDS a refused add toasts and keeps its record; a success is only a 
     await add.click();
     await page.getByRole('menu').getByRole('menuitemcheckbox', { name: 'Docs' }).click();
     const failure = 'Could not add Docs. orchestration declaration changed';
-    await expect(page.locator('.app-toast').filter({ hasText: failure })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: failure })).toBeVisible();
     // The refusal stays in the message line after its toast.
     const record = settings.getByText(failure);
     await expect(record).toBeVisible();
@@ -1193,7 +1193,7 @@ test('HS2-40CTDS a refused add toasts and keeps its record; a success is only a 
     expect(box.width).toBeGreaterThan(0);
     await add.click();
     await page.getByRole('menu').getByRole('menuitemcheckbox', { name: 'Docs' }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Docs added.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Docs added.' })).toBeVisible();
     await expect(settings.locator('[data-orchestration-project]').filter({ hasText: 'Docs' })).toBeVisible();
     await expect(record).toHaveCount(0);
     await expect(settings.getByText('Docs added.')).toHaveCount(0);
@@ -1267,7 +1267,7 @@ test('HS2-0G80WD a remote orchestration project stops orchestrating a project af
     // Confirmed: removed through the hosted route on the serving machine.
     await page.getByRole('button', { name: 'Stop Orchestrating', exact: true }).click();
     await expect(webRow).toHaveCount(0);
-    await expect(page.locator('.app-toast').filter({ hasText: 'Web removed.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Web removed.' })).toBeVisible();
     expect(posted).toContain(`DELETE ${base}/hosted-projects/${added.target_id}`);
     const declared = await server.request<{ targets: { label: string; state: string }[] }>(`${base}/targets`);
     expect(declared.targets.map((target) => `${target.label}:${target.state}`)).toEqual(['Web:removed']);
@@ -1603,7 +1603,9 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
     await widgetsMenu.getByRole('menuitem', { name: 'Add a Site' }).click();
     const submenu = page.getByRole('menu', { name: 'Add a Site' });
     await submenu.getByRole('menuitem', { name: /Mobile/ }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Mobile added as a site of Widgets.' })).toBeVisible();
+    await expect(
+      page.locator('[data-app-toast]').filter({ hasText: 'Mobile added as a site of Widgets.' }),
+    ).toBeVisible();
     await expect(group).toHaveAttribute('aria-expanded', 'true');
     await expect(group).toContainText('3 sites · This Computer');
     await expect(items).toHaveCount(5);
@@ -1615,7 +1617,9 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
       .getByRole('menu', { name: 'Actions for Mobile' })
       .getByRole('menuitem', { name: 'Separate from Widgets' })
       .click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Mobile is its own project again.' })).toBeVisible();
+    await expect(
+      page.locator('[data-app-toast]').filter({ hasText: 'Mobile is its own project again.' }),
+    ).toBeVisible();
     await expect(group).toContainText('2 sites');
     await expect(row('Mobile')).toHaveAttribute('aria-level', '1');
 
@@ -1632,7 +1636,7 @@ test('HS2-M1T6KN HS2-FBX9H8 Projects is a tree of each project and its sites, re
       .getByRole('menuitem', { name: 'Make Docs the Home Site' })
       .click();
     await expect(
-      page.locator('.app-toast').filter({ hasText: 'Docs is the home site of the project now.' }),
+      page.locator('[data-app-toast]').filter({ hasText: 'Docs is the home site of the project now.' }),
     ).toBeVisible();
     await expect(group).toHaveAttribute('data-orchestration-project-group', defined(targets.Docs));
     // Mobile, a project of its own again, sorts first; the group's children follow it.
@@ -1964,7 +1968,7 @@ test('HS2-NAA3HV makes a site the home site of its project from Settings', async
     // No confirmation: the same action on the old home undoes it.
     // Action results arrive as a toast, never an inline status line (HS2-1K6122).
     await expect(
-      page.locator('.app-toast').filter({ hasText: 'Widgets laptop is the home site of the project now.' }),
+      page.locator('[data-app-toast]').filter({ hasText: 'Widgets laptop is the home site of the project now.' }),
     ).toBeVisible();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     expect(await declared()).toEqual(['Widgets<Laptop', 'Laptop<']);
@@ -2116,7 +2120,9 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
     // Docs, of the same store: declared and bound as a site of Widgets in one step.
     submenu = await openSites();
     await submenu.getByRole('menuitem', { name: /Docs/ }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Docs added as a site of Widgets.' })).toBeVisible();
+    await expect(
+      page.locator('[data-app-toast]').filter({ hasText: 'Docs added as a site of Widgets.' }),
+    ).toBeVisible();
     await expect(settings.getByRole('alert')).toHaveCount(0);
     // HS2-1K6122: the outcome is the toast; nothing about it is inlined under + Add Project.
     await expect(settings.getByText('Docs added as a site of Widgets.')).toHaveCount(0);
@@ -2137,7 +2143,7 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
     });
     await siteMenu.getByRole('menuitem', { name: 'Separate from Widgets' }).click();
     // No confirmation: the grouping is undone at once.
-    await expect(page.locator('.app-toast').filter({ hasText: 'Docs is its own project again.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Docs is its own project again.' })).toBeVisible();
     // Neither row is a site any more, so neither lists a site's machine.
     await expect(rows.filter({ hasText: /arm64|x86_64/ })).toHaveCount(0);
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
@@ -2185,13 +2191,13 @@ test('HS2-E9VVQF adds and separates sites from Settings and asks only for a dupl
     // Add as a Site of Docs.
     question = await addClone();
     await question.getByRole('button', { name: 'Add as a Site of Docs', exact: true }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Clone added as a site of Docs.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Clone added as a site of Docs.' })).toBeVisible();
     expect((await declared()).sort()).toEqual(['Clone < ' + (await docsId()), 'Docs', 'Widgets'].sort());
 
     // + Add Project → Other, whose store no added project uses: added at once, no question.
     await settings.getByRole('button', { name: 'Add Project' }).click();
     await page.getByRole('menu', { name: 'Add Project' }).getByRole('menuitemcheckbox', { name: /Other/ }).click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Other added.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Other added.' })).toBeVisible();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
   } finally {
     await server.stop(page);

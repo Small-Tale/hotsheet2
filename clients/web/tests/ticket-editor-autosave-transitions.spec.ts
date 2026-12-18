@@ -674,7 +674,7 @@ test('a failed edit is never retried into another ticket, and reopening restores
   await ticketRow(page, 'HS2-EDIT').click();
   editor = await editDetails(page);
   await expect(editor).toHaveValue('Intro\n- must not be lost');
-  await expect(page.locator('.app-toast')).toContainText('Restored an unsaved edit.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Restored an unsaved edit.');
   await editor.blur();
   await expect.poll(() => server.details['01']).toBe('Intro\n- must not be lost');
   expect(server.conflicts).toBe(0);
@@ -941,7 +941,7 @@ test('an edit begun on a stale cached detail merges with the refresh that lands 
   expect(server.conflicts).toBe(0);
   await expect(page.locator('[data-component="ticket-field-conflict"]')).toHaveCount(0);
   // The merge is announced once, without blocking (HS2-JJ3R1G).
-  await expect(page.locator('.app-toast')).toContainText('Merged your edit with a newer change to Details.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Merged your edit with a newer change to Details.');
 });
 
 test('an editor opened on a stale cached detail adopts the refresh when nothing was typed yet (HS2-7D3MPP)', async ({
@@ -1001,7 +1001,7 @@ test('a reload whose recovery copy touches other lines than the newer server val
 
   // No card: the editor reopens on both edits and says so in a toast; nothing is written yet.
   await expect(editor).toHaveValue('Intro, mine\n\nMiddle\n\nEnd, theirs');
-  await expect(page.locator('.app-toast')).toContainText(
+  await expect(page.locator('[data-app-toast]')).toContainText(
     'Restored an unsaved edit and merged it with a newer change to Details.',
   );
   await expect(conflictCard(page)).toHaveCount(0);
@@ -1078,7 +1078,7 @@ test('a save answered by a 409 merges a disjoint concurrent edit and retries onc
   expect(server.conflicts).toBe(1);
   expect(server.patches.map((patch) => patch.expected_token)).toEqual(['T0', 'T-remote']);
   await expect(conflictCard(page)).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toContainText('Merged your edit with a newer change to Details.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Merged your edit with a newer change to Details.');
   await expect(page.locator('#app-right-rail')).toContainText('End, theirs');
   await expect.poll(() => storedDrafts(page)).toEqual([]);
 });
@@ -1178,7 +1178,7 @@ test('a live change merged into an open unsaved draft is announced and saved on 
 
   // The open draft takes both edits without a card, the merge is announced, and nothing is written yet.
   await expect(editor).toHaveValue('Intro, mine\n\nEnd, theirs');
-  await expect(page.locator('.app-toast')).toContainText('Merged your edit with a newer change to Details.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Merged your edit with a newer change to Details.');
   await expect(conflictCard(page)).toHaveCount(0);
   expect(server.patches).toHaveLength(1);
 
@@ -1247,7 +1247,7 @@ test('the Details editor opens at its text height on open, after reload, and aft
   await page.reload();
   await ticketRow(page, 'HS2-EDIT').click();
   editor = await editDetails(page);
-  await expect(page.locator('.app-toast')).toContainText('Restored an unsaved edit and merged it');
+  await expect(page.locator('[data-app-toast]')).toContainText('Restored an unsaved edit and merged it');
   await expect(editor).toHaveValue(/^Changed elsewhere\n[\s\S]*Typed before the reload$/);
   await expectFitted(editor);
   await editor.blur();

@@ -132,7 +132,7 @@ test('HS2-3Y8HQF System columns route Jobs to their hosting server @ci-webkit', 
     const workerStatus = workerColumns.locator('.worker-columns__zero');
     await expect(workerStatus).toHaveText('No workers are registered for this project.');
     await expect(page.locator('[data-worker-coverage-problems]')).toHaveCount(0);
-    await expect(page.locator('.app-toast')).toHaveCount(0);
+    await expect(page.locator('[data-app-toast]')).toHaveCount(0);
     // HS2-XNTFMT: each host's Jobs are options in their own Jobs listbox; selecting the remote one
     // opens it in the Job Inspector and routes its actions to that host.
     expect(

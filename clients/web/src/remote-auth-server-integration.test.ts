@@ -747,7 +747,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       // A remote browser asks to pair: only the admin page hears of it, re-reads the list, and shows it.
       const visitor = await pair('Synthetic visitor');
       await settingsShowing(admin.page, baseline + 1);
-      await admin.page.locator('.app-toast', { hasText: '“Synthetic visitor” asks to pair' }).waitFor();
+      await admin.page.locator('[data-app-toast]', { hasText: '“Synthetic visitor” asks to pair' }).waitFor();
       expect(admin.kinds).toContain('pairing_requests');
       expect(admin.listReads.every((status) => status === '200')).toBe(true);
       await settled(admin.page);
@@ -766,7 +766,7 @@ describe.skipIf(!live)('HS2-7DBJMS real browser bridge and server', () => {
       expect(plain.kinds).not.toContain('pairing_requests');
       expect(plain.listReads).toEqual([]);
       await expect(settingsChoice(plain.page).getAttribute('aria-label')).resolves.toBe('Settings View');
-      await expect(plain.page.locator('.app-toast', { hasText: 'asks to pair' }).count()).resolves.toBe(0);
+      await expect(plain.page.locator('[data-app-toast]', { hasText: 'asks to pair' }).count()).resolves.toBe(0);
     } finally {
       await browser.close();
     }

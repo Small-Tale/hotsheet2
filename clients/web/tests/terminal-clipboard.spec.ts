@@ -141,7 +141,7 @@ function sentInput(page: Page, terminalId = 'terminal-new') {
   );
 }
 
-const toast = (page: Page) => page.locator('.app-toast');
+const toast = (page: Page) => page.locator('[data-app-toast]');
 
 test('drafts multiline terminal input under More keys and sends it once (HS2-HT9ESB)', async ({ page }, testInfo) => {
   await installPhone(page);

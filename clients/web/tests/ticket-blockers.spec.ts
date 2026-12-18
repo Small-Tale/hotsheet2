@@ -111,7 +111,7 @@ test('adds, refuses a cycle for, and removes ticket blockers in the real Inspect
     await dialog.getByRole('button', { name: 'Add Blocker' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
-      page.locator('.app-toast').filter({ hasText: `${blocker.slug} now blocks ${blocked.slug}.` }),
+      page.locator('[data-app-toast]').filter({ hasText: `${blocker.slug} now blocks ${blocked.slug}.` }),
     ).toBeVisible();
     const rows = section.locator(`[data-blocker-state][data-blocker-id="${blocker.id}"]`);
     await expect(rows).toHaveCount(1);
@@ -162,7 +162,7 @@ test('adds, refuses a cycle for, and removes ticket blockers in the real Inspect
       .getByRole('button', { name: `Remove ${blocker.slug} as a blocker of ${blocked.slug}` })
       .click();
     await expect(
-      page.locator('.app-toast').filter({ hasText: `${blocker.slug} no longer blocks ${blocked.slug}.` }),
+      page.locator('[data-app-toast]').filter({ hasText: `${blocker.slug} no longer blocks ${blocked.slug}.` }),
     ).toBeVisible();
     await expect(downstream.section.locator('[data-blocker-state]')).toHaveCount(0);
     expect((await server.request<StoredTicket>(`/tickets/${blocked.id}`)).blocked_by).toEqual([]);
@@ -293,7 +293,7 @@ test('adds, refuses a cycle for, and removes blockers in the modal reader and a 
     await dialog.getByRole('button', { name: 'Add Blocker' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(
-      page.locator('.app-toast').filter({ hasText: `${blocker.slug} now blocks ${blocked.slug}.` }),
+      page.locator('[data-app-toast]').filter({ hasText: `${blocker.slug} now blocks ${blocked.slug}.` }),
     ).toBeVisible();
     const rows = section.locator(`[data-blocker-state][data-blocker-id="${blocker.id}"]`);
     await expect(rows).toHaveCount(1);
@@ -342,7 +342,7 @@ test('adds, refuses a cycle for, and removes blockers in the modal reader and a 
     // Remove the blocker from the workspace reader's row.
     await section.getByRole('button', { name: `Remove ${blocker.slug} as a blocker of ${blocked.slug}` }).click();
     await expect(
-      page.locator('.app-toast').filter({ hasText: `${blocker.slug} no longer blocks ${blocked.slug}.` }),
+      page.locator('[data-app-toast]').filter({ hasText: `${blocker.slug} no longer blocks ${blocked.slug}.` }),
     ).toBeVisible();
     await expect(section.locator('[data-blocker-state]')).toHaveCount(0);
     expect((await server.request<StoredTicket>(`/tickets/${blocked.id}`)).blocked_by).toEqual([]);

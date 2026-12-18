@@ -704,7 +704,7 @@ test('imports an HS1 project, then offers cleanup only after remote backup', asy
   expect(state.deleted).toBe(true);
   await expect(jobBanner).toHaveCount(0);
   await expect(page.locator('.app-error')).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toContainText('Removed 3 old Hot Sheet 1 items');
+  await expect(page.locator('[data-app-toast]')).toContainText('Removed 3 old Hot Sheet 1 items');
   await page.setViewportSize({ width: 2048, height: 1280 });
   await page.screenshot({
     path: testInfo.outputPath('hs1-project-owned-cleanup-wide.png'),
@@ -768,7 +768,7 @@ test('repairs preexisting HS1 registrations after an older cleanup, then stays r
     .getByRole('button', { name: 'Repair Registration' })
     .click();
   await expect(banner).toHaveCount(0);
-  await expect(page.locator('.app-toast')).toContainText('Repaired the old Hot Sheet 1 project registration');
+  await expect(page.locator('[data-app-toast]')).toContainText('Repaired the old Hot Sheet 1 project registration');
   await reloadRestoredProject(page);
   await expect(banner).toHaveCount(0);
 });

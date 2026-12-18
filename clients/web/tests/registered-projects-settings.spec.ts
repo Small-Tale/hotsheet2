@@ -78,7 +78,7 @@ test('HS2-SWDSPZ toasts removal results in App Settings → Projects', async ({ 
   await installTerminalFixture(page);
   const { requests } = await routeRegisteredProjects(page);
   const settings = await openProjectsSettings(page);
-  const toast = page.locator('.app-toast');
+  const toast = page.locator('[data-app-toast]');
 
   await expect(page.locator('[data-component="settings-workspace"]')).toHaveAttribute(
     'data-settings-category',
@@ -119,7 +119,7 @@ test('HS2-SWDSPZ toasts removal results in App Settings → Projects', async ({ 
   await settled(page);
   await page.screenshot({ path: test.info().outputPath('hs2-swdspz-refused-phone.png') });
 
-  await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(toast).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 860 });
   await settled(page);
@@ -156,7 +156,7 @@ test('HS2-SWDSPZ keeps list errors inline before and after a removal', async ({ 
   const settings = await openProjectsSettings(page);
   const alert = settings.getByRole('alert'),
     rows = settings.locator('[data-registered-project]'),
-    toast = page.locator('.app-toast');
+    toast = page.locator('[data-app-toast]');
   await expect(alert).toHaveText(READ_FAILURE);
   await expect(toast.filter({ hasText: READ_FAILURE })).toHaveCount(0);
   await expect(rows).toHaveCount(0);

@@ -7,7 +7,7 @@ import { installTerminalFixture } from './terminal-feedback-fixture';
 import { expectOnTextEdge } from './text-edge-geometry';
 
 const wide = { width: 1440, height: 900 };
-const toast = (page: Page) => page.locator('.app-toast');
+const toast = (page: Page) => page.locator('[data-app-toast]');
 const storedStandby: StandbySettingsView = {
   defaults: { enabled: true, idle_minutes: 15 },
   configured: { enabled: null, idle_minutes: null },

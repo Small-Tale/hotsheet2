@@ -1029,7 +1029,7 @@ test('HS2-5RYXNN a planner waiting on its tool’s first-run question says so in
     await show.click();
     const plannerTab = page.locator(`[data-tab-kind="terminal"][data-terminal-id="${plannerTerminal.id}"]`);
     await expect(plannerTab.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.app-toast').filter({ hasText: 'not open in this window' })).toHaveCount(0);
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'not open in this window' })).toHaveCount(0);
     await capture(page, 'planner-tab-1440', 'hs2-fa8g9j');
 
     // The person answered it; reopening the view reads the planner working.
@@ -1190,7 +1190,7 @@ async function refusingMachine(home: string) {
   );
 }
 
-const refusalToast = (page: Page, text: string) => page.locator('.app-toast').filter({ hasText: text });
+const refusalToast = (page: Page, text: string) => page.locator('[data-app-toast]').filter({ hasText: text });
 
 test('HS2-2Z4M6M a refused Propose Plan says why on the first press, from the real admission', async ({ page }) => {
   test.setTimeout(120_000);

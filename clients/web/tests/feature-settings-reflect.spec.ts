@@ -109,7 +109,7 @@ test('HS2-76HTJ0 Features toasts saves and keeps a refused switch at its confirm
     await openMockedProject(page);
     const features = await showFeatures(page);
     const drive = features.getByRole('switch', { name: 'Drive with AI' }),
-      toast = page.locator('.app-toast'),
+      toast = page.locator('[data-app-toast]'),
       refusal = features.getByRole('alert');
     await expect(drive).not.toBeChecked();
 
@@ -123,7 +123,7 @@ test('HS2-76HTJ0 Features toasts saves and keeps a refused switch at its confirm
       animations: 'disabled',
     });
 
-    await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
     await expect(toast).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 900 });
     await refusal.scrollIntoViewIfNeeded();
@@ -180,7 +180,7 @@ for (const later of ['AI chat', 'Restore Defaults'] as const) {
       const features = await showFeatures(page);
       const drive = features.getByRole('switch', { name: 'Drive with AI' });
       const chat = features.getByRole('switch', { name: 'AI chat' });
-      const toast = page.locator('.app-toast');
+      const toast = page.locator('[data-app-toast]');
       await expect(drive).not.toBeChecked();
       await drive.check();
       await firstWrite;

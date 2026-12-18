@@ -1,5 +1,3 @@
-import '@awesome.me/webawesome/dist/components/toast/toast.js';
-
 import { openPopupMenu } from '@kerfjs/ui/popup-menu';
 import { type ResizableRegionAxis, type ResizableRegionEdge } from '@kerfjs/ui/resizable-region';
 import { placeSearchFieldCaret } from '@kerfjs/ui/search-field';
@@ -65,6 +63,7 @@ import {
   saveAppRegionSize,
   terminalDrawerMinimum,
 } from '../app-region-resize';
+import { type AppToastItem, showAppToast } from '../app-toast';
 import type { AttachmentFilenameEditing } from '../attachment-filename-editing';
 import { type AttachmentLabelConflict, type AttachmentLabelEditing } from '../attachment-label-editing';
 import { automationCommandChoices } from '../automation-rules';
@@ -550,7 +549,6 @@ import {
 } from '../ticket-views';
 import { createBrowserToastClearance, findToastObstacle } from '../toast-clearance';
 import { createToastLifetime } from '../toast-lifetime';
-import { createBrowserToastModalHost } from '../toast-modal-host';
 import { createToastPresentation } from '../toast-presentation';
 import { trackReactiveRead } from '../track-reactive-read';
 import { createTrackedSizeObserver } from '../tracked-size-observer';
@@ -1356,40 +1354,34 @@ export async function startHotSheetWebClient(
       };
     },
   };
-  const toastHost = document.createElement('wa-toast');
-  const toastPresentation = createToastPresentation({
-    create: (message) => toastHost.create(message, { duration: 0, variant: 'neutral' }),
+  // The application toast is Kerf's overlay toast (HS2-E4F1WM): one at a time, with a Close button.
+  let shownToast: AppToastItem | undefined;
+  const toastPresentation = createToastPresentation<AppToastItem>({
+    create: (message) => {
+      shownToast = showAppToast(message, (item) => {
+        const generation = toastPresentation.dismissed(item);
+        if (generation !== undefined) toastLifetime.hide(generation);
+      });
+      return Promise.resolve(shownToast);
+    },
     clear: () => {
-      toastHost.replaceChildren();
-      // Close the emptied stack so the next toast re-enters the top layer above any modal opened
-      // since the last one, such as the media gallery (HS2-DSW9TY).
-      if (toastHost.matches(':popover-open')) toastHost.hidePopover();
+      shownToast?.remove();
+      shownToast = undefined;
     },
-    prepare: (item, generation) => {
-      item.dataset.toastGeneration = String(generation);
-      const text = document.createElement('span');
-      text.className = 'app-toast';
-      text.textContent = item.textContent;
-      item.replaceChildren(text);
-    },
+    prepare: () => undefined,
   });
   // While a toast shows it rises above the media gallery's footer controls (HS2-DSW9TY) or, with no
-  // gallery open, the collapsed terminal drawer's restore button (HS2-T90WCZ).
-  const toastClearance = createBrowserToastClearance(toastHost, () => findToastObstacle(document));
-  // While a toast shows it lives inside the topmost open modal dialog, so it stays clickable over the
-  // gallery, and it moves (and re-measures its clearance) when a modal opens or closes (HS2-M2G31B).
-  const toastModalHost = createBrowserToastModalHost(toastHost, () => {
-    toastClearance.track();
-  });
+  // gallery open, the collapsed terminal drawer's restore button (HS2-T90WCZ). Kerf hosts it inside the
+  // topmost open modal dialog, so it stays clickable over the gallery (HS2-M2G31B, KF-9NQ3Q6).
+  const toastClearance = createBrowserToastClearance(
+    document.documentElement,
+    () => findToastObstacle(document),
+    () => shownToast?.element,
+  );
   const toastLifetime = createToastLifetime((state) => {
-    if (state.message) {
-      toastModalHost.start();
-      toastClearance.track();
-    } else {
-      toastModalHost.stop();
-      toastClearance.stop();
-    }
-    if (toastHost.isConnected) void toastPresentation.publish(state);
+    if (state.message) toastClearance.track();
+    else toastClearance.stop();
+    void toastPresentation.publish(state);
   });
   // Every toast stays up for its message's reading time (HS2-PC7VRA); `lifetime` overrides it.
   function showToast(message: string, lifetime?: number) {
@@ -9075,16 +9067,6 @@ export async function startHotSheetWebClient(
   mount(appRoot, withControlledOpen(appRoot, HotSheetApp));
   const disposeTicketScrollClamps = wireTicketScrollClampGuard(appRoot, ticketScrollClamps);
   const disposeStandby = standby.wire();
-  toastHost.className = 'app-toast-stack';
-  (toastHost as HTMLElement & { placement: string }).placement = 'bottom-end';
-  document.body.append(toastHost);
-  const onToastHide = (event: Event) => {
-    const item = event.target;
-    if (!(item instanceof HTMLElement) || !item.matches('wa-toast-item[data-toast-generation]')) return;
-    const generation = toastPresentation.dismissed(item);
-    if (generation !== undefined) toastLifetime.hide(generation);
-  };
-  toastHost.addEventListener('wa-after-hide', onToastHide);
   // Kerf drives the shell rails' resizing and persistence (HS2-P289N2) and, through their `collapsed`
   // signals, the phone overlays' exclusivity, Escape/outside-press dismissal, focus trap, and focus
   // return (HS2-Y1B1Y1); the terminal drawer keeps the app's own drag for its measured maximum and
@@ -10739,12 +10721,9 @@ export async function startHotSheetWebClient(
       disposeProjectTabFitReset();
       disposeTerminalSearchCountFit();
       disposeRailToolbarVisibility();
-      toastHost.removeEventListener('wa-after-hide', onToastHide);
       terminalHistorySetting.reset();
       autoGroupSetting.reset();
       toastPresentation.dispose();
-      toastModalHost.dispose();
-      toastHost.remove();
       toastLifetime.dispose();
       toastClearance.stop();
       disposeInteractions();

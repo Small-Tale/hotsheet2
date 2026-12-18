@@ -183,7 +183,7 @@ test('HS2-6GZ1XX Export Needed and downloaded rows read at every width and in bo
     await expect(row(page)).toContainText('Waiting for Device');
     await capture('downloaded-toast');
     // The confirmation toast would cover the row on a phone; dismiss it before the row captures.
-    await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('[data-app-toast]').getByRole('button', { name: 'Close', exact: true }).click();
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
       for (const width of [1440, 390]) {

@@ -184,7 +184,7 @@ test('HS2-1YXCCW and HS2-F203CG review full pins in a settled responsive shell',
   await pins.getByRole('button', { name: 'Register Reviewed Pins' }).click();
   expect(requests).toEqual([review.requests]);
   expect(actions).toEqual([{ action: 'register_batch', review }]);
-  await expect(page.locator('.app-toast').filter({ hasText: 'Reviewed source revisions pinned.' })).toBeVisible();
+  await expect(page.locator('[data-app-toast]').filter({ hasText: 'Reviewed source revisions pinned.' })).toBeVisible();
 });
 
 test('HS2-63D6F9 chooses an older rule without moving the source pin', async ({ page }) => {
@@ -566,7 +566,9 @@ test('optional guidance interview previews context, requires consent, and record
   expect(opens).toBe(1);
   await interview.getByRole('button', { name: 'Copy Prompt for AI' }).click();
   await expect(
-    page.locator('.app-toast').filter({ hasText: 'Interview prompt copied. Share it with an AI tool you choose.' }),
+    page
+      .locator('[data-app-toast]')
+      .filter({ hasText: 'Interview prompt copied. Share it with an AI tool you choose.' }),
   ).toBeVisible();
   await interview.getByLabel('AI Advisory JSON').fill('not json');
   await interview.getByRole('button', { name: 'Review Advisory Answer' }).click();
@@ -721,7 +723,7 @@ test('Project guidance reviews local recommendations and keeps accept separate f
     .getByRole('button', { name: 'Accept Selection' })
     .click();
   await expect(
-    page.locator('.app-toast').filter({ hasText: 'Suggestion selected. Apply Selected Guidance when ready.' }),
+    page.locator('[data-app-toast]').filter({ hasText: 'Suggestion selected. Apply Selected Guidance when ready.' }),
   ).toHaveCount(1);
   expect(applyCount).toBe(0);
   await expect(recommendationDialog.getByText('New Guidance Recommendations Are Available')).toHaveCount(0);
@@ -732,9 +734,9 @@ test('Project guidance reviews local recommendations and keeps accept separate f
     .locator('[data-recommendation="playbook:rule:rust-test"]')
     .getByRole('button', { name: 'Dismiss' })
     .click();
-  await expect(page.locator('.app-toast').filter({ hasText: 'Suggestion dismissed for this evidence.' })).toHaveCount(
-    1,
-  );
+  await expect(
+    page.locator('[data-app-toast]').filter({ hasText: 'Suggestion dismissed for this evidence.' }),
+  ).toHaveCount(1);
   expect(decisions).toMatchObject([
     { name: 'rust-lint', decision: 'accepted', fingerprint: 'rust-lint-v1' },
     { name: 'rust-test', decision: 'dismissed', fingerprint: 'rust-test-v1' },
@@ -1162,7 +1164,7 @@ test('project guidance picker searches, selects, applies, and reports versions a
     .toBe(true);
   await picker.getByRole('button', { name: 'Apply Selected Guidance' }).click();
   await expect.poll(() => actions.some((action) => action.action === 'apply')).toBe(true);
-  await expect(page.locator('.app-toast').filter({ hasText: 'Selected guidance applied.' })).toBeVisible();
+  await expect(page.locator('[data-app-toast]').filter({ hasText: 'Selected guidance applied.' })).toBeVisible();
   await picker.locator('input[name="guidance-source-id"]').fill('team-rules');
   await picker.getByRole('button', { name: 'Register source' }).click();
   await expect
@@ -1499,7 +1501,7 @@ test('HS2-0CE1A1 turns a bundled guidance section off and on through the real pr
     // Turning Visual QA off records the choice; Apply removes only that section.
     await visualQa.uncheck();
     await expect(footer).toContainText('4 of 5 bundled sections on');
-    await expect(page.locator('.app-toast').filter({ hasText: 'Bundled sections updated' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Bundled sections updated' })).toBeVisible();
     expect(await agents()).toContain(marker('visual-qa'));
     await apply.click();
     await expect.poll(agents).not.toContain(marker('visual-qa'));

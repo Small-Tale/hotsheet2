@@ -324,7 +324,7 @@ test('opens ticket references from interactive terminals without linking scaled 
   await expect(reader).toHaveCount(0);
   await remount();
   await clickTerminalReference(page, viewport, 'HS2-MISSING');
-  await expect(page.locator('.app-toast')).toContainText('No exact match for HS2-MISSING.');
+  await expect(page.locator('[data-app-toast]')).toContainText('No exact match for HS2-MISSING.');
   await remount();
   await clickTerminalReference(page, viewport, 'HS2-SHARED');
   const choice = page.locator('[data-dialog-component="ticket-link-choice-dialog"]');

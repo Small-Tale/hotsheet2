@@ -30,7 +30,7 @@ const listed = async (server: Server) =>
   (await send(server, 'POST', `${templatesBase(server)}/list`, { actor: person })) as {
     templates: Array<Record<string, unknown>>;
   };
-const toast = (page: Page, text: string) => page.locator('.app-toast').filter({ hasText: text });
+const toast = (page: Page, text: string) => page.locator('[data-app-toast]').filter({ hasText: text });
 const editorOf = (page: Page) => page.locator('dialog[data-dialog-component="orchestration-template-editor"]');
 const fieldOf = (editor: Locator, name: string) => editor.locator(`[data-template-field="${name}"]`);
 
@@ -91,7 +91,10 @@ test('HS2-36XDDX the editor turns Wait for Accept off and on, and saves it', asy
     await toggle.check();
     await expect(toggle).toBeChecked();
     await editor.getByRole('button', { name: 'Save Template' }).click();
+    // The first save's toast may still stack on screen, so wait for this save to close the editor (HS2-E4F1WM).
     await expect(toast(page, 'Saved Repair the release.')).toBeVisible();
+    await expect(editor).toBeHidden();
+    await expect.poll(async () => (await listed(server)).templates[0]?.version).toBe(3);
     const saved = (await listed(server)).templates[0];
     expect(saved).toMatchObject({ version: 3 });
     expect(saved).not.toHaveProperty('wait_for_accept');

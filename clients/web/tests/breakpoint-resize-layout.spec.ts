@@ -175,7 +175,7 @@ test('HS2-XQN8Q2 keeps the toast dismiss control inside its surface across wide 
   await page.locator('[data-component="summary-row"][data-ticket-slug="HS2-M1"]').dblclick();
   const reader = page.locator('dialog[data-reader-dialog][open]');
   await reader.getByRole('button', { name: 'Copy ticket number HS2-M1' }).first().click();
-  const toast = page.locator('wa-toast-item:has(.app-toast)');
+  const toast = page.locator('[data-app-toast]');
   await expect(toast).toBeVisible();
   for (const [width, height] of [
     [2048, 1128],
@@ -195,8 +195,8 @@ test('HS2-XQN8Q2 keeps the toast dismiss control inside its surface across wide 
       return {
         viewport: window.innerWidth,
         item: box(item),
-        button: box(item.shadowRoot?.querySelector('[part~="close-button"]')),
-        icon: box(item.shadowRoot?.querySelector('[part~="close-icon"]')),
+        button: box(item.querySelector('[data-app-toast-close]')),
+        icon: box(item.querySelector('[data-app-toast-close] svg')),
       };
     });
     expect(geometry.item && geometry.button && geometry.icon).toBeTruthy();
@@ -209,7 +209,7 @@ test('HS2-XQN8Q2 keeps the toast dismiss control inside its surface across wide 
     expect(item.right - icon.right).toBeGreaterThanOrEqual(8);
     await page.screenshot({ path: testInfo.outputPath(`hs2-xqn8q2-${width}.png`) });
   }
-  await toast.locator('[part~="close-button"]').click();
+  await toast.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(toast).toHaveCount(0);
 });
 

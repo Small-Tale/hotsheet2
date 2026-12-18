@@ -979,7 +979,7 @@ for (const { overlap, compactWidth } of [
       transfer.items.add(new File(['proof'], 'proof.txt', { type: 'text/plain' }));
       node.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
     });
-    const attachmentNotice = page.locator('.app-toast', { hasText: '1 attachment added.' });
+    const attachmentNotice = page.locator('[data-app-toast]', { hasText: '1 attachment added.' });
     await expect(attachmentNotice).toBeVisible();
     await expect(editor).toBeFocused();
     await expect(editor).toHaveValue(mine);
@@ -1803,7 +1803,7 @@ test('recovers stacked linked reader text after an ordinary browser crash and re
   await reader.locator('[data-action="edit-markdown"]').click({ position: { x: 4, y: 4 } });
   editor = reader.getByRole('textbox', { name: 'Ticket details' });
   await expect(editor).toHaveValue('Deep draft survives a crash.');
-  await expect(page.locator('.app-toast')).toContainText('Restored an unsaved edit.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Restored an unsaved edit.');
   expect(patches).toEqual([]);
 
   // 3. The next focus loss saves it once to the frame's own ticket and clears the copy.

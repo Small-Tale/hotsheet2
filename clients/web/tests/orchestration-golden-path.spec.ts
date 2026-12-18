@@ -206,7 +206,7 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
       .getByRole('menuitemcheckbox', { name: /Web/ })
       .or(menu.getByRole('menuitem', { name: /Web/ }))
       .click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Web added.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Web added.' })).toBeVisible();
     await expect(settings.locator('[data-orchestration-project]').filter({ hasText: 'Web' })).toContainText(
       'Local on This Computer',
     );
@@ -309,7 +309,7 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     // 7. Start with no policy saved: one press saves the default policy with placement on (HS2-D9KP86).
     await start.click();
     await expect(
-      page.locator('.app-toast').filter({ hasText: 'Saved the default policy and started orchestration.' }),
+      page.locator('[data-app-toast]').filter({ hasText: 'Saved the default policy and started orchestration.' }),
     ).toBeVisible();
     await expect(view).toHaveAttribute('data-phase', 'running', { timeout: 30_000 });
     const pause = page.getByRole('button', { name: 'Pause', exact: true });
@@ -346,7 +346,7 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
 
     // 8. Pause, then Apply Policy with placement on: the save starts placing sessions and says so.
     await pause.click();
-    await expect(page.locator('.app-toast').filter({ hasText: 'Orchestration paused.' })).toBeVisible();
+    await expect(page.locator('[data-app-toast]').filter({ hasText: 'Orchestration paused.' })).toBeVisible();
     await expect(view).toHaveAttribute('data-phase', 'paused', { timeout: 30_000 });
     // Started once, so a pause is Paused (HS2-38R8J2).
     await expect(toolbar).toContainText('Paused · ');
@@ -362,7 +362,7 @@ test('HS2-1DDXNS a new orchestration project goes from Software to a started pla
     await expect(automatic).toBeChecked();
     await policy.getByRole('button', { name: 'Apply Policy' }).click();
     await expect(
-      page.locator('.app-toast').filter({ hasText: 'Policy saved. Orchestration is placing sessions.' }),
+      page.locator('[data-app-toast]').filter({ hasText: 'Policy saved. Orchestration is placing sessions.' }),
     ).toBeVisible();
     await widths(page, 'policy-applied', 'hs2-d9kp86');
     await viewModes.getByRole('button', { name: 'Orchestration View' }).click();

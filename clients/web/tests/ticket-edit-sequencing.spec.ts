@@ -574,7 +574,7 @@ test('restores an unsaved edit from its local recovery copy after a reload (HS2-
   // The page goes away without the editor ever losing focus (a crash, a closed tab).
   editor = await open();
   await expect(editor).toHaveValue('Intro\n- typed before the crash');
-  await expect(page.locator('.app-toast')).toContainText('Restored an unsaved edit.');
+  await expect(page.locator('[data-app-toast]')).toContainText('Restored an unsaved edit.');
   await editor.fill('Intro\n- typed before the crash\n- and after it');
   await editor.blur();
   await expect.poll(() => details).toBe('Intro\n- typed before the crash\n- and after it');

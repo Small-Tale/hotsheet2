@@ -296,7 +296,7 @@ test('a remote tab opens a follow-up recorded with the host checkout id (HS2-4SP
   await expect(section).toBeVisible({ timeout: 20_000 });
   const rows = section.locator('[data-action="open-follow-up-target"]');
   await expect(rows).toHaveCount(2);
-  const toasts = page.locator('.app-toast');
+  const toasts = page.locator('[data-app-toast]');
 
   // The host's checkout id maps to this tab, and the target ticket opens in the reader.
   await rows.filter({ hasText: target.slug }).click();
