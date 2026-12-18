@@ -48,6 +48,17 @@ async function waitForExit(pid: number): Promise<void> {
   }
 }
 
+/**
+ * Take an open project's folder away from the live server at once (HS2-WH4CTZ). The server's
+ * coalesced worklist refresh may still write `.hotsheet2/worklist.md` into a folder that
+ * exists, so a recursive `rm` racing it could empty `.hotsheet2` and then fail its `rmdir`
+ * with ENOTEMPTY. A rename leaves the registered path missing in one step; the moved copy
+ * is removed with the workspace after the server has exited.
+ */
+async function removeOpenProjectFolder(root: string): Promise<void> {
+  await rename(root, `${root}.removed`);
+}
+
 it('HS2-5E5AG9 refuses to open a tracked file still listed as deleted', async () => {
   const name = 'removed.txt';
   const server = await realTicketServer({
@@ -446,7 +457,7 @@ describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)
 
     // Deleting a registered folder must remove it from the phone picker on the next open,
     // while the server may retain its registration for history and recovery.
-    await rm(projectRoot, { recursive: true, force: true });
+    await removeOpenProjectFolder(projectRoot);
     const afterDeletion = await createDevApp().request('/__hotsheet/checkouts');
     expect(afterDeletion.status).toBe(200);
     expect((await afterDeletion.json()) as Checkout[]).not.toContainEqual(expect.objectContaining({ id: session.id }));
@@ -531,7 +542,7 @@ describe.skipIf(!live)('remote project picker against a real server (HS2-MTS80S)
     expect((await listed()).find((project) => project.id === session.id)).toMatchObject({ available: true });
 
     // A deleted folder stays listed here, marked missing, unlike the picker route.
-    await rm(projectRoot, { recursive: true, force: true });
+    await removeOpenProjectFolder(projectRoot);
     expect((await listed()).find((project) => project.id === session.id)).toMatchObject({ available: false });
     const picker = (await (await app.request('/__hotsheet/checkouts')).json()) as Checkout[];
     expect(picker.some((checkout) => checkout.id === session.id)).toBe(false);
