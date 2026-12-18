@@ -4988,14 +4988,15 @@ test('fits open search around the rendered project name and fills the remaining 
   await expect(header.getByRole('button', { name: 'More Workspace Controls' })).toBeHidden();
 });
 
-test('draws the workspace sort focus ring as a true pill (HS2-M1DF1D)', async ({ page }) => {
+test('draws the workspace sort focus ring as a true pill (HS2-M1DF1D)', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/ux-demo?component=workspace-header');
   const header = page.locator('.workspace-header');
   const sort = header.locator('[data-workspace-sort-menu] .kui-popup-menu__trigger');
   const group = header.locator('.workspace-header__sort-group');
   await header.getByRole('button', { name: 'Settings View' }).focus();
-  await page.keyboard.press('Tab');
+  // HS2-CQ8K0A: macOS WebKit tabs to buttons with Alt+Tab (HS2-PS318D).
+  await page.keyboard.press(focusTabKey(browserName));
   await expect(sort).toBeFocused();
   const geometry = await group.evaluate((node) => {
     const style = getComputedStyle(node),
@@ -11734,6 +11735,8 @@ test('aligns TicketCloseDialog copy with its field labels (HS2-0CTEP7)', async (
     await page.goto('/ux-demo?component=ticket-close-dialog');
     const form = page.locator('[data-dialog-component="ticket-close-dialog"] form');
     await expect(form.locator('kui-select')).toBeVisible();
+    // HS2-CQ8K0A: measure after the dialog's entrance settles; under load WebKit was still moving it.
+    await waitForSettledMotion(page);
     const edges = await form.evaluate((node) => {
       const textLeft = (element: Element) => {
         const range = document.createRange();
@@ -12201,6 +12204,8 @@ test('records a shortcut in the SettingsWorkspace demo Keyboard category in isol
 
   // The entry's Reset clears a recorded chord along with the category.
   await workspace.getByRole('button', { name: 'Change Shortcut for Redo' }).click();
+  // HS2-CQ8K0A: the chord goes to the capture control once it holds focus; WebKit moves it a frame later.
+  await expect(capture).toBeFocused();
   await page.keyboard.press('Meta+Alt+M');
   await expect(chord('redo')).toHaveText('⌘⌥M');
   await setDemoSettingsOpen(page, true);
