@@ -59,7 +59,9 @@ fn portable_project_entry_opens_its_linked_store_and_lists_tools() {
 /// Answer one HTTP request per body with that JSON body; returns the raw requests.
 fn serve_project(listener: std::net::TcpListener, bodies: &[&str]) -> Vec<String> {
     let mut paths = Vec::new();
-    for body in bodies {
+    let mut bodies = bodies.iter();
+    let mut body = bodies.next();
+    while let Some(scripted) = body {
         let (mut stream, _) = listener.accept().unwrap();
         stream
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))
@@ -86,8 +88,21 @@ fn serve_project(listener: std::net::TcpListener, bodies: &[&str]) -> Vec<String
                 break;
             }
         }
-        paths.push(String::from_utf8_lossy(&request).into_owned());
-        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+        let request = String::from_utf8_lossy(&request).into_owned();
+        // HS2-0M383C: the lost-claim read after a call naming a worker finds nothing and is
+        // not part of the scripted exchange.
+        let answer = if request
+            .lines()
+            .next()
+            .is_some_and(|line| line.contains("/claim-conflicts "))
+        {
+            r#"{"claim_conflicts":[]}"#
+        } else {
+            paths.push(request);
+            body = bodies.next();
+            scripted
+        };
+        write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", answer.len(), answer).unwrap();
     }
     paths
 }

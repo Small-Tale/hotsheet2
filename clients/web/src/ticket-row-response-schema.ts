@@ -70,6 +70,8 @@ const claimEvent = z
     eta_at: z.string().optional(),
     worker_label: z.string().optional(),
     host: z.string().optional(),
+    reason: z.enum(['lost_after_sync', 'unknown']).optional(),
+    holder: z.string().optional(),
   })
   .passthrough();
 const followUp = z

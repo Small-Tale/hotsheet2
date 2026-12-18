@@ -28,26 +28,10 @@ pub trait SessionReach {
     fn push(&self, terminal: &str, prompt: &str) -> Result<(), String>;
 }
 
-/// The words a losing session is told. The holder is the readable label (or the unreadable
-/// marker), never a worker id or a key.
+/// The words a losing session is told; the same text a CLI or MCP worker reads
+/// (HS2-0M383C, [`hotsheet_ticketing::claim_gate::conflict_message`]).
 pub fn message(conflict: &ClaimConflict) -> String {
-    if conflict.holder_confirmed == Some(false) {
-        return format!(
-            "Hot Sheet: your claim on {slug} is no longer confirmed after a sync. \
-             The ticket names no current holder, but your claim attempt remains in its history. \
-             Stop work on {slug} now and set down anything you started for it. \
-             Do not force a claim or release; wait for the leases to expire before taking a fresh claim. \
-             `hotsheet-cli show {slug}` shows the current claim state.",
-            slug = conflict.slug,
-        );
-    }
-    format!(
-        "Hot Sheet: your claim on {slug} was lost. Another machine holds it now ({holder}); this \
-         was detected after a sync. Stop work on {slug} now, set down anything you started for \
-         it, and take other work. `hotsheet-cli show {slug}` names the current holder.",
-        slug = conflict.slug,
-        holder = conflict.holder,
-    )
+    hotsheet_ticketing::claim_gate::conflict_message(conflict)
 }
 
 /// Push each pending conflict of `store` to its losing session and acknowledge the ones
@@ -327,6 +311,8 @@ mod tests {
                     lease_expires_at: Some(now.plus_minutes(30)),
                     eta_at: None,
                     worker_label: None,
+                    reason: None,
+                    holder: None,
                 });
                 store.write_ticket_committing(&ticket).unwrap();
                 lost = hotsheet_ticketing::claim_gate::reconcile(&store, &now)

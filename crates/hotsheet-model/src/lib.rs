@@ -37,7 +37,7 @@ pub use orchestration_link::{OrchestrationLink, OrchestrationRelation};
 pub use ticket::{
     AiFeedback, AiFeedbackRating, AnnotationArrowHead, AnnotationPoint, AnnotationShape,
     Attachment, AttachmentActor, AttachmentActorRole, AttachmentMetadata, AttachmentPurpose,
-    ClaimEvent, ClaimEventKind, Confidence, ConfidenceError, ExternalLink,
+    ClaimEvent, ClaimEventKind, ClaimEventReason, Confidence, ConfidenceError, ExternalLink,
     INVALID_MEDIA_ANNOTATIONS, ImageCrop, MAX_ATTACHMENT_FILENAME_BYTES, MediaAnnotation, Note,
     NoteActor, OnBehalfOf, ReviewRequest, Ticket, safe_attachment_component,
     validate_media_annotations,

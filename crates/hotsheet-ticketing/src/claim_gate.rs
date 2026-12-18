@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use hotsheet_model::{ClaimEvent, ClaimEventKind, Ticket, Timestamp, Ulid};
+use hotsheet_model::{ClaimEvent, ClaimEventKind, ClaimEventReason, Ticket, Timestamp, Ulid};
 
 use crate::claim_backends::{BackendKind, Registries, git_store_sources};
 use crate::claim_codec::{ClaimKey, KEY_LEN, MetadataCodec, MetadataCodecs, MetadataValue};
@@ -473,15 +473,28 @@ pub fn adopt_holder(gate: &TicketGate, ticket: &mut Ticket, holder: &RefMarker, 
         ticket.claim_lease_expires_at = Some(holder.expires_at.clone());
         return;
     }
+    let name = gate.holder_name(holder);
     if let Some(local) = ticket.claimed_by.clone()
         && local != holder.worker
     {
-        crate::ops::append_claim_event(ticket, ClaimEventKind::Release, &local, now, None, None);
+        if own {
+            // The same worker's earlier attempt, superseded by its own backend claim.
+            crate::ops::append_claim_event(
+                ticket,
+                ClaimEventKind::Release,
+                &local,
+                now,
+                None,
+                None,
+            );
+        } else {
+            // HS2-0M383C: the local worker did not release; its claim lost to the backend holder.
+            append_lost_release(ticket, &local, &name, now);
+        }
     }
     ticket.claimed_by = Some(worker.clone());
     ticket.claim_lease_expires_at = Some(holder.expires_at.clone());
     ticket.claim_eta_at = None;
-    let name = gate.holder_name(holder);
     let label = (name != holder.worker && name != worker).then_some(name);
     ticket.worker_label.clone_from(&label);
     ticket.claim_host.clone_from(&holder.host);
@@ -499,6 +512,8 @@ pub fn adopt_holder(gate: &TicketGate, ticket: &mut Ticket, holder: &RefMarker, 
             eta_at: None,
             worker_label: label,
             host: holder.host.clone(),
+            reason: None,
+            holder: None,
         }),
     }
     ticket.updated_at = now.clone();
@@ -915,6 +930,106 @@ pub fn acknowledge_conflict_records(store: &FsStore, delivered: &[ClaimConflict]
     }
 }
 
+/// HS2-0M383C: the pending conflicts of the named workers, acknowledged as they are returned,
+/// so a CLI or MCP worker that never had a live terminal is told of each loss once, on its
+/// next call that names it. Another worker's conflicts stay pending.
+pub fn take_worker_conflicts(store: &FsStore, workers: &[&str]) -> Vec<ClaimConflict> {
+    if workers.is_empty() {
+        return Vec::new();
+    }
+    let mine: Vec<ClaimConflict> = pending_conflicts(store)
+        .into_iter()
+        .filter(|conflict| workers.contains(&conflict.worker.as_str()))
+        .collect();
+    acknowledge_conflict_records(store, &mine);
+    mine
+}
+
+/// HS2-0M383C: one lost claim as a CLI or MCP worker reads it: the conflict record plus the
+/// words it is told (`POST [/checkouts/{reference}]/claim-conflicts`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LostClaimNotice {
+    #[serde(flatten)]
+    pub conflict: ClaimConflict,
+    pub message: String,
+}
+
+/// [`take_worker_conflicts`] with each conflict's [`conflict_message`].
+pub fn take_worker_notices(store: &FsStore, workers: &[&str]) -> Vec<LostClaimNotice> {
+    take_worker_conflicts(store, workers)
+        .into_iter()
+        .map(|conflict| LostClaimNotice {
+            message: conflict_message(&conflict),
+            conflict,
+        })
+        .collect()
+}
+
+/// The words a losing worker is told (HS2-1639Q0, HS2-0M383C): the same text reaches a live
+/// terminal, a CLI warning and an MCP notice. The holder is the readable label (or the
+/// unreadable marker), never a worker id digest or a key.
+pub fn conflict_message(conflict: &ClaimConflict) -> String {
+    if conflict.holder_confirmed == Some(false) {
+        return format!(
+            "Hot Sheet: your claim on {slug} is no longer confirmed after a sync. \
+             The ticket names no current holder, but your claim attempt remains in its history. \
+             Stop work on {slug} now and set down anything you started for it. \
+             Do not force a claim or release; wait for the leases to expire before taking a fresh claim. \
+             `hotsheet-cli show {slug}` shows the current claim state.",
+            slug = conflict.slug,
+        );
+    }
+    format!(
+        "Hot Sheet: your claim on {slug} was lost. Another machine holds it now ({holder}); this \
+         was detected after a sync. Stop work on {slug} now, set down anything you started for \
+         it, and take other work. `hotsheet-cli show {slug}` names the current holder.",
+        slug = conflict.slug,
+        holder = conflict.holder,
+    )
+}
+
+/// HS2-0M383C: close `worker`'s claim attempt with a Release that says the claim was lost to
+/// `holder` after a sync, so the history never reads as a release the worker issued.
+fn append_lost_release(ticket: &mut Ticket, worker: &str, holder: &str, now: &Timestamp) {
+    crate::ops::append_claim_event(ticket, ClaimEventKind::Release, worker, now, None, None);
+    if let Some(event) = ticket.claim_history.last_mut() {
+        event.reason = Some(ClaimEventReason::LostAfterSync);
+        event.holder = Some(holder.to_owned());
+    }
+}
+
+/// HS2-0M383C: `worker`'s newest claim event, when it is a Release Hot Sheet recorded because
+/// the claim was lost after a sync. A later claim by the same worker clears it.
+pub fn lost_after_sync<'a>(ticket: &'a Ticket, worker: &str) -> Option<&'a ClaimEvent> {
+    ticket
+        .claim_history
+        .iter()
+        .rev()
+        .find(|event| event.worker == worker)
+        .filter(|event| {
+            event.kind == ClaimEventKind::Release
+                && event.reason == Some(ClaimEventReason::LostAfterSync)
+        })
+}
+
+/// HS2-0M383C: the clause a refused claim, renew or release adds when `worker` lost its claim
+/// after a sync, empty otherwise.
+pub fn lost_detail(ticket: &Ticket, worker: &str) -> String {
+    lost_after_sync(ticket, worker).map_or_else(String::new, |event| {
+        let holder = event
+            .holder
+            .as_deref()
+            .or(ticket.claimed_by.as_deref())
+            .unwrap_or("another worker");
+        format!(
+            "; your claim was lost to '{holder}' on another machine after a sync ({at}), \
+             not released by you: stop work on {slug} and take other work",
+            at = event.at.as_str(),
+            slug = ticket.slug,
+        )
+    })
+}
+
 /// The claim conflicts recorded since the last call, oldest first, and forget them.
 pub fn take_conflicts(store: &FsStore) -> Vec<ClaimConflict> {
     let conflicts = pending_conflicts(store);
@@ -1031,14 +1146,7 @@ fn reconcile_unbound(store: &FsStore, now: &Timestamp) -> Result<Reconciled, Sto
             let Some((worker, holder)) = lost_local_claim(&current, &host, now) else {
                 return Ok::<_, StoreError>(None);
             };
-            crate::ops::append_claim_event(
-                &mut current,
-                ClaimEventKind::Release,
-                &worker,
-                now,
-                None,
-                None,
-            );
+            append_lost_release(&mut current, &worker, &holder, now);
             current.updated_at = now.clone();
             store.write_ticket_committing(&current)?;
             Ok(Some(ClaimConflict {

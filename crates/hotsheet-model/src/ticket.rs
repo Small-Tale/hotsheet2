@@ -990,6 +990,14 @@ pub struct ClaimEvent {
     /// written before hosts were recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// Why a Release was recorded when the worker did not ask for it (HS2-0M383C): absent on
+    /// every deliberate release and in history written before reasons were recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<ClaimEventReason>,
+    /// The readable holder that took the ticket, beside [`ClaimEventReason::LostAfterSync`]
+    /// (HS2-0M383C): a label or worker id, never a keyed digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -998,6 +1006,19 @@ pub enum ClaimEventKind {
     Claim,
     Renew,
     Release,
+}
+
+/// Why Hot Sheet itself recorded a claim event (HS2-0M383C).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaimEventReason {
+    /// After a sync, another machine's claim named the holder, so this worker's claim ended
+    /// without the worker releasing it.
+    LostAfterSync,
+    /// A reason written by a newer Hot Sheet that this version does not know; reading it
+    /// must never make the ticket unreadable.
+    #[serde(other)]
+    Unknown,
 }
 
 /// A ticket. Shared frontmatter fields serialize to YAML; `details` renders as the

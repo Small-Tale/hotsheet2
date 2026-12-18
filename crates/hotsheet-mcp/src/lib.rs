@@ -12,6 +12,7 @@
 
 mod feature_tools;
 mod job_tools;
+mod lost_claim_notices;
 mod orchestration_tools;
 pub mod presence;
 mod remote_tools;
@@ -725,11 +726,24 @@ fn call_tool(
         object.insert("worker".to_owned(), Value::String(worker));
     }
 
+    // HS2-0M383C: a worker without a live terminal learns of a claim a sync gave to another
+    // machine on its next call that names it, once.
+    let outcome = dispatch(name, &args, backend);
+    let lost = lost_claim_notices::after_call(name, &args, backend);
     // Tool-level failures are reported as an `isError` result, not an RPC error.
-    let mut result = match dispatch(name, &args, backend) {
-        Ok(value) => tool_text(&render_result(&value), false),
+    let mut result = match outcome {
+        Ok(value) => tool_text(
+            &render_result(&lost_claim_notices::attach(value, &lost)),
+            false,
+        ),
         Err(message) => tool_text(&message, true),
     };
+    if let Some(content) = result["content"].as_array_mut() {
+        content.extend(
+            lost.iter()
+                .map(|notice| json!({ "type": "text", "text": notice.message })),
+        );
+    }
     // HS2-4BG2QN: a notice is an extra text item, so the first item stays the tool's own
     // result and `isError` keeps the call's outcome.
     if let Some(content) = result["content"].as_array_mut() {
@@ -4025,6 +4039,23 @@ mod core_backend {
                 return self.send(method, &format!("/tickets/{suffix}"), body);
             }
             if let Some(rest) = path.strip_prefix("/checkouts/") {
+                // HS2-0M383C: serverless parity for `POST /checkouts/{reference}/claim-conflicts`.
+                if let Some(reference) = rest.strip_suffix("/claim-conflicts")
+                    && method == "POST"
+                {
+                    let reference = decode_checkout_reference(reference)?;
+                    let checkout = self
+                        .checkout_registry
+                        .resolve(&reference)
+                        .map_err(checkout_err)?;
+                    let stores = checkout
+                        .claim_next_sources()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|source| open_source(Path::new(&source.locator)).ok())
+                        .collect::<Vec<_>>();
+                    return Ok(crate::lost_claim_notices::take(&stores, body));
+                }
                 if let Some(reference) = rest.strip_suffix("/worker-plan")
                     && method == "PUT"
                 {
@@ -4885,6 +4916,11 @@ mod core_backend {
                     }
                     Ok(serde_json::json!({ "updated": updated, "errors": errors }))
                 }
+                // HS2-0M383C: serverless parity for `POST /claim-conflicts`.
+                "POST" if path == "/claim-conflicts" => Ok(crate::lost_claim_notices::take(
+                    std::slice::from_ref(&self.store),
+                    body,
+                )),
                 // Coordination: claim next or one exact ticket / release / renew.
                 "POST" if path == "/claim-next" => {
                     if body.get("start").and_then(Value::as_bool) == Some(false) {
@@ -7556,6 +7592,106 @@ mod tests {
         (dir, CoreBackend::new(store))
     }
 
+    /// HS2-0M383C: an MCP worker with no live terminal is told once, on its next call that
+    /// names it, that a sync gave its claim to another machine: as a notice text item after
+    /// the tool's own result, and as `claim_conflicts` on an object result. Another worker is
+    /// never told, and a refused renew names the loss every time.
+    #[test]
+    fn hs2_0m383c_an_mcp_worker_is_told_once_of_a_claim_lost_after_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FsStore::init_git(dir.path(), &StoreMetadata::new("HS")).unwrap();
+        let backend = CoreBackend::new(store.clone());
+        let created = call(&backend, "hotsheet_create", json!({"title": "synthetic"}));
+        let id = created["id"].as_str().unwrap().to_owned();
+        let native = Ulid::from_string(&id).unwrap();
+        let base = store.read_ticket(&native).unwrap();
+        call(
+            &backend,
+            "hotsheet_claim",
+            json!({"id": id, "worker": "worker-a"}),
+        );
+        // A pull merges another machine's newer claim over this host's.
+        let ours = store.read_ticket(&native).unwrap();
+        let mut theirs = base.clone();
+        let later = Timestamp::from_datetime(time::OffsetDateTime::now_utc()).plus_minutes(1);
+        theirs.claimed_by = Some("worker-b".into());
+        theirs.claim_lease_expires_at = Some(later.plus_minutes(30));
+        theirs.claim_host = Some("SYNTHETICOTHERHOST".into());
+        theirs.claim_history.push(hotsheet_model::ClaimEvent {
+            id: Ulid::new(),
+            kind: hotsheet_model::ClaimEventKind::Claim,
+            worker: "worker-b".into(),
+            at: later.clone(),
+            lease_expires_at: theirs.claim_lease_expires_at.clone(),
+            eta_at: None,
+            worker_label: None,
+            host: Some("SYNTHETICOTHERHOST".into()),
+            reason: None,
+            holder: None,
+        });
+        theirs.updated_at = later;
+        let merged = hotsheet_ticketing::merge::merge_tickets(&base, &ours, &theirs).ticket;
+        store.write_ticket_committing(&merged).unwrap();
+        let now = Timestamp::from_datetime(time::OffsetDateTime::now_utc());
+        let reconciled = hotsheet_ticketing::claim_gate::reconcile(&store, &now).unwrap();
+        assert_eq!(reconciled.conflicts.len(), 1);
+
+        let raw = |name: &str, args: Value| {
+            handle_message(
+                &req("tools/call", json!({ "name": name, "arguments": args })),
+                &backend,
+            )
+            .unwrap()["result"]
+                .clone()
+        };
+        // Another worker's call leaves the notice pending.
+        let other = raw("hotsheet_get", json!({"id": id, "worker": "worker-z"}));
+        assert_eq!(other["content"].as_array().unwrap().len(), 1, "{other}");
+
+        let renew = || raw("hotsheet_renew", json!({"id": id, "worker": "worker-a"}));
+        let told = renew();
+        assert_eq!(told["isError"], json!(true), "{told}");
+        let content = told["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2, "{told}");
+        let refusal = content[0]["text"].as_str().unwrap();
+        assert!(
+            refusal.contains("lost to 'worker-b' on another machine after a sync"),
+            "{refusal}"
+        );
+        let notice = content[1]["text"].as_str().unwrap();
+        assert!(
+            notice.contains(&format!("your claim on {} was lost", base.slug))
+                && notice.contains("(worker-b)"),
+            "{notice}"
+        );
+        // Told once; the refusal itself still names the loss.
+        let again = renew();
+        let content = again["content"].as_array().unwrap();
+        assert_eq!(content.len(), 1, "{again}");
+        assert!(
+            content[0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("after a sync")
+        );
+        assert!(hotsheet_ticketing::claim_gate::pending_conflicts(&store).is_empty());
+
+        // Empty, then refill: a newer loss reaches an AI actor's object result as a field.
+        let conflict = reconciled.conflicts[0].clone();
+        let path = store.root().join(".git/hotsheet-claim-conflicts.json");
+        std::fs::write(&path, serde_json::to_string(&[&conflict]).unwrap()).unwrap();
+        let updated = raw(
+            "hotsheet_update",
+            json!({"id": id, "tags": ["synthetic"], "actor_role": "ai", "actor_id": "worker-a"}),
+        );
+        let content = updated["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2, "{updated}");
+        let result: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(result["claim_conflicts"][0]["worker"], json!("worker-a"));
+        assert_eq!(result["claim_conflicts"][0]["holder"], json!("worker-b"));
+        assert!(hotsheet_ticketing::claim_gate::pending_conflicts(&store).is_empty());
+    }
+
     #[test]
     fn hs2_rz7db9_managed_completion_is_a_serverless_conflict_before_writes() {
         use hotsheet_ticketing::{MANAGED_COMPLETION_REQUIRED, ManagedCompletionMode};
@@ -8419,7 +8555,7 @@ mod tests {
                 "{name}: a local ticket still claims through the launched checkout"
             );
         }
-        let calls = backend.calls.borrow();
+        let calls = lease_calls(&backend);
         assert_eq!(calls.len(), 3, "{calls:?}");
         assert!(
             calls
@@ -8467,7 +8603,7 @@ mod tests {
                 .unwrap()
                 .contains("claim-next is unsupported for a provider connection")
         );
-        let calls = backend.calls.borrow();
+        let calls = lease_calls(&backend);
         assert_eq!(calls.len(), 3, "{calls:?}");
         assert!(calls[0].starts_with("POST /checkouts/code-project/claim-next "));
         assert!(calls[0].contains("\"eta\":\"45m\""), "{}", calls[0]);
@@ -8479,6 +8615,18 @@ mod tests {
         );
         assert!(calls[1].starts_with("POST /checkouts/other/claim-next "));
         assert!(calls[2].starts_with("POST /claim-next "));
+    }
+
+    /// The tool requests a fake backend recorded, without the HS2-0M383C lost-claim reads that
+    /// follow each call naming a worker.
+    fn lease_calls(backend: &FakeBackend) -> Vec<String> {
+        backend
+            .calls
+            .borrow()
+            .iter()
+            .filter(|call| !call.contains("/claim-conflicts "))
+            .cloned()
+            .collect()
     }
 
     #[test]
@@ -8499,7 +8647,7 @@ mod tests {
             &backend,
             Some("code-project"),
         );
-        let calls = backend.calls.borrow();
+        let calls = lease_calls(&backend);
         assert!(calls[0].starts_with("POST /checkouts/code-project/tickets/TST-EXACT/claim "));
         assert!(calls[1].starts_with("POST /checkouts/code-project/tickets/TST-EXACT/renew "));
         assert!(calls[2].starts_with("POST /checkouts/code-project/tickets/TST-EXACT/release "));

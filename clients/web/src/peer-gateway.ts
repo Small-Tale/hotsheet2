@@ -38,6 +38,8 @@ export const PEER_GATEWAY_PREFIXES = [
   // forwarded request never carries, so forwarding it grants nothing.
   'cert-renewal',
   'checkouts',
+  // HS2-0M383C: an MCP worker's lost-claim notices, read once; the same paired-session auth as `claim-next`.
+  'claim-conflicts',
   'claim-next',
   'command-groups',
   'command-runs',

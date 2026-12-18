@@ -502,6 +502,8 @@ fn hs2_5p112z_site_evidence_walks_offered_accepted_and_handoff() {
             eta_at: None,
             worker_label: None,
             host: None,
+            reason: None,
+            holder: None,
         });
         ticket
     };

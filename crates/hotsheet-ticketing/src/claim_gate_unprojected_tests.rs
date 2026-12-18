@@ -14,6 +14,8 @@ fn event(kind: ClaimEventKind, host: &str, minute: i64, expiry: Option<i64>) -> 
         lease_expires_at: expiry.map(at),
         eta_at: None,
         worker_label: None,
+        reason: None,
+        holder: None,
     }
 }
 

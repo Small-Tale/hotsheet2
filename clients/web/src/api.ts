@@ -917,6 +917,10 @@ export interface ClaimEvent {
   worker_label?: string;
   /** The Hot Sheet host that wrote this event (HS2-DQJPW0). */
   host?: string;
+  /** Why Hot Sheet recorded this release itself: the claim was lost after a sync (HS2-0M383C). */
+  reason?: 'lost_after_sync' | 'unknown';
+  /** The readable holder that took the ticket, beside `reason` (HS2-0M383C). */
+  holder?: string;
 }
 interface CheckoutTicketFilters {
   /** A local-first checkout read that avoids external credential access. */

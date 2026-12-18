@@ -686,6 +686,14 @@ holder. The renew refusal, session push, and `claim_standing: lost` below then a
 unchanged. Two clones on the same machine home share a host id, so contention between
 them is not reported; that is not two-machine contention.
 
+**The lost claim's Release says so (HS2-0M383C).** The Release event Hot Sheet appends for
+a lost attempt, here and when a bound store's repair names the backend's holder
+(`adopt_holder`), carries `reason: lost_after_sync` and `holder: <readable holder>`.
+`hotsheet-cli show` prints both in `claim_history`, so the event never reads as a release
+the worker issued. A deliberate release has neither field. Both are optional and omitted
+when absent, so files written before them, and older readers, are unchanged; a reason a
+newer version writes reads as `unknown` rather than failing the ticket.
+
 **Offline.** With `fail_closed`, a claim, claim-next or renew while the remote cannot be
 reached answers `claim_backend_unreachable` (HTTP 503) and nothing is written. With
 `provisional`, the claim is written locally and recorded as provisional in the clone's
@@ -702,7 +710,11 @@ deliberately releasing its local projection and acquiring a new attempt.
 `hotsheet-claim-conflicts.json` (at most 256 entries: ticket, slug, the local worker,
 the holder and the time), which `claim_gate::take_conflicts` returns once. The losing
 session's next renew is refused naming the holder. Pushing a conflict to the session as
-a notification is HS2-1639Q0.
+a notification is HS2-1639Q0. While the losing worker's newest claim event is a
+lost-after-sync Release, its refused claim, renew or release (`WrongWorker`) adds "your
+claim was lost to '<holder>' on another machine after a sync (<time>), not released by
+you" (HS2-0M383C). That clause comes from the ticket's history, so it holds after the
+notice below was read, and a fresh claim by the worker clears it.
 
 **Record location.** Both records live in the Git directory Git uses for the store (a
 linked worktree's own directory), found through the store-owner discovery cache
@@ -747,6 +759,26 @@ server-initiated prompt uses: "your claim on `<slug>` was lost; another machine 
 never a worker id or a key. A delivered conflict is acknowledged, so a session is told once; one whose
 session is not reachable, or whose push failed, stays pending (the record keeps its last 256) and is
 tried again after the next pass.
+
+**Telling CLI and MCP workers (HS2-0M383C).** A worker that only runs `hotsheet-cli` or MCP tools
+has no terminal to push to. Every ticket or claim command of `hotsheet-cli` on a store first reads
+the pending conflicts of the workers it names: its `--worker` (claim, claim-next without
+`--checkout`, renew, release, claim-run), else `HOTSHEET_WORKER_ID`, plus an AI actor's id
+(`--actor-role ai --actor-id`, or `HOTSHEET_ACTOR_ROLE`/`HOTSHEET_ACTOR_ID`; agents use their
+worker id). Each prints once to stderr as `warning: <the session message>` before the command
+runs, and is acknowledged (`claim_gate::take_worker_conflicts`). The MCP shim does the same after
+each ticket or claim tool call (claim, claim-next, renew, release, get, query, update, batch,
+create, close, restore, assign, follow-up, note and attachment tools) that names a worker (its `worker` argument, the shim's `HOTSHEET_WORKER_ID`, or an
+AI actor id): it calls `POST /claim-conflicts` (the default store) or
+`POST /checkouts/{reference}/claim-conflicts` (the project's hosted local sources) with
+`{workers: [...]}`; the answer `{claim_conflicts: [{ticket, slug, worker, holder,
+holder_confirmed?, detected_at, message}]}` is acknowledged as it is returned. The serverless
+backend answers both paths from its stores. Each notice is appended to the tool result as an extra
+text item after the result itself, and an object result also gains `claim_conflicts`. A call
+naming another worker, a provider connection, or any other tool (orchestration, jobs, resources,
+remotes, machine-wide settings) never consumes a notice, and
+an older server without the route (404) adds nothing. The terminal push, CLI and MCP share one
+message text (`claim_gate::conflict_message`); whichever reaches the worker first acknowledges it.
 
 **Missing holder after a merge (HS2-92BV6R).** A live, unreleased local Claim can
 remain in merged history after a peer's release clears the projected holder. Both

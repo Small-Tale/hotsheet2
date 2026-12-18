@@ -1005,6 +1005,8 @@ mod tests {
             lease_expires_at: Some(ts("2026-08-19T03:00:00Z")),
             worker_label: None,
             host: None,
+            reason: None,
+            holder: None,
         };
         let mut base = base_ticket();
         base.claim_history = vec![event(
@@ -1386,6 +1388,8 @@ mod tests {
                 eta_at: None,
                 worker_label: None,
                 host: None,
+                reason: None,
+                holder: None,
             }];
             t
         };

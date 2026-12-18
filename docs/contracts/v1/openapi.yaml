@@ -6885,6 +6885,28 @@ paths:
         required: true
         schema:
           type: string
+  /claim-conflicts:
+    post:
+      operationId: take_claim_conflicts
+      responses:
+        '200':
+          description: Server-owned response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimConflicts'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimConflictsRequest'
   /claim-next:
     post:
       operationId: claim_next_ticket
@@ -19014,6 +19036,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{reference}/claim-conflicts:
+    post:
+      operationId: take_checkout_claim_conflicts
+      responses:
+        '200':
+          description: Server-owned response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimConflicts'
+        '404':
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        default:
+          description: The request failed; code is present for errors with a stable machine-readable identifier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimConflictsRequest'
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
   /checkouts/{reference}/claim-next:
     post:
       operationId: claim_checkout_next_ticket
@@ -35396,6 +35452,61 @@ components:
         host:
           description: The Hot Sheet host that wrote this claim event (HS2-DQJPW0).
           type: string
+        reason:
+          description:
+            Why Hot Sheet recorded this release itself; lost_after_sync when a sync gave the claim to another machine
+            (HS2-0M383C).
+          enum:
+            - lost_after_sync
+            - unknown
+        holder:
+          description: The readable holder that took the ticket, beside reason (HS2-0M383C).
+          type: string
+      additionalProperties: false
+    ClaimConflictsRequest:
+      description: The workers an MCP call names (HS2-0M383C).
+      type: object
+      properties:
+        workers:
+          type: array
+          items:
+            type: string
+      additionalProperties: false
+    LostClaimNotice:
+      description: One claim lost after a sync and the words its worker is told, returned once (HS2-0M383C).
+      type: object
+      required:
+        - ticket
+        - slug
+        - worker
+        - holder
+        - detected_at
+        - message
+      properties:
+        ticket:
+          type: string
+        slug:
+          type: string
+        worker:
+          type: string
+        holder:
+          type: string
+        holder_confirmed:
+          type: boolean
+        detected_at:
+          type: string
+        message:
+          type: string
+      additionalProperties: false
+    ClaimConflicts:
+      type: object
+      required:
+        - claim_conflicts
+      properties:
+        claim_conflicts:
+          type: array
+          items:
+            $ref: '#/components/schemas/LostClaimNotice'
       additionalProperties: false
     ReviewRequest:
       type: object

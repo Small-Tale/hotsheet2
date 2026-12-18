@@ -13,7 +13,7 @@ use axum::http::StatusCode;
 use hotsheet_coordination::provisional_claims::{
     ClaimProvisional, ProvisionalContext, claim_provisional,
 };
-use hotsheet_ticketing::{ApiTicket, ops};
+use hotsheet_ticketing::{ApiTicket, claim_gate, ops};
 use serde::Serialize;
 
 // ---- coordination: claim / release / renew (HS2-86) ------------------------------
@@ -405,6 +405,68 @@ pub(crate) async fn renew_checkout_ticket(
         &entry,
         &renewed,
     )))
+}
+
+/// HS2-0M383C: the workers an MCP call names (its `worker`, `HOTSHEET_WORKER_ID`, an AI actor).
+#[derive(Debug, serde::Deserialize)]
+pub(crate) struct ClaimConflictsReq {
+    #[serde(default)]
+    workers: Vec<String>,
+}
+
+/// HS2-0M383C: the named workers' lost claims, each told once.
+#[derive(Debug, Serialize)]
+pub(crate) struct ClaimConflictsAnswer {
+    claim_conflicts: Vec<claim_gate::LostClaimNotice>,
+}
+
+fn take_notices(
+    stores: &[&hotsheet_ticketing::FsStore],
+    req: &ClaimConflictsReq,
+) -> Json<ClaimConflictsAnswer> {
+    let workers: Vec<&str> = req
+        .workers
+        .iter()
+        .map(|worker| worker.trim())
+        .filter(|worker| !worker.is_empty())
+        .collect();
+    Json(ClaimConflictsAnswer {
+        claim_conflicts: stores
+            .iter()
+            .flat_map(|store| claim_gate::take_worker_notices(store, &workers))
+            .collect(),
+    })
+}
+
+/// `POST /claim-conflicts` — HS2-0M383C: return and acknowledge the default store's pending
+/// lost claims of `workers`, so an MCP worker without a live terminal is told once.
+pub(crate) async fn take_claim_conflicts(
+    State(state): State<AppState>,
+    Json(req): Json<ClaimConflictsReq>,
+) -> Json<ClaimConflictsAnswer> {
+    let entry = state.default_entry();
+    take_notices(&[&entry.store], &req)
+}
+
+/// `POST /checkouts/{reference}/claim-conflicts` — HS2-0M383C: the same across the project's
+/// hosted local ticket sources; provider sources hold no claim conflicts.
+pub(crate) async fn take_checkout_claim_conflicts(
+    State(state): State<AppState>,
+    Path(reference): Path<String>,
+    Json(req): Json<ClaimConflictsReq>,
+) -> Result<Json<ClaimConflictsAnswer>, ApiError> {
+    let checkout = state
+        .checkout_registry
+        .resolve(&reference)
+        .map_err(crate::routes::checkouts::checkout_lookup_error)?;
+    let entries: Vec<_> = checkout
+        .claim_next_sources()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|source| state.hosted_source(source))
+        .collect();
+    let stores: Vec<_> = entries.iter().map(|entry| &entry.store).collect();
+    Ok(take_notices(&stores, &req))
 }
 
 #[cfg(test)]

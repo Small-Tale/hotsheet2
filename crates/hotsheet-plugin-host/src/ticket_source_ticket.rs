@@ -297,6 +297,8 @@ fn decode_claim(claim: v1::TicketSourceClaimEvent) -> Result<ClaimEvent, PluginE
         eta_at: claim.eta_at.map(Timestamp::new),
         worker_label: claim.worker_label,
         host: claim.host,
+        reason: None,
+        holder: None,
     })
 }
 

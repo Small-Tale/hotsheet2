@@ -443,6 +443,8 @@ mod tests {
                 eta_at: None,
                 worker_label: None,
                 host: None,
+                reason: None,
+                holder: None,
             });
         }
         t

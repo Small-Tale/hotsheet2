@@ -1548,6 +1548,9 @@ fn main() -> Result<()> {
     let watch = writes_tickets(&cli.command)
         .then(|| notify_watch::Watch::before(&ctx.path))
         .flatten();
+    // HS2-0M383C: a worker without a live terminal learns here that a sync gave its claim
+    // to another machine, once, before its next ticket or claim command.
+    dispatch::lost_claims::warn(&cli.command, &ctx.path, ctx.actor.as_ref());
     let result = dispatch::run(cli.command, &ctx);
     // HS2-D9ZGAE: ask the running host to sync every store this command committed to,
     // even when the command failed after a commit.

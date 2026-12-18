@@ -122,7 +122,10 @@ Frontmatter alone is synced every cycle and merged newest-first, so on its own i
 not stop two machines claiming one ticket between syncs. A store whose data source is
 bound to a `git_ref` claim backend takes each claim through a Git-ref compare-and-swap
 on the shared remote first, so exactly one machine wins
-([36](36-resource-claims.md) §36.14, HS2-WJF0D8). Two refinements for the
+([36](36-resource-claims.md) §36.14, HS2-WJF0D8). On a store without one, the worker
+whose claim a sync gave to another machine is told once, through a live terminal, its
+next `hotsheet-cli` command or its next MCP call, and the Release recorded for it reads
+`reason: lost_after_sync` (HS2-0M383C). Two refinements for the
 distributed/team case:
 
 - **Human assignment can scope machine claiming.** A `claim-next` can be filtered to

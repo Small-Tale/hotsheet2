@@ -2142,6 +2142,8 @@ fn other_machine_claim(base: &Ticket, worker: &str) -> Ticket {
         eta_at: None,
         worker_label: None,
         host: Some(OTHER_HOST.into()),
+        reason: None,
+        holder: None,
     });
     theirs.updated_at = at;
     theirs
@@ -2222,6 +2224,8 @@ fn hs2_jkmv7q_only_a_live_unreleased_local_claim_overridden_elsewhere_is_lost() 
         eta_at: None,
         worker_label: None,
         host: Some(host.into()),
+        reason: None,
+        holder: None,
     };
     let ticket = |holder: Option<&str>, holder_host: &str, history: Vec<ClaimEvent>| {
         let mut t = Ticket::new(
@@ -2436,6 +2440,8 @@ fn hs2_h80d6p_prefiltered_listing_reads_a_frontmatter_past_the_head() {
         eta_at: None,
         worker_label: None,
         host: Some(host.into()),
+        reason: None,
+        holder: None,
     };
     let mut ticket = Ticket::new(Ulid::new(), "CL-1", "synthetic", "task", now(), now());
     ticket.claimed_by = Some("worker-b".into());
@@ -2766,6 +2772,8 @@ fn hs2_92bv6r_unprojected_local_claim_is_reported_without_releasing_history() {
                 eta_at: None,
                 worker_label: None,
                 host: Some(OTHER_HOST.into()),
+                reason: None,
+                holder: None,
             });
             peer.claimed_by = None;
             peer.claim_host = None;
@@ -2862,4 +2870,220 @@ fn hs2_24gva4_a_claim_refused_by_an_update_in_flight_observes_again() {
     std::fs::write(&stuck, "").unwrap();
     assert!(claim(&other.a, &other.tickets[0], "worker-a").is_err());
     assert!(marker(&other, &other.tickets[0]).is_none());
+}
+
+/// HS2-0M383C: a store with no bound claim backend.
+fn unbound_fleet() -> Fleet {
+    let f = fleet(1, OfflinePolicy::FailClosed);
+    std::fs::remove_file(
+        f.a.root()
+            .join(crate::claim_backends::PROJECT_REGISTRY_FILE),
+    )
+    .unwrap();
+    assert!(ticket_gate(&f.a).unwrap().is_none());
+    f
+}
+
+/// HS2-0M383C: at `at`, `loser` claims on this host, and a pull merges `winner`'s claim from
+/// another machine a minute later over it, as the semantic driver does.
+fn lose_after_sync_at(store: &FsStore, id: &Ulid, loser: &str, winner: &str, at: &Timestamp) {
+    let base = store.read_ticket(id).unwrap();
+    let ours = ops::claim(store, id, at, at.plus_minutes(30), loser, None).unwrap();
+    let mut theirs = base.clone();
+    let later = at.plus_minutes(1);
+    theirs.claimed_by = Some(winner.into());
+    theirs.claim_lease_expires_at = Some(later.plus_minutes(30));
+    theirs.claim_host = Some(OTHER_HOST.into());
+    theirs.claim_count += 1;
+    theirs.claim_history.push(ClaimEvent {
+        id: Ulid::new(),
+        kind: ClaimEventKind::Claim,
+        worker: winner.into(),
+        at: later.clone(),
+        lease_expires_at: theirs.claim_lease_expires_at.clone(),
+        eta_at: None,
+        worker_label: None,
+        host: Some(OTHER_HOST.into()),
+        reason: None,
+        holder: None,
+    });
+    theirs.updated_at = later;
+    let merged = crate::merge::merge_tickets(&base, &ours, &theirs).ticket;
+    assert_eq!(merged.claimed_by.as_deref(), Some(winner));
+    store.write_ticket_committing(&merged).unwrap();
+}
+
+fn lose_after_sync(store: &FsStore, id: &Ulid, loser: &str, winner: &str) {
+    lose_after_sync_at(store, id, loser, winner, &now());
+}
+
+fn refusal(result: Result<Ticket, OpError>) -> String {
+    match result {
+        Err(error @ OpError::WrongWorker { .. }) => error.to_string(),
+        other => panic!("expected a wrong-worker refusal, got {other:?}"),
+    }
+}
+
+/// HS2-0M383C: the Release `reconcile_unbound` writes for a lost claim says so; the loser is
+/// told once through its own name; a refused renew, release or claim names the loss every
+/// time; and a fresh claim that is lost again is recorded and told again (empty, then refill).
+#[test]
+fn hs2_0m383c_a_claim_lost_after_sync_is_marked_and_told_once() {
+    let f = unbound_fleet();
+    let id = f.tickets[0];
+    lose_after_sync(&f.a, &id, "worker-a", "worker-b");
+    let conflicts = reconcile(&f.a, &now()).unwrap().conflicts;
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+
+    let ticket = f.a.read_ticket(&id).unwrap();
+    let last = ticket.claim_history.last().unwrap();
+    assert_eq!(
+        (
+            last.kind,
+            last.worker.as_str(),
+            last.reason,
+            last.holder.as_deref()
+        ),
+        (
+            ClaimEventKind::Release,
+            "worker-a",
+            Some(ClaimEventReason::LostAfterSync),
+            Some("worker-b")
+        )
+    );
+    assert!(lost_after_sync(&ticket, "worker-a").is_some());
+    assert!(lost_after_sync(&ticket, "worker-b").is_none());
+
+    for refused in [
+        refusal(ops::renew(&f.a, &id, now(), lease(60), "worker-a")),
+        refusal(ops::release(&f.a, &id, now(), "worker-a", false)),
+        refusal(claim(&f.a, &id, "worker-a")),
+    ] {
+        assert!(
+            refused.contains("lost to 'worker-b' on another machine after a sync"),
+            "{refused}"
+        );
+    }
+
+    // Another worker's call never consumes the loser's notice.
+    assert!(take_worker_conflicts(&f.a, &["worker-z"]).is_empty());
+    assert!(take_worker_conflicts(&f.a, &[]).is_empty());
+    assert_eq!(pending_conflicts(&f.a).len(), 1);
+    let told = take_worker_notices(&f.a, &["worker-z", "worker-a"]);
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].conflict, conflicts[0]);
+    assert!(
+        told[0].message.contains(&ticket.slug) && told[0].message.contains("worker-b"),
+        "{}",
+        told[0].message
+    );
+    // Told once: nothing again, nothing re-recorded, and the standing clears.
+    assert!(take_worker_conflicts(&f.a, &["worker-a"]).is_empty());
+    assert!(reconcile(&f.a, &now()).unwrap().conflicts.is_empty());
+    assert!(pending_conflicts(&f.a).is_empty());
+    assert_eq!(standing(&f.a, id), None);
+    // The refusal still names the loss after the notice was read: it comes from history.
+    assert!(refusal(ops::renew(&f.a, &id, now(), lease(60), "worker-a")).contains("after a sync"));
+
+    // Refill: the winner lets go and, once the old leases are over, the loser claims afresh
+    // and loses again to a third machine's worker.
+    ops::release(&f.a, &id, now(), "worker-b", true).unwrap();
+    let later = now().plus_minutes(120);
+    lose_after_sync_at(&f.a, &id, "worker-a", "worker-c", &later);
+    let again = reconcile(&f.a, &later.plus_minutes(2)).unwrap().conflicts;
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(again[0].holder, "worker-c");
+    let told = take_worker_conflicts(&f.a, &["worker-a"]);
+    assert_eq!(told, again, "only the new loss is told");
+    let renew = ops::renew(
+        &f.a,
+        &id,
+        later.plus_minutes(3),
+        later.plus_minutes(60),
+        "worker-a",
+    );
+    assert!(refusal(renew).contains("'worker-c'"));
+    let ticket = f.a.read_ticket(&id).unwrap();
+    let lost = ticket
+        .claim_history
+        .iter()
+        .filter(|event| event.reason == Some(ClaimEventReason::LostAfterSync))
+        .count();
+    assert_eq!(lost, 2, "each lost attempt has its own marked release");
+}
+
+/// HS2-0M383C: a fresh claim by the losing worker clears the loss, so its renewals and
+/// refusals read as ordinary claims again.
+#[test]
+fn hs2_0m383c_a_later_claim_clears_the_lost_detail() {
+    let f = unbound_fleet();
+    let id = f.tickets[0];
+    lose_after_sync(&f.a, &id, "worker-a", "worker-b");
+    reconcile(&f.a, &now()).unwrap();
+    ops::release(&f.a, &id, now(), "worker-b", true).unwrap();
+    let later = now().plus_minutes(120);
+    ops::claim(&f.a, &id, &later, later.plus_minutes(30), "worker-a", None).unwrap();
+    let ticket = f.a.read_ticket(&id).unwrap();
+    assert!(lost_after_sync(&ticket, "worker-a").is_none());
+    assert_eq!(lost_detail(&ticket, "worker-a"), "");
+    let at = later.plus_minutes(1);
+    ops::renew(&f.a, &id, at.clone(), at.plus_minutes(60), "worker-a").unwrap();
+    let refused = refusal(ops::renew(
+        &f.a,
+        &id,
+        at.clone(),
+        at.plus_minutes(60),
+        "worker-d",
+    ));
+    assert!(!refused.contains("after a sync"), "{refused}");
+}
+
+/// HS2-0M383C: taking one worker's notices leaves every other worker's pending, in any
+/// interleaving, and a worker told of everything is told again only of a newer loss.
+#[test]
+fn hs2_0m383c_taking_a_workers_notices_keeps_the_others() {
+    let f = unbound_fleet();
+    let (one, two) = (Ulid::new(), Ulid::new());
+    record_conflict(&f.a, lost_conflict(one, "w1"));
+    record_conflict(&f.a, lost_conflict(one, "w2"));
+    record_conflict(&f.a, lost_conflict(two, "w1"));
+    let w1 = take_worker_conflicts(&f.a, &["w1"]);
+    assert_eq!(w1.iter().map(|c| c.ticket).collect::<Vec<_>>(), [one, two]);
+    let left = pending_conflicts(&f.a);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].worker, "w2");
+    assert!(take_worker_conflicts(&f.a, &["w1"]).is_empty());
+    record_conflict(&f.a, lost_conflict(two, "w1"));
+    assert_eq!(take_worker_conflicts(&f.a, &["w1"]).len(), 1);
+    assert_eq!(take_worker_conflicts(&f.a, &["w2"]).len(), 1);
+    assert!(pending_conflicts(&f.a).is_empty());
+    assert!(take_worker_conflicts(&f.a, &["w1", "w2"]).is_empty());
+}
+
+/// HS2-0M383C: on a bound store, the repair that names the backend's holder marks the local
+/// worker's release as lost too, and its renew names the loss.
+#[test]
+fn hs2_0m383c_a_bound_claim_lost_to_another_machine_is_marked() {
+    let f = fleet(1, OfflinePolicy::Provisional);
+    let id = f.tickets[0];
+    go_offline(&f.a);
+    claim(&f.a, &id, "worker-a").unwrap();
+    claim(&f.b, &id, "worker-b").unwrap();
+    go_online(&f, &f.a);
+    assert_eq!(reconcile(&f.a, &now()).unwrap().conflicts.len(), 1);
+    let ticket = f.a.read_ticket(&id).unwrap();
+    let release = ticket
+        .claim_history
+        .iter()
+        .rfind(|event| event.worker == "worker-a")
+        .unwrap();
+    assert_eq!(
+        (release.kind, release.reason, release.holder.as_deref()),
+        (
+            ClaimEventKind::Release,
+            Some(ClaimEventReason::LostAfterSync),
+            Some("worker-b")
+        )
+    );
+    assert!(refusal(ops::renew(&f.a, &id, now(), lease(60), "worker-a")).contains("'worker-b'"));
 }

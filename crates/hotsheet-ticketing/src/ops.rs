@@ -26,11 +26,14 @@ mod claim_provenance;
 pub enum OpError {
     #[error(transparent)]
     Store(#[from] StoreError),
-    #[error("{slug} is claimed by '{holder}', not '{worker}'")]
+    #[error("{slug} is claimed by '{holder}', not '{worker}'{detail}")]
     WrongWorker {
         slug: String,
         holder: String,
         worker: String,
+        /// HS2-0M383C: why `worker` no longer holds the ticket when Hot Sheet knows (its claim
+        /// was lost after a sync, [`claim_gate::lost_detail`]); empty otherwise.
+        detail: String,
     },
     #[error("{0} is not claimed")]
     NotClaimed(String),
@@ -1451,6 +1454,8 @@ pub(crate) fn append_claim_event(
         },
         worker_label,
         host,
+        reason: None,
+        holder: None,
     });
 }
 
@@ -3971,6 +3976,7 @@ fn held_elsewhere(
         store.write_ticket_committing(&current)?;
     }
     Ok(OpError::WrongWorker {
+        detail: claim_gate::lost_detail(&current, worker),
         slug: current.slug,
         holder: gate.holder_name(holder),
         worker: worker.to_string(),
@@ -4051,6 +4057,7 @@ fn prepare_claim(
             .expect("an unavailable claim has a holder");
         if holder != worker {
             return Err(OpError::WrongWorker {
+                detail: claim_gate::lost_detail(&t, worker),
                 slug: t.slug,
                 holder: holder.to_string(),
                 worker: worker.to_string(),
@@ -4119,6 +4126,7 @@ pub fn release(
             && !force
         {
             return Err(OpError::WrongWorker {
+                detail: claim_gate::lost_detail(&t, worker),
                 slug: t.slug.clone(),
                 holder: holder.clone(),
                 worker: worker.to_string(),
@@ -4288,6 +4296,8 @@ pub(crate) fn project_automatic_release(
             eta_at: None,
             worker_label: None,
             host: None,
+            reason: None,
+            holder: None,
         });
     }
     clear_claim_fields(&mut ticket);
@@ -4536,6 +4546,7 @@ where
             Some(holder) if holder == worker => {}
             Some(holder) => {
                 return Err(OpError::WrongWorker {
+                    detail: claim_gate::lost_detail(&t, worker),
                     slug: t.slug.clone(),
                     holder: holder.clone(),
                     worker: worker.to_string(),

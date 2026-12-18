@@ -129,6 +129,8 @@ mod tests {
             eta_at: None,
             worker_label: None,
             host: Some(host.into()),
+            reason: None,
+            holder: None,
         }
     }
 

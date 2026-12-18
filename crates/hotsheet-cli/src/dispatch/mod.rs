@@ -23,6 +23,7 @@ mod job_retry;
 mod job_run;
 mod job_ticket;
 pub(crate) mod jobs;
+pub(crate) mod lost_claims;
 pub(crate) mod managed_completion;
 pub(crate) mod milestones;
 pub(crate) mod native_auth_profile;

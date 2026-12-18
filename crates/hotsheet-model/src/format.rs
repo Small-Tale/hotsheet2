@@ -824,6 +824,50 @@ mod tests {
         assert_eq!(to_file_string(&back), text, "serialize is byte-idempotent");
     }
 
+    /// HS2-0M383C: a lost-after-sync Release round-trips with its reason and holder; a file
+    /// without them (every file written before) reads and re-serializes byte for byte; and a
+    /// reason this version does not know still reads.
+    #[test]
+    fn hs2_0m383c_claim_event_reason_round_trips_and_stays_compatible() {
+        let event = |reason, holder: Option<&str>| crate::ClaimEvent {
+            id: ulid("01ARZ3NDEKTSV4RRFFQ69G5FC6"),
+            kind: crate::ClaimEventKind::Release,
+            worker: "worker-a".into(),
+            at: "2026-08-20T08:40:00Z".into(),
+            lease_expires_at: None,
+            eta_at: None,
+            worker_label: None,
+            host: None,
+            reason,
+            holder: holder.map(str::to_owned),
+        };
+        let mut lost = sample();
+        lost.claim_history = vec![event(
+            Some(crate::ClaimEventReason::LostAfterSync),
+            Some("worker-b"),
+        )];
+        let text = to_file_string(&lost);
+        assert!(text.contains("reason: lost_after_sync"), "{text}");
+        assert!(text.contains("holder: worker-b"), "{text}");
+        assert_eq!(parse_file(&text).unwrap(), lost);
+
+        let mut plain = sample();
+        plain.claim_history = vec![event(None, None)];
+        let text = to_file_string(&plain);
+        assert!(
+            !text.contains("reason:") && !text.contains("holder:"),
+            "{text}"
+        );
+        assert_eq!(to_file_string(&parse_file(&text).unwrap()), text);
+
+        let newer = to_file_string(&lost).replace("lost_after_sync", "a_future_reason");
+        let read = parse_file(&newer).expect("an unknown reason never breaks a read");
+        assert_eq!(
+            read.claim_history[0].reason,
+            Some(crate::ClaimEventReason::Unknown)
+        );
+    }
+
     #[test]
     fn tracked_feedback_links_survive_file_round_trip() {
         let mut ticket = sample();
@@ -1066,6 +1110,8 @@ mod tests {
             eta_at: Some("2026-08-20T09:10:00Z".into()),
             worker_label: Some("worktree-2".into()),
             host: Some("01ARZ3NDEKTSV4RRFFQ69G5FC9".into()),
+            reason: None,
+            holder: None,
         }];
         t.copied_from = Some(ulid("01ARZ3NDEKTSV4RRFFQ69G5FC2"));
         t.legacy_number = Some("HS-1234".into());

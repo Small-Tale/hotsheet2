@@ -186,6 +186,7 @@ use routes::checkouts::{
 use routes::claims::{
     claim_checkout_next_ticket, claim_checkout_ticket, claim_next_ticket, claim_ticket,
     release_checkout_ticket, release_ticket, renew_checkout_ticket, renew_ticket,
+    take_checkout_claim_conflicts, take_claim_conflicts,
 };
 use routes::guidance::{
     decide_checkout_guidance_recommendation, get_checkout_guidance,
@@ -2051,6 +2052,8 @@ pub fn app(state: AppState) -> Router {
         .route("/tickets/{id}/claim", post(claim_ticket))
         .route("/tickets/{id}/release", post(release_ticket))
         .route("/tickets/{id}/renew", post(renew_ticket))
+        // HS2-0M383C: an MCP worker reads its claims lost after a sync, once.
+        .route("/claim-conflicts", post(take_claim_conflicts))
         // Cross-store copy / move (HS2-60 / HS2-S4H2AM): source is the default store,
         // `?to=<store_id>` names a hosted destination store.
         .route("/tickets/{id}/copy", post(copy_ticket_route))
@@ -2544,6 +2547,10 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/checkouts/{reference}/tickets/{id}/renew",
             post(renew_checkout_ticket),
+        )
+        .route(
+            "/checkouts/{reference}/claim-conflicts",
+            post(take_checkout_claim_conflicts),
         )
         .route(
             "/checkouts/{reference}/tickets/{id}/duplicate-backlinks",
