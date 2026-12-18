@@ -15,6 +15,9 @@ struct Fixture {
     store: PathBuf,
     project: PathBuf,
     home: PathBuf,
+    /// `PATH` with a stand-in `codex` first, so tool detection never depends on the host
+    /// (HS2-0VVX4W: CI runners have no Codex installed; a developer Mac usually does).
+    path: std::ffi::OsString,
 }
 
 fn fixture(enabled: &str) -> Fixture {
@@ -22,9 +25,25 @@ fn fixture(enabled: &str) -> Fixture {
     let store = root.path().join("store");
     let project = root.path().join("project");
     let home = root.path().join("home");
-    for path in [&store, &project, &home] {
+    let tools = root.path().join("tools");
+    for path in [&store, &project, &home, &tools] {
         std::fs::create_dir_all(path).unwrap();
     }
+    std::fs::write(
+        tools.join(format!("codex{EXE}")),
+        "fake executable for detection",
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(tools.join("codex"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+    }
+    let path = std::env::join_paths(std::iter::once(tools).chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
     std::fs::create_dir_all(project.join(".git/info")).unwrap();
     std::fs::write(project.join(".git/info/exclude"), "").unwrap();
     std::fs::write(
@@ -34,6 +53,7 @@ fn fixture(enabled: &str) -> Fixture {
     .unwrap();
     let fixture = Fixture {
         root,
+        path,
         store,
         project,
         home,
@@ -52,6 +72,7 @@ impl Fixture {
         let mut command = Command::new(cli);
         command
             .env("HOTSHEET_HOME", &self.home)
+            .env("PATH", &self.path)
             .env_remove("HOTSHEET_HOOK_CLI_BIN")
             .env_remove("HOTSHEET_LOCAL_HOST_SNAPSHOT")
             .env_remove("HOTSHEET_PROJECT")
