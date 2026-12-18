@@ -200,20 +200,25 @@ export function StatsThisMac({
                     tone={card.status === 'warning' || card.status === 'critical' ? 'warning' : 'neutral'}
                   />
                 )}
-                {card.details.map((line, index) =>
-                  card.processLine?.index === index ? (
-                    // HS2-2TEAFA: a long process name ellipsizes in the middle, keeping its CPU share.
+                {card.details.map((line, index) => {
+                  // HS2-2TEAFA, HS2-KK02QB: a line naming a process or a directory stays on one line and
+                  // ellipsizes in the middle, keeping its trailing figures, with the full line as its title.
+                  const kept =
+                    card.processLine?.index === index
+                      ? { ...card.processLine, marker: 'data-process-line' }
+                      : card.growthLine?.index === index
+                        ? { ...card.growthLine, marker: 'data-growth-line' }
+                        : undefined;
+                  return kept ? (
                     <Text
                       variant="span"
                       size="compact"
                       tone="quiet"
                       flush
                       wrap="truncate"
-                      {...(card.processLine.keep > 0
-                        ? { truncate: 'middle' as const, truncateKeep: card.processLine.keep }
-                        : {})}
+                      {...(kept.keep > 0 ? { truncate: 'middle' as const, truncateKeep: kept.keep } : {})}
                       title={line}
-                      rootAttributes={{ 'data-process-line': '' }}
+                      rootAttributes={{ [kept.marker]: '' }}
                     >
                       {line}
                     </Text>
@@ -221,8 +226,8 @@ export function StatsThisMac({
                     <Text variant="span" size="compact" tone="quiet" flush>
                       {line}
                     </Text>
-                  ),
-                )}
+                  );
+                })}
               </List>
             </ContentItem>
           ))}

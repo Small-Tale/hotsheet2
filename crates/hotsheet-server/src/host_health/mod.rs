@@ -13,11 +13,13 @@
 //! `cpu`, `power`, `network`, `thermal`) or `snapshot`, `slug` = the new status, and `message` =
 //! the reason code. They are cursored, so `/ws/poll?since=` replays them. A client reads the full
 //! snapshot with `GET /host-health` on each event and on resync. Every value is a metric or a
-//! code; the only name reported is the busiest process's executable name.
+//! code; the only names reported are the busiest process's executable name and, in the snapshot
+//! alone, the largest growing Hot Sheet-managed directory (HS2-KK02QB, [`disk_growth`]).
 
 pub(crate) mod capabilities;
 pub(crate) mod capacity;
 pub(crate) mod core_kind;
+pub(crate) mod disk_growth;
 mod gpu;
 mod io;
 #[cfg(target_os = "macos")]
@@ -201,6 +203,8 @@ pub(crate) struct DiskSignal {
     /// Which monitored volume these values describe: the worst one, else the store's (HS2-NHK8V8).
     pub(crate) volume_id: Option<String>,
     pub(crate) volume_label: Option<String>,
+    /// The largest growing Hot Sheet-managed directory (HS2-KK02QB); `null` before the first walk.
+    pub(crate) growth: Option<disk_growth::DiskGrowth>,
 }
 
 /// The values one volume reports.
@@ -638,6 +642,7 @@ impl Monitor {
                         hours_to_full: None,
                         volume_id: None,
                         volume_label: None,
+                        growth: None,
                     },
                     memory: MemorySignal {
                         header: blank(),
@@ -882,6 +887,16 @@ impl Monitor {
             self.disk_signal = Some(status);
             (status, reason, Some(previous))
         }
+    }
+
+    /// Show a disk growth walk's result (HS2-KK02QB). Returns whether it changed.
+    pub(crate) fn set_disk_growth(&mut self, growth: disk_growth::DiskGrowth) -> bool {
+        let growth = Some(growth);
+        if self.snapshot.signals.disk.growth == growth {
+            return false;
+        }
+        self.snapshot.signals.disk.growth = growth;
+        true
     }
 
     /// Use the saved disk choices (HS2-NHK8V8). Returns whether they changed.
@@ -1471,23 +1486,28 @@ impl AppState {
         }
         let core_source = source::core_ticks_supported()
             .then(|| Box::new(source::SystemCoreSource) as Box<dyn live_cpu::CoreSource>);
-        self.spawn_host_health_sampler_with(
+        if self.spawn_host_health_sampler_with(
             Box::new(source::SystemSource::new(self.store.root())),
             core_source,
-        );
+        ) {
+            // The largest growing directory walks hourly and when a This Mac card opens
+            // (HS2-KK02QB). Injected-source tests start it themselves, against temporary roots.
+            tokio::spawn(disk_growth::run(self.clone()));
+        }
     }
 
+    /// Returns whether this call started the sampler (repeats are no-ops).
     fn spawn_host_health_sampler_with(
         &self,
         source: Box<dyn HostSource>,
         core_source: Option<Box<dyn live_cpu::CoreSource>>,
-    ) {
+    ) -> bool {
         if self
             .host_health
             .started
             .swap(true, std::sync::atomic::Ordering::SeqCst)
         {
-            return;
+            return false;
         }
         self.host_health.live_hardware.enable();
         // A `host` channel client following the hardware topic starts its sampler (HS2-5K3XFW).
@@ -1499,5 +1519,6 @@ impl AppState {
         live_cpu::follow_channel_demand(self.clone());
         let state = self.clone();
         tokio::spawn(run_sampler(state, source));
+        true
     }
 }

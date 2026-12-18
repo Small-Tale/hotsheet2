@@ -1,15 +1,29 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseHostHealth } from './host-health';
-import { cpuTrend, formatBytes, hostPlatform, thisMacCards } from './stats-this-mac';
-import { hostHealthFixture, LONG_PROCESS_NAME } from './ux-demo/host-health-fixtures';
+import { cpuTrend, diskGrowthLines, formatBytes, hostPlatform, thisMacCards } from './stats-this-mac';
+import {
+  diskGrowthFixture,
+  hostHealthFixture,
+  LONG_PROCESS_NAME,
+  LONG_WORKTREE_LABEL,
+} from './ux-demo/host-health-fixtures';
 
 const card = (scenario: Parameters<typeof hostHealthFixture>[0], id: string) =>
   thisMacCards(hostHealthFixture(scenario)).find((item) => item.id === id);
 
 describe('HS2-NS0AYR This Mac cards', () => {
   it('fixtures match the server contract', () => {
-    for (const scenario of ['normal', 'crossed', 'unsupported', 'disks', 'long-process'] as const)
+    for (const scenario of [
+      'normal',
+      'crossed',
+      'unsupported',
+      'disks',
+      'long-process',
+      'growth-measured',
+      'growth-partial',
+      'growth-none',
+    ] as const)
       expect(() => parseHostHealth(hostHealthFixture(scenario))).not.toThrow();
   });
 
@@ -182,5 +196,60 @@ describe('HS2-NS0AYR This Mac cards', () => {
     expect(cards[0]).toMatchObject({ headline: '212 GB free' });
     expect(cards[1]).toMatchObject({ headline: '14 GB free', details: ['−1.5 GB/h · full in ~9h 18m', 'of 1863 GB'] });
     expect(new Set(cards.map((item) => item.key)).size).toBe(cards.length);
+  });
+});
+
+describe('HS2-KK02QB largest growing directory', () => {
+  it('names the largest grower on its own line, then its amount and window, on the store Disk card', () => {
+    const disk = card('growth-measured', 'disk');
+    expect(disk?.details).toEqual(['steady', 'of 494 GB', 'Grew most: worktrees/hs2-x', '+12 GB in 1h 00m']);
+    expect(disk?.growthLine).toEqual({ index: 2, keep: 12 });
+  });
+
+  it('says a partial walk is partial and names only what it measured, truncating a long name', () => {
+    const disk = card('growth-partial', 'disk');
+    expect(disk?.details.slice(2)).toEqual([`Grew most: ${LONG_WORKTREE_LABEL}`, '+3.4 GB in 1h 00m · partial walk']);
+    expect(disk?.growthLine).toEqual({ index: 2, keep: 12 });
+  });
+
+  it('distinguishes none yet, nothing grew, nothing found in a partial walk, and an older server', () => {
+    expect(card('growth-none', 'disk')?.details.at(-1)).toBe('No growth measured yet');
+    expect(card('growth-none', 'disk')?.growthLine).toBeUndefined();
+    const measured = diskGrowthFixture('growth-measured')!;
+    expect(diskGrowthLines({ ...measured, status: 'baseline', directory: null, grew_bytes: null })).toEqual({
+      lines: ['No growth measured yet'],
+    });
+    expect(diskGrowthLines({ ...measured, directory: null, grew_bytes: null, since: null })?.lines).toEqual([
+      'No Hot Sheet directory grew',
+    ]);
+    expect(diskGrowthLines({ ...measured, status: 'partial', directory: null, grew_bytes: null })?.lines).toEqual([
+      'No growth found · partial walk',
+    ]);
+    expect(diskGrowthLines({ ...measured, since: null })?.lines).toEqual(['Grew most: worktrees/hs2-x', '+12 GB']);
+    expect(diskGrowthLines({ ...measured, directory: 'data/x' })?.keep).toBe(6);
+    // An older server sends no growth field: no line at all.
+    expect(diskGrowthLines(undefined)).toBeUndefined();
+    expect(card('normal', 'disk')?.details).toEqual(['steady', 'of 494 GB']);
+    expect(card('normal', 'disk')?.growthLine).toBeUndefined();
+  });
+
+  it('shows growth only on the store Disk card, not on other monitored disks', () => {
+    const base = hostHealthFixture('disks');
+    const snapshot = {
+      ...base,
+      signals: { ...base.signals, disk: { ...base.signals.disk, growth: diskGrowthFixture('growth-measured') } },
+    };
+    const disks = thisMacCards(snapshot).filter((item) => item.id === 'disk');
+    expect(disks[0]?.details).toContain('Grew most: worktrees/hs2-x');
+    for (const other of disks.slice(1)) expect(other.details.join(' ')).not.toContain('Grew most');
+  });
+
+  it('rejects a growth record outside the contract', () => {
+    const snapshot = hostHealthFixture('growth-measured');
+    const bad = {
+      ...snapshot,
+      signals: { ...snapshot.signals, disk: { ...snapshot.signals.disk, growth: { status: 'guess' } } },
+    };
+    expect(() => parseHostHealth(bad)).toThrow();
   });
 });

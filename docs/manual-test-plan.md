@@ -1631,6 +1631,19 @@ disk and network activity and confirm the readings move. Turn Live activity off 
 fourth dot disappears and Completion shows; turn it on again and Host Stats returns. Reload on Host
 Stats and confirm it comes back.
 
+### Largest growing directory on a real host (HS2-KK02QB)
+
+Run a packaged or release server with the host health sampler on and a registered checkout that
+has a linked worktree. Open Stats. Within a few seconds the Disk card reads "No growth measured
+yet", because the first walk only records sizes. Write about 1 GB into the worktree's `target`
+directory with a synthetic file. Close Stats, wait 15 minutes, and open Stats again. The opening
+walks at once, and the card reads "Grew most: worktrees/<name> +1 GB in 15m" or longer. Reopen
+Stats within 15 minutes and confirm that the line does not change, because a fresh walk is not
+repeated. With a large number of worktrees, confirm that the line ends in "· partial walk" rather
+than naming a directory the walk did not reach. Check the server log and a `/ws/poll` replay:
+neither contains the worktree name, only the `disk_growth` status. This check stays manual
+because automated tests cannot wait for the hourly cadence on a real volume.
+
 ### Selected host gauges and CI layout
 
 Open the Project Live sidebar and Workspace Grid Gauges with synthetic projects. On a supported

@@ -91,6 +91,59 @@ pairs that touch it, so the median stays on the trend.
   emergency still calls out within minutes.
 - **Swap growth** keeps the one-hour least-squares fit.
 
+## Largest growing directory
+
+The Disk card names the Hot Sheet-managed directory that grew the most (HS2-KK02QB). The
+snapshot carries it as `signals.disk.growth` (`HostHealthDiskGrowth`). The value is `null` before
+the first walk and absent from older servers.
+
+- **What is measured.** Only paths Hot Sheet manages; user content is never walked:
+  - Each registered checkout's linked git worktrees, measured whole as `worktrees/<name>`. They
+    are read from `.git/worktrees/*/gitdir`, so no `git` process runs.
+  - The checkout's own top-level `target` and `node_modules` (`<alias>/target`,
+    `<alias>/node_modules`). These stay listed while absent, at 0 bytes, so a cleaned cache that
+    fills again shows its refill. A checkout that is itself a worktree is measured once, as the
+    worktree.
+  - Its ticket stores (`stores/<name>`), the server's store, and the machine home (`data/<name>`).
+  - Hot Sheet's own temporary entries (`hs2-shim-*`, `hotsheet-ai-probe-*`, `hotsheet2-wake`), as
+    one `temp/hotsheet` unit.
+- **When.** One server-side background job walks in two cases. Both share one two-second walk
+  budget, one size history and one result:
+  - Hourly, an hour after the previous walk.
+  - At once when a This Mac card opens, if the newest walk is older than 15 minutes. A card is
+    open when a host-channel client follows `host_health_snapshot`, the same demand signal as the
+    live hardware feed.
+
+  The hourly timer and the channel demand wake the job. No client request starts a walk, and
+  clients receive the result only through the snapshot and its event.
+
+- **Growth.** Each directory walked completely is compared with its own previous complete size.
+  The largest increase is reported with `grew_bytes`, the time window (`since` to `sampled_at`)
+  and a `kind` (`worktree`, `build_cache`, `packages`, `data`, `temp`). A shrink, or a directory
+  that is gone, is not growth. A directory that disappears and returns starts a new baseline.
+- **Budget.** A walk sums allocated blocks and does not follow symlinks. The walk checks one
+  deadline as it goes, and a directory it does not finish counts as unmeasured. Each walk starts
+  with the directories the previous walks did not reach, so a directory cut off by the deadline
+  does not block the rest.
+- **Status.** `status` takes one of three values, with `measured` of `directories` counting the
+  directories walked completely:
+  - `baseline`: nothing was comparable yet.
+  - `measured`: every directory was walked.
+  - `partial`: the budget ran out. Only directories walked completely are compared, and nothing
+    is estimated.
+- **Privacy.** The directory label, relative to its root, appears only in the snapshot:
+  `GET /host-health` and its checkout-authorized `host_health_snapshot` channel form. A changed
+  result emits `{ "kind": "host_health", "id": "disk_growth", "slug": "<status>" }`, which has no
+  name. Logs record counts, status and elapsed time only.
+- **Card.** The store's Disk card adds one quiet line:
+  - When something grew: "Grew most: worktrees/hs2-x +12 GB in 1h 00m", with " · partial walk"
+    after a partial walk.
+  - When nothing grew: "No Hot Sheet directory grew", or "No growth found · partial walk".
+  - Before a comparison: "No growth measured yet".
+
+  A long name truncates in the middle and keeps the amount, with the full line as its title, as
+  the CPU card does for a long process name (HS2-2TEAFA).
+
 ## Monitored disks
 
 The `disk` signal used to describe only the volume that holds the primary store. Host health now
@@ -237,7 +290,8 @@ long polling for the fast CPU feed.
   restarted server restarts its cursors.
 
 Event values are metrics and stable codes only. No ticket, path, or customer content appears in
-them.
+them. The largest growing directory (HS2-KK02QB) is named only in the snapshot; its
+`disk_growth` event carries the status code alone.
 
 ## Live CPU
 
@@ -703,6 +757,8 @@ The next sample applies a change.
   - `mod.rs`: the evaluator, hysteresis, the sampler task, and `AppState::spawn_host_health_sampler`.
   - `source.rs`: the injected `HostSource`, platform readers, and pure parsers.
   - `routes.rs`: the routes.
+  - `disk_growth.rs`: the largest growing directory's discovery, budgeted walk, growth tracker and
+    background job (HS2-KK02QB); `disk_growth_tests.rs` tests it.
   - `tests.rs`: the tests.
 - `crates/hotsheet-cli/src/dispatch/setup.rs`: machine-wide validation for `settings set`.
 - `crates/hotsheet-server/src/host_health/live_cpu.rs`: the live CPU feed and its long poll (HS2-CPFBWP).

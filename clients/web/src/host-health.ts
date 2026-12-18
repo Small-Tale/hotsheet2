@@ -14,6 +14,7 @@ export type {
   HostHealthConfiguredThresholds,
   HostHealthCpuHistory,
   HostHealthDiskDecision,
+  HostHealthDiskGrowth,
   HostHealthDiskVolume,
   HostHealthLevel,
   HostHealthSignalHeader,

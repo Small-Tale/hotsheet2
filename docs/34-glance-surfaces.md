@@ -563,8 +563,13 @@ A **Right now** section above the existing "Ticket flow and usage" on the Stats 
   detected disk asks once in a Kerf `StateBanner` whether host health should watch it (Monitor or Ignore;
   HS2-NHK8V8). The banner uses the stacked copy layout, so its detail wraps and a phone shows the whole
   question (HS2-4JRM43).
-  The largest growing directory waits on a bounded, private measurement (HS2-KK02QB); the left column
-  beside the cards is reserved for the Overnight timeline.
+  The store's Disk card names the largest growing Hot Sheet-managed directory, such as "Grew most:
+  worktrees/hs2-x +12 GB in 1h 00m" (HS2-KK02QB). The server measures it hourly, and again when a
+  This Mac card opens on a result older than 15 minutes, within a two-second walk budget. A walk
+  that runs out of budget says "partial walk", and the line reads "No growth measured yet" until
+  two walks can be compared. The name appears only in the snapshot, never in events or logs
+  (`docs/host-health.md`, "Largest growing directory"). The left column beside the cards is
+  reserved for the Overnight timeline.
 - **Host health sampler (HS2-DTAVQA):** a server-side sampler of those signals pushes threshold crossings
   and coarse snapshots over the existing WebSocket; sampling cadence is server-local and clients never
   poll. Thresholds are configurable with CLI and REST parity, and use hysteresis so they do not flap. macOS

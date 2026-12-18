@@ -39690,6 +39690,73 @@ components:
           anyOf:
             - type: string
             - type: 'null'
+        growth:
+          description:
+            The largest growing Hot Sheet-managed directory (HS2-KK02QB); null before the first walk or from an older
+            server.
+          anyOf:
+            - $ref: '#/components/schemas/HostHealthDiskGrowth'
+            - type: 'null'
+      additionalProperties: false
+    HostHealthDiskGrowth:
+      type: object
+      description:
+        One bounded walk of Hot Sheet-managed directories (registered checkouts' worktrees, their target and
+        node_modules, ticket stores, the machine home, and Hot Sheet's own temporary directories), hourly and when a
+        This Mac card opens on a stale result, within a two-second budget (HS2-KK02QB). The directory appears only in
+        this snapshot, never in change events, logs, or telemetry.
+      required:
+        - status
+        - sampled_at
+        - directory
+        - kind
+        - grew_bytes
+        - since
+        - measured
+        - directories
+      properties:
+        status:
+          description:
+            baseline (nothing comparable yet), measured (every directory walked), or partial (the budget ran out, so
+            only directories walked completely were compared; nothing is estimated).
+          enum:
+            - baseline
+            - measured
+            - partial
+        sampled_at:
+          description: When the walk finished (RFC 3339).
+          anyOf:
+            - type: string
+            - type: 'null'
+        directory:
+          description: The largest grower relative to its root, such as worktrees/hs2-x; null when nothing grew.
+          anyOf:
+            - type: string
+            - type: 'null'
+        kind:
+          anyOf:
+            - enum:
+                - worktree
+                - build_cache
+                - packages
+                - data
+                - temp
+            - type: 'null'
+        grew_bytes:
+          anyOf:
+            - type: integer
+            - type: 'null'
+        since:
+          description: When the size it grew from was measured (RFC 3339).
+          anyOf:
+            - type: string
+            - type: 'null'
+        measured:
+          description: Directories walked completely in this walk.
+          type: integer
+        directories:
+          description: Directories known to this walk.
+          type: integer
       additionalProperties: false
     HostHealthDiskVolume:
       type: object

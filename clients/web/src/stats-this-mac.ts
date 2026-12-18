@@ -6,6 +6,7 @@ import {
   type HostCpuFrame,
 } from './host-cpu-feed';
 import type {
+  HostHealthDiskGrowth,
   HostHealthDiskVolume,
   HostHealthSignalId,
   HostHealthSignals,
@@ -36,6 +37,11 @@ export interface ThisMacCard {
    * process's CPU share, or none), with the full line as its title.
    */
   processLine?: { index: number; keep: number };
+  /**
+   * HS2-KK02QB: the Disk card's line naming the largest growing directory, which can be long. It
+   * truncates in the middle like `processLine`, keeping the directory's last `keep` characters.
+   */
+  growthLine?: { index: number; keep: number };
   /** A sparkline under the headline (the CPU's last hour, HS2-RBFR94), when there is one. */
   trend?: { values: number[]; label: string };
   /** Each logical core's busy percent from the live feed (HS2-CPFBWP), for the per-core meter. */
@@ -102,7 +108,34 @@ type DiskValues = Pick<
   'free_bytes' | 'total_bytes' | 'consumption_bytes_per_hour' | 'hours_to_full'
 > & { status: HostHealthStatus };
 
-function diskCard(disk: DiskValues, volume?: HostHealthDiskVolume): ThisMacCard {
+/** How many trailing characters of a truncated directory stay visible (HS2-KK02QB). */
+const GROWTH_KEEP = 12;
+
+/**
+ * The Disk card's largest growing Hot Sheet-managed directory (HS2-KK02QB): the server walks hourly and when
+ * a This Mac card opens on a stale result. `undefined` (an older server) shows nothing; `null` or a first walk
+ * says none is measured yet. A partial walk names only what it measured and says so. The directory has its
+ * own line, which truncates in the middle keeping its last characters; the amount and window follow it.
+ */
+export function diskGrowthLines(
+  growth: HostHealthDiskGrowth | null | undefined,
+): { lines: string[]; keep?: number } | undefined {
+  if (growth === undefined) return undefined;
+  if (growth === null || growth.status === 'baseline') return { lines: ['No growth measured yet'] };
+  const partial = growth.status === 'partial' ? ' · partial walk' : '';
+  if (growth.directory === null || growth.grew_bytes === null)
+    return { lines: [`${partial ? 'No growth found' : 'No Hot Sheet directory grew'}${partial}`] };
+  const window =
+    growth.since !== null && growth.sampled_at !== null
+      ? ` in ${formatDuration(Date.parse(growth.sampled_at) - Date.parse(growth.since))}`
+      : '';
+  return {
+    lines: [`Grew most: ${growth.directory}`, `+${formatBytes(growth.grew_bytes)}${window}${partial}`],
+    keep: Math.min(GROWTH_KEEP, growth.directory.length),
+  };
+}
+
+function diskCard(disk: DiskValues, volume?: HostHealthDiskVolume, growth?: HostHealthDiskGrowth | null): ThisMacCard {
   const details: string[] = [];
   if (disk.consumption_bytes_per_hour !== null && disk.consumption_bytes_per_hour !== 0) {
     const sign = disk.consumption_bytes_per_hour > 0 ? '−' : '+';
@@ -110,6 +143,9 @@ function diskCard(disk: DiskValues, volume?: HostHealthDiskVolume): ThisMacCard 
     details.push(disk.hours_to_full === null ? rate : `${rate} · full in ~${hours(disk.hours_to_full)}`);
   } else if (disk.consumption_bytes_per_hour === 0) details.push('steady');
   if (disk.total_bytes !== null) details.push(`of ${formatBytes(disk.total_bytes)}`);
+  const grew = volume ? undefined : diskGrowthLines(growth);
+  const growthIndex = details.length;
+  if (grew) details.push(...grew.lines);
   return {
     id: 'disk',
     key: volume ? `disk:${volume.id}` : 'disk',
@@ -117,6 +153,7 @@ function diskCard(disk: DiskValues, volume?: HostHealthDiskVolume): ThisMacCard 
     status: disk.status,
     headline: disk.free_bytes === null ? 'Unknown' : `${formatBytes(disk.free_bytes)} free`,
     details,
+    ...(grew?.keep === undefined ? {} : { growthLine: { index: growthIndex, keep: grew.keep } }),
   };
 }
 
@@ -280,7 +317,8 @@ export function thisMacCards(snapshot: HostHealthSnapshot, live?: HostCpuFrame):
     (disk) => !disk.store && disk.present && disk.decision === 'included' && disk.status !== null,
   );
   const cards: ThisMacCard[] = [
-    nonAlerting('disk', storeDisk.status) ?? diskCard(storeDisk),
+    // The growth walk covers Hot Sheet's directories wherever they are, so the store's card shows it.
+    nonAlerting('disk', storeDisk.status) ?? diskCard(storeDisk, undefined, signals.disk.growth),
     ...others.map((disk) => diskCard({ ...disk, status: disk.status ?? 'unavailable' }, disk)),
     nonAlerting('memory', signals.memory.status) ?? memoryCard(signals.memory),
     // A live frame (HS2-CPFBWP) shows even while the sampled CPU reader is unavailable.

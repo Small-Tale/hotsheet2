@@ -21,10 +21,24 @@ const diskSpace = {
   hours_to_full: nullableQuantity,
 };
 
+/** The largest growing Hot Sheet-managed directory (HS2-KK02QB); the name appears only in this snapshot. */
+export const hostHealthDiskGrowthSchema = z.object({
+  status: z.enum(['baseline', 'measured', 'partial']),
+  sampled_at: nullableText,
+  directory: nullableText,
+  kind: z.enum(['worktree', 'build_cache', 'packages', 'data', 'temp']).nullable(),
+  grew_bytes: safeCount.nullable(),
+  since: nullableText,
+  measured: count,
+  directories: count,
+});
+
 export const hostHealthDiskSchema = header.extend({
   ...diskSpace,
   volume_id: nullableText,
   volume_label: nullableText,
+  // Null before the first walk; older servers omit it.
+  growth: hostHealthDiskGrowthSchema.nullish(),
 });
 
 export const hostHealthDiskVolumeSchema = z.object({
@@ -136,6 +150,7 @@ export type HostHealthStatus = z.infer<typeof status>;
 export type HostHealthSignalHeader = z.infer<typeof header>;
 export type HostHealthCpuHistory = z.infer<typeof hostHealthCpuHistorySchema>;
 export type HostHealthDiskVolume = z.infer<typeof hostHealthDiskVolumeSchema>;
+export type HostHealthDiskGrowth = z.infer<typeof hostHealthDiskGrowthSchema>;
 export type HostHealthDiskDecision = HostHealthDiskVolume['decision'];
 export type HostHealthSnapshot = z.infer<typeof hostHealthReplySchema>;
 export type HostHealthSignals = HostHealthSnapshot['signals'];

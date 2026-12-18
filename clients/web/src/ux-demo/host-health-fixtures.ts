@@ -1,4 +1,4 @@
-import type { HostHealthDiskVolume, HostHealthSnapshot, HostHealthStatus } from '../host-health';
+import type { HostHealthDiskGrowth, HostHealthDiskVolume, HostHealthSnapshot, HostHealthStatus } from '../host-health';
 
 /**
  * Deterministic server-host snapshots in the server's exact `GET /host-health` shape (HS2-DTAVQA)
@@ -8,7 +8,36 @@ import type { HostHealthDiskVolume, HostHealthSnapshot, HostHealthStatus } from 
 const GIB = 1024 ** 3;
 const header = (status: HostHealthStatus, reason: string | null = null) => ({ status, reason, since: null });
 
-export type HostHealthScenario = 'normal' | 'crossed' | 'unsupported' | 'disks' | 'long-process';
+export type HostHealthScenario =
+  | 'normal'
+  | 'crossed'
+  | 'unsupported'
+  | 'disks'
+  | 'long-process'
+  | 'growth-measured'
+  | 'growth-partial'
+  | 'growth-none';
+
+/** HS2-KK02QB: a synthetic worktree name long enough to truncate on a narrow Disk card. */
+export const LONG_WORKTREE_LABEL = 'worktrees/agent-synthetic-renderer-diagnostics-background-worker-extended';
+
+/** The largest growing directory for each growth scenario (HS2-KK02QB); synthetic names only. */
+export function diskGrowthFixture(
+  scenario: 'growth-measured' | 'growth-partial' | 'growth-none',
+): HostHealthDiskGrowth | null {
+  if (scenario === 'growth-none') return null;
+  const partial = scenario === 'growth-partial';
+  return {
+    status: partial ? 'partial' : 'measured',
+    sampled_at: '2026-11-06T10:45:00Z',
+    directory: partial ? LONG_WORKTREE_LABEL : 'worktrees/hs2-x',
+    kind: 'worktree',
+    grew_bytes: partial ? Math.round(3.4 * GIB) : 12 * GIB,
+    since: '2026-11-06T09:45:00Z',
+    measured: partial ? 9 : 14,
+    directories: 14,
+  };
+}
 
 /** HS2-2TEAFA: a long, unbroken synthetic process name, the kind a CPU card must truncate. */
 // HS2-6G0BFT: long enough to overflow the CPU card at every tested width with any platform's fonts.
@@ -113,6 +142,13 @@ export function hostHealthFixture(scenario: HostHealthScenario = 'normal'): Host
         ...base.signals,
         cpu: { ...base.signals.cpu, top_process: LONG_PROCESS_NAME, top_process_percent: 97 },
       },
+    };
+  }
+  if (scenario === 'growth-measured' || scenario === 'growth-partial' || scenario === 'growth-none') {
+    const base = hostHealthFixture('normal');
+    return {
+      ...base,
+      signals: { ...base.signals, disk: { ...base.signals.disk, growth: diskGrowthFixture(scenario) } },
     };
   }
   if (scenario === 'disks') {

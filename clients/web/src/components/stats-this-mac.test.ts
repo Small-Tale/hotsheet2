@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hostHealthFixture, LONG_PROCESS_NAME } from '../ux-demo/host-health-fixtures';
+import { hostHealthFixture, LONG_PROCESS_NAME, LONG_WORKTREE_LABEL } from '../ux-demo/host-health-fixtures';
 import { GlobalWorkspaceSurface } from './global-workspace-surface';
 import { StatsThisMac } from './stats-this-mac';
 
@@ -118,5 +118,20 @@ describe('HS2-NS0AYR StatsThisMac', () => {
       expect(thisMac).toBeGreaterThan(rightNow);
       expect(thisMac).toBeLessThan(html.indexOf('data-component="stats-dashboard"'));
     }
+  });
+});
+
+describe('HS2-KK02QB StatsThisMac growth line', () => {
+  it('truncates a long directory in the middle on its own line, with the full line as its title', () => {
+    const html = String(StatsThisMac({ state: { snapshot: hostHealthFixture('growth-partial'), loading: false } }));
+    const line = /<[^>]*data-growth-line[^>]*>/u.exec(html)?.[0] ?? '';
+    expect(line).toContain(`title="Grew most: ${LONG_WORKTREE_LABEL}"`);
+    expect(line).toContain('data-wrap="truncate"');
+    expect(html).toContain('+3.4 GB in 1h 00m · partial walk');
+  });
+
+  it('renders none yet as a plain quiet line', () => {
+    const html = String(StatsThisMac({ state: { snapshot: hostHealthFixture('growth-none'), loading: false } }));
+    expect(html).toContain('No growth measured yet');
   });
 });
