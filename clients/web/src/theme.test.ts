@@ -203,7 +203,37 @@ describe('shared client theme', () => {
       '--hs-ticket-state-needs-review: #cb30e0',
     ])
       expect(source).toContain(declaration);
-    expect(source).not.toMatch(/--wa-[\w-]+\s*:/);
+    // The body font stack is the one Web Awesome token the product configures (HS2-85H820).
+    expect([...source.matchAll(/(--wa-[\w-]+)\s*:/g)].map((match) => match[1])).toEqual(['--wa-font-family-body']);
+  });
+
+  it('puts each platform UI font before metric-narrower Linux fonts and the generic fallback (HS2-85H820)', () => {
+    // Linux resolves `system-ui` to DejaVu Sans, about 15% wider than the fonts the layout is calibrated
+    // against; the maintainer chose this stack over refitting each surface to DejaVu widths.
+    const stack = /--wa-font-family-body:\s*([^;]+);/.exec(css(tokenPath))?.[1];
+    expect(
+      stack
+        ?.split(',')
+        .map((family) => family.trim().replace(/^['"]|['"]$/g, ''))
+        .filter(Boolean),
+    ).toEqual([
+      '-apple-system',
+      'BlinkMacSystemFont',
+      'Segoe UI',
+      'Ubuntu',
+      'Cantarell',
+      'Noto Sans',
+      'Liberation Sans',
+      'system-ui',
+      'sans-serif',
+    ]);
+    // No client stylesheet sets its own sans-serif stack; every surface reads the token through Kerf's
+    // `--kui-font-sans` and the document baseline's body font.
+    for (const path of productionCss) {
+      for (const match of css(path).matchAll(/font-family:\s*([^;]+);/g)) {
+        expect(match[1], `${path} declares its own font stack`).not.toMatch(/sans-serif|system-ui/);
+      }
+    }
   });
 
   it('takes the Kerf spacing scale from Kerf foundation instead of mirroring it (HS2-4Y6SM9, HS2-0HT772)', () => {

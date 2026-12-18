@@ -1512,8 +1512,10 @@ fast for an idle client. Two rules follow:
   `ERR_CONNECTION_REFUSED`. The shards pin the browsers' UI font: the runner's default
   `system-ui` is DejaVu Sans, about 15% wider than the macOS and Windows UI fonts the layout
   specs are calibrated against, so `.github/fontconfig/fonts.conf` maps `system-ui`,
-  `ui-sans-serif`, and `sans-serif` to the metric-compatible Liberation Sans (HS2-6H4M85;
-  the Linux-default layout itself is HS2-85H820). Specs stay platform-neutral: a label the
+  `ui-sans-serif`, and `sans-serif` to the metric-compatible Liberation Sans (HS2-6H4M85).
+  The client's body stack also names Liberation Sans ahead of `system-ui` after the Linux
+  desktop fonts the runner lacks, so CI and an unpinned Linux host measure the same face
+  (HS2-85H820). Specs stay platform-neutral: a label the
   client derives from the platform comes from `tests/platform-labels.ts`, and shortcuts use
   `ControlOrMeta` in Chromium-only specs. Playwright's WebKit reports a Macintosh user agent on
   every host, so a spec WebKit runs (`test:ci:webkit`, `@ci-webkit`, or its own WebKit launch)

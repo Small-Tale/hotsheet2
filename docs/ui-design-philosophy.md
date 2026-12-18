@@ -227,6 +227,15 @@ tracks upstream gaps and Hot Sheet adoption work against a dated source snapshot
   - **Terminal push.** The maintainer also chose to push a terminal as its own full-screen view
     from a ticket's live-claim or session control; until that follow-up lands, the terminal
     drawer stays docked under the stack at every depth.
+- The body font is the platform UI font, set once through Web Awesome's public
+  `--wa-font-family-body` token in `clients/web/src/hot-sheet-tokens.css`, which Kerf's
+  `--kui-font-sans` and document baseline read (HS2-85H820, maintainer choice "Narrower
+  Linux font stack"). The stack lists `-apple-system`, `BlinkMacSystemFont`, `Segoe UI`,
+  `Ubuntu`, `Cantarell`, `Noto Sans`, `Liberation Sans`, `system-ui`, and `sans-serif`.
+  macOS and Windows keep the face `system-ui` gives them, and Linux gets its desktop font
+  or a narrower installed font instead of DejaVu Sans, which `system-ui` resolves to and
+  which sets text about 15% wider than the fonts the layouts are calibrated against.
+  `src/theme.test.ts` pins the stack; no stylesheet declares its own sans-serif stack.
 
 ## Collections
 

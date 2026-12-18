@@ -1,5 +1,13 @@
 /* Product-only semantic tokens. Generic palette and Web Awesome theming come from @kerfjs/ui. */
 :root {
+  /* The body font stack, set through Web Awesome's public token that Kerf's `--kui-font-sans` reads
+     (HS2-85H820). Each platform's system font comes first, so macOS and Windows keep the same face
+     `system-ui` gives them. Linux resolves `system-ui` to DejaVu Sans, about 15% wider than the fonts
+     the layout is calibrated against, so the desktop font or a metric-narrower installed font
+     precedes the generic fallback. */
+  --wa-font-family-body:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Ubuntu', 'Cantarell', 'Noto Sans', 'Liberation Sans', system-ui,
+    sans-serif;
   /* iOS zooms the page into any focused text field set below 16 CSS px. Touch screens keep native
      fields at least this size; it is a literal px value because the threshold ignores the root
      font size (HS2-8JPRRC). */
