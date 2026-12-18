@@ -8,6 +8,7 @@
 //! expiry, bounded metadata, and a renewal token that can renew or release that one
 //! claim and nothing else.
 
+pub mod admin;
 mod backend;
 mod cancel;
 mod clock;

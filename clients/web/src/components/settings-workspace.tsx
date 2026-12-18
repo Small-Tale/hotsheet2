@@ -30,6 +30,8 @@ import { AccountsSettings, type AccountsSettingsProps } from './accounts-setting
 import { type AiBackupDialogState, AiToolSettings } from './ai-tool-settings';
 import { AutomationRuleDialog, type AutomationRuleDialogProps } from './automation-rule-dialog';
 import { AutomationSettings, type AutomationSettingsProps } from './automation-settings';
+import { ClaimBackendDialog, type ClaimBackendDialogProps } from './claim-backend-dialog';
+import { ClaimBackendSettings, type ClaimBackendSettingsProps } from './claim-backend-settings';
 import type { CommandSettingsEditorProps } from './command-settings-editor';
 import { CommandSettingsEditor } from './command-settings-editor';
 import { DevelopmentStrategySettings, type DevelopmentStrategySettingsProps } from './development-strategy-settings';
@@ -111,6 +113,8 @@ export interface SettingsWorkspaceProps {
   /** Project Settings › Ticket guidance (HS2-6HNKGA): the rows and the Edit/Add Guidance dialog. */
   ticketGuidance?: TicketGuidanceSettingsProps & { dialog?: TicketGuidanceDialogProps };
   commands: CommandSettingsEditorProps;
+  /** Project Settings › Claim backends (HS2-VXGJTD): both scopes' backends, bindings and the dialog. */
+  claimBackends?: ClaimBackendSettingsProps & { dialog?: ClaimBackendDialogProps };
   lifecycle: { days: number; feedback?: TrashRetentionFeedback; draft?: TrashRetentionDraft };
   terminals: ProjectSwitchFeedback;
   /** App Settings → Terminal memory (HS2-Y5DYC0). */
@@ -186,6 +190,7 @@ export function SettingsWorkspace({
   ai,
   guidance,
   ticketGuidance = {},
+  claimBackends = {},
   commands,
   lifecycle,
   terminals,
@@ -245,6 +250,12 @@ export function SettingsWorkspace({
             <>
               <TicketGuidanceSettings {...ticketGuidance} />
               <TicketGuidanceDialog {...ticketGuidance.dialog} />
+            </>
+          )}
+          {category === 'claim-backends' && (
+            <>
+              <ClaimBackendSettings {...claimBackends} />
+              <ClaimBackendDialog {...claimBackends.dialog} />
             </>
           )}
           {category === 'accounts' && <AccountsSettings {...accounts} />}

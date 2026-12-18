@@ -497,6 +497,15 @@ Automated tests use synthetic tools; this checks that real installed tools pick 
 4. Repeat with the rule's **AI Tool** set to each other installed tool.
 5. Ask the terminal's session to claim the ticket; confirm the ticket shows that session as its holder. Close the terminal and confirm the claim is released.
 
+### Claim backends against a real Git remote (HS2-VXGJTD)
+
+Automated tests use an isolated credential vault and no remote; this checks a real `git_ref` backend and the OS credential store.
+
+1. In a scratch project whose Git repository has a reachable `origin`, open Settings › Claim backends and use Add Backend… with **Kind** Git Ref, **Remote** `origin`, and **Metadata Key** Keep a Key on This Machine. Confirm the row appears under This Project and the page names the key export step; confirm macOS asks for no keychain password while the list loads.
+2. Use Test Backend from the row's "…" menu. Confirm **Ready** and "reachable, key present". Disconnect the network and test again: confirm **Not Ready** with the remote error and no key text anywhere on the page.
+3. Bind Source… with the store's "every clone" choice. In a second clone run `hotsheet-cli resource backend list --project <clone>` and confirm the binding arrived through the store commit.
+4. Run `hotsheet-cli resource backend key <id> --export` in a terminal, then use Import Key… on another machine's page with that value. Confirm Test Backend reports the key present there, and that reloading the page never shows the key.
+
 ### Native Codex terminal usage and halts (HS2-J14225, HS2-CYHAWB)
 
 The server follows each Codex terminal session's own rollout under its `CODEX_HOME`. CI covers this with synthetic rollouts; this checks an installed Codex, whose rollout format is observed rather than published.

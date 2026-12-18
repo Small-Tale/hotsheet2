@@ -566,6 +566,48 @@
       "documentation": "../../docs/ux-components.md"
     },
     {
+      "id": "claim-backend-dialog",
+      "name": "ClaimBackendDialog",
+      "kind": "component",
+      "purpose": "Project Settings › Claim backends' dialog: Add Backend, Bind Namespace, Bind Source (a backend or the same backend as another source) and Import Key, writing only on submit (HS2-VXGJTD).",
+      "useWhen": [
+        "Hot Sheet needs to add a claim backend, bind a namespace or source, or import a key in Project Settings."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific ClaimBackendDialog behavior."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/claim-backend-dialog.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
+      "id": "claim-backend-settings",
+      "name": "ClaimBackendSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Claim backends: the claim backend configurations of this project and this machine and their namespace and source bindings, with Test Backend, Generate Key, Import Key… and Remove Backend… in each backend's menu and Unbind in each binding's menu; no key is ever shown (HS2-VXGJTD).",
+      "useWhen": [
+        "Hot Sheet needs Project Settings for the claim backends of this project and this machine and their bindings."
+      ],
+      "avoidWhen": [
+        "The interaction does not need Hot Sheet's domain-specific ClaimBackendSettings behavior."
+      ],
+      "publicClasses": [],
+      "publicTokens": [],
+      "source": "src/components/claim-backend-settings.tsx",
+      "geometry": {
+        "margin": "none",
+        "border": "child",
+        "padding": "child"
+      },
+      "documentation": "../../docs/ux-components.md"
+    },
+    {
       "id": "client-update-notice-banner",
       "name": "ClientUpdateNoticeBanner",
       "kind": "component",

@@ -91,6 +91,8 @@ const CORE = {
     'terminals',
     'permissions',
     'development-strategy',
+    // HS2-VXGJTD: core; the CLI configures claim backends on every install, so the web twin is too.
+    'claim-backends',
     'general',
     'accounts',
     'notifications',

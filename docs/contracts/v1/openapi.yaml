@@ -22656,6 +22656,632 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /resource-claim-backends:
+    get:
+      operationId: list_machine_claim_backends
+      description:
+        'HS2-VXGJTD: claim backend configurations and their namespace and source bindings for the machine, as
+        `hotsheet-cli resource backend list` prints them. Never includes key material.'
+      responses:
+        '200':
+          description: Configurations and bindings by scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendList'
+        '404': &a33
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500': *a33
+        default: *a33
+  /resource-claim-backends/configurations/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 'Configuration id: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+    put:
+      operationId: put_machine_claim_backend
+      description:
+        Add or update a configuration, idempotently (`resource backend add`). A setting outside the kind’s allow-list is
+        refused. An external plugin must already be approved on the server’s machine (`hotsheet-cli resource plugin
+        trust`); a request never approves plugin code.
+      parameters:
+        - &a35
+          name: scope
+          in: query
+          required: false
+          description:
+            On a checkout route, machine or project (the default). The machine route accepts only machine and writes the
+            machine scope.
+          schema:
+            type: string
+            enum:
+              - machine
+              - project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimBackendWrite'
+      responses:
+        '200':
+          description: What changed and the stored configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendWriteResult'
+        '400': &a34
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *a34
+        '409': *a34
+        '500': *a34
+        '503': *a34
+        default: *a34
+    delete:
+      operationId: delete_machine_claim_backend
+      description:
+        Remove a configuration (`resource backend remove`); refused with in_use while anything in that scope is bound to
+        it.
+      parameters:
+        - *a35
+      responses:
+        '200':
+          description: removed or absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': *a34
+        '409': *a34
+        '500': *a34
+        default: *a34
+  /resource-claim-backends/configurations/{id}/test:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 'Configuration id: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+    post:
+      operationId: test_machine_claim_backend
+      description:
+        One cheap real call to the backend and a key-presence check (`resource backend test`). Acquires nothing; reports
+        whether a key is present, never the key.
+      responses:
+        '200':
+          description: The readiness report; ok false names the next steps.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendTestReport'
+        '404': &a36
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500': *a36
+        default: *a36
+  /resource-claim-backends/configurations/{id}/key:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 'Configuration id: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+    post:
+      operationId: machine_claim_backend_key
+      description:
+        'Generate the configuration’s metadata key unless one exists, or import a key exported from another machine
+        (`resource backend key --generate|--import`). Write-only: no response contains a key, and export is refused
+        (unsupported) because it stays on the CLI.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimBackendKeyWrite'
+      responses:
+        '200':
+          description: created, updated or unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': &a37
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *a37
+        '503': *a37
+        default: *a37
+  /resource-claim-backends/namespaces/{namespace}:
+    parameters:
+      - name: namespace
+        in: path
+        required: true
+        description: 'Namespace: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+    put:
+      operationId: bind_machine_claim_namespace
+      description:
+        Serve a resource namespace through a configuration visible from the written scope (`resource namespace bind`). A
+        machine binding cannot name a project-only configuration.
+      parameters:
+        - &a39
+          name: scope
+          in: query
+          required: false
+          description:
+            On a checkout route, machine or project (the default). The machine route accepts only machine and writes the
+            machine scope.
+          schema:
+            type: string
+            enum:
+              - machine
+              - project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimNamespaceBindingWrite'
+      responses:
+        '200':
+          description: What changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': &a38
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *a38
+        '500': *a38
+        default: *a38
+    delete:
+      operationId: unbind_machine_claim_namespace
+      description: Return a namespace to the machine’s local backend (`resource namespace unbind`).
+      parameters:
+        - *a39
+      responses:
+        '200':
+          description: removed or absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': *a38
+        '500': *a38
+        default: *a38
+  /resource-claim-backends/sources/{source}:
+    parameters:
+      - name: source
+        in: path
+        required: true
+        description: A ticket connection id, or store:<instanceId> for every clone of a Git store.
+        schema:
+          type: string
+    put:
+      operationId: bind_machine_claim_source
+      description:
+        Route a ticket data source’s claims through a configuration, or through the one another bound source uses
+        (`resource source bind --backend|--like`). External and Upstash configurations serve namespaces only
+        (unsupported).
+      parameters:
+        - &a41
+          name: scope
+          in: query
+          required: false
+          description:
+            On a checkout route, machine or project (the default). The machine route accepts only machine and writes the
+            machine scope.
+          schema:
+            type: string
+            enum:
+              - machine
+              - project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimSourceBindingWrite'
+      responses:
+        '200':
+          description: What changed and the configuration bound.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': &a40
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *a40
+        '500': *a40
+        '501': *a40
+        default: *a40
+    delete:
+      operationId: unbind_machine_claim_source
+      description: Stop routing a source’s ticket claims through a configuration (`resource source unbind`).
+      parameters:
+        - *a41
+      responses:
+        '200':
+          description: removed or absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': *a40
+        '500': *a40
+        default: *a40
+  /checkouts/{reference}/resource-claim-backends:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+    get:
+      operationId: list_checkout_claim_backends
+      description:
+        'HS2-VXGJTD: claim backend configurations and their namespace and source bindings for the checkout project and
+        the machine, as `hotsheet-cli resource backend list --project <checkout>` prints them. Never includes key
+        material.'
+      responses:
+        '200':
+          description: Configurations and bindings by scope.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendList'
+        '404': &a42
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500': *a42
+        default: *a42
+  /checkouts/{reference}/resource-claim-backends/configurations/{id}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        description: 'Configuration id: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+    put:
+      operationId: put_checkout_claim_backend
+      description:
+        Add or update a configuration, idempotently (`resource backend add`). A setting outside the kind’s allow-list is
+        refused. An external plugin must already be approved on the server’s machine (`hotsheet-cli resource plugin
+        trust`); a request never approves plugin code.
+      parameters:
+        - &a44
+          name: scope
+          in: query
+          required: false
+          description:
+            On a checkout route, machine or project (the default). The machine route accepts only machine and writes the
+            machine scope.
+          schema:
+            type: string
+            enum:
+              - machine
+              - project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimBackendWrite'
+      responses:
+        '200':
+          description: What changed and the stored configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendWriteResult'
+        '400': &a43
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *a43
+        '409': *a43
+        '500': *a43
+        '503': *a43
+        default: *a43
+    delete:
+      operationId: delete_checkout_claim_backend
+      description:
+        Remove a configuration (`resource backend remove`); refused with in_use while anything in that scope is bound to
+        it.
+      parameters:
+        - *a44
+      responses:
+        '200':
+          description: removed or absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': *a43
+        '409': *a43
+        '500': *a43
+        default: *a43
+  /checkouts/{reference}/resource-claim-backends/configurations/{id}/test:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        description: 'Configuration id: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+    post:
+      operationId: test_checkout_claim_backend
+      description:
+        One cheap real call to the backend and a key-presence check (`resource backend test`). Acquires nothing; reports
+        whether a key is present, never the key.
+      responses:
+        '200':
+          description: The readiness report; ok false names the next steps.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendTestReport'
+        '404': &a45
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500': *a45
+        default: *a45
+  /checkouts/{reference}/resource-claim-backends/configurations/{id}/key:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        description: 'Configuration id: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+    post:
+      operationId: checkout_claim_backend_key
+      description:
+        'Generate the configuration’s metadata key unless one exists, or import a key exported from another machine
+        (`resource backend key --generate|--import`). Write-only: no response contains a key, and export is refused
+        (unsupported) because it stays on the CLI.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimBackendKeyWrite'
+      responses:
+        '200':
+          description: created, updated or unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': &a46
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *a46
+        '503': *a46
+        default: *a46
+  /checkouts/{reference}/resource-claim-backends/namespaces/{namespace}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+      - name: namespace
+        in: path
+        required: true
+        description: 'Namespace: 1-64 characters of a-z, 0-9, ., _ or -.'
+        schema:
+          type: string
+    put:
+      operationId: bind_checkout_claim_namespace
+      description:
+        Serve a resource namespace through a configuration visible from the written scope (`resource namespace bind`). A
+        machine binding cannot name a project-only configuration.
+      parameters:
+        - &a48
+          name: scope
+          in: query
+          required: false
+          description:
+            On a checkout route, machine or project (the default). The machine route accepts only machine and writes the
+            machine scope.
+          schema:
+            type: string
+            enum:
+              - machine
+              - project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimNamespaceBindingWrite'
+      responses:
+        '200':
+          description: What changed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': &a47
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *a47
+        '500': *a47
+        default: *a47
+    delete:
+      operationId: unbind_checkout_claim_namespace
+      description: Return a namespace to the machine’s local backend (`resource namespace unbind`).
+      parameters:
+        - *a48
+      responses:
+        '200':
+          description: removed or absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': *a47
+        '500': *a47
+        default: *a47
+  /checkouts/{reference}/resource-claim-backends/sources/{source}:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        description: A checkout id or alias.
+        schema:
+          type: string
+      - name: source
+        in: path
+        required: true
+        description: A ticket connection id, or store:<instanceId> for every clone of a Git store.
+        schema:
+          type: string
+    put:
+      operationId: bind_checkout_claim_source
+      description:
+        Route a ticket data source’s claims through a configuration, or through the one another bound source uses
+        (`resource source bind --backend|--like`). External and Upstash configurations serve namespaces only
+        (unsupported).
+      parameters:
+        - &a50
+          name: scope
+          in: query
+          required: false
+          description:
+            On a checkout route, machine or project (the default). The machine route accepts only machine and writes the
+            machine scope.
+          schema:
+            type: string
+            enum:
+              - machine
+              - project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimSourceBindingWrite'
+      responses:
+        '200':
+          description: What changed and the configuration bound.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': &a49
+          description:
+            The request failed; code is invalid, not_found, in_use, plugin_not_approved, unsupported,
+            backend_unreachable, corrupt or storage (docs/36-resource-claims.md §36.13).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404': *a49
+        '500': *a49
+        '501': *a49
+        default: *a49
+    delete:
+      operationId: unbind_checkout_claim_source
+      description: Stop routing a source’s ticket claims through a configuration (`resource source unbind`).
+      parameters:
+        - *a50
+      responses:
+        '200':
+          description: removed or absent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimBackendChange'
+        '400': *a49
+        '500': *a49
+        default: *a49
 components:
   securitySchemes:
     HotsheetSecret:
@@ -46369,3 +46995,292 @@ components:
                 - generation
               additionalProperties: false
       description: Updated Job snapshot. Start additionally returns producer_token.
+    ClaimBackendConfiguration:
+      type: object
+      description:
+        One claim backend configuration (HS2-VXGJTD). Settings are non-secret; credential names an OS credential-store
+        account, never a key.
+      required:
+        - scope
+        - id
+        - kind
+        - settings
+        - credential
+        - offline
+        - bindings
+      properties:
+        scope:
+          type: string
+          enum:
+            - machine
+            - project
+        id:
+          type: string
+        kind:
+          type: string
+          enum:
+            - local
+            - git_ref
+            - external
+            - upstash_redis
+        settings:
+          type: object
+          additionalProperties:
+            type: string
+        credential:
+          type:
+            - string
+            - 'null'
+          description: The credential-store account (resource-claims.<id>) holding the metadata key.
+        offline:
+          type: string
+          enum:
+            - fail_closed
+            - provisional
+        bindings:
+          type: array
+          items:
+            type: string
+          description: What is bound to it, such as namespace builds or project source store:<id>.
+    ClaimNamespaceBinding:
+      type: object
+      required:
+        - namespace
+        - configuration
+      properties:
+        namespace:
+          type: string
+        configuration:
+          type: string
+    ClaimSourceBinding:
+      type: object
+      required:
+        - source
+        - configuration
+      properties:
+        source:
+          type: string
+        configuration:
+          type: string
+    ClaimBackendScope:
+      type: object
+      required:
+        - scope
+        - configurations
+        - namespaces
+        - sources
+      properties:
+        scope:
+          type: string
+          enum:
+            - machine
+            - project
+        configurations:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimBackendConfiguration'
+        namespaces:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimNamespaceBinding'
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimSourceBinding'
+    ClaimBackendSourceChoice:
+      type: object
+      description:
+        A checkout ticket source a binding can name; shared marks a Git store identity every clone answers to.
+      required:
+        - source
+        - provider
+        - connection_id
+        - shared
+      properties:
+        source:
+          type: string
+        provider:
+          type: string
+        connection_id:
+          type: string
+        shared:
+          type: boolean
+    ClaimBackendList:
+      type: object
+      required:
+        - scopes
+      properties:
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimBackendScope'
+          description: The machine scope, then the project scope on a checkout route.
+        sources_available:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimBackendSourceChoice'
+          description: Only on a checkout route.
+    ClaimBackendWrite:
+      type: object
+      additionalProperties: false
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          description: local, git-ref, upstash-redis or external (underscores accepted).
+        settings:
+          type: object
+          additionalProperties:
+            type: string
+          description:
+            Non-secret settings only; git-ref takes remote and repository, upstash-redis url and prefix, external plugin
+            and its manifest’s non-secret settings.
+        credential:
+          type: boolean
+          description: Keep a metadata key in the server machine’s OS credential store.
+        no_key:
+          type: boolean
+          description: With credential, do not generate the key on create; it will be imported.
+        offline:
+          type: string
+          description: fail-closed (default) or provisional (git-ref only).
+    ClaimBackendKeyStatus:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ready
+            - kept
+            - skipped
+            - unavailable
+        change:
+          type: string
+          enum:
+            - created
+            - updated
+            - unchanged
+            - removed
+            - absent
+        error:
+          type: string
+    ClaimBackendWriteResult:
+      type: object
+      required:
+        - change
+        - configuration
+        - key
+        - plugin
+        - next_steps
+      properties:
+        change:
+          type: string
+          enum:
+            - created
+            - updated
+            - unchanged
+            - removed
+            - absent
+        configuration:
+          $ref: '#/components/schemas/ClaimBackendConfiguration'
+        key:
+          oneOf:
+            - $ref: '#/components/schemas/ClaimBackendKeyStatus'
+            - type: 'null'
+          description: Whether the key is in place; never the key.
+        plugin:
+          type:
+            - object
+            - 'null'
+          description: An external plugin’s approval state (state approved, unapproved or changed).
+        next_steps:
+          type: array
+          items:
+            type: string
+    ClaimBackendChange:
+      type: object
+      required:
+        - change
+      properties:
+        change:
+          type: string
+          enum:
+            - created
+            - updated
+            - unchanged
+            - removed
+            - absent
+        id:
+          type: string
+        configuration:
+          type: string
+        namespace:
+          type: string
+        source:
+          type: string
+    ClaimBackendTestReport:
+      type: object
+      required:
+        - configuration
+        - kind
+        - ok
+        - reachable
+      properties:
+        configuration:
+          type: string
+        kind:
+          type: string
+          enum:
+            - local
+            - git_ref
+            - external
+            - upstash_redis
+        ok:
+          type: boolean
+        reachable:
+          type: boolean
+        key_present:
+          type: boolean
+          description: Only for a configuration with a credential.
+        error:
+          type: string
+        next_steps:
+          type: array
+          items:
+            type: string
+    ClaimBackendKeyWrite:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+      properties:
+        action:
+          type: string
+          enum:
+            - generate
+            - import
+        key:
+          type: string
+          writeOnly: true
+          description: 'With import: the key another machine exported (32 bytes of base64url).'
+    ClaimNamespaceBindingWrite:
+      type: object
+      additionalProperties: false
+      required:
+        - configuration
+      properties:
+        configuration:
+          type: string
+    ClaimSourceBindingWrite:
+      type: object
+      additionalProperties: false
+      description: Exactly one of configuration or like.
+      properties:
+        configuration:
+          type: string
+        like:
+          type: string
+          description: Another bound source whose configuration to use.

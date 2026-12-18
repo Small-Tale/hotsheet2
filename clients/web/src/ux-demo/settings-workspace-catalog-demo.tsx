@@ -5,6 +5,7 @@ import { draftFromDevelopmentReport } from '../components/development-strategy-s
 import { SettingsWorkspace } from '../components/settings-workspace';
 import { ticketGuidanceRows } from '../ticket-guidance';
 import { automationSettingsWorkspaceFixture } from './automation-settings-demo';
+import { claimBackendSettingsWorkspaceFixture } from './claim-backend-settings-demo';
 import type { DemoModule } from './demo-module';
 import { DEMO_DEVELOPMENT_REPORT } from './development-strategy-settings-demo';
 import { featureSettingsWorkspaceFixture } from './feature-settings-demo';
@@ -102,6 +103,7 @@ export function SettingsWorkspaceDemo() {
         orchestration={orchestrationSettingsWorkspaceFixture()}
         milestones={milestoneSettingsWorkspaceFixture()}
         automation={automationSettingsWorkspaceFixture()}
+        claimBackends={claimBackendSettingsWorkspaceFixture()}
         groups={ticketGroupSettingsWorkspaceFixture()}
         notifications={notificationSettingsWorkspaceFixture()}
         devices={remoteDevicesSettingsWorkspaceFixture()}

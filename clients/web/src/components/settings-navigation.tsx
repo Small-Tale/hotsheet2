@@ -21,6 +21,7 @@ import {
   Folders,
   GitBranch,
   Keyboard,
+  Lock,
   MemoryStick,
   MonitorSmartphone,
   ShieldCheck,
@@ -51,6 +52,7 @@ export type SettingsCategory =
   | 'terminals'
   | 'permissions'
   | 'development-strategy'
+  | 'claim-backends'
   | 'general'
   | 'accounts'
   | 'notifications'
@@ -83,6 +85,8 @@ const projectCategories = [
   { id: 'terminals', label: 'Terminals', icon: TerminalSquare, iconName: 'terminal-square' },
   { id: 'permissions', label: 'Permissions', icon: ShieldCheck, iconName: 'shield-check' },
   { id: 'development-strategy', label: 'Development workflow', icon: GitBranch, iconName: 'git-branch' },
+  // Where resource and ticket claims are kept, for this project and this machine (HS2-VXGJTD).
+  { id: 'claim-backends', label: 'Claim backends', icon: Lock, iconName: 'lock' },
 ] as const;
 
 const appCategories = [
@@ -174,6 +178,10 @@ export const SETTINGS_STORAGE: Record<SettingsCategory, readonly SettingsStorage
       control: 'Integration default and allowed modes',
       server: '/checkouts/{project}/integration-strategies',
     },
+  ],
+  // HS2-VXGJTD: both scopes through the checkout route; a write names its scope.
+  'claim-backends': [
+    { control: 'Claim backend configurations and bindings', server: '/checkouts/{project}/resource-claim-backends' },
   ],
   general: [
     { control: 'Theme', browser: 'hotsheet.theme' },

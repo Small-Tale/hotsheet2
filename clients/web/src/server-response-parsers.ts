@@ -139,6 +139,16 @@ import type {
 } from './api';
 import { checkoutReplySchema, checkoutSchema, type CurrentCheckout } from './checkout-response-schema';
 import { checkoutTicketCountsSchema } from './checkout-ticket-counts-schema';
+import {
+  type ClaimBackendChange,
+  claimBackendChangeSchema,
+  type ClaimBackendList,
+  claimBackendListSchema,
+  type ClaimBackendTestReport,
+  claimBackendTestReportSchema,
+  type ClaimBackendWriteResult,
+  claimBackendWriteResultSchema,
+} from './claim-backends-response-schema';
 import { isCommandDeliveryFailure } from './command-schedules';
 import type { CompatibilityRange, ServerCompatibility } from './compatibility';
 import {
@@ -218,6 +228,24 @@ export const parseStringList: ResponseParser<string[]> = (value) =>
 export const parseIntegrationStrategyReport: ResponseParser<IntegrationStrategyReport> = (value) => {
   const parsed = integrationStrategyReportSchema.safeParse(value);
   return parsed.success ? parsed.data : invalid('integration strategies');
+};
+
+/** Project Settings › Claim backends (HS2-VXGJTD): configurations and bindings by scope. */
+export const parseClaimBackendList: ResponseParser<ClaimBackendList> = (value) => {
+  const parsed = claimBackendListSchema.safeParse(value);
+  return parsed.success ? parsed.data : invalid('claim backends');
+};
+export const parseClaimBackendTestReport: ResponseParser<ClaimBackendTestReport> = (value) => {
+  const parsed = claimBackendTestReportSchema.safeParse(value);
+  return parsed.success ? parsed.data : invalid('claim backend test');
+};
+export const parseClaimBackendChange: ResponseParser<ClaimBackendChange> = (value) => {
+  const parsed = claimBackendChangeSchema.safeParse(value);
+  return parsed.success ? parsed.data : invalid('claim backend change');
+};
+export const parseClaimBackendWriteResult: ResponseParser<ClaimBackendWriteResult> = (value) => {
+  const parsed = claimBackendWriteResultSchema.safeParse(value);
+  return parsed.success ? parsed.data : invalid('claim backend');
 };
 
 /** Shared development policy with resolved provenance (HS2-NBDXPW). */

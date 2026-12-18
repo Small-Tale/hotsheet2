@@ -4,6 +4,7 @@ import { Row } from '@kerfjs/ui/row';
 import { FolderPlus, Plus } from 'lucide';
 
 import { AUTOMATION_ACTIONS } from '../interaction-attrs/automation';
+import { CLAIM_BACKEND_ACTIONS } from '../interaction-attrs/claim-backends';
 import { COMMANDS_AND_AI_ACTIONS } from '../interaction-attrs/commands-and-ai';
 import { MILESTONE_ACTIONS } from '../interaction-attrs/milestones';
 import { TICKET_GROUP_SETTINGS_ACTIONS } from '../interaction-attrs/ticket-groups';
@@ -34,6 +35,8 @@ export type TicketViewActionSpec =
   /** Settings › Automation: add a rule (HS2-Q60S9A); `compact` shortens the label to "Rule…". */
   | { kind: 'new-automation-rule'; size?: 'default' | 'compact' }
   | { kind: 'add-tag-guidance'; size?: 'default' | 'compact' }
+  /** Settings › Claim backends: add a configuration (HS2-VXGJTD); `compact` shortens it to "Backend…". */
+  | { kind: 'add-claim-backend'; size?: 'default' | 'compact' }
   /** Settings → Commands: add a command group, then add a command (HS2-YKB7HS). `compact` (the
    * narrow page header) uses small pills with shorter "Group…" and "Command…" labels. `ready: false`
    * disables both until the project's command settings have loaded (HS2-A6K8D5). */
@@ -89,6 +92,18 @@ export function TicketViewAction({ action }: { action: TicketViewActionSpec }) {
           icon={<LucideIcon size="s" icon={Plus} name="plus" />}
         >
           {action.size === 'compact' ? 'Rule…' : 'New Rule…'}
+        </Button>
+      );
+    case 'add-claim-backend':
+      return (
+        <Button
+          tone="brand"
+          shape="pill"
+          size={action.size}
+          action={CLAIM_BACKEND_ACTIONS.addClaimBackend.value}
+          icon={<LucideIcon size="s" icon={Plus} name="plus" />}
+        >
+          {action.size === 'compact' ? 'Backend…' : 'Add Backend…'}
         </Button>
       );
     case 'add-tag-guidance':

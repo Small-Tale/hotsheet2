@@ -3,6 +3,7 @@ import { isTicketCollectionRead, responseChangeCursor, ticketReadCursors } from 
 import { CHANGE_POLL_DEFAULT_TIMEOUT_MS, type ChangeEventKind, changePollPath } from './change-stream-protocol';
 import type { CheckoutTicketCounts } from './checkout-ticket-counts-schema';
 import { ciClearQuery } from './ci-runs';
+import type { ClaimBackendScopeName, ClaimBackendWrite } from './claim-backends-response-schema';
 import {
   type CommandDeliveryFailure,
   parseSchedulePreview,
@@ -62,6 +63,10 @@ import {
   parseCheckoutTicketPageWith,
   parseCheckoutTicketRowsPage,
   parseCheckoutTicketRowsPageWith,
+  parseClaimBackendChange,
+  parseClaimBackendList,
+  parseClaimBackendTestReport,
+  parseClaimBackendWriteResult,
   parseClientNotification,
   parseClientNotifications,
   parseCodeReview,
@@ -2405,6 +2410,12 @@ export function parseAdmissionRefusal(value: unknown): AdmissionRefusalDetail | 
 /** The longest the hosted capacity long poll holds (the server caps it at eight seconds, HS2-P5GTSW). */
 export const MACHINE_CAPACITY_WAIT_MS = 8_000;
 
+/** `/checkouts/{id}/resource-claim-backends{suffix}`, with `?scope=` for a write (HS2-VXGJTD). */
+function claimBackendsPath(checkoutId: string, suffix = '', scope?: ClaimBackendScopeName): string {
+  const path = `/checkouts/${encodeURIComponent(checkoutId)}/resource-claim-backends${suffix}`;
+  return scope ? `${path}?scope=${scope}` : path;
+}
+
 export class ApiHttpError extends Error {
   constructor(
     message: string,
@@ -4237,6 +4248,83 @@ export class Api {
     });
   deleteMilestone = (checkoutId: string, milestoneId: string) =>
     this.parsed(ignoreBody, checkoutMilestonesPath(checkoutId, milestoneId), { method: 'DELETE' });
+  /** Project Settings › Claim backends (HS2-VXGJTD): both scopes' configurations and bindings. */
+  claimBackends = (checkoutId: string) => this.parsed(parseClaimBackendList, claimBackendsPath(checkoutId));
+  /** Add or update a configuration in `scope` (`resource backend add`). */
+  putClaimBackend = (checkoutId: string, scope: ClaimBackendScopeName, id: string, write: ClaimBackendWrite) =>
+    this.parsed(
+      parseClaimBackendWriteResult,
+      claimBackendsPath(checkoutId, `/configurations/${encodeURIComponent(id)}`, scope),
+      {
+        method: 'PUT',
+        body: JSON.stringify(write),
+      },
+    );
+  removeClaimBackend = (checkoutId: string, scope: ClaimBackendScopeName, id: string) =>
+    this.parsed(
+      parseClaimBackendChange,
+      claimBackendsPath(checkoutId, `/configurations/${encodeURIComponent(id)}`, scope),
+      {
+        method: 'DELETE',
+      },
+    );
+  testClaimBackend = (checkoutId: string, id: string) =>
+    this.parsed(
+      parseClaimBackendTestReport,
+      claimBackendsPath(checkoutId, `/configurations/${encodeURIComponent(id)}/test`),
+      {
+        method: 'POST',
+      },
+    );
+  /** Generate the key, or import one exported elsewhere; no answer ever carries a key. */
+  claimBackendKey = (checkoutId: string, id: string, key?: string) =>
+    this.parsed(
+      parseClaimBackendChange,
+      claimBackendsPath(checkoutId, `/configurations/${encodeURIComponent(id)}/key`),
+      {
+        method: 'POST',
+        body: JSON.stringify(key === undefined ? { action: 'generate' } : { action: 'import', key }),
+      },
+    );
+  bindClaimNamespace = (checkoutId: string, scope: ClaimBackendScopeName, namespace: string, configuration: string) =>
+    this.parsed(
+      parseClaimBackendChange,
+      claimBackendsPath(checkoutId, `/namespaces/${encodeURIComponent(namespace)}`, scope),
+      {
+        method: 'PUT',
+        body: JSON.stringify({ configuration }),
+      },
+    );
+  unbindClaimNamespace = (checkoutId: string, scope: ClaimBackendScopeName, namespace: string) =>
+    this.parsed(
+      parseClaimBackendChange,
+      claimBackendsPath(checkoutId, `/namespaces/${encodeURIComponent(namespace)}`, scope),
+      {
+        method: 'DELETE',
+      },
+    );
+  bindClaimSource = (
+    checkoutId: string,
+    scope: ClaimBackendScopeName,
+    source: string,
+    target: { configuration: string } | { like: string },
+  ) =>
+    this.parsed(
+      parseClaimBackendChange,
+      claimBackendsPath(checkoutId, `/sources/${encodeURIComponent(source)}`, scope),
+      {
+        method: 'PUT',
+        body: JSON.stringify(target),
+      },
+    );
+  unbindClaimSource = (checkoutId: string, scope: ClaimBackendScopeName, source: string) =>
+    this.parsed(
+      parseClaimBackendChange,
+      claimBackendsPath(checkoutId, `/sources/${encodeURIComponent(source)}`, scope),
+      {
+        method: 'DELETE',
+      },
+    );
   timeZoneSettings = (checkoutId: string) =>
     this.parsed(parseTimeZoneSettings, `/checkouts/${encodeURIComponent(checkoutId)}/time-zone-settings`);
   saveTimeZoneSettings = (checkoutId: string, timeZone: string) =>

@@ -25,6 +25,8 @@ import { demoModule as bootFailureScreen } from './boot-failure-screen-demo';
 import { demoModule as bulkTicketDialog } from './bulk-ticket-dialog-demo';
 import { demoModule as changeEvidenceDialog } from './change-evidence-dialog-demo';
 import { demoModule as choiceCard } from './choice-card-demo';
+import { demoModule as claimBackendDialog } from './claim-backend-dialog-demo';
+import { demoModule as claimBackendSettings } from './claim-backend-settings-demo';
 import { demoModule as clientUpdateNoticeBanner } from './client-update-notice-banner-demo';
 import { demoModule as codexHooksNoticeBanner } from './codex-hooks-notice-banner-demo';
 import { demoModule as codexInstructionBudgetBanner } from './codex-instruction-budget-banner-demo';
@@ -362,6 +364,8 @@ export const demoModules: readonly DemoModule[] = [
   ticketGroupOperationBanner,
   automationSettings,
   automationRuleDialog,
+  claimBackendSettings,
+  claimBackendDialog,
   ticketGuidanceSettings,
   ticketGuidanceDialog,
   confidenceBadge,

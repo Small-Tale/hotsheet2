@@ -80,6 +80,8 @@ export const PEER_GATEWAY_PREFIXES = [
   'remote-identity',
   'remotes',
   'resolve',
+  // HS2-VXGJTD: claim backend configurations, behind the same paired-session auth as `resource-claims`.
+  'resource-claim-backends',
   'resource-claim-token',
   'resource-claims',
   // HS2-MMEADV: the shared real-time channels (HS2-78H260) ride the same relay as `ws`.

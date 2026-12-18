@@ -264,17 +264,17 @@ graphical client.
 
 ## 36.9 Status
 
-| Part                                                                                             | Status                                                                                      | Ticket     |
-| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | ---------- |
-| Backend contract, error model, codecs, local machine backend                                     | Shipped                                                                                     | HS2-H3WPPY |
-| CLI, MCP, and server surfaces with token-only renew and release (§36.10 to §36.12)               | Shipped for machine-scoped namespaces on the local backend                                  | HS2-FMHH9Y |
-| Backend configurations, namespace and data-source binding, offline policy, credential-store keys | Shipped in the CLI and library (§36.13). Server and web settings are tracked by HS2-VXGJTD. | HS2-JJWESD |
-| Git-ref backend; exact ticket claims of a bound Git store through it                             | Shipped (§36.14)                                                                            | HS2-WJF0D8 |
-| Provisional and lost ticket claims on the wire and in the web client                             | Shipped (§36.14)                                                                            | HS2-ZR8B4N |
-| AI guidance for the acquire-and-hand-off pattern                                                 | Shipped in the bundled skills (§36.11).                                                     | HS2-SHDW2Q |
-| Holder fields and per-configuration keys                                                         | Shipped (§36.15).                                                                           | HS2-EWGPTZ |
-| External claim-backend plugins                                                                   | Shipped (§36.16).                                                                           | HS2-322ZSZ |
-| Upstash Redis REST backend                                                                       | Shipped (§36.17). Live database verification remains open.                                  | HS2-K9J1RK |
+| Part                                                                                             | Status                                                                                                    | Ticket     |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ---------- |
+| Backend contract, error model, codecs, local machine backend                                     | Shipped                                                                                                   | HS2-H3WPPY |
+| CLI, MCP, and server surfaces with token-only renew and release (§36.10 to §36.12)               | Shipped for machine-scoped namespaces on the local backend                                                | HS2-FMHH9Y |
+| Backend configurations, namespace and data-source binding, offline policy, credential-store keys | Shipped in the CLI and library (§36.13); server routes and Project Settings › Claim backends (HS2-VXGJTD) | HS2-JJWESD |
+| Git-ref backend; exact ticket claims of a bound Git store through it                             | Shipped (§36.14)                                                                                          | HS2-WJF0D8 |
+| Provisional and lost ticket claims on the wire and in the web client                             | Shipped (§36.14)                                                                                          | HS2-ZR8B4N |
+| AI guidance for the acquire-and-hand-off pattern                                                 | Shipped in the bundled skills (§36.11).                                                                   | HS2-SHDW2Q |
+| Holder fields and per-configuration keys                                                         | Shipped (§36.15).                                                                                         | HS2-EWGPTZ |
+| External claim-backend plugins                                                                   | Shipped (§36.16).                                                                                         | HS2-322ZSZ |
+| Upstash Redis REST backend                                                                       | Shipped (§36.17). Live database verification remains open.                                                | HS2-K9J1RK |
 
 The first consumer outside tickets is the machine-wide `browser-engines` pool that caps local
 Playwright WebKit browsers (HS2-M6TZB5,
@@ -504,9 +504,43 @@ and `list` report the namespace's `configuration` and `offline` policy.
 `hotsheet_resource_claims` adds `resolve(home, project, namespace) -> ResolvedBackend`
 (`backend`, `configuration`, `binding_scope`, `offline`), `offline_policy(home,
 project, namespace)`, `CredentialKeyProvider` over any `SecretStore`, `generate_key`,
-`import_key`, `export_key`, and `test_configuration`. HS2-VXGJTD tracks exposing backend
-configurations through server routes and web settings. Tests inject an in-memory
-`SecretStore` and run with `HOTSHEET_NATIVE_SECRETS=deny`.
+`import_key`, `export_key`, and `test_configuration`. `hotsheet_resource_claims::admin::BackendAdmin`
+is the one workflow behind every command above (list, add, remove, test, keys, secrets, and
+namespace and source bindings, with the project registry's store commit); the CLI and the server
+routes below both call it (HS2-VXGJTD). Tests inject an in-memory `SecretStore` and run with
+`HOTSHEET_NATIVE_SECRETS=deny`.
+
+**Server routes and web settings (HS2-VXGJTD).** `/resource-claim-backends/...` serves the
+machine scope and `/checkouts/{reference}/resource-claim-backends/...` adds the checkout's project
+registry (the checkout root is the project). Both sit behind the server's ordinary
+authentication, like every other settings route.
+
+| Route                                     | Effect                                                                               |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| `GET …`                                   | `backend list` (both scopes on a checkout route, plus the checkout's sources)        |
+| `PUT` / `DELETE …/configurations/{id}`    | `backend add` / `backend remove`                                                     |
+| `POST …/configurations/{id}/test`         | `backend test` (the report, `ok` false with next steps rather than an error)         |
+| `POST …/configurations/{id}/key`          | `backend key --generate` (`{"action":"generate"}`) or `--import` (`"import"`, `key`) |
+| `PUT` / `DELETE …/namespaces/{namespace}` | `namespace bind` / `unbind`                                                          |
+| `PUT` / `DELETE …/sources/{source}`       | `source bind --backend` (`configuration`) or `--like` (`like`) / `unbind`            |
+
+A checkout route's write goes to the project unless `?scope=machine`; the machine route
+accepts only the machine scope. No route returns key material: export answers `unsupported` and
+names the CLI command, an imported key is never echoed, and the test reports only whether a key
+is present. A request never approves an external plugin's code: adding an `external`
+configuration over HTTP requires `hotsheet-cli resource plugin trust <id>` first and otherwise
+answers `plugin_not_approved` (409). Upstash and plugin secrets stay on the CLI's
+`backend secret`. HS2-SFJXRE holds the decision on moving export, secret entry, or plugin trust to
+the web; HS2-DJY6D4 tracks project-scoped namespaces in the `/resource-claims` and MCP claim
+routes.
+
+**Project Settings › Claim backends** shows this project's and this machine's backends, each
+with its kind, settings, offline policy, key account and bindings, and every namespace and source
+binding. A backend's "…" menu has Test Backend, Generate Key and Import Key… (for a configuration
+with a key), and Remove Backend… (confirmed). A binding's menu has Unbind. Add Backend… in the
+settings heading, and Bind Namespace… and Bind Source… under the bindings, open a dialog that
+writes only on submit; Bind Source offers the checkout's sources (a Git store's shared
+`store:<instanceId>` first) and "Same Backend As" another bound source.
 
 ## 36.14 The Git-ref backend and ticket claims across machines (HS2-WJF0D8)
 

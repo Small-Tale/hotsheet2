@@ -23,6 +23,8 @@ export interface SettingsSurfaceDependencies {
   automation?: (current: Project) => Props['automation'];
   /** Project Settings › Ticket guidance (HS2-6HNKGA). */
   ticketGuidance?: (current: Project) => Props['ticketGuidance'];
+  /** Project Settings › Claim backends (HS2-VXGJTD). */
+  claimBackends?: (current: Project) => Props['claimBackends'];
   defaultProviders: Readable<Record<string, ProjectTicketSources | undefined>>;
   providerConnections: Readable<readonly ProviderConnection[]>;
   providerSettingsError: Readable<Props['sources']['error']>;
@@ -113,6 +115,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
     milestoneSettings,
     automation,
     ticketGuidance,
+    claimBackends,
     defaultProviders,
     providerConnections,
     providerSettingsError,
@@ -215,6 +218,7 @@ export function createSettingsSurface(dependencies: SettingsSurfaceDependencies)
         milestones={settingsCategory() === 'milestones' ? milestoneSettings?.(current) : undefined}
         automation={settingsCategory() === 'automation' ? automation?.(current) : undefined}
         ticketGuidance={settingsCategory() === 'ticket-guidance' ? ticketGuidance?.(current) : undefined}
+        claimBackends={settingsCategory() === 'claim-backends' ? claimBackends?.(current) : undefined}
         accounts={{
           accounts: providerAccounts.value,
           error: providerAccountsError.value,

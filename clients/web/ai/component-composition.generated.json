@@ -1723,6 +1723,138 @@
       }
     },
     {
+      "key": "hotsheet-web:claim-backend-dialog",
+      "package": "hotsheet-web",
+      "id": "claim-backend-dialog",
+      "name": "ClaimBackendDialog",
+      "kind": "component",
+      "purpose": "Project Settings › Claim backends' dialog: Add Backend, Bind Namespace, Bind Source (a backend or the same backend as another source) and Import Key, writing only on submit (HS2-VXGJTD).",
+      "publicExports": [
+        {
+          "name": "ClaimBackendDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/claim-backend-dialog.tsx",
+        "src/features/claim-backend-settings.ts",
+        "src/claim-backends-model.ts"
+      ],
+      "source": "src/components/claim-backend-dialog.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/claim-backend-dialog.tsx",
+        "composition": "src/components/claim-backend-dialog.tsx"
+      }
+    },
+    {
+      "key": "hotsheet-web:claim-backend-settings",
+      "package": "hotsheet-web",
+      "id": "claim-backend-settings",
+      "name": "ClaimBackendSettings",
+      "kind": "component",
+      "purpose": "Project Settings › Claim backends: the claim backend configurations of this project and this machine and their namespace and source bindings, with Test Backend, Generate Key, Import Key… and Remove Backend… in each backend's menu and Unbind in each binding's menu; no key is ever shown (HS2-VXGJTD).",
+      "publicExports": [
+        {
+          "name": "ClaimBackendSettings"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/claim-backend-settings.tsx",
+        "src/components/claim-backend-settings-interactions.ts",
+        "src/features/claim-backend-settings.ts"
+      ],
+      "source": "src/components/claim-backend-settings.tsx",
+      "parents": {
+        "mode": "any",
+        "entries": []
+      },
+      "contexts": [
+        "application-ui"
+      ],
+      "zones": [],
+      "children": {
+        "mode": "any",
+        "concepts": [],
+        "requiredConcepts": []
+      },
+      "state": [],
+      "wiring": {
+        "required": false,
+        "helpers": [],
+        "obligations": []
+      },
+      "responsive": {
+        "owner": "not-applicable",
+        "behaviors": []
+      },
+      "layout": {
+        "roles": [
+          "controls"
+        ],
+        "geometry": {
+          "margin": "none",
+          "border": "child",
+          "padding": "child"
+        }
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/claim-backend-settings.tsx",
+        "composition": "src/components/claim-backend-settings.tsx"
+      }
+    },
+    {
       "key": "hotsheet-web:client-update-notice-banner",
       "package": "hotsheet-web",
       "id": "client-update-notice-banner",

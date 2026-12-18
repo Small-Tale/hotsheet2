@@ -11948,6 +11948,144 @@
       }
     },
     {
+      "id": "claim-backend-settings",
+      "name": "ClaimBackendSettings",
+      "kind": "component",
+      "purpose": "Project Settings \u203a Claim backends: the claim backend configurations of this project and this machine and their namespace and source bindings, with Test Backend, Generate Key, Import Key\u2026 and Remove Backend\u2026 in each backend's menu and Unbind in each binding's menu; no key is ever shown (HS2-VXGJTD).",
+      "source": "src/components/claim-backend-settings.tsx",
+      "publicExports": [
+        {
+          "name": "ClaimBackendSettings"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/claim-backend-settings.tsx",
+        "src/components/claim-backend-settings-interactions.ts",
+        "src/features/claim-backend-settings.ts"
+      ],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/claim-backend-settings.tsx",
+        "composition": "src/components/claim-backend-settings.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "Hot Sheet needs Project Settings for the claim backends of this project and this machine and their bindings."
+        ],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific ClaimBackendSettings behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
+      "id": "claim-backend-dialog",
+      "name": "ClaimBackendDialog",
+      "kind": "component",
+      "purpose": "Project Settings \u203a Claim backends' dialog: Add Backend, Bind Namespace, Bind Source (a backend or the same backend as another source) and Import Key, writing only on submit (HS2-VXGJTD).",
+      "source": "src/components/claim-backend-dialog.tsx",
+      "publicExports": [
+        {
+          "name": "ClaimBackendDialog"
+        }
+      ],
+      "sourceLinks": [
+        "src/components/claim-backend-dialog.tsx",
+        "src/features/claim-backend-settings.ts",
+        "src/claim-backends-model.ts"
+      ],
+      "composition": {
+        "parents": {
+          "mode": "any",
+          "entries": []
+        },
+        "contexts": ["application-ui"],
+        "zones": [],
+        "children": {
+          "mode": "any",
+          "concepts": [],
+          "requiredConcepts": []
+        },
+        "state": [],
+        "wiring": {
+          "required": false,
+          "helpers": [],
+          "obligations": []
+        },
+        "responsive": {
+          "owner": "not-applicable",
+          "behaviors": []
+        },
+        "layout": {
+          "roles": ["controls"],
+          "geometry": {
+            "margin": "none",
+            "border": "child",
+            "padding": "child"
+          }
+        }
+      },
+      "boundaries": {
+        "rootClass": null,
+        "publicClasses": [],
+        "publicTokens": [],
+        "placeableClasses": []
+      },
+      "accessibility": {
+        "obligations": []
+      },
+      "diagnostics": [],
+      "provenance": {
+        "selection": "src/components/claim-backend-dialog.tsx",
+        "composition": "src/components/claim-backend-dialog.tsx"
+      },
+      "selection": {
+        "useWhen": [
+          "Hot Sheet needs to add a claim backend, bind a namespace or source, or import a key in Project Settings."
+        ],
+        "avoidWhen": ["The interaction does not need Hot Sheet's domain-specific ClaimBackendDialog behavior."],
+        "documentation": "../../docs/ux-components.md"
+      }
+    },
+    {
       "id": "registered-projects-settings",
       "name": "RegisteredProjectsSettings",
       "kind": "component",

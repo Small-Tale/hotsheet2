@@ -3150,6 +3150,62 @@ pub fn app(state: AppState) -> Router {
             "/resource-claims/{namespace}/{resource}/release",
             post(routes::resource_claims::write),
         )
+        // HS2-VXGJTD: claim backend configurations and bindings (docs/36 §36.13), the
+        // machine scope; the checkout family below adds a project's registry.
+        .route(
+            "/resource-claim-backends",
+            get(routes::resource_claim_backends::list_machine_claim_backends),
+        )
+        .route(
+            "/resource-claim-backends/configurations/{id}",
+            axum::routing::put(routes::resource_claim_backends::put_machine_claim_backend)
+                .delete(routes::resource_claim_backends::delete_machine_claim_backend),
+        )
+        .route(
+            "/resource-claim-backends/configurations/{id}/test",
+            post(routes::resource_claim_backends::test_machine_claim_backend),
+        )
+        .route(
+            "/resource-claim-backends/configurations/{id}/key",
+            post(routes::resource_claim_backends::machine_claim_backend_key),
+        )
+        .route(
+            "/resource-claim-backends/namespaces/{namespace}",
+            axum::routing::put(routes::resource_claim_backends::bind_machine_claim_namespace)
+                .delete(routes::resource_claim_backends::unbind_machine_claim_namespace),
+        )
+        .route(
+            "/resource-claim-backends/sources/{source}",
+            axum::routing::put(routes::resource_claim_backends::bind_machine_claim_source)
+                .delete(routes::resource_claim_backends::unbind_machine_claim_source),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claim-backends",
+            get(routes::resource_claim_backends::list_checkout_claim_backends),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claim-backends/configurations/{id}",
+            axum::routing::put(routes::resource_claim_backends::put_checkout_claim_backend)
+                .delete(routes::resource_claim_backends::delete_checkout_claim_backend),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claim-backends/configurations/{id}/test",
+            post(routes::resource_claim_backends::test_checkout_claim_backend),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claim-backends/configurations/{id}/key",
+            post(routes::resource_claim_backends::checkout_claim_backend_key),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claim-backends/namespaces/{namespace}",
+            axum::routing::put(routes::resource_claim_backends::bind_checkout_claim_namespace)
+                .delete(routes::resource_claim_backends::unbind_checkout_claim_namespace),
+        )
+        .route(
+            "/checkouts/{reference}/resource-claim-backends/sources/{source}",
+            axum::routing::put(routes::resource_claim_backends::bind_checkout_claim_source)
+                .delete(routes::resource_claim_backends::unbind_checkout_claim_source),
+        )
         // A client may supervise this process but never owns it: restart is accepted only
         // after mutation admission closes and all server-owned work is proven quiescent.
         .route("/lifecycle/quiescence", get(lifecycle_quiescence))

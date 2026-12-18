@@ -95,6 +95,7 @@ import { AttachmentRepairDialog } from '../components/attachment-repair-dialog';
 import { wireAutomationSettings } from '../components/automation-settings-interactions';
 import { type BulkTicketDialogState } from '../components/bulk-ticket-dialog';
 import { DEFAULT_TICKET_CATEGORIES } from '../components/category-presentation';
+import { wireClaimBackendSettings } from '../components/claim-backend-settings-interactions';
 import type { ConfidenceCalibrationState } from '../components/confidence-calibration';
 import {
   allowanceReason,
@@ -219,6 +220,7 @@ import { createAutomaticTicketGrouping } from '../features/automatic-ticket-grou
 import { createAutomationRulesSettings } from '../features/automation-rules-settings';
 import { createBoardColumnPaging } from '../features/board-column-paging';
 import { createBrowserGrants } from '../features/browser-grants';
+import { createClaimBackendSettings } from '../features/claim-backend-settings';
 import { createClaimClockController } from '../features/claim-clock';
 import { createCommandSchedulesController } from '../features/command-schedules';
 import { createCommandsController } from '../features/commands';
@@ -4583,7 +4585,9 @@ export async function startHotSheetWebClient(
                         ? ticketGroupSettings.refresh(current)
                         : category === 'ticket-guidance'
                           ? ticketGuidance.refresh(current.id, settingsQuiet)
-                          : Promise.resolve(),
+                          : category === 'claim-backends'
+                            ? claimBackends.refresh(current)
+                            : Promise.resolve(),
       // A warm project restores its cached AI tool inventory at activation; only a cold project (or the
       // open AI settings page, which wants an authoritative answer) loads it here (HS2-AZZ9TF).
       aiRefresh =
@@ -7472,6 +7476,14 @@ export async function startHotSheetWebClient(
       publication: milestoneRegistry.listing(current.id)?.registrySync,
       operationError: milestoneWorkspace.operationError.value,
     }),
+    claimBackends: (current) => ({
+      ...claimBackends.view(current.id),
+      dialog: {
+        state: claimBackends.dialog.value?.projectId === current.id ? claimBackends.dialog.value : undefined,
+        list: claimBackends.view(current.id).list,
+        compact: viewportMobile.value,
+      },
+    }),
     automation: (current) => ({
       ...automationRules.view(current.id),
       commands: automationCommandChoices(commandDefinitions.value),
@@ -8391,6 +8403,13 @@ export async function startHotSheetWebClient(
     refreshProject: (options) => refreshProject(options),
     showToast,
   });
+  // Project Settings › Claim backends (HS2-VXGJTD): both scopes' claim backends and bindings.
+  const claimBackends = createClaimBackendSettings<Project>({
+    project,
+    transport: (current) => new Api(current.apiPath, ''),
+    confirm: (options) => confirmation.request(options),
+    notify: showToast,
+  });
   // Project Settings › Automation (HS2-Q60S9A): the project's ordered automation rules.
   const automationRules = createAutomationRulesSettings<Project>({
     project,
@@ -9126,6 +9145,33 @@ export async function startHotSheetWebClient(
   const disposeToolbarVisibility = wireWorkspaceToolbarVisibility(appRoot);
   const disposeTicketSchedule = wireTicketSchedule(document.body, ticketSchedule);
   // Project Settings › Automation (HS2-Q60S9A): New Rule…, each rule's menu, and its dialog.
+  // Project Settings › Claim backends (HS2-VXGJTD): Add Backend…, the bindings' buttons, row menus, dialog.
+  const disposeClaimBackendSettings = wireClaimBackendSettings(document.body, {
+    open: claimBackends.open,
+    test: (id) => {
+      void claimBackends.test(id);
+    },
+    generateKey: (id) => {
+      void claimBackends.generateKey(id);
+    },
+    remove: (scope, id) => {
+      void claimBackends.remove(scope, id);
+    },
+    unbindNamespace: (scope, namespace) => {
+      void claimBackends.unbindNamespace(scope, namespace);
+    },
+    unbindSource: (scope, source) => {
+      void claimBackends.unbindSource(scope, source);
+    },
+    changeDraft: claimBackends.changeDraft,
+    submit: (form) => {
+      void claimBackends.submit(form);
+    },
+    cancel: claimBackends.cancel,
+    retry: () => {
+      void claimBackends.retry();
+    },
+  });
   const disposeAutomationSettings = wireAutomationSettings(document.body, {
     newRule: automationRules.openNew,
     toggle: (rule, enabled) => {
@@ -10026,6 +10072,7 @@ export async function startHotSheetWebClient(
     refreshTicketGroupSettings: (current?: Project) => ticketGroupSettings.refresh(current),
     refreshAutomationRules: (current?: Project) => automationRules.refresh(current),
     refreshTicketGuidance: (projectId: string) => ticketGuidance.refresh(projectId),
+    refreshClaimBackends: (current?: Project) => claimBackends.refresh(current),
     capturingShortcutId,
     saveAiDefaults,
     selectDefaultModel,
@@ -10622,6 +10669,8 @@ export async function startHotSheetWebClient(
       disposeSettingsSelection();
       disposeAutomationSettings();
       automationRules.reset();
+      disposeClaimBackendSettings();
+      claimBackends.reset();
       disposeTicketGuidanceSettings();
       ticketGuidance.clear();
       disposeMilestones();
