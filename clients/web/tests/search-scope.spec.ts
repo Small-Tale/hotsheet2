@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
+import { type FeatureSettingsView, featureSettingsView } from '../src/feature-areas';
 import { appRequests } from './app-requests';
 import { openMockedProject } from './open-mocked-project';
 import { phoneReaderViews, phoneTicketView } from './phone-stack';
@@ -81,7 +82,11 @@ function inScope(ticket: (typeof rows)[number], url: URL) {
 }
 
 /** Mock one project whose ticket endpoint scopes rows the way the server does, recording each search scope. */
-async function mockSearchProject(page: Page, views: Array<{ id: string; name: string; query: string }> = []) {
+async function mockSearchProject(
+  page: Page,
+  views: Array<{ id: string; name: string; query: string }> = [],
+  features?: FeatureSettingsView,
+) {
   const searches: string[] = [];
   await page.route(appRequests, async (route) => {
     const request = route.request(),
@@ -163,6 +168,12 @@ async function mockSearchProject(page: Page, views: Array<{ id: string; name: st
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  // Registered after the catch-all, so this route answers the feature read first.
+  if (features)
+    await page.route(
+      (url) => url.pathname.endsWith('/feature-settings'),
+      (route) => route.fulfill({ json: features }),
+    );
   await page.goto('/');
   await openMockedProject(page);
   await expect(page.locator('[data-ticket-slug="HS2-QUEUE1"]').first()).toBeVisible();
@@ -539,7 +550,13 @@ test('keeps the workspace title whole when a search changes it to a longer title
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
-  await mockSearchProject(page, [{ id: 'long-view', name: 'Release blockers for the spring launch', query: 'badge' }]);
+  // The 1280px overflow premise needs the five-mode header, so opt into the default-off experimental
+  // Workers view (HS2-06BG7M) explicitly (HS2-G658G7).
+  await mockSearchProject(
+    page,
+    [{ id: 'long-view', name: 'Release blockers for the spring launch', query: 'badge' }],
+    featureSettingsView({ 'workers-view': true }),
+  );
   const title = page.locator('#workspace-page-title'),
     utility = page.getByRole('group', { name: 'View Actions' }),
     more = page.getByRole('button', { name: 'More Workspace Controls' });
@@ -558,7 +575,7 @@ test('keeps the workspace title whole when a search changes it to a longer title
   await page.getByRole('searchbox', { name: 'Search tickets' }).fill('badge');
   await expect(title).toHaveText('Queue');
   await expect.poll(() => titleFits(page)).toBe(true);
-  // HS2-P9A21R: five workspace modes already overflow actions at 1280px. They remain reachable.
+  // HS2-P9A21R: five workspace modes (Workers opted in) already overflow actions at 1280px. They remain reachable.
   await expect(utility).toBeHidden();
   await expect(more).toBeVisible();
   await expectOverflowActions();
