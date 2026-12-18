@@ -12,6 +12,11 @@ import {
 } from '../api';
 import { changeMuxTarget, createChangePollMultiplexers } from '../change-poll-mux';
 import { createHandshakeGapReconciler, ticketReadCursors } from '../change-read-gap';
+import {
+  CHANGE_STREAM_HEARTBEAT_IDLE_MS,
+  CHANGE_STREAM_HEARTBEAT_INTERVAL_MS,
+  CHANGE_STREAM_HEARTBEAT_TYPE,
+} from '../change-stream-protocol';
 import { type ChangeStreamWorkerLike, createChangeStreamWorkerHost } from '../change-stream-worker-host';
 import { createChangeWebSocketMultiplexers } from '../change-ws-mux';
 import { noteHostClientBuild } from '../client-update-notice';
@@ -321,15 +326,16 @@ export const createBundledChangeStreamWorker = (): ChangeStreamWorkerLike | unde
       let stopped = false;
       const errors = new Set<(event: Event) => void>();
       shared.port.addEventListener('message', (event) => {
-        if ((event.data as { type?: unknown } | null)?.type === 'heartbeat') lastHeartbeat = Date.now();
+        if ((event.data as { type?: unknown } | null)?.type === CHANGE_STREAM_HEARTBEAT_TYPE)
+          lastHeartbeat = Date.now();
       });
       const heartbeat = globalThis.setInterval(() => {
-        if (Date.now() - lastHeartbeat > 90_000) {
+        if (Date.now() - lastHeartbeat > CHANGE_STREAM_HEARTBEAT_IDLE_MS) {
           for (const listener of errors) listener(new Event('error', { cancelable: true }));
           return;
         }
-        shared.port.postMessage({ type: 'heartbeat' });
-      }, 20_000);
+        shared.port.postMessage({ type: CHANGE_STREAM_HEARTBEAT_TYPE });
+      }, CHANGE_STREAM_HEARTBEAT_INTERVAL_MS);
       const terminate = () => {
         if (stopped) return;
         stopped = true;

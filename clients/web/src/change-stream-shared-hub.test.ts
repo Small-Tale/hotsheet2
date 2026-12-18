@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { CHANGE_STREAM_HEARTBEAT_IDLE_MS, CHANGE_STREAM_HEARTBEAT_TYPE } from './change-stream-protocol';
 import { createChangeStreamSharedHub } from './change-stream-shared-hub';
 import { CHANGE_STREAM_WORKER_PROTOCOL } from './change-stream-worker-protocol';
 import type { ProjectChangeTransportOptions } from './project-change-poll';
@@ -152,6 +153,32 @@ describe('SharedWorker change-stream port hub', () => {
     hub.sweep();
     expect(runs[1].signal.aborted).toBe(true);
     expect(b.closed).toBe(true);
+    expect(hub.portCount()).toBe(0);
+  });
+
+  it('echoes heartbeats and sweeps a port only once it is silent past the shared default window (HS2-0WJ4W6)', () => {
+    let now = 0;
+    const hub = createChangeStreamSharedHub({ now: () => now });
+    const port = new FakePort();
+    hub.connect(port);
+    now = 50_000;
+    port.incoming({ type: CHANGE_STREAM_HEARTBEAT_TYPE });
+    expect(port.sent).toEqual([{ type: CHANGE_STREAM_HEARTBEAT_TYPE }]);
+    // The heartbeat refreshed liveness: exactly the window later the port stays.
+    now = 50_000 + CHANGE_STREAM_HEARTBEAT_IDLE_MS;
+    hub.sweep();
+    expect(port.closed).toBe(false);
+    expect(hub.portCount()).toBe(1);
+    now += 1;
+    hub.sweep();
+    expect(port.closed).toBe(true);
+    expect(hub.portCount()).toBe(0);
+    // A sweep after disposal does nothing more, and a fresh connection is tracked again.
+    hub.sweep();
+    const next = new FakePort();
+    hub.connect(next);
+    expect(hub.portCount()).toBe(1);
+    next.incoming({ type: 'dispose' });
     expect(hub.portCount()).toBe(0);
   });
 

@@ -87,3 +87,13 @@ export const CHANGE_EVENT_KINDS = [
 ] as const;
 /** A change-event kind named by the contract. */
 export type ChangeEventKind = (typeof CHANGE_EVENT_KINDS)[number];
+
+/** Message type the page and SharedWorker exchange to prove each other alive (HS2-0WJ4W6). */
+export const CHANGE_STREAM_HEARTBEAT_TYPE = 'heartbeat';
+/** How often a page pings its SharedWorker (HS2-0WJ4W6). */
+export const CHANGE_STREAM_HEARTBEAT_INTERVAL_MS = 20_000;
+/**
+ * How long either side waits past the last heartbeat before treating the other as gone (HS2-0WJ4W6).
+ * The page reports an error, and the worker's sweep disposes the port, only once the age exceeds it.
+ */
+export const CHANGE_STREAM_HEARTBEAT_IDLE_MS = 90_000;

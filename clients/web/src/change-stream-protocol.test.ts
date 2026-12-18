@@ -7,6 +7,9 @@ import {
   CHANGE_EVENT_KINDS,
   CHANGE_POLL_DEFAULT_TIMEOUT_MS,
   CHANGE_POLL_MAX_TIMEOUT_MS,
+  CHANGE_STREAM_HEARTBEAT_IDLE_MS,
+  CHANGE_STREAM_HEARTBEAT_INTERVAL_MS,
+  CHANGE_STREAM_HEARTBEAT_TYPE,
   changePollPath,
 } from './change-stream-protocol';
 
@@ -39,4 +42,24 @@ describe('HS2-BMG3CP change-stream contract', () => {
     );
     expect(changePollPath('tab', 0, 0)).toBe('/ws/poll?timeout_ms=0&since=0&client=tab');
   });
+});
+
+describe('HS2-0WJ4W6 shared SharedWorker heartbeat defaults', () => {
+  it('keeps the wire type, page cadence and liveness window', () => {
+    expect(CHANGE_STREAM_HEARTBEAT_TYPE).toBe('heartbeat');
+    expect(CHANGE_STREAM_HEARTBEAT_INTERVAL_MS).toBe(20_000);
+    expect(CHANGE_STREAM_HEARTBEAT_IDLE_MS).toBe(90_000);
+    // Several pings fit inside one liveness window, so one late answer never lapses a live peer.
+    expect(CHANGE_STREAM_HEARTBEAT_IDLE_MS / CHANGE_STREAM_HEARTBEAT_INTERVAL_MS).toBeGreaterThanOrEqual(4);
+  });
+
+  it.each(['change-stream-shared-hub.ts', 'features/project-change-streams.ts'])(
+    '%s takes the heartbeat type and defaults from the protocol instead of literals',
+    (file) => {
+      const source = readFileSync(new URL(file, import.meta.url), 'utf8');
+      expect(source).toMatch(/from '\.{1,2}\/change-stream-protocol'/);
+      expect(source).not.toMatch(/['"]heartbeat['"]/);
+      expect(source).not.toMatch(/\b(?:20|90)_?000\b/);
+    },
+  );
 });

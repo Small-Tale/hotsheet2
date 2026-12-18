@@ -1,4 +1,5 @@
 import { createChangePollMultiplexers } from './change-poll-mux';
+import { CHANGE_STREAM_HEARTBEAT_IDLE_MS, CHANGE_STREAM_HEARTBEAT_TYPE } from './change-stream-protocol';
 import { type ChangeStreamWorkerRuntimeOptions, createChangeStreamWorkerRuntime } from './change-stream-worker-runtime';
 import { createChangeWebSocketMultiplexers } from './change-ws-mux';
 import { parsePollResponse } from './server-response-parsers';
@@ -32,7 +33,7 @@ export function createChangeStreamSharedHub(
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   const now = options.now ?? Date.now;
-  const idleMs = options.idleMs ?? 90_000;
+  const idleMs = options.idleMs ?? CHANGE_STREAM_HEARTBEAT_IDLE_MS;
   return {
     connect(port: SharedPort): void {
       const runtime = createChangeStreamWorkerRuntime({
@@ -64,8 +65,8 @@ export function createChangeStreamSharedHub(
           ports.delete(port);
           return;
         }
-        if (type === 'heartbeat') {
-          port.postMessage({ type: 'heartbeat' });
+        if (type === CHANGE_STREAM_HEARTBEAT_TYPE) {
+          port.postMessage({ type: CHANGE_STREAM_HEARTBEAT_TYPE });
           return;
         }
         runtime.handle(data);
