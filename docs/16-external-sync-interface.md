@@ -1425,6 +1425,44 @@ server then holds only a refresh token from which it mints short-lived access to
 - **Not yet built.** The client UI and server routes that run the same workflow
   (HS2-CT2QQ9), and live verification against a registered app (HS2-A4D91M).
 
+**GitLab OAuth sign-in (HS2-TQJBTF).** Instead of pasting a personal access token, a GitLab
+source on gitlab.com or a self-managed instance can sign in once through the instance's own
+OAuth provider, in any browser on any device; the server then holds only a refresh token
+from which it mints short-lived (two-hour) access tokens.
+
+- **Application registration (provider-neutral steps).** An administrator registers an
+  OAuth application on the GitLab instance (user, group or instance applications), selects
+  the `api` scope (the provider creates and edits issues, notes, labels and uploads;
+  `read_api` cannot write and GitLab has no narrower write scope) and sets a redirect URI.
+  The application id and redirect URI are passed as `--client-id`/`--redirect-uri` or
+  `HOTSHEET_GITLAB_CLIENT_ID`/`HOTSHEET_GITLAB_REDIRECT_URI`; a confidential application's
+  secret is read only from an environment variable (`--client-secret-env`, default
+  `HOTSHEET_GITLAB_CLIENT_SECRET`), never from an argument. No Hot Sheet application is
+  registered or bundled yet (HS2-3NNH3K).
+- **Headless path.** `hotsheet gitlab-sign-in [--instance <url>] [--credential <ref>]`
+  (default instance `https://gitlab.com`; a self-managed instance may live under a path)
+  prints `{instance}/oauth/authorize` with `response_type=code`, `scope=api`, a fresh
+  `state` and a PKCE S256 challenge, then reads the redirect URL (whose `state` must match)
+  or the bare code from standard input. It exchanges the code at `{instance}/oauth/token`
+  (with the verifier and redirect URI; a response without a refresh token is refused),
+  checks the token with `GET {instance}/api/v4/user` and stores one `gitlab_oauth` bundle
+  in the OS keychain behind the printed opaque credential reference, recording the instance
+  as the key's metadata. `hotsheet provider-connect gitlab <namespace/project> --credential
+<ref>` then creates the source from that bundle: `settings.api_base` is the instance's API
+  root and `settings.auth` is `oauth` (a different `--api-base` asks for a sign-in on that
+  instance).
+- **Requests.** A source with `settings.auth = "oauth"` sends `Authorization: Bearer` for
+  every request, including uploads. Token reads resolve the bundle as an `oauth_refresh`
+  grant (`docs/04` §4.7.1): a valid persisted access token is reused, a due one is
+  refreshed 60 s before expiry with the rotated refresh token saved in one write, and a
+  revoked or already-spent refresh token (`invalid_grant`) asks the user to sign in again.
+  A bundle is only ever used for the API root it was signed in on.
+- **Fallback.** Pasted personal, project and group access tokens remain supported and
+  unchanged (`PRIVATE-TOKEN`); reconnecting a source with a pasted token drops
+  `settings.auth`.
+- **Not yet built.** The client UI and server routes that run the same workflow
+  (HS2-DY6E7S), and live verification against a registered application (HS2-3NNH3K).
+
 Removing a data source is permanent and user-initiated (HS2-724S9N, HS2-SM9PM8). Two
 shared, idempotent workflows in `hotsheet_ticketing::connection_removal` back it:
 

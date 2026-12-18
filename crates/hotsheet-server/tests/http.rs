@@ -29220,6 +29220,7 @@ async fn direct_gitlab_and_jira_providers_run_through_the_same_server_contract()
             project: "acme/repo".into(),
             api_base: "https://gitlab.test/api/v4".into(),
             token: "fixture".into(),
+            oauth: false,
             default: false,
         },
         Arc::new(FakeGitHub {
@@ -35104,6 +35105,7 @@ async fn gitlab_checkout_attachments_upload_natively_and_read_back() {
             project: "acme/repo".into(),
             api_base: "https://gitlab.test/api/v4".into(),
             token: "fixture-token".into(),
+            oauth: false,
             default: false,
         },
         transport.clone(),

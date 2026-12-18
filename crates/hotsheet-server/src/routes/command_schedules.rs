@@ -5257,6 +5257,7 @@ mod tests {
                 project: "acme/repo".into(),
                 api_base: "https://gitlab.test/api/v4".into(),
                 token: "fixture-token".into(),
+                oauth: false,
                 default: false,
             },
             gitlab.clone(),

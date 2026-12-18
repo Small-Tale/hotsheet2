@@ -193,6 +193,12 @@ const NOT_SECRET: &[(&str, &str, &str, &str)] = &[
         "clap flag naming the OS credential-store reference to store under, not the secret (HS2-HP35HT)",
     ),
     (
+        "hotsheet-cli/src/dispatch/providers.rs",
+        "GitlabSignInArgs",
+        "credential",
+        "clap flag naming the OS credential-store reference to store under, not the secret (HS2-TQJBTF)",
+    ),
+    (
         "hotsheet-extsync/src/jira_oauth_tests.rs",
         "Recorded",
         "authorization",

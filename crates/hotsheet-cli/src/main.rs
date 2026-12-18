@@ -19,7 +19,7 @@ use dispatch::managed_completion::{ManagedCompletionArgs, ManagedHandoverArgs};
 use dispatch::notify::NotifyCmd;
 use dispatch::orchestration::OrchestrationArgs;
 use dispatch::providers::{
-    AccountCmd, FeedbackSynthesisCmd, GithubConnectArgs, GithubRecoverArgs,
+    AccountCmd, FeedbackSynthesisCmd, GithubConnectArgs, GithubRecoverArgs, GitlabSignInArgs,
     InstalledProviderAttachArgs, JiraSignInArgs, KeyCmd, ProviderConnectArgs,
 };
 use dispatch::remotes::RemoteArgs;
@@ -206,6 +206,11 @@ enum Cmd {
     /// prints the credential reference for `provider-connect jira`.
     #[command(display_order = root_help::PROVIDERS)]
     JiraSignIn(JiraSignInArgs),
+    /// Sign in to GitLab (gitlab.com or a self-managed instance) with OAuth instead of a pasted
+    /// access token. Prints the authorization URL, reads the redirect URL (or code) from
+    /// standard input and prints the credential reference for `provider-connect gitlab`.
+    #[command(display_order = root_help::PROVIDERS)]
+    GitlabSignIn(GitlabSignInArgs),
     /// Create or update a GitHub Issues connection in this ticket store, safely repeatable.
     #[command(display_order = root_help::PROVIDERS)]
     GithubConnect(GithubConnectArgs),

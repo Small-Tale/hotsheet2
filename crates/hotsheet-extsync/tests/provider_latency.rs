@@ -148,6 +148,7 @@ fn controlled_gitlab_and_jira_latency_distributions() {
                     project: "acme/bench".into(),
                     api_base: "https://example.invalid".into(),
                     token: "redacted-token".into(),
+                    oauth: false,
                     default: false,
                 },
                 transport,
@@ -403,6 +404,7 @@ fn opt_in_real_gitlab_mutation_latency() {
         api_base: std::env::var("HOTSHEET_GITLAB_LIVE_API_BASE")
             .unwrap_or_else(|_| "https://gitlab.com/api/v4".into()),
         token: hotsheet_extsync::live_credentials::live_token("HOTSHEET_GITLAB_LIVE_TOKEN").into(),
+        oauth: false,
         default: false,
     });
     real_title_edit_latency(&provider, &issue, samples, "gitlab");

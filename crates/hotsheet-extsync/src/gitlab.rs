@@ -36,6 +36,9 @@ pub struct GitLabConfig {
     pub project: String,
     pub api_base: String,
     pub token: SecretString,
+    /// The token is a GitLab OAuth access token sent as `Authorization: Bearer` (HS2-TQJBTF);
+    /// otherwise a pasted personal, project or group access token sent as `PRIVATE-TOKEN`.
+    pub oauth: bool,
     pub default: bool,
 }
 
@@ -78,8 +81,18 @@ impl GitLabConfig {
                 .unwrap_or("https://gitlab.com/api/v4")
                 .into(),
             token: SecretString::new(token),
+            oauth: crate::gitlab_oauth::uses_oauth(&connection.settings),
             default: connection.default,
         })
+    }
+
+    /// The authentication header for this source's token (HS2-TQJBTF).
+    pub(crate) fn auth_header(&self) -> (&'static str, String) {
+        if self.oauth {
+            ("Authorization", format!("Bearer {}", self.token.expose()))
+        } else {
+            ("PRIVATE-TOKEN", self.token.expose().to_owned())
+        }
     }
 }
 
@@ -125,7 +138,7 @@ impl GitLabProvider {
         body: Option<&Value>,
     ) -> Result<HttpResponse, ProviderError> {
         let headers = [
-            ("PRIVATE-TOKEN", self.config.token.expose().to_owned()),
+            self.config.auth_header(),
             ("User-Agent", "hotsheet2".into()),
         ];
         self.transport
@@ -1268,6 +1281,7 @@ mod tests {
                 project: "acme/repo".into(),
                 api_base: "https://gitlab.test/api/v4".into(),
                 token: "token".into(),
+                oauth: false,
                 default: false,
             },
             fake,

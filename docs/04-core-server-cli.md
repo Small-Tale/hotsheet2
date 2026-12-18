@@ -1316,6 +1316,8 @@ hotsheet github-connect acme/repo --credential github-app-<id> --attachment-repo
 hotsheet provider-connect gitlab acme/app --credential gitlab-key --checkout <checkout-id> --default
 hotsheet jira-sign-in --site https://acme.atlassian.net   # Atlassian OAuth 2.0 (3LO): print URL, read the pasted redirect, save a jira-oauth-* reference
 hotsheet provider-connect jira APP --credential jira-oauth-<id>   # site and cloud id come from the sign-in (HS2-HP35HT)
+hotsheet gitlab-sign-in --instance https://git.example.com   # GitLab OAuth (PKCE): print URL, read the pasted redirect, save a gitlab-oauth-* reference
+hotsheet provider-connect gitlab acme/app --credential gitlab-oauth-<id>   # API root and bearer auth come from the sign-in (HS2-TQJBTF)
 hotsheet provider-connect jira APP --credential jira-key --site https://acme.atlassian.net --email dev@example.com --checkout <checkout-id>
 hotsheet provider-connect jira OPS --account jira-key --checkout <checkout-id>  # reuse a sign-in: credential, site, email
 hotsheet provider-connect jira OPS --account jira-key --up-next-label ready-for-ai  # Up Next label (default up-next; HS2-W95F5Z)
@@ -1539,7 +1541,10 @@ still works and the command prints the exact operator configuration instructions
 `jira-sign-in` is the Jira Cloud counterpart (HS2-HP35HT): it prints the Atlassian
 authorization URL, reads the pasted redirect URL or code from standard input and prints a
 `jira-oauth-*` credential reference for `provider-connect jira`; it never prints a token
-(docs/16, Jira Cloud OAuth 2.0 (3LO) sign-in).
+(docs/16, Jira Cloud OAuth 2.0 (3LO) sign-in). `gitlab-sign-in` does the same for
+gitlab.com or a self-managed `--instance` (HS2-TQJBTF): it prints the GitLab authorization
+URL, reads the pasted redirect URL or code and prints a `gitlab-oauth-*` reference for
+`provider-connect gitlab` (docs/16, GitLab OAuth sign-in).
 `github-connect` stores the non-secret
 connection in `providers.json` and optionally links a registered checkout. Repeating it
 for the same repository keeps the existing connection id and checkout source; `--id`
@@ -2450,7 +2455,7 @@ links each subcommand to the document that owns its behavior.
 | Trash                                   | `restore`, `purge-trash`                                                                                                                                                                                                                                                                            | [02](02-ticket-storage.md)                                                                                                |
 | Attachments                             | `attach`, `attachment-rename`, `attachment-delete`, `attachment-metadata`, `attachment-actor`, `annotate`                                                                                                                                                                                           | [02](02-ticket-storage.md), [17](17-ticket-file-format.md)                                                                |
 | Ticket providers                        | `providers`, `provider-ls`, `provider-get`, `provider-new`, `provider-edit`, `provider-close`, `provider-assign`, `provider-restore`, `provider-report-not-working`, `provider-delete-note`, `provider-advisory-claim`, `provider-outbox`, `provider-disable`, `provider-enable`, `provider-remove` | [16](16-external-sync-interface.md)                                                                                       |
-| Ticket-source setup                     | `github-sign-in`, `github-connect`, `github-recover`, `github-webhook-setup`, `jira-sign-in`, `provider-connect`, `provider-attach`, `provider-attach-plugin`                                                                                                                                       | [16](16-external-sync-interface.md)                                                                                       |
+| Ticket-source setup                     | `github-sign-in`, `github-connect`, `github-recover`, `github-webhook-setup`, `jira-sign-in`, `gitlab-sign-in`, `provider-connect`, `provider-attach`, `provider-attach-plugin`                                                                                                                     | [16](16-external-sync-interface.md)                                                                                       |
 | Cross-store and cross-provider transfer | `copy`, `move`, `provider-copy`, `provider-move`                                                                                                                                                                                                                                                    | [02](02-ticket-storage.md), [16](16-external-sync-interface.md)                                                           |
 | Collaboration                           | `assign`, `people`, `read`                                                                                                                                                                                                                                                                          | [10](10-assignment-and-collaboration.md)                                                                                  |
 | Claims                                  | `claim`, `claim-next`, `renew`, `release`, `claim-run`                                                                                                                                                                                                                                              | [02](02-ticket-storage.md), [05](05-ai-tool-plugins.md), [10](10-assignment-and-collaboration.md)                         |
@@ -3336,9 +3341,8 @@ provides a fake clock, a scripted token endpoint, a fake vault and an in-memory 
 for consumers' tests.
 
 **Consumers (HS2-77WFZ4).** Each provider kind declares its strategies in
-`provider_capabilities`: `github` and `jira` (HS2-HP35HT) accept `static` and
-`oauth_refresh`; `gitlab` and installed-source kinds accept `static` only, until GitLab's
-OAuth sign-in (HS2-TQJBTF) adds one.
+`provider_capabilities`: `github`, `jira` (HS2-HP35HT) and `gitlab` (HS2-TQJBTF) accept
+`static` and `oauth_refresh`; installed-source kinds accept `static` only.
 
 - Pasted keys resolve as `static` references through `resolve_registry_key`: the Jira and
   GitLab token read in `connection_access_token` (which still honors the
@@ -3384,6 +3388,14 @@ OAuth sign-in (HS2-TQJBTF) adds one.
   with the rotated refresh token in one write. The client id and endpoints for a refresh come
   from the stored bundle, never from the source settings. Sources without `cloud_id` keep
   the pasted-token `static` read unchanged.
+- GitLab OAuth sign-ins (HS2-TQJBTF, `hotsheet_extsync::gitlab_oauth`) resolve the same way
+  with consumer `gitlab`. A GitLab source whose settings carry `auth: "oauth"` reads its
+  credential reference as a `gitlab_oauth` keychain bundle: the application id (and secret,
+  when confidential), redirect URI, instance, API root, username and the persisted `Grant`.
+  The bundle's `GrantStore` refuses a pasted token, a bundle whose API root differs from the
+  source's `api_base` (default `https://gitlab.com/api/v4`) and clear-text endpoints,
+  refreshes 60 s before `expires_at` and rewrites the whole bundle with the rotated refresh
+  token in one write. Sources without `auth: "oauth"` keep the pasted-token `static` read.
 
 ## 4.8 Implementation decisions
 

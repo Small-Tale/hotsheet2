@@ -208,9 +208,10 @@ pub trait GrantStore {
 }
 
 /// A [`GrantStore`] keeping the grant as JSON in one [`SecretStore`] account, for providers
-/// whose sign-in stores nothing else (GitLab HS2-TQJBTF; Jira's sign-in keeps its app and site
-/// in its own bundle, `hotsheet_extsync::jira_oauth`, HS2-HP35HT). A value that is
-/// not a JSON object is read as a bare refresh token.
+/// whose sign-in stores nothing else. The Jira (HS2-HP35HT) and GitLab (HS2-TQJBTF) sign-ins
+/// keep their app and site with the grant in their own bundles (`hotsheet_extsync::jira_oauth`,
+/// `hotsheet_extsync::gitlab_oauth`). A value that is not a JSON object is read as a bare
+/// refresh token.
 pub struct SecretGrant<S> {
     secrets: S,
     account: String,
@@ -568,12 +569,12 @@ impl Clock for FixedClock {
 
 /// The credential strategies each provider kind supports (HS2-77WFZ4). GitHub accepts a
 /// pasted token or a device sign-in whose access token is minted from a refresh token; Jira
-/// accepts a pasted API token or an Atlassian OAuth 2.0 (3LO) sign-in (HS2-HP35HT). GitLab
-/// and installed-source kinds accept pasted keys only, until GitLab's OAuth sign-in
-/// (HS2-TQJBTF) adds a strategy here.
+/// accepts a pasted API token or an Atlassian OAuth 2.0 (3LO) sign-in (HS2-HP35HT), and GitLab
+/// a pasted access token or a GitLab OAuth sign-in (HS2-TQJBTF). Installed-source kinds accept
+/// pasted keys only.
 pub fn provider_capabilities(provider: &str) -> Capabilities {
     match ProviderKind::from_name(provider) {
-        ProviderKind::GitHub | ProviderKind::Jira => {
+        ProviderKind::GitHub | ProviderKind::Jira | ProviderKind::GitLab => {
             Capabilities::of(&[Strategy::Static, Strategy::OAuthRefresh])
         }
         _ => Capabilities::of(&[Strategy::Static]),

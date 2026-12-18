@@ -150,6 +150,7 @@ impl Cmd {
             Providers { .. }
             | GithubSignIn { .. }
             | JiraSignIn(_)
+            | GitlabSignIn(_)
             | GithubConnect(_)
             | GithubRecover(_)
             | GithubWebhookSetup { .. }

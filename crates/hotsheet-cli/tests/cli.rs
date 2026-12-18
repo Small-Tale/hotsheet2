@@ -18849,6 +18849,142 @@ fn hs2_hp35ht_jira_sign_in_requires_a_registered_app() {
         .stderr(predicate::str::contains("--redirect-uri"));
 }
 
+/// HS2-TQJBTF: a `gitlab-sign-in` credential connects headlessly, records its instance's API
+/// root and the OAuth mode, and reads the (fake) GitLab with a bearer access token. A
+/// conflicting `--api-base` is refused, and reconnecting with a pasted token drops the OAuth
+/// mode. The bundle is a synthetic persisted grant injected through the explicit key
+/// override, so the test never touches the OS keychain or a real GitLab application.
+#[test]
+fn hs2_tqjbtf_provider_connect_uses_a_gitlab_sign_in_with_bearer() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (origin, requests) = fake_provider_api("[]");
+    let api_base = format!("{origin}/api/v4");
+    let bundle = serde_json::json!({
+        "kind": "gitlab_oauth",
+        "client_id": "synthetic-application-id",
+        "redirect_uri": "https://hotsheet.example/callback",
+        "instance": origin.as_str(),
+        "api_base": api_base.as_str(),
+        "username": "synthetic-user",
+        "refresh_token": "synthetic-refresh",
+        "access_token": "synthetic-access",
+        "expires_at": 4_102_444_800_i64
+    })
+    .to_string();
+    let run = |args: &[&str]| {
+        let mut cmd = hs(dir.path());
+        cmd.env("HOTSHEET_HOME", home.path())
+            .env("HOTSHEET_API_KEY_CLI_GITLAB_OAUTH", &bundle)
+            .env("HOTSHEET_API_KEY_CLI_GITLAB_PASTED", "glpat-synthetic")
+            .args(args);
+        cmd
+    };
+    run(&["init"]).assert().success();
+    run(&[
+        "provider-connect",
+        "gitlab",
+        "acme/app",
+        "--credential",
+        "cli-gitlab-oauth",
+        "--api-base",
+        "https://gitlab.com/api/v4",
+    ])
+    .assert()
+    .failure()
+    .stderr(predicate::str::contains("run gitlab-sign-in --instance"));
+    for _ in 0..2 {
+        run(&[
+            "provider-connect",
+            "gitlab",
+            "acme/app",
+            "--credential",
+            "cli-gitlab-oauth",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("as 'gitlab-acme-app'"));
+    }
+    let records = connection_records(home.path(), dir.path());
+    assert_eq!(records.len(), 1, "{records:?}");
+    let settings = &records[0]["settings"];
+    assert_eq!(settings["api_base"], api_base.as_str());
+    assert_eq!(settings["auth"], "oauth");
+    assert!(!records[0].to_string().contains("synthetic-access"));
+    run(&["provider-ls", "gitlab-acme-app"]).assert().success();
+    let request = requests.recv().unwrap();
+    assert!(
+        request.starts_with("GET /api/v4/projects/acme%2Fapp/issues?"),
+        "{request}"
+    );
+    let lower = request.to_ascii_lowercase();
+    assert!(
+        lower.contains("authorization: bearer synthetic-access"),
+        "{request}"
+    );
+    assert!(!lower.contains("private-token"), "{request}");
+    // Reconnecting the same source with a pasted token falls back to PRIVATE-TOKEN.
+    run(&[
+        "provider-connect",
+        "gitlab",
+        "acme/app",
+        "--credential",
+        "cli-gitlab-pasted",
+        "--api-base",
+        api_base.as_str(),
+    ])
+    .assert()
+    .success();
+    let records = connection_records(home.path(), dir.path());
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(records[0]["settings"].get("auth").is_none(), "{records:?}");
+    while requests.try_recv().is_ok() {}
+    run(&["provider-ls", "gitlab-acme-app"]).assert().success();
+    let request = requests.recv().unwrap().to_ascii_lowercase();
+    assert!(
+        request.contains("private-token: glpat-synthetic"),
+        "{request}"
+    );
+}
+
+/// HS2-TQJBTF: without a registered application the headless sign-in names what to
+/// configure, and a clear-text instance is refused before any URL is printed.
+#[test]
+fn hs2_tqjbtf_gitlab_sign_in_requires_a_registered_application() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    hs(dir.path())
+        .env("HOTSHEET_HOME", home.path())
+        .env_remove("HOTSHEET_GITLAB_CLIENT_ID")
+        .env_remove("HOTSHEET_GITLAB_REDIRECT_URI")
+        .args(["gitlab-sign-in"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("HOTSHEET_GITLAB_CLIENT_ID"));
+    hs(dir.path())
+        .env("HOTSHEET_HOME", home.path())
+        .env_remove("HOTSHEET_GITLAB_REDIRECT_URI")
+        .args(["gitlab-sign-in", "--client-id", "synthetic-application-id"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--redirect-uri"));
+    hs(dir.path())
+        .env("HOTSHEET_HOME", home.path())
+        .args([
+            "gitlab-sign-in",
+            "--instance",
+            "http://git.synthetic.example",
+            "--client-id",
+            "synthetic-application-id",
+            "--redirect-uri",
+            "https://hotsheet.example/callback",
+        ])
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("oauth/authorize").not())
+        .stderr(predicate::str::contains("must be https"));
+}
+
 /// HS2-W95F5Z: the headless path sets a Jira source's Up Next label, keeps it across
 /// repeated runs, and refuses an invalid one without writing. Synthetic project, site, and
 /// credential only.

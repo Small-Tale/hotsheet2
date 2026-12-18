@@ -160,7 +160,7 @@ impl GitLabProvider {
         body: Option<RawBody<'_>>,
     ) -> Result<Vec<u8>, ProviderError> {
         let headers = [
-            ("PRIVATE-TOKEN", self.config.token.expose().to_owned()),
+            self.config.auth_header(),
             ("User-Agent", "hotsheet2".into()),
         ];
         let response = self
@@ -563,6 +563,7 @@ mod tests {
                 project: "acme/repo".into(),
                 api_base: "https://gitlab.test/api/v4".into(),
                 token: "glpat-token".into(),
+                oauth: false,
                 default: false,
             },
             fake,
@@ -779,6 +780,7 @@ mod tests {
                 project: "acme/repo".into(),
                 api_base: "https://gitlab.test/api/v4".into(),
                 token: "t".into(),
+                oauth: false,
                 default: false,
             },
             Arc::new(JsonOnly),
@@ -1017,6 +1019,7 @@ mod tests {
             api_base: std::env::var("HOTSHEET_GITLAB_LIVE_API_BASE")
                 .unwrap_or_else(|_| "https://gitlab.com/api/v4".into()),
             token: crate::live_credentials::live_token("HOTSHEET_GITLAB_LIVE_TOKEN").into(),
+            oauth: false,
             default: false,
         });
         let now = || Timestamp::new("2026-10-16T00:00:00Z");

@@ -215,6 +215,23 @@ fn connection_token_with<S: SecretStore>(
             read.keys, reference, cloud_id, now,
         )?);
     }
+    if connection.is_provider(ProviderKind::GitLab)
+        && crate::gitlab_oauth::uses_oauth(&connection.settings)
+    {
+        // HS2-TQJBTF: a GitLab OAuth sign-in resolves as an `oauth_refresh` grant for the
+        // source's own instance.
+        let api_base = connection
+            .settings
+            .get("api_base")
+            .and_then(Value::as_str)
+            .map_or_else(
+                || crate::gitlab_oauth::api_base_for(crate::gitlab_oauth::GITLAB_COM),
+                str::to_owned,
+            );
+        return Ok(crate::gitlab_oauth::access_token(
+            read.keys, reference, &api_base, now,
+        )?);
+    }
     if !connection.is_provider(ProviderKind::GitHub) {
         // HS2-77WFZ4: a pasted key (Jira, GitLab) resolves as a static reference.
         let key = resolve_registry_key(

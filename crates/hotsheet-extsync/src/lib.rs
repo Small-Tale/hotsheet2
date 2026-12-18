@@ -13,6 +13,7 @@ mod github_pagination;
 pub mod github_rate_limit;
 pub mod github_webhook_setup;
 pub mod gitlab;
+pub mod gitlab_oauth;
 mod http_failure;
 pub mod jira;
 pub mod jira_oauth;

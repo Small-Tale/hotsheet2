@@ -63,7 +63,7 @@ fn configuration(
             ATTACHMENT_FOLDER_SETTING,
             ATTACHMENT_BRANCH_SETTING,
         ],
-        ProviderKind::GitLab => &["api_base"],
+        ProviderKind::GitLab => &["api_base", crate::gitlab_oauth::AUTH_SETTING],
         ProviderKind::Jira => &[
             "base_url",
             "email",
@@ -193,5 +193,38 @@ mod tests {
             Some("https://api.atlassian.com/ex/jira/11111111-2222-3333-4444-555555555555")
         );
         assert!(config.email.is_empty());
+    }
+
+    /// HS2-TQJBTF: a GitLab source signed in with OAuth forwards its auth mode with its API
+    /// root, so the plugin process sends the resolved token as a bearer token.
+    #[test]
+    fn hs2_tqjbtf_configuration_forwards_the_gitlab_oauth_mode() {
+        let connection: ProviderConnection = serde_json::from_value(json!({
+            "id": "gitlab-app",
+            "provider": "gitlab",
+            "locator": "acme/app",
+            "settings": {
+                "api_base": "https://git.synthetic.example/api/v4",
+                "auth": "oauth",
+                "credential": {"secret": "host-token-reference"}
+            }
+        }))
+        .expect("gitlab connection");
+        let request = configuration(&connection, "resolved-access-token".into());
+        assert_eq!(request.settings.len(), 2);
+        let rebuilt = ProviderConnection {
+            settings: serde_json::Value::Object(
+                request
+                    .settings
+                    .iter()
+                    .map(|(key, raw)| (key.clone(), serde_json::from_str(raw).unwrap()))
+                    .collect(),
+            ),
+            ..connection
+        };
+        let config = crate::GitLabConfig::from_connection(&rebuilt, "token").unwrap();
+        assert!(config.oauth);
+        assert_eq!(config.auth_header().0, "Authorization");
+        assert_eq!(config.api_base, "https://git.synthetic.example/api/v4");
     }
 }

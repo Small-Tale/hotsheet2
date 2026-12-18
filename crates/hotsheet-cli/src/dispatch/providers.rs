@@ -42,6 +42,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         }
         Cmd::GithubSignIn { web_base } => cmd_github_sign_in(&web_base),
         Cmd::JiraSignIn(args) => cmd_jira_sign_in(args),
+        Cmd::GitlabSignIn(args) => cmd_gitlab_sign_in(args),
         Cmd::GithubConnect(args) => cmd_github_connect(path, args),
         Cmd::GithubRecover(args) => cmd_github_recover(path, args),
         Cmd::GithubWebhookSetup {
@@ -581,6 +582,100 @@ pub(crate) fn cmd_jira_sign_in(args: JiraSignInArgs) -> Result<()> {
     println!("Credential reference: {}", signed.credential_reference);
     println!(
         "Connect a project with `hotsheet-cli provider-connect jira <PROJECT-KEY> --credential {}`.",
+        signed.credential_reference
+    );
+    Ok(())
+}
+
+/// The environment variable holding the registered GitLab application's id.
+const GITLAB_CLIENT_ID_ENV: &str = "HOTSHEET_GITLAB_CLIENT_ID";
+/// The environment variable holding the application's registered redirect URI.
+const GITLAB_REDIRECT_URI_ENV: &str = "HOTSHEET_GITLAB_REDIRECT_URI";
+/// The default environment variable holding the application's secret, when it has one.
+const GITLAB_CLIENT_SECRET_ENV: &str = "HOTSHEET_GITLAB_CLIENT_SECRET";
+
+#[derive(Args)]
+pub(crate) struct GitlabSignInArgs {
+    /// GitLab instance to sign in to, such as `https://git.example.com` for a self-managed
+    /// instance.
+    #[arg(long, value_name = "URL", default_value = hotsheet_extsync::gitlab_oauth::GITLAB_COM)]
+    instance: String,
+    /// Application id of the GitLab OAuth application registered on that instance (default:
+    /// $HOTSHEET_GITLAB_CLIENT_ID).
+    #[arg(long)]
+    client_id: Option<String>,
+    /// Redirect URI registered for the application (default: $HOTSHEET_GITLAB_REDIRECT_URI).
+    #[arg(long, value_name = "URL")]
+    redirect_uri: Option<String>,
+    /// Environment variable holding the application's secret, read only when set (a
+    /// non-confidential application has none). The secret is never accepted as an argument.
+    #[arg(long, value_name = "NAME", default_value = GITLAB_CLIENT_SECRET_ENV)]
+    client_secret_env: String,
+    /// Credential reference to store the sign-in under; reusing one replaces that sign-in.
+    /// Defaults to a new `gitlab-oauth-<id>` reference.
+    #[arg(long)]
+    credential: Option<String>,
+}
+
+/// `gitlab-sign-in` (HS2-TQJBTF): the headless GitLab OAuth sign-in (authorization code with
+/// PKCE). The user approves in any browser on any device and pastes the redirect URL (or its
+/// code) back.
+pub(crate) fn cmd_gitlab_sign_in(args: GitlabSignInArgs) -> Result<()> {
+    let GitlabSignInArgs {
+        instance,
+        client_id,
+        redirect_uri,
+        client_secret_env,
+        credential,
+    } = args;
+    let from_env = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let client_id = client_id
+        .or_else(|| from_env(GITLAB_CLIENT_ID_ENV))
+        .with_context(|| {
+            format!(
+                "pass --client-id or set {GITLAB_CLIENT_ID_ENV} to the application id of a GitLab OAuth application registered on {instance} with the `api` scope (see docs/16-external-sync-interface.md)"
+            )
+        })?;
+    let redirect_uri = redirect_uri
+        .or_else(|| from_env(GITLAB_REDIRECT_URI_ENV))
+        .with_context(|| {
+            format!("pass --redirect-uri or set {GITLAB_REDIRECT_URI_ENV} to the application's registered redirect URI")
+        })?;
+    let client_secret = from_env(&client_secret_env).map(hotsheet_sync::secret::SecretString::new);
+    let app = hotsheet_extsync::gitlab_oauth::GitLabOAuthApp::new(
+        client_id,
+        client_secret,
+        redirect_uri,
+        &instance,
+    );
+    let pending = hotsheet_extsync::gitlab_oauth::PendingSignIn::start(&app)?;
+    println!("Open this URL in any browser and authorize access to GitLab:");
+    println!("{}", pending.authorization_url);
+    println!("Then paste the full URL your browser was redirected to (or just its code):");
+    std::io::stdout().flush()?;
+    let mut pasted = String::new();
+    std::io::stdin()
+        .read_line(&mut pasted)
+        .context("reading the authorization response")?;
+    let reference = credential.unwrap_or_else(|| {
+        format!(
+            "gitlab-oauth-{}",
+            Ulid::new().to_string().to_ascii_lowercase()
+        )
+    });
+    let keys = KeyRegistry::new(hotsheet_plugins::hotsheet_home(), OsKeychain);
+    let signed = hotsheet_extsync::gitlab_oauth::complete_sign_in(
+        &hotsheet_extsync::gitlab_oauth::GitLabOAuthClient::live(app),
+        &pending,
+        &pasted,
+        &keys,
+        &reference,
+        OffsetDateTime::now_utc().unix_timestamp(),
+    )?;
+    println!("Signed in to {} as {}.", signed.instance, signed.username);
+    println!("Credential reference: {}", signed.credential_reference);
+    println!(
+        "Connect a project with `hotsheet-cli provider-connect gitlab <namespace/project> --credential {}`.",
         signed.credential_reference
     );
     Ok(())
@@ -2112,7 +2207,24 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
             if site.is_some() || email.is_some() || up_next_label.is_some() {
                 bail!("--site, --email, and --up-next-label apply to Jira; GitLab uses --api-base");
             }
-            if let Some(api_base) = api_base.or(reused_base) {
+            // HS2-TQJBTF: a `gitlab-sign-in` credential carries its instance's API root and
+            // authenticates with a bearer token.
+            if let Some(oauth) = hotsheet_extsync::gitlab_oauth::connection_settings(&stored) {
+                let oauth = oauth?;
+                if let Some(api_base) = &api_base
+                    && !api_base
+                        .trim_end_matches('/')
+                        .eq_ignore_ascii_case(&oauth.api_base)
+                {
+                    bail!(
+                        "credential '{credential}' was signed in for {}, not {api_base}; run gitlab-sign-in --instance <url> for that instance",
+                        oauth.api_base
+                    );
+                }
+                settings["api_base"] = oauth.api_base.into();
+                settings[hotsheet_extsync::gitlab_oauth::AUTH_SETTING] =
+                    hotsheet_extsync::gitlab_oauth::OAUTH_AUTH.into();
+            } else if let Some(api_base) = api_base.or(reused_base) {
                 settings["api_base"] = api_base.trim_end_matches('/').into();
             }
         }

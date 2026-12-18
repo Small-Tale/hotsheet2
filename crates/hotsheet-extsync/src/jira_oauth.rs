@@ -173,7 +173,7 @@ impl PendingSignIn {
     }
 }
 
-fn random_token(bytes: usize) -> Result<String, JiraOAuthError> {
+pub(crate) fn random_token(bytes: usize) -> Result<String, JiraOAuthError> {
     let mut buffer = vec![0u8; bytes];
     getrandom::fill(&mut buffer)
         .map_err(|error| JiraOAuthError::Atlassian(format!("no system randomness: {error}")))?;

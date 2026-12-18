@@ -185,6 +185,7 @@ fn project() -> Project {
         project: "acme/repo".into(),
         api_base: "https://gitlab.test/api/v4".into(),
         token: "fixture-token".into(),
+        oauth: false,
         default: false,
     };
     let state = AppState::new(FsStore::open(&store_root).unwrap(), SECRET.into())

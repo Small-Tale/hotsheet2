@@ -652,6 +652,7 @@ mod tests {
             project: "acme/repo".into(),
             api_base: "https://gitlab.example.test/api/v4".into(),
             token: "glpat_synthetic".into(),
+            oauth: false,
             default: false,
         };
         let printed = format!("{github:?} {jira:?} {gitlab:?}");

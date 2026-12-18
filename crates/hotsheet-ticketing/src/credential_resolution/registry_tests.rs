@@ -13,21 +13,19 @@ fn registry() -> (tempfile::TempDir, KeyRegistry<MemorySecrets>) {
 
 #[test]
 fn hs2_77wfz4_each_provider_kind_declares_its_strategies() {
-    // HS2-HP35HT: Jira adds its Atlassian OAuth 2.0 (3LO) sign-in.
-    for kind in ["github", "jira"] {
+    // HS2-HP35HT: Jira adds its Atlassian OAuth 2.0 (3LO) sign-in; HS2-TQJBTF: GitLab adds
+    // its OAuth sign-in.
+    for kind in ["github", "jira", "gitlab"] {
         assert_eq!(
             provider_capabilities(kind),
             Capabilities::of(&[Strategy::Static, Strategy::OAuthRefresh]),
             "{kind}"
         );
     }
-    for kind in ["gitlab", "plugin.synthetic"] {
-        assert_eq!(
-            provider_capabilities(kind),
-            Capabilities::of(&[Strategy::Static]),
-            "{kind}"
-        );
-    }
+    assert_eq!(
+        provider_capabilities("plugin.synthetic"),
+        Capabilities::of(&[Strategy::Static])
+    );
 }
 
 /// stored → replaced (seen on the next read, no cross-read cache) → deleted (NotFound,
