@@ -587,8 +587,31 @@ approved, and answered `session_invalid`.
 stores may run together and share the catalog. Every write takes `machine.json.lock` and applies
 its change to the file's latest content, so neither server loses the other's change. Every read
 reloads the file when another process replaced it, so a revocation through one server holds in
-the other at its next request. A long poll on the device list wakes on such a reload only when a
-request reaches that server; follow-up HS2-Q5FFWN owns waking it on the file change itself.
+the other at its next request.
+
+**Waking device-list waiters (HS2-Q5FFWN).** Each server also follows the catalog through the
+platform's file-event service, so a long poll on the device list (`/remote-auth/owner/changes`),
+or a redeem waiting for approval, wakes as soon as another server changes what the list shows,
+without any request reaching this server:
+
+- The server watches the catalog's directory, not recursively, with the shared background watcher.
+  Every catalog write renames a temporary file over `machine.json`, so the watch reacts to events
+  naming the catalog file and ignores the lock, temporary files, the per-store catalogs and its
+  own stream probes.
+- The watch reads the catalog once whenever its stream goes live, and re-reads local files at the
+  shared watcher's re-check until the stream has proven that it delivers, so a change made before
+  the stream was live is not missed. A missing directory is a refused start, which the shared
+  watcher retries with its bounded backoff; a removed or recreated directory is registered again.
+  Nothing polls on a timer.
+- A burst of events is drained and read once.
+- A read wakes waiters only when what the device list shows changed: devices, roles, grants,
+  revocations, renewals and pending pairings. Another server's idle-activity writes, credential
+  rotations, failed proof attempts and pairing rate bookkeeping wake nothing, matching the rule
+  for this server's own writes. The request-time reload follows the same rule.
+- A device-list answer carries the cursor for exactly the devices and pending pairings it shows:
+  the request-time reload runs first, and the cursor and rows are read together. A poll from that
+  cursor then waits for the next change rather than waking at once for one the answer already
+  showed.
 
 ### 8.2.3 Desktop local and remote projects (HS2-BT4KN6)
 

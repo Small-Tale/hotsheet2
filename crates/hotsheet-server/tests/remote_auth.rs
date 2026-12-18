@@ -1571,6 +1571,164 @@ async fn hs2_yddpn4_restart_on_another_primary_store_keeps_paired_devices() {
     assert_eq!(status(&on_a, me(&phone)).await, StatusCode::OK);
 }
 
+/// HS2-Q5FFWN: two servers on different primary stores share one machine home. A device-list
+/// long poll on server B, which receives no other request, wakes when server A pairs or revokes
+/// a device, well before the poll's 25-second limit, from the real platform file event on the
+/// shared catalog. A's idle-activity write reaches B's watch and wakes nothing, and repeated
+/// changes each wake the next poll.
+#[tokio::test]
+async fn hs2_q5ffwn_device_list_long_poll_wakes_when_another_server_changes_the_catalog() {
+    // Shorter than the poll's 25-second limit, so an answer inside it was a wake.
+    const PROMPT: std::time::Duration = std::time::Duration::from_secs(20);
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let server = |store: &str| {
+        let store = FsStore::init_git(dir.path().join(store), &StoreMetadata::new("SYN")).unwrap();
+        AppState::new(store, SECRET.into())
+            .unwrap()
+            .with_machine_home(&home)
+            .with_machine_remote_auth()
+            .unwrap()
+    };
+    let (state_a, state_b) = (server("a.hs2"), server("b.hs2"));
+    let auth_a = state_a.remote_auth().unwrap().clone();
+    let auth_b = state_b.remote_auth().unwrap().clone();
+    // The platform stream is proven before the first change, so every wake below is an event.
+    let mut reads = auth_b
+        .watch_reads()
+        .expect("the machine catalog is watched");
+    tokio::time::timeout(hotsheet_jobs::watch::REAL_STREAM_TEST_BOUND, async {
+        while !auth_b.watch_is_live() {
+            reads.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the catalog watch goes live");
+    let (on_a, on_b) = (app(state_a), app(state_b));
+    let list = |router: &axum::Router| {
+        let router = router.clone();
+        async move {
+            json_body(
+                router
+                    .oneshot(request("GET", "/remote-auth/owner", None, None, None, true))
+                    .await
+                    .unwrap(),
+            )
+            .await
+        }
+    };
+    let poll = |after: u64| {
+        tokio::spawn(on_b.clone().oneshot(request(
+            "GET",
+            &format!("/remote-auth/owner/changes?after={after}"),
+            None,
+            None,
+            None,
+            true,
+        )))
+    };
+    let woken = |waiting: tokio::task::JoinHandle<
+        Result<axum::response::Response, std::convert::Infallible>,
+    >| async move {
+        let response: axum::response::Response = tokio::time::timeout(PROMPT, waiting)
+            .await
+            .expect("the poll wakes before its limit")
+            .unwrap()
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        json_body(response).await
+    };
+    let ids = |listed: &Value| -> Vec<Value> {
+        listed["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|device| device["id"].clone())
+            .collect()
+    };
+
+    // A pairing through A wakes B's poll: first with the pending request, then with each
+    // step until the device is listed. Every answer arrives before the poll's limit.
+    let cursor = list(&on_b).await["revision"].as_u64().unwrap();
+    let waiting = poll(cursor);
+    let (tablet, _, tablet_device) =
+        paired(&on_a, "Synthetic tablet", json!({"role": "read_write"})).await;
+    let mut listed = woken(waiting).await;
+    assert_ne!(listed["revision"].as_u64().unwrap(), cursor);
+    while !ids(&listed).contains(&tablet_device["id"]) {
+        listed = woken(poll(listed["revision"].as_u64().unwrap())).await;
+    }
+
+    // A repeated change, another pairing through A, wakes the next poll.
+    let cursor = listed["revision"].as_u64().unwrap();
+    let waiting = poll(cursor);
+    let (_phone, _, phone_device) =
+        paired(&on_a, "Synthetic phone", json!({"role": "read_only"})).await;
+    let mut listed = woken(waiting).await;
+    assert_ne!(listed["revision"].as_u64().unwrap(), cursor);
+    while !ids(&listed).contains(&phone_device["id"]) {
+        listed = woken(poll(listed["revision"].as_u64().unwrap())).await;
+    }
+
+    // A's idle-activity write reaches B's watch and the poll keeps waiting.
+    let cursor = listed["revision"].as_u64().unwrap();
+    let waiting = poll(cursor);
+    let before = *auth_b.watch_reads().unwrap().borrow();
+    let token = tablet.split_once('=').unwrap().1;
+    let later = auth_a.now() + hotsheet_server::remote_auth::ACTIVITY_PERSIST_INTERVAL + 1;
+    let writes = *auth_a.writes().borrow();
+    auth_a
+        .authorize(token, None, None, false, later)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        *auth_a.writes().borrow(),
+        writes + 1,
+        "activity was persisted"
+    );
+    let mut reads = auth_b.watch_reads().unwrap();
+    tokio::time::timeout(PROMPT, reads.wait_for(|count| *count > before))
+        .await
+        .expect("B's watch reads A's write")
+        .unwrap();
+    assert_eq!(auth_b.revision(), cursor, "bookkeeping wakes nothing");
+    assert!(!waiting.is_finished());
+
+    // A revocation through A wakes the same poll and holds on B.
+    let revoked = on_a
+        .clone()
+        .oneshot(request(
+            "DELETE",
+            &format!(
+                "/remote-auth/owner/devices/{}",
+                tablet_device["id"].as_str().unwrap()
+            ),
+            None,
+            None,
+            None,
+            true,
+        ))
+        .await
+        .unwrap();
+    assert!(revoked.status().is_success(), "{}", revoked.status());
+    let listed = woken(waiting).await;
+    assert_ne!(listed["revision"].as_u64().unwrap(), cursor);
+    let refused = on_b
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/remote-auth/me",
+            None,
+            Some(&tablet),
+            None,
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(json_body(refused).await["code"], "session_revoked");
+}
+
 /// One write to the primary store with exactly the given credential headers.
 fn write_with(headers: &[(&str, &str)]) -> Request<Body> {
     let mut req = Request::builder()

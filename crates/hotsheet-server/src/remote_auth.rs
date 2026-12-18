@@ -27,8 +27,13 @@
 //! catalog's file lock, and leaves those files in place (see [`migration`]). Servers on several
 //! primary stores may run at once: every write re-reads the file under that lock, and every read
 //! reloads the file when another process replaced it, so a revocation anywhere holds everywhere.
+//!
+//! HS2-Q5FFWN: a server also follows the machine catalog through a file watch ([`watch`]), so a
+//! device-list long poll wakes when another server changes what the list shows, without any
+//! request reaching this one.
 
 mod migration;
+mod watch;
 
 pub use migration::MigrationReport;
 
@@ -155,7 +160,7 @@ pub struct IssuedSession {
     pub device: Device,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct PendingRecord {
     id: String,
     label: String,
@@ -380,6 +385,31 @@ fn read_catalog(path: &Path, server_id: &str) -> Result<Option<Data>> {
     Ok(Some(data))
 }
 
+/// The paired devices a catalog lists: revoked tombstones are never listed.
+fn listed_devices(data: &Data, now: i64) -> Vec<Device> {
+    data.sessions
+        .iter()
+        .filter(|entry| !entry.revoked())
+        .map(|entry| Device::from(&entry.device).at(now))
+        .collect()
+}
+
+/// The pairing requests a catalog lists at `now`.
+fn pending_devices(data: &Data, now: i64) -> Vec<PendingDevice> {
+    data.pending
+        .iter()
+        .filter(|entry| entry.expires_at > now)
+        .map(|entry| PendingDevice {
+            id: entry.id.clone(),
+            label: entry.label.clone(),
+            origin: entry.origin.clone(),
+            created_at: entry.created_at,
+            expires_at: entry.expires_at,
+            approved: entry.approved_role.is_some(),
+        })
+        .collect()
+}
+
 /// Replace the in-memory catalog with `fresh`, read from disk, without moving any live
 /// session's idle clock backward: a file replaced by an older copy never makes a device that
 /// this process saw in use look idle (HS2-YDDPN4).
@@ -392,6 +422,67 @@ fn adopt(current: &mut Data, mut fresh: Data) {
         }
     }
     *current = fresh;
+}
+
+/// What the device list shows of a catalog (HS2-Q5FFWN): the devices and pending pairings,
+/// without the bookkeeping that never wakes a long poll in this process either (persisted idle
+/// activity, credential rotation, failed proof attempts and the pairing rate window). A reload
+/// wakes device-list waiters only when this differs, so another server's activity writes cost
+/// no spurious wake.
+fn visible(data: &Data) -> (Vec<(DeviceRecord, bool)>, Vec<PendingRecord>) {
+    let devices = data
+        .sessions
+        .iter()
+        .map(|entry| {
+            let mut device = entry.device.clone();
+            device.last_used_at = 0;
+            (device, entry.revoked())
+        })
+        .collect();
+    let pending = data
+        .pending
+        .iter()
+        .map(|entry| PendingRecord {
+            attempts: 0,
+            ..entry.clone()
+        })
+        .collect();
+    (devices, pending)
+}
+
+/// Re-read the catalog file into `loaded`: always when `force`, otherwise only when the file
+/// was replaced since `loaded` was read or written. Wakes device-list waiters when what the
+/// list shows changed; returns whether it did. An unreadable replacement keeps the last good
+/// catalog and is logged.
+fn reload(
+    path: &Path,
+    loaded: &mut Loaded,
+    revision: &tokio::sync::watch::Sender<u64>,
+    force: bool,
+) -> bool {
+    let on_disk = stamp(path);
+    if !force && on_disk == loaded.stamp {
+        return false;
+    }
+    loaded.stamp = on_disk;
+    match read_catalog(path, &loaded.data.server_id) {
+        Ok(Some(data)) => {
+            let before = visible(&loaded.data);
+            adopt(&mut loaded.data, data);
+            let changed = visible(&loaded.data) != before;
+            if changed {
+                revision.send_modify(|revision| *revision = revision.wrapping_add(1));
+            }
+            changed
+        }
+        Ok(None) => false,
+        Err(error) => {
+            tracing::warn!(
+                "remote auth catalog reload failed; keeping the last good copy: {error:#}"
+            );
+            false
+        }
+    }
 }
 
 /// Hold the catalog's cross-process lock (`<catalog>.lock`) until the result is dropped.
@@ -455,6 +546,9 @@ pub struct RemoteAuth {
     clock: Clock,
     /// How many times this process wrote the catalog; tests bound the activity write rate.
     writes: Arc<tokio::sync::watch::Sender<u64>>,
+    /// HS2-Q5FFWN: the watch that follows other servers' writes, once started
+    /// ([`Self::watching`]); it stops when the last clone drops.
+    watch: Option<Arc<watch::CatalogWatch>>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -523,7 +617,42 @@ impl RemoteAuth {
             revision: Arc::new(tokio::sync::watch::Sender::new(start)),
             clock: Arc::new(wall_clock),
             writes: Arc::new(tokio::sync::watch::Sender::new(0)),
+            watch: None,
         })
+    }
+
+    /// HS2-Q5FFWN: follow the catalog file with the platform's file-event service, so a change
+    /// another server makes to what the device list shows wakes this process's long polls at
+    /// once instead of at its next request. Servers sharing the machine catalog call this; a
+    /// watch that cannot start leaves the request-time reload in place and is logged.
+    #[must_use]
+    pub fn watching(self) -> Self {
+        self.watching_with(watch::Platform::default())
+    }
+
+    /// [`Self::watching`] with the stream started by `platform` (tests pass an in-process
+    /// stream).
+    #[must_use]
+    pub(crate) fn watching_with(mut self, platform: watch::Platform) -> Self {
+        let watch = watch::CatalogWatch::start(
+            self.path.clone(),
+            Arc::downgrade(&self.data),
+            Arc::downgrade(&self.revision),
+            platform,
+        );
+        self.watch = Some(Arc::new(watch));
+        self
+    }
+
+    /// HS2-Q5FFWN: how many times the catalog watch re-read the file, so tests wait on the
+    /// watch instead of sleeping. `None` without a watch.
+    pub fn watch_reads(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        self.watch.as_ref().map(|watch| watch.reads())
+    }
+
+    /// Whether the catalog watch's stream is live (proven to deliver); false without a watch.
+    pub fn watch_is_live(&self) -> bool {
+        self.watch.as_ref().is_some_and(|watch| watch.is_live())
     }
 
     /// The catalog file this process reads and writes.
@@ -538,30 +667,14 @@ impl RemoteAuth {
 
     /// The catalog as of now: reloaded first when another process replaced the file since this
     /// process last read or wrote it, so a revocation made by another server holds here at the
-    /// next request. A reload counts as a device-list change. An unreadable replacement keeps
-    /// the last good catalog and is logged once.
+    /// next request. A reload that changes what the device list shows wakes its waiters
+    /// (HS2-Q5FFWN). An unreadable replacement keeps the last good catalog and is logged.
     fn current(&self) -> std::sync::MutexGuard<'_, Loaded> {
         let mut guard = self
             .data
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let on_disk = stamp(&self.path);
-        if on_disk != guard.stamp {
-            guard.stamp = on_disk;
-            match read_catalog(&self.path, &guard.data.server_id) {
-                Ok(Some(data)) => {
-                    adopt(&mut guard.data, data);
-                    self.revision
-                        .send_modify(|revision| *revision = revision.wrapping_add(1));
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    tracing::warn!(
-                        "remote auth catalog reload failed; keeping the last good copy: {error:#}"
-                    );
-                }
-            }
-        }
+        reload(&self.path, &mut guard, &self.revision, false);
         guard
     }
 
@@ -611,10 +724,7 @@ impl RemoteAuth {
 
     /// A change people see in the device list: wakes every waiting long poll.
     fn update<T>(&self, change: impl FnOnce(&mut Data) -> Result<T>) -> Result<T> {
-        let result = self.write(change)?;
-        self.revision
-            .send_modify(|revision| *revision = revision.wrapping_add(1));
-        Ok(result)
+        self.write_announcing(true, change)
     }
 
     /// A bookkeeping write (idle activity, credential rotation) that no list shows changing.
@@ -623,6 +733,17 @@ impl RemoteAuth {
     /// lock, so two servers sharing the machine catalog never overwrite each other's changes
     /// (HS2-YDDPN4). A catalog that cannot be read fails the write rather than being replaced.
     fn write<T>(&self, change: impl FnOnce(&mut Data) -> Result<T>) -> Result<T> {
+        self.write_announcing(false, change)
+    }
+
+    /// [`Self::write`], advancing the device-list cursor when `visible`. The cursor moves
+    /// before the in-memory lock is released, so [`Self::device_snapshot`] never pairs the
+    /// written catalog with the cursor from before it (HS2-Q5FFWN).
+    fn write_announcing<T>(
+        &self,
+        visible_change: bool,
+        change: impl FnOnce(&mut Data) -> Result<T>,
+    ) -> Result<T> {
         let mut guard = self
             .data
             .lock()
@@ -631,13 +752,24 @@ impl RemoteAuth {
         // Always re-read under the lock: a stamp can repeat on a coarse-clock filesystem
         // that reuses inodes, and a stale base would lose another server's change.
         if let Some(data) = read_catalog(&self.path, &guard.data.server_id)? {
+            let before = visible(&guard.data);
             adopt(&mut guard.data, data);
+            // HS2-Q5FFWN: another server's change adopted here is announced here too, since
+            // the catalog watch then finds nothing new to announce.
+            if visible(&guard.data) != before {
+                self.revision
+                    .send_modify(|revision| *revision = revision.wrapping_add(1));
+            }
         }
         let mut next = guard.data.clone();
         let result = change(&mut next)?;
         write_private_atomic(&self.path, &serde_json::to_vec(&next)?)?;
         guard.stamp = stamp(&self.path);
         guard.data = next;
+        if visible_change {
+            self.revision
+                .send_modify(|revision| *revision = revision.wrapping_add(1));
+        }
         self.writes.send_modify(|count| *count += 1);
         Ok(result)
     }
@@ -685,20 +817,21 @@ impl RemoteAuth {
     }
 
     pub fn pending(&self, now: i64) -> Vec<PendingDevice> {
-        self.current()
-            .data
-            .pending
-            .iter()
-            .filter(|entry| entry.expires_at > now)
-            .map(|entry| PendingDevice {
-                id: entry.id.clone(),
-                label: entry.label.clone(),
-                origin: entry.origin.clone(),
-                created_at: entry.created_at,
-                expires_at: entry.expires_at,
-                approved: entry.approved_role.is_some(),
-            })
-            .collect()
+        pending_devices(&self.current().data, now)
+    }
+
+    /// HS2-Q5FFWN: the device-list cursor with the devices and pending pairings it describes,
+    /// read under one in-memory lock after the request-time reload. A reload that adopts
+    /// another server's change advances the cursor before it is read here, so the answer's
+    /// cursor already covers what the answer shows and the next long poll from it waits for
+    /// the next change instead of waking at once.
+    pub fn device_snapshot(&self, now: i64) -> (u64, Vec<Device>, Vec<PendingDevice>) {
+        let guard = self.current();
+        (
+            self.revision(),
+            listed_devices(&guard.data, now),
+            pending_devices(&guard.data, now),
+        )
     }
 
     /// Called after the route authorizes the trusted host or an administrator session.
@@ -889,13 +1022,7 @@ impl RemoteAuth {
     /// Every paired device the host may manage, expired ones included so they can be renewed
     /// in place. Revoked tombstones are never listed.
     pub fn list(&self, now: i64) -> Vec<Device> {
-        self.current()
-            .data
-            .sessions
-            .iter()
-            .filter(|entry| !entry.revoked())
-            .map(|entry| Device::from(&entry.device).at(now))
-            .collect()
+        listed_devices(&self.current().data, now)
     }
 
     /// Restart one device's lifetime in place (HS2-4B0KSD), before or after it expired. The
@@ -1419,6 +1546,71 @@ mod tests {
             .redeem("P1", "c", "http://localhost:4175", 102)?
             .unwrap();
         assert!(!redeemed.device.admin && !redeemed.device.local);
+        Ok(())
+    }
+
+    #[test]
+    fn a_write_that_adopts_another_servers_change_announces_it() -> Result<()> {
+        // HS2-Q5FFWN: a bookkeeping write re-reads the file under the lock. When that read
+        // brings in another server's revocation, this server's waiters wake for it here.
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("remote-auth.json");
+        let first = RemoteAuth::open(&path, "synthetic-server")?;
+        let second = RemoteAuth::open(&path, "synthetic-server")?;
+        let origin = "http://localhost:4175";
+        let pair = first.request("Synthetic", origin, 100)?.unwrap();
+        first
+            .approve(&pair.id, Role::ReadWrite, Grants::default(), 101)?
+            .unwrap();
+        let issued = first
+            .redeem(&pair.id, &pair.challenge, origin, 102)?
+            .unwrap();
+        // The second server reads the pairing, then the first revokes it.
+        assert_eq!(second.list(103).len(), 1);
+        assert!(first.revoke(&issued.device.id)?);
+        let cursor = second.revision();
+        second.write(|_| Ok(()))?;
+        assert_ne!(second.revision(), cursor);
+        // A write that adopts nothing new announces nothing.
+        let cursor = second.revision();
+        second.write(|_| Ok(()))?;
+        assert_eq!(second.revision(), cursor);
+        Ok(())
+    }
+
+    #[test]
+    fn a_device_snapshot_cursor_covers_the_change_its_reload_adopted() -> Result<()> {
+        // HS2-Q5FFWN: a device list read after another server paired a device reloads the
+        // catalog; the cursor it answers with already counts that change, so a long poll from
+        // it waits for the next change instead of waking at once.
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("remote-auth.json");
+        let first = RemoteAuth::open(&path, "synthetic-server")?;
+        let second = RemoteAuth::open(&path, "synthetic-server")?;
+        let origin = "http://localhost:4175";
+        let (cursor, devices, pending) = second.device_snapshot(100);
+        assert!(devices.is_empty() && pending.is_empty());
+        let pair = first.request("Synthetic", origin, 100)?.unwrap();
+        let (requested, _, pending) = second.device_snapshot(100);
+        assert_eq!(pending.len(), 1);
+        assert_ne!(requested, cursor);
+        assert_eq!(
+            second.revision(),
+            requested,
+            "the answer's cursor is current"
+        );
+        first
+            .approve(&pair.id, Role::ReadWrite, Grants::default(), 101)?
+            .unwrap();
+        first
+            .redeem(&pair.id, &pair.challenge, origin, 102)?
+            .unwrap();
+        let (paired, devices, pending) = second.device_snapshot(103);
+        assert_eq!((devices.len(), pending.len()), (1, 0));
+        assert_ne!(paired, requested);
+        assert_eq!(second.revision(), paired, "the answer's cursor is current");
+        // Nothing new: a repeated read answers the same cursor.
+        assert_eq!(second.device_snapshot(103).0, paired);
         Ok(())
     }
 

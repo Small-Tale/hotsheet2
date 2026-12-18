@@ -373,8 +373,11 @@ pub(crate) fn require_local_manager(
 
 fn device_list(state: &AppState, manager: Manager) -> Result<DeviceList, ApiError> {
     let catalog = catalog(state)?;
-    // Read the cursor first: a change racing this read then wakes the next poll at once.
-    let revision = catalog.revision();
+    // The cursor comes with the catalog rows it covers (HS2-Q5FFWN): a request-time reload of
+    // another server's change advances it before it is read, so the next poll waits for the
+    // next change. The certificate rows are read after the cursor: a certificate change racing
+    // this read then wakes the next poll at once.
+    let (revision, devices, pending) = catalog.device_snapshot(now(state));
     let (certificates, host_certificate) =
         crate::routes::certificates::device_list_rows(state, now(state));
     Ok(DeviceList {
@@ -384,8 +387,8 @@ fn device_list(state: &AppState, manager: Manager) -> Result<DeviceList, ApiErro
         revision,
         pair_ttl_seconds: crate::remote_auth::PAIR_TTL,
         manager,
-        devices: catalog.list(now(state)),
-        pending: catalog.pending(now(state)),
+        devices,
+        pending,
     })
 }
 

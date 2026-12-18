@@ -1114,16 +1114,17 @@ impl AppState {
     /// Enable remote browser authorization with this machine's one session catalog,
     /// `<machine home>/remote-auth/machine.json`, merging the per-store catalogs written
     /// before HS2-YDDPN4. A paired device then works whichever primary store the machine
-    /// server was started on.
+    /// server was started on. HS2-Q5FFWN: the catalog is watched, so a change another server
+    /// on this machine makes to the device list wakes this server's device-list long polls.
     pub fn with_machine_remote_auth(mut self) -> anyhow::Result<Self> {
         let identity =
             hotsheet_ticketing::remote_servers::server_identity(self.machine_home(), || {
                 ulid::Ulid::new().to_string()
             })?;
-        self.remote_auth = Some(remote_auth::RemoteAuth::open_machine(
-            self.machine_home(),
-            &identity.server_id,
-        )?);
+        self.remote_auth = Some(
+            remote_auth::RemoteAuth::open_machine(self.machine_home(), &identity.server_id)?
+                .watching(),
+        );
         Ok(self)
     }
 
