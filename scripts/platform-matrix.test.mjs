@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -124,7 +134,7 @@ test('HS2-6CVSWX runs the platform browser suite in shards and merges one report
     /for name in hotsheet-cli hotsheet-migrate hotsheet-server hotsheet-terminal-broker hs-fake-agent; do/,
   );
   assert.match(core, /if \[ "\$\{#files\[@\]\}" -ne 5 \]/);
-  assert.match(core, /tar -cf "\$RUNNER_TEMP\/browser-fixtures\.tar"/);
+  assert.match(core, /tar -cf - "\$\{files\[@\]\}" > "\$RUNNER_TEMP\/browser-fixtures\.tar"/);
   assert.match(core, /if: \$\{\{ !cancelled\(\) && steps\.fixtures\.outcome == 'success' \}\}/);
 
   // Each shard: its own platform runner, the core job's binaries, the duration plan and a blob report.
@@ -133,7 +143,7 @@ test('HS2-6CVSWX runs the platform browser suite in shards and merges one report
   assert.match(browsers, /runs-on: \$\{\{ matrix\.runner \}\}/);
   assert.match(browsers, /fail-fast: false/);
   assert.match(browsers, /name: platform-browser-fixtures-\$\{\{ matrix\.target \}\}/);
-  assert.match(browsers, /tar -xf "\$RUNNER_TEMP\/browser-fixtures\/browser-fixtures\.tar"/);
+  assert.match(browsers, /tar -xf - < "\$RUNNER_TEMP\/browser-fixtures\/browser-fixtures\.tar"/);
   assert.match(browsers, /--total \$\{\{ matrix\.total \}\} --shard \$\{\{ matrix\.shard \}\}/);
   assert.match(browsers, /PLAYWRIGHT_BLOB_OUTPUT_NAME: report-\$\{\{ matrix\.shard \}\}\.zip/);
   assert.match(browsers, /HOTSHEET_PLAYWRIGHT_RETRIES: '2'/);
@@ -186,6 +196,8 @@ test('HS2-F1T0F3 packages each native browser fixture name once', ROOT_TEST_OPTI
     .split('\n')
     .map((line) => line.slice(10))
     .join('\n');
+  const unpack = /\n {6}- name: Unpack the browser fixture binaries\n {8}run: (.+)\n/u.exec(workflow)?.[1];
+  assert.ok(unpack, 'the browsers job unpacks the fixture archive');
   const root = mkdtempSync(join(tmpdir(), 'hotsheet-platform-fixture-archive-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const names = ['hotsheet-cli', 'hotsheet-migrate', 'hotsheet-server', 'hotsheet-terminal-broker', 'hs-fake-agent'];
@@ -199,9 +211,10 @@ test('HS2-F1T0F3 packages each native browser fixture name once', ROOT_TEST_OPTI
   for (const { name, os, suffix, missing } of cases) {
     const worktree = join(root, name);
     const target = join(worktree, 'target/debug');
-    const runner = join(worktree, 'runner temp');
+    // HS2-HKWEB1: a relative `D:` path is the host:path shape GNU tar refuses as an archive operand.
+    const runner = 'D:runner temp';
     mkdirSync(target, { recursive: true });
-    mkdirSync(runner);
+    mkdirSync(join(worktree, runner));
     for (const tool of names) {
       for (const extension of ['', '.exe']) {
         if (missing && tool === 'hotsheet-server' && extension === suffix) continue;
@@ -213,7 +226,7 @@ test('HS2-F1T0F3 packages each native browser fixture name once', ROOT_TEST_OPTI
       env: { PATH: process.env.PATH, RUNNER_TEMP: runner, FIXTURE_OS: os },
       encoding: 'utf8',
     });
-    const archive = join(runner, 'browser-fixtures.tar');
+    const archive = join(worktree, runner, 'browser-fixtures.tar');
     assert.equal(result.status, missing ? 1 : 0, `${name}\n${result.stdout}\n${result.stderr}`);
     if (missing) {
       assert.match(result.stdout, /Expected five fixture binaries, found 4:/u);
@@ -227,15 +240,30 @@ test('HS2-F1T0F3 packages each native browser fixture name once', ROOT_TEST_OPTI
       names.map((tool) => `target/debug/${tool}${suffix}`),
       name,
     );
+    // The shard runs the workflow's own unpack step against the downloaded artifact directory.
     const extracted = join(worktree, 'browser shard');
-    mkdirSync(extracted);
-    execFileSync('tar', ['-xf', archive], { cwd: extracted });
+    mkdirSync(join(extracted, runner, 'browser-fixtures'), { recursive: true });
+    copyFileSync(archive, join(extracted, runner, 'browser-fixtures/browser-fixtures.tar'));
+    const unpacked = spawnSync('/bin/bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', unpack], {
+      cwd: extracted,
+      env: { PATH: process.env.PATH, RUNNER_TEMP: runner },
+      encoding: 'utf8',
+    });
+    assert.equal(unpacked.status, 0, `${name}\n${unpacked.stderr}`);
     for (const entry of entries) {
       const fixture = join(extracted, entry);
       assert.equal(statSync(fixture).mode & 0o100, 0o100, entry);
       assert.equal(readFileSync(fixture, 'utf8'), entry.slice('target/debug/'.length));
     }
   }
+});
+
+test('HS2-HKWEB1 never hands tar a runner path as its archive operand', ROOT_TEST_OPTIONS, () => {
+  // Git Bash's GNU tar on Windows parses a `D:\a\_temp` archive operand as host `D` and exits 128.
+  // Bash opens the archive instead, so every tar on every runner reads or writes it through stdio.
+  const operands = [...workflow.matchAll(/\btar\s+(-[A-Za-z]*f[A-Za-z]*|--file(?:=|\s))\s*("?[^\s"]*"?)/gu)];
+  assert.ok(operands.length >= 2, 'the package and unpack steps both run tar');
+  for (const [line, , operand] of operands) assert.equal(operand, '-', `tar archive operand must be stdio: ${line}`);
 });
 
 test('HS2-TNV95E selects the focused Intel GPU job only by its explicit id', ROOT_TEST_OPTIONS, () => {

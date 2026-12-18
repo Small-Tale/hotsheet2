@@ -380,6 +380,8 @@ jobs:
       # HS2-6CVSWX: the full browser suite runs in the sharded `browsers` jobs below. They reuse
       # these binaries instead of rebuilding them (and the Windows native toolchain) per shard.
       # tar keeps the executable bits that an artifact upload alone would drop.
+      # HS2-HKWEB1: bash opens the archive, never tar. On Windows, bash resolves Git's GNU tar,
+      # which reads the `D:` in a `D:\a\_temp` archive operand as a remote host and exits 128.
       - name: Package the browser fixture binaries
         id: fixture-package
         if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
@@ -397,7 +399,7 @@ jobs:
             echo "::error::Expected five fixture binaries, found ${#files[@]}: ${files[*]}"
             exit 1
           fi
-          tar -cf "$RUNNER_TEMP/browser-fixtures.tar" "${files[@]}"
+          tar -cf - "${files[@]}" > "$RUNNER_TEMP/browser-fixtures.tar"
           ls -l "$RUNNER_TEMP/browser-fixtures.tar"
 
       - name: Upload the browser fixture binaries
@@ -495,8 +497,9 @@ jobs:
           name: platform-browser-fixtures-${{ matrix.target }}
           path: ${{ runner.temp }}/browser-fixtures
 
+      # HS2-HKWEB1: a redirect, as in the package step, keeps the D: path away from GNU tar.
       - name: Unpack the browser fixture binaries
-        run: tar -xf "$RUNNER_TEMP/browser-fixtures/browser-fixtures.tar"
+        run: tar -xf - < "$RUNNER_TEMP/browser-fixtures/browser-fixtures.tar"
 
       # HS2-ZZ17V8: assign tests to shards by measured duration; the last shard inverts every
       # other list, so an undescribable or new test still runs exactly once.
