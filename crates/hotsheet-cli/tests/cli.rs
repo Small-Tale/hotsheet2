@@ -16112,6 +16112,22 @@ fn cert_issue_role_list_renew_export_and_revoke_flow() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("already exists"));
+    // HS2-6GZ1XX: the export is one-time, as App Settings → Devices → Download Renewal is; the
+    // row then waits for the device, and only a fresh renewal exports again.
+    let again = dir.path().join("laptop-renewal-again.json");
+    cert(&["export", "laptop", "--bundle", again.to_str().unwrap()])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("already exported"))
+        .stderr(predicate::str::contains("PRIVATE KEY").not());
+    assert!(!again.exists());
+    let listed = cert(&["list", "--json"]).output().unwrap();
+    let listed: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert!(listed["certificates"][0]["renewal_exported_at"].is_i64());
+    cert(&["renew", "laptop", "--bundle", again.to_str().unwrap()])
+        .assert()
+        .success();
+    assert!(again.exists());
     cert(&["renew-host"])
         .assert()
         .success()

@@ -366,6 +366,7 @@ describe('HS2-MSXYJN certificate renewal requests reach device managers too', ()
     reminder_days_left: state === 'reminder' ? 40 : null,
     renewal_requested_at: requested,
     renewal_approved_at: null,
+    renewal_exported_at: null,
   });
   const list = (certificates: ClientCertificate[]) =>
     Response.json({

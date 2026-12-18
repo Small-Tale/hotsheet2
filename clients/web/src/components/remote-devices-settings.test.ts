@@ -151,6 +151,7 @@ describe('HS2-MSXYJN certificates in App Settings → Devices', () => {
     reminder_days_left: state === 'reminder' ? 40 : null,
     renewal_requested_at: state === 'renewal_requested' ? 50 : null,
     renewal_approved_at: state === 'awaiting_device' || state === 'export_needed' ? 60 : null,
+    renewal_exported_at: null,
   });
 
   it('lists the host and device certificates with a badge per state and every command in each menu', () => {
@@ -189,6 +190,48 @@ describe('HS2-MSXYJN certificates in App Settings → Devices', () => {
     expect(markup).toContain('data-action="revoke-client-certificate"');
     expect(markup).toContain('data-action="renew-host-certificate"');
     expect(markup).toContain('data-certificate-name="synthetic-soon"');
+  });
+
+  // HS2-6GZ1XX: the action button of the Download Renewal entry, or undefined when the row has none.
+  const downloadEntry = (markup: string) =>
+    /<[^>]*data-action="download-client-certificate-renewal"[^>]*>/.exec(markup)?.[0];
+
+  it('HS2-6GZ1XX offers Download Renewal only on an Export Needed row, and only with host access', () => {
+    const withState = (state: Parameters<typeof certificate>[1], local: boolean, exported: number | null = null) =>
+      render({
+        state: 'ready',
+        list: {
+          ...fixture({ local }),
+          certificates: [{ ...certificate('synthetic-tablet', state, 'read_only'), renewal_exported_at: exported }],
+        },
+        formatTime: at,
+      });
+
+    // Export Needed, seen on the host: the first, enabled entry, and the row says what to do.
+    const host = withState('export_needed', true);
+    const entry = downloadEntry(host);
+    expect(entry).toContain('data-certificate-name="synthetic-tablet"');
+    expect(entry).not.toMatch(/\sdisabled|aria-disabled="true"/);
+    expect(host.indexOf('Download Renewal')).toBeLessThan(host.indexOf('Renew Certificate'));
+    expect(host).toContain('Download Renewal once and copy it to the device');
+    expect(host).toContain('data-lucide="download"');
+
+    // The same row seen from an administrator device without host access: shown, disabled, explained.
+    const remote = withState('export_needed', false);
+    expect(downloadEntry(remote)).toMatch(/\sdisabled|aria-disabled="true"/);
+    expect(remote).toContain('download it on the host, or run hotsheet-cli cert export synthetic-tablet there');
+    expect(remote).not.toContain('Download Renewal once');
+
+    // Once downloaded the row waits for the device and the entry is gone; every other state has none.
+    const downloaded = withState('awaiting_device', true, 70);
+    expect(downloadEntry(downloaded)).toBeUndefined();
+    expect(downloaded).toContain('Waiting for Device');
+    expect(downloaded).toContain('Renewal downloaded t70 · import it on the device · read-only');
+    for (const state of ['ok', 'reminder', 'renewal_requested', 'awaiting_device', 'expired'] as const)
+      expect(downloadEntry(withState(state, true)), state).toBeUndefined();
+
+    // Renewing again brings the row, and its entry, back.
+    expect(downloadEntry(withState('export_needed', true))).toBeDefined();
   });
 
   it('leaves the section out on a host without mTLS', () => {

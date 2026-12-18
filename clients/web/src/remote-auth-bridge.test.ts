@@ -4,6 +4,7 @@ import type { Checkout } from './api';
 import {
   changePollSessionHeaders,
   createDevApp,
+  forwardsRemoteAuthPath,
   remoteAuthOpenPath,
   remoteRouteKind,
   remoteSessionExemptPath,
@@ -503,6 +504,24 @@ describe('HS2-85W6BE / HS2-DXM0YN session grants on a remote-mode bridge', () =>
     expect((await pair(app(grants({ local: true })).app, { cookie, origin: 'https://foreign.example' })).status).toBe(
       403,
     );
+  });
+
+  it('HS2-6GZ1XX forwards each certificate route by its checked name, Download Renewal included', () => {
+    for (const path of [
+      '/remote-auth/owner/certificates/synthetic-tablet',
+      '/remote-auth/owner/certificates/synthetic-tablet/renew',
+      '/remote-auth/owner/certificates/synthetic-tablet/export',
+      '/remote-auth/owner/host-certificate/renew',
+    ])
+      expect(forwardsRemoteAuthPath(path), path).toBe(true);
+    for (const path of [
+      '/remote-auth/owner/certificates/../export',
+      '/remote-auth/owner/certificates/.hidden/export',
+      '/remote-auth/owner/certificates/synthetic-tablet/export/again',
+      '/remote-auth/owner/host-certificate/export',
+    ])
+      expect(forwardsRemoteAuthPath(path), path).toBe(false);
+    expect(remoteRouteKind('/__hotsheet/remote-auth/owner/certificates/synthetic-tablet/export')).toBe('management');
   });
 
   it('lets only an admin session reach device management', async () => {

@@ -106,6 +106,13 @@ export function wireRemoteDevicesSettings(root: HTMLElement, devices: RemoteDevi
       if (name) void devices.renewCertificate(name);
     }),
   );
+  // HS2-6GZ1XX: Download Renewal on an Export Needed row.
+  lifetime.add(
+    delegate(root, 'click', ACTIONS.downloadClientCertificateRenewal.selector, (_event, target) => {
+      const name = certificateOf(target);
+      if (name) void devices.downloadCertificateRenewal(name);
+    }),
+  );
   lifetime.add(
     delegate(root, 'click', ACTIONS.setClientCertificateRole.selector, (_event, target) => {
       const name = certificateOf(target),

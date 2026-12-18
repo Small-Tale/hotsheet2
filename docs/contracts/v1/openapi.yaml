@@ -22436,6 +22436,75 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /remote-auth/owner/certificates/{name}/export:
+    parameters:
+      - name: name
+        in: path
+        required: true
+        description: The device certificate's name (1-64 letters, digits, '.', '_' or '-').
+        schema:
+          type: string
+    post:
+      operationId: export_device_certificate_renewal
+      summary: Download an approved renewal once as a private pairing bundle (HS2-6GZ1XX)
+      description:
+        App Settings → Devices → Download Renewal, the same one-time export as hotsheet-cli cert export. Only the
+        trusted host or an administrator session that also holds the local (Host Access) grant, with its paired Origin
+        and CSRF token; any other administrator gets 403 host_access_required. The export is recorded with the approval,
+        so a second request gets 409 already_exported until the host approves a fresh renewal (which revokes the
+        exported, unused certificate). The answer is never cached.
+      security:
+        - HotsheetSecret: []
+        - RemoteSessionCookie: []
+      responses:
+        '200':
+          description:
+            The pairing bundle remote review --credentials-file and the desktop's Import Pairing Bundle read, as an
+            attachment named <name>-renewal.json, with Cache-Control no-store and X-Content-Type-Options nosniff.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - format
+                  - server_id
+                  - device
+                  - credentials
+                properties:
+                  format:
+                    type: string
+                    enum:
+                      - hotsheet-pairing-bundle/v1
+                  server_id:
+                    description: This machine's server id (a ULID).
+                    type: string
+                  device:
+                    type: string
+                  origin:
+                    description: Absent; the importing machine supplies the origin.
+                    type:
+                      - string
+                      - 'null'
+                  credentials:
+                    description: The CA, the renewed device certificate and its private key, as PEM.
+                    type: object
+        default:
+          description:
+            Manager credential missing, host access required, mTLS not initialized, no approved renewal (no_renewal),
+            already downloaded (already_exported), or no such certificate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
   /remote-auth/owner/host-certificate/renew:
     post:
       operationId: renew_host_certificate
@@ -22897,6 +22966,7 @@ components:
         - reminder_days_left
         - renewal_requested_at
         - renewal_approved_at
+        - renewal_exported_at
       properties:
         name:
           type: string
@@ -22932,6 +23002,14 @@ components:
             - 'null'
           format: int64
         renewal_approved_at:
+          type:
+            - integer
+            - 'null'
+          format: int64
+        renewal_exported_at:
+          description:
+            When the host downloaded (exported) that renewal, once (HS2-6GZ1XX); the row then waits for the device to
+            import it.
           type:
             - integer
             - 'null'

@@ -1824,3 +1824,209 @@ program = "probe"
             .all(|change| change["kind"] != "code_plugins_changed")
     );
 }
+
+/// HS2-6GZ1XX: Download Renewal hands an approved renewal over once, to the trusted host or an
+/// admin session with the local grant, as the private pairing bundle `cert export` writes.
+#[tokio::test]
+async fn hs2_6gz1xx_download_renewal_is_one_time_and_needs_host_access() {
+    const DAY: i64 = 24 * 60 * 60;
+    let dir = tempfile::tempdir().unwrap();
+    let tls = hotsheet_tls::Paths::at(dir.path().join("tls"));
+    hotsheet_tls::init_ca(&tls, &[]).unwrap();
+    let old = hotsheet_tls::issue_device(&tls, "synthetic-tablet").unwrap();
+    hotsheet_tls::issue_device(&tls, "synthetic-desk").unwrap();
+    // The server's clock runs past the tablet's 90-day certificate, so its renewal needs export.
+    let clock = hotsheet_server::remote_auth::ManualClock::new(
+        time::OffsetDateTime::now_utc().unix_timestamp() + 100 * DAY,
+    );
+    let store = FsStore::init_git(dir.path().join("store"), &StoreMetadata::new("SYN")).unwrap();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_machine_home(dir.path().join("home"))
+        .with_remote_auth(dir.path().join("home/remote-auth.json"))
+        .unwrap()
+        .with_remote_auth_clock(clock.clock())
+        .with_tls_dir(&tls.dir);
+    let router = app(state);
+    let row = |list: &Value, name: &str| {
+        list["certificates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == name)
+            .cloned()
+            .unwrap()
+    };
+    let list = || async {
+        json_body(
+            router
+                .clone()
+                .oneshot(request("GET", "/remote-auth/owner", None, None, None, true))
+                .await
+                .unwrap(),
+        )
+        .await
+    };
+    let renew = "/remote-auth/owner/certificates/synthetic-tablet/renew";
+    let approved = router
+        .clone()
+        .oneshot(request("POST", renew, None, None, None, true))
+        .await
+        .unwrap();
+    assert_eq!(approved.status(), StatusCode::OK);
+    let approved = json_body(approved).await;
+    assert_eq!(approved["state"], "export_needed");
+    assert_eq!(approved["renewal_exported_at"], Value::Null);
+
+    let (plain, plain_csrf, _) =
+        paired(&router, "Synthetic phone", json!({"role": "read_write"})).await;
+    let (admin, admin_csrf, _) = paired(
+        &router,
+        "Synthetic tablet browser",
+        json!({"role": "read_write", "admin": true}),
+    )
+    .await;
+    let (host, host_csrf, _) = paired(
+        &router,
+        "Synthetic Mac",
+        json!({"role": "read_write", "admin": true, "local": true}),
+    )
+    .await;
+    let export = "/remote-auth/owner/certificates/synthetic-tablet/export";
+
+    // Refusals: no credential, an ordinary session, an admin over the network without the
+    // local grant, a missing CSRF proof, and a GET. None of them consumes the export.
+    let refused = |method: &str, cookie: Option<&str>, csrf: Option<&str>| {
+        request(method, export, None, cookie, csrf, false)
+    };
+    assert_eq!(
+        status(&router, refused("POST", None, None)).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        status(&router, refused("POST", Some(&plain), Some(&plain_csrf))).await,
+        StatusCode::FORBIDDEN
+    );
+    let remote_admin = router
+        .clone()
+        .oneshot(refused("POST", Some(&admin), Some(&admin_csrf)))
+        .await
+        .unwrap();
+    assert_eq!(remote_admin.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        json_body(remote_admin).await["code"],
+        "host_access_required"
+    );
+    assert_eq!(
+        status(&router, refused("POST", Some(&host), None)).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        status(&router, refused("GET", Some(&host), Some(&host_csrf))).await,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    assert_eq!(
+        row(&list().await, "synthetic-tablet")["state"],
+        "export_needed"
+    );
+
+    // Unknown, malformed and unapproved certificates.
+    for (path, code) in [
+        (
+            "/remote-auth/owner/certificates/synthetic-ghost/export",
+            StatusCode::CONFLICT,
+        ),
+        (
+            "/remote-auth/owner/certificates/..%2Fescape/export",
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/remote-auth/owner/certificates/synthetic-desk/export",
+            StatusCode::CONFLICT,
+        ),
+    ] {
+        let answer = router
+            .clone()
+            .oneshot(request("POST", path, None, None, None, true))
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), code, "{path}");
+        if code == StatusCode::CONFLICT {
+            assert_eq!(json_body(answer).await["code"], "no_renewal", "{path}");
+        }
+    }
+
+    // The local-grant admin downloads it once.
+    let revision = list().await["revision"].as_u64().unwrap();
+    let downloaded = router
+        .clone()
+        .oneshot(request(
+            "POST",
+            export,
+            None,
+            Some(&host),
+            Some(&host_csrf),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(downloaded.status(), StatusCode::OK);
+    let headers = downloaded.headers().clone();
+    assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+    assert_eq!(
+        headers[header::CONTENT_DISPOSITION],
+        "attachment; filename=\"synthetic-tablet-renewal.json\""
+    );
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    let bundle = json_body(downloaded).await;
+    assert_eq!(bundle["format"], "hotsheet-pairing-bundle/v1");
+    assert_eq!(bundle["device"], "synthetic-tablet");
+    let credentials = &bundle["credentials"];
+    assert!(
+        credentials["client_key_pem"]
+            .as_str()
+            .unwrap()
+            .contains("PRIVATE KEY")
+    );
+    let leaf = credentials["client_certificate_pem"].as_str().unwrap();
+    assert_ne!(
+        leaf, old.cert_pem,
+        "the renewed certificate, not the expired one"
+    );
+    assert_eq!(credentials["ca_pem"].as_str().unwrap(), old.ca_pem);
+    // The same bundle the desktop's Import Pairing Bundle and `remote review` read.
+    let input =
+        hotsheet_remotes::read_remote_credential_input(bundle.to_string().as_bytes()).unwrap();
+    assert!(input.server_id.is_some());
+
+    // The row now waits for the device, managers hear about it, and a second download is
+    // refused without key material.
+    let listed = list().await;
+    assert!(listed["revision"].as_u64().unwrap() > revision);
+    let tablet = row(&listed, "synthetic-tablet");
+    assert_eq!(tablet["state"], "awaiting_device");
+    assert_eq!(tablet["renewal_exported_at"], json!(clock.now()));
+    let again = router
+        .clone()
+        .oneshot(request("POST", export, None, None, None, true))
+        .await
+        .unwrap();
+    assert_eq!(again.status(), StatusCode::CONFLICT);
+    let again = again.into_body().collect().await.unwrap().to_bytes();
+    let again = String::from_utf8_lossy(&again);
+    assert!(again.contains("already_exported"));
+    assert!(!again.contains("PRIVATE KEY"));
+
+    // Renew Certificate issues a fresh one, which downloads once more.
+    let renewed = router
+        .clone()
+        .oneshot(request("POST", renew, None, None, None, true))
+        .await
+        .unwrap();
+    assert_eq!(json_body(renewed).await["state"], "export_needed");
+    assert_eq!(
+        status(&router, request("POST", export, None, None, None, true)).await,
+        StatusCode::OK
+    );
+}

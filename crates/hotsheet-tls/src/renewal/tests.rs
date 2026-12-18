@@ -219,17 +219,82 @@ fn hs2_msxyjn_an_expired_device_needs_the_host_export() {
     let old = issue_device(&paths, "tablet").unwrap();
     let expired_at = info_expiry(&old.cert_pem);
     assert!(matches!(
-        export_renewal(&paths, "tablet"),
+        export_renewal(&paths, "tablet", expired_at + DAY),
         Err(TlsError::NoRenewal(_))
     ));
     let approved = approve_renewal(&paths, "tablet", expired_at + DAY).unwrap();
     assert_eq!(approved.state, CertificateState::ExportNeeded);
-    let exported = export_renewal(&paths, "tablet").unwrap();
+    let exported = export_renewal(&paths, "tablet", expired_at + DAY).unwrap();
     assert_eq!(exported.fingerprint, approved.fingerprint);
     assert!(exported.key_pem.expose().contains("PRIVATE KEY"));
     assert!(matches!(
         approve_renewal(&paths, "ghost", expired_at),
         Err(TlsError::NoSuchDevice(_))
+    ));
+}
+
+#[test]
+fn hs2_6gz1xx_an_export_is_one_time_until_the_host_renews_again() {
+    let (_dir, paths) = store();
+    let old = issue_device(&paths, "tablet").unwrap();
+    let after = info_expiry(&old.cert_pem) + DAY;
+    let first = approve_renewal(&paths, "tablet", after).unwrap();
+    assert_eq!(first.renewal_exported_at, None);
+
+    // The export records itself: the row now waits for the device, and a second export
+    // is refused rather than handing the key out again.
+    let exported = export_renewal(&paths, "tablet", after + 10).unwrap();
+    assert_eq!(exported.fingerprint, first.fingerprint);
+    let listed = info(&paths, "tablet", after + 20);
+    assert_eq!(listed.state, CertificateState::AwaitingDevice);
+    assert_eq!(listed.renewal_exported_at, Some(after + 10));
+    assert_eq!(listed.renewal_approved_at, Some(after));
+    assert!(matches!(
+        export_renewal(&paths, "tablet", after + 30),
+        Err(TlsError::AlreadyExported(name)) if name == "tablet"
+    ));
+    assert!(
+        !std::fs::read_to_string(paths.renewals())
+            .unwrap()
+            .contains("PRIVATE KEY"),
+        "the record holds times and fingerprints only"
+    );
+
+    // Renewing again issues a fresh leaf, revokes the exported, unused one and allows one
+    // more export of the fresh leaf.
+    let second = approve_renewal(&paths, "tablet", after + 40).unwrap();
+    assert_eq!(second.state, CertificateState::ExportNeeded);
+    assert_eq!(second.renewal_exported_at, None);
+    assert!(load_revoked(&paths).contains(&first.fingerprint));
+    let again = export_renewal(&paths, "tablet", after + 50).unwrap();
+    assert_eq!(again.fingerprint, second.fingerprint);
+
+    // The device's first handshake with the imported leaf retires the old one and clears
+    // the export with the rest of the record.
+    assert!(retire_if_renewed(&paths, &second.fingerprint).unwrap());
+    let retired = info(&paths, "tablet", wall());
+    assert_eq!(retired.state, CertificateState::Ok);
+    assert_eq!(retired.renewal_exported_at, None);
+    assert!(matches!(
+        export_renewal(&paths, "tablet", after + 70),
+        Err(TlsError::NoRenewal(_))
+    ));
+}
+
+#[test]
+fn hs2_6gz1xx_a_still_valid_device_may_be_exported_once_too() {
+    let (_dir, paths) = store();
+    issue_device(&paths, "desk").unwrap();
+    let now = wall();
+    approve_renewal(&paths, "desk", now).unwrap();
+    export_renewal(&paths, "desk", now + 1).unwrap();
+    assert_eq!(
+        info(&paths, "desk", now + 2).state,
+        CertificateState::AwaitingDevice
+    );
+    assert!(matches!(
+        export_renewal(&paths, "desk", now + 3),
+        Err(TlsError::AlreadyExported(_))
     ));
 }
 

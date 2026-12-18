@@ -481,8 +481,8 @@ again.
   Paired Devices on a host with mTLS material. It lists the Host Certificate first, then each
   device certificate, revoked ones excluded. A row gives the expiry, then the role, and a badge:
   Renew Soon, Renewal Requested, Waiting for Device, Export Needed or Expired. Its menu has
-  Renew Certificate, Make Read-Only / Allow Changes, and Revoke; the host row has Renew
-  Certificate only. `/remote-auth/owner` carries the rows as `certificates` and
+  Renew Certificate, Make Read-Only / Allow Changes, and Revoke, and an Export Needed row also
+  has Download Renewal first (HS2-6GZ1XX); the host row has Renew Certificate only. `/remote-auth/owner` carries the rows as `certificates` and
   `host_certificate`. A device's request also counts in the Settings and Devices badges and
   raises a notice, as a session's request does. `hotsheet-cli cert list [--json]` prints the
   same expiry and status.
@@ -510,12 +510,34 @@ again.
   ACL entry and deletes the waiting key. Until then a lost answer can be fetched again.
   Revoking a device mid-renewal revokes both certificates.
 - **An expired device** cannot authenticate, so it cannot collect its renewal. Its row shows
-  Export Needed after approval. The host runs `hotsheet-cli cert export <name> --bundle <file>`
-  (or `cert renew <name> --bundle <file>`) and copies the private bundle to the device. The
-  device imports it with `remote review ... --credentials-file <file>` or the desktop's Import
-  Pairing Bundle. Its first connection retires the old certificate. Follow-ups HS2-6GZ1XX and
-  HS2-9RNVS5 (after HS2-KQ8NEP) own a UI download of that export and the browser's one-time
-  `.p12`.
+  Export Needed after approval. The host hands the renewal over as the private pairing bundle
+  (`hotsheet-pairing-bundle/v1`, the device certificate, its key and the CA) and copies it to the
+  device. The device imports it with `remote review ... --credentials-file <file>` or the
+  desktop's Import Pairing Bundle, and its first connection retires the old certificate. HS2-9RNVS5
+  (after HS2-KQ8NEP) owns a browser device's one-time `.p12`.
+- **Download Renewal (HS2-6GZ1XX)** is the same export from App Settings → Devices, in a browser
+  or the desktop app, and `hotsheet-cli cert export <name> --bundle <file>` (or `cert renew <name>
+--bundle <file>`) is its headless path. Both run one workflow:
+  - **One-time.** The export is recorded with the approval (`exported_at` in `renewals.json`, a
+    time only) under the TLS lock, so two requests can never both receive the key. A second export,
+    from either path, is refused (`already_exported`; the CLI says to renew again). Renew
+    Certificate issues a fresh certificate, revokes the exported, unused one, and allows one more
+    export. A download whose answer is lost is recovered the same way.
+  - **Afterwards** the row reads Waiting for Device, "Renewal downloaded <time> · import it on the
+    device", and the menu no longer offers Download Renewal. `cert list --json` and
+    `/remote-auth/owner` carry `renewal_exported_at`. The device's first handshake with the new
+    certificate retires the old one and clears the record, as for a collected renewal.
+  - **Who may download.** `POST /remote-auth/owner/certificates/{name}/export` answers only the
+    trusted host (the machine secret from loopback, which the local bridge and the desktop app
+    send) or an administrator session that also holds the local (Host Access) grant, with its
+    paired Origin and CSRF proof. Any other administrator gets 403 `host_access_required`: on its
+    rows the entry is disabled and the row says to download it on the host or run `cert export`
+    there. Rows in other states never offer it, because the device collects those itself.
+  - **The answer** is `application/json` with `Content-Disposition: attachment;
+filename="<name>-renewal.json"`, `Cache-Control: no-store` and `X-Content-Type-Options:
+nosniff`. The page saves it through a one-off object URL it revokes at once, and neither the
+    page, the bridge nor the server logs, caches or stores it. The desktop app saves the app's own
+    downloads into Downloads (its webview otherwise cancels every download).
 - **Roles from App Settings.** Make Read-Only and Allow Changes set the role by fingerprint. If
   the store had no ACL yet, every other unrevoked certificate is first listed as read-write, the
   access CA membership gave it, so one change locks no other device out. `cert role` keeps its

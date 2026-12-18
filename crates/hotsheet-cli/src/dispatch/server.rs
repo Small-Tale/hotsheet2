@@ -315,7 +315,8 @@ fn write_renewal_bundle(
         &hotsheet_plugins::hotsheet_home(),
         || ulid::Ulid::new().to_string(),
     )?;
-    let device = hotsheet_tls::export_renewal(paths, name)?;
+    // HS2-6GZ1XX: the same one-time export App Settings → Devices → Download Renewal uses.
+    let device = hotsheet_tls::export_renewal(paths, name, unix_now())?;
     let contents = serde_json::to_string_pretty(&hotsheet_remotes::pairing_bundle(
         &device,
         identity.server_id.clone(),
@@ -621,7 +622,9 @@ pub(crate) enum CertCmd {
         origin: Option<String>,
     },
     /// Export an approved renewal as a private pairing bundle, for a device that cannot
-    /// collect it itself because its certificate already expired.
+    /// collect it itself because its certificate already expired. One export per approval,
+    /// as App Settings → Devices → Download Renewal (HS2-6GZ1XX); `cert renew` issues a
+    /// fresh one and revokes the exported, unused certificate.
     Export {
         name: String,
         #[arg(long, value_name = "FILE")]

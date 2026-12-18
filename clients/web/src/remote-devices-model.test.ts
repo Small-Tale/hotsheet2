@@ -187,7 +187,22 @@ describe('HS2-MSXYJN certificate rows in the device list', () => {
     const [desk, tablet, denied] = list.certificates ?? [];
     const at = (seconds: number) => `t${String(seconds)}`;
     expect(certificateSummary(desk, at)).toBe('Expires t100 · read-only');
-    expect(certificateSummary(tablet, at)).toContain('hotsheet-cli cert export synthetic-tablet');
+    // HS2-6GZ1XX: Download Renewal on the host; another manager is sent to the host or its CLI.
+    expect(certificateSummary(tablet, at)).toContain('Download Renewal once and copy it to the device');
+    expect(certificateSummary(tablet, at, false)).toContain(
+      'download it on the host, or run hotsheet-cli cert export synthetic-tablet there',
+    );
+    expect(certificateSummary({ ...tablet, state: 'awaiting_device', renewal_exported_at: 70 }, at)).toMatch(
+      /^Renewal downloaded t70 · import it on the device · /,
+    );
+    expect(tablet.renewal_exported_at).toBeNull();
+    const exported = { ...withCertificates.certificates[0], renewal_exported_at: 5 };
+    expect(
+      parseRemoteDeviceList({ ...withCertificates, certificates: [exported] }).certificates?.[0].renewal_exported_at,
+    ).toBe(5);
+    expect(() =>
+      parseRemoteDeviceList({ ...withCertificates, certificates: [{ ...exported, renewal_exported_at: 'soon' }] }),
+    ).toThrow('certificates[0].renewal_exported_at');
     expect(certificateSummary(denied, at)).toBe('Expires t100 · denied');
     expect(certificateSummary({ ...desk, state: 'awaiting_device', role: 'read_write' }, at)).toBe(
       'Renewed · the device collects it on its next connection · read-write',

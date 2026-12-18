@@ -21,7 +21,7 @@ mod env_path;
 mod host_features;
 use close_lifecycle::{CloseLifecycle, caller_allowed};
 mod external_links;
-use external_links::{LinkRoute, navigation_route, new_window_route};
+use external_links::{LinkRoute, download_allowed, navigation_route, new_window_route};
 #[cfg(target_os = "macos")]
 mod terminal_relay;
 use tauri_plugin_opener::OpenerExt;
@@ -406,7 +406,16 @@ pub fn run() {
             let app_url = url.clone();
             let opener_for_windows = app.handle().clone();
             let opener_for_navigation = app.handle().clone();
+            let download_origin = url.clone();
             let mut window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                // HS2-6GZ1XX: save the app's own downloads into Downloads (wry's default
+                // destination); without a handler WebKit cancels every download.
+                .on_download(move |_webview, event| match event {
+                    tauri::webview::DownloadEvent::Requested { url, .. } => {
+                        download_allowed(&url, &download_origin)
+                    }
+                    _ => true,
+                })
                 .on_new_window(move |target, _features| {
                     if new_window_route(&target) == LinkRoute::System {
                         let _ = opener_for_windows

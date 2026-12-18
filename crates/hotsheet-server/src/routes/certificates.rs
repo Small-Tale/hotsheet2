@@ -8,6 +8,8 @@
 //! The host manages certificates beside paired sessions, with the same manager check:
 //! `/remote-auth/owner/certificates/{name}` (renew, role, revoke) and
 //! `/remote-auth/owner/host-certificate/renew`. The device list carries the rows.
+//! `/remote-auth/owner/certificates/{name}/export` (HS2-6GZ1XX) hands an approved renewal
+//! over once, to the trusted host or a local-grant admin session only.
 
 use axum::Extension;
 use axum::Json;
@@ -33,6 +35,16 @@ fn storage(error: TlsError) -> ApiError {
             "mTLS is not initialized on this host; run hotsheet-cli cert init",
         )
         .with_code("tls_not_initialized"),
+        TlsError::NoRenewal(_) => ApiError::new(
+            StatusCode::CONFLICT,
+            "no approved renewal waits for this certificate; choose Renew Certificate first",
+        )
+        .with_code("no_renewal"),
+        TlsError::AlreadyExported(_) => ApiError::new(
+            StatusCode::CONFLICT,
+            "this renewal was already downloaded; choose Renew Certificate to issue a fresh one (the downloaded one is revoked)",
+        )
+        .with_code("already_exported"),
         error => {
             tracing::warn!("certificate storage failed: {error}");
             ApiError::new(
@@ -268,6 +280,80 @@ pub(crate) async fn owner_revoke(
     blocking(move || hotsheet_tls::revoke_device(&paths, &name).map_err(storage)).await?;
     announce(&state);
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The attachment name of a renewal export; `name` is a checked device name (letters, digits,
+/// `.`, `_`, `-`), so it needs no quoting beyond the header's own.
+pub(crate) fn export_file_name(name: &str) -> String {
+    format!("{name}-renewal.json")
+}
+
+/// Download Renewal (HS2-6GZ1XX): the approved renewal as the private pairing bundle
+/// `hotsheet-cli cert export` writes, handed over once. Only the trusted host or an admin
+/// session with the local grant may ask; the export is recorded under the TLS lock, so a
+/// second request is refused with 409 `already_exported`. The answer is never cached and the
+/// bundle is never logged.
+pub(crate) async fn owner_export(
+    State(state): State<AppState>,
+    peer: Peer,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Result<Response, ApiError> {
+    crate::routes::remote_auth::require_local_manager(&state, &headers, peer.as_ref())?;
+    let name = named(&name)?;
+    let now = crate::routes::remote_auth::now(&state);
+    let paths = state.tls_paths();
+    let home = state.machine_home().to_path_buf();
+    let file = export_file_name(&name);
+    let contents = blocking(move || {
+        if !paths.is_initialized() {
+            return Err(storage(TlsError::NotInitialized));
+        }
+        let identity = hotsheet_ticketing::remote_servers::server_identity(&home, || {
+            ulid::Ulid::new().to_string()
+        })
+        .map_err(|error| {
+            tracing::warn!("could not read the server identity for a renewal export: {error}");
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "certificate storage failed",
+            )
+        })?;
+        let device = hotsheet_tls::export_renewal(&paths, &name, now).map_err(storage)?;
+        let bundle =
+            hotsheet_remotes::pairing_bundle(&device, identity.server_id, None).map_err(|_| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "certificate storage failed",
+                )
+            })?;
+        serde_json::to_vec_pretty(&bundle).map_err(|_| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "certificate storage failed",
+            )
+        })
+    })
+    .await?;
+    announce(&state);
+    let disposition =
+        HeaderValue::from_str(&format!("attachment; filename=\"{file}\"")).map_err(|_| {
+            ApiError::new(StatusCode::NOT_FOUND, "certificate not found").with_code("not_found")
+        })?;
+    let mut response = (StatusCode::OK, contents).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    headers.insert(header::CONTENT_DISPOSITION, disposition);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    Ok(response)
 }
 
 /// Re-sign the host leaf with the same CA; the mTLS listener uses it from its next handshake.

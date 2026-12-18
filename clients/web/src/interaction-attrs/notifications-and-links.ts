@@ -98,6 +98,8 @@ export const NOTIFICATIONS_AND_LINKS_ACTIONS = {
   renewRemoteDevice: action('renew-remote-device'),
   /** mTLS certificate rows (HS2-MSXYJN). */
   renewClientCertificate: action('renew-client-certificate'),
+  /** HS2-6GZ1XX: hand an Export Needed renewal over once as a pairing bundle download. */
+  downloadClientCertificateRenewal: action('download-client-certificate-renewal'),
   setClientCertificateRole: action('set-client-certificate-role'),
   revokeClientCertificate: action('revoke-client-certificate'),
   renewHostCertificate: action('renew-host-certificate'),

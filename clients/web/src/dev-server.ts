@@ -107,6 +107,14 @@ export function mayUseRemoteProjects(request: Request): boolean {
   return !remoteBrowserAuthRequired() || verifiedLocalGrant.has(request);
 }
 
+/** The server's `/remote-auth/*` routes the bridge forwards; anything else 404s here. Certificate rows
+ * renew, change role, revoke and (HS2-6GZ1XX) export by their checked device name. */
+export function forwardsRemoteAuthPath(path: string): boolean {
+  return /^\/remote-auth\/(?:pair|redeem|me|rotate|logout|renewal|owner(?:\/approve|\/reject|\/changes|\/revoke-all|\/devices\/[A-Za-z0-9]+(?:\/renew)?|\/certificates\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/renew|\/export)?|\/host-certificate\/renew)?)$/.test(
+    path,
+  );
+}
+
 /** Remote-auth routes a browser reaches without a live session: pairing, and a renewal request from an
  * expired session, whose proof the server checks (HS2-4B0KSD). */
 export function remoteAuthOpenPath(path: string): boolean {
@@ -286,12 +294,7 @@ export function createDevApp(
   });
   app.all('/__hotsheet/remote-auth/*', async (context) => {
     const path = context.req.path.slice('/__hotsheet'.length);
-    if (
-      !/^\/remote-auth\/(?:pair|redeem|me|rotate|logout|renewal|owner(?:\/approve|\/reject|\/changes|\/revoke-all|\/devices\/[A-Za-z0-9]+(?:\/renew)?|\/certificates\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/renew)?|\/host-certificate\/renew)?)$/.test(
-        path,
-      )
-    )
-      return context.notFound();
+    if (!forwardsRemoteAuthPath(path)) return context.notFound();
     // The device-list long poll carries its cursor in the query (HS2-DXM0YN).
     const search = new URL(context.req.url).search;
     const request = context.req.raw;

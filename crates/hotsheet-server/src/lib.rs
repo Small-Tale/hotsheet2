@@ -3473,6 +3473,11 @@ pub fn app(state: AppState) -> Router {
             "/remote-auth/owner/certificates/{name}/renew",
             post(routes::certificates::owner_renew),
         )
+        // HS2-6GZ1XX: Download Renewal, one-time and host or local-grant only.
+        .route(
+            "/remote-auth/owner/certificates/{name}/export",
+            post(routes::certificates::owner_export),
+        )
         .route(
             "/remote-auth/owner/host-certificate/renew",
             post(routes::certificates::owner_renew_host),

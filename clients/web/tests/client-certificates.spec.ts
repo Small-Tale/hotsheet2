@@ -181,11 +181,12 @@ test('certificates show their expiry and renewal state, and each row command rea
   await expect(certificateRow(page, 'synthetic-desktop-remote')).toContainText('next connection');
   await expect(settingsChoice(page).locator('.view-mode-switcher__badge')).toHaveCount(0);
 
-  // An expired certificate cannot collect it: the row names the host export.
+  // An expired certificate cannot collect it: the row offers the host's one-time Download Renewal
+  // (HS2-6GZ1XX; certificate-renewal-download.spec.ts downloads it through the real server).
   await choose(page, 'old-tablet-with-a-long-device-name', 'Renew Certificate');
   await expect(certificateRow(page, 'old-tablet-with-a-long-device-name')).toContainText('Export Needed');
   await expect(certificateRow(page, 'old-tablet-with-a-long-device-name')).toContainText(
-    'hotsheet-cli cert export old-tablet-with-a-long-device-name',
+    'Download Renewal once and copy it to the device',
   );
 
   // The role toggle, both ways, and Revoke.

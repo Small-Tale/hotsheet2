@@ -23,6 +23,30 @@ export type RemoteDevicesState = 'idle' | 'loading' | 'ready' | 'forbidden';
 /** Failure backoff for the device-list long poll: 1 s doubling to 30 s, reset by any answer. */
 export const REMOTE_DEVICES_BACKOFF = { initialMs: 1_000, maxMs: 30_000 } as const;
 
+/** HS2-6GZ1XX: the attachment name the host gave a renewal download, when it is a plain file name;
+ * otherwise the name `hotsheet-cli cert export` users know. */
+export function renewalFileName(disposition: string | null, name: string): string {
+  const given = disposition ? /filename="([A-Za-z0-9._-]{1,128})"/.exec(disposition)?.[1] : undefined;
+  return given && !given.startsWith('.') ? given : `${name}-renewal.json`;
+}
+
+/** Hand `blob` to the browser as a download named `fileName`, then drop the object URL so the key
+ * material does not stay addressable (HS2-6GZ1XX). The desktop app saves it to Downloads. */
+export function saveDownload(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob),
+    link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // The browser starts the download from the click; release the URL after this task.
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 0);
+}
+
 /** Wait `ms` unless `signal` aborts first. */
 function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -54,11 +78,14 @@ export function createRemoteDevices(
     onForbidden?: () => void;
     showToast?: (message: string) => void;
     wait?: (ms: number, signal: AbortSignal) => Promise<void>;
+    /** Saves a downloaded file; the browser's download by default (HS2-6GZ1XX). */
+    save?: (blob: Blob, fileName: string) => void;
   } = {},
 ) {
   const request = dependencies.request ?? ((input, init) => fetch(input, init)),
     canManage = dependencies.canManage ?? (() => canManageRemoteDevices()),
     wait = dependencies.wait ?? pause,
+    save = dependencies.save ?? saveDownload,
     onForbidden = dependencies.onForbidden;
   const list = signal<RemoteDeviceList | undefined>(undefined),
     state = signal<RemoteDevicesState>('idle'),
@@ -143,26 +170,50 @@ export function createRemoteDevices(
   }
 
   /** Run one change; the long poll then reports the server's new list. */
-  async function change(
-    id: string,
-    failure: string,
-    method: 'POST' | 'PATCH' | 'DELETE',
-    path: string,
-    body?: unknown,
-  ) {
+  function change(id: string, failure: string, method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) {
+    return run(id, failure, async () => {
+      await send(path, {
+        method,
+        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      });
+    });
+  }
+
+  /** One request; a refusal throws the host's message. */
+  async function send(path: string, init: RequestInit) {
+    const response = await request(path, { ...init, credentials: 'same-origin' });
+    if (!response.ok) {
+      const answer: unknown = await response.json().catch(() => undefined);
+      throw new Error(bridgeErrorMessage(answer) ?? 'The host refused the change.');
+    }
+    return response;
+  }
+
+  /** HS2-6GZ1XX: Download Renewal. The host hands the renewal over once; the long poll then shows the
+   * row waiting for the device. Nothing is kept: the blob goes straight to the download. */
+  function downloadCertificateRenewal(name: string) {
+    return run(`certificate:${name}`, 'Could not download the renewal.', async () => {
+      const response = await send(`${REMOTE_DEVICES_PATH}/certificates/${encodeURIComponent(name)}/export`, {
+          method: 'POST',
+          cache: 'no-store',
+        }),
+        blob = await response.blob();
+      if (blob.size === 0) throw new Error('The host sent an empty renewal.');
+      const fileName = renewalFileName(response.headers.get('content-disposition'), name);
+      save(blob, fileName);
+      dependencies.showToast?.(
+        `Downloaded ${fileName}. Copy it privately to ${name}, import it there, then delete it.`,
+      );
+    });
+  }
+
+  /** Run one row command with its busy mark; a failure shows in the region and as a toast. */
+  async function run(id: string, failure: string, work: () => Promise<void>) {
     if (busy.value.includes(id)) return false;
     busy.value = [...busy.value, id];
     writeError.value = '';
     try {
-      const response = await request(path, {
-        method,
-        credentials: 'same-origin',
-        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-      });
-      if (!response.ok) {
-        const answer: unknown = await response.json().catch(() => undefined);
-        throw new Error(bridgeErrorMessage(answer) ?? 'The host refused the change.');
-      }
+      await work();
       return true;
     } catch (reason) {
       const message = errorText(reason);
@@ -208,6 +259,7 @@ export function createRemoteDevices(
         'POST',
         `${REMOTE_DEVICES_PATH}/certificates/${encodeURIComponent(name)}/renew`,
       ),
+    downloadCertificateRenewal,
     /** HS2-MSXYJN: change a certificate's role; the host keeps the others' access. */
     setCertificateRole: (name: string, role: RemoteDeviceRole) =>
       change(

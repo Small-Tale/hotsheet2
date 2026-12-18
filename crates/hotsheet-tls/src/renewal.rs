@@ -13,7 +13,10 @@
 //!   leaf retires the older one ([`retire_if_renewed`]): it is revoked, its role dropped and
 //!   the waiting key deleted. A lost answer can therefore be fetched again.
 //! - A device whose leaf already expired cannot authenticate, so the host exports the
-//!   approved renewal instead ([`export_renewal`], `cert export`) and copies it by hand.
+//!   approved renewal instead ([`export_renewal`], `cert export` or App Settings → Devices →
+//!   Download Renewal) and copies it by hand. The export is one-time (HS2-6GZ1XX): it is
+//!   recorded with the approval, a second one is refused, and renewing again issues a fresh
+//!   leaf and revokes the exported, unused one.
 //!
 //! `renewals.json` holds requests and approvals: names, fingerprints and times, no secret.
 //! The approved key waits in `devices/<name>.renewal.key` with owner-only permissions.
@@ -87,6 +90,8 @@ pub struct CertificateInfo {
     pub renewal_requested_at: Option<i64>,
     /// When the host approved a renewal the device has not yet started using.
     pub renewal_approved_at: Option<i64>,
+    /// HS2-6GZ1XX: when the host exported that renewal (one-time); the device then imports it.
+    pub renewal_exported_at: Option<i64>,
 }
 
 /// The host's own (server) leaf.
@@ -141,6 +146,9 @@ struct Approved {
     new_fingerprint: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     delivered_at: Option<i64>,
+    /// HS2-6GZ1XX: when the host exported the approved leaf and key; one export per approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exported_at: Option<i64>,
 }
 
 fn load(paths: &Paths) -> Result<Renewals, TlsError> {
@@ -239,7 +247,8 @@ pub fn list_certificates(paths: &Paths, now: i64) -> Result<Vec<CertificateInfo>
         let state = if revoked.contains(&leaf.fingerprint) {
             CertificateState::Revoked
         } else if let Some(approved) = approved {
-            if approved.old_expires_at <= now {
+            // HS2-6GZ1XX: once exported, the host waits for the device to import it.
+            if approved.old_expires_at <= now && approved.exported_at.is_none() {
                 CertificateState::ExportNeeded
             } else {
                 CertificateState::AwaitingDevice
@@ -263,6 +272,7 @@ pub fn list_certificates(paths: &Paths, now: i64) -> Result<Vec<CertificateInfo>
             reminder_days_left: if approved.is_some() { None } else { reminder },
             renewal_requested_at: if approved.is_some() { None } else { requested },
             renewal_approved_at: approved.map(|approved| approved.approved_at),
+            renewal_exported_at: approved.and_then(|approved| approved.exported_at),
         });
     }
     Ok(out)
@@ -442,6 +452,7 @@ fn approve_renewal_unlocked(
                 old_expires_at,
                 new_fingerprint: renewed.fingerprint.clone(),
                 delivered_at: None,
+                exported_at: None,
             }),
         },
     );
@@ -511,22 +522,33 @@ fn fetch_renewal_unlocked(
     Ok(Some(material))
 }
 
-/// The host's export of an approved renewal, for a device that can no longer collect it
-/// itself (its leaf expired). The caller hands it over privately.
-pub fn export_renewal(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
-    // HS2-0BK2SB: locked, so the waiting key and the leaf come from the same approval.
-    crate::with_lock(paths, || export_renewal_unlocked(paths, name))
+/// The host's one-time export of an approved renewal, for a device that can no longer collect
+/// it itself (its leaf expired). The caller hands it over privately. `cert export`, `cert renew
+/// --bundle` and App Settings → Devices → Download Renewal all come here (HS2-6GZ1XX): the
+/// export is recorded at `now`, and a second one is refused with
+/// [`TlsError::AlreadyExported`] until the host approves a fresh renewal.
+pub fn export_renewal(paths: &Paths, name: &str, now: i64) -> Result<DeviceCert, TlsError> {
+    // HS2-0BK2SB: locked, so the waiting key and the leaf come from the same approval, and
+    // two concurrent exports cannot both read it (HS2-6GZ1XX).
+    crate::with_lock(paths, || export_renewal_unlocked(paths, name, now))
 }
 
-fn export_renewal_unlocked(paths: &Paths, name: &str) -> Result<DeviceCert, TlsError> {
-    let approved = load(paths)?
+fn export_renewal_unlocked(paths: &Paths, name: &str, now: i64) -> Result<DeviceCert, TlsError> {
+    let mut renewals = load(paths)?;
+    let Some(approved) = renewals
         .devices
-        .get(name)
-        .is_some_and(|renewal| renewal.approved.is_some());
-    if !approved {
+        .get_mut(name)
+        .and_then(|renewal| renewal.approved.as_mut())
+    else {
         return Err(TlsError::NoRenewal(name.to_string()));
+    };
+    if approved.exported_at.is_some() {
+        return Err(TlsError::AlreadyExported(name.to_string()));
     }
-    waiting_material(paths, name)
+    let material = waiting_material(paths, name)?;
+    approved.exported_at = Some(now);
+    save(paths, &renewals)?;
+    Ok(material)
 }
 
 /// Called for each verified handshake: when `fingerprint` is an approved renewal's new leaf,

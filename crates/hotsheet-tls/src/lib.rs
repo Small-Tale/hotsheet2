@@ -56,6 +56,11 @@ pub enum TlsError {
     InvalidName(String),
     #[error("device {0} has no approved renewal waiting; run cert renew first")]
     NoRenewal(String),
+    /// HS2-6GZ1XX: an approved renewal hands over its private key once; renew again for another.
+    #[error(
+        "the renewal for device {0} was already exported; run cert renew {0} to issue a fresh one (the unused one is revoked)"
+    )]
+    AlreadyExported(String),
     #[error("ACL: {0}")]
     Acl(#[from] serde_json::Error),
 }

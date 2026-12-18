@@ -356,6 +356,21 @@ pub(crate) fn require_manager(
     manager(state, headers, peer, true).map(|_| ())
 }
 
+/// HS2-6GZ1XX: a change that hands over private key material (Download Renewal) needs the
+/// trusted host, or an admin session that also holds the local (Host Access) grant. An admin
+/// session without it gets 403 `host_access_required`, so it never leaves the host's control.
+pub(crate) fn require_local_manager(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<&Extension<ConnectInfo<std::net::SocketAddr>>>,
+) -> Result<(), ApiError> {
+    if manager(state, headers, peer, true)?.local {
+        Ok(())
+    } else {
+        Err(crate::routes::auth::host_access_required())
+    }
+}
+
 fn device_list(state: &AppState, manager: Manager) -> Result<DeviceList, ApiError> {
     let catalog = catalog(state)?;
     // Read the cursor first: a change racing this read then wakes the next poll at once.

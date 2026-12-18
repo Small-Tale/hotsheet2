@@ -10,6 +10,7 @@ import {
   Ban,
   Check,
   Clock,
+  Download,
   Eye,
   House,
   KeyRound,
@@ -154,14 +155,30 @@ function clientCertificateRow(
   certificate: ClientCertificate,
   busy: readonly string[],
   formatTime: (s: number) => string,
+  local: boolean,
 ) {
   const attributes = { 'data-certificate-name': certificate.name },
     writable = certificate.role !== 'read_only' && certificate.role !== 'deny',
     id = `certificate:${certificate.name}`;
+  // HS2-6GZ1XX: only an Export Needed row offers its renewal, once; a row the device collects itself
+  // never hands its key out here. A manager without host access sees it disabled, and the row says why.
+  const download =
+    certificate.state === 'export_needed'
+      ? [
+          {
+            label: 'Download Renewal',
+            action: ACTIONS.downloadClientCertificateRenewal.value,
+            icon: <LucideIcon icon={Download} name="download" />,
+            attributes,
+            disabled: !local,
+          },
+          { kind: 'divider' as const },
+        ]
+      : [];
   return (
     <ListActionRow
       label={certificate.name}
-      description={certificateSummary(certificate, formatTime)}
+      description={certificateSummary(certificate, formatTime, local)}
       status={certificateStatus(certificate.state)}
       icon={<LucideIcon icon={KeyRound} name="key-round" />}
       iconTile="neutral"
@@ -173,6 +190,7 @@ function clientCertificateRow(
         label: `Actions for ${certificate.name}`,
         icon: menuIcon,
         items: [
+          ...download,
           {
             label: 'Renew Certificate',
             action: ACTIONS.renewClientCertificate.value,
@@ -392,7 +410,9 @@ export function RemoteDevicesSettings({
                 <ListHeader label="Certificates" />
                 <List gap={rem(0.125)}>
                   {list.host_certificate ? hostCertificateRow(list.host_certificate, busy, formatTime) : null}
-                  {(list.certificates ?? []).map((certificate) => clientCertificateRow(certificate, busy, formatTime))}
+                  {(list.certificates ?? []).map((certificate) =>
+                    clientCertificateRow(certificate, busy, formatTime, list.manager.local),
+                  )}
                 </List>
               </List>
             ) : null}

@@ -73,6 +73,8 @@ export interface ClientCertificate {
   renewal_requested_at: number | null;
   /** The host approved a renewal the device has not started using yet. */
   renewal_approved_at: number | null;
+  /** HS2-6GZ1XX: the host downloaded (exported) that renewal once; the device imports it next. */
+  renewal_exported_at: number | null;
 }
 
 /** The host's own (server) mTLS certificate. */
@@ -198,6 +200,8 @@ export function parseRemoteDeviceList(value: unknown): RemoteDeviceList {
               reminder_days_left: optionalNumber(entry, 'reminder_days_left', what) ?? null,
               renewal_requested_at: optionalNumber(entry, 'renewal_requested_at', what) ?? null,
               renewal_approved_at: optionalNumber(entry, 'renewal_approved_at', what) ?? null,
+              // HS2-6GZ1XX; a host from before it never exports from here.
+              renewal_exported_at: optionalNumber(entry, 'renewal_exported_at', what) ?? null,
             };
           }),
         }),
@@ -260,8 +264,14 @@ export function remoteDeviceLifetime(device: RemoteDevice, formatTime: (seconds:
   return `expires ${formatTime(ends)}`;
 }
 
-/** HS2-MSXYJN: a certificate row's description. Expiry comes first, so a narrow row keeps it. */
-export function certificateSummary(certificate: ClientCertificate, formatTime: (seconds: number) => string): string {
+/** HS2-MSXYJN: a certificate row's description. Expiry comes first, so a narrow row keeps it. An Export
+ * Needed row names Download Renewal for a manager with host access (`local`), and the host for any other
+ * manager, who cannot download it (HS2-6GZ1XX). */
+export function certificateSummary(
+  certificate: ClientCertificate,
+  formatTime: (seconds: number) => string,
+  local = true,
+): string {
   const role =
     certificate.role === 'read_only'
       ? 'read-only'
@@ -270,10 +280,14 @@ export function certificateSummary(certificate: ClientCertificate, formatTime: (
         : certificate.role === 'deny'
           ? 'denied'
           : 'read-write (no role set)';
+  if (certificate.state === 'awaiting_device' && certificate.renewal_exported_at !== null)
+    return `Renewal downloaded ${formatTime(certificate.renewal_exported_at)} · import it on the device · ${role}`;
   if (certificate.state === 'awaiting_device')
     return `Renewed · the device collects it on its next connection · ${role}`;
   if (certificate.state === 'export_needed')
-    return `Renewed after the old certificate expired · copy it with hotsheet-cli cert export ${certificate.name} · ${role}`;
+    return local
+      ? `Renewed after the old certificate expired · Download Renewal once and copy it to the device · ${role}`
+      : `Renewed after the old certificate expired · download it on the host, or run hotsheet-cli cert export ${certificate.name} there · ${role}`;
   const verb = certificate.state === 'expired' ? 'Expired' : 'Expires';
   return `${verb} ${formatTime(certificate.expires_at)} · ${role}`;
 }

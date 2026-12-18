@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createRemoteDevices, REMOTE_DEVICES_BACKOFF, REMOTE_DEVICES_PATH } from './remote-devices';
+import { createRemoteDevices, REMOTE_DEVICES_BACKOFF, REMOTE_DEVICES_PATH, renewalFileName } from './remote-devices';
 
 const list = (revision: number, extra: Record<string, unknown> = {}) => ({
   server_id: 'synthetic-server',
@@ -347,5 +347,80 @@ describe('HS2-DXM0YN remote devices controller', () => {
     renewHost.answer(Response.json({ state: 'ok' }));
     expect(await hostRenewal).toBe(true);
     expect(devices.writeError.value).toBe('');
+  });
+
+  it('HS2-6GZ1XX downloads a renewal once through the host, saves it under the host name and reports refusals', async () => {
+    const host = scriptedHost();
+    const save = vi.fn<(blob: Blob, fileName: string) => void>();
+    const showToast = vi.fn<(message: string) => void>();
+    const devices = createRemoteDevices({ request: host.request, canManage: () => true, save, showToast });
+
+    // The host answers the bundle; it is saved under the attachment name, never parsed or kept.
+    const downloading = devices.downloadCertificateRenewal('synthetic-tablet');
+    expect(devices.busy.value).toEqual(['certificate:synthetic-tablet']);
+    expect(await devices.downloadCertificateRenewal('synthetic-tablet')).toBe(false);
+    const download = await host.next();
+    expect([download.method, download.path]).toEqual([
+      'POST',
+      `${REMOTE_DEVICES_PATH}/certificates/synthetic-tablet/export`,
+    ]);
+    expect(host.request.mock.calls[0][1]).toMatchObject({ credentials: 'same-origin', cache: 'no-store' });
+    download.answer(
+      new Response('{"format":"hotsheet-pairing-bundle/v1"}', {
+        headers: {
+          'content-type': 'application/json',
+          'content-disposition': 'attachment; filename="synthetic-tablet-renewal.json"',
+        },
+      }),
+    );
+    expect(await downloading).toBe(true);
+    expect(devices.busy.value).toEqual([]);
+    expect(save).toHaveBeenCalledOnce();
+    const [blob, fileName] = save.mock.calls[0];
+    expect(fileName).toBe('synthetic-tablet-renewal.json');
+    expect(await blob.text()).toBe('{"format":"hotsheet-pairing-bundle/v1"}');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(
+      'Downloaded synthetic-tablet-renewal.json. Copy it privately to synthetic-tablet, import it there, then delete it.',
+    );
+
+    // A second download is refused by the host: nothing is saved and the reason shows.
+    const again = devices.downloadCertificateRenewal('synthetic-tablet');
+    (await host.next()).answer(
+      Response.json(
+        { error: 'this renewal was already downloaded; choose Renew Certificate', code: 'already_exported' },
+        { status: 409 },
+      ),
+    );
+    expect(await again).toBe(false);
+    expect(save).toHaveBeenCalledOnce();
+    expect(devices.writeError.value).toBe('this renewal was already downloaded; choose Renew Certificate');
+    expect(showToast).toHaveBeenLastCalledWith(
+      'Could not download the renewal. this renewal was already downloaded; choose Renew Certificate',
+    );
+
+    // An empty answer is never saved; another command clears the error.
+    const empty = devices.downloadCertificateRenewal('synthetic-tablet');
+    (await host.next()).answer(new Response('', { status: 200 }));
+    expect(await empty).toBe(false);
+    expect(save).toHaveBeenCalledOnce();
+    expect(devices.writeError.value).toBe('The host sent an empty renewal.');
+    const renewing = devices.renewCertificate('synthetic-tablet');
+    expect(devices.writeError.value).toBe('');
+    (await host.next()).answer(Response.json({ state: 'export_needed' }));
+    expect(await renewing).toBe(true);
+  });
+
+  it('HS2-6GZ1XX names a download from the host only when the name is a plain file name', () => {
+    expect(renewalFileName('attachment; filename="synthetic-renewal.json"', 'synthetic')).toBe(
+      'synthetic-renewal.json',
+    );
+    for (const disposition of [
+      null,
+      'attachment',
+      'attachment; filename="../escape.json"',
+      'attachment; filename=".hidden"',
+      'attachment; filename="a b.json"',
+    ])
+      expect(renewalFileName(disposition, 'synthetic')).toBe('synthetic-renewal.json');
   });
 });

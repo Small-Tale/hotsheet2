@@ -44,9 +44,42 @@ pub fn navigation_route(url: &Url, app: &Url) -> LinkRoute {
     }
 }
 
+/// HS2-6GZ1XX: whether the webview may save a download. WebKit cancels every download the shell
+/// does not accept, so the app's own downloads (App Settings → Devices → Download Renewal, an
+/// attachment's Download) go to the Downloads folder, wry's default destination. Only the app's
+/// own origin, or a `blob:` URL the app created, may write there.
+pub fn download_allowed(url: &Url, app: &Url) -> bool {
+    match url.scheme() {
+        "blob" => Url::parse(url.path()).is_ok_and(|inner| same_origin(&inner, app)),
+        "http" | "https" => same_origin(url, app),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hs2_6gz1xx_downloads_save_only_from_the_app_itself() {
+        let app = url("http://127.0.0.1:4175/");
+        for allowed in [
+            "blob:http://127.0.0.1:4175/6a1f0f9e-0000-4000-8000-000000000001",
+            "http://127.0.0.1:4175/__hotsheet/attachments/a.png",
+        ] {
+            assert!(download_allowed(&url(allowed), &app), "{allowed}");
+        }
+        for refused in [
+            "blob:https://example.test/6a1f0f9e-0000-4000-8000-000000000001",
+            "blob:null/6a1f0f9e-0000-4000-8000-000000000001",
+            "http://127.0.0.1:4176/file.json",
+            "https://example.test/file.json",
+            "data:application/json,{}",
+            "file:///etc/hosts",
+        ] {
+            assert!(!download_allowed(&url(refused), &app), "{refused}");
+        }
+    }
 
     fn url(raw: &str) -> Url {
         Url::parse(raw).unwrap()

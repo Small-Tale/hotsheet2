@@ -98,6 +98,14 @@ function fixtureList(): RemoteDeviceList {
       { ...certificate('synthetic-phone', 'reminder', 'read_only', 38), reminder_days_left: 40 },
       { ...certificate('synthetic-desktop-remote', 'renewal_requested', null, 20), renewal_requested_at: NOW - 3_600 },
       { ...certificate('synthetic-laptop', 'awaiting_device', 'read_write', 90), renewal_approved_at: NOW - 600 },
+      // HS2-6GZ1XX: renewed after it expired, so the host hands it over once (Download Renewal) ...
+      { ...certificate('synthetic-old-tablet', 'export_needed', 'read_only', 90), renewal_approved_at: NOW - 900 },
+      // ... and one already downloaded, waiting for the device to import it.
+      {
+        ...certificate('synthetic-kiosk', 'awaiting_device', 'read_write', 90),
+        renewal_approved_at: NOW - 7_200,
+        renewal_exported_at: NOW - 3_600,
+      },
       certificate('old-tablet-with-a-long-device-name-for-wrapping', 'expired', null, -5),
     ],
   };
@@ -120,6 +128,7 @@ function certificate(
     reminder_days_left: null,
     renewal_requested_at: null,
     renewal_approved_at: null,
+    renewal_exported_at: null,
   };
 }
 
@@ -181,6 +190,26 @@ function createDemoHost() {
           const next = change(entry);
           return next ? [next] : [];
         });
+      // HS2-6GZ1XX: Download Renewal answers once with a synthetic bundle (no key material) and
+      // then waits for the device, as the host does.
+      if (url.pathname.endsWith('/export')) {
+        if (list.certificates?.find((entry) => entry.name === name)?.state !== 'export_needed')
+          return json(
+            { error: 'this renewal was already downloaded; choose Renew Certificate', code: 'already_exported' },
+            409,
+          );
+        list = {
+          ...list,
+          certificates: edit((entry) => ({ ...entry, state: 'awaiting_device', renewal_exported_at: NOW })),
+        };
+        changed();
+        return new Response(JSON.stringify({ format: 'hotsheet-pairing-bundle/v1', device: name, demo: true }), {
+          headers: {
+            'content-type': 'application/json',
+            'content-disposition': `attachment; filename="${name}-renewal.json"`,
+          },
+        });
+      }
       if (url.pathname.endsWith('/renew'))
         list = {
           ...list,
@@ -192,6 +221,7 @@ function createDemoHost() {
             reminder_days_left: null,
             renewal_requested_at: null,
             renewal_approved_at: NOW,
+            renewal_exported_at: null,
           })),
         };
       else if (method === 'DELETE') list = { ...list, certificates: edit(() => undefined) };
