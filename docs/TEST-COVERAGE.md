@@ -38,6 +38,12 @@ HS2-EGKPBP: `scripts/instruction-policy.test.mjs` requires the workspace and des
 `rust-version` to equal the `rust-toolchain.toml` channel's major.minor; synthetic
 manifests cover an older, a newer, a patch-level, an inherited-only and an unpinned case.
 
+HS2-TCJ1RE: `scripts/instruction-policy.test.mjs` requires synchronous unwind tables
+(`-C force-unwind-tables=no`) for `aarch64-apple-darwin` in `.cargo/config.toml`, rejects a
+`[build]` rustflags list that the target list would shadow, and rejects linker-output
+suppression (`-Wl,-w`, `no_compact_unwind`, `linker_messages`, `-Wl,-no_warn`) in the Cargo
+config and both workspace manifests; synthetic configs cover each failure and comment prose.
+
 HS2-Y9QYFC: `clients/web/src/browser-node-imports.test.ts` walks the browser import graph
 from the page, UX demo and screen-saver entries (following lazy imports and worker
 modules) and rejects any reachable Node built-in or Node-only package with its import

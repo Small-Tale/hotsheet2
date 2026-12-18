@@ -292,6 +292,18 @@ local sccache server (`Operation not permitted`); leave `RUSTC_WRAPPER` unset in
 sessions instead of making the wrapper a repository requirement. CI continues to use
 its existing Cargo cache and does not enable sccache.
 
+**Apple Silicon unwind tables (HS2-TCJ1RE).** `.cargo/config.toml` sets
+`[target.aarch64-apple-darwin] rustflags = ["-C", "force-unwind-tables=no"]`. Rust's default
+asynchronous unwind tables make LLVM emit epilogue CFI that the AArch64 compact-unwind
+encoder cannot represent, so every framed function fell back to DWARF unwind. Debug and
+test binaries reached 21 MB of `__eh_frame`, and ld warned that the section was too large
+(max 16MB) to encode DWARF offsets in the compact unwind table. With synchronous tables,
+the largest workspace test binary carries about 6.4 MB. Functions that may unwind keep their
+CFI, so panics, `catch_unwind` and backtraces are unchanged. CI's `RUSTFLAGS` environment
+replaces config rustflags, so CI and release builds keep rustc's default. Do not silence the
+message with `-Wl,-w`, `-no_compact_unwind` or a `linker_messages` allow;
+`scripts/instruction-policy.test.mjs` rejects those options.
+
 Give each Git worktree its own Cargo target directory. Sharing a `CARGO_TARGET_DIR`
 can reuse another worktree's `hotsheet-server` or test binary even after the
 other writer exits. A new route can return 404, or Nextest can run the wrong

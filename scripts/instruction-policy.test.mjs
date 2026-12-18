@@ -842,3 +842,61 @@ test('HS2-EGKPBP the rust-version check catches a mismatch', ROOT_TEST_OPTIONS, 
     'rust-toolchain.toml: channel is not a pinned major.minor[.patch] version',
   ]);
 });
+
+// HS2-TCJ1RE: on Apple Silicon, rustc's default asynchronous unwind tables put every framed
+// function in DWARF unwind and pushed large test binaries past ld's 16 MB `__eh_frame` limit.
+// The fix is synchronous unwind tables for that target, never hiding the linker's message.
+const SILENCED_LINKER_OUTPUT = [/-Wl,-w\b/, /no_compact_unwind/, /linker_messages/, /-Wl,-no_warn/];
+const appleSiliconUnwindProblems = (config, manifests) => {
+  const problems = [];
+  const section = /^\[target\.aarch64-apple-darwin\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(config)?.[1] ?? '';
+  const flags = /^rustflags\s*=\s*\[([^\]]*)\]/m.exec(section)?.[1] ?? '';
+  if (!/"-C",\s*"force-unwind-tables=no"/.test(flags)) {
+    problems.push('.cargo/config.toml: [target.aarch64-apple-darwin] lacks -C force-unwind-tables=no');
+  }
+  // Cargo uses target rustflags instead of build.rustflags, so a [build] list would silently drop.
+  if (/^\[build\]\s*$[^[]*^rustflags\s*=/m.test(config)) {
+    problems.push('.cargo/config.toml: [build] rustflags would be ignored on aarch64-apple-darwin');
+  }
+  for (const [file, text] of Object.entries({ '.cargo/config.toml': config, ...manifests })) {
+    const code = text.replace(/#.*$/gm, '');
+    for (const pattern of SILENCED_LINKER_OUTPUT) {
+      if (pattern.test(code)) problems.push(`${file}: silences linker output (${pattern.source})`);
+    }
+  }
+  return problems;
+};
+
+test('HS2-TCJ1RE fixes Apple Silicon unwind tables instead of silencing the linker', ROOT_TEST_OPTIONS, () => {
+  const manifests = Object.fromEntries(
+    ['Cargo.toml', 'clients/web/src-tauri/Cargo.toml'].map((file) => [file, read(file)]),
+  );
+  assert.deepEqual(appleSiliconUnwindProblems(read('.cargo/config.toml'), manifests), []);
+});
+
+test('HS2-TCJ1RE the unwind-table check catches a missing flag and a suppression', ROOT_TEST_OPTIONS, () => {
+  const good = '[alias]\nx = "y"\n\n[target.aarch64-apple-darwin]\nrustflags = ["-C", "force-unwind-tables=no"]\n';
+  assert.deepEqual(appleSiliconUnwindProblems(good, {}), []);
+  assert.deepEqual(appleSiliconUnwindProblems('[target.aarch64-apple-darwin]\nrustflags = []\n', {}), [
+    '.cargo/config.toml: [target.aarch64-apple-darwin] lacks -C force-unwind-tables=no',
+  ]);
+  assert.deepEqual(
+    appleSiliconUnwindProblems('[target.x86_64-apple-darwin]\nrustflags = ["-C", "force-unwind-tables=no"]\n', {}),
+    ['.cargo/config.toml: [target.aarch64-apple-darwin] lacks -C force-unwind-tables=no'],
+  );
+  assert.deepEqual(appleSiliconUnwindProblems(`${good}\n[build]\nrustflags = ["-C", "x"]\n`, {}), [
+    '.cargo/config.toml: [build] rustflags would be ignored on aarch64-apple-darwin',
+  ]);
+  assert.deepEqual(appleSiliconUnwindProblems(good, { 'Cargo.toml': '[lints.rust]\nlinker_messages = "allow"\n' }), [
+    'Cargo.toml: silences linker output (linker_messages)',
+  ]);
+  assert.deepEqual(
+    appleSiliconUnwindProblems(
+      good.replace('"force-unwind-tables=no"', '"force-unwind-tables=no", "-C", "link-arg=-Wl,-w"'),
+      {},
+    ),
+    ['.cargo/config.toml: silences linker output (-Wl,-w\\b)'],
+  );
+  // The explanatory comment may name the rejected options.
+  assert.deepEqual(appleSiliconUnwindProblems(`# not -Wl,-no_compact_unwind\n${good}`, {}), []);
+});
