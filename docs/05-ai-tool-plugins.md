@@ -2795,7 +2795,27 @@ or install that ran setup therefore leaves open sessions' hooks working.
   every setup writer converges on one command.
 - Entries are immutable and content-keyed. An unchanged CLI reuses its entry without writing
   (byte-identical config, same file). A changed CLI publishes a new entry and setup selects only
-  it; older entries stay because live sessions may still name them (retention is HS2-3ZBFXX).
+  it. Older entries stay while hooks or live sessions may still name them (retention below).
+- **Retention (HS2-3ZBFXX).** `hook-cli-v1/references.json` records which entries this
+  publisher installed (`tracked`) and which hook config files named an entry. It also records
+  when each tracked entry was first seen unreferenced. Every setup apply, from CLI setup and
+  refresh or from the server's refreshes, records each config it writes that names an entry
+  _before_ writing it. If recording fails, nothing is written. Each publication then prunes
+  under the same lock:
+  - It keeps the current entry and every entry a recorded config file names now. Each pass
+    re-reads the files, so the file is the authority. A record younger than the grace period
+    also counts, which covers a config that is being written. Untracked entries are kept too:
+    ones published before tracking existed, by another writer, or when the record is missing or
+    corrupt. Nobody can know which configs name those.
+  - It removes a tracked entry only after it has stayed unreferenced for 24 hours, because AI
+    tools keep a session's hook command until the session restarts. The entry is renamed to
+    `.prune-*` and then deleted, so a crash leaves only a leftover that the next pass removes.
+  - It also removes `.broken-*` quarantines older than 24 hours, `.stage-*` directories from
+    crashed publications, and `.prune-*` leftovers.
+  - It never follows or removes a symlink. An unreadable recorded config stops every entry
+    removal for that pass. A pass with nothing due writes nothing.
+  - Records for configs that are gone or name no entry expire after the grace period. An
+    explicit prune command with a dry run is HS2-4DS301.
 - Publication is serialized by a lock file, staged in a sibling directory, verified against the
   source digest and moved into place complete. A missing or corrupt entry is moved aside to a
   `.broken-*` name and republished. Symlinked namespace paths are refused. A failure fails setup

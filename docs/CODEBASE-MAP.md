@@ -2079,7 +2079,9 @@ setup writer lacks the host's environment (HS2-G8P0W9). The host leaves an alias
 Outside the snapshot and without an override, `crates/hotsheet-plugins/src/hook_cli_publisher.rs`
 owns the content-keyed `HOTSHEET_HOME/bin/hook-cli-v1/<sha256>/` install that headless
 `hotsheet-cli setup` publishes inside `setup::with_hook_cli_publication`; diagnosis and server
-refreshes only select an existing entry (HS2-0VVX4W).
+refreshes only select an existing entry (HS2-0VVX4W). Its `references.json` records the hook
+configs that setup's apply path (`setup::record_hook_cli_references`) writes, and each
+publication prunes unreferenced tracked entries after a grace period (HS2-3ZBFXX).
 `clients/web/src/codex-hook-compat.ts` restores a removed pre-upgrade snapshot hook path
 on the first project open after upgrade, before the setup refresh writes the durable path.
 

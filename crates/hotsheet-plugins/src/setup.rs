@@ -1733,6 +1733,7 @@ fn apply_operations_unlocked(
     project: &Path,
     operations: Vec<PlannedOperation>,
 ) -> Result<(), SetupError> {
+    record_hook_cli_references(&operations)?;
     for operation in operations {
         match operation {
             PlannedOperation::Write(path, contents) => {
@@ -1759,6 +1760,35 @@ fn apply_operations_unlocked(
         }
     }
     Ok(())
+}
+
+/// Record every config this apply writes that names a durable hook CLI entry before writing it,
+/// so retention keeps those entries (HS2-3ZBFXX). This is the one apply path for CLI setup and
+/// refresh and for the server's refreshes. If recording fails, nothing is written and the
+/// previous hook stays.
+fn record_hook_cli_references(operations: &[PlannedOperation]) -> Result<(), SetupError> {
+    let configs: Vec<(PathBuf, std::collections::BTreeSet<String>)> = operations
+        .iter()
+        .filter_map(|operation| match operation {
+            PlannedOperation::Write(path, contents) => {
+                let digests = crate::hook_cli_publisher::digests_named(contents);
+                (!digests.is_empty())
+                    .then(|| std::path::absolute(path).ok().map(|path| (path, digests)))
+                    .flatten()
+            }
+            _ => None,
+        })
+        .collect();
+    if configs.is_empty() {
+        return Ok(());
+    }
+    let home = crate::hotsheet_home();
+    crate::hook_cli_publisher::record_configs(&home, &configs).map_err(|source| SetupError::Io {
+        path: crate::hook_cli_publisher::namespace(&home)
+            .display()
+            .to_string(),
+        source,
+    })
 }
 
 fn prune_empty_parent_dirs(project: &Path, path: &Path) {

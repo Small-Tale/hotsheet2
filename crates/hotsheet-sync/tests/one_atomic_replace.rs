@@ -120,6 +120,16 @@ const SANCTIONED_RENAMES: &[(&str, &str, &str)] = &[
         "publishes a staged hook CLI directory to an absent path under the publish lock (HS2-0VVX4W)",
     ),
     (
+        "hotsheet-plugins/src/hook_cli_publisher.rs",
+        "fs::rename(&path, &aside)",
+        "moves an unreferenced hook CLI entry aside before deleting it, under the publish lock (HS2-3ZBFXX)",
+    ),
+    (
+        "hotsheet-plugins/src/hook_cli_publisher.rs",
+        "fs::rename(&temp, ns.join(REFERENCES))",
+        "replaces the hook CLI reference record under the publish lock (HS2-3ZBFXX)",
+    ),
+    (
         "test-support/workspace_bin.rs",
         "std::fs::rename(&staging, snapshot)",
         "publishes a test binary snapshot directory",

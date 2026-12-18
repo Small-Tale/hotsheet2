@@ -290,3 +290,65 @@ fn hs2_0vvx4w_recovers_broken_installs_replaces_older_ones_and_outlives_the_prof
         assert!(String::from_utf8_lossy(&run.stdout).contains("permission-hook"));
     }
 }
+
+/// HS2-3ZBFXX: setup records the hook config it writes, and publication prunes old entries
+/// that no recorded config names once their grace period has passed, keeping the rest.
+#[test]
+fn hs2_3zbfxx_setup_records_its_hook_config_and_prunes_unreferenced_old_entries() {
+    let cli = workspace_bin::path("hotsheet-cli");
+    let f = fixture(r#"["codex"]"#);
+    f.setup(&cli, &["codex"]);
+    let key = digest(&cli);
+    let references_path = f.namespace().join("references.json");
+    let read_references = || -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(&references_path).unwrap()).unwrap()
+    };
+    let references = read_references();
+    assert_eq!(references["tracked"], serde_json::json!([key]));
+    let configs = references["configs"].as_object().unwrap();
+    assert_eq!(configs.len(), 1, "{references}");
+    let (config, record) = configs.iter().next().unwrap();
+    assert!(Path::new(config).is_absolute());
+    assert!(config.ends_with(".codex/hooks.json"), "{config}");
+    assert_eq!(record["digests"], serde_json::json!([key]));
+
+    // Two older builds this home published, both unreferenced since well before the grace
+    // period: one another project's hook config still names, one nothing names.
+    let named = "a".repeat(64);
+    let unnamed = "b".repeat(64);
+    for old in [&named, &unnamed] {
+        let dir = f.namespace().join(old);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("hotsheet-cli{EXE}")), b"older").unwrap();
+    }
+    let other = f.root.path().join("other/.codex/hooks.json");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    let other_hooks = String::from_utf8(f.hooks()).unwrap().replace(&key, &named);
+    std::fs::write(&other, other_hooks).unwrap();
+    let mut seeded = read_references();
+    seeded["tracked"] = serde_json::json!([key, named, unnamed]);
+    seeded["unreferenced_since"] = serde_json::json!({ named.clone(): 0, unnamed.clone(): 0 });
+    seeded["configs"][other.to_string_lossy().as_ref()] =
+        serde_json::json!({ "digests": [named], "recorded_at": 0 });
+    std::fs::write(&references_path, seeded.to_string()).unwrap();
+
+    // The next setup reuses the current entry and prunes only the unnamed one.
+    let hooks = f.hooks();
+    f.setup(&cli, &["codex"]);
+    assert_eq!(f.hooks(), hooks);
+    let mut expected = vec![
+        ".publish.lock".to_string(),
+        key.clone(),
+        named.clone(),
+        "references.json".to_string(),
+    ];
+    expected.sort();
+    assert_eq!(listing(&f.namespace()), expected);
+    let references = read_references();
+    assert!(references["unreferenced_since"].get(&named).is_none());
+    // A repeat is a no-op.
+    let record = std::fs::read(&references_path).unwrap();
+    f.setup(&cli, &["codex"]);
+    assert_eq!(listing(&f.namespace()), expected);
+    assert_eq!(std::fs::read(&references_path).unwrap(), record);
+}
