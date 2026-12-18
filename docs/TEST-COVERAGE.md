@@ -2364,9 +2364,42 @@ during an injected native get. Existing parallel cache and denial tests now esta
 generated metadata through actual KeyRegistry writes. Checkpoint A's replacement test
 pins unchanged PUBLIC metadata with a changed private generation, rather than equal
 stored bytes. A's remaining named cases stay present (18 total, including its one ignored
-owned child); A+B have 32 named test functions. Stronger partial-publication
-and old-map-restore recovery is HS2-67SP63, outside B's successful-publication/as-of
-contract.
+owned child); A+B have 32 named test functions.
+
+HS2-67SP63 adds 13 named tests (one is an ignored owned child) in
+`secrets/metadata_owner/recovery_tests.rs`. They use a synthetic classifying
+`SecretStore`, the owner's test-only publication fault seam and a child test process
+in a private home. Covered cases are:
+
+- pre-backend and post-backend process interruption seen by a fresh process;
+- unknown backend result and the conservative default classification;
+- proven no-effect failure, which lifts the fence;
+- post-backend/pre-publication faults at three publisher steps, for set and delete;
+- post-rename and durable acknowledgement loss, recovered without backend writes;
+- explicit `Reenter`/`Delete` resolutions, including a recovery that itself fails;
+- unreadable, wrong-version or foreign pending records, which still fence;
+- generation-less legacy rows with an unchanged public projection;
+- a pending record with no secret material and owner-only mode;
+- repeated recovery idempotence, later-replacement conflict before any backend call,
+  unaffected-account progress and the already-returned-value boundary.
+
+A healthy-path measurement test pins one backend call per set/get/delete and no
+leftover record. Two server tests in `credential_cache/tests/generation_tests.rs` pin
+the cache behavior. The healthy path is one backend read followed by cache hits. A
+fenced account gets zero backend reads and no cached value until recovery, and the
+cache forwards the backend's no-effect classification.
+
+Measured before and after the fence: the call counts were identical. The healthy
+path makes 1 backend call per set/get/delete. In the cache, 3 reads cost 1 backend
+read, and 20 parallel registries still cost 1 backend read. The fence adds one
+pending-record write and removal to each change and two `lstat`s to each stored read.
+
+`hotsheet-cli/tests/key_metadata.rs::hs2_67sp63_cli_key_recover_lifts_the_fence_after_reentry_or_delete`
+drives the real binary with fixture credentials. It covers the fenced get/set,
+`key list` marking, non-terminal refusal without `--reenter`, re-entry, idempotent
+repeat, pending-delete recovery and `--delete`. The Unix/Windows HWC partial-failure
+tests now recover explicitly instead of repeating the operation. Restoring
+`keys.json` by hand is unsupported, so no restore test exists.
 
 The production implementation includes
 common owner extraction, cfg Windows live-handle/SID/ACL-before-write and write-through

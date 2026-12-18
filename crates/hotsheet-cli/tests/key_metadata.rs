@@ -336,8 +336,8 @@ fn hs2_hwc0fs_cli_key_parents_publish_merge_refuse_and_retry_in_private_home() {
         .assert()
         .success()
         .stdout("synthetic-second\n");
-    // Deliberate synthetic corruption recovery, not an authorization for raw-map
-    // restore in the product. Stronger restore fencing remains HS2-67SP63.
+    // Deliberate synthetic corruption repair only: restoring keys.json by hand is an
+    // unsupported operation; the product answer is to re-enter keys (HS2-67SP63).
     std::fs::write(home.join("keys.json"), committed).unwrap();
     run()
         .args(["key", "set", account])
@@ -356,4 +356,143 @@ fn hs2_hwc0fs_cli_key_parents_publish_merge_refuse_and_retry_in_private_home() {
         serde_json::from_slice(&std::fs::read(home.join("keys.json")).unwrap()).unwrap();
     assert!(final_rows.get(account).is_none());
     assert!(final_rows.get("hwc-unrelated").is_some());
+}
+
+/// HS2-67SP63: the headless recovery step for a key change that another process left
+/// unfinished. The pending record is a synthetic pre-backend interruption fixture.
+#[test]
+fn hs2_67sp63_cli_key_recover_lifts_the_fence_after_reentry_or_delete() {
+    use predicates::prelude::PredicateBooleanExt;
+    use sha2::{Digest, Sha256};
+
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("private-key-home");
+    for dir in ["user", "config", "data", "state", "cache", "tmp"] {
+        std::fs::create_dir(root.path().join(dir)).unwrap();
+    }
+    let run = || {
+        let mut command = command(root.path(), &home);
+        command.arg("--test-fixture-credentials");
+        command
+    };
+    let interrupt = |account: &str, operation: &str| {
+        let record = serde_json::json!({
+            "version": 1,
+            "account": account,
+            "operation": operation,
+            "operation_id": "01JZZZZZZZZZZZZZZZZZZZZZZZ",
+            "generation": "01JZZZZZZZZZZZZZZZZZZZZZZY",
+            "row_existed": true,
+        });
+        std::fs::write(
+            home.join("key-metadata-locks")
+                .join(format!("{:x}.pending", Sha256::digest(account.as_bytes()))),
+            record.to_string(),
+        )
+        .unwrap();
+    };
+    let account = "synthetic-recover-key";
+    for (name, value) in [(account, "synthetic-first"), ("synthetic-other", "kept")] {
+        run()
+            .args(["key", "set", name])
+            .write_stdin(format!("{value}\n"))
+            .assert()
+            .success();
+    }
+    run()
+        .args(["key", "recover", account])
+        .assert()
+        .success()
+        .stdout("No unfinished change for synthetic-recover-key\n");
+
+    interrupt(account, "set");
+    run()
+        .args(["key", "get", account])
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains(
+            "hotsheet key recover synthetic-recover-key",
+        ))
+        .stderr(predicates::str::contains("synthetic-first").not());
+    run()
+        .args(["key", "set", account])
+        .write_stdin("synthetic-later\n")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("did not finish"));
+    run()
+        .args(["key", "list"])
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(
+            "synthetic-recover-key (fallback: HOTSHEET_API_KEY_SYNTHETIC_RECOVER_KEY) [recovery required]",
+        ))
+        .stdout(predicates::str::contains(
+            "synthetic-other (fallback: HOTSHEET_API_KEY_SYNTHETIC_OTHER)\n",
+        ));
+    // Unaffected keys keep working.
+    run()
+        .args(["key", "get", "synthetic-other"])
+        .assert()
+        .success()
+        .stdout("kept\n");
+    // Piped stdin is never read implicitly: a script must choose --reenter or --delete.
+    run()
+        .args(["key", "recover", account])
+        .write_stdin("must-not-be-used\n")
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains("--reenter"));
+    run()
+        .args(["key", "recover", account, "--reenter"])
+        .write_stdin("synthetic-reentered\n")
+        .assert()
+        .success()
+        .stdout("Recovered synthetic-recover-key; its key is stored\n");
+    run()
+        .args(["key", "get", account])
+        .assert()
+        .success()
+        .stdout("synthetic-reentered\n");
+    run()
+        .args(["key", "recover", account, "--reenter"])
+        .write_stdin("unused\n")
+        .assert()
+        .success()
+        .stdout("No unfinished change for synthetic-recover-key\n");
+
+    // A pending delete needs no secret.
+    interrupt(account, "delete");
+    run()
+        .args(["key", "recover", account])
+        .assert()
+        .success()
+        .stdout("Recovered synthetic-recover-key; its key is deleted\n");
+    run().args(["key", "get", account]).assert().failure();
+
+    // --delete resolves an unfinished replacement without the secret.
+    run()
+        .args(["key", "set", account])
+        .write_stdin("synthetic-again\n")
+        .assert()
+        .success();
+    interrupt(account, "set");
+    run()
+        .args(["key", "recover", account, "--delete"])
+        .assert()
+        .success()
+        .stdout("Recovered synthetic-recover-key; its key is deleted\n");
+    let rows: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(home.join("keys.json")).unwrap()).unwrap();
+    assert!(rows.get(account).is_none());
+    assert!(rows.get("synthetic-other").is_some());
+    assert!(
+        std::fs::read_dir(home.join("key-metadata-locks"))
+            .unwrap()
+            .all(|entry| !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".pending"))
+    );
 }

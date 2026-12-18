@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use hotsheet_ticketing::connection_removal::MANAGED_CREDENTIAL_PREFIX;
 use hotsheet_ticketing::{
-    KeyMetadataCacheObservation, SecretError, SecretStore, key_metadata_cache_observation,
+    ChangeFailure, KeyMetadataCacheObservation, SecretError, SecretStore,
+    key_metadata_cache_observation,
 };
 
 #[derive(Default)]
@@ -65,14 +66,20 @@ impl<S: SecretStore> CachedSecretStore<S> {
 
 impl<S: SecretStore> SecretStore for CachedSecretStore<S> {
     fn set(&self, account: &str, secret: &str) -> Result<(), SecretError> {
+        self.set_change(account, secret)
+            .map_err(|failure| failure.error)
+    }
+
+    fn set_change(&self, account: &str, secret: &str) -> Result<(), ChangeFailure> {
         if !account.starts_with(MANAGED_CREDENTIAL_PREFIX) {
-            return self.backend.set(account, secret);
+            return self.backend.set_change(account, secret);
         }
         let mut state = self.cache.0.lock_or_recover();
         // HS2-HWC0FS: this native phase precedes the owner's generation commit.
         // Evict even on failure; never seed a new value under the old generation.
         state.values.remove(account);
-        self.backend.set(account, secret)
+        // HS2-67SP63: keep the backend's no-effect classification for the registry fence.
+        self.backend.set_change(account, secret)
     }
 
     fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
@@ -81,6 +88,12 @@ impl<S: SecretStore> SecretStore for CachedSecretStore<S> {
         }
         // Hold one mutex across the OS read: parallel startup requests share one prompt.
         let (mut state, before) = self.state(account)?;
+        // HS2-67SP63: a fenced account is neither served from cache nor read from the
+        // backend; the uncacheable branch below must not become an ordinary read.
+        if before.recovery_required() {
+            state.values.remove(account);
+            return Err(SecretError::RecoveryRequired(account.into()));
+        }
         if !before.is_cacheable() {
             state.values.remove(account);
             drop(state);
@@ -96,6 +109,11 @@ impl<S: SecretStore> SecretStore for CachedSecretStore<S> {
             state.values.clear();
         }
         state.observation = Some(after.clone());
+        if after.recovery_required() {
+            // A change fenced the account while this read overlapped it.
+            state.values.remove(account);
+            return Err(SecretError::RecoveryRequired(account.into()));
+        }
         if !before.is_cacheable() || !after.is_cacheable() || !same {
             state.values.remove(account);
             return value;
@@ -114,12 +132,16 @@ impl<S: SecretStore> SecretStore for CachedSecretStore<S> {
     }
 
     fn delete(&self, account: &str) -> Result<bool, SecretError> {
+        self.delete_change(account).map_err(|failure| failure.error)
+    }
+
+    fn delete_change(&self, account: &str) -> Result<bool, ChangeFailure> {
         if !account.starts_with(MANAGED_CREDENTIAL_PREFIX) {
-            return self.backend.delete(account);
+            return self.backend.delete_change(account);
         }
         let mut state = self.cache.0.lock_or_recover();
         state.values.remove(account);
-        self.backend.delete(account)
+        self.backend.delete_change(account)
     }
 }
 

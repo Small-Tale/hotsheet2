@@ -151,7 +151,7 @@ impl Directories {
         create_tree(requested, &mut created)?;
         let root = hotsheet_sync::paths::canonicalize(requested)?;
         let root_identity = Identity::directory(&root)?;
-        let accounts = root.join("key-metadata-locks");
+        let accounts = root.join(crate::secrets::metadata::ACCOUNT_DIRECTORY);
         create_tree(&accounts, &mut created)?;
         let accounts_identity = Identity::directory(&accounts)?;
         sync_created(&created)?;

@@ -364,3 +364,106 @@ fn hs2_hwc0fs_changed_generation_during_native_get_is_not_retagged_or_cached() {
         assert_eq!(memory.reads.load(Ordering::SeqCst), before + 1);
     }
 }
+
+#[test]
+fn hs2_67sp63_fenced_account_is_neither_served_from_cache_nor_read() {
+    // Synthetic backend that changes the value and then loses the acknowledgement.
+    struct Lost(CountingStore);
+    impl SecretStore for Lost {
+        fn set(&self, account: &str, value: &str) -> Result<(), SecretError> {
+            self.0.set(account, value)?;
+            Err(SecretError::Backend(
+                "synthetic lost acknowledgement".into(),
+            ))
+        }
+        fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+            self.0.get(account)
+        }
+        fn delete(&self, account: &str) -> Result<bool, SecretError> {
+            self.0.delete(account)
+        }
+    }
+    let home = private_home();
+    let backend = CountingStore::default();
+    KeyRegistry::new(home.path(), backend.clone())
+        .set(ACCOUNT, "first")
+        .unwrap();
+    let cache = ManagedSecretCache::default();
+    let store = cache.store(home.path().into(), backend.clone());
+    // Healthy path measurement: one backend read, then cache hits, as before the fence.
+    for _ in 0..3 {
+        assert_eq!(store.get(ACCOUNT).unwrap().as_deref(), Some("first"));
+    }
+    assert_eq!(backend.reads.load(Ordering::SeqCst), 1);
+
+    assert!(matches!(
+        KeyRegistry::new(home.path(), Lost(backend.clone())).set(ACCOUNT, "second"),
+        Err(SecretError::MetadataCommitIncomplete)
+    ));
+    for _ in 0..5 {
+        assert!(matches!(
+            store.get(ACCOUNT),
+            Err(SecretError::RecoveryRequired(name)) if name == ACCOUNT
+        ));
+    }
+    let keys = KeyRegistry::new(
+        home.path(),
+        cache.store(home.path().into(), backend.clone()),
+    );
+    assert!(matches!(
+        keys.get(ACCOUNT),
+        Err(SecretError::RecoveryRequired(_))
+    ));
+    assert_eq!(
+        backend.reads.load(Ordering::SeqCst),
+        1,
+        "a fenced account must not reach the backend or the cached value"
+    );
+
+    assert_eq!(
+        keys.recover(ACCOUNT, hotsheet_ticketing::KeyRecovery::Reenter("third"))
+            .unwrap(),
+        hotsheet_ticketing::KeyRecoveryOutcome::Recovered
+    );
+    for _ in 0..3 {
+        assert_eq!(keys.get(ACCOUNT).unwrap(), "third");
+    }
+    assert_eq!(backend.reads.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn hs2_67sp63_cache_forwards_the_backend_no_effect_classification() {
+    #[derive(Clone, Default)]
+    struct Refusing(CountingStore);
+    impl SecretStore for Refusing {
+        fn set(&self, account: &str, value: &str) -> Result<(), SecretError> {
+            self.0.set(account, value)
+        }
+        fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+            self.0.get(account)
+        }
+        fn delete(&self, account: &str) -> Result<bool, SecretError> {
+            self.0.delete(account)
+        }
+        fn set_change(&self, _: &str, _: &str) -> Result<(), ChangeFailure> {
+            Err(ChangeFailure::unchanged(SecretError::Backend(
+                "synthetic denied prompt".into(),
+            )))
+        }
+    }
+    let home = private_home();
+    let backend = Refusing::default();
+    KeyRegistry::new(home.path(), backend.0.clone())
+        .set(ACCOUNT, "first")
+        .unwrap();
+    let keys = KeyRegistry::new(
+        home.path(),
+        ManagedSecretCache::default().store(home.path().into(), backend.clone()),
+    );
+    assert!(matches!(
+        keys.set(ACCOUNT, "second"),
+        Err(SecretError::Backend(message)) if message == "synthetic denied prompt"
+    ));
+    assert!(!keys.recovery_required(ACCOUNT).unwrap());
+    assert_eq!(keys.get(ACCOUNT).unwrap(), "first");
+}

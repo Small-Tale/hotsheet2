@@ -94,8 +94,13 @@ machine-local provider and permission-vault envelopes after verified legacy migr
 operations and publishes merged metadata with a staged atomic replacement. Private
 credential generations control managed cache eligibility; public account metadata is
 unchanged. A native operation followed by metadata failure reports a partial outcome
-without deleting the native value. Stronger partial/rollback recovery is tracked by
-HS2-67SP63. See
+without deleting the native value.
+
+**Shipped: unfinished key changes are fenced (HS2-67SP63).** A durable per-account
+pending record fences the stored value and further changes until the headless
+`key recover` command runs. That command may ask for the key again. Hand restore of
+`keys.json` is unsupported; re-enter keys instead. A GUI recovery surface is
+follow-up work. See
 [secure provider keys](04-core-server-cli.md#471-secure-provider-keys).
 
 **Shipped permission automation:** Auto-Allow and Auto-Deny offer a persisted 5-second

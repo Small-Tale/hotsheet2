@@ -151,8 +151,9 @@ pub use provider_trash::{
 pub use registry::StoreRegistry;
 pub use roster::{Person, Roster, merge_rosters};
 pub use secrets::{
-    KeyMetadata, KeyMetadataCacheObservation, KeyRegistry, OsKeychain, ScopedOsKeychain,
-    SecretError, SecretStore, key_metadata_cache_observation, resolve_setting_secret,
+    ChangeFailure, KeyMetadata, KeyMetadataCacheObservation, KeyRecovery, KeyRecoveryOutcome,
+    KeyRegistry, OsKeychain, ScopedOsKeychain, SecretError, SecretStore,
+    key_metadata_cache_observation, resolve_setting_secret,
 };
 pub use settings::{
     AUTO_GROUP_NEW_TICKETS_SETTING, DEFAULT_AUTO_GROUP_NEW_TICKETS,

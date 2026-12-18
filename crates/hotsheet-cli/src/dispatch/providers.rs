@@ -1740,7 +1740,14 @@ pub(crate) fn cmd_key(cmd: KeyCmd) -> Result<()> {
                 println!("(no registered keys)");
             }
             for key in keys {
-                println!("{} (fallback: {})", key.provider, key.env);
+                // HS2-67SP63: name an unfinished change where the key is listed.
+                let fenced = registry.recovery_required(&key.provider).unwrap_or(true);
+                println!(
+                    "{} (fallback: {}){}",
+                    key.provider,
+                    key.env,
+                    if fenced { " [recovery required]" } else { "" }
+                );
             }
         }
         KeyCmd::Delete { provider } => {
@@ -1748,6 +1755,58 @@ pub(crate) fn cmd_key(cmd: KeyCmd) -> Result<()> {
                 println!("Deleted key for {provider}");
             } else {
                 println!("No registered key for {provider}");
+            }
+        }
+        KeyCmd::Recover {
+            provider,
+            reenter,
+            delete,
+        } => {
+            use hotsheet_ticketing::{KeyRecovery, KeyRecoveryOutcome, SecretError};
+            let stdin = std::io::stdin();
+            let terminal = stdin.is_terminal();
+            let read = || {
+                read_key_secret(&provider, terminal, stdin.lock(), |prompt| {
+                    rpassword::prompt_password(prompt).map_err(Into::into)
+                })
+            };
+            let outcome = if delete {
+                registry.recover(&provider, KeyRecovery::Delete)?
+            } else if reenter {
+                if !registry.recovery_required(&provider)? {
+                    println!("No unfinished change for {provider}");
+                    return Ok(());
+                }
+                let secret = read()?;
+                registry.recover(&provider, KeyRecovery::Reenter(&secret))?
+            } else {
+                match registry.recover(&provider, KeyRecovery::Recorded) {
+                    // Only a terminal is asked implicitly; scripts choose --reenter or --delete.
+                    Err(SecretError::RecoverySecretRequired(_)) if terminal => {
+                        eprintln!(
+                            "The last change to {provider} did not finish. Enter the key again to recover it."
+                        );
+                        let secret = read()?;
+                        registry.recover(&provider, KeyRecovery::Reenter(&secret))?
+                    }
+                    result => result?,
+                }
+            };
+            match outcome {
+                KeyRecoveryOutcome::NothingPending => {
+                    println!("No unfinished change for {provider}");
+                }
+                KeyRecoveryOutcome::AlreadyPublished => {
+                    println!("The unfinished change to {provider} had already completed");
+                }
+                KeyRecoveryOutcome::Recovered => {
+                    let stored = registry.list()?.iter().any(|key| key.provider == provider);
+                    if stored {
+                        println!("Recovered {provider}; its key is stored");
+                    } else {
+                        println!("Recovered {provider}; its key is deleted");
+                    }
+                }
             }
         }
         KeyCmd::MasterExport { output } => {
@@ -2075,6 +2134,19 @@ pub(crate) enum KeyCmd {
     List,
     /// Delete a provider key from encrypted machine storage and the registry.
     Delete { provider: String },
+    /// Finish or resolve a key change that did not complete (HS2-67SP63). Until then the
+    /// key is not used and further changes are refused. A replacement whose outcome is
+    /// unknown needs the key entered again (prompted on a terminal, or `--reenter` with
+    /// piped stdin); `--delete` removes the key instead.
+    Recover {
+        provider: String,
+        /// Enter the key again (hidden prompt on a terminal, otherwise piped stdin).
+        #[arg(long, conflicts_with = "delete")]
+        reenter: bool,
+        /// Resolve by deleting the key.
+        #[arg(long)]
+        delete: bool,
+    },
     /// Store/replace an OpenAI Admin billing key using a hidden prompt or piped stdin.
     SetOpenaiAdmin { reference: String },
     /// Remove a credential registered for OpenAI Admin billing.

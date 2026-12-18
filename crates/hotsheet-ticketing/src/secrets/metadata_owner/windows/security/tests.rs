@@ -1,6 +1,5 @@
 //! HS2-HWC0FS: Windows owner tests use real ACLs/handles/locks, injected secrets.
-#[path = "../../../../../../test-support/coverage_profile.rs"]
-mod coverage_profile;
+use crate::secrets::metadata_owner::coverage_profile;
 
 use super::super::super::{Metadata, Owner, Step};
 use super::super::{
@@ -365,10 +364,28 @@ fn hs2_hwc0fs_windows_native_partial_failure_never_blind_deletes_and_retry_recov
         keys.store.memory.calls.lock().unwrap().as_slice(),
         ["set", "set"]
     );
-    assert_eq!(keys.get("synthetic").unwrap(), "replacement");
+    // HS2-67SP63: the unconfirmed value is fenced and a repeat is a conflict until
+    // explicit recovery; the native value is retained, never blindly deleted.
+    assert!(matches!(
+        keys.get("synthetic"),
+        Err(SecretError::RecoveryRequired(_))
+    ));
+    assert!(matches!(
+        keys.set("synthetic", "replacement"),
+        Err(SecretError::RecoveryRequired(_))
+    ));
+    assert_eq!(
+        keys.store.memory.get("synthetic").unwrap().as_deref(),
+        Some("replacement")
+    );
     // Deliberate raw corruption belongs to this synthetic out-of-band fault only.
     fs::write(home.path().join("keys.json"), &before).unwrap();
-    keys.set("synthetic", "replacement").unwrap();
+    keys.recover(
+        "synthetic",
+        crate::secrets::KeyRecovery::Reenter("replacement"),
+    )
+    .unwrap();
+    assert_eq!(keys.get("synthetic").unwrap(), "replacement");
     let before_delete = bytes(home.path());
     keys.store.corrupt.set(true);
     assert!(matches!(
@@ -377,7 +394,11 @@ fn hs2_hwc0fs_windows_native_partial_failure_never_blind_deletes_and_retry_recov
     ));
     assert_eq!(keys.store.memory.get("synthetic").unwrap(), None);
     fs::write(home.path().join("keys.json"), before_delete).unwrap();
-    assert!(keys.delete("synthetic").unwrap());
+    assert_eq!(
+        keys.recover("synthetic", crate::secrets::KeyRecovery::Recorded)
+            .unwrap(),
+        crate::secrets::KeyRecoveryOutcome::Recovered
+    );
     assert_eq!(
         keys.list()
             .unwrap()
@@ -388,7 +409,7 @@ fn hs2_hwc0fs_windows_native_partial_failure_never_blind_deletes_and_retry_recov
     );
     assert_eq!(
         error.to_string(),
-        "Credential operation may have completed, but metadata could not be confirmed; repeat the same operation"
+        "Credential operation may have completed, but metadata could not be confirmed; run `hotsheet key recover <name>` for this key before using or changing it again"
     );
     assert_eq!(format!("{error:?}"), "MetadataCommitIncomplete");
 }

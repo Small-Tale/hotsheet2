@@ -14,7 +14,7 @@ use ring::{aead, hkdf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{NativeKeychain, SecretError, SecretStore};
+use super::{ChangeFailure, NativeKeychain, SecretError, SecretStore};
 
 const ROOT_ACCOUNT: &str = "machine-secrets-v1-master";
 const ROTATION_ACCOUNT: &str = "machine-secrets-v1-rotation";
@@ -670,27 +670,82 @@ impl<S: SecretStore> MachineSecrets<S> {
     }
 }
 
-impl<S: SecretStore> SecretStore for MachineSecrets<S> {
-    fn set(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        reserved(account)?;
-        let directory = self.prepare()?;
-        let LockedRoot { _lock, value, .. } =
-            self.locked_root(&directory, Lock::acquire(&directory)?, false)?;
-        let root = self.require_root(&directory, value, true)?;
+// HS2-67SP63: failures before the account's envelope write provably change nothing
+// (a denied or missing master, an unreadable existing envelope). From the envelope write
+// onward the outcome is unknown, so the registry keeps its recovery fence.
+impl<S: SecretStore> MachineSecrets<S> {
+    pub(super) fn set_change(&self, account: &str, secret: &str) -> Result<(), ChangeFailure> {
+        let unchanged = ChangeFailure::unchanged;
+        reserved(account).map_err(unchanged)?;
+        let directory = self.prepare().map_err(unchanged)?;
+        let LockedRoot { _lock, value, .. } = Lock::acquire(&directory)
+            .and_then(|lock| self.locked_root(&directory, lock, false))
+            .map_err(unchanged)?;
+        let root = self
+            .require_root(&directory, value, true)
+            .map_err(unchanged)?;
         let path = Self::envelope_path(&directory, account);
-        if let Some(existing) = Self::read_account(&path, account)?
+        if let Some(existing) = Self::read_account(&path, account).map_err(unchanged)?
             && !existing.deleted
         {
-            Self::decrypt_current(&directory, &root, &existing)?;
+            Self::decrypt_current(&directory, &root, &existing).map_err(unchanged)?;
         }
-        Self::write_envelope(&path, &Self::encrypt(&root, account, secret)?)?;
-        let saved = Self::read_account(&path, account)?.expect("just wrote envelope");
-        if Self::decrypt(&root, account, &saved)? != secret {
-            return Err(SecretError::Backend(
-                "machine secret verification failed".into(),
-            ));
-        }
-        Ok(())
+        let envelope = Self::encrypt(&root, account, secret).map_err(unchanged)?;
+        (|| {
+            Self::write_envelope(&path, &envelope)?;
+            let saved = Self::read_account(&path, account)?.expect("just wrote envelope");
+            if Self::decrypt(&root, account, &saved)? != secret {
+                return Err(SecretError::Backend(
+                    "machine secret verification failed".into(),
+                ));
+            }
+            Ok(())
+        })()
+        .map_err(ChangeFailure::unknown)
+    }
+
+    pub(super) fn delete_change(&self, account: &str) -> Result<bool, ChangeFailure> {
+        let unchanged = ChangeFailure::unchanged;
+        reserved(account).map_err(unchanged)?;
+        let directory = self.prepare().map_err(unchanged)?;
+        let LockedRoot { _lock, value, .. } = Lock::acquire(&directory)
+            .and_then(|lock| self.locked_root(&directory, lock, false))
+            .map_err(unchanged)?;
+        let path = Self::envelope_path(&directory, account);
+        let root = self
+            .require_root(&directory, value, true)
+            .map_err(unchanged)?;
+        let existed = match Self::read_account(&path, account).map_err(unchanged)? {
+            Some(envelope) if !envelope.deleted => {
+                Self::decrypt_current(&directory, &root, &envelope).map_err(unchanged)?;
+                true
+            }
+            _ => false,
+        };
+        // A durable tombstone prevents a retained legacy item from resurfacing after
+        // deletion or after an interrupted deletion.
+        (|| {
+            Self::write_envelope(
+                &path,
+                &Envelope {
+                    version: VERSION,
+                    account: account.into(),
+                    deleted: true,
+                    nonce: None,
+                    ciphertext: None,
+                },
+            )?;
+            let legacy_deleted = self.native.delete(account)?;
+            Ok(existed || legacy_deleted)
+        })()
+        .map_err(ChangeFailure::unknown)
+    }
+}
+
+impl<S: SecretStore> SecretStore for MachineSecrets<S> {
+    fn set(&self, account: &str, secret: &str) -> Result<(), SecretError> {
+        self.set_change(account, secret)
+            .map_err(|failure| failure.error)
     }
 
     fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
@@ -742,33 +797,7 @@ impl<S: SecretStore> SecretStore for MachineSecrets<S> {
     }
 
     fn delete(&self, account: &str) -> Result<bool, SecretError> {
-        reserved(account)?;
-        let directory = self.prepare()?;
-        let LockedRoot { _lock, value, .. } =
-            self.locked_root(&directory, Lock::acquire(&directory)?, false)?;
-        let path = Self::envelope_path(&directory, account);
-        let root = self.require_root(&directory, value, true)?;
-        let existed = match Self::read_account(&path, account)? {
-            Some(envelope) if !envelope.deleted => {
-                Self::decrypt_current(&directory, &root, &envelope)?;
-                true
-            }
-            _ => false,
-        };
-        // A durable tombstone prevents a retained legacy item from resurfacing after
-        // deletion or after an interrupted deletion.
-        Self::write_envelope(
-            &path,
-            &Envelope {
-                version: VERSION,
-                account: account.into(),
-                deleted: true,
-                nonce: None,
-                ciphertext: None,
-            },
-        )?;
-        let legacy_deleted = self.native.delete(account)?;
-        Ok(existed || legacy_deleted)
+        self.delete_change(account).map_err(|failure| failure.error)
     }
 }
 

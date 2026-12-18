@@ -9,13 +9,16 @@ use ulid::Ulid;
 
 use super::{KeyMetadata, SecretError};
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub(super) struct Generation(Option<String>);
 
 impl Generation {
     pub(super) fn fresh() -> Self {
         Self(Some(Ulid::new().to_string()))
+    }
+    pub(super) fn as_str(&self) -> Option<&str> {
+        self.0.as_deref()
     }
     pub(super) fn is_missing(&self) -> bool {
         self.0.is_none()
@@ -101,20 +104,106 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StoredMetadata, serde_json::Error> 
     serde_json::from_slice(bytes)
 }
 
+/// The private directory beside `keys.json` that holds per-account operation locks and,
+/// since HS2-67SP63, each account's pending-operation record.
+pub(super) const ACCOUNT_DIRECTORY: &str = "key-metadata-locks";
+
+pub(super) fn pending_name(account: &str) -> String {
+    format!("{:x}.pending", Sha256::digest(account.as_bytes()))
+}
+
+fn pending_path(home: &Path, account: &str) -> std::path::PathBuf {
+    home.join(ACCOUNT_DIRECTORY).join(pending_name(account))
+}
+
+/// HS2-67SP63: lock-free fence check. Any entry at the account's pending path fences its
+/// stored value, including an unreadable one; only the owner clears it.
+pub(super) fn recovery_required(home: &Path, account: &str) -> Result<bool, SecretError> {
+    match std::fs::symlink_metadata(pending_path(home, account)) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum PendingKind {
+    Set,
+    Delete,
+}
+
+/// HS2-67SP63: one private, durable record of an account change whose backend outcome is
+/// not yet confirmed. It never holds secret material.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PendingOperation {
+    pub(super) version: u8,
+    pub(super) account: String,
+    pub(super) operation: PendingKind,
+    pub(super) operation_id: String,
+    /// A set's generation, published only after its backend call succeeds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) generation: Option<String>,
+    /// Whether a delete started with a metadata row, so its removal proves publication.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) row_existed: bool,
+}
+
+impl PendingOperation {
+    pub(super) const VERSION: u8 = 1;
+
+    pub(super) fn new(
+        account: &str,
+        operation: PendingKind,
+        generation: &Generation,
+        row_existed: bool,
+    ) -> Self {
+        Self {
+            version: Self::VERSION,
+            account: account.into(),
+            operation,
+            operation_id: Ulid::new().to_string(),
+            generation: generation.as_str().map(str::to_owned),
+            row_existed,
+        }
+    }
+
+    /// Whether `map` already shows this operation's metadata publication.
+    pub(super) fn published_in(&self, map: &StoredMetadata) -> bool {
+        if self.version != Self::VERSION {
+            return false;
+        }
+        match self.operation {
+            PendingKind::Set => self.generation.as_deref().is_some_and(|generation| {
+                map.get(&self.account)
+                    .and_then(|row| row.credential_generation.as_str())
+                    == Some(generation)
+            }),
+            PendingKind::Delete => self.row_existed && !map.contains_key(&self.account),
+        }
+    }
+}
+
 /// Opaque, non-serialized cache observation. It is not source/native authority.
 #[derive(Clone)]
 pub struct KeyMetadataCacheObservation {
     document: Option<[u8; 32]>,
     cacheable: bool,
+    recovery_required: bool,
 }
 
 impl KeyMetadataCacheObservation {
     pub fn is_cacheable(&self) -> bool {
         self.cacheable
     }
-    /// Compare only the observed document, not source identity or native material.
+    /// HS2-67SP63: the account has an unfinished change, so its stored value is fenced.
+    pub fn recovery_required(&self) -> bool {
+        self.recovery_required
+    }
+    /// Compare only the observed document and fence, not source identity or native material.
     pub fn same_document(&self, other: &Self) -> bool {
-        self.document == other.document
+        self.document == other.document && self.recovery_required == other.recovery_required
     }
 }
 
@@ -125,6 +214,9 @@ pub fn key_metadata_cache_observation(
     home: &Path,
     account: &str,
 ) -> Result<KeyMetadataCacheObservation, SecretError> {
+    // HS2-67SP63: read the fence first. A change publishes it before its backend call and
+    // clears it only after metadata publication, so the document read cannot predate it.
+    let recovery_required = recovery_required(home, account)?;
     match std::fs::read(home.join("keys.json")) {
         Ok(bytes) => {
             let cacheable = decode(&bytes)
@@ -138,13 +230,15 @@ pub fn key_metadata_cache_observation(
                 .unwrap_or(false);
             Ok(KeyMetadataCacheObservation {
                 document: Some(Sha256::digest(&bytes).into()),
-                cacheable,
+                cacheable: cacheable && !recovery_required,
+                recovery_required,
             })
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok(KeyMetadataCacheObservation {
                 document: None,
                 cacheable: false,
+                recovery_required,
             })
         }
         Err(error) => Err(error.into()),

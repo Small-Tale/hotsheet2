@@ -3128,7 +3128,7 @@ setup` writes ([05](05-ai-tool-plugins.md) §5.1a).
 > **Built (HS2-M1XMSX):** `hotsheet_ticketing::secrets` provides an injected
 > `SecretStore` port, native macOS Security.framework Keychain, Linux Secret Service
 > (`secret-tool`), and Windows Credential Manager adapters, plus a global provider registry. `hotsheet key
-set|get|list|delete` is the headless CLI surface; `set` uses a hidden prompt when
+set|get|list|delete|recover` is the headless CLI surface; `set` uses a hidden prompt when
 > stdin is a terminal and accepts piped stdin for automation. `${HOTSHEET_HOME}/keys.json` contains provider names and fallback environment
 > variable names and non-secret account labels, is mode `0600` on Unix, and never contains
 > secret values. A Hot Sheet GitHub sign-in records its `site` (the web origin signed in to)
@@ -3146,9 +3146,48 @@ by a fresh merged, owner-only staged write, file sync, atomic rename and directo
 sync. Set/delete publish even an unchanged or empty map. Unchanged site/identity
 backfills do not publish. The legacy JSON map and public metadata fields are retained.
 No native value is blindly deleted or restored if metadata completion fails:
-`MetadataCommitIncomplete` reports the partial outcome, and the caller retries the
-same existing `key set` or `key delete` operation. A failure after rename may already
-have published a complete map; this is not a native/metadata atomic transaction.
+`MetadataCommitIncomplete` reports the partial outcome, and the account then needs
+explicit recovery (below). A failure after rename may already have published a
+complete map; this is not a native/metadata atomic transaction.
+
+**Unfinished changes and explicit recovery (HS2-67SP63):** inside the same account
+transaction, a set or delete first durably writes one private pending record,
+`key-metadata-locks/<sha256(account)>.pending`. The record is owner-only, holds the
+operation kind, an operation id, the generation a set will publish, and whether a
+delete began with a row. It never holds secret material. The record is written
+before the backend call and removed only after the operation's metadata publication
+is observed, or when the backend proves the failure changed nothing. The
+machine-secret backend proves this for failures before the account's envelope write,
+such as a denied or missing master. Any other backend error, any publication
+failure, and any process interruption leave the record in place. While it exists:
+
+- the stored value is fenced: `get`/`get_exact`, credential resolution and the
+  server's managed cache return `RecoveryRequired` without reading the backend or
+  serving a cached value; a read that overlaps a newly written record is discarded;
+- a further set or delete for that account is a typed `RecoveryRequired` conflict
+  before any backend call; other accounts proceed normally;
+- `key list` marks the account `[recovery required]`; public metadata and the
+  legacy `keys.json` projection are unchanged, and the record lives outside it.
+
+`hotsheet key recover <name>` (`KeyRegistry::recover`) is the explicit, idempotent
+recovery step. With nothing pending it writes nothing. If the recorded operation's
+publication is already visible (its generation is published, or a delete's row is
+gone), recovery lifts the fence without backend writes. Otherwise an unfinished
+delete is deleted again. An unfinished replacement needs the key entered again: a
+terminal is prompted, while scripts pass `--reenter` with piped stdin. `--delete`
+removes the key instead. The resolution is itself fenced like any change, so a
+recovery that is interrupted can be repeated. The explicit environment fallback
+`HOTSHEET_API_KEY_<NAME>` is not fenced. A value already returned to a caller before
+the change began is not revoked. The fence adds no lock: it is owned by the existing
+per-account lock, the account → metadata order is unchanged, and no lock is held
+across a backend call. The healthy path makes the same backend calls as before
+(one per set/get/delete). Cached managed reads still need one backend read per
+published generation.
+
+**Restoring `keys.json` by hand is unsupported (HS2-67SP63).** There is no restore
+command. A restored old map can bring back old generations and labels that no
+longer match the stored values. To recover from a lost or damaged map, re-enter
+each key with `hotsheet key set` (or sign in again) instead.
 
 Windows uses the same owner contract. Unsupported platforms explicitly refuse mutation,
 with get/list unchanged. Older writers do not participate in these locks.
@@ -3167,8 +3206,8 @@ Windows publication flushes a private staged file, requests same-volume write-th
 replacement, then flushes/verifies the published object. This is not a portable Windows
 directory-fsync or universal power-loss guarantee. Failure after native success remains
 `MetadataCommitIncomplete`; no ACL takeover, destructive compensation, copy fallback or
-old-map restore is automatic. Ordinary valid-map recovery repeats the existing key
-set/delete operation after fixing the filesystem condition. Malformed/foreign-owned
+old-map restore is automatic. Ordinary valid-map recovery runs `key recover` after
+fixing the filesystem condition (HS2-67SP63). Malformed/foreign-owned
 metadata requires explicit review, not silent initialization to an empty map. Platform
 fixtures and actual Windows parent flows are selected by platform CI.
 
@@ -3188,10 +3227,11 @@ duplicate known public fields: list and mutations refuse, with no native mutatio
 cache observation treats it as uncacheable. This is deliberately narrower than accepting
 every unknown-field JSON shape the old projection ignored. A new writer does not silently
 repair duplicates during refusal; an explicit well-formed replacement can remove them.
-Native success with incomplete metadata publication, in-flight writes and deliberate
-restoration of an old valid map are not made atomic or rollback-proof. Stronger fencing
-and recovery are the synthetic investigation HS2-67SP63. Stable eligible reads keep their
-managed fast path; generation-less legacy reads may access the underlying store repeatedly.
+Native success with incomplete metadata publication is still not atomic. Since
+HS2-67SP63 it is fenced until explicit `key recover`. Restoring an old map by hand
+is unsupported and is not rollback-proof; re-enter keys instead. Stable eligible
+reads keep their managed fast path; generation-less legacy reads may access the
+underlying store repeatedly.
 
 Settings refer to a secret as `{ "secret": "provider-id" }`; consumers call the
 shared resolver. Since HS2-5A6JNS, the OS credential store holds one machine master.

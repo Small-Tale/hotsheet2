@@ -50,9 +50,20 @@ const SERVICE: &str = "com.smalltale.hotsheet2";
 #[derive(Debug, thiserror::Error)]
 pub enum SecretError {
     #[error(
-        "Credential operation may have completed, but metadata could not be confirmed; repeat the same operation"
+        "Credential operation may have completed, but metadata could not be confirmed; run `hotsheet key recover <name>` for this key before using or changing it again"
     )]
     MetadataCommitIncomplete,
+    /// HS2-67SP63: an earlier change's outcome is unknown, so the stored value is fenced
+    /// and a further change is a conflict until explicit recovery.
+    #[error(
+        "an earlier change to key '{0}' did not finish; run `hotsheet key recover {0}` before using or changing it"
+    )]
+    RecoveryRequired(String),
+    /// HS2-67SP63: recovering an unfinished replacement needs the value entered again.
+    #[error(
+        "recovering key '{0}' needs the key entered again (`hotsheet key recover {0} --reenter`) or removed (`--delete`)"
+    )]
+    RecoverySecretRequired(String),
     #[error("invalid provider id '{0}' (use letters, digits, '.', '_' or '-')")]
     InvalidProvider(String),
     #[error("OS credential store unavailable: {0}")]
@@ -79,6 +90,64 @@ pub trait SecretStore {
     fn set(&self, account: &str, secret: &str) -> Result<(), SecretError>;
     fn get(&self, account: &str) -> Result<Option<String>, SecretError>;
     fn delete(&self, account: &str) -> Result<bool, SecretError>;
+
+    /// HS2-67SP63: `set`, with a failure saying whether the backend proved it changed
+    /// nothing. The default is conservative: every failure leaves the outcome unknown.
+    fn set_change(&self, account: &str, secret: &str) -> Result<(), ChangeFailure> {
+        self.set(account, secret).map_err(ChangeFailure::unknown)
+    }
+
+    /// HS2-67SP63: `delete`, with the same failure classification as [`Self::set_change`].
+    fn delete_change(&self, account: &str) -> Result<bool, ChangeFailure> {
+        self.delete(account).map_err(ChangeFailure::unknown)
+    }
+}
+
+/// HS2-67SP63: a failed backend change and whether it provably left the value unchanged.
+#[derive(Debug)]
+pub struct ChangeFailure {
+    pub error: SecretError,
+    /// True only when the backend failed before any value-changing effect.
+    pub unchanged: bool,
+}
+
+impl ChangeFailure {
+    pub fn unknown(error: SecretError) -> Self {
+        Self {
+            error,
+            unchanged: false,
+        }
+    }
+    pub fn unchanged(error: SecretError) -> Self {
+        Self {
+            error,
+            unchanged: true,
+        }
+    }
+}
+
+/// HS2-67SP63: how an explicit recovery resolves an account's unfinished change.
+#[derive(Clone, Copy)]
+pub enum KeyRecovery<'a> {
+    /// Use the recorded outcome when it is provable; otherwise remove an unfinished
+    /// deletion again, and refuse an unfinished replacement with `RecoverySecretRequired`.
+    Recorded,
+    /// Store this re-entered value as a fresh change. The value is never persisted
+    /// anywhere except the secret backend.
+    Reenter(&'a str),
+    /// Remove the key, whatever the unfinished change was.
+    Delete,
+}
+
+/// HS2-67SP63: what an explicit recovery did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyRecoveryOutcome {
+    /// No change was unfinished; nothing was written.
+    NothingPending,
+    /// The unfinished change had already published; the fence was lifted without writes.
+    AlreadyPublished,
+    /// The resolution was applied and published.
+    Recovered,
 }
 
 /// Machine-local encrypted backend with its master key in the native credential store.
@@ -95,21 +164,33 @@ mod scope_tests;
 
 impl SecretStore for ScopedOsKeychain {
     fn set(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        machine_secrets::with_machine_store_at(self.home.clone(), |store| {
-            store.set(account, secret)
-        })
+        self.set_change(account, secret)
+            .map_err(|failure| failure.error)
     }
     fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
         machine_secrets::with_machine_store_at(self.home.clone(), |store| store.get(account))
     }
     fn delete(&self, account: &str) -> Result<bool, SecretError> {
-        machine_secrets::with_machine_store_at(self.home.clone(), |store| store.delete(account))
+        self.delete_change(account).map_err(|failure| failure.error)
+    }
+    fn set_change(&self, account: &str, secret: &str) -> Result<(), ChangeFailure> {
+        machine_secrets::with_machine_store_at(self.home.clone(), |store| {
+            Ok(store.set_change(account, secret))
+        })
+        .map_err(ChangeFailure::unchanged)?
+    }
+    fn delete_change(&self, account: &str) -> Result<bool, ChangeFailure> {
+        machine_secrets::with_machine_store_at(self.home.clone(), |store| {
+            Ok(store.delete_change(account))
+        })
+        .map_err(ChangeFailure::unchanged)?
     }
 }
 
 impl SecretStore for OsKeychain {
     fn set(&self, account: &str, secret: &str) -> Result<(), SecretError> {
-        machine_secrets::with_machine_store(|store| store.set(account, secret))
+        self.set_change(account, secret)
+            .map_err(|failure| failure.error)
     }
 
     fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
@@ -117,7 +198,17 @@ impl SecretStore for OsKeychain {
     }
 
     fn delete(&self, account: &str) -> Result<bool, SecretError> {
-        machine_secrets::with_machine_store(|store| store.delete(account))
+        self.delete_change(account).map_err(|failure| failure.error)
+    }
+
+    fn set_change(&self, account: &str, secret: &str) -> Result<(), ChangeFailure> {
+        machine_secrets::with_machine_store(|store| Ok(store.set_change(account, secret)))
+            .map_err(ChangeFailure::unchanged)?
+    }
+
+    fn delete_change(&self, account: &str) -> Result<bool, ChangeFailure> {
+        machine_secrets::with_machine_store(|store| Ok(store.delete_change(account)))
+            .map_err(ChangeFailure::unchanged)?
     }
 }
 
@@ -471,6 +562,21 @@ pub struct KeyRegistry<S> {
     store: S,
 }
 
+#[derive(Clone, Copy)]
+enum Change<'a> {
+    Set(&'a str),
+    Delete,
+}
+
+impl Change<'_> {
+    fn kind(self) -> metadata::PendingKind {
+        match self {
+            Self::Set(_) => metadata::PendingKind::Set,
+            Self::Delete => metadata::PendingKind::Delete,
+        }
+    }
+}
+
 mod metadata;
 mod metadata_owner;
 pub use metadata::{KeyMetadataCacheObservation, key_metadata_cache_observation};
@@ -484,38 +590,156 @@ impl<S: SecretStore> KeyRegistry<S> {
     }
 
     pub fn set(&self, provider: &str, secret: &str) -> Result<(), SecretError> {
+        self.change(provider, Change::Set(secret)).map(|_| ())
+    }
+
+    /// One account transaction: account lock, its pending record, metadata preflight,
+    /// then `run`.
+    fn transaction<T>(
+        &self,
+        provider: &str,
+        run: impl FnOnce(
+            &metadata_owner::Owner,
+            &metadata_owner::Account<'_>,
+            metadata_owner::Pending,
+            &dyn Fn() -> Result<metadata::StoredMetadata, SecretError>,
+        ) -> Result<T, SecretError>,
+    ) -> Result<T, SecretError> {
         validate(provider)?;
         let owner = metadata_owner::Owner::prepare(&self.root)?;
         let account = owner.account(provider)?;
-        owner.preflight()?;
-        account.check()?;
-        self.store.set(provider, secret)?;
+        let pending = owner.pending(&account)?;
+        let preflight = || {
+            let map = owner.preflight()?;
+            account.check()?;
+            Ok(map)
+        };
+        run(&owner, &account, pending, &preflight)
+    }
+
+    fn change(&self, provider: &str, change: Change<'_>) -> Result<bool, SecretError> {
+        self.transaction(provider, |owner, account, pending, preflight| {
+            // HS2-67SP63: an unfinished earlier change is a typed conflict before any
+            // backend call; only explicit recovery may replace its record.
+            if pending.exists() {
+                return Err(SecretError::RecoveryRequired(provider.into()));
+            }
+            self.apply(owner, account, &preflight()?, provider, change)
+        })
+    }
+
+    /// HS2-67SP63: fence, backend change, metadata publication, then unfence. The fence is
+    /// lifted only after observed publication or a backend failure that proves no effect.
+    fn apply(
+        &self,
+        owner: &metadata_owner::Owner,
+        account: &metadata_owner::Account<'_>,
+        map: &metadata::StoredMetadata,
+        provider: &str,
+        change: Change<'_>,
+    ) -> Result<bool, SecretError> {
+        let generation = match change {
+            Change::Set(_) => metadata::Generation::fresh(),
+            Change::Delete => metadata::Generation::default(),
+        };
+        let record = metadata::PendingOperation::new(
+            provider,
+            change.kind(),
+            &generation,
+            map.contains_key(provider),
+        );
+        if let Err(error) = owner.write_pending(account, &record) {
+            // Nothing reached the backend. Best effort: a record left behind stays a fence.
+            let _ = owner.clear_pending(account);
+            return Err(error);
+        }
+        let changed = match change {
+            Change::Set(secret) => self.store.set_change(provider, secret).map(|()| false),
+            Change::Delete => self.store.delete_change(provider),
+        };
+        let changed = match changed {
+            Ok(changed) => changed,
+            Err(failure) if failure.unchanged => {
+                owner
+                    .clear_pending(account)
+                    .map_err(|_| SecretError::MetadataCommitIncomplete)?;
+                return Err(failure.error);
+            }
+            Err(_) => return Err(SecretError::MetadataCommitIncomplete),
+        };
         // HS2-HWC0FS: no metadata lock spans native work. Merge the latest labels,
         // not a preflight snapshot; never destroy a value on partial failure.
-        account
+        let recorded = account
             .check()
             .and_then(|()| {
-                owner.update(&account, |map| {
-                    let old = map.get(provider);
-                    let site = old.and_then(|entry| entry.metadata.site.clone());
-                    let identity = old.and_then(|entry| entry.metadata.identity.clone());
-                    map.insert(
-                        provider.into(),
-                        metadata::StoredKeyMetadata {
-                            metadata: KeyMetadata {
-                                provider: provider.into(),
-                                env: env_name(provider),
-                                site,
-                                identity,
+                owner.update(account, |map| match change {
+                    Change::Set(_) => {
+                        let old = map.get(provider);
+                        let site = old.and_then(|entry| entry.metadata.site.clone());
+                        let identity = old.and_then(|entry| entry.metadata.identity.clone());
+                        map.insert(
+                            provider.into(),
+                            metadata::StoredKeyMetadata {
+                                metadata: KeyMetadata {
+                                    provider: provider.into(),
+                                    env: env_name(provider),
+                                    site,
+                                    identity,
+                                },
+                                credential_generation: generation.clone(),
                             },
-                            credential_generation: metadata::Generation::fresh(),
-                        },
-                    );
-                    Ok(((), true))
+                        );
+                        Ok((false, true))
+                    }
+                    Change::Delete => Ok((map.remove(provider).is_some(), true)),
                 })
             })
+            .and_then(|recorded| owner.clear_pending(account).map(|()| recorded))
             .map_err(|_| SecretError::MetadataCommitIncomplete)?;
-        Ok(())
+        Ok(changed || recorded)
+    }
+
+    /// HS2-67SP63: the explicit recovery step for an account whose earlier change did not
+    /// finish. Repeating it after success is a no-op. It never persists secret material.
+    pub fn recover(
+        &self,
+        provider: &str,
+        resolution: KeyRecovery<'_>,
+    ) -> Result<KeyRecoveryOutcome, SecretError> {
+        self.transaction(provider, |owner, account, pending, preflight| {
+            if !pending.exists() {
+                return Ok(KeyRecoveryOutcome::NothingPending);
+            }
+            let map = preflight()?;
+            let recorded = match &pending {
+                metadata_owner::Pending::Recorded(record) if record.account == provider => {
+                    Some(record)
+                }
+                _ => None,
+            };
+            let change = match resolution {
+                KeyRecovery::Reenter(secret) => Change::Set(secret),
+                KeyRecovery::Delete => Change::Delete,
+                KeyRecovery::Recorded => {
+                    if recorded.is_some_and(|record| record.published_in(&map)) {
+                        owner.clear_pending(account)?;
+                        return Ok(KeyRecoveryOutcome::AlreadyPublished);
+                    }
+                    match recorded.map(|record| record.operation) {
+                        Some(metadata::PendingKind::Delete) => Change::Delete,
+                        _ => return Err(SecretError::RecoverySecretRequired(provider.into())),
+                    }
+                }
+            };
+            self.apply(owner, account, &map, provider, change)?;
+            Ok(KeyRecoveryOutcome::Recovered)
+        })
+    }
+
+    /// HS2-67SP63: whether an earlier change to this key is awaiting explicit recovery.
+    pub fn recovery_required(&self, provider: &str) -> Result<bool, SecretError> {
+        validate(provider)?;
+        metadata::recovery_required(&self.root, provider)
     }
 
     /// Record the non-secret web origin a registered credential signs in to (HS2-16MYXN).
@@ -577,7 +801,19 @@ impl<S: SecretStore> KeyRegistry<S> {
     }
 
     fn get_stored(&self, provider: &str) -> Result<String, SecretError> {
-        let unavailable = match self.store.get(provider) {
+        // HS2-67SP63: a fenced account's stored value is never served, and a read that
+        // overlaps a newly published fence is discarded.
+        let fenced = || -> Result<(), SecretError> {
+            if metadata::recovery_required(&self.root, provider)? {
+                Err(SecretError::RecoveryRequired(provider.into()))
+            } else {
+                Ok(())
+            }
+        };
+        fenced()?;
+        let read = self.store.get(provider);
+        fenced()?;
+        let unavailable = match read {
             Ok(Some(secret)) => return Ok(secret),
             Ok(None) => None,
             Err(error @ SecretError::Unavailable(_)) => Some(error),
@@ -590,17 +826,7 @@ impl<S: SecretStore> KeyRegistry<S> {
     }
 
     pub fn delete(&self, provider: &str) -> Result<bool, SecretError> {
-        validate(provider)?;
-        let owner = metadata_owner::Owner::prepare(&self.root)?;
-        let account = owner.account(provider)?;
-        owner.preflight()?;
-        account.check()?;
-        let deleted = self.store.delete(provider)?;
-        let recorded = account
-            .check()
-            .and_then(|()| owner.update(&account, |map| Ok((map.remove(provider).is_some(), true))))
-            .map_err(|_| SecretError::MetadataCommitIncomplete)?;
-        Ok(deleted || recorded)
+        self.change(provider, Change::Delete)
     }
 
     pub fn list(&self) -> Result<Vec<KeyMetadata>, SecretError> {

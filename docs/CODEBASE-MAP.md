@@ -941,7 +941,8 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/auto_context.rs    #   HS1-compatible category/tag guidance defaults + override/suppression/matching (HS2-BZBVAS)
       src/secrets.rs         #   injected SecretStore + OS credential adapters + metadata-only provider registry (HS2-M1XMSX)
       src/credential_resolution.rs # opaque CredentialRef → value + expiry via static / vault_read / oauth_refresh, TTL cache, audit events, test fixtures (HS2-TVWKMS); per-provider strategies and static registry-key reads (HS2-77WFZ4); persisted OAuth grants (GrantStore, SecretGrant, resolve_grant) with a per-grant refresh lock (HS2-BTPA9Q)
-      src/secrets/metadata_owner.rs # shared account→metadata transaction and publisher with Unix and Windows owners (HS2-HWC0FS)
+      src/secrets/metadata_owner.rs # shared account→metadata transaction and publisher with Unix and Windows owners (HS2-HWC0FS); per-account durable pending-operation record (fence) written/cleared under the account lock (HS2-67SP63)
+      src/secrets/metadata_owner/recovery_tests.rs # synthetic fence/recovery matrix: unknown result, publication faults, ack loss, child-process interruption (HS2-67SP63)
       src/secrets/metadata_owner/unix.rs # Unix identity, mode, lock, and directory-sync primitives
       src/secrets/metadata_owner/windows.rs # Windows handle identity, protected creation, and write-through publication
       src/secrets/metadata_owner/windows/security.rs # effective SID and private owner/DACL checks
@@ -1456,7 +1457,14 @@ MCP Job tool definitions, routing and serverless parity live in
   HS2-HWC0FS routes all four metadata mutators through the shared owner. Native operations
   run outside its short metadata lock. A private per-account generation inside the same
   top-level map drives an opaque cache-eligibility observation; public account DTOs omit it.
-  Stronger native-partial and old-map-restore recovery is tracked by HS2-67SP63.
+  HS2-67SP63: `KeyRegistry::{set,delete}` write a private
+  `key-metadata-locks/<sha256>.pending` record before the backend call and clear it after
+  observed publication or a `ChangeFailure { unchanged: true }`
+  (`SecretStore::{set_change,delete_change}`). While the record exists, `get_stored` and
+  the server `credential_cache.rs` return `RecoveryRequired`, and further changes conflict.
+  `KeyRegistry::recover` / `hotsheet key recover <name> [--reenter|--delete]`
+  (`hotsheet-cli/src/dispatch/providers.rs`) is the explicit recovery path. Hand restore
+  of `keys.json` is unsupported.
 - **GitHub origin inference (HS2-0HE7E4):**
   `crates/hotsheet-ticketing/src/github_origin.rs` owns the existing protocol/configuration
   origin normalization contract and strict saved-origin-to-API derivation; extsync's

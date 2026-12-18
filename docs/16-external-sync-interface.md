@@ -1215,7 +1215,10 @@ including repeated identical legacy-map writes; unrelated eligible accounts are 
 vetoed by an ineligible selected account. Duplicate reserved generation properties are
 malformed metadata, while singly invalid optional values remain compatible but uncacheable.
 This is a successful-publication/as-of contract, not native/metadata atomicity or old-map
-rollback protection; HS2-67SP63 owns investigation of the stronger recovery boundary.
+rollback protection. Since HS2-67SP63, an account with an unfinished change is fenced.
+The cache neither serves its value nor reads the backend for it; it returns
+`RecoveryRequired` until `hotsheet key recover` runs. Hand restore of `keys.json` is
+unsupported.
 New connections need no user-chosen id: a create request with an empty `id` gets a readable
 unique one (`github-small-tale-hotsheet2`, then `-2`, …), and a blank display name defaults to
 the provider name ("GitHub Issues"). After sign-in the repository field is a searchable list of
