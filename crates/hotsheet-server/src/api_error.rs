@@ -69,6 +69,11 @@ impl ApiError {
     pub(crate) fn ticket_changed(message: impl Into<String>) -> Self {
         Self::new(StatusCode::CONFLICT, message).with_code(TICKET_CHANGED_CODE)
     }
+    /// A `response_to` that names no feedback request on the ticket: 400 with
+    /// [`INVALID_RESPONSE_TARGET_CODE`] (HS2-0HV47E). The message stays human-readable.
+    pub(crate) fn invalid_response_target(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message).with_code(INVALID_RESPONSE_TARGET_CODE)
+    }
     /// A queued provider batch on a connection without durable write-behind: 409 with
     /// [`WRITE_BEHIND_UNAVAILABLE_CODE`] (HS2-DEVEYE). The message stays human-readable.
     pub(crate) fn write_behind_unavailable(message: impl Into<String>) -> Self {
@@ -104,6 +109,12 @@ pub(crate) const TERMINAL_BROKER_UNSUPPORTED_CODE: &str = "terminal_broker_unsup
 
 /// The `code` of every expected-token 409, whatever its message names (HS2-9S8CV1).
 pub(crate) const TICKET_CHANGED_CODE: &str = "ticket_changed";
+
+/// The `code` of the 400 refusing a `response_to` that names no feedback request on the ticket
+/// (HS2-0HV47E). A client that captured a dismissal re-reads the ticket on it, never on its text:
+/// GitLab keeps an issue's `updated_at` across note changes, so a request deleted in the provider
+/// passes the token check and reaches this refusal instead of `ticket_changed`.
+pub(crate) const INVALID_RESPONSE_TARGET_CODE: &str = "invalid_response_target";
 
 /// The `code` of the 409 refusing a queued provider batch on a connection without durable
 /// write-behind; clients fall back to the synchronous edit path on it, never on its text
@@ -215,13 +226,16 @@ impl From<StoreError> for ApiError {
             )
             .with_code(UNSAFE_ATTACHMENT_FILENAME_CODE);
         }
+        // HS2-0HV47E: a response to no feedback request keeps its stable code.
+        if matches!(e, StoreError::InvalidFeedbackResponse(_)) {
+            return ApiError::invalid_response_target(e.to_string());
+        }
         // HS2-A820C1: an invalid milestone id or due date keeps its stable code.
         if let StoreError::MilestoneLink(error) = &e {
             return ApiError::new(StatusCode::BAD_REQUEST, e.to_string()).with_code(error.code());
         }
         let status = match &e {
             StoreError::InvalidAnnotations(_)
-            | StoreError::InvalidFeedbackResponse(_)
             | StoreError::StartedPhaseRequiresStarted { .. }
             | StoreError::InvalidNoteKindEdit
             | StoreError::InvalidTicketPrefix(_)

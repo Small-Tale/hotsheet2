@@ -109,6 +109,7 @@ import {
 import { TicketEditOverlay, type TicketEditSettlement } from '../ticket-edit-overlay';
 import {
   conflictedEditorQueue,
+  isStaleDismissalRefusal,
   isTicketConcurrencyConflict,
   isWriteBehindUnavailable,
   mergedEditNotice,
@@ -806,7 +807,12 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
               kind: 'updated',
             });
           } catch (reason) {
-            if (!isTicketConcurrencyConflict(reason) || attempt >= MAX_CONCURRENT_EDIT_RETRIES) throw reason;
+            // A dismissal refused for a request deleted remotely re-reads like a stale token (HS2-0HV47E).
+            if (
+              !(isTicketConcurrencyConflict(reason) || isStaleDismissalRefusal(reason, dismissedRequestId)) ||
+              attempt >= MAX_CONCURRENT_EDIT_RETRIES
+            )
+              throw reason;
             const remote = (await client.checkoutTicket(current.id, ticket.qualified_id)).ticket,
               reconciled = reconcileTicketPatch(base, remote, pending);
             committedTickets.set(key, remote);
@@ -1309,7 +1315,11 @@ export function createTicketWorkflows(dependencies: TicketWorkflowDependencies) 
               )
             ).ticket;
         } catch (reason) {
-          if (!isTicketConcurrencyConflict(reason) || attempt >= MAX_CONCURRENT_EDIT_RETRIES) throw reason;
+          if (
+            !(isTicketConcurrencyConflict(reason) || isStaleDismissalRefusal(reason, dismissedRequestId)) ||
+            attempt >= MAX_CONCURRENT_EDIT_RETRIES
+          )
+            throw reason;
           const remote = (await client.checkoutTicket(frame.projectId, frame.ticket.qualified_id)).ticket,
             reconciled = reconcileTicketPatch(base, remote, pending);
           if (

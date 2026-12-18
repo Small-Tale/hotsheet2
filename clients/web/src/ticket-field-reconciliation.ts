@@ -282,6 +282,24 @@ export function isTicketConcurrencyConflict(reason: unknown): boolean {
   return reason instanceof ApiHttpError && reason.status === 409 && reason.code === TICKET_CHANGED_CODE;
 }
 
+/** The server's `code` on the 400 refusing a `response_to` that names no feedback request (HS2-0HV47E). */
+export const INVALID_RESPONSE_TARGET_CODE = 'invalid_response_target';
+
+/**
+ * A captured dismissal whose request is gone. GitLab keeps an issue's token across note changes, so a request
+ * deleted there passes the token check and reaches this refusal (HS2-0HV47E). The editors re-read the ticket on
+ * it, as on a stale token, and report an already-resolved request. Recognized by the typed `code`, never the
+ * message, and only for a dismissal: a typed response to a missing request stays an error.
+ */
+export function isStaleDismissalRefusal(reason: unknown, dismissedRequestId: string | undefined): boolean {
+  return (
+    dismissedRequestId !== undefined &&
+    reason instanceof ApiHttpError &&
+    reason.status === 400 &&
+    reason.code === INVALID_RESPONSE_TARGET_CODE
+  );
+}
+
 /** The server's `code` on the 409 refusing a queued provider batch without durable write-behind (HS2-DEVEYE). */
 export const WRITE_BEHIND_UNAVAILABLE_CODE = 'write_behind_unavailable';
 

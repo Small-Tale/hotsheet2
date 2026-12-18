@@ -33811,7 +33811,8 @@ components:
           type: string
           description:
             Stable machine-readable failure kind. Every 409 for a stale `expected_token` carries `ticket_changed`,
-            whatever ticket or issue its message names; clients branch on it, not on the message (HS2-9S8CV1).
+            whatever ticket or issue its message names; clients branch on it, not on the message (HS2-9S8CV1). A 400 for
+            a `response_to` that names no feedback request carries `invalid_response_target` (HS2-0HV47E).
         request_id:
           description:
             With `permission_required` or `permission_denied`, the orchestrator permission request (HS2-XHQ1EH).

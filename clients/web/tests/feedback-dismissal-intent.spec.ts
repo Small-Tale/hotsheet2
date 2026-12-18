@@ -14,6 +14,7 @@ async function openFeedbackProjects(
   target: Server,
   beforePatch: () => Promise<void>,
   afterPatch?: (body: Record<string, unknown>) => Promise<void>,
+  rewritePatch?: (body: Record<string, unknown>) => Record<string, unknown>,
 ) {
   // Hold genuine background event delivery until the normal400 error is observed (HS2-4Q44N2).
   // Then release it to exercise the authoritative refresh and retained response purpose.
@@ -51,6 +52,9 @@ async function openFeedbackProjects(
       const response = await proxyFetch(route, {
         url: `${server.url}${path}${url.search}`,
         headers: { ...request.headers(), 'X-Hotsheet-Secret': server.secret },
+        ...(patch && rewritePatch
+          ? { postData: JSON.stringify(rewritePatch(request.postDataJSON() as Record<string, unknown>)) }
+          : {}),
       });
       if (patch) {
         const payload = (await response.json()) as { code?: string };
@@ -126,7 +130,8 @@ for (const surface of ['workspace', 'linked reader'] as const)
       await card.getByRole('button', { name: 'Respond', exact: true }).click();
       await expect.poll(() => writes.map((write) => write.status)).toEqual([409, 400]);
       expect(writes[0]?.code).toBe('ticket_changed');
-      expect(writes[1]?.code).toBeUndefined();
+      // A typed reply to a gone request stays an error; only a dismissal re-reads on this code (HS2-0HV47E).
+      expect(writes[1]?.code).toBe('invalid_response_target');
       for (const write of writes) {
         expect(write.project).toBe(target.checkoutId);
         expect(write.path).toBe(`/checkouts/${target.checkoutId}/tickets/${ticket.qualified_id}`);
@@ -185,6 +190,78 @@ for (const surface of ['workspace', 'linked reader'] as const)
       ]);
       await expect(response).toHaveCount(0);
       expect(stored.feedback_needed).toBe(false);
+    } finally {
+      releaseRefresh();
+      try {
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+      } finally {
+        if (target !== source) await target.stop();
+        await source.stop();
+      }
+    }
+  });
+
+for (const surface of ['workspace', 'linked reader'] as const)
+  test(`HS2-0HV47E settles a dismissal whose request a token-keeping provider removed in the ${surface}`, async ({
+    page,
+  }) => {
+    const source = await realTicketServer(),
+      target = surface === 'workspace' ? source : await realTicketServer();
+    let releaseRefresh = () => {};
+    try {
+      const ticket = await target.request<FullTicket>('/tickets', 'POST', { title: 'Synthetic dismissal owner' }),
+        path = `/tickets/${ticket.id}`,
+        asked = await target.request<FullTicket>(path, 'PATCH', {
+          note: 'FEEDBACK NEEDED: choose a synthetic option.',
+        }),
+        request = asked.notes.find((note) => note.kind === 'feedback_needed')!,
+        origin =
+          surface === 'workspace'
+            ? ticket
+            : await source.request<FullTicket>('/tickets', 'POST', {
+                title: 'Synthetic source selection',
+                details: `Open @${target.checkoutId}/${ticket.slug} without changing this owner.`,
+              });
+      let corrected = false;
+      const { writes, releaseRefresh: resume } = await openFeedbackProjects(
+        page,
+        source,
+        target,
+        async () => {
+          if (corrected) return;
+          corrected = true;
+          await target.request(path, 'PATCH', { note_id: request.id, note_kind: 'regular' });
+        },
+        undefined,
+        // A GitLab issue keeps its updated_at across note changes, so the dismissal's token still matches and
+        // the write reaches the response_to refusal (HS2-0HV47E). Dropping the token reproduces that shape.
+        (body) => Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'expected_token')),
+      );
+      releaseRefresh = resume;
+      await page.locator(`[data-action="select-ticket-row"][data-ticket-slug="${origin.slug}"]`).first().click();
+      if (surface === 'workspace')
+        await page.locator('#app-right-rail').getByRole('button', { name: 'Open Ticket Reader' }).click();
+      else
+        await page
+          .locator('#app-right-rail')
+          .getByRole('link', { name: `@${target.checkoutId}/${ticket.slug}` })
+          .click();
+      const reader = page.locator('[data-reader-active="true"]'),
+        card = reader.locator(`article[data-note-id="${request.id}"]`);
+      await card.getByRole('button', { name: 'No Response Needed', exact: true }).click();
+      await expect
+        .poll(() => writes.map((write) => [write.status, write.code]))
+        .toEqual([[400, 'invalid_response_target']]);
+      // The typed refusal re-reads the ticket: the request is no longer open, so nothing else is written.
+      await expect(
+        page.getByText('This feedback request was already resolved, so no response was sent.').first(),
+      ).toBeVisible();
+      await expect(page.locator('[data-component="app-error"]')).toHaveCount(0);
+      await expect(card.getByRole('textbox', { name: 'Feedback response' })).toHaveCount(0);
+      releaseRefresh();
+      await expect(card.locator('.note-card__kind')).toContainText('Note');
+      expect(writes).toHaveLength(1);
+      expect((await target.request<FullTicket>(path)).notes.some((note) => note.response_to)).toBe(false);
     } finally {
       releaseRefresh();
       try {

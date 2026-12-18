@@ -560,7 +560,7 @@ pub(crate) fn do_provider_update(
                 .map_err(|error| match &error {
                     hotsheet_ticketing::ProviderError::Store(
                         hotsheet_ticketing::StoreError::InvalidFeedbackResponse(_),
-                    ) => ApiError::new(StatusCode::BAD_REQUEST, error.to_string()),
+                    ) => ApiError::invalid_response_target(error.to_string()),
                     _ => provider_transfer_error(error),
                 })?;
             // HS2-C1CFSH: an explicit regular note never opens a request; say so.
@@ -608,11 +608,13 @@ pub(crate) fn do_provider_update(
                 .map_err(|error| match &error {
                     hotsheet_ticketing::ProviderError::Store(
                         hotsheet_ticketing::StoreError::InvalidFeedbackResponse(_),
-                    ) => ApiError::new(StatusCode::BAD_REQUEST, error.to_string()),
+                    ) => ApiError::invalid_response_target(error.to_string()),
+                    // HS2-0HV47E: the adapters' typed refusal, matched by its constant.
                     hotsheet_ticketing::ProviderError::Conflict { message, .. }
-                        if message.starts_with("response_to") =>
+                        if message
+                            == hotsheet_ticketing::provider::INVALID_NOTE_RESPONSE_TARGET =>
                     {
-                        ApiError::new(StatusCode::BAD_REQUEST, error.to_string())
+                        ApiError::invalid_response_target(error.to_string())
                     }
                     _ => provider_transfer_error(error),
                 })?;

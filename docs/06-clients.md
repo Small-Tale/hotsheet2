@@ -6642,6 +6642,11 @@ unsupported, so they cannot create this state through Hot Sheet.
   `response_to`. A stale dismissal whose description was resolved or replaced by
   another writer closes with an already-resolved notice and sends no retry. Note
   feedback still uses an exact request-note `response_to`; the server validates it.
+  A `response_to` naming no request is refused with 400 and the typed code
+  `invalid_response_target` (HS2-0HV47E). GitLab keeps an issue's `updated_at` across note
+  changes, so a dismissal whose request was deleted there passes the token check. On that
+  code a dismissal re-reads the ticket and closes with the same already-resolved notice. A
+  typed reply to a missing request still shows the error.
 - **Feedback prompts support user-chosen inline reply points.** In reader mode, the
   client maps a click in the rendered Markdown to the corresponding source-character
   boundary and inserts a focused reply field at that exact point. Enter/Space on the

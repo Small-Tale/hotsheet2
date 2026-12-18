@@ -37092,10 +37092,8 @@ async fn hs2_vbfszj_response_to_accepts_a_legacy_request_and_refuses_explicit_re
     let refused = patch(serde_json::json!({"note":"No response needed","note_kind":"regular","response_to":explicit})).await;
     assert_eq!(refused.status(), axum::http::StatusCode::BAD_REQUEST);
     let refused = body_json(refused).await;
-    assert!(
-        refused.get("code").is_none(),
-        "not a concurrency retry: {refused}"
-    );
+    // Not a concurrency retry: the typed refusal a dismissing client re-reads on (HS2-0HV47E).
+    assert_eq!(refused["code"], "invalid_response_target", "{refused}");
 
     let answered = patch(
         serde_json::json!({"note":"No response needed","note_kind":"regular","response_to":legacy.to_string()}),

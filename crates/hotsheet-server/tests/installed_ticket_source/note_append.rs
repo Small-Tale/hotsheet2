@@ -117,6 +117,12 @@ fn hs2_5p32mr_installed_note_appends_preserve_combined_update_and_feedback_valid
                 .unwrap()
                 .contains("response_to must name")
         );
+        // GitLab keeps the issue token across note changes, so the client relies on this code to
+        // re-read a ticket whose request was deleted remotely (HS2-0HV47E).
+        assert_eq!(
+            error["code"], "invalid_response_target",
+            "{path} returned {error}"
+        );
         error
     };
 

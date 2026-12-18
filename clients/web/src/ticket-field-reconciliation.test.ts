@@ -4,6 +4,8 @@ import { ApiHttpError, type FullTicket } from './api';
 import { beginFeedbackPromptEdit, endFeedbackPromptEdit } from './feedback-prompt-edits';
 import {
   conflictedEditorQueue,
+  INVALID_RESPONSE_TARGET_CODE,
+  isStaleDismissalRefusal,
   isTicketConcurrencyConflict,
   isWriteBehindUnavailable,
   mergedEditNotice,
@@ -389,6 +391,19 @@ describe('field-aware ticket reconciliation', () => {
     expect(isWriteBehindUnavailable(text)).toBe(false);
     // The two typed 409s stay disjoint: a write-behind refusal never enters the concurrency retry.
     expect(isTicketConcurrencyConflict(new ApiHttpError(text, 409, WRITE_BEHIND_UNAVAILABLE_CODE))).toBe(false);
+  });
+
+  it('re-reads a captured dismissal only on the typed invalid-target refusal (HS2-0HV47E)', () => {
+    const text = 'response_to must name a feedback request on this ticket';
+    expect(isStaleDismissalRefusal(new ApiHttpError(text, 400, INVALID_RESPONSE_TARGET_CODE), 'R1')).toBe(true);
+    // Reworded text with the code still re-reads; the text alone, another status, or a typed response never does.
+    expect(isStaleDismissalRefusal(new ApiHttpError('gone', 400, INVALID_RESPONSE_TARGET_CODE), 'R1')).toBe(true);
+    expect(isStaleDismissalRefusal(new ApiHttpError(text, 400), 'R1')).toBe(false);
+    expect(isStaleDismissalRefusal(new ApiHttpError(text, 409, INVALID_RESPONSE_TARGET_CODE), 'R1')).toBe(false);
+    expect(isStaleDismissalRefusal(new ApiHttpError(text, 400, INVALID_RESPONSE_TARGET_CODE), undefined)).toBe(false);
+    expect(isStaleDismissalRefusal(new Error(text), 'R1')).toBe(false);
+    // The refusal is never a concurrency conflict.
+    expect(isTicketConcurrencyConflict(new ApiHttpError(text, 400, INVALID_RESPONSE_TARGET_CODE))).toBe(false);
   });
 
   it('recognizes only the typed concurrency failure', () => {

@@ -1351,7 +1351,10 @@ test('resolves a stale linked-frame No Response Needed without resending it (HS2
     }
     if (!state.notes.some((note) => note.id === body.response_to && note.kind === 'feedback_needed')) {
       writes.push({ status: 400, body });
-      return route.fulfill({ status: 400, json: { error: 'response_to must name a feedback request on this ticket' } });
+      return route.fulfill({
+        status: 400,
+        json: { error: 'response_to must name a feedback request on this ticket', code: 'invalid_response_target' },
+      });
     }
     writes.push({ status: 200, body });
     return route.fulfill({ json: ticketJson() });
