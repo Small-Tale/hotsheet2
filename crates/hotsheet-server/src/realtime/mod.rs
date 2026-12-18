@@ -137,6 +137,14 @@ impl Realtime {
         self.hub(channel).demand.subscribe()
     }
 
+    /// `topic`'s current latest version on `channel`, or `None` when it holds no value. A
+    /// demand-driven producer forgets a private topic's value in the same step that cancels its
+    /// reader (HS2-A63F2P), so tests wait on this state instead of sleeping past the recheck.
+    #[must_use]
+    pub fn latest_version(&self, channel: ChannelName, topic: &str) -> Option<u64> {
+        self.hub(channel).latest_version(topic)
+    }
+
     /// Replace `topic`'s latest value on `channel`; returns its version.
     pub fn publish_latest(
         &self,
@@ -344,6 +352,12 @@ impl ChannelHub {
             self.wake.send_replace(generation);
         }
         version
+    }
+
+    /// `topic`'s current latest version, if it holds a value.
+    fn latest_version(&self, topic: &str) -> Option<u64> {
+        self.state
+            .with_lock(|state| state.latest.get(topic).map(|(version, _)| *version))
     }
 
     /// Drop a private snapshot when its checkout has no followers.

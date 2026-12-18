@@ -1142,13 +1142,17 @@ async fn hs2_5k3xfw_sockets_and_long_polls_report_which_topics_are_wanted() {
 }
 
 /// Wait, without blocking the server on this runtime, until `check` holds.
+///
+/// HS2-A63F2P: the budget only bounds a failure. Some checks wait out a long poll's demand
+/// linger (`POLL_LINGER`, 5 s) or a producer's next recheck after it, so the budget must sit
+/// well above them; a 5 s budget raced the 5 s linger by the few milliseconds since the poll.
 async fn eventually(check: impl Fn() -> bool) {
     let settled = async {
         while !check() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(5), settled)
+    tokio::time::timeout(Duration::from_secs(30), settled)
         .await
         .expect("demand settles");
 }
@@ -1367,22 +1371,43 @@ async fn hs2_pyp3p1_target_lines_follow_the_verified_checkout_on_the_tickets_cha
     for mut socket in [unscoped, wildcard, follower, resumed, behind, host] {
         socket.close(None).await.unwrap();
     }
-    eventually(|| !state.realtime().wanted(ChannelName::Tickets, &private)).await;
-    // The poll linger, then the producer's next recheck.
-    tokio::time::sleep(Duration::from_secs(11)).await;
+    // HS2-A63F2P: wait for the state, never a guessed delay. The poll linger lapses, then the
+    // producer's next recheck cancels both readers and forgets their values in one step.
+    let remote_private = format!("\0{remote}");
+    eventually(|| {
+        let realtime = state.realtime();
+        !realtime.wanted(ChannelName::Tickets, &private)
+            && realtime
+                .latest_version(ChannelName::Tickets, &private)
+                .is_none()
+            && realtime
+                .latest_version(ChannelName::Tickets, &remote_private)
+                .is_none()
+    })
+    .await;
     let before = state
         .realtime()
         .publish_latest(ChannelName::Tickets, "marks", json!("before"));
     push(4, vec![pushed_line(&connection, "ticket-3", "ready")]).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let after = state
-        .realtime()
-        .publish_latest(ChannelName::Tickets, "marks", json!("after"));
+    // A follower returning restarts a reader, whose first value is the next version: the
+    // stopped reader published nothing for the change.
+    let mut returned = tokio_tungstenite::connect_async(scoped(&id))
+        .await
+        .unwrap()
+        .0;
+    hello(&mut returned, None, &[TOPIC]).await;
+    let restarted = next(&mut returned).await.unwrap();
+    assert_eq!(restarted["topic"], TOPIC);
     assert_eq!(
-        after,
+        restarted["data"]["lines"]["lines"][0]["item"]["target"]["native_id"],
+        "ticket-3"
+    );
+    assert_eq!(
+        restarted["version"],
         before + 1,
         "no reader published after its demand left"
     );
+    returned.close(None).await.unwrap();
 }
 
 /// HS2-MA5VQA: the orchestration timeline follows the verified checkout on the `tickets`
