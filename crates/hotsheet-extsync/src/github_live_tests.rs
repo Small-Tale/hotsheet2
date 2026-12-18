@@ -152,25 +152,25 @@ fn close_issue(provider: &GitHubProvider, native_id: &str) {
         .unwrap();
 }
 
+fn live_attachment(id: &str) -> ApiAttachment {
+    ApiAttachment {
+        id: id.to_owned(),
+        filename: "live-proof.png".into(),
+        created_at: "2026-10-14T00:00:00Z".into(),
+        batch_id: None,
+        batch_label: None,
+        actor: None,
+        purpose: Some(hotsheet_model::AttachmentPurpose::ProblemEvidence),
+        crop: None,
+        annotations: vec![],
+        revision: None,
+    }
+}
+
 fn attach(provider: &GitHubProvider, native_id: &str, bytes: &[u8]) -> String {
     let id = Ulid::new().to_string();
     provider
-        .add_attachment(
-            native_id,
-            ApiAttachment {
-                id: id.clone(),
-                filename: "live-proof.png".into(),
-                created_at: "2026-10-14T00:00:00Z".into(),
-                batch_id: None,
-                batch_label: None,
-                actor: None,
-                purpose: Some(hotsheet_model::AttachmentPurpose::ProblemEvidence),
-                crop: None,
-                annotations: vec![],
-                revision: None,
-            },
-            bytes.to_vec(),
-        )
+        .add_attachment(native_id, live_attachment(&id), bytes.to_vec())
         .unwrap();
     id
 }
@@ -246,6 +246,125 @@ fn github_live_attachment_upload_round_trips_through_the_assets_repository() {
         listing.body.contains(&id),
         "asset file is in the assets repo"
     );
+    close_issue(&provider, &issue);
+}
+
+/// HS2-EP3NJP: the issue links the upload from exactly one comment in the permanent
+/// `raw.githubusercontent.com` form, a retry with the same attachment id adds neither a
+/// commit nor a comment, and the test removes its asset file and closes its issue.
+#[test]
+#[ignore = "writes to the live GitHub test repositories; see module docs"]
+fn github_live_attachment_retry_keeps_one_commit_and_one_link_comment() {
+    let Some(config) = live_config() else {
+        return;
+    };
+    let provider = GitHubProvider::live(config.clone());
+    let assets = config.attachments.clone().unwrap();
+    let issue = create_issue(&provider, "retry");
+    let original = png();
+    let id = Ulid::new().to_string();
+    let upload = |bytes: &[u8]| {
+        provider
+            .add_attachment(&issue, live_attachment(&id), bytes.to_vec())
+            .unwrap()
+    };
+    let path = assets.file_path(&id, "live-proof.png");
+    let comments = || -> Vec<String> {
+        let response = raw(
+            &config,
+            "GET",
+            &format!(
+                "{}/repos/{}/issues/{issue}/comments?per_page=100",
+                config.api_base, config.repository
+            ),
+            None,
+        );
+        assert_eq!(response.status, 200);
+        serde_json::from_str::<Vec<Value>>(&response.body)
+            .unwrap()
+            .into_iter()
+            .filter_map(|comment| comment["body"].as_str().map(str::to_owned))
+            .filter(|body| body.contains(&id))
+            .collect()
+    };
+    let commits = || -> usize {
+        let response = raw(
+            &config,
+            "GET",
+            &format!(
+                "{}/repos/{}/commits?path={}&sha={}&per_page=100",
+                config.api_base,
+                assets.repository,
+                github_attachments::encode_path(&path),
+                assets.branch
+            ),
+            None,
+        );
+        assert_eq!(response.status, 200);
+        serde_json::from_str::<Vec<Value>>(&response.body)
+            .unwrap()
+            .len()
+    };
+
+    let first = upload(&original);
+    assert_eq!(first.attachments.len(), 1);
+    let link = assets.link_url(&config.api_base, &path, None);
+    assert!(
+        link.starts_with(&format!(
+            "https://raw.githubusercontent.com/{}/",
+            assets.repository
+        )),
+        "github.com links use the permanent raw form"
+    );
+    let linked = comments();
+    assert_eq!(linked.len(), 1, "one marked link comment");
+    assert!(
+        linked[0].contains(&format!("]({link})")),
+        "the comment renders the link"
+    );
+    assert_eq!(commits(), 1, "one commit adds the asset");
+
+    // The same attachment id again, as a client retry after a lost response would send it.
+    let retried = upload(&original);
+    assert_eq!(retried.attachments.len(), 1);
+    assert_eq!(comments().len(), 1, "a retry adds no comment");
+    assert_eq!(commits(), 1, "a retry adds no commit");
+    assert_eq!(provider.attachment_bytes(&issue, &id).unwrap(), original);
+
+    // Clean up: remove the asset file, then close the issue.
+    let file = raw(
+        &config,
+        "GET",
+        &format!(
+            "{}/repos/{}/contents/{}?ref={}",
+            config.api_base,
+            assets.repository,
+            github_attachments::encode_path(&path),
+            assets.branch
+        ),
+        None,
+    );
+    assert_eq!(file.status, 200);
+    let sha = serde_json::from_str::<Value>(&file.body).unwrap()["sha"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let removed = raw(
+        &config,
+        "DELETE",
+        &format!(
+            "{}/repos/{}/contents/{}",
+            config.api_base,
+            assets.repository,
+            github_attachments::encode_path(&path)
+        ),
+        Some(&json!({
+            "message": "Remove Hot Sheet live retry proof (HS2-EP3NJP)",
+            "sha": sha,
+            "branch": assets.branch,
+        })),
+    );
+    assert_eq!(removed.status, 200, "asset file removed");
     close_issue(&provider, &issue);
 }
 
