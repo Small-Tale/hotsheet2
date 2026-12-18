@@ -405,8 +405,24 @@ its machine home is deleted under it (HS2-J8ZVCY). It checks each time it wakes,
 and a change in the Job directory wakes it. Another monitor may already hold the
 new slot, so the old one leaves the slot's files alone.
 On Windows it compares the file named by the lock path with its still-held handle.
-An unavailable identity leaves the monitor running and prevents cleanup of the
-slot's info or stop request (HS2-H0CK0R).
+An unavailable identity leaves the monitor running (HS2-H0CK0R).
+A monitor's details are bound to its own generation (HS2-P2YB7T). Each monitor
+also locks a file whose randomly chosen name no other monitor uses, and publishes
+a record naming that file and the identity of the slot lock file it holds.
+Status, start and stop trust the record only while that generation is still
+locked and the slot lock they found held is the one the record names. A
+successor that holds the slot but has not published yet therefore reads as
+running with no details, and a start waits for its details, rather than
+reporting the monitor that left. Stop requests go to a file named for the
+owner, so a late request for an earlier monitor cannot replace one the current
+monitor has yet to act on. A stopping monitor removes only its own generation
+file and its own request; the shared records stay, inert, because a successor
+may already own them. A new monitor clears the requests and dead generation
+files earlier monitors left before it publishes. For monitors and commands of
+earlier versions, the monitor still writes `.monitor.json` and the shared
+`.monitor.stop`, and a command reports an earlier-version monitor's
+`.monitor.json` when no bound record exists, or when that file is newer than the
+last record and names another owner.
 A monitor started by a test fixture also stops, and releases its leases, when the
 test runner named by `HOTSHEET_TEST_SERVER_OWNER_PID` exits (HS2-PGA8Z8, the
 test-owner convention of [04](04-core-server-cli.md), HS2-BNGHKM). It inherits the

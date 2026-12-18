@@ -211,7 +211,11 @@ the failed one (HS2-HR83E5). `slot.rs` unit tests cover the single monitor slot,
 stop requests, and a claim that sees its slot removed or replaced (HS2-J8ZVCY).
 HS2-H0CK0R checks that an old claim leaves the replacement owner's info and stop
 request in place, including when Windows sharing permissions prevent reading the
-current lock identity. `hotsheet-cli/tests/job_monitor.rs` spawns the built CLI on a
+current lock identity. HS2-P2YB7T covers a successor holding the slot before it
+publishes (after an orderly stop and after a kill, with a start waiting for the
+successor), an old claim on a replaced lock name that keeps the successor's
+record and accepted stop request, late requests for other owners, repeated
+orderly and killed handoffs, earlier-version details and an unreadable record. `hotsheet-cli/tests/job_monitor.rs` spawns the built CLI on a
 temporary machine home: idempotent start and stop, four racing starts, a watch
 Job reported to its outcome followed by idle exit, a monitor killed with
 `SIGKILL` whose Job goes stalled then `lost` and is reattached by a new monitor,

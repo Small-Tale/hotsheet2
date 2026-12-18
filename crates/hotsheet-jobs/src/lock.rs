@@ -26,6 +26,28 @@ pub(crate) fn open_lock_file(path: &std::path::Path) -> io::Result<File> {
     }
 }
 
+/// HS2-P2YB7T: the identity of an open file (device and inode, or Windows volume and
+/// file index), so a reader can tell which lock file a record belongs to. `None` when
+/// the platform cannot say.
+pub(crate) fn file_identity(file: &File) -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = file.metadata().ok()?;
+        Some((metadata.dev(), metadata.ino()))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        crate::root_watch_windows::handle_identity(file.as_raw_handle())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = file; // no identity source on this platform
+        None
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct DirLock {
     file: File,

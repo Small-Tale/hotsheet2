@@ -4,18 +4,39 @@
 //!
 //! Stopping is cooperative: a stop request is a small file addressed to one monitor's
 //! owner id. No PID is ever signalled, so a recycled PID cannot be hit.
+//!
+//! HS2-P2YB7T: a monitor's publication is bound to its own generation. Each claim holds
+//! a second lock on a file whose name no other claim uses, and publishes a record that
+//! names that file and the identity of the slot lock file it holds. A reader trusts the
+//! record only while that generation lock is still held and the slot lock it probed is
+//! the one the record names, so the instant between a successor's lock and its
+//! publication reads as unpublished rather than as the monitor that left. A departing
+//! claim removes only names no other claim can use, so it cannot take a successor's
+//! record or stop request with it.
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
-use crate::lock::DirLock;
+use crate::lock::{DirLock, file_identity};
 
 const LOCK_FILE: &str = ".monitor.lock";
+/// The details an earlier version reads, and the only ones it writes.
 const INFO_FILE: &str = ".monitor.json";
+/// HS2-P2YB7T: the generation-bound publication.
+const RECORD_FILE: &str = ".monitor.current.json";
+/// The stop request an earlier version reads and writes; it names one owner.
 const STOP_FILE: &str = ".monitor.stop";
+/// HS2-P2YB7T: owner-addressed stop requests, one name per owner.
+const STOP_PREFIX: &str = ".monitor.stop.";
+/// HS2-P2YB7T: a claim's generation file is `.monitor.<random>.live`.
+const GENERATION_PREFIX: &str = ".monitor.";
+const GENERATION_SUFFIX: &str = ".live";
+const GENERATION_RANDOM: usize = 16;
 const MAX_INFO_BYTES: u64 = 4096;
 /// HS2-XQ4G12: how long a claim keeps retrying while only status reads hold the lock.
 /// A status read holds it for microseconds, so only a steady stream of them reaches this.
@@ -31,11 +52,22 @@ pub struct MonitorInfo {
     pub started_ms: u64,
 }
 
+/// HS2-P2YB7T: a publication bound to one claim: the name of the generation file the
+/// claim keeps locked and the identity of the slot lock file it holds.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Publication {
+    generation: String,
+    lock: (u64, u64),
+    monitor: MonitorInfo,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SlotState {
     /// No monitor is running.
     Free,
-    /// A monitor holds the slot. `None` only in the instant before it published itself.
+    /// A monitor holds the slot. `None` until the monitor holding it has published
+    /// itself, however long an earlier monitor's details stay on disk.
     Held(Option<MonitorInfo>),
 }
 
@@ -50,6 +82,9 @@ pub struct MonitorSlot {
 pub struct MonitorClaim {
     slot: MonitorSlot,
     owner: String,
+    generation: String,
+    // Field order is drop order: the generation goes before the slot lock it belongs to.
+    _generation: DirLock,
     _lock: DirLock,
 }
 
@@ -70,16 +105,28 @@ impl MonitorSlot {
         let Some(lock) = self.try_lock_past_reads()? else {
             return Ok(None);
         };
-        // A request left for an earlier monitor must not stop this one.
+        let identity = file_identity(lock.file())
+            .ok_or_else(|| io::Error::other("cannot identify the Job monitor slot lock file"))?;
+        // Nothing can address this monitor before it publishes, so every request left
+        // here was for an earlier monitor and must not stop this one, and every
+        // generation whose lock is free belongs to a monitor that has gone.
         remove_if_present(&self.dir.join(STOP_FILE))?;
-        let bytes = serde_json::to_vec(info)?;
-        let mut temp = tempfile::NamedTempFile::new_in(&self.dir)?;
-        temp.write_all(&bytes)?;
-        temp.flush()?;
-        hotsheet_sync::files::persist(temp, self.dir.join(INFO_FILE))?;
+        self.prune_departed()?;
+        let (generation, generation_lock) = self.new_generation()?;
+        let record = Publication {
+            generation: generation.clone(),
+            lock: identity,
+            monitor: info.clone(),
+        };
+        // The bound record first, then the copy an earlier version reads, so an earlier
+        // version's details are never newer than a record this version left unfinished.
+        self.write_atomically(RECORD_FILE, &serde_json::to_vec(&record)?)?;
+        self.write_atomically(INFO_FILE, &serde_json::to_vec(info)?)?;
         Ok(Some(MonitorClaim {
             slot: self.clone(),
             owner: info.owner.clone(),
+            generation,
+            _generation: generation_lock,
             _lock: lock,
         }))
     }
@@ -93,10 +140,97 @@ impl MonitorSlot {
         if !self.dir.is_dir() {
             return Ok(SlotState::Free);
         }
-        match DirLock::try_acquire_shared(self.lock_file()?)? {
+        let file = self.lock_file()?;
+        // Identified before the probe takes the handle, so it names the very file whose
+        // exclusive holder the probe finds.
+        let identity = file_identity(&file);
+        match DirLock::try_acquire_shared(file)? {
             Some(_free) => Ok(SlotState::Free),
-            None => Ok(SlotState::Held(self.read_info())),
+            None => Ok(SlotState::Held(self.published(identity))),
         }
+    }
+
+    /// HS2-P2YB7T: the monitor holding the slot lock with this identity, once it has
+    /// published itself. A monitor of an earlier version publishes only `INFO_FILE`; its
+    /// details count only when there is no bound record at all, or when they are newer
+    /// than the last record and name another owner, as when such a monitor started after
+    /// one of this version. An unknown identity reads as unpublished.
+    fn published(&self, identity: Option<(u64, u64)>) -> Option<MonitorInfo> {
+        let record = self.read_record();
+        if let (Some((record, _)), Some(identity)) = (&record, identity)
+            && record.lock == identity
+            && self.generation_live(&record.generation)
+        {
+            return Some(record.monitor.clone());
+        }
+        let (legacy, legacy_written) = self.read_legacy()?;
+        match record {
+            // Only a missing record, never an unreadable one, lets the details through.
+            None if fs::symlink_metadata(self.dir.join(RECORD_FILE)).is_ok() => None,
+            None => Some(legacy),
+            Some((record, record_written)) => (record.monitor.owner != legacy.owner
+                && matches!((legacy_written, record_written), (Some(l), Some(r)) if l > r))
+            .then_some(legacy),
+        }
+    }
+
+    /// Whether the claim that created this generation still holds it.
+    fn generation_live(&self, generation: &str) -> bool {
+        if !is_generation_name(generation) {
+            return false;
+        }
+        // Opened read-only and never created: a missing file is a generation that ended.
+        let Ok(file) = fs::File::open(self.dir.join(generation)) else {
+            return false;
+        };
+        matches!(DirLock::try_acquire_shared(file), Ok(None))
+    }
+
+    /// HS2-P2YB7T: a fresh generation file, created exclusively under a random name and
+    /// locked before any record names it.
+    fn new_generation(&self) -> io::Result<(String, DirLock)> {
+        let (file, path) = tempfile::Builder::new()
+            .prefix(GENERATION_PREFIX)
+            .suffix(GENERATION_SUFFIX)
+            .rand_bytes(GENERATION_RANDOM)
+            .tempfile_in(&self.dir)?
+            .keep()
+            .map_err(|error| error.error)?;
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| is_generation_name(name))
+            .ok_or_else(|| io::Error::other("unexpected Job monitor generation name"))?
+            .to_owned();
+        let lock = DirLock::try_acquire(file)?
+            .ok_or_else(|| io::Error::other("a new Job monitor generation was busy"))?;
+        Ok((name, lock))
+    }
+
+    /// Remove the generation files and stop requests of monitors that have gone. Runs
+    /// under the held slot lock before publication, so no request can name this monitor
+    /// yet. A generation whose lock is still held, an earlier monitor whose lock file was
+    /// replaced and which is about to notice, is kept.
+    fn prune_departed(&self) -> io::Result<()> {
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if name.starts_with(STOP_PREFIX) {
+                remove_if_present(&entry.path())?;
+            } else if is_generation_name(&name) {
+                let Ok(file) = fs::File::open(entry.path()) else {
+                    continue;
+                };
+                // The probe's hold ends here, before the removal, which Windows needs.
+                let departed = matches!(DirLock::try_acquire(file), Ok(Some(_)));
+                if departed {
+                    remove_if_present(&entry.path())?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// HS2-XQ4G12: the exclusive lock, unless a monitor holds it. A lock that is busy
@@ -122,17 +256,28 @@ impl MonitorSlot {
     }
 
     /// Ask the monitor with this owner id to stop. Another monitor ignores the request.
+    /// HS2-P2YB7T: the request goes to a file only this owner reads, so a late request
+    /// for an earlier monitor cannot replace one the current monitor has yet to act on.
+    /// The shared request file is written too, for a monitor of an earlier version.
     pub fn request_stop(&self, owner: &str) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
-        let mut temp = tempfile::NamedTempFile::new_in(&self.dir)?;
-        temp.write_all(owner.as_bytes())?;
-        temp.flush()?;
-        hotsheet_sync::files::persist(temp, self.dir.join(STOP_FILE))?;
-        Ok(())
+        self.write_atomically(&stop_file_name(owner), owner.as_bytes())?;
+        self.write_atomically(STOP_FILE, owner.as_bytes())
     }
 
     fn stop_requested_for(&self, owner: &str) -> bool {
-        fs::read_to_string(self.dir.join(STOP_FILE)).is_ok_and(|text| text.trim() == owner)
+        let names_owner = |name: &str| {
+            fs::read_to_string(self.dir.join(name)).is_ok_and(|text| text.trim() == owner)
+        };
+        names_owner(&stop_file_name(owner)) || names_owner(STOP_FILE)
+    }
+
+    fn write_atomically(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        let mut temp = tempfile::NamedTempFile::new_in(&self.dir)?;
+        temp.write_all(bytes)?;
+        temp.flush()?;
+        hotsheet_sync::files::persist(temp, self.dir.join(name))?;
+        Ok(())
     }
 
     fn lock_file(&self) -> io::Result<fs::File> {
@@ -147,13 +292,54 @@ impl MonitorSlot {
         crate::lock::open_lock_file(&self.dir.join(LOCK_FILE))
     }
 
-    fn read_info(&self) -> Option<MonitorInfo> {
-        let file = fs::File::open(self.dir.join(INFO_FILE)).ok()?;
-        if file.metadata().ok()?.len() > MAX_INFO_BYTES {
+    /// A small file and when it was last written, if it is readable.
+    fn read_small<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &str,
+    ) -> Option<(T, Option<SystemTime>)> {
+        let file = fs::File::open(self.dir.join(name)).ok()?;
+        let metadata = file.metadata().ok()?;
+        if metadata.len() > MAX_INFO_BYTES {
             return None;
         }
-        serde_json::from_reader(file).ok()
+        let value = serde_json::from_reader(file).ok()?;
+        Some((value, metadata.modified().ok()))
     }
+
+    fn read_record(&self) -> Option<(Publication, Option<SystemTime>)> {
+        self.read_small(RECORD_FILE)
+    }
+
+    fn read_legacy(&self) -> Option<(MonitorInfo, Option<SystemTime>)> {
+        self.read_small(INFO_FILE)
+    }
+
+    /// The details the last monitor left for an earlier version's readers, live or not.
+    fn read_info(&self) -> Option<MonitorInfo> {
+        self.read_legacy().map(|(info, _)| info)
+    }
+}
+
+/// Whether `name` is a generation file name this module creates.
+fn is_generation_name(name: &str) -> bool {
+    name.strip_prefix(GENERATION_PREFIX)
+        .and_then(|rest| rest.strip_suffix(GENERATION_SUFFIX))
+        .is_some_and(|random| {
+            random.len() == GENERATION_RANDOM && random.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+}
+
+/// HS2-P2YB7T: the stop request file of one owner. A digest keeps any owner id a safe,
+/// bounded file name.
+fn stop_file_name(owner: &str) -> String {
+    use std::fmt::Write as _;
+
+    let digest = Sha256::digest(owner.as_bytes());
+    let mut name = String::from(STOP_PREFIX);
+    for byte in &digest[..16] {
+        let _ = write!(name, "{byte:02x}"); // writing to a String cannot fail
+    }
+    name
 }
 
 impl MonitorClaim {
@@ -198,34 +384,25 @@ impl MonitorClaim {
     /// A missing name proves loss; an unreadable name or identity leaves ownership unknown.
     #[cfg(windows)]
     fn named_lock_matches(&self) -> Option<bool> {
-        use std::os::windows::io::AsRawHandle;
-
-        use crate::root_watch_windows::handle_identity;
-
         let named = match fs::File::open(self.slot.dir.join(LOCK_FILE)) {
             Ok(named) => named,
             Err(error) => return (error.kind() == io::ErrorKind::NotFound).then_some(false),
         };
-        let held = handle_identity(self._lock.file().as_raw_handle())?;
-        let named = handle_identity(named.as_raw_handle())?;
+        let held = file_identity(self._lock.file())?;
+        let named = file_identity(&named)?;
         Some(held == named)
     }
 }
 
 impl Drop for MonitorClaim {
     fn drop(&mut self) {
-        // HS2-J8ZVCY: a lost slot's files may belong to a newer monitor; leave them.
-        // HS2-H0CK0R: Windows cleanup needs a proven match even when a read is refused.
-        #[cfg(windows)]
-        let owns_slot = self.named_lock_matches() == Some(true);
-        #[cfg(not(windows))]
-        let owns_slot = !self.slot_lost();
-        if !owns_slot {
-            return;
-        }
-        // Clean up under the held lock. HS2-16SZF4 tracks concurrent name replacement.
-        let _ = remove_if_present(&self.slot.dir.join(INFO_FILE));
-        let _ = remove_if_present(&self.slot.dir.join(STOP_FILE));
+        // HS2-P2YB7T: only names no other claim uses are removed, this claim's own
+        // generation file and its own stop request. The shared records stay: a successor
+        // may own them by the time a removal by name lands (HS2-16SZF4), whatever an
+        // ownership check found just before (HS2-J8ZVCY, HS2-H0CK0R), and a reader already
+        // ignores a record whose generation has ended.
+        let _ = remove_if_present(&self.slot.dir.join(&self.generation));
+        let _ = remove_if_present(&self.slot.dir.join(stop_file_name(&self.owner)));
     }
 }
 
@@ -238,6 +415,9 @@ pub fn ensure_monitor_running(
     spawn: impl FnOnce() -> io::Result<()>,
     timeout: std::time::Duration,
 ) -> io::Result<(MonitorInfo, bool)> {
+    // HS2-P2YB7T: a held slot names a monitor only once that monitor has published
+    // itself, so a successor still between its lock and its record is waited for below
+    // rather than reported as the monitor that left.
     if let SlotState::Held(Some(info)) = slot.state()? {
         return Ok((info, false));
     }
@@ -246,7 +426,8 @@ pub fn ensure_monitor_running(
     // by the dead monitor, so the start reported the dead monitor as the one it started.
     // HS2-XQ4G12: the info is read before the slot is seen free, so it can only be a
     // monitor's that has gone. Read after, it could be a monitor another start launched
-    // in between, which this start then waited past until it timed out.
+    // in between, which this start then waited past until it timed out. HS2-P2YB7T keeps
+    // this guard for an earlier version's details, which no generation binds.
     let previous = slot.read_info();
     let started = slot.state()? == SlotState::Free;
     let stale = if started { previous } else { None };
@@ -307,8 +488,9 @@ mod tests {
         assert!(second.stop_requested());
         drop(second);
         assert_eq!(slot.state().unwrap(), SlotState::Free);
-        assert!(slot.read_info().is_none());
-        assert!(!slot.stop_requested_for("monitor:second"));
+        // HS2-P2YB7T: its own request file goes with it; the shared records stay inert.
+        assert!(!slot.dir().join(stop_file_name("monitor:second")).exists());
+        assert_eq!(live_generations(&slot), 0);
     }
 
     #[cfg(windows)]
@@ -374,7 +556,7 @@ mod tests {
 
         drop(first);
         assert_eq!(slot.state().unwrap(), SlotState::Free);
-        assert!(!slot.dir().join(INFO_FILE).exists());
+        assert_eq!(live_generations(&slot), 0);
         let second = slot.try_claim(&info("monitor-b")).unwrap().unwrap();
         assert_eq!(
             slot.state().unwrap(),
@@ -397,7 +579,7 @@ mod tests {
         slot.request_stop("monitor-a").unwrap();
         assert!(claim.stop_requested());
         drop(claim);
-        assert!(!slot.dir().join(STOP_FILE).exists());
+        assert!(!slot.dir().join(stop_file_name("monitor-a")).exists());
     }
 
     #[test]
@@ -502,6 +684,297 @@ mod tests {
         let slot = MonitorSlot::at(home.path());
         let _claim = slot.try_claim(&info("monitor-a")).unwrap().unwrap();
         fs::write(slot.dir().join(INFO_FILE), b"{").unwrap();
+        // HS2-P2YB7T: the bound record is what this version reads.
+        assert_eq!(
+            slot.state().unwrap(),
+            SlotState::Held(Some(info("monitor-a")))
+        );
+        fs::write(
+            slot.dir().join(INFO_FILE),
+            serde_json::to_vec(&info("monitor-z")).unwrap(),
+        )
+        .unwrap();
+        fs::write(slot.dir().join(RECORD_FILE), b"{").unwrap();
         assert_eq!(slot.state().unwrap(), SlotState::Held(None));
+    }
+
+    /// How many generation files are in the slot directory.
+    fn live_generations(slot: &MonitorSlot) -> usize {
+        fs::read_dir(slot.dir())
+            .unwrap()
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_str()
+                    .is_some_and(is_generation_name)
+            })
+            .count()
+    }
+
+    /// What a monitor killed outright leaves: its records and an unlocked generation file.
+    /// Dropping the claim frees the locks as the OS does on death; the generation file it
+    /// removed is put back, as nothing would have removed it.
+    fn kill(claim: MonitorClaim) {
+        let generation = claim.slot.dir.join(&claim.generation);
+        drop(claim);
+        fs::write(generation, b"").unwrap();
+    }
+
+    /// A successor that holds the slot lock but has not published itself yet.
+    fn latch(slot: &MonitorSlot) -> DirLock {
+        DirLock::try_acquire(slot.lock_file().unwrap())
+            .unwrap()
+            .expect("the slot was free")
+    }
+
+    /// HS2-P2YB7T: while a successor holds the slot but has not published, the slot reads
+    /// as unpublished, whether the monitor before it stopped in order or was killed and
+    /// whatever records it left, and a start waits for the successor rather than
+    /// reporting the monitor that left.
+    #[test]
+    fn hs2_p2yb7t_a_successor_before_publication_is_not_the_departed_monitor() {
+        for killed in [false, true] {
+            let home = tempfile::tempdir().unwrap();
+            let slot = MonitorSlot::at(home.path());
+            let departed = slot.try_claim(&info("monitor:departed")).unwrap().unwrap();
+            if killed {
+                kill(departed);
+                assert_eq!(live_generations(&slot), 1);
+            } else {
+                drop(departed);
+            }
+            assert_eq!(slot.state().unwrap(), SlotState::Free);
+
+            let successor = latch(&slot);
+            assert_eq!(
+                slot.state().unwrap(),
+                SlotState::Held(None),
+                "killed={killed}"
+            );
+            // The departed monitor's record is still on disk, and is not trusted.
+            assert!(slot.read_record().is_some());
+
+            // The start sees a held slot, spawns nothing, and waits for publication.
+            let publisher = slot.clone();
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            let thread = std::thread::spawn(move || {
+                wait.recv().unwrap();
+                drop(successor);
+                publisher
+                    .try_claim(&info("monitor:successor"))
+                    .unwrap()
+                    .unwrap()
+            });
+            let (found, started) = std::thread::scope(|scope| {
+                let start = scope.spawn(|| {
+                    ensure_monitor_running(
+                        &slot,
+                        || panic!("a held slot needs no new monitor"),
+                        std::time::Duration::from_secs(10),
+                    )
+                });
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                assert!(
+                    !start.is_finished(),
+                    "the start reported an unpublished slot"
+                );
+                go.send(()).unwrap();
+                start.join().unwrap().unwrap()
+            });
+            assert_eq!(found, info("monitor:successor"));
+            assert!(!started);
+            let successor = thread.join().unwrap();
+            // The claim pruned the killed monitor's generation.
+            assert_eq!(live_generations(&slot), 1);
+            drop(successor);
+            assert_eq!(live_generations(&slot), 0);
+        }
+    }
+
+    /// HS2-P2YB7T, HS2-16SZF4: an old claim whose lock name was replaced under the same
+    /// directory, and which is still running, is not reported for the successor's lock,
+    /// and its later cleanup leaves the successor's record and accepted stop request.
+    #[test]
+    fn hs2_p2yb7t_an_old_claim_leaves_a_replaced_slot_to_its_successor() {
+        let home = tempfile::tempdir().unwrap();
+        let slot = MonitorSlot::at(home.path());
+        let old = slot.try_claim(&info("monitor:old")).unwrap().unwrap();
+        fs::remove_file(slot.dir().join(LOCK_FILE)).unwrap();
+        assert!(old.slot_lost());
+
+        // The successor holds the new lock file and has not published.
+        let successor = latch(&slot);
+        assert_eq!(slot.state().unwrap(), SlotState::Held(None));
+        drop(successor);
+
+        let current = slot.try_claim(&info("monitor:current")).unwrap().unwrap();
+        // The old generation is still held, so the claim kept it.
+        assert_eq!(live_generations(&slot), 2);
+        assert_eq!(
+            slot.state().unwrap(),
+            SlotState::Held(Some(info("monitor:current")))
+        );
+        slot.request_stop(current.owner()).unwrap();
+        // A late stop for the old monitor replaces only the shared request file.
+        slot.request_stop(old.owner()).unwrap();
+        assert!(current.stop_requested());
+
+        drop(old);
+        assert_eq!(
+            slot.state().unwrap(),
+            SlotState::Held(Some(info("monitor:current")))
+        );
+        assert!(current.stop_requested());
+        assert_eq!(live_generations(&slot), 1);
+        drop(current);
+        assert_eq!(slot.state().unwrap(), SlotState::Free);
+
+        // The next acquisition starts clean: no stale request stops it.
+        let next = slot.try_claim(&info("monitor:next")).unwrap().unwrap();
+        assert!(!next.stop_requested());
+        assert_eq!(
+            slot.state().unwrap(),
+            SlotState::Held(Some(info("monitor:next")))
+        );
+    }
+
+    /// HS2-P2YB7T: a request addressed to one monitor stays until that monitor acts on
+    /// it, whatever requests for other owners arrive after it.
+    #[test]
+    fn hs2_p2yb7t_a_late_request_for_another_owner_keeps_the_current_request() {
+        let home = tempfile::tempdir().unwrap();
+        let slot = MonitorSlot::at(home.path());
+        let claim = slot.try_claim(&info("monitor:current")).unwrap().unwrap();
+        slot.request_stop("monitor:current").unwrap();
+        slot.request_stop("monitor:departed").unwrap();
+        slot.request_stop("monitor:other").unwrap();
+        assert!(claim.stop_requested());
+        assert!(!slot.stop_requested_for("monitor:never"));
+        drop(claim);
+        // Requests for owners that never ran are left for the next claim to clear.
+        let next = slot.try_claim(&info("monitor:departed")).unwrap().unwrap();
+        assert!(!next.stop_requested());
+        assert!(!fs::read_dir(slot.dir()).unwrap().any(|entry| {
+            entry
+                .unwrap()
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with(STOP_PREFIX))
+        }));
+    }
+
+    /// HS2-P2YB7T: repeated handoffs, orderly and killed, each publish exactly the
+    /// current monitor, read as unpublished in between, and leave no generation behind.
+    #[test]
+    fn hs2_p2yb7t_repeated_handoffs_name_only_the_current_monitor() {
+        let home = tempfile::tempdir().unwrap();
+        let slot = MonitorSlot::at(home.path());
+        let mut previous: Option<String> = None;
+        for round in 0..6 {
+            let owner = format!("monitor:{round}");
+            {
+                let successor = latch(&slot);
+                assert_eq!(
+                    slot.state().unwrap(),
+                    SlotState::Held(None),
+                    "round {round}"
+                );
+                drop(successor);
+            }
+            let claim = slot.try_claim(&info(&owner)).unwrap().unwrap();
+            assert_eq!(slot.state().unwrap(), SlotState::Held(Some(info(&owner))));
+            assert_eq!(live_generations(&slot), 1, "round {round}");
+            if let Some(previous) = &previous {
+                slot.request_stop(previous).unwrap();
+                assert!(!claim.stop_requested());
+            }
+            previous = Some(owner);
+            if round % 2 == 0 {
+                kill(claim);
+            } else {
+                drop(claim);
+            }
+            assert_eq!(slot.state().unwrap(), SlotState::Free);
+        }
+        let last = slot.try_claim(&info("monitor:last")).unwrap().unwrap();
+        assert_eq!(live_generations(&slot), 1);
+        drop(last);
+        assert_eq!(live_generations(&slot), 0);
+    }
+
+    /// HS2-P2YB7T: a monitor of an earlier version publishes only `INFO_FILE`. It is
+    /// reported when no bound record exists, or when it published after the last bound
+    /// record under another owner. A bound record whose monitor died mid-publication
+    /// never brings back the details before it.
+    #[test]
+    fn hs2_p2yb7t_an_earlier_version_monitor_is_still_reported() {
+        let set_written = |slot: &MonitorSlot, name: &str, at: SystemTime| {
+            fs::OpenOptions::new()
+                .write(true)
+                .open(slot.dir().join(name))
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        let write_legacy = |slot: &MonitorSlot, owner: &str| {
+            fs::write(
+                slot.dir().join(INFO_FILE),
+                serde_json::to_vec(&info(owner)).unwrap(),
+            )
+            .unwrap();
+        };
+        let earlier = SystemTime::now() - std::time::Duration::from_secs(60);
+
+        // No bound record: the earlier version's details are all there is.
+        let home = tempfile::tempdir().unwrap();
+        let slot = MonitorSlot::at(home.path());
+        let lock = latch(&slot);
+        write_legacy(&slot, "monitor:legacy");
+        assert_eq!(
+            slot.state().unwrap(),
+            SlotState::Held(Some(info("monitor:legacy")))
+        );
+        drop(lock);
+
+        // An earlier-version monitor that started after one of this version.
+        let home = tempfile::tempdir().unwrap();
+        let slot = MonitorSlot::at(home.path());
+        drop(slot.try_claim(&info("monitor:new")).unwrap().unwrap());
+        set_written(&slot, RECORD_FILE, earlier);
+        let lock = latch(&slot);
+        assert_eq!(slot.state().unwrap(), SlotState::Held(None));
+        write_legacy(&slot, "monitor:legacy");
+        assert_eq!(
+            slot.state().unwrap(),
+            SlotState::Held(Some(info("monitor:legacy")))
+        );
+        drop(lock);
+
+        // A monitor of this version killed between its record and its legacy copy.
+        let home = tempfile::tempdir().unwrap();
+        let slot = MonitorSlot::at(home.path());
+        drop(slot.try_claim(&info("monitor:first")).unwrap().unwrap());
+        set_written(&slot, INFO_FILE, earlier);
+        kill(slot.try_claim(&info("monitor:second")).unwrap().unwrap());
+        write_legacy(&slot, "monitor:first");
+        set_written(&slot, INFO_FILE, earlier);
+        let lock = latch(&slot);
+        assert_eq!(slot.state().unwrap(), SlotState::Held(None));
+        drop(lock);
+    }
+
+    #[test]
+    fn hs2_p2yb7t_only_this_modules_generation_names_are_trusted() {
+        assert!(is_generation_name(".monitor.0123456789abcdef.live"));
+        assert!(!is_generation_name(".monitor.lock"));
+        assert!(!is_generation_name(".monitor.current.json"));
+        assert!(!is_generation_name(".monitor.../../x.live"));
+        assert!(!is_generation_name(".monitor.0123456789abcde/.live"));
+        let name = stop_file_name("monitor:a");
+        assert!(name.starts_with(STOP_PREFIX));
+        assert_eq!(name.len(), STOP_PREFIX.len() + 32);
+        assert_ne!(name, stop_file_name("monitor:b"));
     }
 }
