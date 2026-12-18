@@ -513,3 +513,100 @@ async fn hs2_35j75q_machine_local_routes_refuse_sessions_without_the_local_grant
     let (_, remotes) = send(router, request("GET", "/remotes", None, As::Bearer)).await;
     assert_eq!(remotes.as_array().map_or(0, Vec::len), 0, "{remotes}");
 }
+
+/// HS2-QGDQRV (maintainer choice 1): a device certificate needs the same explicit host grant
+/// as a remote browser session, so every host route refuses it. Registering a checkout only
+/// records paths and starts no program, so a headless remote CLI keeps `POST /checkouts`.
+/// The router carries the extensions the mTLS listener inserts for an accepted certificate;
+/// `tests/mtls.rs` repeats both outcomes over a live TLS socket.
+#[tokio::test]
+async fn hs2_qgdqrv_certificate_callers_need_the_host_grant_but_may_register_a_checkout() {
+    let fixture = fixture();
+    let certificate = fixture
+        .router
+        .clone()
+        .layer(axum::Extension(
+            hotsheet_server::tls::CertificateAuthenticated,
+        ))
+        .layer(axum::Extension(
+            hotsheet_server::tls::CertificateFingerprint("synthetic-device".to_owned()),
+        ));
+    let missing = fixture.dir.path().join("does-not-exist");
+    let missing = missing.to_str().unwrap();
+    let certificate_request = |method: &str, path: &str, body: Value| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    let mut registrations = 0;
+    for (method, path, body) in host_routes(missing) {
+        let route = format!("{method} {path} {body}");
+        let (status, response) = send(
+            &certificate,
+            certificate_request(method, &path, body.clone()),
+        )
+        .await;
+        if method == "POST" && path == "/checkouts" {
+            registrations += 1;
+            assert_admitted(status, &response, &route);
+            // Past the guard, the certificate reaches the host bearer's answer.
+            let (bearer, _) = send(
+                &fixture.router,
+                request(method, &path, Some(body), As::Bearer),
+            )
+            .await;
+            assert_eq!(status, bearer, "{route}");
+        } else {
+            assert_refused(status, &response, &route);
+        }
+    }
+    assert_eq!(registrations, 1);
+    assert!(!fixture.dir.path().join("does-not-exist").exists());
+
+    // A real registration succeeds and is listed.
+    let root = fixture.dir.path().join("remote-cli-checkout");
+    std::fs::create_dir_all(&root).unwrap();
+    let (status, registered) = send(
+        &certificate,
+        certificate_request(
+            "POST",
+            "/checkouts",
+            json!({ "root": root, "alias": "remote-cli" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{registered}");
+    let (_, listed) = send(
+        &fixture.router,
+        request("GET", "/checkouts", None, As::Bearer),
+    )
+    .await;
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|checkout| checkout["id"] == registered["id"]),
+        "{listed}"
+    );
+
+    // A plain browser session is still refused registration: choice 1 changes certificates.
+    let (plain, plain_csrf) = session(&fixture.router, "Synthetic phone", false).await;
+    let (status, refused) = send(
+        &fixture.router,
+        request(
+            "POST",
+            "/checkouts",
+            Some(json!({ "root": root })),
+            As::Session {
+                cookie: &plain,
+                csrf: &plain_csrf,
+            },
+        ),
+    )
+    .await;
+    assert_refused(status, &refused, "plain session checkout registration");
+}

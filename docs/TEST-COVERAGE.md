@@ -561,7 +561,12 @@ checkout/store/Git-source registration and relink) as a plain session (403
 bearer (both admitted to the same downstream answer), keeps reads, code-review
 discovery and provider source links open to a plain session, and runs the attachment
 `path` action end to end per caller; `routes/auth.rs` unit tests the caller matrix and
-pins every host-launching handler to the `HostAccess` extractor. HS2-JTBA4F adds
+pins every host-launching handler to the `HostAccess` extractor. HS2-QGDQRV: the same
+route matrix refuses every host route to a device-certificate caller except
+`POST /checkouts`, which registers a real checkout (a plain session stays refused);
+`tests/mtls.rs` repeats both outcomes over a live mTLS socket; `routes/auth.rs` unit
+tests the registration caller matrix and pins `register_checkout` as the only
+`CheckoutRegistration` handler. HS2-JTBA4F adds
 compaction execute, which writes a mirror backup to a caller-named host path, to that
 route matrix, keeps its read-only preview open to a plain session, and pins every
 caller-named host-path writer to `HostAccess` by name

@@ -65,11 +65,23 @@ impl Caller {
     /// Whether this caller may act on the host machine itself: launch a host application
     /// (difftool, open, reveal) or name an arbitrary host path. A request that never passed
     /// [`require_secret`] carries no caller and is refused.
+    ///
+    /// HS2-QGDQRV (maintainer choice 1): a device certificate belongs to a remote device, so
+    /// it needs the same explicit grant as a remote browser session. Certificates carry no
+    /// host grant, so only the machine secret and a local-grant session pass.
     pub(crate) fn host_trusted(caller: Option<&Self>) -> bool {
         matches!(
             caller,
-            Some(Self::LocalBearer | Self::Certificate | Self::BrowserSession { local: true })
+            Some(Self::LocalBearer | Self::BrowserSession { local: true })
         )
+    }
+
+    /// Whether this caller may register a checkout (`POST /checkouts`). Registration only
+    /// records a checkout root and its sources and starts no host program, so a headless
+    /// remote CLI authenticated by its device certificate keeps it (HS2-QGDQRV). A browser
+    /// session still needs the local grant.
+    pub(crate) fn may_register_checkout(caller: Option<&Self>) -> bool {
+        Self::host_trusted(caller) || matches!(caller, Some(Self::Certificate))
     }
 }
 
@@ -141,6 +153,22 @@ impl<S: Send + Sync> FromRequestParts<S> for HostTrust {
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
         Ok(Self(require_host_access(&parts.extensions)))
+    }
+}
+
+/// Extractor for checkout registration (HS2-QGDQRV): host-trusted callers plus device
+/// certificates. Only `register_checkout` takes it; a policy test pins that.
+pub(crate) struct CheckoutRegistration;
+
+impl<S: Send + Sync> FromRequestParts<S> for CheckoutRegistration {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        if Caller::may_register_checkout(parts.extensions.get::<Caller>()) {
+            Ok(Self)
+        } else {
+            Err(host_access_required())
+        }
     }
 }
 
@@ -255,14 +283,64 @@ mod primary_store_route_tests {
 #[cfg(test)]
 mod host_access_tests {
     use super::{Caller, require_host_access};
+
+    /// HS2-QGDQRV: checkout registration adds device certificates to the host-trusted
+    /// callers and nothing else.
+    #[test]
+    fn hs2_qgdqrv_checkout_registration_admits_certificates_but_not_plain_sessions() {
+        for (caller, admitted) in [
+            (None, false),
+            (Some(Caller::LocalBearer), true),
+            (Some(Caller::Certificate), true),
+            (Some(Caller::BrowserSession { local: true }), true),
+            (Some(Caller::BrowserSession { local: false }), false),
+        ] {
+            assert_eq!(
+                Caller::may_register_checkout(caller.as_ref()),
+                admitted,
+                "{caller:?}"
+            );
+        }
+    }
+
+    /// HS2-QGDQRV policy: the certificate exception covers checkout registration only. A
+    /// handler that takes `CheckoutRegistration` must be `register_checkout`.
+    #[test]
+    fn hs2_qgdqrv_only_register_checkout_takes_checkout_registration() {
+        let routes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/routes");
+        let mut pending = vec![routes];
+        let mut found = Vec::new();
+        while let Some(dir) = pending.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|ext| ext != "rs") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                let production = source.split("#[cfg(test)]").next().unwrap_or_default();
+                for handler in production.split("pub(crate) async fn ").skip(1) {
+                    let signature = handler.split(") ->").next().unwrap_or_default();
+                    if signature.contains("CheckoutRegistration") {
+                        found.push(handler.split('(').next().unwrap_or_default().to_owned());
+                    }
+                }
+            }
+        }
+        assert_eq!(found, ["register_checkout"]);
+    }
     use axum::http::{Extensions, StatusCode};
 
     #[test]
     fn hs2_s8r3pd_only_host_trusted_callers_pass() {
+        // HS2-QGDQRV: a device certificate is refused like a session without the grant.
         for (caller, trusted) in [
             (None, false),
             (Some(Caller::LocalBearer), true),
-            (Some(Caller::Certificate), true),
+            (Some(Caller::Certificate), false),
             (Some(Caller::BrowserSession { local: true }), true),
             (Some(Caller::BrowserSession { local: false }), false),
         ] {

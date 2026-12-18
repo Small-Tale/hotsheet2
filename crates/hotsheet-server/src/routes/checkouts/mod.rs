@@ -14,7 +14,7 @@ pub(crate) use removal::remove_checkout_route;
 
 use crate::api_error::ApiError;
 use crate::multistore::{StoreEntry, StoreHost};
-use crate::routes::auth::{HostAccess, HostTrust};
+use crate::routes::auth::{CheckoutRegistration, HostAccess, HostTrust};
 use crate::routes::checkout_tickets::{checkout_git_ticket, checkout_ticket_owner};
 use crate::routes::guidance::retry_pending_review;
 use crate::routes::providers::provider_transfer_error;
@@ -539,9 +539,12 @@ pub(crate) async fn list_checkouts(
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
+/// Register a checkout root and its sources. It starts no host program, so a device
+/// certificate (a headless remote CLI) may call it as well as host-trusted callers
+/// (HS2-QGDQRV).
 pub(crate) async fn register_checkout(
     State(state): State<AppState>,
-    _host: HostAccess,
+    _registration: CheckoutRegistration,
     Json(body): Json<RegisterCheckoutBody>,
 ) -> Result<(StatusCode, Json<hotsheet_ticketing::checkouts::Checkout>), ApiError> {
     let mut sources = body.sources;

@@ -2615,8 +2615,9 @@ re-reads `GET /remote-auth/owner`.
 so the server enforces the local grant itself. After authentication
 `require_secret` records the caller (machine-secret bearer, client certificate, or
 browser session with its local grant), and the shared `HostAccess` check in
-`routes/auth.rs` answers a browser session without local with 403 and
-`code: "host_access_required"` before the body is parsed or the checkout resolved.
+`routes/auth.rs` answers a browser session without local, and a client certificate,
+with 403 and `code: "host_access_required"` before the body is parsed or the checkout
+resolved.
 The checked routes either start a host program or name an arbitrary host path:
 
 | Route                                                                                                | Host effect                                          |
@@ -2632,8 +2633,13 @@ The checked routes either start a host program or name an arbitrary host path:
 | `PATCH /checkouts/{ref}/sources/{id}/relink`                                                         | re-point a Git source to another host path           |
 | `POST /checkouts/{ref}/repository/compaction`                                                        | write the compaction's mirror backup to a host path  |
 
-The machine-secret bearer, a client certificate, and a local session keep these
-routes. Reads, code-review discovery (`GET …/code-review`), attachment downloads,
+The machine-secret bearer and a local session keep these routes. A device
+certificate belongs to a remote device, so it needs the same explicit grant and
+certificates carry none (HS2-QGDQRV, maintainer decision). The one exception is
+`POST /checkouts`: registering a checkout only records its root and sources and
+starts no host program, so a headless remote CLI authenticated by its certificate
+keeps it through the narrower `CheckoutRegistration` check; a browser session
+without local is still refused there. Reads, code-review discovery (`GET …/code-review`), attachment downloads,
 and provider (non-Git) source links stay remote features, as do terminals,
 command runs and AI launches, which run on the host by design. A unit-level
 policy test fails when a route handler calls a host launcher without `HostAccess`.

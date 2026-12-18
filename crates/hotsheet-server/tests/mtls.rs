@@ -302,6 +302,75 @@ async fn hs2_5ewgt1_a_role_change_applies_to_the_next_request_on_an_open_connect
     );
 }
 
+/// HS2-QGDQRV (maintainer choice 1) over a live mTLS socket: a read-write device certificate
+/// is refused a host-acting route with `host_access_required`, yet registers a checkout, which
+/// only records paths. `tests/remote_host_access.rs` covers every host route.
+#[tokio::test]
+async fn hs2_qgdqrv_a_device_certificate_registers_a_checkout_but_gets_no_host_action() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path().join("store"), &StoreMetadata::new("SYN")).unwrap();
+    let state = AppState::new(store, SECRET.into())
+        .unwrap()
+        .with_machine_home(dir.path().join("home"))
+        .with_checkout_registry(dir.path().join("home/checkouts.json"))
+        .with_remote_listener();
+    let paths = Paths::at(dir.path().join("tls"));
+    init_ca(&paths, &[]).unwrap();
+    let config = hotsheet_server::tls::build_server_config(&paths).unwrap();
+    let acl_file = paths.acl();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        hotsheet_server::tls::serve_tls_with_acl(
+            listener,
+            app(state),
+            config,
+            Some(acl_file),
+            std::future::pending(),
+        )
+        .await
+        .unwrap();
+    });
+    let device = issue_device(&paths, "remote-cli").unwrap();
+    set_device_role(&paths, "remote-cli", DeviceRole::ReadWrite).unwrap();
+    let post = |path: &str, body: serde_json::Value| {
+        let body = body.to_string();
+        format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    };
+
+    let refused = request(
+        addr,
+        client_config(&paths, &device),
+        post(
+            "/checkouts/missing-checkout/repository/files/action",
+            serde_json::json!({ "path": "README.md", "action": "open" }),
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    assert!(refused.contains("403 Forbidden"), "{refused}");
+    assert!(refused.contains("host_access_required"), "{refused}");
+
+    let root = dir.path().join("remote-cli-checkout");
+    std::fs::create_dir_all(&root).unwrap();
+    let registered = request(
+        addr,
+        client_config(&paths, &device),
+        post(
+            "/checkouts",
+            serde_json::json!({ "root": root, "alias": "remote-cli" }),
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    assert!(registered.contains("201 Created"), "{registered}");
+}
+
 #[tokio::test]
 async fn shutdown_stops_accepting_then_drains_open_tls_connections() {
     // HS2-W1KJR4: the mTLS tier drains like plaintext — stop accepting, let in-flight

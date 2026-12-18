@@ -356,7 +356,9 @@ separate **local** grant marks the host owner's own browser, which may use
 host-only actions such as the folder chooser (HS2-85W6BE). The server enforces
 the same grant on its own host-acting routes (difftool, file and attachment
 open/reveal/path, and routes that name an arbitrary host path), because the
-bridge forwards every project API path (HS2-S8R3PD). Trust never comes
+bridge forwards every project API path (HS2-S8R3PD). An mTLS device
+certificate gets no host access either; it may only register a checkout
+(`POST /checkouts`), which starts no host program (HS2-QGDQRV). Trust never comes
 from the hostname, peer address or forwarded headers, because Tailscale Serve
 reaches the host through the same loopback port the owner opens locally. See
 [04](04-core-server-cli.md) §4.6.1 for the grant rules. A grant changed
