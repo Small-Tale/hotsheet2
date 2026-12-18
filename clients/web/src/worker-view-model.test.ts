@@ -4,10 +4,14 @@ import type { TicketRow } from './api';
 import {
   filterWorkerGroups,
   integrationStrategyLabel,
+  isPastWorker,
   mergeWorkerViews,
   parseWorkerView,
+  pastWorkerCount,
+  pastWorkerIds,
   qualifiedWorkerTicket,
   sortWorkerGroups,
+  togglePastWorkersFor,
   workerCoverage,
   workerGroups,
   workerPreferenceChips,
@@ -537,5 +541,47 @@ describe('HS2-CPBSG9 past worker count', () => {
     expect(parseWorkerView(view('s', [])).past_workers).toBeUndefined();
     for (const malformed of [-1, 1.5, '2', null, Number.NaN])
       expect(parseWorkerView({ ...view('s', []), past_workers: malformed }).past_workers).toBeUndefined();
+  });
+});
+
+describe('HS2-CPBSG9 past worker identity', () => {
+  const gone = (id: string, overrides: Partial<WorkerRow> = {}) =>
+    worker(id, { availability: 'disconnected', connection_available: false, process_busy: null, ...overrides });
+
+  it('mirrors the server rule: an expired session with no live connection, ticket or plan', () => {
+    expect(isPastWorker(gone('A'))).toBe(true);
+    expect(isPastWorker(gone('A', { connection_available: null }))).toBe(true);
+    expect(isPastWorker(gone('A', { role: null }))).toBe(false);
+    expect(isPastWorker(gone('A', { connection_available: true }))).toBe(false);
+    expect(isPastWorker(gone('A', { availability: 'live' }))).toBe(false);
+    expect(isPastWorker(gone('A', { tickets: [ticket('1')] }))).toBe(false);
+    expect(isPastWorker(worker('A'))).toBe(false);
+  });
+
+  it('marks a worker past only when every source that lists it agrees, even after an integration move', () => {
+    const integrating = gone('W', { tickets: [ticket('1', 'integrating')] }),
+      integrator = worker('I', { role: 'integrator' });
+    // The integrating ticket moves to the integrator's column; the worker stays current.
+    expect([...pastWorkerIds([view('one', [integrator, integrating])])]).toEqual([]);
+    expect([...pastWorkerIds([view('one', [gone('S')]), view('two', [gone('S')])])]).toEqual(['S']);
+    expect([...pastWorkerIds([view('one', [gone('S')]), view('two', [worker('S')])])]).toEqual([]);
+    expect([...pastWorkerIds([])]).toEqual([]);
+  });
+
+  it('keeps the shown choice per project: press on, press off, and a press elsewhere moves it', () => {
+    expect(togglePastWorkersFor(undefined, 'a')).toBe('a');
+    expect(togglePastWorkersFor('a', 'a')).toBeUndefined();
+    expect(togglePastWorkersFor('a', 'b')).toBe('b');
+  });
+
+  it('sums the hidden count over sources, treating an absent count as zero', () => {
+    expect(pastWorkerCount([])).toBe(0);
+    expect(pastWorkerCount([view('one', [])])).toBe(0);
+    expect(
+      pastWorkerCount([
+        { ...view('one', []), past_workers: 2 },
+        { ...view('two', []), past_workers: 1 },
+      ]),
+    ).toBe(3);
   });
 });

@@ -15,6 +15,8 @@ import { collectionTickets } from './ticket-collections-demo';
 const demoQueueSource = { connectionId: 'github-small-tale-hotsheet2', name: 'GitHub Small-Tale/hotsheet2' };
 const demoQueueSelection = signal('');
 const demoQueueUpdated = signal(false);
+/** HS2-CPBSG9: the Past Workers specimen's toggle, flipped by the same delegated action as the app. */
+const demoShowPast = signal(false);
 
 export function wireWorkerQueueDemo(root: HTMLElement): () => void {
   const lifetime = createScope();
@@ -27,6 +29,11 @@ export function wireWorkerQueueDemo(root: HTMLElement): () => void {
   lifetime.add(
     delegate(root, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.refreshProviderQueue.selector, () => {
       demoQueueUpdated.value = true;
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.togglePastWorkers.selector, () => {
+      demoShowPast.value = !demoShowPast.value;
     }),
   );
   return () => {
@@ -90,6 +97,20 @@ function worker(
   };
 }
 
+/** HS2-CPBSG9: an expired session holding nothing, last seen `ago` seconds before now. */
+function pastWorker(id: string, ago: number): WorkerRow {
+  return {
+    ...worker(id, 'worker', [], []),
+    tool: null,
+    connection_kind: null,
+    connection_available: false,
+    observed_alive: null,
+    process_busy: null,
+    availability: 'disconnected',
+    lease_expires_at: Math.floor(Date.now() / 1000) - ago,
+  };
+}
+
 /** HS2-7WE7CQ: a GitHub source the server names by id and the client by name, plus real gaps. */
 const DEMO_SOURCES: WorkerCoverageSource[] = [
   { connectionId: 'demo', name: 'Demo git tickets', provider: 'git' },
@@ -115,12 +136,15 @@ export function DemoWorkerColumns({
   coverage = 'complete',
   showWorkers = true,
   batches = false,
+  past = false,
 }: {
   layout?: 'grid' | 'paged';
   coverage?: 'complete' | 'gaps';
   showWorkers?: boolean;
   /** HS2-S76HW1: a tripped breaker and a red batch in the status region. */
   batches?: boolean;
+  /** HS2-CPBSG9: two past workers behind the status strip's toggle. */
+  past?: boolean;
 }) {
   const originals = collectionTickets.value.slice(0, 4),
     rows = originals.map(demoTicket);
@@ -148,6 +172,7 @@ export function DemoWorkerColumns({
     uncovered_sources: coverage === 'gaps' ? DEMO_COVERAGE_GAPS.map((gap) => gap.connection_id) : [],
     ...(coverage === 'gaps' ? { coverage_gaps: DEMO_COVERAGE_GAPS } : {}),
     connection_coverage: true,
+    ...(past ? { past_workers: 2 } : {}),
     ...(batches && rows[0] && rows[1]
       ? {
           batches: {
@@ -213,6 +238,7 @@ export function DemoWorkerColumns({
           request: { slug: 'HS2-DEMO1', reasons: [] },
         },
       },
+      ...(past && demoShowPast.value ? [pastWorker('Claude Earlier', 7200), pastWorker('Codex Earlier', 86_400)] : []),
     ],
   };
   return (
@@ -232,6 +258,7 @@ export function DemoWorkerColumns({
           : []
       }
       views={showWorkers ? [view] : [{ ...view, workers: [] }]}
+      showPast={past && demoShowPast.value}
       details={details}
       ticketRow={(row) => originals.find((item) => item.slug === row.slug)!}
       loading={false}

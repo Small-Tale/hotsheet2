@@ -414,6 +414,46 @@ function workersWithLiveIntegration(view: WorkerView, now: number): readonly Wor
     : workers;
 }
 
+/**
+ * HS2-CPBSG9: the server's HS2-V9BXWF past-worker rule for one source's row: an expired session
+ * (it has a role) with no live connection that holds no ticket and no plan entry.
+ */
+export function isPastWorker(worker: WorkerRow): boolean {
+  return (
+    worker.role !== null &&
+    worker.availability === 'disconnected' &&
+    worker.connection_available !== true &&
+    worker.tickets.length === 0 &&
+    worker.planned.length === 0
+  );
+}
+
+/**
+ * HS2-CPBSG9: workers that are past in every source that lists them. Read from the raw source rows,
+ * before an integrating ticket moves to the integrator's column, so a worker the server keeps as
+ * current is never marked past.
+ */
+export function pastWorkerIds(views: readonly WorkerView[]): Set<string> {
+  const past = new Set<string>(),
+    current = new Set<string>();
+  for (const view of views) for (const worker of view.workers) (isPastWorker(worker) ? past : current).add(worker.id);
+  for (const id of current) past.delete(id);
+  return past;
+}
+
+/**
+ * HS2-CPBSG9: the project whose Workers view shows past workers after a toggle press in `projectId`.
+ * The choice belongs to one project, so pressing in another project turns it on there.
+ */
+export function togglePastWorkersFor(shown: string | undefined, projectId: string): string | undefined {
+  return shown === projectId ? undefined : projectId;
+}
+
+/** HS2-CPBSG9: the past workers the default read hides, summed over the shown sources. */
+export function pastWorkerCount(views: readonly WorkerView[]): number {
+  return views.reduce((total, view) => total + (view.past_workers ?? 0), 0);
+}
+
 /** Merge source-scoped reads into one stable worker identity; duplicate assignments win over plans. */
 export function mergeWorkerViews(views: readonly WorkerView[]): WorkerRow[] {
   const rows = new Map<string, WorkerRow>();

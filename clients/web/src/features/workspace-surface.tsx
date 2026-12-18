@@ -93,6 +93,8 @@ export interface WorkspaceSurfaceDependencies {
   /** HS2-7WE7CQ: the project's ticket sources for Workers coverage; undefined while not loaded. */
   workerSources: Signal<WorkerCoverageSource[] | undefined>;
   workerLoading: Signal<boolean>;
+  /** HS2-CPBSG9: the current project's Workers view shows past workers. */
+  workerShowPast: () => boolean;
   providerQueue?: () => ProviderQueuePreviewProps | undefined;
   selectedTicketQualifiedId: () => string | undefined;
   /** The search's scope: the selected view, or All Tickets (HS2-4J6764). */
@@ -155,6 +157,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
     workerErrors,
     workerSources,
     workerLoading,
+    workerShowPast,
     providerQueue,
     selectedTicketQualifiedId,
     searchScope,
@@ -236,6 +239,7 @@ export function createWorkspaceSurface(dependencies: WorkspaceSurfaceDependencie
             ticketRow: row,
             selectedQualifiedId: selectedTicketQualifiedId(),
             loading: workerLoading.value,
+            showPast: workerShowPast(),
             sourceErrors: Object.values(workerErrors.value),
             sources: workerSources.value,
             layout: viewportMobile.value ? 'paged' : 'grid',

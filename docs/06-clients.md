@@ -541,6 +541,15 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   rewritten commits against the locally observed remote default branch. A closed
   or parked handoff remains visible while that evidence is pending.
   The historical worker view, Git refs and coordination records are preserved.
+  While the server reports past workers (expired sessions holding no work,
+  HS2-V9BXWF), the status strip above the columns ends with an **N Past** toggle
+  (HS2-CPBSG9). Pressing it asks every Workers long poll for `include_past=true`,
+  restarting the stream without a cursor, and shows each past worker as a normal
+  column with a muted **Past** badge in place of its availability and a
+  **Last seen** time (its session lease expiry). Pressing it again hides them at
+  once. The choice belongs to the current project for this session; the toggle
+  is absent while the count is zero, and an otherwise empty view says
+  "No current workers for this project."
   Coverage lists each uncovered ticket source once, by name, merging the server's
   `coverage_gaps`, the project's non-Git sources and failed worker-view loads by
   connection id (HS2-7WE7CQ). A failed read or failed load is a warning banner,

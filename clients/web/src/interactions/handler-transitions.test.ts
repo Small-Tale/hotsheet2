@@ -21,6 +21,7 @@ import { NOTIFICATIONS_AND_LINKS_ACTIONS } from '../interaction-attrs/notificati
 import { KEYBOARD_SHORTCUT_STORAGE_KEY, type ShortcutChord } from '../keyboard-shortcuts';
 import type { TerminalBulkInputState } from '../terminal-bulk-input';
 import { initialTerminalVisibilityState } from '../terminal-visibility';
+import { togglePastWorkersFor } from '../worker-view-model';
 import {
   type AttachmentAndGalleryInteractionsDependencies,
   wireAttachmentAndGalleryInteractions,
@@ -346,6 +347,38 @@ describe('extracted handlers retain live application bindings', () => {
     handler('click', '[data-action="cancel-saved-view"]')(new Event('click'), target({}));
     expect(opened.value).toBe(false);
     expect(close).toHaveBeenCalledTimes(2);
+  });
+  it('HS2-CPBSG9 flips the Workers past-workers choice on each toggle press, and back again', () => {
+    const shown = signal<string | undefined>(undefined),
+      selectedTicket = signal<unknown>({ qualified_id: 'git:one' }),
+      selectedTicketKeys = signal(['git:one']);
+    wireViewAndSavedViewInteractions({
+      selectedTicket,
+      selectedTicketKeys,
+      selectedCorruptKey: signal(undefined),
+      togglePastWorkers: () => {
+        shown.value = togglePastWorkersFor(shown.value, 'project-a');
+      },
+    } as unknown as ViewAndSavedViewInteractionsDependencies);
+    // The toggle sits inside the Workers selection root; pressing it keeps the selected ticket.
+    const inside = (selector: string) => ({ closest: (query: string) => (query === selector ? {} : null) });
+    const rootClick = new Event('click');
+    Object.defineProperty(rootClick, 'target', { value: inside('[data-action="toggle-past-workers"]') });
+    handler('click', '[data-ticket-selection-root="true"]')(rootClick, target({}));
+    expect(selectedTicket.value).toEqual({ qualified_id: 'git:one' });
+    expect(selectedTicketKeys.value).toEqual(['git:one']);
+    // Any other click in the root still clears it, as before.
+    const elsewhere = new Event('click');
+    Object.defineProperty(elsewhere, 'target', { value: inside('[data-other]') });
+    handler('click', '[data-ticket-selection-root="true"]')(elsewhere, target({}));
+    expect(selectedTicket.value).toBeNull();
+    const press = handler('click', '[data-action="toggle-past-workers"]');
+    press(new Event('click'), target({}));
+    expect(shown.value).toBe('project-a');
+    press(new Event('click'), target({}));
+    expect(shown.value).toBeUndefined();
+    press(new Event('click'), target({}));
+    expect(shown.value).toBe('project-a');
   });
 });
 

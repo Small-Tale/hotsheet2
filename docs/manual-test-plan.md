@@ -2793,6 +2793,18 @@ after its integration gate settles. The parked worker leaves the default view wh
 the inspector and the live idle column stay open. Reconnect a worker with the same
 identity to confirm it appears once. Review 1440, 1024, 390 and returned 1440 widths.
 
+### Workers past-workers toggle (HS2-CPBSG9)
+
+In a disposable checkout, register a live integrator and a worker with a short
+lease that holds nothing, and let the worker's lease expire. Open Workers: the
+status strip ends with **1 Past**, not pressed, and the expired worker has no
+column. Press it: the worker returns as a normal column with a muted **Past**
+badge and a **Last seen** time, and no Disconnected warning. Press it again: the
+column leaves at once. Press it a third time, switch to another project and back,
+and check the choice stayed with the first project. With VoiceOver, the toggle
+reads "Show 1 Past Worker" with its pressed state. Review 1440, 900, 390 and
+returned 1440 widths in light and dark.
+
 ## Public beta package acceptance (HS2-Y17V12)
 
 Use the same immutable candidate and final installer/archive bytes for HS2-7MGYJQ,

@@ -548,6 +548,7 @@ import { createTurnClock } from '../turn-clock';
 import { createWorkerTicketRefresh } from '../worker-ticket-refresh';
 import {
   qualifiedWorkerTicket,
+  togglePastWorkersFor,
   type WorkerCoverageSource,
   type WorkerSourceError,
   type WorkerTicketDetails,
@@ -612,7 +613,9 @@ export async function startHotSheetWebClient(
     workerErrors = signal<Record<string, WorkerSourceError>>({}),
     // HS2-7WE7CQ: the project's sources for Workers coverage; undefined while not loaded.
     workerSources = signal<WorkerCoverageSource[] | undefined>(undefined),
-    workerLoading = signal(false);
+    workerLoading = signal(false),
+    // HS2-CPBSG9: the project whose Workers view shows past workers; another project starts hidden.
+    workerShowPast = signal<string | undefined>(undefined);
   const developmentReports = signal<Record<string, DevelopmentStrategyReport | undefined>>({}),
     developmentDrafts = signal<Record<string, DevelopmentStrategyDraft | undefined>>({}),
     // HS2-XKRY3K: the draft from before the open custom strategy dialog, restored by its Cancel.
@@ -2291,6 +2294,8 @@ export async function startHotSheetWebClient(
     );
   });
   let workerStreamKey = '',
+    workerStreamIncludePast = false,
+    workerStreamRestart: ((includePast: boolean) => void) | undefined,
     workerStreamStop: (() => void) | undefined,
     workerDetailRefresh: ReturnType<typeof createWorkerTicketRefresh> | undefined,
     workerStreamGeneration = 0;
@@ -2305,11 +2310,21 @@ export async function startHotSheetWebClient(
         sources
           ? `${current.id}:${current.apiPath}:${gitSources.join(',')}`
           : '';
-    if (key === workerStreamKey) return;
+    const includePast = current !== undefined && workerShowPast.value === current.id;
+    if (key === workerStreamKey) {
+      // HS2-CPBSG9: only the past-workers choice changed; restart the reads, keep the shown snapshot.
+      if (key && includePast !== workerStreamIncludePast) {
+        workerStreamIncludePast = includePast;
+        workerStreamRestart?.(includePast);
+      }
+      return;
+    }
     workerStreamStop?.();
     workerDetailRefresh?.dispose();
     workerStreamStop = undefined;
+    workerStreamRestart = undefined;
     workerStreamKey = key;
+    workerStreamIncludePast = includePast;
     const generation = ++workerStreamGeneration;
     workerViews.value = {};
     workerDetails.value = {};
@@ -2338,20 +2353,32 @@ export async function startHotSheetWebClient(
       },
     });
     workerDetailRefresh = detailRefresh;
-    workerStreamStop = startWorkerViewStream({
-      client,
-      checkout: current.id,
-      sources: gitSources,
-      onSnapshot: (source, snapshot) => {
+    // HS2-CPBSG9: the cursor ignores include_past, so a restarted stream's first read always applies.
+    let refreshed = new Set<string>();
+    const open = (includePast: boolean) => {
+      workerStreamStop?.();
+      refreshed = new Set(gitSources);
+      workerStreamStop = startWorkerViewStream({
+        client,
+        checkout: current.id,
+        sources: gitSources,
+        includePast,
+        onSnapshot,
+        onError,
+      });
+    };
+    workerStreamRestart = open;
+    const onSnapshot = (source: string, snapshot: WorkerView) => {
         if (generation !== workerStreamGeneration) return;
         pending.delete(source);
         workerLoading.value = pending.size > 0;
-        const previous = workerViews.value[source] as WorkerView | undefined;
+        const previous = workerViews.value[source] as WorkerView | undefined,
+          changed = refreshed.delete(source) || previous?.cursor !== snapshot.cursor;
         batch(() => {
           workerErrors.value = Object.fromEntries(Object.entries(workerErrors.value).filter(([id]) => id !== source));
-          if (previous?.cursor !== snapshot.cursor) workerViews.value = { ...workerViews.value, [source]: snapshot };
+          if (changed) workerViews.value = { ...workerViews.value, [source]: snapshot };
         });
-        if (previous?.cursor === snapshot.cursor) return;
+        if (!changed) return;
         const refs = [
           ...snapshot.workers.flatMap((worker) => [
             ...worker.tickets.map((item) => item.ticket),
@@ -2366,7 +2393,7 @@ export async function startHotSheetWebClient(
           detailRefresh.request(qualified, `${source}:${snapshot.cursor}`);
         }
       },
-      onError: (source, reason) => {
+      onError = (source: string, reason: unknown) => {
         if (generation !== workerStreamGeneration) return;
         pending.delete(source);
         workerLoading.value = pending.size > 0;
@@ -2382,8 +2409,8 @@ export async function startHotSheetWebClient(
             },
           };
         });
-      },
-    });
+      };
+    open(includePast);
   });
   effect(() => {
     const current = project(),
@@ -8462,6 +8489,10 @@ export async function startHotSheetWebClient(
     workerErrors,
     workerSources,
     workerLoading,
+    workerShowPast: () => {
+      const current = project();
+      return current !== undefined && workerShowPast.value === current.id;
+    },
     providerQueue: () => {
       const current = project();
       if (!current) return;
@@ -9401,6 +9432,11 @@ export async function startHotSheetWebClient(
     settingScopes,
     refreshProviderQueue: () => {
       providerQueue.refresh();
+    },
+    togglePastWorkers: () => {
+      const current = project();
+      if (!current || viewMode.value !== 'workers') return;
+      workerShowPast.value = togglePastWorkersFor(workerShowPast.value, current.id);
     },
     selectProviderQueueSource: (connectionId) => {
       const current = project();

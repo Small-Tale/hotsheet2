@@ -1,6 +1,7 @@
 import './worker-columns.css';
 
 import { Badge } from '@kerfjs/ui/badge';
+import { Button } from '@kerfjs/ui/button';
 import { ColumnTrack } from '@kerfjs/ui/column-track';
 import { px } from '@kerfjs/ui/css-values';
 import { Disclosure } from '@kerfjs/ui/disclosure';
@@ -8,10 +9,13 @@ import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
-import { Bot, CircleHelp, UserRound } from 'lucide';
+import { Bot, CircleHelp, History, UserRound } from 'lucide';
 
 import type { TicketRow as WireTicketRow } from '../api';
-import { VIEWS_AND_SAVED_VIEWS_TARGETS } from '../interaction-attrs/views-and-saved-views';
+import {
+  VIEWS_AND_SAVED_VIEWS_ACTIONS,
+  VIEWS_AND_SAVED_VIEWS_TARGETS,
+} from '../interaction-attrs/views-and-saved-views';
 import type { SystemJobColumn } from '../system-jobs';
 import { workerBatchBanners } from '../worker-batches';
 import { provisionalLines } from '../worker-provisional';
@@ -19,6 +23,8 @@ import {
   filterWorkerGroups,
   integrationStrategyLabel,
   mergeWorkerViews,
+  pastWorkerCount,
+  pastWorkerIds,
   qualifiedWorkerTicket,
   sortWorkerGroups,
   type WorkerCoverage,
@@ -59,6 +65,11 @@ export interface WorkerColumnsProps {
    * ticket. Every worker column stays, with its own no-match state.
    */
   searchMatches?: ReadonlySet<string>;
+  /**
+   * HS2-CPBSG9: past workers are shown. The app owns it and flips it from the status strip's
+   * `toggle-past-workers` action; while off, past rows a read still carries are left out.
+   */
+  showPast?: boolean;
 }
 
 const sourceCount = (count: number) => `${count} ${count === 1 ? 'source' : 'sources'}`;
@@ -125,7 +136,7 @@ function workerAvailability(worker: ReturnType<typeof mergeWorkerViews>[number])
   return worker.process_busy ? 'Working' : 'Available';
 }
 
-function WorkerCard({ worker }: { worker: ReturnType<typeof mergeWorkerViews>[number] }) {
+function WorkerCard({ worker, past }: { worker: ReturnType<typeof mergeWorkerViews>[number]; past: boolean }) {
   const availability = workerAvailability(worker),
     kind = worker.role ?? worker.connection_kind ?? 'worker',
     requestStatus = workerRequestStatus(worker),
@@ -143,12 +154,19 @@ function WorkerCard({ worker }: { worker: ReturnType<typeof mergeWorkerViews>[nu
         <Badge size="compact" appearance="outline">
           {[worker.tool, kind].filter(Boolean).join(' · ') || 'Tool unknown'}
         </Badge>
-        <Badge
-          size="compact"
-          tone={availability === 'Working' ? 'info' : availability === 'Available' ? 'neutral' : 'warning'}
-        >
-          {availability}
-        </Badge>
+        {past ? (
+          // HS2-CPBSG9: one muted indicator replaces the Disconnected warning of an expected exit.
+          <Badge size="compact" tone="neutral" appearance="quiet" rootAttributes={{ 'data-worker-past': '' }}>
+            Past
+          </Badge>
+        ) : (
+          <Badge
+            size="compact"
+            tone={availability === 'Working' ? 'info' : availability === 'Available' ? 'neutral' : 'warning'}
+          >
+            {availability}
+          </Badge>
+        )}
         {worker.role === 'integrator' && worker.integration_strategy && (
           <Badge
             size="compact"
@@ -189,6 +207,12 @@ function WorkerCard({ worker }: { worker: ReturnType<typeof mergeWorkerViews>[nu
           Lease until {new Date(worker.lease_expires_at * 1000).toLocaleTimeString()}
         </Text>
       )}
+      {past && worker.lease_expires_at !== null && (
+        // A running session renews its lease, so its expiry is the last time it was known live.
+        <Text variant="p" tone="quiet" size="compact" rootAttributes={{ 'data-worker-last-seen': '' }}>
+          Last seen {new Date(worker.lease_expires_at * 1000).toLocaleString()}
+        </Text>
+      )}
     </header>
   );
 }
@@ -208,11 +232,14 @@ export function WorkerColumns({
   sort = 'updated',
   sortDirection = 'descending',
   searchMatches,
+  showPast = false,
 }: WorkerColumnsProps) {
   // HS2-KX87JC: do not render stale availability from a source that failed after its last snapshot.
   const failedSources = new Set(sourceErrors.map((error) => error.connectionId)),
     currentViews = views.filter((view) => !failedSources.has(view.source_id)),
-    workers = mergeWorkerViews(currentViews),
+    past = pastWorkerIds(currentViews),
+    pastCount = pastWorkerCount(currentViews),
+    workers = mergeWorkerViews(currentViews).filter((worker) => showPast || !past.has(worker.id)),
     coverage = workerCoverage(currentViews, sources, sourceErrors),
     coverageIncomplete =
       coverage.problems.length > 0 ||
@@ -231,13 +258,31 @@ export function WorkerColumns({
     // HS2-N8H97X: work built ahead of a prerequisite's CI, on the shared TicketRow orchestration line.
     provisional = provisionalLines(currentViews.map((view) => view.speculation));
   const hasColumns = workers.length > 0 || systems.length > 0;
+  // HS2-CPBSG9: the strip's last item; shown only while the server reports past workers.
+  const pastToggle = pastCount > 0 && (
+    <div class="worker-columns__past">
+      <Button
+        size="compact"
+        emphasis="plain"
+        pressed={showPast}
+        icon={<LucideIcon icon={History} name="history" />}
+        ariaLabel={`Show ${pastCount} Past ${pastCount === 1 ? 'Worker' : 'Workers'}`}
+        action={VIEWS_AND_SAVED_VIEWS_ACTIONS.togglePastWorkers.value}
+        rootAttributes={{ 'data-past-workers-toggle': String(pastCount) }}
+      >
+        {`${pastCount} Past`}
+      </Button>
+    </div>
+  );
   const workerStatus = workers.length === 0 && (
     <div class="worker-columns__zero" role="status">
       {loading
         ? 'Loading workers…'
         : coverageIncomplete
           ? 'Worker availability is unknown.'
-          : 'No workers are registered for this project.'}
+          : pastCount > 0
+            ? 'No current workers for this project.'
+            : 'No workers are registered for this project.'}
     </div>
   );
   const columns = (
@@ -250,7 +295,11 @@ export function WorkerColumns({
       role="group"
       aria-label="Project Workers"
     >
-      {(coverageIncomplete || cadenceViews.length > 0 || batchBanners.length > 0 || (hasColumns && workerStatus)) && (
+      {(coverageIncomplete ||
+        cadenceViews.length > 0 ||
+        batchBanners.length > 0 ||
+        pastToggle ||
+        (hasColumns && workerStatus)) && (
         <div class="worker-columns__status">
           {coverageIncomplete && <WorkerCoverageSummary coverage={coverage} />}
           {batchBanners.map((banner) => (
@@ -302,6 +351,7 @@ export function WorkerColumns({
             );
           })}
           {hasColumns && workerStatus}
+          {pastToggle}
         </div>
       )}
       {hasColumns ? (
@@ -367,9 +417,10 @@ export function WorkerColumns({
                 class="worker-columns__column"
                 data-key={`worker-column:${worker.id}`}
                 data-worker-column={worker.id}
+                data-worker-past={past.has(worker.id) ? 'true' : undefined}
                 aria-label={`${worker.label} Worker Column`}
               >
-                <WorkerCard worker={worker} />
+                <WorkerCard worker={worker} past={past.has(worker.id)} />
                 <div
                   class="worker-columns__tickets"
                   data-key={`worker-scroll:${worker.id}`}

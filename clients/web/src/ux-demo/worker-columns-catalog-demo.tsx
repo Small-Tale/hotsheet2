@@ -27,6 +27,13 @@ export function WorkerColumnsCatalogDemo() {
       >
         <DemoWorkerColumns batches />
       </CatalogExample>
+      {/* HS2-CPBSG9: the status strip's past-workers toggle; pressing it adds the past columns. */}
+      <CatalogExample
+        label="Past Workers"
+        viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns past />
+      </CatalogExample>
       <CatalogExample
         label="System Columns Without Workers"
         viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}

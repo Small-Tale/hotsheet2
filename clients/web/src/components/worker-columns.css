@@ -141,3 +141,10 @@
   place-items: center;
   color: var(--wa-color-text-quiet);
 }
+/* HS2-CPBSG9: the past-workers toggle ends the status strip at its natural width. */
+.worker-columns__past {
+  display: flex;
+  min-width: 0;
+  justify-content: flex-end;
+  padding-inline: var(--kui-space-xs);
+}

@@ -17,6 +17,8 @@ export const VIEWS_AND_SAVED_VIEWS_ACTIONS = {
   confirmDeleteSavedView: action('confirm-delete-saved-view'),
   cancelDeleteSavedView: action('cancel-delete-saved-view'),
   refreshProviderQueue: action('refresh-provider-queue'),
+  /** HS2-CPBSG9: the Workers status strip's "N past" toggle. */
+  togglePastWorkers: action('toggle-past-workers'),
 } as const;
 
 /**

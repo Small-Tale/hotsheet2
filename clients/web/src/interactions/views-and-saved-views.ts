@@ -43,6 +43,8 @@ export interface ViewAndSavedViewInteractionsDependencies {
   readonly orchestrationView: OrchestrationTimelineBindings;
   readonly selectProviderQueueSource?: (connectionId: string) => void;
   readonly refreshProviderQueue?: () => void;
+  /** HS2-CPBSG9: show or hide the Workers view's past workers. */
+  readonly togglePastWorkers?: () => void;
 }
 
 /** Register this group only when the application wiring owner invokes it. */
@@ -69,6 +71,7 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
     orchestrationView,
     selectProviderQueueSource,
     refreshProviderQueue,
+    togglePastWorkers,
   } = dependencies;
   lifetime.add(wireOrchestrationTimeline(document.body, orchestrationView));
   lifetime.add(
@@ -79,6 +82,11 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
   lifetime.add(
     delegate(document.body, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.refreshProviderQueue.selector, () => {
       refreshProviderQueue?.();
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.togglePastWorkers.selector, () => {
+      togglePastWorkers?.();
     }),
   );
   const savedViewNameInput = createCoalescedInput<string>((name) => {
@@ -92,6 +100,8 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
       const pointer = event as MouseEvent;
       if (
         (event.target as Element).closest('[data-action="select-ticket-row"]') ||
+        // Showing or hiding past workers keeps the selected ticket and its inspector (HS2-CPBSG9).
+        (event.target as Element).closest(VIEWS_AND_SAVED_VIEWS_ACTIONS.togglePastWorkers.selector) ||
         // Collapsing or expanding a group, or opening its menu, keeps the selection, so an expanded
         // group shows the members a column's Select All took while it was collapsed (HS2-3SJ5G8).
         // A click anywhere in a group's frame selects its members instead (HS2-3GHMPB).
