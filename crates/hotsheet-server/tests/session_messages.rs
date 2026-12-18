@@ -1875,6 +1875,17 @@ fn provider_checkout(
     locator: &str,
     provider: Arc<dyn hotsheet_ticketing::TicketProvider>,
 ) -> ProviderCheckout {
+    provider_checkout_of("github", connection, locator, provider)
+}
+
+/// [`provider_checkout`] for any provider `kind`, with an advisory claim ledger so a Jira
+/// source can select a claimed session (HS2-NJESSY).
+fn provider_checkout_of(
+    kind: &str,
+    connection: &str,
+    locator: &str,
+    provider: Arc<dyn hotsheet_ticketing::TicketProvider>,
+) -> ProviderCheckout {
     let store_dir = tempfile::tempdir().unwrap();
     FsStore::init_git(store_dir.path(), &StoreMetadata::new("HS")).unwrap();
     let plugins = tempfile::tempdir().unwrap();
@@ -1904,7 +1915,7 @@ password_env = "OPENCODE_SERVER_PASSWORD"
         .find(|entry| entry["id"] == registered.id)
         .unwrap();
     entry["sources"] = serde_json::json!([
-        {"connection_id": connection, "provider": "github", "locator": locator}
+        {"connection_id": connection, "provider": kind, "locator": locator}
     ]);
     entry["default_source"] = serde_json::json!(connection);
     std::fs::write(&registry, serde_json::to_vec(&saved).unwrap()).unwrap();
@@ -1914,7 +1925,9 @@ password_env = "OPENCODE_SERVER_PASSWORD"
             .with_machine_home(home.path())
             .with_plugin_dirs(vec![plugins.path().to_path_buf()])
             .with_checkout_registry(&registry)
-            .with_ticket_provider(provider),
+            .with_ticket_provider(provider)
+            .with_advisory_claim_ledger(home.path().join("advisory.sqlite"))
+            .unwrap(),
     );
     ProviderCheckout {
         router,
@@ -2043,6 +2056,231 @@ async fn hs2_z3sbrq_a_provider_answer_reaches_the_ai_that_asked() {
     assert_eq!(prompts(&second).len(), 1);
     assert!(prompts(&primary).is_empty());
     for id in ["primary-1", "asker-2"] {
+        let _ = send(&router, "DELETE", &format!("/terminals/{id}"), None).await;
+    }
+}
+
+/// A synthetic Started Jira issue `ENG-9`: issue reads, a comment list that grows with
+/// each POST, an empty changelog, and the issue properties that hold advisory claims.
+#[derive(Default)]
+struct JiraAdvisoryIssue {
+    comments: Mutex<Vec<serde_json::Value>>,
+    properties: Mutex<std::collections::BTreeMap<String, serde_json::Value>>,
+}
+
+impl hotsheet_extsync::GitHubTransport for JiraAdvisoryIssue {
+    fn request(
+        &self,
+        method: &str,
+        url: &str,
+        _: &[(&str, String)],
+        body: Option<&serde_json::Value>,
+    ) -> Result<hotsheet_extsync::HttpResponse, String> {
+        let path = url.split('?').next().unwrap_or(url);
+        let ok = |status: u16, body: serde_json::Value| hotsheet_extsync::HttpResponse {
+            status,
+            // Advisory claims read provider time from the Date header.
+            headers: std::collections::HashMap::from([(
+                "date".into(),
+                time::OffsetDateTime::now_utc()
+                    .format(&time::format_description::well_known::Rfc2822)
+                    .unwrap(),
+            )]),
+            body: body.to_string(),
+        };
+        let issue = "/rest/api/3/issue/ENG-9";
+        let Some(rest) = path.split(issue).nth(1) else {
+            return Ok(ok(404, serde_json::json!({"errorMessages": ["Not Found"]})));
+        };
+        Ok(match (method, rest) {
+            ("GET", "") => ok(
+                200,
+                serde_json::json!({"key": "ENG-9", "fields": {
+                    "summary": "Synthetic advisory routing issue",
+                    "description": null,
+                    "status": {"statusCategory": {"key": "indeterminate"}},
+                    "issuetype": {"name": "Task"}, "priority": {"name": "Medium"},
+                    "labels": [], "created": "2026-11-03T00:00:00Z",
+                    "updated": "2026-11-03T00:01:00Z", "resolutiondate": null
+                }}),
+            ),
+            // The note route's field write; this issue's fields never change.
+            ("PUT", "") => ok(204, serde_json::Value::Null),
+            ("GET", "/changelog") => ok(200, serde_json::json!({"values": [], "isLast": true})),
+            ("POST", "/comment") => {
+                let mut comments = self.comments.lock().unwrap();
+                let created = format!("2026-11-03T00:{:02}:00.000+0000", comments.len() + 2);
+                let comment = serde_json::json!({
+                    "id": (comments.len() + 1).to_string(),
+                    "body": body.map_or(serde_json::Value::Null, |body| body["body"].clone()),
+                    "created": created, "updated": created,
+                });
+                comments.push(comment.clone());
+                ok(201, comment)
+            }
+            ("GET", "/comment") => {
+                let comments = self.comments.lock().unwrap().clone();
+                ok(
+                    200,
+                    serde_json::json!({"total": comments.len(), "comments": comments}),
+                )
+            }
+            ("GET", "/properties") => ok(
+                200,
+                serde_json::json!({"keys": self.properties.lock().unwrap().keys()
+                    .map(|key| serde_json::json!({"key": key})).collect::<Vec<_>>()}),
+            ),
+            (method, property) if property.starts_with("/properties/") => {
+                let key = property.trim_start_matches("/properties/").to_string();
+                let mut properties = self.properties.lock().unwrap();
+                match method {
+                    "PUT" => {
+                        properties.insert(key, body.cloned().unwrap_or_default());
+                        ok(204, serde_json::Value::Null)
+                    }
+                    "DELETE" => ok(
+                        if properties.remove(&key).is_some() {
+                            204
+                        } else {
+                            404
+                        },
+                        serde_json::Value::Null,
+                    ),
+                    _ => match properties.get(&key) {
+                        Some(value) => ok(200, serde_json::json!({"key": key, "value": value})),
+                        None => ok(404, serde_json::json!({"errorMessages": ["Not Found"]})),
+                    },
+                }
+            }
+            _ => ok(404, serde_json::json!({"errorMessages": ["Not Found"]})),
+        })
+    }
+}
+
+/// HS2-NJESSY: through the real checkout write route and real push sessions, a human note
+/// on a Started Jira ticket reaches the session named by a single remote-verified advisory
+/// claim over the project's older primary. A conflicting second claim, or a provisional
+/// claim the provider has not confirmed, is not safe to route by, so the note falls back to
+/// the primary terminal (HS2-DB2FQ2), never to the claimed session. Synthetic issue,
+/// claims, notes and fake tools only.
+#[tokio::test]
+async fn hs2_njessy_jira_advisory_claim_selects_the_notified_session() {
+    use hotsheet_ticketing::TicketProvider as _;
+    use hotsheet_ticketing::advisory_claim::{AdvisoryClaimEvent, AdvisoryClaimEventKind};
+
+    let issue = Arc::new(JiraAdvisoryIssue::default());
+    let jira = Arc::new(hotsheet_extsync::JiraProvider::new(
+        hotsheet_extsync::JiraConfig {
+            connection_id: "jira-eng".into(),
+            project_key: "ENG".into(),
+            base_url: "https://jira.test".into(),
+            email: "synthetic@example.test".into(),
+            token: "fixture".into(),
+            default: false,
+            up_next_label: "up-next".into(),
+        },
+        issue.clone(),
+    ));
+    let ProviderCheckout {
+        router,
+        root,
+        checkout,
+        _dirs,
+    } = provider_checkout_of("jira", "jira-eng", "ENG", jira.clone());
+    let path = format!("/checkouts/{checkout}/tickets/jira-eng:ENG-9");
+    let prompts = |seen: &Arc<Mutex<Vec<Seen>>>| -> usize {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|seen| seen.route.ends_with("/prompt_async"))
+            .count()
+    };
+    let human_note = |text: &'static str| {
+        let router = router.clone();
+        let path = path.clone();
+        async move {
+            let body = serde_json::json!({"note": text, "actor": {"role": "human"}});
+            let (status, ticket) = send(&router, "PATCH", &path, Some(&body.to_string())).await;
+            assert_eq!(status, StatusCode::OK, "{ticket}");
+            assert_eq!(ticket["status"], "started", "{ticket}");
+            assert_eq!(ticket["feedback_delivery"]["status"], "sent", "{ticket}");
+            ticket["feedback_delivery"]["connection_id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    };
+    let claim = |worker: &str, suffix: &str| {
+        let now_ms = time::OffsetDateTime::now_utc().unix_timestamp() * 1000;
+        AdvisoryClaimEvent {
+            ticket: hotsheet_ticketing::TicketRef {
+                connection_id: "jira-eng".into(),
+                native_id: "ENG-9".into(),
+            },
+            worker: worker.into(),
+            operation_id: format!("v2:{now_ms:013}:{suffix}"),
+            provider_order: 0,
+            kind: AdvisoryClaimEventKind::Claim {
+                expires_unix_ms: now_ms + 30 * 60_000,
+            },
+        }
+    };
+    let now_ms = || time::OffsetDateTime::now_utc().unix_timestamp() * 1000;
+
+    // The project's older primary, then the session the claim will name.
+    let (_, port, _) = launch_in(&router, "fake-push", "primary-1", Some(&root)).await;
+    let primary = fake_opencode(port.parse().unwrap());
+    let (_, port, _) = launch_in(&router, "fake-push", "claimed-1", Some(&root)).await;
+    let claimed = fake_opencode(port.parse().unwrap());
+
+    // One remote-verified claim: the claimed session is told, not the primary.
+    jira.append_advisory_claim_event(
+        "ENG-9",
+        &claim("fake-push-claimed-1", "00000000000000a1"),
+        now_ms(),
+        60_000,
+    )
+    .unwrap();
+    assert_eq!(human_note("Use the narrower fix.").await, "claimed-1");
+    assert_eq!((prompts(&claimed), prompts(&primary)), (1, 0));
+
+    // Another process claimed concurrently (each write saw no live claim), so the issue now
+    // holds two markers. Nobody is selected by claim, so the primary is.
+    let first = std::mem::take(&mut *issue.properties.lock().unwrap());
+    jira.append_advisory_claim_event(
+        "ENG-9",
+        &claim("fake-push-other", "00000000000000b2"),
+        now_ms(),
+        60_000,
+    )
+    .unwrap();
+    issue.properties.lock().unwrap().extend(first);
+    let projection = jira.advisory_claims("ENG-9", now_ms(), 60_000).unwrap();
+    assert!(projection.conflicted, "{projection:?}");
+    assert_eq!(human_note("Wait for review first.").await, "primary-1");
+    assert_eq!((prompts(&claimed), prompts(&primary)), (1, 1));
+
+    // A provisional claim the provider has not confirmed is not safe to route by either.
+    issue.properties.lock().unwrap().clear();
+    let provisional = serde_json::json!({
+        "worker": "fake-push-claimed-1",
+        "operation_id": claim("fake-push-claimed-1", "00000000000000c3").operation_id,
+        "kind": {"type": "claim", "expires_unix_ms": now_ms() + 30 * 60_000},
+        "provisional": true,
+    });
+    let (status, admitted) = send(
+        &router,
+        "POST",
+        &format!("/checkouts/{checkout}/providers/jira-eng/tickets/ENG-9/advisory-claim"),
+        Some(&provisional.to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{admitted}");
+    assert_eq!(admitted["provisional"], true, "{admitted}");
+    assert_eq!(human_note("Ship it after the gate.").await, "primary-1");
+    assert_eq!((prompts(&claimed), prompts(&primary)), (1, 2));
+
+    for id in ["primary-1", "claimed-1"] {
         let _ = send(&router, "DELETE", &format!("/terminals/{id}"), None).await;
     }
 }
