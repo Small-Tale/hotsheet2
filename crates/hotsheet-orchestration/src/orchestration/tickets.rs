@@ -13,6 +13,7 @@ use hotsheet_model::{
     NoteKind, OrchestrationLink, OrchestrationRelation, Priority, Status, Timestamp, Ulid,
 };
 use hotsheet_sync::atomic::saturating_increment_relaxed;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
     DenialReason, TargetAction, TargetDestination, TargetOpError,
@@ -407,7 +408,7 @@ impl OrchestrationRuntime {
         let Some(source) = checkout.source(connection_id) else {
             return Err(OrchestrationError::TargetOperation(TargetOpError::NotFound));
         };
-        if source.provider == "git" {
+        if source.is_native_store() {
             let store = checkout
                 .verified_git_source(connection_id)
                 .map_err(checkout_error)?;
@@ -774,7 +775,7 @@ impl OrchestrationRuntime {
             let mut git = owner
                 .sources
                 .iter()
-                .filter(|source| source.provider == "git");
+                .filter(|source| source.is_native_store());
             match (git.next(), git.next()) {
                 (Some(only), None) => only.connection_id.clone(),
                 (None, _) => {
@@ -795,7 +796,7 @@ impl OrchestrationRuntime {
         let Some(source) = owner.source(&connection_id) else {
             return Err(OrchestrationError::TargetOperation(TargetOpError::NotFound));
         };
-        if source.provider != "git" {
+        if source.is_external_provider() {
             return Err(OrchestrationError::TargetOperation(
                 TargetOpError::LinksUnsupported,
             ));

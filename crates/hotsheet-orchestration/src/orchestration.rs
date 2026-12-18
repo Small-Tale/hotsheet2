@@ -212,6 +212,7 @@ mod tests;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::checkouts::{Checkout, CheckoutError, CheckoutRegistry};
 use hotsheet_ticketing::orchestration::{
     AddTarget, BindTarget, BindingRegistry, BindingView, CheckoutProjection, ManifestStore,
@@ -625,7 +626,7 @@ fn external_sources(
     checkout
         .sources
         .iter()
-        .filter(|source| source.provider != "git")
+        .filter(|source| source.is_external_provider())
         .filter_map(|source| {
             connections
                 .iter()

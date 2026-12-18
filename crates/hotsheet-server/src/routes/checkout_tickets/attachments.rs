@@ -24,6 +24,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use hotsheet_model::{Ticket, Ulid};
 use hotsheet_ticketing::ApiTicket;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::wire::ApiAttachment;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -36,7 +37,7 @@ pub(crate) async fn add_checkout_ticket_attachment(
 ) -> Result<(StatusCode, Json<ResolvedTicket>), ApiError> {
     let (_, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         // An external provider stores the file natively when its capability allows it
         // (GitHub through its assets repository, HS2-HSA64D); otherwise it refuses explicitly.
         let filename = attachment_filename(&headers)?;
@@ -98,7 +99,7 @@ pub(crate) fn checkout_git_ticket(
     id: &str,
 ) -> Result<(StoreEntry, Ticket), ApiError> {
     let (source, native_id) = checkout_ticket_owner(state, reference, id)?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         // Store-only operations (attachment edits, thumbnails, local file actions, note
         // deletion) name the provider instead of reporting a missing git store (HS2-HSA64D).
         return Err(ApiError::new(
@@ -132,7 +133,7 @@ fn provider_attachment_response(
     original: bool,
 ) -> Result<Option<Response>, ApiError> {
     let (source, native_id) = checkout_ticket_owner(state, reference, id)?;
-    if source.provider == "git" {
+    if source.is_native_store() {
         return Ok(None);
     }
     let provider = provider_for_attachment_read(state, &source.connection_id)?;
@@ -500,7 +501,7 @@ pub(crate) async fn delete_checkout_ticket_attachment(
 ) -> Result<Json<ResolvedTicket>, ApiError> {
     let (_, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         let provider = provider_for_attachment_delete(&state, &source.connection_id)?;
         // Route a delete to a provider that declares it (Jira, HS2-51ADSG); any other
         // provider keeps the named store-only refusal below.
@@ -662,7 +663,7 @@ pub(crate) async fn update_checkout_ticket_attachment_markup(
 ) -> Result<Json<ResolvedTicket>, ApiError> {
     let (_, settings) = checkout_settings(&state, &reference)?;
     let (source, native_id) = checkout_ticket_owner(&state, &reference, &id)?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         let provider = provider_for_attachment_markup(&state, &source.connection_id)?;
         let updated = provider
             .set_attachment_markup(

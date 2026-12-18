@@ -1,3 +1,4 @@
+use crate::provider_kind::ProviderIdentity;
 use std::path::Path;
 
 use super::bindings::{
@@ -14,7 +15,7 @@ pub(crate) fn git_store_identities<'a>(
 ) -> std::collections::BTreeSet<String> {
     sources
         .into_iter()
-        .filter(|(provider, _)| *provider == "git")
+        .filter(|(provider, _)| provider.is_native_store())
         .filter_map(|(_, identity)| identity.map(str::to_owned))
         .collect()
 }

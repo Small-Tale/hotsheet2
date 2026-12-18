@@ -35,6 +35,7 @@ use hotsheet_cli::notify_watch;
 use hotsheet_model::{
     CloseReason, Confidence, NoteKind, Priority, ReviewKind, Status, Ticket, Timestamp, Ulid,
 };
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{FsStore, TicketQuery};
 use note_input::read_note_input;
 use time::OffsetDateTime;
@@ -1945,7 +1946,7 @@ fn settings_for_cli(store: &Path, cwd: &Path) -> hotsheet_ticketing::Settings {
         .filter(|checkout| canonical_cwd.starts_with(canonical(Path::new(&checkout.root))))
         .filter(|checkout| {
             checkout.sources.iter().any(|source| {
-                source.provider == "git" && canonical(Path::new(&source.locator)) == canonical_store
+                source.is_native_store() && canonical(Path::new(&source.locator)) == canonical_store
             })
         })
         .collect::<Vec<_>>();

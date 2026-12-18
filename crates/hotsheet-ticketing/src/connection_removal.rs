@@ -19,6 +19,7 @@ use thiserror::Error;
 
 use crate::checkouts::{CheckoutError, CheckoutRegistry};
 use crate::provider::{ProviderConfigRegistry, ProviderConnection, ProviderError};
+use crate::provider_kind::ProviderIdentity;
 use crate::secrets::SecretError;
 
 /// Credential references Hot Sheet creates during GitHub device sign-in. They are listed as
@@ -108,12 +109,12 @@ fn detach_source_with_hook(
 ) -> Result<SourceDetach, ConnectionRemovalError> {
     let mut checkouts = checkouts.prepare_source_links()?;
     let checkout = checkouts.resolve(reference)?;
-    let linked_provider = checkout
+    let linked_native = checkout
         .source(connection_id)
-        .map(|source| source.provider.clone());
+        .is_some_and(ProviderIdentity::is_native_store);
     // Git preparation stays outside provider ownership; a newly inferred
     // external default still needs its actual final ordinary source guard.
-    if linked_provider.as_deref() == Some("git") {
+    if linked_native {
         checkouts.unlink_git(providers, &checkout.id, connection_id)?;
         return Ok(SourceDetach {
             checkout_id: checkout.id,
@@ -130,7 +131,7 @@ fn detach_source_with_hook(
         let before = connections.len();
         if still_used_by.is_empty() {
             connections.retain(|connection| {
-                connection.id != connection_id || connection.provider == "git"
+                connection.id != connection_id || connection.is_native_store()
             });
         }
         let removed_connection = connections.len() != before;
@@ -187,7 +188,7 @@ fn remove_provider_connection_with_hook(
             .iter()
             .position(|connection| connection.id == connection_id);
         // This must inspect the actual locked record, not an earlier classification.
-        if index.is_some_and(|index| connections[index].provider == "git") {
+        if index.is_some_and(|index| connections[index].is_native_store()) {
             return Err(ConnectionRemovalError::GitSource(connection_id.into()));
         }
         let mut report = ConnectionRemoval {

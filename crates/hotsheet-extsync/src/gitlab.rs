@@ -11,6 +11,7 @@ use hotsheet_ticketing::{
     checkout_order::MergeKey, compare_provider_tickets, filter_provider_ticket_page,
     keyset_page_from_native_pages, keyset_page_from_rows, provider_text_matches, unbounded_query,
 };
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -61,7 +62,7 @@ impl GitLabConfig {
         connection: &ProviderConnection,
         token: impl Into<String>,
     ) -> Result<Self, ProviderError> {
-        if connection.provider != "gitlab" || !connection.locator.contains('/') {
+        if !connection.is_provider(ProviderKind::GitLab) || !connection.locator.contains('/') {
             return Err(ProviderError::Conflict {
                 ticket: connection.id.clone(),
                 message: "GitLab locator must be a namespace/project path".into(),
@@ -1050,6 +1051,7 @@ struct GitLabNote {
 
 fn capabilities() -> ProviderCapabilities {
     ProviderCapabilities {
+        native_store: false,
         groups: false,
         create: true,
         update: true,

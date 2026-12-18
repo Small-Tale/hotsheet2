@@ -441,6 +441,8 @@ pub(crate) fn encode_mutation(context: MutationContext) -> v1::TicketSourceMutat
 pub(crate) fn capabilities(description: v1::TicketSourceDescription) -> ProviderCapabilities {
     let supports = |feature| description.features.iter().any(|name| name == feature);
     ProviderCapabilities {
+        // An installed source is always reached through its plugin, never a native store.
+        native_store: false,
         create: supports("create"),
         update: supports("update"),
         close: supports("close"),

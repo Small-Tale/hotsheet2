@@ -21,6 +21,7 @@
 use std::path::Path;
 
 use hotsheet_model::{ClaimEventKind, NoteKind, Ticket, Timestamp};
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::TargetOpError;
 use hotsheet_ticketing::{FsStore, TicketRef, git_connection_id, ops};
@@ -461,7 +462,7 @@ fn read_site_pool(checkout: &Checkout) -> Result<Option<(State, FsStore)>, Orche
     let store = checkout
         .sources
         .iter()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
         .filter_map(|source| checkout.verified_git_source(&source.connection_id).ok())
         .find(|store| source_id(store.root()).as_deref() == Some(state.source_id.as_str()))
         .ok_or(OrchestrationError::TargetOperation(

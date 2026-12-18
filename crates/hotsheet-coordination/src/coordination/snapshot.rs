@@ -1,6 +1,7 @@
 //! Source-scoped queue facts and semantic cursors (HS2-76VMYG).
 
 use super::*;
+use hotsheet_ticketing::ProviderIdentity;
 
 impl Coordinator {
     pub fn snapshot(&self, now: i64) -> Result<Snapshot, CoordinationError> {
@@ -168,7 +169,7 @@ impl Coordinator {
                 if disabled.contains(&source.connection_id) {
                     continue;
                 }
-                if !(source.provider == "git"
+                if !(source.is_native_store()
                     && hotsheet_sync::paths::canonicalize(Path::new(&source.locator))
                         .ok()
                         .as_ref()

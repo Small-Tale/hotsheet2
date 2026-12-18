@@ -1,5 +1,6 @@
 //! HS2-4J6V46: process-local source-link proof; no paths or proof fields cross a wire.
 use super::*;
+use crate::provider_kind::ProviderIdentity;
 
 /// Captured only by the checkout owner. Not serializable or printable as a public DTO.
 #[derive(Clone)]
@@ -127,7 +128,7 @@ impl Checkout {
         Ok(self
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
             .map(|source| {
                 let expected = self.store_instance_ids.get(&source.connection_id);
                 let (state, identity) = if self
@@ -205,7 +206,7 @@ impl Checkout {
         for row in external {
             if !ids.insert(&row.connection_id)
                 || !self.sources.iter().any(|source| {
-                    source.provider != "git" && source.connection_id == row.connection_id
+                    source.is_external_provider() && source.connection_id == row.connection_id
                 })
             {
                 return Err(OrchestrationError::Invalid("unlinked source projection"));
@@ -215,7 +216,7 @@ impl Checkout {
             .sources
             .iter()
             .map(|source| {
-                if source.provider == "git" {
+                if source.is_native_store() {
                     return git
                         .iter()
                         .find(|row| row.connection_id == source.connection_id)

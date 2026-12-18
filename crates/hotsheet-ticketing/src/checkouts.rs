@@ -22,6 +22,7 @@ use crate::file_lock::FileLock;
 use crate::provider::{
     ProviderConfigRegistry, ProviderConnection, ProviderError, require_ordinary_target,
 };
+use crate::provider_kind::{ProviderIdentity, ProviderKind};
 use crate::store::{FsStore, STORE_METADATA_FILE, StoreError};
 
 pub const DEFAULT_SOURCE_COLOR: &str = "#6b7280";
@@ -95,7 +96,7 @@ impl TicketSource {
         let mut source = Self::git(path);
         if let Some(old) = existing
             .iter()
-            .find(|old| old.provider == "git" && old.locator == source.locator)
+            .find(|old| old.is_native_store() && old.locator == source.locator)
         {
             source.connection_id.clone_from(&old.connection_id);
         }
@@ -137,7 +138,7 @@ impl Checkout {
         let (mut local, unsupported): (Vec<_>, Vec<_>) = self
             .sources
             .iter()
-            .partition(|source| source.provider == "git");
+            .partition(|source| source.is_native_store());
         if local.is_empty() {
             let providers = unsupported
                 .iter()
@@ -173,7 +174,7 @@ impl Checkout {
         let source = self.source(connection_id).ok_or_else(|| {
             CheckoutError::Invalid("ticket source is not linked to this project".into())
         })?;
-        if source.provider != "git" {
+        if source.is_external_provider() {
             return Err(CheckoutError::Invalid(
                 "ticket source is not a Git store".into(),
             ));
@@ -191,14 +192,14 @@ impl Checkout {
             .default_source
             .as_deref()
             .and_then(|id| self.source(id))
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
             .map(|source| PathBuf::from(&source.locator))
             .into_iter()
             .collect::<Vec<_>>();
         stores.extend(
             self.sources
                 .iter()
-                .filter(|source| source.provider == "git")
+                .filter(|source| source.is_native_store())
                 .filter(|source| {
                     Some(source.connection_id.as_str()) != self.default_source.as_deref()
                 })
@@ -306,7 +307,7 @@ impl From<ProviderError> for CheckoutError {
 /// A path that holds no store yet is left to the existing missing-store handling.
 fn admit_linked_git_source(source: &TicketSource) -> Result<(), CheckoutError> {
     let path = Path::new(&source.locator);
-    if source.provider != "git" || !path.join(STORE_METADATA_FILE).is_file() {
+    if source.is_external_provider() || !path.join(STORE_METADATA_FILE).is_file() {
         return Ok(());
     }
     crate::store_git::admit_store(path, crate::store_git::StoreRole::TicketSource)
@@ -327,7 +328,7 @@ fn validate_linked_store_identity(
     checkout: &Checkout,
     source: &TicketSource,
 ) -> Result<(), CheckoutError> {
-    if source.provider != "git" {
+    if source.is_external_provider() {
         return Ok(());
     }
     let Some(expected) = checkout.store_instance_ids.get(&source.connection_id) else {
@@ -491,7 +492,7 @@ impl PreparedCheckoutLinks<'_> {
                 let mut git = checkout
                     .sources
                     .iter()
-                    .filter(|source| source.provider == "git");
+                    .filter(|source| source.is_native_store());
                 match (git.next(), git.next()) {
                     (Some(only), None) => only.connection_id.clone(),
                     _ => return None,
@@ -549,7 +550,7 @@ impl PreparedCheckoutLinks<'_> {
             .cloned();
         unique_source_ids(&sources)?;
         for source in &mut sources {
-            if source.provider == "git" {
+            if source.is_native_store() {
                 let normalized = TicketSource::git_keeping_id(
                     &source.locator,
                     before.as_ref().map_or(&[][..], |row| &row.sources),
@@ -601,7 +602,7 @@ impl PreparedCheckoutLinks<'_> {
             repository,
             stores: sources
                 .iter()
-                .filter(|source| source.provider == "git")
+                .filter(|source| source.is_native_store())
                 .map(|source| source.locator.clone())
                 .collect(),
             store_instance_ids: before
@@ -667,11 +668,11 @@ impl PreparedCheckoutLinks<'_> {
             .sources
             .iter()
             .chain(before.into_iter().flat_map(|row| &row.sources))
-            .any(|source| source.provider != "git");
+            .any(|source| source.is_external_provider());
         for source in after
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
         {
             let previous = before.and_then(|row| row.source(&source.connection_id));
             if previous != Some(source) {
@@ -776,7 +777,7 @@ impl PreparedCheckoutLinks<'_> {
         checkout_id: &str,
         source: &TicketSource,
     ) -> Result<(), CheckoutError> {
-        if source.provider == "git" {
+        if source.is_native_store() {
             return Err(CheckoutError::Invalid(
                 "Git sources use the linked-store workflow".into(),
             ));
@@ -787,7 +788,7 @@ impl PreparedCheckoutLinks<'_> {
             .iter()
             .filter(|item| item.connection_id == source.connection_id)
         {
-            if existing.provider == "git" || existing.provider != source.provider {
+            if existing.is_native_store() || existing.provider != source.provider {
                 return Err(CheckoutError::Invalid(
                     "ticket source id is already linked to another provider kind".into(),
                 ));
@@ -865,7 +866,7 @@ impl PreparedCheckoutLinks<'_> {
                 if source.connection_id != connection.id {
                     continue;
                 }
-                if source.provider == "git" || source.provider != connection.provider {
+                if source.is_native_store() || source.provider != connection.provider {
                     return Err(CheckoutError::Invalid(
                         "ticket source id is linked to another provider kind".into(),
                     ));
@@ -895,7 +896,7 @@ impl PreparedCheckoutLinks<'_> {
         let before = checkout.sources.len();
         checkout
             .sources
-            .retain(|source| source.connection_id != connection_id || source.provider == "git");
+            .retain(|source| source.connection_id != connection_id || source.is_native_store());
         if checkout.sources.len() == before {
             return false;
         }
@@ -1008,7 +1009,7 @@ fn exact_connection(
     expected: &ProviderConnection,
 ) -> Result<(), CheckoutError> {
     if actual != expected {
-        return Err(if actual.provider == "github" {
+        return Err(if actual.is_provider(ProviderKind::GitHub) {
             crate::github_endpoint::EndpointError::Conflict.into()
         } else {
             CheckoutError::Invalid(
@@ -1032,7 +1033,9 @@ fn displaced_external(
         .map(|id| linked_source(before, id))
         .transpose()?
         .flatten();
-    Ok(source.filter(|source| source.provider != "git").cloned())
+    Ok(source
+        .filter(|source| source.is_external_provider())
+        .cloned())
 }
 
 fn linked_source<'a>(
@@ -1119,7 +1122,7 @@ fn external_registration_targets(
         for old in before
             .sources
             .iter()
-            .filter(|source| source.provider != "git")
+            .filter(|source| source.is_external_provider())
         {
             if after.source(&old.connection_id) != Some(old) {
                 targets.insert(old.connection_id.clone(), old.clone());
@@ -1130,7 +1133,7 @@ fn external_registration_targets(
     for source in after
         .sources
         .iter()
-        .filter(|source| source.provider != "git")
+        .filter(|source| source.is_external_provider())
     {
         if before.and_then(|row| row.source(&source.connection_id)) != Some(source) {
             targets.insert(source.connection_id.clone(), source.clone());
@@ -1140,7 +1143,7 @@ fn external_registration_targets(
     if before_default != after.default_source.as_deref() {
         if let Some(old) = before
             .and_then(|row| before_default.and_then(|id| row.source(id)))
-            .filter(|source| source.provider != "git")
+            .filter(|source| source.is_external_provider())
         {
             targets.insert(old.connection_id.clone(), old.clone());
         }
@@ -1148,14 +1151,14 @@ fn external_registration_targets(
             .default_source
             .as_deref()
             .and_then(|id| after.source(id))
-            .filter(|source| source.provider != "git")
+            .filter(|source| source.is_external_provider())
         {
             targets.insert(selected.connection_id.clone(), selected.clone());
         }
     }
     if let Some(selected) = explicit_default
         .and_then(|id| after.source(id))
-        .filter(|source| source.provider != "git")
+        .filter(|source| source.is_external_provider())
     {
         targets.insert(selected.connection_id.clone(), selected.clone());
     }
@@ -1374,7 +1377,7 @@ impl CheckoutRegistry {
             repository = repository.or(existing.repository);
             if mode != OpenSourceMode::Explicit {
                 for source in &mut sources {
-                    if source.provider == "git" {
+                    if source.is_native_store() {
                         *source = TicketSource::git_keeping_id(&source.locator, &existing.sources);
                     }
                 }
@@ -1382,11 +1385,11 @@ impl CheckoutRegistry {
                 let old_git = existing
                     .sources
                     .iter()
-                    .filter(|source| source.provider == "git")
+                    .filter(|source| source.is_native_store())
                     .collect::<Vec<_>>();
                 let new_git = sources
                     .iter()
-                    .filter(|source| source.provider == "git")
+                    .filter(|source| source.is_native_store())
                     .collect::<Vec<_>>();
                 // A link relink already replaced the selected store's predecessor; the
                 // remaining sole Git source is an explicit extra store (HS2-FVWKJC).
@@ -1442,7 +1445,7 @@ impl CheckoutRegistry {
             after
                 .sources
                 .iter()
-                .find(|source| source.provider == "git" && source.locator == link.locator)
+                .find(|source| source.is_native_store() && source.locator == link.locator)
         }) && prepared.file.link_sources.get(&after.id) != Some(&linked.connection_id)
         {
             prepared
@@ -1700,7 +1703,7 @@ impl CheckoutRegistry {
         source: TicketSource,
         make_default: bool,
     ) -> Result<Checkout, CheckoutError> {
-        if source.provider != "git" {
+        if source.is_external_provider() {
             return Err(source_context_required());
         }
         self.add_git_source(None, reference, source, make_default)
@@ -1716,7 +1719,7 @@ impl CheckoutRegistry {
         source: TicketSource,
         make_default: bool,
     ) -> Result<Checkout, CheckoutError> {
-        if source.provider == "git" {
+        if source.is_native_store() {
             return self.add_git_source(Some(providers), reference, source, make_default);
         }
         self.add_external_connection(providers, reference, source, make_default, None, None)
@@ -1755,7 +1758,7 @@ impl CheckoutRegistry {
         link: &crate::github_endpoint::Link,
         recovery: &crate::github_endpoint::Recovery,
     ) -> Result<Checkout, CheckoutError> {
-        if connection.provider != "github" {
+        if !connection.is_provider(ProviderKind::GitHub) {
             return Err(crate::github_endpoint::EndpointError::Invalid.into());
         }
         self.add_external_connection(
@@ -1855,11 +1858,11 @@ impl CheckoutRegistry {
             .flatten();
         let selecting_git = selected
             .as_ref()
-            .is_some_and(|source| source.provider == "git");
-        let displacing_external = old.is_some_and(|source| source.provider != "git")
+            .is_some_and(|source| source.is_native_store());
+        let displacing_external = old.is_some_and(|source| source.is_external_provider())
             && before.default_source.as_deref() != connection_id;
         if (selecting_git && !displacing_external)
-            || (connection_id.is_none() && old.is_some_and(|source| source.provider == "git"))
+            || (connection_id.is_none() && old.is_some_and(|source| source.is_native_store()))
         {
             // Existing pure Git path, outside every provider owner; no lock reentry.
             let (_, after) = prepared.registration(
@@ -1893,7 +1896,7 @@ impl CheckoutRegistry {
         providers.update_domain(|records| {
             let actual = selected
                 .as_ref()
-                .filter(|source| source.provider != "git")
+                .filter(|source| source.is_external_provider())
                 .map(|source| registered_source(records, source))
                 .transpose()?;
             ordinary_link_targets(records, actual, displaced.as_ref(), None)?;
@@ -1909,7 +1912,7 @@ impl CheckoutRegistry {
         providers: &ProviderConfigRegistry,
         connection: &ProviderConnection,
     ) -> Result<Vec<String>, CheckoutError> {
-        if connection.provider == "git" {
+        if connection.is_native_store() {
             return Err(CheckoutError::Invalid(
                 "Git sources use the linked-store workflow".into(),
             ));
@@ -1943,7 +1946,7 @@ impl CheckoutRegistry {
         let mut checkout = prepared.resolve(reference)?;
         if checkout
             .source(&source.connection_id)
-            .is_some_and(|old| old.provider != "git")
+            .is_some_and(|old| old.is_external_provider())
         {
             return Err(CheckoutError::Invalid(
                 "ticket source id is linked to another provider kind".into(),
@@ -2017,12 +2020,12 @@ impl CheckoutRegistry {
             .iter_mut()
             .find(|source| source.connection_id == connection_id)
             .ok_or_else(|| CheckoutError::NotFound(connection_id.into()))?;
-        if source.provider == "git" {
+        if source.is_native_store() {
             return Err(CheckoutError::Invalid(
                 "git source ids cannot be renamed; relink the store path instead".into(),
             ));
         }
-        if source.provider == "github" {
+        if source.is_provider(ProviderKind::GitHub) {
             return Err(CheckoutError::Invalid("GitHub connection ids cannot be renamed by an ordinary checkout edit; use an explicit provider replacement workflow".into()));
         }
         source.connection_id = new_connection_id.to_string();
@@ -2093,7 +2096,7 @@ impl CheckoutRegistry {
         let selected = resolve_checkout(file.checkouts.clone(), checkout_reference)?;
         let original = selected
             .source(connection_id)
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
             .ok_or_else(|| CheckoutError::NotFound(connection_id.to_string()))?;
         let recorded = selected.store_instance_ids.get(connection_id);
         let shared_recorded = file
@@ -2159,7 +2162,7 @@ impl CheckoutRegistry {
         for checkout in &mut file.checkouts {
             if !checkout
                 .source(connection_id)
-                .is_some_and(|source| source.provider == "git")
+                .is_some_and(|source| source.is_native_store())
             {
                 continue;
             }
@@ -2211,7 +2214,7 @@ impl CheckoutRegistry {
             checkout.stores = checkout
                 .sources
                 .iter()
-                .filter(|source| source.provider == "git")
+                .filter(|source| source.is_native_store())
                 .map(|source| source.locator.clone())
                 .collect();
             checkout.stores.sort();
@@ -2247,7 +2250,7 @@ impl CheckoutRegistry {
             .flat_map(|row| &row.sources)
             .any(|source| {
                 source.connection_id == connection_id
-                    && source.provider != "git"
+                    && source.is_external_provider()
                     && source.locator != locator
             })
         {
@@ -2265,7 +2268,7 @@ impl CheckoutRegistry {
         let mut checkout = prepared.resolve(reference)?;
         if checkout
             .source(connection_id)
-            .is_some_and(|source| source.provider != "git")
+            .is_some_and(|source| source.is_external_provider())
         {
             return Err(source_context_required());
         }
@@ -2513,7 +2516,7 @@ fn migrate_checkout(checkout: &mut Checkout) -> Option<String> {
         checkout.stores = checkout
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
             .map(|source| source.locator.clone())
             .collect();
     }

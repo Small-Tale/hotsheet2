@@ -15,6 +15,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::permission_automation::{self, PermissionAutomation};
 use hotsheet_ticketing::{FsStore, Settings};
 use serde::{Deserialize, Serialize};
@@ -1284,7 +1285,7 @@ async fn create_drive_connection_inner(
             state.register_checkout_permission_rules(&permission_identity);
             project_settings = Some(checkout.settings());
             let source = checkout_source_for_create(&state, reference, request.source.as_deref())?;
-            if source.provider != "git" {
+            if source.is_external_provider() {
                 return Err(ApiError::new(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     format!(

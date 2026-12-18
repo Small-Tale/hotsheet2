@@ -127,6 +127,7 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use hotsheet_index::Index;
 use hotsheet_model::{Status, Timestamp, Ulid};
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::advisory_claim_ledger::AdvisoryClaimLedger;
 use hotsheet_ticketing::provider_outbox::{OutboxAdmission, OutboxError, ProviderOutbox};
 use hotsheet_ticketing::{
@@ -1657,7 +1658,7 @@ impl AppState {
             .into_iter()
             .filter(|checkout| {
                 checkout.sources.iter().any(|source| {
-                    source.provider == "git"
+                    source.is_native_store()
                         && hosted.contains(&canonical(FsPath::new(&source.locator)))
                 })
             })
@@ -1677,7 +1678,7 @@ impl AppState {
         let mut configured = None;
         for checkout in self.checkout_registry.list().unwrap_or_default() {
             let linked = checkout.sources.iter().any(|source| {
-                source.provider == "git"
+                source.is_native_store()
                     && hotsheet_sync::paths::canonicalize(FsPath::new(&source.locator))
                         .unwrap_or_else(|_| source.locator.clone().into())
                         == canonical_root
@@ -1712,7 +1713,7 @@ impl AppState {
             for source in checkout
                 .sources
                 .iter()
-                .filter(|source| source.provider != "git")
+                .filter(|source| source.is_external_provider())
             {
                 retention
                     .entry(source.connection_id.clone())
@@ -1734,7 +1735,7 @@ impl AppState {
             .unwrap_or_default()
             .into_iter()
             .flat_map(|checkout| checkout.sources)
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
             .filter_map(|source| {
                 hotsheet_sync::paths::canonicalize(FsPath::new(&source.locator)).ok()
             })

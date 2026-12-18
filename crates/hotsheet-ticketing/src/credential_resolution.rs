@@ -33,6 +33,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use hotsheet_sync::LockExt;
 use hotsheet_sync::secret::SecretString;
 
+use crate::provider_kind::ProviderKind;
 use crate::secrets::{KeyRegistry, SecretError, SecretStore};
 
 /// A static value is re-read after this many seconds.
@@ -569,8 +570,8 @@ impl Clock for FixedClock {
 /// GitLab and installed-source kinds accept pasted keys only, until their OAuth sign-ins
 /// (HS2-HP35HT, HS2-TQJBTF) add a strategy here.
 pub fn provider_capabilities(provider: &str) -> Capabilities {
-    match provider {
-        "github" => Capabilities::of(&[Strategy::Static, Strategy::OAuthRefresh]),
+    match ProviderKind::from_name(provider) {
+        ProviderKind::GitHub => Capabilities::of(&[Strategy::Static, Strategy::OAuthRefresh]),
         _ => Capabilities::of(&[Strategy::Static]),
     }
 }

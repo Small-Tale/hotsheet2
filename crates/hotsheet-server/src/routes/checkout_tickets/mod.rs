@@ -39,6 +39,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use hotsheet_model::{CloseReason, Status, Ticket, Timestamp, Ulid};
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::provider::canonical_native_id_matches;
 use hotsheet_ticketing::{
     ApiTicket, FsStore, ProjectTicketRef, ProviderError, STORE_METADATA_FILE, TicketProvider,
@@ -96,7 +97,7 @@ pub(crate) async fn link_checkout_follow_up(
         .checkout_registry
         .resolve_source(&source.project_id, &source.connection_id)
         .map_err(checkout_lookup_error)?;
-    if source_connection.provider != "git" {
+    if source_connection.is_external_provider() {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "follow-up relationships are not supported by this source provider",
@@ -201,7 +202,7 @@ fn unqualified_candidates(
 ) -> Vec<(hotsheet_ticketing::checkouts::TicketSource, String)> {
     let (local, remote): (Vec<_>, Vec<_>) = sources
         .into_iter()
-        .partition(|source| source.provider == "git");
+        .partition(|source| source.is_native_store());
     local
         .into_iter()
         .map(|source| (source, id.to_string()))
@@ -237,7 +238,7 @@ pub(crate) fn checkout_ticket_owner(
     let mut found = Vec::new();
     let mut unavailable = None;
     for (source, native_id) in unqualified_candidates(checkout.sources, id) {
-        let exists = if source.provider == "git" {
+        let exists = if source.is_native_store() {
             state
                 .host
                 .get(&source.connection_id)
@@ -284,7 +285,7 @@ pub(crate) fn resolve_project_ticket_ref(
             "the duplicate target must belong to the source checkout",
         ));
     }
-    let native_id = if source.provider == "git" {
+    let native_id = if source.is_native_store() {
         let entry = state.hosted_source(&source).ok_or_else(|| {
             ApiError::new(
                 StatusCode::CONFLICT,
@@ -343,7 +344,7 @@ pub(crate) async fn create_checkout_ticket(
                 .checkout_registry
                 .resolve_source(&parsed.project_id, &parsed.connection_id)
                 .map_err(checkout_lookup_error)?;
-            if source.provider != "git" {
+            if source.is_external_provider() {
                 return Err(ApiError::new(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "follow-up relationships are not supported by this source provider",
@@ -367,14 +368,14 @@ pub(crate) async fn create_checkout_ticket(
     req.follow_up_to = None;
     // HS2-PDSHNN, HS2-9KZSD4: a project is one group namespace across its Git sources,
     // named by the checkout's registry; a name resolves to (or creates) its group id.
-    if source.provider == "git" && req.group.is_some() {
+    if source.is_native_store() && req.group.is_some() {
         req.group =
             groups::resolve_for_checkout(&state, &reference, req.group.take().map(Some))?.flatten();
         req.group_resolved = true;
     }
     // HS2-A820C1: a milestone title resolves through the checkout's registry; an unknown
     // title is refused (a link never creates a milestone).
-    if source.provider == "git" && req.milestone.is_some() {
+    if source.is_native_store() && req.milestone.is_some() {
         req.milestone = crate::routes::milestones::resolve_link_for_checkout(
             &state,
             &reference,
@@ -383,7 +384,7 @@ pub(crate) async fn create_checkout_ticket(
         .flatten();
         req.milestone_resolved = true;
     }
-    let mut ticket = if source.provider == "git" {
+    let mut ticket = if source.is_native_store() {
         let entry = state.hosted_source(&source).ok_or_else(|| {
             ApiError::new(
                 StatusCode::CONFLICT,

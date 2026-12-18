@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use hotsheet_model::{Status, Ticket, Ulid};
-use hotsheet_ticketing::{FsStore, Scope, Settings};
+use hotsheet_ticketing::{FsStore, ProviderIdentity, Scope, Settings};
 use serde_json::{Value, json};
 
 use super::{hook_get_json, hook_server_route};
@@ -369,7 +369,9 @@ fn registry_status(store: &Path, project: &Path) -> Value {
                 .is_some_and(|value| Path::new(value) == root)
                 && checkout["sources"].as_array().is_some_and(|sources| {
                     sources.iter().any(|entry| {
-                        entry["provider"] == "git"
+                        entry["provider"]
+                            .as_str()
+                            .is_some_and(ProviderIdentity::is_native_store)
                             && entry["locator"]
                                 .as_str()
                                 .is_some_and(|value| Path::new(value) == source)

@@ -18,6 +18,7 @@
 //! it again changes nothing. Locked registry reads persist it (see
 //! `CheckoutRegistry::persist_respelling_locked`); unlocked reads apply it in memory.
 
+use crate::provider_kind::ProviderIdentity;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -73,13 +74,13 @@ fn respell_locators(checkout: &mut Checkout) -> bool {
     let mut locators: BTreeSet<String> = checkout
         .sources
         .iter()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
         .map(|source| source.locator.clone())
         .collect();
     for source in checkout
         .sources
         .iter_mut()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
     {
         if let Some(locator) = respelled(&source.locator)
             && !locators.contains(&locator)

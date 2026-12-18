@@ -6,6 +6,7 @@ use std::path::Path;
 use hotsheet_ticketing::{
     ProviderCapabilities, ProviderConnection, ProviderError, checkouts::Checkout,
 };
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 
 use super::CoordinationError;
 use super::contract::{CoverageGap, CoverageGapReason, SourceConfiguration, SourceSupport};
@@ -171,7 +172,7 @@ pub(super) fn reports(
                         .reasons
                         .push("checkout_source_metadata_mismatch".into());
                 }
-            } else if source.provider == "git" {
+            } else if source.is_native_store() {
                 let exists = hotsheet_sync::paths::canonicalize(Path::new(&source.locator)).is_ok();
                 let mut report = local(source.connection_id.clone(), false);
                 if !exists {
@@ -220,7 +221,7 @@ pub(super) fn reports(
     if let Some(selected) = selected {
         let mut report = local(selected.to_owned(), true);
         if reports.get(selected).is_some_and(|previous| {
-            previous.provider != "git" || previous.configuration != SourceConfiguration::Ready
+            previous.is_external_provider() || previous.configuration != SourceConfiguration::Ready
         }) {
             report.configuration = SourceConfiguration::Reconfigured;
             report
@@ -233,13 +234,9 @@ pub(super) fn reports(
 }
 
 fn provider_label(provider: &str) -> String {
-    match provider {
-        "github" => "GitHub".into(),
-        "gitlab" => "GitLab".into(),
-        "jira" => "Jira".into(),
-        "git" => "Git".into(),
-        other => other.to_owned(),
-    }
+    ProviderKind::from_name(provider)
+        .label()
+        .map_or_else(|| provider.to_owned(), str::to_owned)
 }
 
 fn last_component(path: &str) -> String {
@@ -293,7 +290,7 @@ pub(super) fn coverage_gaps(
                     let locator = connection
                         .map(|c| &c.locator)
                         .or(source.map(|s| &s.locator))?;
-                    Some(if provider == "git" {
+                    Some(if provider.is_native_store() {
                         last_component(locator)
                     } else {
                         format!("{} {locator}", provider_label(&provider))
@@ -311,7 +308,7 @@ pub(super) fn coverage_gaps(
                 {
                     CoverageGapReason::FailedRead
                 }
-                Some(report) if report.provider == "git" => CoverageGapReason::Unobserved,
+                Some(report) if report.is_native_store() => CoverageGapReason::Unobserved,
                 Some(_) => CoverageGapReason::Unsupported,
                 None => CoverageGapReason::Unobserved,
             };

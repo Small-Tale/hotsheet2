@@ -17,6 +17,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use hotsheet_model::Ulid;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::claim_gate;
 use hotsheet_ticketing::command_schedules::{
     self, CommandDeliveryFailure, CommandDeliveryStage, CommandSchedule, DeliveryRetry,
@@ -770,7 +771,7 @@ fn create_occurrence_ticket(
         milestone: None,
         milestone_resolved: false,
     };
-    if source.provider == "git" {
+    if source.is_native_store() {
         let entry = state.hosted_source(source).ok_or_else(|| {
             ApiError::new(
                 StatusCode::CONFLICT,

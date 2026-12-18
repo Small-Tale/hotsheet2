@@ -10,6 +10,7 @@ use clap::{Args, Subcommand};
 use hotsheet_cli::orchestration::{
     MAX_TIMELINE_WAIT_MS, OrchestrationRuntime, request_cleanup_now,
 };
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{ProviderConfigRegistry, checkouts::CheckoutRegistry};
 use serde_json::{Value, json};
 
@@ -1686,8 +1687,12 @@ pub(crate) fn run(command: Cmd, context: &Ctx) -> Result<()> {
         } else {
             Some(registry.describe(&owner_id).map_err(|_| anyhow::anyhow!("registered project is unavailable; use its checkout id or list --target-id/unbind for orphan cleanup"))?)
         };
-        if owner.is_some_and(|owner| owner.sources.iter().any(|source| source.provider != "git"))
-            && !configured
+        if owner.is_some_and(|owner| {
+            owner
+                .sources
+                .iter()
+                .any(|source| source.is_external_provider())
+        }) && !configured
         {
             bail!(
                 "provider configuration is unavailable; pass -C <configured-host-source> whose provider connections this machine holds; no source was created"

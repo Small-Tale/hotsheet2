@@ -15,6 +15,7 @@ use hotsheet_ticketing::{
     checkout_order::MergeKey, compare_provider_tickets, filter_provider_ticket_page,
     keyset_page_from_native_pages, keyset_page_from_rows, provider_text_matches, unbounded_query,
 };
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -103,7 +104,7 @@ impl GitHubConfig {
         connection: &ProviderConnection,
         token: impl Into<String>,
     ) -> Result<Self, ProviderError> {
-        if connection.provider != "github" || !connection.locator.contains('/') {
+        if !connection.is_provider(ProviderKind::GitHub) || !connection.locator.contains('/') {
             return Err(ProviderError::Conflict {
                 ticket: connection.id.clone(),
                 message: "GitHub locator must be 'owner/repository'".into(),
@@ -2333,6 +2334,7 @@ fn attachment_comment_revision(body: &str) -> String {
 
 fn github_capabilities(attachments: bool) -> ProviderCapabilities {
     ProviderCapabilities {
+        native_store: false,
         groups: false,
         create: true,
         update: true,

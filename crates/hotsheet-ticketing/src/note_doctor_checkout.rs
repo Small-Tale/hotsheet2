@@ -10,6 +10,7 @@ use hotsheet_model::note_doctor::{NoteDoctorSweepTicket, UnknownFinding, sweep_n
 use serde::Serialize;
 
 use crate::checkouts::TicketSource;
+use crate::provider_kind::ProviderIdentity;
 
 /// How one linked source took part in a checkout-wide sweep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -90,7 +91,7 @@ pub fn sweep_checkout_notes(
             tickets_scanned: 0,
             reason: None,
         };
-        if source.provider != "git" {
+        if source.is_external_provider() {
             row.reason = Some(unsupported_reason(&source.provider));
             sweep.sources.push(row);
             continue;

@@ -4,6 +4,7 @@ use hotsheet_ticketing::{
     ProviderConnection,
     orchestration::{SourceState, TargetSource},
 };
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use sha2::{Digest, Sha256};
 
 use crate::{GitHubConfig, GitLabConfig, JiraConfig};
@@ -19,28 +20,34 @@ pub fn source_resolution(connection: &ProviderConnection) -> TargetSource {
         state: SourceState::Unsupported,
         capabilities: None,
     };
-    let fields = match connection.provider.as_str() {
-        "github" => GitHubConfig::from_connection(connection, String::new()).map(|config| {
-            (
-                config.api_base.trim_end_matches('/').to_owned(),
-                config.repository.clone(),
-                config.descriptor().capabilities,
-            )
-        }),
-        "gitlab" => GitLabConfig::from_connection(connection, String::new()).map(|config| {
-            (
-                config.api_base.trim_end_matches('/').to_owned(),
-                config.project.clone(),
-                config.descriptor().capabilities,
-            )
-        }),
-        "jira" => JiraConfig::from_connection(connection, String::new()).map(|config| {
-            (
-                config.base_url.clone(),
-                config.project_key.clone(),
-                config.descriptor().capabilities,
-            )
-        }),
+    let fields = match connection.provider_kind() {
+        ProviderKind::GitHub => {
+            GitHubConfig::from_connection(connection, String::new()).map(|config| {
+                (
+                    config.api_base.trim_end_matches('/').to_owned(),
+                    config.repository.clone(),
+                    config.descriptor().capabilities,
+                )
+            })
+        }
+        ProviderKind::GitLab => {
+            GitLabConfig::from_connection(connection, String::new()).map(|config| {
+                (
+                    config.api_base.trim_end_matches('/').to_owned(),
+                    config.project.clone(),
+                    config.descriptor().capabilities,
+                )
+            })
+        }
+        ProviderKind::Jira => {
+            JiraConfig::from_connection(connection, String::new()).map(|config| {
+                (
+                    config.base_url.clone(),
+                    config.project_key.clone(),
+                    config.descriptor().capabilities,
+                )
+            })
+        }
         _ => return source,
     };
     let Ok((endpoint, repository, capabilities)) = fields else {
@@ -84,10 +91,10 @@ fn valid_identity_locator(provider: &str, locator: &str) -> bool {
     {
         return false;
     }
-    match provider {
-        "github" | "gitlab" => {
+    match ProviderKind::from_name(provider) {
+        kind @ (ProviderKind::GitHub | ProviderKind::GitLab) => {
             let parts = locator.split('/').collect::<Vec<_>>();
-            (if provider == "github" {
+            (if kind == ProviderKind::GitHub {
                 parts.len() == 2
             } else {
                 parts.len() >= 2
@@ -95,8 +102,8 @@ fn valid_identity_locator(provider: &str, locator: &str) -> bool {
                 .iter()
                 .all(|part| crate::github_attachments::valid_name(part))
         }
-        "jira" => crate::jira::validate_key(locator).is_ok(),
-        _ => false,
+        ProviderKind::Jira => crate::jira::validate_key(locator).is_ok(),
+        ProviderKind::Git | ProviderKind::Other => false,
     }
 }
 

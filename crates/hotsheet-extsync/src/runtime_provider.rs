@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use hotsheet_plugin_host::{PluginHost, RuntimeTicketProvider};
 use hotsheet_plugin_protocol::v1;
-use hotsheet_ticketing::{ProviderConnection, ProviderError};
+use hotsheet_ticketing::{ProviderConnection, ProviderError, ProviderIdentity, ProviderKind};
 
 use crate::github_attachments::{
     ATTACHMENT_BRANCH_SETTING, ATTACHMENT_FOLDER_SETTING, ATTACHMENT_REPO_SETTING,
@@ -56,20 +56,20 @@ fn configuration(
 ) -> v1::TicketSourceConfigureRequest {
     // Select only the settings the native constructors use. Credential references,
     // webhook configuration, and unknown connection metadata stay with the host.
-    let keys: &[&str] = match connection.provider.as_str() {
-        "github" => &[
+    let keys: &[&str] = match connection.provider_kind() {
+        ProviderKind::GitHub => &[
             "api_base",
             ATTACHMENT_REPO_SETTING,
             ATTACHMENT_FOLDER_SETTING,
             ATTACHMENT_BRANCH_SETTING,
         ],
-        "gitlab" => &["api_base"],
-        "jira" => &[
+        ProviderKind::GitLab => &["api_base"],
+        ProviderKind::Jira => &[
             "base_url",
             "email",
             crate::jira::up_next::UP_NEXT_LABEL_SETTING,
         ],
-        _ => &[],
+        ProviderKind::Git | ProviderKind::Other => &[],
     };
     let settings = keys
         .iter()

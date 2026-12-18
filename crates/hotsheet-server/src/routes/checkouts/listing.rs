@@ -16,6 +16,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use hotsheet_index::TicketSummary;
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::checkout_order::{AfterKey, MergeKey};
 use hotsheet_ticketing::corrupt_repair::{
     NEWER_FORMAT_MESSAGE, RepairTicketOutcome, file_repair_ticket,
@@ -226,7 +227,7 @@ fn merge_checkout_page(
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     let entries = checkout_entries(state, reference)?;
     if let Some(source) = params.source.as_deref()
-        && source != "git"
+        && !source.is_native_store()
     {
         return Err(ApiError::new(StatusCode::BAD_REQUEST, "source must be git"));
     }

@@ -508,6 +508,12 @@ pub struct SourceSupport {
     pub up_next_label: Option<String>,
 }
 
+impl hotsheet_ticketing::ProviderIdentity for SourceSupport {
+    fn provider_name(&self) -> &str {
+        &self.provider
+    }
+}
+
 #[cfg(test)]
 mod snapshot_compatibility_tests {
     use super::*;

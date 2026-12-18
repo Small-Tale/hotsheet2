@@ -9,6 +9,7 @@
 //! its reason.
 use std::collections::{BTreeMap, BTreeSet};
 
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::metrics;
 use hotsheet_ticketing::orchestration::{
@@ -146,7 +147,7 @@ impl OrchestrationRuntime {
         native_id: &str,
     ) -> Metric<CostReading> {
         match checkout.source(connection_id) {
-            Some(source) if source.provider == "git" => {}
+            Some(source) if source.is_native_store() => {}
             Some(_) => return unknown(UnknownReason::UsageSourceUnsupported),
             None => return unknown(UnknownReason::UsageStoreUnavailable),
         }

@@ -19,6 +19,7 @@ use crate::checkouts::Checkout;
 use crate::claim_gate::{TicketGate, attempt_id};
 use crate::distclaim::git_stdin;
 use crate::gitref_cas::{COMPLETION_RESERVATION_KEY, GitRefCas, RefMarker, millis};
+use crate::provider_kind::ProviderIdentity;
 use crate::store::SHARD_ID_SUFFIX_2;
 use crate::{ManagedCompletionMode, STORE_METADATA_FILE, STORE_SCHEMA_VERSION, StoreMetadata, ops};
 
@@ -151,7 +152,7 @@ impl<'a> SerialCompletion<'a> {
         let ticket = Ulid::from_string(&qualified.native_id).map_err(|_| binding())?;
         if checkout.id != qualified.project_id
             || qualified.native_id != ticket.to_string()
-            || source.provider != "git"
+            || source.is_external_provider()
             || checkout
                 .unverified_store_sources
                 .contains_key(&qualified.connection_id)

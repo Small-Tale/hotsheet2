@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use hotsheet_index::Index;
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::FsStore;
+use hotsheet_ticketing::ProviderIdentity;
 use std::path::Path as FsPath;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -313,7 +314,7 @@ impl AppState {
         if let Some(entry) = self.host.get(&source.connection_id) {
             return Some(entry);
         }
-        if source.provider != "git" {
+        if source.is_external_provider() {
             return None;
         }
         let store = FsStore::open(&source.locator).ok()?;

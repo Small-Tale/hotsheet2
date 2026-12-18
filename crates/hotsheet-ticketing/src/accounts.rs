@@ -21,6 +21,7 @@ use thiserror::Error;
 use crate::checkouts::{Checkout, CheckoutError, CheckoutRegistry};
 use crate::connection_removal::{MANAGED_CREDENTIAL_PREFIX, credential_of, uses_credential};
 use crate::provider::{ProviderConfigRegistry, ProviderConnection, ProviderError};
+use crate::provider_kind::{ProviderIdentity, ProviderKind};
 use crate::secrets::{KeyMetadata, KeyRegistry, SecretError, SecretStore};
 
 /// A project (checkout) that uses a connection.
@@ -106,27 +107,23 @@ fn setting<'a>(connection: &'a ProviderConnection, key: &str) -> Option<&'a str>
 
 /// The host a connection signs in to.
 pub fn connection_host(connection: &ProviderConnection) -> String {
-    match connection.provider.as_str() {
-        "github" => setting(connection, "api_base")
-            .map(|base| host_of(base).trim_start_matches("api.").to_owned())
-            .unwrap_or_else(|| "github.com".into()),
-        "gitlab" => setting(connection, "api_base")
-            .map(host_of)
-            .unwrap_or_else(|| "gitlab.com".into()),
-        "jira" => setting(connection, "base_url")
-            .map(host_of)
-            .unwrap_or_default(),
-        _ => String::new(),
+    let kind = connection.provider_kind();
+    let Some(key) = kind.api_base_setting_key() else {
+        return String::new();
+    };
+    match (setting(connection, key), kind) {
+        (Some(base), ProviderKind::GitHub) => host_of(base).trim_start_matches("api.").to_owned(),
+        (Some(base), _) => host_of(base),
+        (None, _) => kind.default_host().unwrap_or_default().to_owned(),
     }
 }
 
 /// The endpoint setting a connection carries: `api_base` (GitHub, GitLab) or the Jira site.
 fn connection_base_url(connection: &ProviderConnection) -> Option<String> {
-    let key = if connection.provider == "jira" {
-        "base_url"
-    } else {
-        "api_base"
-    };
+    let key = connection
+        .provider_kind()
+        .api_base_setting_key()
+        .unwrap_or("api_base");
     setting(connection, key)
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -162,7 +159,7 @@ pub fn fill_reused_github_api_base(
     connection: &mut ProviderConnection,
     credentials: &[KeyMetadata],
 ) -> Result<(), String> {
-    if connection.provider != "github" || connection_base_url(connection).is_some() {
+    if !connection.is_provider(ProviderKind::GitHub) || connection_base_url(connection).is_some() {
         return Ok(());
     }
     let Some(site) = credential_of(connection)
@@ -199,7 +196,7 @@ pub fn list_accounts(
         })
         .collect::<BTreeMap<_, _>>();
     for connection in connections {
-        if connection.provider == "git" {
+        if connection.is_native_store() {
             continue;
         }
         let Some(credential) = credential_of(connection) else {
@@ -333,7 +330,7 @@ pub fn take_unused_source(
 ) -> Result<ProviderConnection, AccountError> {
     let Some(index) = connections.iter().position(|connection| {
         connection.id == source
-            && connection.provider != "git"
+            && connection.is_external_provider()
             && credential_of(connection) == Some(account)
     }) else {
         return Err(AccountError::SourceNotFound {

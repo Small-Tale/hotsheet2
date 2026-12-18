@@ -19,6 +19,7 @@ use crate::auto_context::{self, AutoContextEntry};
 use crate::checkouts::Checkout;
 use crate::git_discovery::{DiscoveryCache, Reuse, Watch};
 use crate::ops::priority_rank;
+use crate::provider_kind::ProviderIdentity;
 use crate::settings::Settings;
 use crate::store::{FsStore, StoreError};
 
@@ -266,7 +267,7 @@ fn regenerate_tickets_at(
 pub fn regenerate_checkout(checkout: &Checkout) -> Result<usize, StoreError> {
     let mut by_id: BTreeMap<hotsheet_model::Ulid, Ticket> = BTreeMap::new();
     for source in checkout.sources.iter().filter(|source| {
-        source.provider == "git"
+        source.is_native_store()
             && checkout
                 .store_instance_ids
                 .contains_key(&source.connection_id)

@@ -8594,3 +8594,15 @@ pending/uncertain snapshots. Popup, attention and minimized-entry unit cases cov
 truthful labels and unavailable resend controls. The real-server browser witness is
 `clients/web/tests/codex-question-delivery.spec.ts`; execution and visual evidence
 are recorded on the ticket, including any unfinished checks.
+
+### Provider kind and native-store capability (HS2-ADTBCY)
+
+`crates/hotsheet-ticketing/src/provider_kind.rs # hs2_adtbcy_*` covers built-in name
+round trips, unknown and differently cased names parsing as `Other` with no capabilities,
+and the endpoint-setting and default-host capabilities that replaced per-provider string
+branches. `crates/hotsheet-ticketing/tests/provider_kind_policy.rs # hs2_adtbcy_*` scans every
+crate's production code for provider-name comparisons and match arms, checks that its
+non-provider exceptions still exist, and proves the scanner catches each form. The existing
+provider, checkout, account and route suites cover the unchanged behavior of every rewritten
+branch; `ProviderCapabilities.native_store` is in the OpenAPI schema validated by
+`clients/web/tests/contracts.spec.ts`.

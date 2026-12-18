@@ -12,6 +12,7 @@ use axum::http::{HeaderMap, StatusCode};
 use hotsheet_sync::LockExt;
 use hotsheet_ticketing::ProviderError;
 use hotsheet_ticketing::{ProviderConfigRegistry, ProviderConnection};
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
@@ -330,7 +331,7 @@ fn watch_ready_with(
     registry: &ProviderConfigRegistry,
     keys: &hotsheet_ticketing::KeyRegistry<impl hotsheet_ticketing::SecretStore>,
 ) -> bool {
-    if connection.provider != "github" || connection.disabled {
+    if !connection.is_provider(ProviderKind::GitHub) || connection.disabled {
         return false;
     }
     let Some(secret_ref) = connection
@@ -508,7 +509,9 @@ fn receive_sync(
         .load()
         .map_err(|error| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string()))?
         .into_iter()
-        .find(|item| item.id == connection_id && item.provider == "github" && !item.disabled)
+        .find(|item| {
+            item.id == connection_id && item.is_provider(ProviderKind::GitHub) && !item.disabled
+        })
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "GitHub source unavailable"))?;
     let read = hotsheet_extsync::ConnectionRead::capture(&registry, &connection, &keys)
         .map_err(connection_credential_error)?;

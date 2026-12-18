@@ -15,6 +15,7 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::checkouts::{Checkout, CheckoutRegistry, SourceAliases};
 use serde::Serialize;
 
@@ -335,7 +336,7 @@ impl Coordinator {
             .sources
             .iter()
             .filter(|source| {
-                source.provider == "git"
+                source.is_native_store()
                     && hotsheet_sync::paths::canonicalize(Path::new(&source.locator))
                         .map_or(source.locator == canonical, |path| {
                             path.to_string_lossy() == canonical
@@ -473,7 +474,7 @@ impl Coordinator {
             .sources
             .iter()
             .filter(|source| {
-                source.provider == "git"
+                source.is_native_store()
                     && hotsheet_sync::paths::canonicalize(Path::new(&source.locator))
                         .map_or(source.locator == canonical, |path| {
                             path.to_string_lossy() == canonical

@@ -39018,6 +39018,13 @@ components:
           description:
             Tickets carry and change their own `due_on` (HS2-A820C1). Git supports it; remote providers refuse until
             HS2-6BKPP6.
+        native_store:
+          type: boolean
+          default: false
+          description:
+            Hot Sheet's own Markdown/Git ticket store with leases, store identity, and repository maintenance
+            (HS2-ADTBCY). Every connection-backed provider reports false; clients branch on this, never on the provider
+            id.
       additionalProperties: false
     ProviderDescriptor:
       type: object

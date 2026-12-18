@@ -16,6 +16,7 @@ use hotsheet_ticketing::managed_completion::{
     SerialCompletionError, SerialExecution, VerifiedCompletion,
 };
 use hotsheet_ticketing::{KeyRegistry, OsKeychain, ProviderConfigRegistry, ProviderConnection};
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 
@@ -293,14 +294,16 @@ fn reviewed_source<'a>(
     let binding = || SerialCompletionError::ProviderBinding;
     checkout
         .source(source)
-        .filter(|link| link.provider == "github" && link.locator.eq_ignore_ascii_case(repository))
+        .filter(|link| {
+            link.is_provider(ProviderKind::GitHub) && link.locator.eq_ignore_ascii_case(repository)
+        })
         .ok_or_else(binding)?;
     connections
         .iter()
         .find(|connection| connection.id == source)
         .filter(|connection| {
             !connection.disabled
-                && connection.provider == "github"
+                && connection.is_provider(ProviderKind::GitHub)
                 && connection.locator.eq_ignore_ascii_case(repository)
                 && public_api(&connection.settings)
         })

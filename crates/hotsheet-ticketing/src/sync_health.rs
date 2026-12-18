@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use crate::provider_kind::ProviderIdentity;
 use crate::sync::SyncReport;
 
 /// GitHub rejects any pushed blob over 100 MiB; the sync scan reports unpublished blobs
@@ -296,7 +297,7 @@ pub fn checkout_report(checkout: &crate::checkouts::Checkout) -> TicketStoreSync
         stores: checkout
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
             .map(|source| {
                 let path = Path::new(&source.locator);
                 TicketStoreSyncEntry {

@@ -13,6 +13,7 @@ use hotsheet_orchestration::{
     record_best_effort_failure, request_cleanup_now,
 };
 use hotsheet_sync::{LockExt, atomic::saturating_increment_relaxed};
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::orchestration::{OrchestrationError, valid_identifier};
 use hotsheet_ticketing::{
     ProviderConfigRegistry, ProviderConnection, ProviderError, TicketProvider,
@@ -160,7 +161,7 @@ fn follow_unhosted_stores(state: &AppState, checkout: &hotsheet_ticketing::check
     for source in checkout
         .sources
         .iter()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
     {
         let root = std::path::PathBuf::from(&source.locator);
         if is_hosted(&source.connection_id, &root) {
@@ -200,7 +201,7 @@ impl TargetEvents for ServerEvents {
         let sources: std::collections::HashSet<&str> = checkout
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
             .map(|source| source.connection_id.as_str())
             .collect();
         // HS2-YC2P7K: a claim or a release is a ticket change a run follows: it is

@@ -17,6 +17,7 @@ use hotsheet_ticketing::{
     filter_provider_ticket_page, keyset_page_from_native_pages, keyset_page_from_rows,
     provider_text_matches, unbounded_query,
 };
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -88,7 +89,7 @@ impl JiraConfig {
     ) -> Result<Self, ProviderError> {
         let base_url = connection.settings.get("base_url").and_then(Value::as_str);
         let email = connection.settings.get("email").and_then(Value::as_str);
-        if connection.provider != "jira"
+        if !connection.is_provider(ProviderKind::Jira)
             || connection.locator.is_empty()
             || base_url.is_none()
             || email.is_none()
@@ -1576,6 +1577,7 @@ fn jql_escape(value: &str) -> String {
 
 fn capabilities() -> ProviderCapabilities {
     ProviderCapabilities {
+        native_store: false,
         groups: false,
         create: true,
         update: true,

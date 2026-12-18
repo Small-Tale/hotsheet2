@@ -19,6 +19,7 @@ use futures_util::SinkExt as _;
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
 use hotsheet_sync::secret::SecretString;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{ApiTicket, ops};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
@@ -50,7 +51,7 @@ pub(crate) fn served_store_entry(state: &AppState, store_id: &str) -> Result<Sto
     checkouts
         .iter()
         .flat_map(|checkout| checkout.sources.iter())
-        .find(|source| source.provider == "git" && source.connection_id == store_id)
+        .find(|source| source.is_native_store() && source.connection_id == store_id)
         .and_then(|source| state.hosted_source(source))
         .ok_or_else(|| {
             ApiError::new(
@@ -235,7 +236,7 @@ fn begin_presence(
             let Ok(checkout) = state.checkout_registry.resolve(&reference) else {
                 return;
             };
-            for source in checkout.sources.iter().filter(|s| s.provider == "git") {
+            for source in checkout.sources.iter().filter(|s| s.is_native_store()) {
                 let entry = state.hosted_source(source);
                 // HS2-5FSJYB: reconnect can recover external writes the watcher has not
                 // reported. Recurring cursor polls are not a verification trigger.
@@ -387,7 +388,7 @@ pub(crate) async fn sweep_unhosted(state: &AppState) {
                     checkout
                         .sources
                         .iter()
-                        .any(|source| source.provider == "git" && source.connection_id == id)
+                        .any(|source| source.is_native_store() && source.connection_id == id)
                 })
                 .collect();
             let referenced_live = live.untagged

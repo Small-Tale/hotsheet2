@@ -5,6 +5,7 @@ use crate::routes::auth::HostAccess;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::sync_health::TicketStoreSyncReport;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -27,7 +28,7 @@ pub(crate) async fn checkout_sync_repair(
         .map_err(|error| ApiError::new(StatusCode::NOT_FOUND, error.to_string()))?;
     let source = checkout
         .source(&request.source)
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::BAD_REQUEST,

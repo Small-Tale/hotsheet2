@@ -8,6 +8,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{Settings, TicketQuery, ops};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -73,7 +74,7 @@ pub(crate) async fn checkout_analytics(
         let unavailable_sources = checkout
             .sources
             .iter()
-            .filter(|source| source.provider != "git")
+            .filter(|source| source.is_external_provider())
             .map(|source| UnavailableAnalyticsSource {
                 connection_id: source.connection_id.clone(),
                 provider: source.provider.clone(),

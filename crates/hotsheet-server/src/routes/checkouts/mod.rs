@@ -25,6 +25,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use hotsheet_model::Ulid;
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{FsStore, TicketQuery};
 use serde::{Deserialize, Serialize};
 use std::path::Path as FsPath;
@@ -151,7 +152,7 @@ impl SetupRefreshInputs {
         let store = checkout
             .sources
             .iter()
-            .find(|source| source.provider == "git")
+            .find(|source| source.is_native_store())
             .map_or_else(
                 || state.store.root().to_path_buf(),
                 |source| std::path::PathBuf::from(&source.locator),
@@ -302,7 +303,7 @@ pub(crate) fn regenerate_checkout_worklist_indexed(
     };
     let mut tickets = std::collections::BTreeMap::new();
     for source in checkout.sources.iter().filter(|source| {
-        source.provider == "git"
+        source.is_native_store()
             && checkout
                 .store_instance_ids
                 .contains_key(&source.connection_id)
@@ -418,7 +419,7 @@ pub(crate) async fn open_project(
         );
         // Validate without maintenance before provider admission. A rejected external
         // link must not reconcile a Git index or start hosting a store (HS2-6H8ZY6).
-        for source in sources.iter().filter(|source| source.provider == "git") {
+        for source in sources.iter().filter(|source| source.is_native_store()) {
             FsStore::open_without_maintenance(&source.locator)
                 .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
         }
@@ -429,7 +430,7 @@ pub(crate) async fn open_project(
     let root = FsPath::new(&body.root);
     let mut requested_git_sources = sources
         .iter()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
         .cloned()
         .collect::<Vec<_>>();
     let checkout = state
@@ -449,7 +450,7 @@ pub(crate) async fn open_project(
     // HS2-FVWKJC: a relinked `.hotsheet2/store` can add the newly linked store even when
     // this request selected another one. Host every Git source the open newly linked.
     for source in checkout.sources.iter().filter(|source| {
-        source.provider == "git"
+        source.is_native_store()
             && existing
                 .as_ref()
                 .is_none_or(|prior| prior.source(&source.connection_id).is_none())
@@ -605,7 +606,7 @@ pub(crate) async fn add_checkout_source(
     host: HostTrust,
     Json(body): Json<CheckoutSourceBody>,
 ) -> Result<Json<hotsheet_ticketing::checkouts::Checkout>, ApiError> {
-    let (source, newly_hosted) = if body.provider == "git" {
+    let (source, newly_hosted) = if body.provider.is_native_store() {
         // A Git source's locator is a store path on the host (HS2-S8R3PD).
         host.require()?;
         // Hosting a new store builds its index (a full ticket parse): keep it off the
@@ -982,7 +983,7 @@ pub(crate) async fn checkout_repository_compaction(
         .map_err(|error| ApiError::new(StatusCode::NOT_FOUND, error.to_string()))?;
     let source = checkout
         .source(&query.source)
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::BAD_REQUEST,
@@ -1048,7 +1049,7 @@ pub(crate) async fn execute_checkout_repository_compaction(
         .map_err(|error| ApiError::new(StatusCode::NOT_FOUND, error.to_string()))?;
     let source = checkout
         .source(&body.source)
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
         .ok_or_else(|| {
             ApiError::new(
                 StatusCode::BAD_REQUEST,
@@ -1311,7 +1312,7 @@ pub(crate) async fn get_checkout_ticket_usage(
     Path((reference, id)): Path<(String, String)>,
 ) -> Result<Json<hotsheet_ticketing::metrics::TicketUsage>, ApiError> {
     let (source, _) = checkout_ticket_owner(&state, &reference, &id)?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         return Ok(Json(hotsheet_ticketing::metrics::TicketUsage::default()));
     }
     let (entry, ticket) = checkout_git_ticket(&state, &reference, &id)?;
@@ -1487,7 +1488,7 @@ pub(crate) fn checkout_entries(
     for source in checkout
         .sources
         .into_iter()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
     {
         let store_path = source.locator;
         let canonical = hotsheet_sync::paths::canonicalize(FsPath::new(&store_path))

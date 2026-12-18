@@ -5,6 +5,8 @@
 //! id even has that provider's shape. The check is purely syntactic: it never builds a
 //! client, reads a credential, or contacts the provider.
 
+use hotsheet_ticketing::ProviderKind;
+
 /// The native id to probe a `provider` source at `locator` with for an unqualified `id`,
 /// or `None` when the id cannot name a ticket there and the source must not be asked.
 ///
@@ -14,10 +16,10 @@
 ///   ASCII case-insensitive; probed as given.
 /// - Any other provider: unknown shape, so `id` is probed unchanged.
 pub fn unqualified_native_id(provider: &str, locator: &str, id: &str) -> Option<String> {
-    match provider {
-        "github" | "gitlab" => issue_number(locator, id),
-        "jira" => jira_key(locator, id).then(|| id.to_string()),
-        _ => Some(id.to_string()),
+    match ProviderKind::from_name(provider) {
+        ProviderKind::GitHub | ProviderKind::GitLab => issue_number(locator, id),
+        ProviderKind::Jira => jira_key(locator, id).then(|| id.to_string()),
+        ProviderKind::Git | ProviderKind::Other => Some(id.to_string()),
     }
 }
 

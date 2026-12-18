@@ -10,6 +10,7 @@ use super::{
     Decision, Endpoint, EndpointError, Expected, Intent, Link, Observation, Operation,
     OperationState, Request, State, admit_read, guard_ordinary,
 };
+use crate::provider_kind::{ProviderIdentity, ProviderKind};
 use crate::{ProviderConfigRegistry, ProviderConnection, ProviderError};
 
 /// A metadata-only checkout observation port. Implementations must not perform provider traffic.
@@ -160,7 +161,7 @@ impl<'a> EndpointRegistry<'a> {
             .update_connection_domain(id, |records| {
                 let record = records
                     .iter()
-                    .find(|record| record.id == id && record.provider == "github")
+                    .find(|record| record.id == id && record.is_provider(ProviderKind::GitHub))
                     .ok_or_else(|| ProviderError::UnknownConnection(id.into()))?;
                 Ok(OrdinaryWrite {
                     owner: self.registry.path().into(),
@@ -182,7 +183,9 @@ impl<'a> EndpointRegistry<'a> {
         }
         let record = records
             .iter_mut()
-            .find(|record| record.id == snapshot.connection.id && record.provider == "github")
+            .find(|record| {
+                record.id == snapshot.connection.id && record.is_provider(ProviderKind::GitHub)
+            })
             .ok_or(EndpointError::Conflict)?;
         snapshot.expected.check(record)?;
         if hash(&*record)? != snapshot.whole_sha256 {
@@ -211,7 +214,8 @@ impl<'a> EndpointRegistry<'a> {
             |records| -> Result<(), ProviderError> {
                 let record = self.ordinary_record(snapshot, records)?;
                 change(record)?;
-                if record.id != snapshot.connection.id || record.provider != "github" {
+                if record.id != snapshot.connection.id || !record.is_provider(ProviderKind::GitHub)
+                {
                     return Err(EndpointError::Conflict.into());
                 }
                 Ok(())
@@ -679,7 +683,7 @@ impl<'a> EndpointRegistry<'a> {
 }
 
 fn read_state(record: &ProviderConnection) -> Result<(), EndpointError> {
-    if record.provider != "github" || record.disabled {
+    if !record.is_provider(ProviderKind::GitHub) || record.disabled {
         return Err(EndpointError::Conflict);
     }
     if State::load(record)?.is_some_and(|state| state.is_pending()) {
@@ -689,7 +693,10 @@ fn read_state(record: &ProviderConnection) -> Result<(), EndpointError> {
 }
 
 fn validate_record(record: &ProviderConnection) -> Result<(), EndpointError> {
-    if record.provider != "github" || record.id.is_empty() || !record.settings.is_object() {
+    if !record.is_provider(ProviderKind::GitHub)
+        || record.id.is_empty()
+        || !record.settings.is_object()
+    {
         return Err(EndpointError::Invalid);
     }
     credential(record)?;

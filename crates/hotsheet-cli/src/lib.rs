@@ -119,6 +119,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use anyhow::{Context, Result, bail};
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::store_git::StoreGitOwner;
 use hotsheet_ticketing::{FsStore, StoreMetadata};
 
@@ -199,7 +200,7 @@ pub fn discover_launch_sources(
         && let Some(default) = checkout.default_source.as_deref()
         && let Some(source) = checkout.source(default)
     {
-        if source.provider != "git" {
+        if source.is_external_provider() {
             bail!(
                 "checkout default source '{default}' is {}; interactive launch currently requires a git source",
                 source.provider
@@ -223,7 +224,7 @@ pub fn discover_launch_sources(
     let mut candidates = registered
         .into_iter()
         .flat_map(|checkout| checkout.sources)
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
         .map(|source| PathBuf::from(source.locator))
         .filter(|path| FsStore::open(path).is_ok())
         .collect::<Vec<_>>();

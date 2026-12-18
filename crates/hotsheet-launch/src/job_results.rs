@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use hotsheet_jobs::{JobError, JobStore, ResultDelivery, ResultFailure, ResultSummary};
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::checkouts::{CheckoutError, CheckoutRegistry};
 use hotsheet_ticketing::ops::{self, NoteMetadataInput};
 use hotsheet_ticketing::store::StoreError;
@@ -36,7 +37,7 @@ pub fn deliver_summary(
     let source = checkout
         .source(&summary.ticket.connection_id)
         .ok_or(ResultFailure::Unlinked)?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         return Err(ResultFailure::Unsupported);
     }
     let store = checkout

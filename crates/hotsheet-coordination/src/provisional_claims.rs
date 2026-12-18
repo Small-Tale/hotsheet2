@@ -13,6 +13,7 @@ use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use hotsheet_model::{ClaimEventKind, Ticket};
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::checkouts::{self, Checkout, CheckoutRegistry};
 use hotsheet_ticketing::provisional::{
     ClaimPrerequisite, GateObservation, GateProbe, IntegrationRule, ProvisionalBase,
@@ -83,7 +84,7 @@ impl ProvisionalContext {
                 checkout
                     .sources
                     .iter()
-                    .filter(|source| source.provider == "git")
+                    .filter(|source| source.is_native_store())
                     .map(|source| PathBuf::from(&source.locator))
                     .chain(checkout.stores.iter().map(PathBuf::from))
                     .any(|path| {

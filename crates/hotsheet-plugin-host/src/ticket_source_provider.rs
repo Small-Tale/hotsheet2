@@ -29,6 +29,7 @@ use hotsheet_ticketing::{
     ProviderKeysetItem, ProviderKeysetPage, ProviderPatch, ProviderPurgeOutcome,
     ProviderTicketPage, ProviderTicketSummary, StoreError, TicketProvider, TicketQuery,
 };
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::ticket_source_mapping::{
@@ -434,11 +435,11 @@ impl RuntimeTicketProvider {
     }
 
     fn invalid_native_id(&self, id: &str) -> ProviderError {
-        let provider = match self.descriptor.provider.as_str() {
-            "github" => "github",
-            "gitlab" => "gitlab",
-            "jira" => "jira",
-            _ => "ticket source",
+        let provider = match self.descriptor.provider_kind() {
+            kind @ (ProviderKind::GitHub | ProviderKind::GitLab | ProviderKind::Jira) => {
+                kind.as_str()
+            }
+            ProviderKind::Git | ProviderKind::Other => "ticket source",
         };
         ProviderError::InvalidNativeId {
             provider,

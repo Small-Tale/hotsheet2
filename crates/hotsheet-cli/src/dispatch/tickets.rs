@@ -10,6 +10,7 @@ use hotsheet_model::{
     Confidence, NoteKind, ProjectTicketRef, ReviewRequest, StartedPhase, Status, Ulid,
     to_file_string,
 };
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{
     FsStore, NewTicket, Person, Roster, TicketCollection, TicketPatch, TicketQuery,
     git_connection_id, ops,
@@ -202,7 +203,7 @@ pub(crate) fn cmd_new(
         if !checkout
             .sources
             .iter()
-            .any(|item| item.provider == "git" && item.connection_id == connection)
+            .any(|item| item.is_native_store() && item.connection_id == connection)
         {
             bail!("--project must identify a checkout linked to this ticket store");
         }
@@ -1530,7 +1531,7 @@ fn cached_main_ci(
             checkout
                 .sources
                 .iter()
-                .filter(|source| source.provider == "git")
+                .filter(|source| source.is_native_store())
                 .map(|source| source.locator.as_str())
                 .chain(checkout.stores.iter().map(String::as_str))
                 .chain(std::iter::once(checkout.root.as_str()))

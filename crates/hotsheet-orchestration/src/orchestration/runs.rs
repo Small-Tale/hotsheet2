@@ -7,6 +7,7 @@
 use std::sync::atomic::AtomicU64;
 
 use hotsheet_model::{NoteKind, OrchestrationLink, OrchestrationRelation, Timestamp, Ulid};
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::DenialReason;
 use hotsheet_ticketing::orchestration::{
@@ -190,7 +191,7 @@ impl OrchestrationRuntime {
         let Some(source) = checkout.source(&request.connection_id) else {
             return Err(OrchestrationError::TargetOperation(TargetOpError::NotFound));
         };
-        if source.provider != "git" {
+        if source.is_external_provider() {
             return Err(OrchestrationError::TargetOperation(
                 TargetOpError::Unsupported,
             ));

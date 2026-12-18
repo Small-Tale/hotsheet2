@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use hotsheet_cli::run_import;
 use hotsheet_model::{CloseReason, Ulid, parse_file, to_file_string};
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{FsStore, ProviderConfigRegistry, StoreMetadata, ops, saved_views};
 
 use crate::{
@@ -1446,7 +1447,7 @@ pub(crate) fn cmd_checkout(cmd: CheckoutCmd, store: &Path) -> Result<()> {
             locator,
             default,
         } => {
-            let source = if provider == "git" {
+            let source = if provider.is_native_store() {
                 let source = hotsheet_ticketing::checkouts::TicketSource::git(&locator);
                 if source.connection_id != connection_id {
                     bail!("git source id must be {}", source.connection_id);
@@ -1651,7 +1652,7 @@ pub(crate) fn cmd_checkout(cmd: CheckoutCmd, store: &Path) -> Result<()> {
             let checkout = registry.describe(&reference)?;
             let source = checkout
                 .source(&connection_id)
-                .filter(|source| source.provider == "git")
+                .filter(|source| source.is_native_store())
                 .ok_or_else(|| {
                     anyhow::anyhow!("{connection_id} is not a linked Git ticket source")
                 })?;
@@ -1756,7 +1757,7 @@ fn review_checkout_source(
     let checkout = registry.describe(reference)?;
     let Some(source) = checkout
         .source(connection_id)
-        .filter(|s| s.provider == "git")
+        .filter(|s| s.is_native_store())
     else {
         bail!(
             "checkout {} has no linked Git source '{connection_id}'",

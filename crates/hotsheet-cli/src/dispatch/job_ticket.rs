@@ -5,6 +5,7 @@ use std::path::Path;
 use anyhow::Result;
 use hotsheet_jobs::TicketLink;
 use hotsheet_model::{StartedPhase, Status, Ulid};
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::checkouts::{CheckoutError, CheckoutRegistry};
 use hotsheet_ticketing::{TicketQuery, provisional::ci_gate_commit};
 use serde::Serialize;
@@ -36,7 +37,7 @@ pub(super) fn candidates(home: &Path, reference: &str, commit: &str) -> Result<V
     for source in checkout
         .sources
         .iter()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
     {
         let store = checkout.verified_git_source(&source.connection_id)?;
         let path = hotsheet_index::default_index_path(home, store.root())?;

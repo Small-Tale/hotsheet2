@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::checkouts::{Checkout, CheckoutRegistry};
 use crate::connection_removal::{ConnectionRemovalError, credential_of};
 use crate::provider::{ProviderConfigRegistry, require_ordinary_target};
+use crate::provider_kind::ProviderIdentity;
 
 /// What [`remove_checkout`] did, or would do with `dry_run`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +72,7 @@ pub fn remove_checkout(
     report.kept_git_stores = checkout
         .sources
         .iter()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
         .map(|source| source.locator.clone())
         .collect();
     let orphans = classify_external_sources(&checkout, links.list(), &mut report);
@@ -118,7 +119,7 @@ fn classify_external_sources(
     for source in checkout
         .sources
         .iter()
-        .filter(|source| source.provider != "git")
+        .filter(|source| source.is_external_provider())
     {
         let mut users = all
             .iter()
@@ -140,7 +141,7 @@ fn classify_external_sources(
 }
 
 fn is_orphan(connection: &crate::provider::ProviderConnection, orphans: &BTreeSet<String>) -> bool {
-    connection.provider != "git" && orphans.contains(&connection.id)
+    connection.is_external_provider() && orphans.contains(&connection.id)
 }
 
 fn collect_removed(
@@ -256,7 +257,7 @@ fn candidates_under(
                 && checkout
                     .sources
                     .iter()
-                    .all(|source| source.provider == "git")
+                    .all(|source| source.is_native_store())
                 && is_abandoned(root)
         })
         .collect())

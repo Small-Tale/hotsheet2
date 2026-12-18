@@ -8,6 +8,7 @@ use hotsheet_extsync::ConnectionRead;
 use hotsheet_ticketing::ops::StoreReadBound;
 use hotsheet_ticketing::wire::TicketRow;
 use hotsheet_ticketing::{ProviderError, TicketQuery};
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde::Serialize;
 
 const PREVIEW_LIMIT: usize = 40;
@@ -52,7 +53,7 @@ fn observe(
         })
         .with_code("provider_queue_unsupported")
     };
-    if source.provider != "github" {
+    if !source.is_provider(ProviderKind::GitHub) {
         return Err(unsupported());
     }
 
@@ -80,7 +81,7 @@ fn observe(
     let descriptor = provider.descriptor();
     if descriptor.connection_id != connection.id
         || descriptor.locator != connection.locator
-        || descriptor.provider != "github"
+        || !descriptor.is_provider(ProviderKind::GitHub)
     {
         return Err(changed());
     }

@@ -13,6 +13,7 @@
 
 use crate::checkout_order::{self, MergeKey};
 use crate::provider::ProviderTicketSummary;
+use crate::provider_kind::ProviderIdentity;
 use crate::{SortKey, TicketQuery};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -653,7 +654,7 @@ pub fn merged_external_sources<E>(
     for source in checkout
         .sources
         .iter()
-        .filter(|source| source.provider != "git" && !git_only)
+        .filter(|source| source.is_external_provider() && !git_only)
     {
         if !disabled(&source.connection_id)? {
             sources.push(source);

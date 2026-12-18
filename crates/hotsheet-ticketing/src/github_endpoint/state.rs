@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::provider_kind::{ProviderIdentity, ProviderKind};
 use crate::{ProviderConnection, ProviderError};
 
 pub(super) const RESERVED: &str = "github_endpoint";
@@ -432,7 +433,7 @@ impl State {
         };
         let state: Self =
             serde_json::from_value(raw.clone()).map_err(|_| EndpointError::Invalid)?;
-        if state.version != 1 || record.provider != "github" {
+        if state.version != 1 || !record.is_provider(ProviderKind::GitHub) {
             return Err(EndpointError::Invalid);
         }
         state.decision.validate()?;
@@ -487,7 +488,7 @@ impl State {
                 return Err(EndpointError::Invalid);
             }
             if let Some(before) = &operation.before {
-                if before.id != record.id || before.provider != "github" {
+                if before.id != record.id || !before.is_provider(ProviderKind::GitHub) {
                     return Err(EndpointError::Invalid);
                 }
                 if before
@@ -633,7 +634,7 @@ pub fn guard_ordinary(
     incoming: &mut ProviderConnection,
 ) -> Result<(), EndpointError> {
     if before.id != incoming.id
-        || before.provider != "github"
+        || !before.is_provider(ProviderKind::GitHub)
         || before.provider != incoming.provider
     {
         return Err(EndpointError::Conflict);

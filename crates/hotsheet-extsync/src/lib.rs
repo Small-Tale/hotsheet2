@@ -56,6 +56,7 @@ pub use source_connect::{
 use std::sync::Arc;
 
 use hotsheet_ticketing::{ProviderConnection, ProviderDescriptor, ProviderError, TicketProvider};
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 
 pub fn credential_reference(connection: &ProviderConnection) -> Result<&str, ProviderError> {
     connection
@@ -73,19 +74,22 @@ pub fn live_provider(
     connection: &ProviderConnection,
     token: String,
 ) -> Result<Arc<dyn TicketProvider>, ProviderError> {
-    match connection.provider.as_str() {
-        "github" => Ok(Arc::new(GitHubProvider::live(
+    match connection.provider_kind() {
+        ProviderKind::GitHub => Ok(Arc::new(GitHubProvider::live(
             GitHubConfig::from_connection(connection, token)?,
         ))),
-        "gitlab" => Ok(Arc::new(GitLabProvider::live(
+        ProviderKind::GitLab => Ok(Arc::new(GitLabProvider::live(
             GitLabConfig::from_connection(connection, token)?,
         ))),
-        "jira" => Ok(Arc::new(JiraProvider::live(JiraConfig::from_connection(
+        ProviderKind::Jira => Ok(Arc::new(JiraProvider::live(JiraConfig::from_connection(
             connection, token,
         )?))),
-        provider => Err(ProviderError::Conflict {
+        ProviderKind::Git | ProviderKind::Other => Err(ProviderError::Conflict {
             ticket: connection.id.clone(),
-            message: format!("external provider '{provider}' is not implemented"),
+            message: format!(
+                "external provider '{}' is not implemented",
+                connection.provider
+            ),
         }),
     }
 }
@@ -93,14 +97,25 @@ pub fn live_provider(
 /// Validate connection metadata and describe implemented operations without constructing
 /// a transport, resolving credentials, or reading provider tickets (HS2-FG7ZMF).
 pub fn descriptor(connection: &ProviderConnection) -> Result<ProviderDescriptor, ProviderError> {
-    match connection.provider.as_str() {
-        provider if is_installed_source(provider) => installed_source::descriptor(connection),
-        "github" => Ok(GitHubConfig::from_connection(connection, String::new())?.descriptor()),
-        "jira" => Ok(JiraConfig::from_connection(connection, String::new())?.descriptor()),
-        "gitlab" => Ok(GitLabConfig::from_connection(connection, String::new())?.descriptor()),
-        provider => Err(ProviderError::Conflict {
+    if is_installed_source(&connection.provider) {
+        return installed_source::descriptor(connection);
+    }
+    match connection.provider_kind() {
+        ProviderKind::GitHub => {
+            Ok(GitHubConfig::from_connection(connection, String::new())?.descriptor())
+        }
+        ProviderKind::Jira => {
+            Ok(JiraConfig::from_connection(connection, String::new())?.descriptor())
+        }
+        ProviderKind::GitLab => {
+            Ok(GitLabConfig::from_connection(connection, String::new())?.descriptor())
+        }
+        ProviderKind::Git | ProviderKind::Other => Err(ProviderError::Conflict {
             ticket: connection.id.clone(),
-            message: format!("external provider '{provider}' is not implemented"),
+            message: format!(
+                "external provider '{}' is not implemented",
+                connection.provider
+            ),
         }),
     }
 }
@@ -109,10 +124,10 @@ pub fn descriptor(connection: &ProviderConnection) -> Result<ProviderDescriptor,
 /// provider-owned `up-next` on GitHub and the configured (or default `up-next`) label on Jira
 /// (HS2-W95F5Z). None for sources without an Up Next label or with invalid metadata.
 pub fn up_next_label(connection: &ProviderConnection) -> Option<String> {
-    match connection.provider.as_str() {
-        "github" => Some("up-next".into()),
-        "jira" => jira::up_next::configured_label(connection).ok(),
-        _ => None,
+    match connection.provider_kind() {
+        ProviderKind::GitHub => Some("up-next".into()),
+        ProviderKind::Jira => jira::up_next::configured_label(connection).ok(),
+        ProviderKind::Git | ProviderKind::GitLab | ProviderKind::Other => None,
     }
 }
 
@@ -129,7 +144,7 @@ pub fn updated_connections(
             capability: "generic configuration of an installed ticket source",
         });
     }
-    if connection.provider == "git" {
+    if connection.is_native_store() {
         return Err(ProviderError::Conflict {
             ticket: connection.id,
             message: "git connections are managed through the store registry".into(),
@@ -149,7 +164,7 @@ pub fn updated_connections(
                 .ok_or_else(|| ProviderError::UnknownConnection(id.into()))?;
             // The dedicated key-reference workflow owns webhook setup. A stale
             // ordinary connection edit or headless reconnect must retain it.
-            if connection.provider == "github"
+            if connection.is_provider(ProviderKind::GitHub)
                 && let Some(settings) = connection.settings.as_object_mut()
             {
                 settings.remove("webhook");
@@ -160,7 +175,7 @@ pub fn updated_connections(
             *slot = connection;
         }
         None => {
-            if connection.provider == "github"
+            if connection.is_provider(ProviderKind::GitHub)
                 && let Some(settings) = connection.settings.as_object_mut()
             {
                 settings.remove("webhook");
@@ -280,8 +295,11 @@ mod connection_tests {
             assert!(!metadata.capabilities.watch);
             assert!(!metadata.capabilities.claims);
             assert!(metadata.capabilities.notes);
+            // HS2-ADTBCY: no connection-backed provider claims to be the native store.
+            assert!(!metadata.capabilities.native_store, "{provider}");
         }
         assert!(hotsheet_ticketing::ProviderCapabilities::git().watch);
+        assert!(hotsheet_ticketing::ProviderCapabilities::git().native_store);
         // Convention correction: the metadata entry point must not start constructing
         // adapters or resolving tokens again, even if a transport currently stays lazy.
         let source = include_str!("lib.rs");

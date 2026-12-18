@@ -2035,6 +2035,7 @@ mod core_backend {
     use hotsheet_coordination::CoordinationError;
     use hotsheet_model::{NoteKind, ReviewKind, ReviewRequest, Status, Ticket, Timestamp, Ulid};
     use hotsheet_notify::serverless::Watch;
+    use hotsheet_ticketing::ProviderIdentity;
     use hotsheet_ticketing::machine_home::hotsheet_home;
     use hotsheet_ticketing::orchestration::transport_paths::is_path;
     use hotsheet_ticketing::store_git::StoreRole;
@@ -2853,7 +2854,7 @@ mod core_backend {
                 && checkout
                     .sources
                     .iter()
-                    .any(|source| source.provider != "git");
+                    .any(|source| source.is_external_provider());
             if checkout.stores.is_empty() && !external_only {
                 return Err(bad_request("checkout has no linked ticket stores"));
             }
@@ -2948,7 +2949,7 @@ mod core_backend {
                     let git: Vec<_> = checkout
                         .sources
                         .iter()
-                        .filter(|source| source.provider == "git")
+                        .filter(|source| source.is_native_store())
                         .collect();
                     (git.len() == 1).then(|| git[0].connection_id.clone())
                 })
@@ -2998,7 +2999,7 @@ mod core_backend {
                     "source is not linked to this checkout".into(),
                 ))
             })?;
-            if source.provider != "git" {
+            if source.is_external_provider() {
                 return Err(worker_coordination_error(
                     CoordinationError::UnsupportedSource(
                         "worker planning is unavailable for this source".into(),
@@ -3039,7 +3040,7 @@ mod core_backend {
                 .iter()
                 .find(|(key, _)| key == "source")
                 .map(|(_, value)| value.as_str());
-            if source.is_some_and(|source| source != "git") {
+            if source.is_some_and(|source| source.is_external_provider()) {
                 return Err(bad_request("source must be git"));
             }
             // HS2-7QPJ05: this machine's one provider configuration.
@@ -3540,7 +3541,7 @@ mod core_backend {
                         let git: Vec<_> = checkout
                             .sources
                             .iter()
-                            .filter(|source| source.provider == "git")
+                            .filter(|source| source.is_native_store())
                             .collect();
                         (git.len() == 1).then(|| git[0].connection_id.clone())
                     })
@@ -3554,7 +3555,7 @@ mod core_backend {
                         "source is not linked to this checkout".into(),
                     ))
                 })?;
-                if source.provider != "git" {
+                if source.is_external_provider() {
                     return Err(worker_coordination_error(
                         CoordinationError::UnsupportedSource(
                             "worker coordination is unavailable for this source".into(),
@@ -3949,7 +3950,7 @@ mod core_backend {
             for source in checkout
                 .sources
                 .iter()
-                .filter(|source| source.provider == "git")
+                .filter(|source| source.is_native_store())
             {
                 let store = open_source(Path::new(&source.locator))?;
                 match store
@@ -4517,7 +4518,7 @@ mod core_backend {
                             let (_, source) = self.checkout_registry
                                 .resolve_source(&reference.project_id, &reference.connection_id)
                                 .map_err(|error| bad_request(error.to_string()))?;
-                            if source.provider != "git" {
+                            if source.is_external_provider() {
                                 return Err(bad_request("follow-up relationships are not supported by this source provider"));
                             }
                             let source_store = open_source(std::path::Path::new(&source.locator))?;
@@ -4620,7 +4621,7 @@ mod core_backend {
                         .checkout_registry
                         .resolve_source(&source.project_id, &source.connection_id)
                         .map_err(|error| bad_request(error.to_string()))?;
-                    if source_connection.provider != "git" {
+                    if source_connection.is_external_provider() {
                         return Err(bad_request(
                             "follow-up relationships are not supported by this source provider",
                         ));

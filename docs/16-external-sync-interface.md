@@ -205,6 +205,20 @@ that predates it:
 - `ai_feedback`: structured, revisable AI ratings and provider-scoped feedback retrieval.
 - `write_behind`: field edits can be queued durably through
   `POST /providers/{connection_id}/tickets/queued` (§16.4 Jira write-behind below).
+- `native_store` (HS2-ADTBCY): the source is Hot Sheet's own Markdown/Git store, read and
+  written directly with leases, store identity, and repository maintenance. Every
+  connection-backed provider, built in or installed, reports `false`. Clients branch on
+  this flag, never on the `provider` string.
+
+**Provider identity in core code (HS2-ADTBCY).** Records keep `provider` as the string
+they always stored and sent. Rust code never compares that string to a provider name: it
+asks `ProviderIdentity` (`provider_kind()`, `is_native_store()`, `is_external_provider()`)
+or matches a `ProviderKind` (`Git`, `GitHub`, `GitLab`, `Jira`, `Other`), whose capability
+methods (`api_base_setting_key`, `default_host`, `label`) replace per-provider string
+branches. Unknown providers, such as installed sources, parse as `Other` and get only
+generic behavior. `crates/hotsheet-ticketing/src/provider_kind.rs` is the one production
+place that spells the names; `crates/hotsheet-ticketing/tests/provider_kind_policy.rs`
+enforces it.
 
 **Effective `write_behind` (HS2-50WV61).** A source's own descriptor says only that it
 can project queued edits; the server accepts them only with its durable outbox

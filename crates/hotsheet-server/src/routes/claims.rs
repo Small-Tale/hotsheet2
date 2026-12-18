@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use hotsheet_coordination::provisional_claims::{
     ClaimProvisional, ProvisionalContext, claim_provisional,
 };
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{ApiTicket, claim_gate, ops};
 use serde::Serialize;
 
@@ -289,7 +290,7 @@ pub(crate) fn checkout_claim_entry(
     id: &str,
 ) -> Result<(multistore::StoreEntry, String), ApiError> {
     let (source, native_id) = checkout_ticket_owner(state, reference, id)?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             format!(

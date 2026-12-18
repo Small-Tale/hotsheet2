@@ -11,6 +11,7 @@ use hotsheet_plugins::guidance_sources as sources;
 use hotsheet_plugins::guidance_updates::{self, SourceReview, SourceUpdate};
 use hotsheet_plugins::rulesync_updates::{self, RulesyncUpdateReport};
 use hotsheet_ticketing::FsStore;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::checkouts::{Checkout, TicketSource};
 use serde::{Deserialize, Serialize};
 use std::path::{Path as FsPath, PathBuf};
@@ -110,7 +111,7 @@ fn queue_consolidation_review(
     let Some(source) = source else {
         return Ok(());
     };
-    if source.provider == "git" {
+    if source.is_native_store() {
         let store = FsStore::open(&source.locator)
             .map_err(|error| ApiError::new(StatusCode::CONFLICT, error.to_string()))?;
         hotsheet_plugins::rulesync_consolidation::ensure_ticket(&store, project)

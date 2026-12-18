@@ -34,6 +34,7 @@ use hotsheet_ticketing::{
     ApiTicket, FsStore, GitProvider, ProviderConfigRegistry, ProviderConnection, ProviderError,
     ProviderRegistry, TicketProvider, TicketQuery, TicketRef, TransferError,
 };
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use time::OffsetDateTime;
@@ -65,7 +66,7 @@ pub(crate) async fn list_providers(
         })
         .collect::<Vec<_>>();
     for connection in connections {
-        if connection.provider != "git" {
+        if connection.is_external_provider() {
             let mut descriptor =
                 hotsheet_extsync::descriptor(&connection).map_err(provider_transfer_error)?;
             descriptor.capabilities.watch =
@@ -106,7 +107,7 @@ pub(crate) async fn list_checkout_providers(
     // A legacy source without a recorded identity must remain visible for review.
     // Do not host it, or read any of its tickets, while constructing settings metadata.
     let has_unreviewed = checkout.sources.iter().any(|source| {
-        source.provider == "git"
+        source.is_native_store()
             && !checkout
                 .store_instance_ids
                 .contains_key(&source.connection_id)
@@ -118,7 +119,7 @@ pub(crate) async fn list_checkout_providers(
     for source in checkout
         .sources
         .iter()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
     {
         let Some(expected) = checkout.store_instance_ids.get(&source.connection_id) else {
             continue;
@@ -153,7 +154,7 @@ pub(crate) async fn list_checkout_providers(
     let mut descriptors = Vec::new();
     for source in &checkout.sources {
         let is_default = checkout.default_source.as_deref() == Some(source.connection_id.as_str());
-        let descriptor = if source.provider == "git" {
+        let descriptor = if source.is_native_store() {
             summaries
                 .iter()
                 .find(|info| info.id == source.connection_id && hosted.contains(&info.id))
@@ -196,7 +197,7 @@ pub(crate) async fn list_checkout_providers(
             descriptor.unverified_recovery = checkout
                 .unverified_store_sources
                 .contains_key(&source.connection_id);
-            descriptor.identity_review_required = source.provider == "git"
+            descriptor.identity_review_required = source.is_native_store()
                 && !checkout
                     .store_instance_ids
                     .contains_key(&source.connection_id);
@@ -324,7 +325,7 @@ pub(crate) async fn create_provider_connection(
     if !body.explicit_public_api {
         fill_reused_sign_in_endpoint(&state, &mut connection)?;
     }
-    let connection = if connection.provider == "github" {
+    let connection = if connection.is_provider(ProviderKind::GitHub) {
         let (intent, observation) = github_create_authority(
             &state,
             &connection,
@@ -507,7 +508,7 @@ fn fill_reused_sign_in_endpoint(
     state: &AppState,
     connection: &mut ProviderConnection,
 ) -> Result<(), ApiError> {
-    if connection.provider != "github" {
+    if !connection.is_provider(ProviderKind::GitHub) {
         return Ok(());
     }
     // keys.json metadata only: creating a source never reads the keychain (the listing that
@@ -559,7 +560,7 @@ pub(crate) async fn get_provider_endpoint_review(
         .load()
         .map_err(provider_transfer_error)?
         .into_iter()
-        .find(|row| row.id == connection_id && row.provider == "github")
+        .find(|row| row.id == connection_id && row.is_provider(ProviderKind::GitHub))
         .ok_or_else(|| ApiError::not_found(&connection_id))?;
     let expected = Expected::capture(&connection)
         .map_err(|error| ApiError::new(StatusCode::CONFLICT, error.to_string()))?;
@@ -671,7 +672,7 @@ pub(crate) async fn create_checkout_provider_connection(
         reference: &checkout.id,
         make_default: body.make_default,
     });
-    let connection = if connection.provider == "github" {
+    let connection = if connection.is_provider(ProviderKind::GitHub) {
         let (intent, observation) = github_create_authority(
             &state,
             &connection,
@@ -759,7 +760,7 @@ fn update_connection_record(
         .into_iter()
         .find(|row| row.id == connection_id)
         .ok_or_else(|| ApiError::not_found(&connection_id))?;
-    let endpoint_changed = previous.provider == "github"
+    let endpoint_changed = previous.is_provider(ProviderKind::GitHub)
         && (previous.settings.get("api_base") != connection.settings.get("api_base")
             || previous.settings.get("credential") != connection.settings.get("credential"));
     // A user-edited material endpoint/account value is an explicit review. The
@@ -940,10 +941,10 @@ fn admit_selected_transfers(
 ) -> Result<(), ApiError> {
     for id in [source, destination] {
         if let Some(connection) = connections.iter().find(|connection| connection.id == id) {
-            let external = connection.provider != "git"
+            let external = connection.is_external_provider()
                 || winners
                     .iter()
-                    .any(|winner| winner.connection_id == id && winner.provider != "git");
+                    .any(|winner| winner.connection_id == id && winner.is_external_provider());
             if connection.disabled && external {
                 return Err(provider_transfer_error(
                     hotsheet_ticketing::ProviderError::Disabled {
@@ -994,7 +995,7 @@ pub(crate) fn hosted_provider_registry(
             .map_err(provider_transfer_error)?;
     }
     for connection in connections {
-        if connection.provider == "git" || !selected(&connection.id) {
+        if connection.is_native_store() || !selected(&connection.id) {
             continue;
         }
         let read = hotsheet_extsync::ConnectionRead::capture(&config, &connection, &keys)
@@ -1313,7 +1314,7 @@ fn resolve_provider_from_read(
     route: ProviderRoute,
 ) -> Result<(ProviderSelection, Option<BacklinkScope>), ApiError> {
     // Resolve the current credential in the host before launching an installed process.
-    let kind = read.connection().provider.as_str();
+    let kind = read.connection().provider_kind();
     if route != ProviderRoute::Native
         && let Some((provider, token, package)) = open_approved_provider(state, read)?
     {
@@ -1360,7 +1361,7 @@ fn resolve_provider_from_read(
         };
         // The host retains the outbox, but its projection needs a Jira source that
         // declares write-behind. An older package can still use the native projection.
-        let needs_overlay = kind == "jira" && state.jira_outbox.is_some();
+        let needs_overlay = kind == ProviderKind::Jira && state.jira_outbox.is_some();
         if supported && (!needs_overlay || provider.descriptor().capabilities.write_behind) {
             let scope = (route == ProviderRoute::Collection)
                 .then(|| provider_binding_fingerprint(read.connection(), &token))

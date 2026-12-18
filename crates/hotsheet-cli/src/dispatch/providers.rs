@@ -18,6 +18,7 @@ use hotsheet_ticketing::{
     ProviderDescriptor, ProviderDraft, ProviderPatch, ProviderRegistry, TicketProvider,
     TicketQuery, TicketRef, copy_between, git_connection_id, move_between, ops,
 };
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use time::OffsetDateTime;
 
 use crate::{
@@ -297,7 +298,7 @@ pub(crate) fn cmd_providers(path: &Path, json: bool) -> Result<()> {
         .descriptor();
     let mut descriptors = vec![(descriptor, false)];
     for connection in connections {
-        if connection.provider != "git" {
+        if connection.is_external_provider() {
             descriptors.push((
                 hotsheet_extsync::descriptor(&connection)?,
                 connection.disabled,
@@ -323,7 +324,7 @@ fn cmd_linked_providers(cwd: &Path, json: bool) -> Result<()> {
     let mut descriptors = Vec::with_capacity(checkout.sources.len());
     for source in &checkout.sources {
         let is_default = checkout.default_source.as_deref() == Some(source.connection_id.as_str());
-        if source.provider == "git" {
+        if source.is_native_store() {
             let store = FsStore::open_without_maintenance(&source.locator)?;
             let descriptor = GitProvider::new(source.connection_id.clone(), store)
                 .with_default(is_default)
@@ -529,11 +530,11 @@ pub(crate) fn cmd_github_connect(path: &Path, args: GithubConnectArgs) -> Result
     let connections = registry.load()?;
     let existing = match id.as_deref() {
         Some(id) => connections.iter().find(|item| item.id == id),
-        None => connections
-            .iter()
-            .find(|item| item.provider == "github" && item.locator.eq_ignore_ascii_case(locator)),
+        None => connections.iter().find(|item| {
+            item.is_provider(ProviderKind::GitHub) && item.locator.eq_ignore_ascii_case(locator)
+        }),
     };
-    if existing.is_some_and(|item| item.provider != "github") {
+    if existing.is_some_and(|item| !item.is_provider(ProviderKind::GitHub)) {
         bail!("connection id is already used by another provider");
     }
     if existing.is_some_and(|item| !item.locator.eq_ignore_ascii_case(locator)) {
@@ -803,7 +804,7 @@ pub(crate) fn cmd_provider_attach(
     if !provider.descriptor().capabilities.attachments {
         bail!(
             "provider connection '{connection}' does not support attachments{}",
-            if provider.descriptor().provider == "github" {
+            if provider.descriptor().is_provider(ProviderKind::GitHub) {
                 "; configure an assets repository with `github-connect --attachment-repo OWNER/REPO`"
             } else {
                 ""
@@ -1339,7 +1340,7 @@ pub(crate) fn cmd_provider_advisory_claim(
     if !checkout
         .sources
         .iter()
-        .any(|source| source.connection_id == connection && source.provider == "jira")
+        .any(|source| source.connection_id == connection && source.is_provider(ProviderKind::Jira))
     {
         bail!(
             "Jira source '{connection}' is not linked to checkout '{}'",
@@ -1650,7 +1651,9 @@ pub(crate) fn cmd_account(cmd: AccountCmd, path: &Path) -> Result<()> {
             let missing = accounts::list_accounts(&connections, &checkouts, &credentials)
                 .into_iter()
                 .filter(|account| {
-                    account.provider == "github" && account.managed && account.identity.is_none()
+                    account.is_provider(ProviderKind::GitHub)
+                        && account.managed
+                        && account.identity.is_none()
                 })
                 .filter(|account| {
                     after

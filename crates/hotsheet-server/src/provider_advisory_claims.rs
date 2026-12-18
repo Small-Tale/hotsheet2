@@ -11,6 +11,7 @@ use hotsheet_ticketing::advisory_claim::{
 };
 use hotsheet_ticketing::advisory_claim_ledger::{ClaimLedgerError, ClaimReplayState, now_epoch};
 use hotsheet_ticketing::{ProviderError, TicketRef};
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
@@ -84,7 +85,7 @@ fn source(
     ApiError,
 > {
     let linked = checkout_source_for_create(state, checkout, Some(connection_id))?;
-    if linked.connection_id != connection_id || linked.provider != "jira" {
+    if linked.connection_id != connection_id || !linked.is_provider(ProviderKind::Jira) {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "advisory claim source is not a linked Jira connection",
@@ -205,7 +206,7 @@ pub fn replay_pending_once(
             &entry.project_scope,
             Some(&entry.event.ticket.connection_id),
         );
-        if !matches!(linked, Ok(ref source) if source.connection_id == entry.event.ticket.connection_id && source.provider == "jira")
+        if !matches!(linked, Ok(ref source) if source.connection_id == entry.event.ticket.connection_id && source.is_provider(ProviderKind::Jira))
         {
             if entry.state == ClaimReplayState::Queued {
                 ledger
@@ -303,7 +304,7 @@ pub(crate) fn safe_claim_worker(
 ) -> Option<String> {
     let selected = state.checkout_registry.resolve(checkout).ok()?;
     let link = selected.source(connection_id)?;
-    if link.provider != "jira" || native_id.is_empty() {
+    if !link.is_provider(ProviderKind::Jira) || native_id.is_empty() {
         return None;
     }
     let registry = state.provider_config();

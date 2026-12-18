@@ -17,6 +17,7 @@
 
 use crate::checkouts::Checkout;
 use crate::git::GitError;
+use crate::provider_kind::ProviderIdentity;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -382,7 +383,7 @@ pub fn report(checkout: &Checkout) -> RepositorySizeReport {
     let (code, code_toplevel) = measure(RepositoryKind::Code, label, &root, None);
     let mut entries = vec![code];
     for source in &checkout.sources {
-        let mut entry = if source.provider == "git" {
+        let mut entry = if source.is_native_store() {
             let path = PathBuf::from(&source.locator);
             measure(
                 RepositoryKind::TicketStore,

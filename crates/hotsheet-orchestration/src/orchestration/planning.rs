@@ -8,6 +8,7 @@
 //! until a person starts orchestration.
 use std::collections::BTreeMap;
 
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::orchestration::{
     AdmissionRequest, AuditOutcome, AuditRecord, CapacityState, NewHostedSession, PlannerFacts,
@@ -321,7 +322,7 @@ impl OrchestrationRuntime {
                 for source in owner
                     .sources
                     .iter()
-                    .filter(|source| source.provider == "git")
+                    .filter(|source| source.is_native_store())
                 {
                     all.extend(open(&source.connection_id)?);
                 }
@@ -357,7 +358,7 @@ impl OrchestrationRuntime {
         if self.plan_goals(owner, None)?.1 > 0 {
             return Ok(());
         }
-        let Some(source) = owner.sources.iter().find(|source| source.provider == "git") else {
+        let Some(source) = owner.sources.iter().find(|source| source.is_native_store()) else {
             return Ok(());
         };
         let store = owner

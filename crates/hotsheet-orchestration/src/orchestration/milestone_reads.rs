@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::milestone_project::{self as project, ProjectMembers};
 use hotsheet_ticketing::milestone_rollup::counts_as_member;
@@ -225,7 +226,7 @@ impl OrchestrationRuntime {
         for source in checkout
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
         {
             match checkout
                 .verified_git_source(&source.connection_id)

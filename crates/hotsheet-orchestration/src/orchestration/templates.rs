@@ -16,6 +16,7 @@
 //! even after a crash, creates no second goal and starts no second planner.
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::actor::MutationActor;
 use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
@@ -1018,7 +1019,7 @@ impl OrchestrationRuntime {
         for source in owner
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
         {
             let Ok(store) = owner.verified_git_source(&source.connection_id) else {
                 readable = false;
@@ -1697,7 +1698,7 @@ impl OrchestrationRuntime {
             let source = owner
                 .sources
                 .iter()
-                .find(|source| source.provider == "git")
+                .find(|source| source.is_native_store())
                 .ok_or(OrchestrationError::TargetOperation(
                     hotsheet_ticketing::orchestration::TargetOpError::LinksUnsupported,
                 ))?;

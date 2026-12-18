@@ -20,6 +20,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::actor::{MutationActor, RuleViolation};
+use crate::provider_kind::ProviderIdentity;
 
 /// A commit naming the ticket is not on any remote branch.
 pub const COMMIT_NOT_ON_REMOTE: &str = "commit_not_on_remote";
@@ -153,7 +154,7 @@ pub fn checkout_candidates(
         let linked = checkout
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
             .map(|source| source.locator.as_str())
             .chain(checkout.stores.iter().map(String::as_str))
             .any(|path| canonical(Path::new(path)) == store);

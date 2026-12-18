@@ -39,6 +39,7 @@ use sha2::{Digest, Sha256};
 use crate::advisory_claim::{AdvisoryClaimEvent, AdvisoryClaimProjection};
 use crate::checkout_order::{self, MergeKey};
 use crate::ops::{self, NewTicket, NoteMetadataInput, TicketPatch, TicketQuery, TimestampRange};
+use crate::provider_kind::{ProviderIdentity, ProviderKind};
 use crate::wire::{ApiAttachment, ApiTicket};
 use crate::{FsStore, OpError, StoreError};
 
@@ -58,10 +59,12 @@ impl TicketRef {
 /// Check identity when a provider accepts more than one spelling of a native id.
 pub fn canonical_native_id_matches(provider: &str, requested: &str, returned: &str) -> bool {
     // For numeric providers the issue number defines identity in its repository.
-    !matches!(provider, "github" | "gitlab")
-        || requested
-            .parse::<u64>()
-            .is_ok_and(|id| returned.parse::<u64>().ok() == Some(id))
+    !matches!(
+        ProviderKind::from_name(provider),
+        ProviderKind::GitHub | ProviderKind::GitLab
+    ) || requested
+        .parse::<u64>()
+        .is_ok_and(|id| returned.parse::<u64>().ok() == Some(id))
 }
 
 /// Verify resolved detail belongs to the requested source and native ticket.
@@ -376,7 +379,7 @@ impl ProviderConfigRegistry {
 pub(crate) fn require_ordinary_target(
     connection: &ProviderConnection,
 ) -> Result<(), ProviderError> {
-    if connection.provider == "github"
+    if connection.is_provider(ProviderKind::GitHub)
         && crate::github_endpoint::State::load(connection)?.is_some_and(|state| state.is_pending())
     {
         return Err(crate::github_endpoint::EndpointError::Pending.into());
@@ -395,8 +398,11 @@ fn guard_ordinary_connections(
         let next = incoming.iter_mut().find(|item| item.id == old.id);
         match next {
             Some(next) if *next == *old => {}
-            Some(next) if old.provider == "github" || next.provider == "github" => {
-                if old.provider == "github" {
+            Some(next)
+                if old.is_provider(ProviderKind::GitHub)
+                    || next.is_provider(ProviderKind::GitHub) =>
+            {
+                if old.is_provider(ProviderKind::GitHub) {
                     require_ordinary_target(old)?;
                 }
                 if old.provider != next.provider {
@@ -404,14 +410,14 @@ fn guard_ordinary_connections(
                 }
                 guard_ordinary(old, next)?;
             }
-            None if old.provider == "github" => require_ordinary_target(old)?,
+            None if old.is_provider(ProviderKind::GitHub) => require_ordinary_target(old)?,
             _ => {}
         }
     }
     for next in incoming {
         // Raw legacy creation remains unmarked, even for incomplete old metadata shapes.
         // Reserved authority can only be created through the typed endpoint owner.
-        if next.provider == "github"
+        if next.is_provider(ProviderKind::GitHub)
             && !before.iter().any(|old| old.id == next.id)
             && next.settings.get("github_endpoint").is_some()
         {
@@ -489,6 +495,12 @@ fn validate_connections(connections: &[ProviderConnection]) -> Result<(), Provid
 /// Structured feature discovery. A client must not infer support from provider id.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderCapabilities {
+    /// Hot Sheet's own Markdown/Git ticket store (HS2-ADTBCY): local files the host reads
+    /// and writes directly, with leases, store identity, and repository maintenance. Every
+    /// connection-backed provider, built in or installed, reports false. Clients branch on
+    /// this instead of the provider id.
+    #[serde(default)]
+    pub native_store: bool,
     pub create: bool,
     pub update: bool,
     pub close: bool,
@@ -578,6 +590,7 @@ pub struct AiFeedbackRecord {
 impl ProviderCapabilities {
     pub fn git() -> Self {
         Self {
+            native_store: true,
             create: true,
             update: true,
             close: true,
@@ -3278,7 +3291,9 @@ fn copy_locked(
         let bytes = source_provider.attachment_bytes(&source_native_id, &attachment.id)?;
         // Git can replay an existing ULID, but providers such as Jira expose
         // numeric attachment IDs. Keep the source lookup under its original ID.
-        if destination_descriptor.provider == "git" && Ulid::from_string(&attachment.id).is_err() {
+        if destination_descriptor.provider.is_native_store()
+            && Ulid::from_string(&attachment.id).is_err()
+        {
             attachment.id = transfer_ulid(
                 operation_id,
                 &format!("attachment:{destination_connection}:{}", attachment.id),

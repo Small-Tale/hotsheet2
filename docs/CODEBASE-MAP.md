@@ -260,6 +260,11 @@ The numbered requirements docs (source of truth for behavior; status in
   `crates/hotsheet-plugin-host/src/ticket_source_provider.rs` resolves and validates
   the canonical ID while the transfer retains the entered source in provenance
   (HS2-W5ZBNH).
+  `crates/hotsheet-ticketing/src/provider_kind.rs` owns `ProviderKind` and the
+  `ProviderIdentity` trait every provider-carrying record implements; production code
+  never compares a `provider` string to a name, pinned by
+  `crates/hotsheet-ticketing/tests/provider_kind_policy.rs`. Clients read
+  `ProviderCapabilities.native_store` instead of the provider id (HS2-ADTBCY).
 
 - [17-ticket-file-format.md](17-ticket-file-format.md) — Ticket File Format — canonical field schema
 - [19-format-compatibility.md](19-format-compatibility.md) — Format and rollout compatibility

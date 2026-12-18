@@ -15,6 +15,7 @@ use hotsheet_coordination::{
     Assignment, CoordinationError, Coordinator, NextPlanEntry, PlanEvent, StrategyPolicy,
 };
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::ProviderIdentity;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -246,7 +247,7 @@ fn resolve_source(
                 let git: Vec<_> = checkout
                     .sources
                     .iter()
-                    .filter(|s| s.provider == "git")
+                    .filter(|s| s.is_native_store())
                     .collect();
                 (git.len() == 1).then(|| git[0].connection_id.clone())
             })
@@ -261,7 +262,7 @@ fn resolve_source(
             "source is not linked to this checkout".into(),
         ))
     })?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         return Err(worker_error(CoordinationError::UnsupportedSource(
             "worker coordination is unavailable for this source".into(),
         )));
@@ -319,7 +320,7 @@ fn revalidate_now(
         || current.root != original.root
         || !current
             .source(source_id)
-            .is_some_and(|source| source.provider == "git" && source.locator == source_locator)
+            .is_some_and(|source| source.is_native_store() && source.locator == source_locator)
     {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
@@ -592,7 +593,7 @@ fn registered_coordinator(
             "source is not linked to this checkout".into(),
         ))
     })?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         return Err(worker_error(CoordinationError::UnsupportedSource(
             "worker planning is unavailable for this source".into(),
         )));
@@ -699,7 +700,7 @@ fn speculation_scope(
                 let git: Vec<_> = checkout
                     .sources
                     .iter()
-                    .filter(|s| s.provider == "git")
+                    .filter(|s| s.is_native_store())
                     .collect();
                 (git.len() == 1).then(|| git[0].connection_id.clone())
             })
@@ -716,7 +717,7 @@ fn speculation_scope(
             "source is not linked to this checkout",
         )
     })?;
-    if source.provider != "git" {
+    if source.is_external_provider() {
         return Err(ApiError::new(
             StatusCode::NOT_IMPLEMENTED,
             "provisional readiness is unavailable for this source",

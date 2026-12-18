@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 
 use hotsheet_model::Ulid;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{FsStore, SortKey, StoreMetadata, TicketQuery, ops};
 
 use crate::{
@@ -47,7 +48,7 @@ fn queue_consolidation(store: &Path, project: &Path, announce: bool) -> Result<(
             .or_else(|| (checkout.sources.len() == 1).then(|| &checkout.sources[0]))
     });
     let outcome = if let (Some(checkout), Some(source)) = (&checkout, selected) {
-        if source.provider == "git" {
+        if source.is_native_store() {
             let source_store = checkout.verified_git_source(&source.connection_id)?;
             Some(hotsheet_plugins::rulesync_consolidation::ensure_ticket(
                 &source_store,
@@ -1301,7 +1302,7 @@ pub(crate) fn cmd_launch(
         .resolve(project.to_string_lossy().as_ref())?
         .sources
         .into_iter()
-        .filter(|source| source.provider == "git")
+        .filter(|source| source.is_native_store())
         .map(|source| source.locator)
         .collect::<Vec<_>>();
     // The session's worker id: the instructions tell the AI to claim with it, and its claims
@@ -1341,7 +1342,7 @@ pub(crate) fn cmd_launch(
         for source in checkout
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
         {
             let Ok(store) = FsStore::open(&source.locator) else {
                 continue;

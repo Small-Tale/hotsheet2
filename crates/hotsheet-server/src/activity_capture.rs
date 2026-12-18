@@ -5,6 +5,7 @@ use crate::events::ChangeEvent;
 use crate::{AppState, multistore};
 use hotsheet_model::Timestamp;
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{FsStore, GitProvider, Settings};
 
 impl AppState {
@@ -55,7 +56,7 @@ impl AppState {
                 let canonical_store = hotsheet_sync::paths::canonicalize(store.root())
                     .unwrap_or_else(|_| store.root().to_path_buf());
                 let linked = checkout.sources.iter().any(|source| {
-                    source.provider == "git"
+                    source.is_native_store()
                         && hotsheet_sync::paths::canonicalize(std::path::Path::new(&source.locator))
                             .unwrap_or_else(|_| source.locator.clone().into())
                             == canonical_store

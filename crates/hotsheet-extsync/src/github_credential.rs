@@ -21,6 +21,7 @@ use hotsheet_ticketing::{
         validate_bundle_origin,
     },
 };
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde_json::{Value, json};
 
 use crate::{GitHubDeviceClient, GitHubDeviceError, GitHubTokenBundle, credential_reference};
@@ -118,7 +119,7 @@ impl<'a, S: SecretStore> ConnectionRead<'a, S> {
         connection: &ProviderConnection,
         keys: &'a KeyRegistry<S>,
     ) -> Result<Self, GitHubCredentialError> {
-        let proof = if connection.provider == "github" {
+        let proof = if connection.is_provider(ProviderKind::GitHub) {
             Some(EndpointRegistry::new(registry).capture_read(connection)?)
         } else {
             None
@@ -198,12 +199,12 @@ fn connection_token_with<S: SecretStore>(
     let connection = read.connection();
     let reference = credential_reference(connection)?;
     if let Some(expected) = required_web_origin {
-        if connection.provider != "github" {
+        if !connection.is_provider(ProviderKind::GitHub) {
             return Err(EndpointError::Conflict.into());
         }
         require_labeled_origin(read.keys, reference, expected)?;
     }
-    if connection.provider != "github" {
+    if !connection.is_provider(ProviderKind::GitHub) {
         // HS2-77WFZ4: a pasted key (Jira, GitLab) resolves as a static reference.
         let key = resolve_registry_key(
             read.keys,

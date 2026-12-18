@@ -7,6 +7,7 @@
 //! half passes the gate, keeps this machine's record of what it asked for, and never
 //! stops a session the host does not confirm as safe unless a person says so.
 use hotsheet_sync::secret::SecretString;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::actor::{ActorRole, MutationActor};
 use hotsheet_ticketing::ops;
 use hotsheet_ticketing::orchestration::{
@@ -131,7 +132,7 @@ pub fn setup_store(checkout: &Checkout, serving_store: Option<&Path>) -> Option<
     checkout
         .sources
         .iter()
-        .find(|source| source.provider == "git")
+        .find(|source| source.is_native_store())
         .map(|source| PathBuf::from(&source.locator))
         .or_else(|| serving_store.map(Path::to_path_buf))
 }
@@ -1162,7 +1163,7 @@ impl OrchestrationRuntime {
         for source in checkout
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
         {
             let store = checkout.verified_git_source(&source.connection_id).ok()?;
             let claimed = ops::query(
@@ -1706,7 +1707,7 @@ impl OrchestrationRuntime {
         checkout
             .sources
             .iter()
-            .filter(|source| source.provider == "git")
+            .filter(|source| source.is_native_store())
             .find_map(|source| {
                 let store = checkout.verified_git_source(&source.connection_id).ok()?;
                 ops::resolve(&store, native_id)

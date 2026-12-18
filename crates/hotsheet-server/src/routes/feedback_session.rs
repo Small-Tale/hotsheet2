@@ -12,6 +12,7 @@ use axum::http::StatusCode;
 use hotsheet_aitools::session_push::PushMessage;
 use hotsheet_model::{AttachmentActorRole, NoteKind, Status, Ticket, Ulid};
 use hotsheet_sync::LockExt;
+use hotsheet_ticketing::ProviderIdentity;
 use hotsheet_ticketing::{ApiNote, ApiTicket, checkouts::Checkout, ops};
 use serde::{Deserialize, Serialize};
 
@@ -908,7 +909,7 @@ pub(crate) async fn choose_feedback_session(
     let human_note = |kind: NoteKind, role: Option<AttachmentActorRole>| {
         kind == NoteKind::Regular && role == Some(AttachmentActorRole::Human)
     };
-    let (slug, response, record) = if source.provider == "git" {
+    let (slug, response, record) = if source.is_native_store() {
         let entry = state
             .hosted_source(&source)
             .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "ticket source is not hosted"))?;

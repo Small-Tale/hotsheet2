@@ -10,6 +10,7 @@ use hotsheet_ticketing::github_endpoint::{
     Observation, OperationState, Request, State,
 };
 use hotsheet_ticketing::{ProviderConfigRegistry, ProviderConnection, ProviderError};
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 
 use crate::updated_connections;
 
@@ -116,7 +117,7 @@ pub fn connect_github_source(
     intent: Intent,
     observation: &Observation,
 ) -> Result<ProviderConnection, ConnectSourceError> {
-    if connection.provider != "github" {
+    if !connection.is_provider(ProviderKind::GitHub) {
         return Err(EndpointError::Invalid.into());
     }
     let connections = providers.load()?;
@@ -125,14 +126,14 @@ pub fn connect_github_source(
         ConnectMode::Reconnect => {
             let match_row = if connection.id.trim().is_empty() {
                 connections.iter().find(|row| {
-                    row.provider == "github"
+                    row.is_provider(ProviderKind::GitHub)
                         && row.locator.eq_ignore_ascii_case(&connection.locator)
                 })
             } else {
                 connections.iter().find(|row| row.id == connection.id)
             };
             if let Some(row) = match_row
-                && (row.provider != "github"
+                && (!row.is_provider(ProviderKind::GitHub)
                     || !row.locator.eq_ignore_ascii_case(&connection.locator))
             {
                 return Err(EndpointError::Conflict.into());
@@ -314,7 +315,7 @@ pub fn connect_source(
 /// re-running the same headless command never resets a chosen label (HS2-W95F5Z).
 fn keep_up_next_label(connection: &mut ProviderConnection, existing: &ProviderConnection) {
     let key = crate::jira::up_next::UP_NEXT_LABEL_SETTING;
-    if connection.provider != "jira" || connection.settings.get(key).is_some() {
+    if !connection.is_provider(ProviderKind::Jira) || connection.settings.get(key).is_some() {
         return;
     }
     if let (Some(label), Some(settings)) = (
@@ -327,11 +328,11 @@ fn keep_up_next_label(connection: &mut ProviderConnection, existing: &ProviderCo
 
 /// The name the client's setup form gives a new source of `provider`.
 pub fn default_source_name(provider: &str) -> Option<&'static str> {
-    match provider {
-        "github" => Some("GitHub Issues"),
-        "gitlab" => Some("GitLab Issues"),
-        "jira" => Some("Jira Cloud"),
-        _ => None,
+    match ProviderKind::from_name(provider) {
+        ProviderKind::GitHub => Some("GitHub Issues"),
+        ProviderKind::GitLab => Some("GitLab Issues"),
+        ProviderKind::Jira => Some("Jira Cloud"),
+        ProviderKind::Git | ProviderKind::Other => None,
     }
 }
 

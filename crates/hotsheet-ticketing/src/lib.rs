@@ -72,6 +72,7 @@ pub mod project_gitignore;
 pub mod project_time_zone;
 pub mod provider;
 pub mod provider_auth_profiles;
+pub mod provider_kind;
 pub mod provider_outbox;
 pub mod provider_trash;
 pub mod provider_usage;
@@ -145,6 +146,7 @@ pub use provider::{
     provider_migration_ledger_path, provider_text_matches, store_config_key, timestamp_in_range,
     unbounded_query,
 };
+pub use provider_kind::{ProviderIdentity, ProviderKind};
 pub use provider_trash::{
     ProviderPurgeOutcome, ProviderTrashPurge, RetainedTrashTicket, purge_provider_trash,
 };
