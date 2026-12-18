@@ -138,13 +138,14 @@ export function TerminalMemorySettings({ limits, deviceDefaults, readError, save
             )}
           />
         </Grid>
+        {/* Block copy keeps the item inset, so the message starts on the heading's text edge (HS2-R9EDXN). */}
         {readError ? (
-          <Text variant="span" tone="danger" size="compact" role="alert">
+          <Text tone="danger" size="compact" role="alert">
             {readError}
           </Text>
         ) : null}
         {saveError ? (
-          <Text variant="span" tone="danger" size="compact">
+          <Text tone="danger" size="compact">
             {saveError}
           </Text>
         ) : null}

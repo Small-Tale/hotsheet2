@@ -329,9 +329,10 @@ export function NotificationSettings({
             </Text>
           )}
         </List>
-        {/* HS2-1K6122: a change's outcome is a toast; only a failure stays here as its record. */}
+        {/* HS2-1K6122: a change's outcome is a toast; only a failure stays here as its record. Block copy
+            keeps the item inset, so it starts on the heading's text edge (HS2-R9EDXN). */}
         {message ? (
-          <Text variant="span" tone="danger" size="compact" role="alert">
+          <Text tone="danger" size="compact" role="alert">
             {message}
           </Text>
         ) : null}

@@ -75,6 +75,7 @@ import {
 } from './server-event-fixtures';
 import { waitForSettledMotion } from './settled-motion';
 import { printThenEcho } from './terminal-fixture-command';
+import { expectOnTextEdge } from './text-edge-geometry';
 import { ticketsJson } from './ticket-page-fixture';
 import { editLongTitleThroughWrappingEditor } from './title-editor-geometry';
 
@@ -32532,6 +32533,25 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   });
   await page.locator('.app-toast-stack').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(toast).toHaveCount(0);
+  await test.step('HS2-R9EDXN the disk message sits on the section text edge, wide → 390 → wide', async () => {
+    const heading = section.getByRole('heading', { name: 'Host health disks' });
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['1440', 1440],
+        ['900', 900],
+        ['390', 390],
+        ['1440-return', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await diskMessage.scrollIntoViewIfNeeded();
+        await expectOnTextEdge(diskMessage, heading);
+        await page.screenshot({ path: test.info().outputPath(`hs2-r9edxn-host-disks-${scheme}-${label}.png`) });
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 820, height: 900 });
+  });
   await page.setViewportSize({ width: 390, height: 900 });
   await diskMessage.scrollIntoViewIfNeeded();
   await expect(diskMessage).toHaveText('settings are read-only');
@@ -32544,7 +32564,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   // Retrying accepts the write, clears the inline failure and updates the switch.
   await backupSwitch.uncheck();
   await expect(toast).toHaveText('Disk monitoring disabled.');
-  await expect(diskMessage).toBeEmpty();
+  await expect(diskMessage).toHaveCount(0);
   await expect(backupSwitch).not.toBeChecked();
   expect(requests.filter((request) => request.startsWith('PUT'))).toEqual([
     `PUT {"id":"${backup}","monitor":false}`,
@@ -32622,7 +32642,7 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   await forget.click();
   await expect(toast).toHaveText('Disk choice forgotten.');
   await expect(archiveRow).toHaveCount(0);
-  await expect(diskMessage).toBeEmpty();
+  await expect(diskMessage).toHaveCount(0);
   await expect(store).toBeDisabled();
   expect(requests.filter((request) => request.startsWith('DELETE'))).toEqual([
     `DELETE ?id=${encodeURIComponent(archive)}`,
@@ -42169,6 +42189,8 @@ test('HS2-FPJ3TC announces refused Trash applies and keeps their recovery reason
     await page.setViewportSize({ width, height: 900 });
     await expect(error).toBeVisible();
     await expect(input).toHaveJSProperty('value', '7');
+    // HS2-R9EDXN: the record starts on the section heading's text edge at every width.
+    await expectOnTextEdge(error, settings.getByRole('heading', { name: 'Trash retention' }));
     await page.screenshot({
       path: testInfo.outputPath(`hs2-fpj3tc-retention-refused-${label}.png`),
       animations: 'disabled',
@@ -42189,6 +42211,11 @@ test('HS2-FPJ3TC announces refused Trash applies and keeps their recovery reason
   await expect(toast).toHaveText(`Could not apply Trash retention. ${reason}`);
   await dismissToast();
   await expect(leave.locator('[data-role="trash-retention-save-error"]')).toHaveText(reason);
+  // HS2-R9EDXN: inside the leave dialog the record stays flush with the dialog's copy.
+  await expectOnTextEdge(
+    leave.locator('[data-role="trash-retention-save-error"]'),
+    leave.getByText('You changed Trash retention', { exact: false }),
+  );
   await expect(input).toHaveJSProperty('value', '9');
   await page.screenshot({
     path: testInfo.outputPath('hs2-fpj3tc-retention-leave-refused.png'),
@@ -42205,6 +42232,10 @@ test('HS2-FPJ3TC announces refused Trash applies and keeps their recovery reason
   await page.getByRole('button', { name: 'Lifecycle' }).click();
   await expect(settings.locator('[data-role="trash-retention-read-error"]')).toHaveText(
     'Could not load retention settings.',
+  );
+  await expectOnTextEdge(
+    settings.locator('[data-role="trash-retention-read-error"]'),
+    settings.getByRole('heading', { name: 'Trash retention' }),
   );
   await expect(toast).toHaveCount(0);
   expect(writes).toBe(4);

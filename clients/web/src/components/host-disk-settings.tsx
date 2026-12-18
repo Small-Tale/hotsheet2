@@ -102,9 +102,13 @@ export function HostDiskSettings({ disks, hostName, dialog, message = '' }: Host
             Add Disk…
           </Button>
         </Row>
-        <Text variant="span" tone="danger" size="compact" data-key="host-disk-settings-message">
-          {message}
-        </Text>
+        {/* Block copy keeps the item inset, so the message starts on the heading's text edge; it renders only
+            while there is a failure to record (HS2-R9EDXN). */}
+        {message ? (
+          <Text tone="danger" size="compact" data-key="host-disk-settings-message">
+            {message}
+          </Text>
+        ) : null}
       </List>
       <AddHostDiskDialog state={dialog} />
     </div>

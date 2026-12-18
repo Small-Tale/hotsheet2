@@ -52,11 +52,14 @@ export function TrashSettings({
 }) {
   const dirty = trashDraftIsDirty(days, draft),
     hint = dirty ? trashPurgeHint(draft?.purgeCount) : '';
-  const saveError = feedback.saveError ? (
-    <Text variant="span" tone="danger" size="compact" data-role="trash-retention-save-error">
-      {feedback.saveError}
-    </Text>
-  ) : null;
+  // The section line keeps the block item inset like its heading (HS2-R9EDXN); the leave dialog's copy is
+  // flush, so the record there is flush too.
+  const saveError = (flush: boolean) =>
+    feedback.saveError ? (
+      <Text tone="danger" size="compact" flush={flush} data-role="trash-retention-save-error">
+        {feedback.saveError}
+      </Text>
+    ) : null;
   return (
     <form
       data-component="trash-settings"
@@ -94,17 +97,18 @@ export function TrashSettings({
               {hint}
             </Text>
           ) : null}
+          {/* Block copy keeps the item inset, so these lines start on the heading's text edge (HS2-R9EDXN). */}
           {feedback.loading ? (
-            <Text variant="span" tone="quiet" size="compact" role="status">
+            <Text tone="quiet" size="compact" role="status">
               Loading…
             </Text>
           ) : null}
           {feedback.readError ? (
-            <Text variant="span" tone="danger" size="compact" role="status" data-role="trash-retention-read-error">
+            <Text tone="danger" size="compact" role="status" data-role="trash-retention-read-error">
               {feedback.readError}
             </Text>
           ) : null}
-          {draft?.leaving && dirty ? null : saveError}
+          {draft?.leaving && dirty ? null : saveError(false)}
         </List>
       </List>
       {draft?.leaving && dirty && (
@@ -134,7 +138,7 @@ export function TrashSettings({
                 did not apply it.
               </Text>
               {hint ? <Text flush>{hint}</Text> : null}
-              {saveError}
+              {saveError(true)}
             </List>
           </DialogSurface>
         </div>

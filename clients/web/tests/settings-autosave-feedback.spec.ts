@@ -4,6 +4,7 @@ import type { TerminalLimits } from '../src/api';
 import type { StandbySettingsView } from '../src/standby';
 import { openMockedProject } from './open-mocked-project';
 import { installTerminalFixture } from './terminal-feedback-fixture';
+import { expectOnTextEdge } from './text-edge-geometry';
 
 const wide = { width: 1440, height: 900 };
 const toast = (page: Page) => page.locator('.app-toast');
@@ -80,6 +81,32 @@ async function openSettings(page: Page, spec: (typeof settings)[number]): Promis
   return section;
 }
 
+/** HS2-R9EDXN: the inline message starts on the section heading's text edge, wide → 390 → wide. */
+async function textEdgeStep(page: Page, section: Locator, message: Locator, state: string) {
+  await test.step(`HS2-R9EDXN ${state} message sits on the section text edge, wide → 390 → wide`, async () => {
+    const heading = section.getByRole('heading').first();
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['1440', 1440],
+        ['900', 900],
+        ['390', 390],
+        ['1440-return', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await message.scrollIntoViewIfNeeded();
+        await expectOnTextEdge(message, heading);
+        await page.screenshot({
+          path: test.info().outputPath(`hs2-r9edxn-${state}-${scheme}-${label}.png`),
+          animations: 'disabled',
+        });
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize(wide);
+  });
+}
+
 async function captureWidths(
   page: Page,
   section: Locator,
@@ -143,6 +170,7 @@ for (const spec of settings) {
         },
         readError,
       );
+      await textEdgeStep(page, section, readError, 'unavailable');
       expect(writes).toEqual([]);
     } finally {
       releaseRead();
@@ -189,6 +217,7 @@ for (const spec of settings) {
       },
       saveError,
     );
+    await textEdgeStep(page, section, saveError, 'save-failed');
 
     await spec.choose(section);
     await expect(saveError).toHaveCount(0);

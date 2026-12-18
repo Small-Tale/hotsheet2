@@ -60,7 +60,8 @@ describe('TrashSettings', () => {
   it('HS2-FPJ3TC presents read states separately and keeps one apply reason inside the open leave dialog', () => {
     const reason = 'This project is read-only.';
     const loading = String(TrashSettings({ days: 30, feedback: { loading: true, saveError: reason } }));
-    expect(loading).toMatch(/role="status"[^>]*>Loading…<\/span>/);
+    // HS2-R9EDXN: section status lines are block copy, so they keep the heading's item inset.
+    expect(loading).toMatch(/<p[^>]*role="status"[^>]*>Loading…<\/p>/);
     expect(loading).toContain(reason);
     const dialog = String(
       TrashSettings({
