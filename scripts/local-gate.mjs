@@ -22,6 +22,7 @@ import { ciBrowserMatrix, gateBrowserCoverage, WORKFLOWS } from './browser-engin
 import { edgePreviewForRepo } from './gate-edge-plan.mjs';
 import { cargoGateOutputs } from './gate-cargo-output.mjs';
 import { platformCfgForRepo } from './platform-cfg.mjs';
+import { runOwnedStage } from './stage-lifetime.mjs';
 import { CORE_TARGETS, TAURI_TARGETS } from './platform-matrix.mjs';
 import { TARGET as windowsCfgTarget } from './windows-cfg-check.mjs';
 import {
@@ -231,11 +232,9 @@ function instrumentedRunner(stage, repo, report) {
     command = `export CARGO_TARGET_DIR=${quote(target)} CARGO_BUILD_BUILD_DIR=${quote(build)}\n${command}`;
   }
   // Interactive startup can export its own locator or fixture overrides. Clear them again.
-  return spawnSync('zsh', ['-ic', `unset HOTSHEET_STORE ${GATE_SCRUBBED_FIXTURE_OVERRIDES.join(' ')}\n${command}`], {
-    cwd: join(repo, stage.cwd),
-    stdio: 'inherit',
-    env,
-  });
+  // HS2-YHNT45, HS2-CTMGXP: the stage's whole cohort ends with this gate process, however it ends.
+  const script = `unset HOTSHEET_STORE ${GATE_SCRUBBED_FIXTURE_OVERRIDES.join(' ')}\n${command}`;
+  return runOwnedStage('zsh', ['-ic', script], { cwd: join(repo, stage.cwd), env });
 }
 
 function observedFiles(report, started, command) {

@@ -750,6 +750,21 @@ artifacts. The gate clears both before each stage and again after interactive sh
 and logs that it ignored them; browser stages use the checkout's own `npm run test:fixtures`
 build. Standalone Playwright runs outside the gate keep honoring both overrides (HS2-QQYP1J).
 
+A stage's whole process cohort ends with the gate process, however the gate ends (HS2-YHNT45,
+HS2-CTMGXP). The gate runs each stage's `zsh -ic` shell through `scripts/stage-lifetime.mjs`,
+which hands the gate's ordinary descriptors 0-2 to the stage unchanged, so interactive startup,
+the stage's own foreground process group and terminal Ctrl-C behave as before. Descriptor 3 of
+that owner is a lifetime pipe whose other end only the gate holds; the kernel closes it on SIGTERM,
+SIGKILL or a crash, which a handler inside the blocked gate could never observe. The owner then
+stops the cohort by ancestry only: it freezes its descendants top-down, adds members of process
+groups a descendant leads (including reparented orphans), sends TERM, and after a three-second
+grace KILLs what is left. It never signals its own process group (shared with the gate and its
+caller) and never looks processes up by name or port. The stage itself gets `/dev/null` as
+descriptor 3, so a background process it leaves behind cannot hold the gate's `spawnSync` open.
+The owner mirrors the stage's exit status or terminating signal, so stage outcomes, interrupted
+attempt records and receipts are unchanged; an interrupted gate keeps no stage or gate receipt.
+Windows keeps the direct launch; native Job Object ownership is a separate follow-up.
+
 For Cargo-consuming stages, including smoke and real fixture builds, the local
 gate binds the resolved target and intermediate build directories to the
 canonical Git worktree (HS2-XTEMXF). Cargo configuration and environment

@@ -322,6 +322,166 @@ test('HS2-QQYP1J gate stages never inherit explicit browser fixture binaries', R
   assert.equal(f.git('status', '--porcelain'), '');
 });
 
+// HS2-YHNT45, HS2-CTMGXP: a synthetic stage that leaves a TERM-resistant child in its group and a
+// child in a session of its own, records their pids and writes a late marker if it outlives the gate.
+const OWNED_STAGE_SOURCE = `
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const marks = process.env.HS2_CTMGXP_MARKS;
+if (process.env.HS2_CTMGXP_QUICK) process.exit(0);
+const hold = "process.on('SIGTERM', () => {}); setTimeout(() => {}, 30000);";
+const env = { PATH: process.env.PATH };
+const stubborn = spawn(process.execPath, ['-e', hold], { env, stdio: 'ignore' });
+const session = spawn(process.execPath, ['-e', hold], { env, stdio: 'ignore', detached: true });
+process.on('SIGTERM', () => {});
+setTimeout(() => {
+  const pids = { stage: process.pid, stubborn: stubborn.pid, session: session.pid };
+  writeFileSync(marks + '/pids.json', JSON.stringify(pids));
+}, 100);
+setTimeout(() => writeFileSync(marks + '/late-write', 'the stage outlived its gate'), 20000);
+setTimeout(() => process.exit(0), 21000);
+`;
+
+function processRows() {
+  const listed = spawnSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid='], { encoding: 'utf8' });
+  return new Map(
+    listed.stdout
+      .trim()
+      .split('\n')
+      .map((line) => line.trim().split(/\s+/).map(Number))
+      .map(([pid, ppid, pgid]) => [pid, { ppid, pgid }]),
+  );
+}
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+async function waitFor(predicate, timeoutMs, what) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) assert.fail(`timed out waiting for ${what()}`);
+    await new Promise((done) => setTimeout(done, 25));
+  }
+}
+
+/** Stage and gate receipts both carry an input `key`; timing records do not. */
+function gateReceiptFiles(repo) {
+  const cache = join(repo, '.git/hotsheet-local-gate');
+  if (!existsSync(cache)) return [];
+  return readdirSync(cache, { recursive: true })
+    .map(String)
+    .filter((name) => name.endsWith('.json'))
+    .filter((name) => {
+      try {
+        return 'key' in JSON.parse(readFileSync(join(cache, name), 'utf8'));
+      } catch {
+        return false;
+      }
+    });
+}
+
+function ownedStageGate(t, { quick = false } = {}) {
+  const f = fixture(t);
+  const marks = mkdtempSync(join(tmpdir(), 'hs2-ctmgxp-marks-'));
+  const zshStartupDir = mkdtempSync(join(tmpdir(), 'hs2-ctmgxp-zsh-'));
+  t.after(() => rmSync(marks, { recursive: true, force: true }));
+  t.after(() => rmSync(zshStartupDir, { recursive: true, force: true }));
+  writeFileSync(join(zshStartupDir, '.zshrc'), '');
+  f.put('scripts/owned-stage.mjs', OWNED_STAGE_SOURCE);
+  f.put(
+    'scripts/gate-smoke.json',
+    JSON.stringify({ stages: [{ cwd: '.', command: 'node scripts/owned-stage.mjs', reason: 'own the stage cohort' }] }),
+  );
+  f.git('add', '--', 'scripts/owned-stage.mjs', 'scripts/gate-smoke.json');
+  f.git('commit', '--quiet', '-m', 'synthetic owned stage');
+  const source = `
+    import { runGate } from ${JSON.stringify(new URL('./local-gate.mjs', import.meta.url).href)};
+    process.exitCode = runGate({ repo: process.argv[1], smoke: true, cargoOutputs: null, versions: [['fixture', '1']],
+      log: () => {} });
+  `;
+  const gate = spawn(process.execPath, ['--input-type=module', '-e', source, f.repo], {
+    cwd: f.repo,
+    env: {
+      ...withoutGitRepositoryEnv(process.env),
+      ZDOTDIR: zshStartupDir,
+      HS2_CTMGXP_MARKS: marks,
+      ...(quick ? { HS2_CTMGXP_QUICK: '1' } : {}),
+    },
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  gate.stderr.on('data', (chunk) => (stderr += chunk));
+  const exited = new Promise((done) => gate.once('exit', (code, signal) => done({ code, signal })));
+  return { f, marks, gate, exited, stderr: () => stderr };
+}
+
+for (const signal of ['SIGKILL', 'SIGTERM']) {
+  test(
+    `HS2-CTMGXP gate-only ${signal} stops the whole stage cohort and keeps no receipt (HS2-YHNT45)`,
+    { ...ROOT_TEST_OPTIONS, skip: process.platform === 'win32' },
+    async (t) => {
+      const { f, marks, gate, exited, stderr } = ownedStageGate(t);
+      const owned = [];
+      t.after(() => {
+        for (const pid of owned) if (isAlive(pid)) process.kill(pid, 'SIGKILL');
+      });
+      // An unrelated process outside the gate's tree must survive.
+      const sentinel = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+        env: withoutGitRepositoryEnv(process.env),
+        stdio: 'ignore',
+        detached: true,
+      });
+      t.after(() => isAlive(sentinel.pid) && process.kill(sentinel.pid, 'SIGKILL'));
+      const pidsPath = join(marks, 'pids.json');
+      await waitFor(() => existsSync(pidsPath), 60_000, () => `the stage to start\n${stderr()}`);
+      const pids = JSON.parse(readFileSync(pidsPath, 'utf8'));
+      owned.push(pids.stage, pids.stubborn, pids.session);
+
+      // Verify the exact chain gate -> owner -> zsh -> stage before signalling only the gate.
+      const rows = processRows();
+      const chain = [];
+      for (let pid = rows.get(pids.stage)?.ppid; pid !== gate.pid; pid = rows.get(pid)?.ppid) {
+        assert.ok(pid > 1 && rows.has(pid), 'the stage descends from the gate');
+        chain.push(pid);
+      }
+      // Zsh may exec the final stage command in place of its shell, so the owner can be the only link.
+      const owner = chain.at(-1);
+      const ownerCommand = spawnSync('ps', ['-o', 'command=', '-p', String(owner)], { encoding: 'utf8' }).stdout;
+      assert.match(ownerCommand, /stage-lifetime\.mjs -- zsh -ic/, 'the gate runs its stage through the owner');
+      owned.push(...chain);
+      assert.equal(rows.get(pids.stubborn).ppid, pids.stage);
+      assert.equal(rows.get(pids.session).pgid, pids.session, 'the session child leads its own group');
+
+      gate.kill(signal);
+      assert.deepEqual(await exited, { code: null, signal });
+      await waitFor(
+        () => owned.every((pid) => !isAlive(pid)),
+        15_000,
+        () => `every owned stage process to stop: ${owned.filter(isAlive)}`,
+      );
+      assert.ok(isAlive(sentinel.pid), 'the unrelated sentinel survived');
+      assert.equal(existsSync(join(marks, 'late-write')), false, 'a stage process wrote after its gate ended');
+      assert.deepEqual(gateReceiptFiles(f.repo), [], 'an interrupted gate kept a stage or gate receipt');
+    },
+  );
+}
+
+test(
+  'HS2-CTMGXP an owned stage completes normally with its stage and gate receipts',
+  { ...ROOT_TEST_OPTIONS, skip: process.platform === 'win32' },
+  async (t) => {
+    const { f, exited, stderr } = ownedStageGate(t, { quick: true });
+    assert.deepEqual(await exited, { code: 0, signal: null }, stderr());
+    assert.ok(gateReceiptFiles(f.repo).length >= 2, 'stage and gate receipts');
+  },
+);
+
 function cargoOutputFixture(t) {
   const first = fixture(t);
   first.put('scripts/gate-smoke.json', JSON.stringify({
