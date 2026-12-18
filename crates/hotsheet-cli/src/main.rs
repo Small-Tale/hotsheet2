@@ -20,7 +20,7 @@ use dispatch::notify::NotifyCmd;
 use dispatch::orchestration::OrchestrationArgs;
 use dispatch::providers::{
     AccountCmd, FeedbackSynthesisCmd, GithubConnectArgs, GithubRecoverArgs,
-    InstalledProviderAttachArgs, KeyCmd, ProviderConnectArgs,
+    InstalledProviderAttachArgs, JiraSignInArgs, KeyCmd, ProviderConnectArgs,
 };
 use dispatch::remotes::RemoteArgs;
 use dispatch::server::{CertCmd, CiCmd, CommandsCmd, LifecycleCmd, NotificationsCmd, TerminalCmd};
@@ -201,6 +201,11 @@ enum Cmd {
         #[arg(long, default_value = "https://github.com")]
         web_base: String,
     },
+    /// Sign in to Jira Cloud with Atlassian OAuth 2.0 (3LO) instead of a pasted API token.
+    /// Prints the authorization URL, reads the redirect URL (or code) from standard input and
+    /// prints the credential reference for `provider-connect jira`.
+    #[command(display_order = root_help::PROVIDERS)]
+    JiraSignIn(JiraSignInArgs),
     /// Create or update a GitHub Issues connection in this ticket store, safely repeatable.
     #[command(display_order = root_help::PROVIDERS)]
     GithubConnect(GithubConnectArgs),

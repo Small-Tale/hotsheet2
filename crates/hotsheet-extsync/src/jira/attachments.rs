@@ -26,7 +26,6 @@ use serde_json::Value;
 
 use super::{HttpResponse, JiraProvider, validate_key};
 use crate::attachment_crop;
-use crate::common::basic_credentials;
 use crate::github::{RawBody, multipart_file_body};
 use crate::github_attachments::valid_attachment_id;
 
@@ -186,9 +185,8 @@ impl JiraProvider {
         url: &str,
         body: Option<RawBody<'_>>,
     ) -> Result<Vec<u8>, ProviderError> {
-        let credentials = basic_credentials(&self.config.email, self.config.token.expose());
         let headers = [
-            ("Authorization", format!("Basic {credentials}")),
+            ("Authorization", self.authorization()),
             ("Accept", "application/json".into()),
             ("User-Agent", "hotsheet2".into()),
             // Jira rejects multipart writes without this XSRF opt-out.
@@ -701,6 +699,7 @@ mod tests {
                 project_key: "ENG".into(),
                 base_url: "https://jira.test".into(),
                 email: "dev@example.com".into(),
+                api_root: None,
                 token: "token".into(),
                 default: false,
                 up_next_label: "up-next".into(),
@@ -1226,6 +1225,7 @@ mod tests {
             project_key: env("HOTSHEET_JIRA_LIVE_PROJECT"),
             base_url: env("HOTSHEET_JIRA_LIVE_BASE_URL"),
             email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
+            api_root: None,
             token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
             default: false,
             up_next_label: "up-next".into(),

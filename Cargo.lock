@@ -1249,6 +1249,7 @@ name = "hotsheet-extsync"
 version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
+ "getrandom 0.3.4",
  "hotsheet-http",
  "hotsheet-model",
  "hotsheet-plugin-host",

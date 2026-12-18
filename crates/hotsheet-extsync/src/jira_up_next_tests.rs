@@ -13,6 +13,7 @@ fn labeled(fake: &Arc<FakeJira>, label: &str) -> JiraProvider {
             project_key: "ENG".into(),
             base_url: "https://jira.test".into(),
             email: "synthetic@example.com".into(),
+            api_root: None,
             token: "fixture-token".into(),
             default: false,
             up_next_label: label.into(),

@@ -149,6 +149,7 @@ impl Cmd {
             | Reprice { .. } => Group::Tickets,
             Providers { .. }
             | GithubSignIn { .. }
+            | JiraSignIn(_)
             | GithubConnect(_)
             | GithubRecover(_)
             | GithubWebhookSetup { .. }

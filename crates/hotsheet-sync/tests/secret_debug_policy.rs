@@ -187,6 +187,18 @@ const NOT_SECRET: &[(&str, &str, &str, &str)] = &[
         "clap flag naming an OS credential-store reference, not the secret (HS2-N1JXBZ)",
     ),
     (
+        "hotsheet-cli/src/dispatch/providers.rs",
+        "JiraSignInArgs",
+        "credential",
+        "clap flag naming the OS credential-store reference to store under, not the secret (HS2-HP35HT)",
+    ),
+    (
+        "hotsheet-extsync/src/jira_oauth_tests.rs",
+        "Recorded",
+        "authorization",
+        "test fake recording a synthetic header it must assert on (HS2-HP35HT)",
+    ),
+    (
         "hotsheet-sync/src/secret.rs",
         "Plain",
         "token",

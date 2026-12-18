@@ -642,6 +642,7 @@ mod tests {
             project_key: "HS".into(),
             base_url: "https://jira.example.test".into(),
             email: "hs@example.test".into(),
+            api_root: None,
             token: "jira_synthetic".into(),
             default: false,
             up_next_label: "up-next".into(),

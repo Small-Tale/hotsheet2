@@ -18734,6 +18734,121 @@ fn provider_connect_creates_a_jira_source_and_fills_site_and_email_from_its_acco
     .stderr(predicate::str::contains("--api-base applies to GitLab"));
 }
 
+/// HS2-HP35HT: a `jira-sign-in` credential connects headlessly without an email, records
+/// its site and cloud id, and reads through the (fake) Atlassian API gateway with a bearer
+/// access token. The bundle is a synthetic persisted grant injected through the explicit
+/// key override, so the test never touches the OS keychain or a real Atlassian app.
+#[test]
+fn hs2_hp35ht_provider_connect_uses_a_jira_sign_in_through_the_api_gateway() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (gateway, requests) = fake_provider_api(r#"{"issues":[],"isLast":true}"#);
+    let cloud = "11111111-2222-3333-4444-555555555555";
+    let site = "https://synthetic.atlassian.example";
+    let bundle = serde_json::json!({
+        "kind": "jira_oauth",
+        "client_id": "synthetic-client-id",
+        "redirect_uri": "https://hotsheet.example/callback",
+        "auth_base": gateway.as_str(),
+        "api_base": gateway.as_str(),
+        "site": site,
+        "cloud_id": cloud,
+        "refresh_token": "synthetic-refresh",
+        "access_token": "synthetic-access",
+        "expires_at": 4_102_444_800_i64
+    })
+    .to_string();
+    let run = |args: &[&str]| {
+        let mut cmd = hs(dir.path());
+        cmd.env("HOTSHEET_HOME", home.path())
+            .env("HOTSHEET_API_KEY_CLI_JIRA_OAUTH", &bundle)
+            .args(args);
+        cmd
+    };
+    run(&["init"]).assert().success();
+    run(&[
+        "provider-connect",
+        "jira",
+        "APP",
+        "--credential",
+        "cli-jira-oauth",
+        "--email",
+        "dev@example.com",
+    ])
+    .assert()
+    .failure()
+    .stderr(predicate::str::contains(
+        "--email applies to pasted Jira API tokens",
+    ));
+    run(&[
+        "provider-connect",
+        "jira",
+        "APP",
+        "--credential",
+        "cli-jira-oauth",
+        "--site",
+        "https://elsewhere.atlassian.example",
+    ])
+    .assert()
+    .failure()
+    .stderr(predicate::str::contains("run jira-sign-in --site"));
+    for _ in 0..2 {
+        run(&[
+            "provider-connect",
+            "jira",
+            "APP",
+            "--credential",
+            "cli-jira-oauth",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("as 'jira-app'"));
+    }
+    let records = connection_records(home.path(), dir.path());
+    assert_eq!(records.len(), 1, "{records:?}");
+    let settings = &records[0]["settings"];
+    assert_eq!(settings["base_url"], site);
+    assert_eq!(settings["cloud_id"], cloud);
+    assert_eq!(settings["api_base"], gateway.as_str());
+    assert!(settings.get("email").is_none(), "{settings}");
+    assert!(!records[0].to_string().contains("synthetic-access"));
+    run(&["provider-ls", "jira-app"]).assert().success();
+    let request = requests.recv().unwrap();
+    assert!(
+        request.starts_with(&format!("POST /ex/jira/{cloud}/rest/api/3/search/jql ")),
+        "{request}"
+    );
+    assert!(
+        request
+            .to_ascii_lowercase()
+            .contains("authorization: bearer synthetic-access"),
+        "{request}"
+    );
+}
+
+/// HS2-HP35HT: without a registered app the headless sign-in names what to configure
+/// instead of opening a half-configured flow.
+#[test]
+fn hs2_hp35ht_jira_sign_in_requires_a_registered_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    hs(dir.path())
+        .env("HOTSHEET_HOME", home.path())
+        .env_remove("HOTSHEET_ATLASSIAN_CLIENT_ID")
+        .env_remove("HOTSHEET_ATLASSIAN_REDIRECT_URI")
+        .args(["jira-sign-in"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("HOTSHEET_ATLASSIAN_CLIENT_ID"));
+    hs(dir.path())
+        .env("HOTSHEET_HOME", home.path())
+        .env_remove("HOTSHEET_ATLASSIAN_REDIRECT_URI")
+        .args(["jira-sign-in", "--client-id", "synthetic-client-id"])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("--redirect-uri"));
+}
+
 /// HS2-W95F5Z: the headless path sets a Jira source's Up Next label, keeps it across
 /// repeated runs, and refuses an invalid one without writing. Synthetic project, site, and
 /// credential only.

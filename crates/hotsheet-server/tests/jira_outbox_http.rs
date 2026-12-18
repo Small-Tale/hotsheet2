@@ -142,6 +142,7 @@ fn provider(fake: Arc<FakeJira>) -> JiraProvider {
             project_key: "ENG".into(),
             base_url: "https://jira.test".into(),
             email: "dev@example.com".into(),
+            api_root: None,
             token: "fixture".into(),
             default: false,
             up_next_label: "up-next".into(),

@@ -1387,6 +1387,44 @@ server. A GitHub App credential is unwrapped before a CLI provider read and refr
 in the keychain when near expiry. The server and CLI prepare connection registry
 updates through the same validated workflow.
 
+**Jira Cloud OAuth 2.0 (3LO) sign-in (HS2-HP35HT).** Instead of pasting an API token, a
+Jira Cloud source can sign in once through Atlassian, in any browser on any device; the
+server then holds only a refresh token from which it mints short-lived access tokens.
+
+- **App registration (provider-neutral steps).** An administrator registers an OAuth 2.0
+  (3LO) integration in the Atlassian developer console, adds the Jira API with the minimum
+  scopes Hot Sheet uses (`read:jira-work`, `write:jira-work`, `read:jira-user`) plus
+  `offline_access` for refresh tokens, and sets a callback URL. The client id and callback
+  URL are passed as `--client-id`/`--redirect-uri` or `HOTSHEET_ATLASSIAN_CLIENT_ID`/
+  `HOTSHEET_ATLASSIAN_REDIRECT_URI`; a client secret, when the app has one, is read only from
+  an environment variable (`--client-secret-env`, default
+  `HOTSHEET_ATLASSIAN_CLIENT_SECRET`), never from an argument. No Hot Sheet app is
+  registered or bundled yet (HS2-A4D91M).
+- **Headless path.** `hotsheet jira-sign-in [--site <url>] [--credential <ref>]` prints the
+  authorization URL (`auth.atlassian.com/authorize`, `audience=api.atlassian.com`,
+  `prompt=consent`, a fresh `state` and a PKCE S256 challenge), then reads the redirect URL
+  (whose `state` must match) or the bare code from standard input. It exchanges the code at
+  `auth.atlassian.com/oauth/token` (refusing a response without a refresh token), looks up
+  `api.atlassian.com/oauth/token/accessible-resources` and picks the granted site matching
+  `--site` (or the only granted site; several without `--site` are refused), and stores one
+  `jira_oauth` bundle in the OS keychain behind the printed opaque credential reference,
+  recording the site as the key's metadata. `hotsheet provider-connect jira <KEY>
+--credential <ref>` then creates the source from that bundle: `settings.base_url` is the
+  signed-in site, `settings.cloud_id` and `settings.api_base` route the API, and no email is
+  needed (`--email` is refused, and a `--site` other than the signed-in one asks for a new
+  sign-in).
+- **Requests.** A source with `settings.cloud_id` calls
+  `{api_base}/ex/jira/{cloud_id}/rest/api/3/...` (default gateway
+  `https://api.atlassian.com`, which must be https) with `Authorization: Bearer`; browse links
+  keep the site URL. Token reads resolve the bundle as an `oauth_refresh` grant (`docs/04`
+  §4.7.1): a valid persisted access token is reused, a due one is refreshed with the rotated
+  refresh token saved in one write, and a revoked or already-spent refresh token asks the
+  user to sign in again.
+- **Fallback.** Pasted API tokens (email + token, Basic auth) remain supported and unchanged
+  for instances without 3LO, such as Jira Data Center.
+- **Not yet built.** The client UI and server routes that run the same workflow
+  (HS2-CT2QQ9), and live verification against a registered app (HS2-A4D91M).
+
 Removing a data source is permanent and user-initiated (HS2-724S9N, HS2-SM9PM8). Two
 shared, idempotent workflows in `hotsheet_ticketing::connection_removal` back it:
 

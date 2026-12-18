@@ -68,6 +68,8 @@ fn configuration(
             "base_url",
             "email",
             crate::jira::up_next::UP_NEXT_LABEL_SETTING,
+            crate::jira::CLOUD_ID_SETTING,
+            crate::jira::API_BASE_SETTING,
         ],
         ProviderKind::Git | ProviderKind::Other => &[],
     };
@@ -155,5 +157,41 @@ mod tests {
         };
         let config = crate::JiraConfig::from_connection(&rebuilt, "token").unwrap();
         assert_eq!(config.up_next_label, "ready-for-ai");
+    }
+
+    /// HS2-HP35HT: a source signed in with Atlassian OAuth forwards its cloud id and gateway,
+    /// so the plugin process routes bearer requests through the same API root.
+    #[test]
+    fn hs2_hp35ht_configuration_forwards_the_jira_oauth_route() {
+        let connection: ProviderConnection = serde_json::from_value(json!({
+            "id": "jira-eng",
+            "provider": "jira",
+            "locator": "ENG",
+            "settings": {
+                "base_url": "https://synthetic.atlassian.example",
+                "cloud_id": "11111111-2222-3333-4444-555555555555",
+                "api_base": "https://api.atlassian.com",
+                "credential": {"secret": "host-token-reference"}
+            }
+        }))
+        .expect("jira connection");
+        let request = configuration(&connection, "resolved-access-token".into());
+        assert_eq!(request.settings.len(), 3);
+        let rebuilt = ProviderConnection {
+            settings: serde_json::Value::Object(
+                request
+                    .settings
+                    .iter()
+                    .map(|(key, raw)| (key.clone(), serde_json::from_str(raw).unwrap()))
+                    .collect(),
+            ),
+            ..connection
+        };
+        let config = crate::JiraConfig::from_connection(&rebuilt, "token").unwrap();
+        assert_eq!(
+            config.api_root.as_deref(),
+            Some("https://api.atlassian.com/ex/jira/11111111-2222-3333-4444-555555555555")
+        );
+        assert!(config.email.is_empty());
     }
 }

@@ -204,6 +204,17 @@ fn connection_token_with<S: SecretStore>(
         }
         require_labeled_origin(read.keys, reference, expected)?;
     }
+    if connection.is_provider(ProviderKind::Jira)
+        && let Some(cloud_id) = connection
+            .settings
+            .get(crate::jira::CLOUD_ID_SETTING)
+            .and_then(Value::as_str)
+    {
+        // HS2-HP35HT: an Atlassian OAuth sign-in resolves as an `oauth_refresh` grant.
+        return Ok(crate::jira_oauth::access_token(
+            read.keys, reference, cloud_id, now,
+        )?);
+    }
     if !connection.is_provider(ProviderKind::GitHub) {
         // HS2-77WFZ4: a pasted key (Jira, GitLab) resolves as a static reference.
         let key = resolve_registry_key(

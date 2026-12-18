@@ -56,12 +56,55 @@ use crate::github::{GitHubTransport as HttpTransport, HttpResponse, UreqGitHubTr
 pub struct JiraConfig {
     pub connection_id: String,
     pub project_key: String,
+    /// The Jira site URL; browse links always use it.
     pub base_url: String,
+    /// The account email a pasted API token belongs to; empty for an OAuth sign-in.
     pub email: String,
+    /// The Atlassian API gateway root (`{api_base}/ex/jira/{cloud_id}`) of a source signed
+    /// in with OAuth 2.0 (3LO), whose `token` is then a bearer access token (HS2-HP35HT).
+    /// `None` for a pasted API token, sent as Basic auth to `base_url`.
+    pub api_root: Option<String>,
     pub token: SecretString,
     pub default: bool,
     /// The label that marks an issue as Up Next (HS2-W95F5Z); see [`up_next`].
     pub up_next_label: String,
+}
+
+/// The settings key holding a signed-in source's Atlassian cloud id (HS2-HP35HT).
+pub const CLOUD_ID_SETTING: &str = "cloud_id";
+/// The settings key holding a signed-in source's API gateway (default `https://api.atlassian.com`).
+pub const API_BASE_SETTING: &str = "api_base";
+
+/// The API gateway root of a source signed in with Atlassian OAuth (HS2-HP35HT), or `None`
+/// for a pasted API token. The gateway must be https (or loopback http for fake servers).
+pub fn oauth_api_root(connection: &ProviderConnection) -> Result<Option<String>, ProviderError> {
+    let Some(cloud_id) = connection
+        .settings
+        .get(CLOUD_ID_SETTING)
+        .and_then(Value::as_str)
+    else {
+        return Ok(None);
+    };
+    let invalid = |message: &str| ProviderError::Conflict {
+        ticket: connection.id.clone(),
+        message: message.into(),
+    };
+    if cloud_id.is_empty()
+        || !cloud_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return Err(invalid("settings.cloud_id is not an Atlassian cloud id"));
+    }
+    let api_base = connection
+        .settings
+        .get(API_BASE_SETTING)
+        .and_then(Value::as_str)
+        .unwrap_or(crate::jira_oauth::API_BASE)
+        .trim_end_matches('/');
+    crate::jira_oauth::secure_base(api_base, "API base")
+        .map_err(|error| invalid(&error.to_string()))?;
+    Ok(Some(format!("{api_base}/ex/jira/{cloud_id}")))
 }
 
 impl JiraConfig {
@@ -92,8 +135,17 @@ impl JiraConfig {
         if !connection.is_provider(ProviderKind::Jira)
             || connection.locator.is_empty()
             || base_url.is_none()
-            || email.is_none()
         {
+            return Err(ProviderError::Conflict {
+                ticket: connection.id.clone(),
+                message:
+                    "Jira requires locator=<project key>, settings.base_url, and settings.email"
+                        .into(),
+            });
+        }
+        // HS2-HP35HT: an OAuth sign-in (settings.cloud_id) needs no account email.
+        let api_root = oauth_api_root(connection)?;
+        if api_root.is_none() && email.is_none() {
             return Err(ProviderError::Conflict {
                 ticket: connection.id.clone(),
                 message:
@@ -106,7 +158,8 @@ impl JiraConfig {
             connection_id: connection.id.clone(),
             project_key: connection.locator.clone(),
             base_url: base_url.unwrap().trim_end_matches('/').into(),
-            email: email.unwrap().into(),
+            email: email.unwrap_or_default().into(),
+            api_root,
             token: SecretString::new(token),
             default: connection.default,
             up_next_label,
@@ -132,9 +185,22 @@ impl JiraProvider {
     fn endpoint(&self, suffix: &str) -> String {
         format!(
             "{}/rest/api/3/{}",
-            self.config.base_url,
+            self.config
+                .api_root
+                .as_deref()
+                .unwrap_or(&self.config.base_url),
             suffix.trim_start_matches('/')
         )
+    }
+
+    /// The `Authorization` header value: a bearer access token for an OAuth sign-in
+    /// (HS2-HP35HT), otherwise Basic auth with the account email and pasted API token.
+    fn authorization(&self) -> String {
+        if self.config.api_root.is_some() {
+            return format!("Bearer {}", self.config.token.expose());
+        }
+        let credentials = basic_credentials(&self.config.email, self.config.token.expose());
+        format!("Basic {credentials}")
     }
 
     fn request(
@@ -154,9 +220,8 @@ impl JiraProvider {
         url: &str,
         body: Option<&Value>,
     ) -> Result<HttpResponse, ProviderError> {
-        let credentials = basic_credentials(&self.config.email, self.config.token.expose());
         let headers = [
-            ("Authorization", format!("Basic {credentials}")),
+            ("Authorization", self.authorization()),
             ("Accept", "application/json".into()),
             ("User-Agent", "hotsheet2".into()),
         ];
@@ -1741,6 +1806,7 @@ mod tests {
                 project_key: "ENG".into(),
                 base_url: "https://jira.test".into(),
                 email: "dev@example.com".into(),
+                api_root: None,
                 token: "token".into(),
                 default: false,
                 up_next_label: "up-next".into(),
@@ -3508,6 +3574,7 @@ mod tests {
                 project_key: env("HOTSHEET_JIRA_LIVE_PROJECT"),
                 base_url: env("HOTSHEET_JIRA_LIVE_BASE_URL"),
                 email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
+                api_root: None,
                 token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
                 default: false,
                 up_next_label: "up-next".into(),
@@ -3719,6 +3786,7 @@ mod tests {
             project_key: project.clone(),
             base_url: env("HOTSHEET_JIRA_LIVE_BASE_URL"),
             email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
+            api_root: None,
             token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
             default: false,
             up_next_label: "up-next".into(),

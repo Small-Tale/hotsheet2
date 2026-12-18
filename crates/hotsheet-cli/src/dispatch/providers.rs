@@ -41,6 +41,7 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             }
         }
         Cmd::GithubSignIn { web_base } => cmd_github_sign_in(&web_base),
+        Cmd::JiraSignIn(args) => cmd_jira_sign_in(args),
         Cmd::GithubConnect(args) => cmd_github_connect(path, args),
         Cmd::GithubRecover(args) => cmd_github_recover(path, args),
         Cmd::GithubWebhookSetup {
@@ -491,6 +492,98 @@ pub(crate) fn cmd_github_sign_in(web_base: &str) -> Result<()> {
         }
     }
     bail!("GitHub device code expired; run github-sign-in again")
+}
+
+/// The environment variable holding the registered Atlassian app's client id.
+const ATLASSIAN_CLIENT_ID_ENV: &str = "HOTSHEET_ATLASSIAN_CLIENT_ID";
+/// The environment variable holding the app's registered callback URL.
+const ATLASSIAN_REDIRECT_URI_ENV: &str = "HOTSHEET_ATLASSIAN_REDIRECT_URI";
+/// The default environment variable holding the app's client secret, when it has one.
+const ATLASSIAN_CLIENT_SECRET_ENV: &str = "HOTSHEET_ATLASSIAN_CLIENT_SECRET";
+
+#[derive(Args)]
+pub(crate) struct JiraSignInArgs {
+    /// Jira Cloud site to use, such as `https://acme.atlassian.net`; required when the
+    /// sign-in grants access to more than one site.
+    #[arg(long, value_name = "URL")]
+    site: Option<String>,
+    /// Client id of the registered Atlassian OAuth 2.0 (3LO) app (default: $HOTSHEET_ATLASSIAN_CLIENT_ID).
+    #[arg(long)]
+    client_id: Option<String>,
+    /// Callback URL registered for the app (default: $HOTSHEET_ATLASSIAN_REDIRECT_URI).
+    #[arg(long, value_name = "URL")]
+    redirect_uri: Option<String>,
+    /// Environment variable holding the app's client secret, read only when set. The secret
+    /// is never accepted as an argument.
+    #[arg(long, value_name = "NAME", default_value = ATLASSIAN_CLIENT_SECRET_ENV)]
+    client_secret_env: String,
+    /// Credential reference to store the sign-in under; reusing one replaces that sign-in.
+    /// Defaults to a new `jira-oauth-<id>` reference.
+    #[arg(long)]
+    credential: Option<String>,
+}
+
+/// `jira-sign-in` (HS2-HP35HT): the headless Atlassian OAuth 2.0 (3LO) sign-in. The user
+/// approves in any browser on any device and pastes the redirect URL (or its code) back.
+pub(crate) fn cmd_jira_sign_in(args: JiraSignInArgs) -> Result<()> {
+    let JiraSignInArgs {
+        site,
+        client_id,
+        redirect_uri,
+        client_secret_env,
+        credential,
+    } = args;
+    let from_env = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let client_id = client_id
+        .or_else(|| from_env(ATLASSIAN_CLIENT_ID_ENV))
+        .with_context(|| {
+            format!(
+                "pass --client-id or set {ATLASSIAN_CLIENT_ID_ENV} to the client id of a registered Atlassian OAuth 2.0 (3LO) app (see docs/16-external-sync-interface.md)"
+            )
+        })?;
+    let redirect_uri = redirect_uri
+        .or_else(|| from_env(ATLASSIAN_REDIRECT_URI_ENV))
+        .with_context(|| {
+            format!("pass --redirect-uri or set {ATLASSIAN_REDIRECT_URI_ENV} to the app's registered callback URL")
+        })?;
+    let client_secret = from_env(&client_secret_env).map(hotsheet_sync::secret::SecretString::new);
+    let app =
+        hotsheet_extsync::jira_oauth::JiraOAuthApp::new(client_id, client_secret, redirect_uri);
+    let pending = hotsheet_extsync::jira_oauth::PendingSignIn::start(&app)?;
+    println!("Open this URL in any browser and approve access to your Jira site:");
+    println!("{}", pending.authorization_url);
+    println!("Then paste the full URL your browser was redirected to (or just its code):");
+    std::io::stdout().flush()?;
+    let mut pasted = String::new();
+    std::io::stdin()
+        .read_line(&mut pasted)
+        .context("reading the authorization response")?;
+    let reference = credential.unwrap_or_else(|| {
+        format!(
+            "jira-oauth-{}",
+            Ulid::new().to_string().to_ascii_lowercase()
+        )
+    });
+    let keys = KeyRegistry::new(hotsheet_plugins::hotsheet_home(), OsKeychain);
+    let signed = hotsheet_extsync::jira_oauth::complete_sign_in(
+        &hotsheet_extsync::jira_oauth::JiraOAuthClient::live(app),
+        &pending,
+        &pasted,
+        site.as_deref(),
+        &keys,
+        &reference,
+        OffsetDateTime::now_utc().unix_timestamp(),
+    )?;
+    println!(
+        "Signed in to {} (cloud id {}).",
+        signed.site, signed.cloud_id
+    );
+    println!("Credential reference: {}", signed.credential_reference);
+    println!(
+        "Connect a project with `hotsheet-cli provider-connect jira <PROJECT-KEY> --credential {}`.",
+        signed.credential_reference
+    );
+    Ok(())
 }
 
 pub(crate) fn cmd_github_connect(path: &Path, args: GithubConnectArgs) -> Result<()> {
@@ -2009,7 +2102,8 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
     let credential = credential
         .or_else(|| reused.as_ref().map(|account| account.id.clone()))
         .context("--credential or --account is required")?;
-    keys.get(&credential)
+    let stored = keys
+        .get(&credential)
         .with_context(|| format!("credential reference '{credential}' was not found"))?;
     let reused_base = reused.as_ref().and_then(|account| account.base_url.clone());
     let mut settings = serde_json::json!({"credential":{"secret":credential}});
@@ -2026,14 +2120,36 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
             if api_base.is_some() {
                 bail!("--api-base applies to GitLab; Jira uses --site");
             }
-            let site = site
-                .or(reused_base)
-                .context("Jira needs --site (or --account with a known site)")?;
-            let email = email
-                .or_else(|| reused.as_ref().and_then(|account| account.identity.clone()))
-                .context("Jira needs --email (or --account with a known email)")?;
-            settings["base_url"] = site.trim_end_matches('/').into();
-            settings["email"] = email.into();
+            // HS2-HP35HT: a `jira-sign-in` credential carries its site and cloud id, and
+            // authenticates with a bearer token instead of the account email.
+            if let Some(oauth) = hotsheet_extsync::jira_oauth::connection_settings(&stored) {
+                let oauth = oauth?;
+                if email.is_some() {
+                    bail!(
+                        "--email applies to pasted Jira API tokens, not to a jira-sign-in credential"
+                    );
+                }
+                if let Some(site) = &site
+                    && !site.trim_end_matches('/').eq_ignore_ascii_case(&oauth.site)
+                {
+                    bail!(
+                        "credential '{credential}' was signed in for {}, not {site}; run jira-sign-in --site {site}",
+                        oauth.site
+                    );
+                }
+                settings["base_url"] = oauth.site.into();
+                settings[hotsheet_extsync::jira::CLOUD_ID_SETTING] = oauth.cloud_id.into();
+                settings[hotsheet_extsync::jira::API_BASE_SETTING] = oauth.api_base.into();
+            } else {
+                let site = site
+                    .or(reused_base)
+                    .context("Jira needs --site (or --account with a known site)")?;
+                let email = email
+                    .or_else(|| reused.as_ref().and_then(|account| account.identity.clone()))
+                    .context("Jira needs --email (or --account with a known email)")?;
+                settings["base_url"] = site.trim_end_matches('/').into();
+                settings["email"] = email.into();
+            }
             if let Some(label) = up_next_label {
                 hotsheet_extsync::jira::up_next::validate_label(&label)
                     .map_err(anyhow::Error::msg)?;

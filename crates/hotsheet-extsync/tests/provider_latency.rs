@@ -159,6 +159,7 @@ fn controlled_gitlab_and_jira_latency_distributions() {
                     project_key: "ENG".into(),
                     base_url: "https://example.invalid".into(),
                     email: "bench@example.invalid".into(),
+                    api_root: None,
                     token: "redacted-token".into(),
                     default: false,
                     up_next_label: "up-next".into(),
@@ -382,6 +383,7 @@ fn opt_in_real_jira_mutation_latency() {
             .trim_end_matches('/')
             .into(),
         email: var("HOTSHEET_JIRA_LIVE_EMAIL"),
+        api_root: None,
         token: hotsheet_extsync::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
         default: false,
         up_next_label: "up-next".into(),

@@ -112,6 +112,7 @@ fn hs2_zkt5sb_discards_a_valid_jira_marker_when_its_source_changes_during_read()
             project_key: connection.locator.clone(),
             base_url: "https://jira.test".into(),
             email: "fixture@example.test".into(),
+            api_root: None,
             token: "fixture".into(),
             default: false,
             up_next_label: "up-next".into(),

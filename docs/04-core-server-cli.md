@@ -1314,6 +1314,8 @@ hotsheet github-sign-in                    # print GitHub device URL/code, then 
 hotsheet github-connect acme/repo --credential github-app-<id> --checkout <checkout-id> --default
 hotsheet github-connect acme/repo --credential github-app-<id> --attachment-repo acme/assets  # enable attachments
 hotsheet provider-connect gitlab acme/app --credential gitlab-key --checkout <checkout-id> --default
+hotsheet jira-sign-in --site https://acme.atlassian.net   # Atlassian OAuth 2.0 (3LO): print URL, read the pasted redirect, save a jira-oauth-* reference
+hotsheet provider-connect jira APP --credential jira-oauth-<id>   # site and cloud id come from the sign-in (HS2-HP35HT)
 hotsheet provider-connect jira APP --credential jira-key --site https://acme.atlassian.net --email dev@example.com --checkout <checkout-id>
 hotsheet provider-connect jira OPS --account jira-key --checkout <checkout-id>  # reuse a sign-in: credential, site, email
 hotsheet provider-connect jira OPS --account jira-key --up-next-label ready-for-ai  # Up Next label (default up-next; HS2-W95F5Z)
@@ -1534,6 +1536,10 @@ asks the user to grant repositories before `github-connect` (HS2-FDTJ98). GitHub
 uses bundled slug `hot-sheet-2` or `HOTSHEET_GITHUB_APP_SLUG`; Enterprise uses the exact
 origin entry in `HOTSHEET_GITHUB_ENTERPRISE_APP_SLUGS`. If that slug is missing, sign-in
 still works and the command prints the exact operator configuration instructions.
+`jira-sign-in` is the Jira Cloud counterpart (HS2-HP35HT): it prints the Atlassian
+authorization URL, reads the pasted redirect URL or code from standard input and prints a
+`jira-oauth-*` credential reference for `provider-connect jira`; it never prints a token
+(docs/16, Jira Cloud OAuth 2.0 (3LO) sign-in).
 `github-connect` stores the non-secret
 connection in `providers.json` and optionally links a registered checkout. Repeating it
 for the same repository keeps the existing connection id and checkout source; `--id`
@@ -2444,7 +2450,7 @@ links each subcommand to the document that owns its behavior.
 | Trash                                   | `restore`, `purge-trash`                                                                                                                                                                                                                                                                            | [02](02-ticket-storage.md)                                                                                                |
 | Attachments                             | `attach`, `attachment-rename`, `attachment-delete`, `attachment-metadata`, `attachment-actor`, `annotate`                                                                                                                                                                                           | [02](02-ticket-storage.md), [17](17-ticket-file-format.md)                                                                |
 | Ticket providers                        | `providers`, `provider-ls`, `provider-get`, `provider-new`, `provider-edit`, `provider-close`, `provider-assign`, `provider-restore`, `provider-report-not-working`, `provider-delete-note`, `provider-advisory-claim`, `provider-outbox`, `provider-disable`, `provider-enable`, `provider-remove` | [16](16-external-sync-interface.md)                                                                                       |
-| Ticket-source setup                     | `github-sign-in`, `github-connect`, `github-recover`, `github-webhook-setup`, `provider-connect`, `provider-attach`, `provider-attach-plugin`                                                                                                                                                       | [16](16-external-sync-interface.md)                                                                                       |
+| Ticket-source setup                     | `github-sign-in`, `github-connect`, `github-recover`, `github-webhook-setup`, `jira-sign-in`, `provider-connect`, `provider-attach`, `provider-attach-plugin`                                                                                                                                       | [16](16-external-sync-interface.md)                                                                                       |
 | Cross-store and cross-provider transfer | `copy`, `move`, `provider-copy`, `provider-move`                                                                                                                                                                                                                                                    | [02](02-ticket-storage.md), [16](16-external-sync-interface.md)                                                           |
 | Collaboration                           | `assign`, `people`, `read`                                                                                                                                                                                                                                                                          | [10](10-assignment-and-collaboration.md)                                                                                  |
 | Claims                                  | `claim`, `claim-next`, `renew`, `release`, `claim-run`                                                                                                                                                                                                                                              | [02](02-ticket-storage.md), [05](05-ai-tool-plugins.md), [10](10-assignment-and-collaboration.md)                         |
@@ -3315,8 +3321,9 @@ within `EXPIRY_MARGIN` (30 s) of its expiry. Each reference names one strategy:
   A due grant without a refresh token fails as `Expired` ("sign in again"). A revoked grant
   purges the cache and fails with "sign in again". A transient failure, a refused check and a
   refused save write nothing and keep the stored grant. `SecretGrant` is the generic store:
-  JSON in one `SecretStore` account, where a bare value is read as a refresh token. It is for
-  the Jira (HS2-HP35HT) and GitLab (HS2-TQJBTF) sign-ins. `resolve_grant` resolves one grant
+  JSON in one `SecretStore` account, where a bare value is read as a refresh token, for
+  sign-ins that store nothing else (GitLab HS2-TQJBTF); Jira's sign-in keeps its app and
+  site with the grant in its own bundle store (below). `resolve_grant` resolves one grant
   once, without a cache, for stores that borrow request state. Refreshes are serialized only
   within one process; two processes can still refresh the same grant at once (HS2-C5XFEN).
 
@@ -3329,9 +3336,9 @@ provides a fake clock, a scripted token endpoint, a fake vault and an in-memory 
 for consumers' tests.
 
 **Consumers (HS2-77WFZ4).** Each provider kind declares its strategies in
-`provider_capabilities`: `github` accepts `static` and `oauth_refresh`; `jira`, `gitlab` and
-installed-source kinds accept `static` only, until their OAuth sign-ins (HS2-HP35HT,
-HS2-TQJBTF) add one.
+`provider_capabilities`: `github` and `jira` (HS2-HP35HT) accept `static` and
+`oauth_refresh`; `gitlab` and installed-source kinds accept `static` only, until GitLab's
+OAuth sign-in (HS2-TQJBTF) adds one.
 
 - Pasted keys resolve as `static` references through `resolve_registry_key`: the Jira and
   GitLab token read in `connection_access_token` (which still honors the
@@ -3366,6 +3373,17 @@ HS2-TQJBTF) add one.
     `Invalid`, `Expired`, `Refresh`) come back exactly as before.
   - **Personal tokens.** A GitHub personal token resolves as a `static` reference over the
     value already read.
+- Jira OAuth 2.0 (3LO) sign-ins (HS2-HP35HT, `hotsheet_extsync::jira_oauth`) resolve
+  through the same contract with consumer `jira`. A Jira source whose settings carry
+  `cloud_id` reads its credential reference as a `jira_oauth` keychain bundle: the app's
+  client id (and client secret, when the app has one), redirect URI, auth and API gateway
+  bases, the site, its cloud id and the persisted `Grant`. The bundle's `GrantStore` reads
+  the item (honoring the `HOTSHEET_API_KEY_*` override like other connection reads), refuses
+  a pasted token, a bundle for another cloud id and clear-text (non-loopback `http`)
+  endpoints, refreshes 60 s before `expires_at`, and saves by rewriting the whole bundle
+  with the rotated refresh token in one write. The client id and endpoints for a refresh come
+  from the stored bundle, never from the source settings. Sources without `cloud_id` keep
+  the pasted-token `static` read unchanged.
 
 ## 4.8 Implementation decisions
 

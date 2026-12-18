@@ -2175,6 +2175,7 @@ async fn hs2_njessy_jira_advisory_claim_selects_the_notified_session() {
             project_key: "ENG".into(),
             base_url: "https://jira.test".into(),
             email: "synthetic@example.test".into(),
+            api_root: None,
             token: "fixture".into(),
             default: false,
             up_next_label: "up-next".into(),
