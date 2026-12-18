@@ -288,6 +288,9 @@ test('a hidden drawer terminal detaches and resumes real PTY output once (HS2-3Z
       const nextGrid = await surface.getAttribute('data-grid-size');
       expect(nextGrid).toMatch(/^\d+x\d+$/);
       if (width === 390) expect(nextGrid).not.toBe(initialGrid);
+      // HS2-QY2JA1: type once the server reports the PTY at this grid. `data-driving` can still read
+      // true from before the park, so the echo could run before the resize reached the PTY.
+      await expect(surface).toHaveAttribute('data-pty-size', nextGrid!);
       await page.keyboard.type(`shown-${width}`);
       await page.keyboard.press('Enter');
       await expect(rows).toContainText(`OUTPUT:shown-${width}:${nextGrid}`);
