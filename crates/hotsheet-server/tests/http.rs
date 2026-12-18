@@ -37597,7 +37597,8 @@ async fn hs2_j4g9gb_links_an_existing_note_as_a_response_through_the_checkout_ro
     }))
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
-    assert!(refused.get("code").is_none(), "not a retry: {refused}");
+    // Not a retry: the typed refusal a dismissing client re-reads on (HS2-0HV47E, HS2-48761J).
+    assert_eq!(refused["code"], "invalid_response_target", "{refused}");
     let (_, current) = patch(serde_json::json!({})).await;
     assert_eq!(current["title"], "Synthetic response link");
 
