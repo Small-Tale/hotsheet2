@@ -28,7 +28,9 @@ interface StatsHostProject {
   remoteHost?: string;
 }
 
-function remoteTarget(project: StatsHostProject, bindingId: string): StatsHostTarget {
+type RemoteStatsHost = Extract<StatsHostTarget, { kind: 'remote' }>;
+
+function remoteTarget(project: StatsHostProject, bindingId: string): RemoteStatsHost {
   return {
     kind: 'remote',
     projectId: project.id,
@@ -41,16 +43,30 @@ function remoteTarget(project: StatsHostProject, bindingId: string): StatsHostTa
 /**
  * The machines Stats shows host health for (HS2-0TRWE1). Stats scoped to a remote project tab
  * describes that tab's own server and never this one, so its numbers cannot be mistaken for the
- * local machine's. Any other scope describes this server.
+ * local machine's; scoped to a local tab, this server. All projects (HS2-2396Q3) describes this
+ * server first, then one section per remote server with at least one open tab: grouped by binding,
+ * so two tabs on one server give one section read through its first open tab, and ordered by host
+ * name, then binding id. A server whose last tab closes has no section.
  */
 export function statsHostTargets(
   projects: readonly StatsHostProject[],
   statsProjectId: string | undefined,
 ): StatsHostTarget[] {
-  const scoped = statsProjectId === undefined ? undefined : projects.find((item) => item.id === statsProjectId);
-  const remote = scoped && parseRemoteProjectId(scoped.id);
-  if (scoped && remote) return [remoteTarget(scoped, remote.bindingId)];
-  return [{ kind: 'local' }];
+  if (statsProjectId !== undefined) {
+    const scoped = projects.find((item) => item.id === statsProjectId);
+    const remote = scoped && parseRemoteProjectId(scoped.id);
+    return scoped && remote ? [remoteTarget(scoped, remote.bindingId)] : [{ kind: 'local' }];
+  }
+  const servers = new Map<string, RemoteStatsHost>();
+  for (const project of projects) {
+    const remote = parseRemoteProjectId(project.id);
+    if (remote && !servers.has(remote.bindingId))
+      servers.set(remote.bindingId, remoteTarget(project, remote.bindingId));
+  }
+  const remotes = [...servers.values()].sort(
+    (a, b) => a.name.localeCompare(b.name) || a.bindingId.localeCompare(b.bindingId),
+  );
+  return [{ kind: 'local' }, ...remotes];
 }
 
 /** The key that names one target's follow, so a re-render with the same machine keeps it. */

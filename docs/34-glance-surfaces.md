@@ -587,7 +587,19 @@ A **Right now** section above the existing "Ticket flow and usage" on the Stats 
   - The data is the same `GET /host-health` / `host_health_snapshot` contract the remote tab's sidebar
     and Systems already read through the remote session, so the remote's authorization decides what
     the section shows.
-  - Selecting a local tab, or all projects, shows this machine again.
+  - Selecting a local tab shows this machine again.
+- **Cross-project Stats per server (HS2-2396Q3, shipped).** All-projects Stats shows this server's
+  section first, then one section per remote server with at least one open tab, ordered by host name
+  (then binding id). Sections are grouped by binding: two open tabs on one server give one section,
+  read through its first open tab. Opening a server's first tab adds its section, and closing its
+  last tab removes it.
+  - Each remote section uses the same remote form, resource and visible-only snapshot follow as
+    remote project Stats. Only this server's section follows the live CPU feed; a remote section's CPU
+    card shows its snapshot and sparkline, so the summary page adds no two-second feed per server.
+  - An unreachable server keeps its section and says so: loading, unavailable with the reason, or
+    the stale banner over its last snapshot. It is never omitted, so a down server stays visible.
+  - The sections stack in the Stats content flow between the Overnight card and Ticket flow and
+    usage. Many servers add sections down the page; there is no separate layout.
 - **Host health sampler (HS2-DTAVQA):** a server-side sampler of those signals pushes threshold crossings
   and coarse snapshots over the existing WebSocket; sampling cadence is server-local and clients never
   poll. Thresholds are configurable with CLI and REST parity, and use hysteresis so they do not flap. macOS

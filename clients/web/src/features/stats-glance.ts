@@ -17,7 +17,7 @@ import { extendSegments, hourTicks, overnightFrom, type OvernightWindow, timelin
 import type { RealtimeChannel } from '../realtime-channel';
 import { isRemoteProjectId } from '../remote-projects/identity';
 import { parseLiveStoreState } from '../server-response-parsers';
-import { REMOTE_HOST_CONTEXT, statsHostKey, statsHostTargets } from '../stats-hosts';
+import { REMOTE_HOST_CONTEXT, statsHostKey, type StatsHostTarget, statsHostTargets } from '../stats-hosts';
 import { completedSinceUtcMidnight, rightNowRows, rightNowTiles } from '../stats-right-now';
 
 /** How often the Stats glance re-renders ages and decaying rates. A local display timer only. */
@@ -350,13 +350,13 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
   }
 
   /**
-   * The This Mac cards' input: the pushed server-host snapshot (HS2-NS0AYR). Scoped to a remote tab,
-   * it is that tab's server's, and before that server has answered it is loading, never this
-   * machine's numbers (HS2-0TRWE1).
+   * One host section's input: the pushed server-host snapshot (HS2-NS0AYR). A remote server's is
+   * its tab's, and before that server has answered it is loading, never this machine's numbers
+   * (HS2-0TRWE1). Only the first section follows the live CPU feed; further remote sections on the
+   * all-projects page show the snapshot CPU (HS2-2396Q3).
    */
-  function thisMac(): StatsThisMacProps | undefined {
-    const target = hostTargets.value[0];
-    const feed = cpu.value?.feed,
+  function hostProps(target: StatsHostTarget, primary: boolean): StatsThisMacProps | undefined {
+    const feed = primary ? cpu.value?.feed : undefined,
       frame = feed?.state.value.frame,
       live = frame !== undefined && feed?.running() === true ? { liveCpu: frame } : {};
     if (target.kind === 'remote') {
@@ -379,6 +379,16 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
     };
   }
 
+  /** The host sections Stats shows, in order: scoped, one machine; all projects, one per server. */
+  function hosts(): StatsThisMacProps[] {
+    return hostTargets.value.flatMap((target, index) => hostProps(target, index === 0) ?? []);
+  }
+
+  /** The first host section: the scoped project's machine, or this server for all projects. */
+  function thisMac(): StatsThisMacProps | undefined {
+    return hostProps(hostTargets.value[0], true);
+  }
+
   function dispose() {
     disposeCpu();
     cpu.peek()?.feed.stop();
@@ -394,6 +404,7 @@ export function createStatsGlanceController(dependencies: StatsGlanceDependencie
 
   return {
     rightNow,
+    hosts,
     thisMac,
     overnight: overnightCard,
     setOvernightWindow,

@@ -1685,6 +1685,12 @@ confirm the banner names it and says the choice is made in Hot Sheet on that mac
 Monitor or Ignore. Select the local tab: this machine returns. This stays manual because the
 automated test plays both machines with one server.
 
+With two real paired remotes, open two projects on one and one on the other, then open
+Cross-Project Stats (HS2-2396Q3). It shows this machine first, then one section per remote server
+in host-name order, each matching its own machine. Stop one remote: its section stays and shows
+the stale warning. Close that server's last tab: its section disappears. Close one of the other
+server's two tabs: its section stays.
+
 ### Selected host gauges and CI layout
 
 Open the Project Live sidebar and Workspace Grid Gauges with synthetic projects. On a supported

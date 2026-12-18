@@ -24,8 +24,11 @@ export type GlobalWorkspaceSurfaceProps =
       analytics: StatsDashboardProps['projects'];
       /** Live glance numbers above the ticket flow (HS2-ERTNJ7). */
       rightNow?: StatsRightNowProps;
-      /** The server host's health cards (HS2-NS0AYR). */
-      thisMac?: StatsThisMacProps;
+      /**
+       * The host health sections (HS2-NS0AYR): one machine when scoped to a project (its own server,
+       * HS2-0TRWE1); for all projects this server, then each remote server with an open tab (HS2-2396Q3).
+       */
+      hosts?: StatsThisMacProps[];
       /** The Overnight swimlanes (HS2-9AN4DN). */
       overnight?: StatsOvernightProps;
       calibration?: ConfidenceCalibrationState;
@@ -50,7 +53,9 @@ export function GlobalWorkspaceSurface(props: GlobalWorkspaceSurfaceProps) {
           </Text>
           {props.rightNow && <StatsRightNow {...props.rightNow} />}
           {props.overnight && <StatsOvernight {...props.overnight} />}
-          {props.thisMac && <StatsThisMac {...props.thisMac} />}
+          {props.hosts?.map((host) => (
+            <StatsThisMac {...host} />
+          ))}
           <StatsDashboard projects={props.analytics} />
           {featureOn('confidence') && <ConfidenceCalibration state={props.calibration ?? { status: 'loading' }} />}
           <PhaseReport state={props.phaseReport ?? { range: {}, status: 'loading' }} />
@@ -66,7 +71,9 @@ export function GlobalWorkspaceSurface(props: GlobalWorkspaceSurfaceProps) {
         </Text>
         {props.rightNow && <StatsRightNow {...props.rightNow} />}
         {props.overnight && <StatsOvernight {...props.overnight} />}
-        {props.thisMac && <StatsThisMac {...props.thisMac} />}
+        {props.hosts?.map((host) => (
+          <StatsThisMac {...host} />
+        ))}
         <StatsDashboard projects={props.analytics} crossProject />
       </div>
     </Pane>

@@ -70,6 +70,8 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/feedback-prompt.tsx#FeedbackBlocks': [1, 'bounded'],
   'components/feedback-prompt.tsx#FeedbackPrompt': [2, 'bounded'],
   'components/glance-gauge.tsx#GlanceGauge': [1, 'bounded'],
+  // HS2-2396Q3: one host section per server with an open tab, rendered only while Stats shows.
+  'components/global-workspace-surface.tsx#GlobalWorkspaceSurface': [2, 'view'],
   'components/guidance-settings.tsx#GuidanceSettings': [17, 'settings'],
   'components/halted-session-popup.tsx#HaltedSessionPopup': [1, 'dialog'],
   'components/host-callouts.tsx#HostCallouts': [1, 'bounded'],

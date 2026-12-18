@@ -371,10 +371,10 @@ describe('HS2-ERTNJ7 stats glance controller', () => {
 describe('HS2-0TRWE1 Stats host section for a remote project tab', () => {
   const remoteId = 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:api-c3d4';
 
-  function remoteSetup(withRemote = true) {
+  function remoteSetup(withRemote = true, scope: string | undefined = 'launch-a1b2') {
     const shellMode = signal<ProjectTabBarMode>('stats');
     const pageVisible = signal(true);
-    const statsProjectId = signal<string | undefined>(undefined);
+    const statsProjectId = signal<string | undefined>(scope);
     const projects = signal<Project[]>([
       { id: 'launch-a1b2', name: 'Launch', apiPath: '/local' } as unknown as Project,
       { id: remoteId, name: 'Build Host · API', apiPath: '/remote', remoteHost: 'Build Host' } as unknown as Project,
@@ -471,11 +471,13 @@ describe('HS2-0TRWE1 Stats host section for a remote project tab', () => {
     expect(t.remoteStops[0]).toHaveBeenCalledOnce();
     expect(t.followLatest).toHaveBeenCalledTimes(2);
     expect(t.controller.thisMac()).toEqual({ state: t.local.value });
-    // All projects describes the same local machine through the same channel: no re-follow.
+    // All projects keeps this machine's follow on the same channel and adds the remote server's (HS2-2396Q3).
     t.statsProjectId.value = undefined;
     expect(t.followLatest).toHaveBeenCalledTimes(2);
+    expect(t.follow).toHaveBeenCalledTimes(2);
     t.controller.dispose();
     expect(t.localStops[1]).toHaveBeenCalledOnce();
+    expect(t.remoteStops[1]).toHaveBeenCalledOnce();
   });
 
   it("follows the remote only while Stats shows on a visible page, and reads its live CPU through the tab's path", () => {
@@ -517,6 +519,109 @@ describe('HS2-0TRWE1 Stats host section for a remote project tab', () => {
     t.statsProjectId.value = remoteId;
     expect(t.controller.thisMac()).toBeUndefined();
     expect(t.localStops[0]).toHaveBeenCalledOnce();
+    t.controller.dispose();
+  });
+});
+
+describe('HS2-2396Q3 Stats host sections for all projects', () => {
+  const build = 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:api-c3d4',
+    build2 = 'remote:01ARZ3NDEKTSV4RRFFQ69G5FAV:web-e5f6',
+    lab = 'remote:01ARZ3NDEKTSV4RRFFQ69G5FB0:ops-a1a1';
+
+  function allSetup() {
+    const shellMode = signal<ProjectTabBarMode>('stats');
+    const projects = signal<Project[]>([
+      { id: 'launch-a1b2', name: 'Launch', apiPath: '/local' } as unknown as Project,
+      { id: build, name: 'Build Host · API', apiPath: '/build', remoteHost: 'Build Host' } as unknown as Project,
+      { id: build2, name: 'Build Host · Web', apiPath: '/build2', remoteHost: 'Build Host' } as unknown as Project,
+    ]);
+    const local = signal<HostHealthResourceState>({ snapshot: hostHealthFixture('normal'), loading: false });
+    const readings = signal<Record<string, HostHealthResourceState>>({});
+    const localChannel: HostHealthChannel = { ...hostChannel(), status: 'open', topicAvailable: () => true };
+    const followLatest = vi.fn(() => vi.fn());
+    const stops = new Map<string, ReturnType<typeof vi.fn>>();
+    const follow = vi.fn((projectId: string) => {
+      const stop = vi.fn();
+      stops.set(projectId, stop);
+      return stop;
+    });
+    const feed = {
+      state: signal<HostCpuFeedState>({
+        frame: { seq: 1, status: 'live', sampled_at: null, busy_percent: 7, core_percent: [7], interval_ms: 2000 },
+      }),
+      start: vi.fn(),
+      stop: vi.fn(),
+      running: () => true,
+    };
+    const createFeed = vi.fn(() => feed);
+    const controller = createStatsGlanceController({
+      projects,
+      shellMode,
+      statsProjectId: signal<string | undefined>(undefined),
+      liveStates: createLiveStateStore(),
+      analyticsByProject: signal<Record<string, StatsDashboardState>>({}),
+      terminalGroups: signal<TerminalDashboardGroup[]>([]),
+      hostHealth: { state: local },
+      hostHealthFeed: { channel: () => localChannel, followLatest },
+      remoteHostHealth: { reading: (id: string) => readings.value[id], follow },
+      hostCpu: { apiPath: () => '/local', createFeed },
+      setInterval: () => 1,
+      clearInterval: () => undefined,
+    });
+    return { controller, shellMode, projects, readings, follow, followLatest, stops, createFeed };
+  }
+  const heads = (hosts: ReturnType<ReturnType<typeof allSetup>['controller']['hosts']>) =>
+    hosts.map((host) => host.machineName ?? host.state.snapshot?.host.name);
+
+  it("shows this server, then one section per remote server, each its own state, and only this server's live CPU", () => {
+    const t = allSetup();
+    // Two tabs on Build Host are one section read through the first tab; not reported yet, it loads.
+    expect(heads(t.controller.hosts())).toEqual(['studio', 'Build Host']);
+    expect(t.controller.hosts()[1]).toEqual({
+      state: { loading: true },
+      context: 'Paired Remote',
+      machineName: 'Build Host',
+      diskChoices: 'elsewhere',
+    });
+    expect(t.controller.hosts()[0]?.liveCpu?.busy_percent).toBe(7);
+    expect(t.createFeed.mock.calls).toEqual([['/local']]);
+    expect(t.followLatest).toHaveBeenCalledOnce();
+    expect(t.follow.mock.calls).toEqual([[build, '/build']]);
+    // Unreachable keeps its section and says so; a later snapshot refills it.
+    t.readings.value = { [build]: { loading: false, error: 'The remote did not answer.' } };
+    expect(t.controller.hosts()[1]?.state.error).toBe('The remote did not answer.');
+    t.readings.value = { [build]: { loading: false, snapshot: hostHealthFixture('crossed') } };
+    expect(t.controller.hosts()[1]?.state.snapshot?.level).toBe(hostHealthFixture('crossed').level);
+    expect(t.controller.hosts()[1]?.liveCpu).toBeUndefined();
+    t.controller.dispose();
+  });
+
+  it('adds a section when a server gains its first tab and removes it when its last tab closes', () => {
+    const t = allSetup();
+    const [launch, first, second] = t.projects.value;
+    t.projects.value = [
+      ...t.projects.value,
+      { id: lab, name: 'Analysis Lab · Ops', apiPath: '/lab', remoteHost: 'Analysis Lab' } as unknown as Project,
+    ];
+    expect(heads(t.controller.hosts())).toEqual(['studio', 'Analysis Lab', 'Build Host']);
+    expect(t.follow).toHaveBeenLastCalledWith(lab, '/lab');
+    // Closing Build Host's first tab moves its section to the remaining tab.
+    t.projects.value = t.projects.value.filter((item) => item !== first);
+    expect(t.stops.get(build)).toHaveBeenCalledOnce();
+    expect(t.follow).toHaveBeenLastCalledWith(build2, '/build2');
+    expect(heads(t.controller.hosts())).toEqual(['studio', 'Analysis Lab', 'Build Host']);
+    // Its last tab closing removes the section.
+    t.projects.value = t.projects.value.filter((item) => item !== second);
+    expect(t.stops.get(build2)).toHaveBeenCalledOnce();
+    expect(heads(t.controller.hosts())).toEqual(['studio', 'Analysis Lab']);
+    t.projects.value = [launch];
+    expect(heads(t.controller.hosts())).toEqual(['studio']);
+    expect(t.stops.get(lab)).toHaveBeenCalledOnce();
+    // Hiding Stats releases every follow; showing it again follows only what is open.
+    t.shellMode.value = 'project';
+    t.shellMode.value = 'stats';
+    expect(t.follow).toHaveBeenCalledTimes(3);
+    expect(t.followLatest).toHaveBeenCalledTimes(2);
     t.controller.dispose();
   });
 });

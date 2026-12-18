@@ -291,7 +291,9 @@ long polling for the fast CPU feed.
 - **Remote servers.** Each remote project tab owns its own resource, read through its bridge path
   and fed by its own stream (HS2-K4DY5G). Stats scoped to a remote tab shows that resource and,
   while visible, follows the remote's `host_health_snapshot` topic through the same path
-  (HS2-0TRWE1, `docs/34-glance-surfaces.md` §34.8). The remote session sees only what this contract
+  (HS2-0TRWE1, `docs/34-glance-surfaces.md` §34.8). All-projects Stats does the same for each
+  remote server with an open tab, one section per server (HS2-2396Q3). The remote session sees only
+  what this contract
   already gives it, including the largest growing directory's label.
 
 Event values are metrics and stable codes only. No ticket, path, or customer content appears in

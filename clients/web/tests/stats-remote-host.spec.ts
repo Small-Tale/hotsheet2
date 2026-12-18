@@ -57,11 +57,27 @@ async function syntheticHostChannel(page: Page, apiPath: string, server: Server,
   );
 }
 
-async function openLocalAndRemote(page: Page, server: Server) {
+/** One remote project tab of the fixture: a binding (one remote server) and a checkout on it. */
+interface RemoteTab {
+  binding: string;
+  checkout: string;
+  name: string;
+  remoteHost: string;
+}
+
+const BUILD_API: RemoteTab = { binding: BINDING, checkout: 'api', name: 'API', remoteHost: 'Build Host' };
+
+function remotePaths(tab: RemoteTab, server: Server) {
+  // The first tab uses the server's own checkout; others name synthetic checkouts the bridge maps to it.
+  const checkout = tab.checkout === 'api' ? server.checkoutId : tab.checkout;
+  const id = `remote:${tab.binding}:${checkout}`;
+  return { checkout, id, apiPath: `/__hotsheet/project-api/${encodeURIComponent(id)}` };
+}
+
+async function openLocalAndRemote(page: Page, server: Server, tabs: readonly RemoteTab[] = [BUILD_API]) {
   const localId = server.checkoutId;
   const apiPath = `/__hotsheet/project-api/${localId}`;
-  const remoteId = `remote:${BINDING}:${server.checkoutId}`;
-  const remotePath = `/__hotsheet/project-api/${encodeURIComponent(remoteId)}`;
+  const remotes = tabs.map((tab) => ({ tab, ...remotePaths(tab, server) }));
   // Change streams fall back to their long poll through each tab's path.
   await page.routeWebSocket(/.*/u, (route) => {
     void route.close();
@@ -76,31 +92,34 @@ async function openLocalAndRemote(page: Page, server: Server) {
     const path = new URL(route.request().url()).pathname.replace('/__hotsheet/remotes', '');
     if (path === '')
       return route.fulfill({
-        json: [
-          {
-            id: BINDING,
-            label: 'Pairing 5FAV',
-            origin: 'https://build.example.test:7400',
-            identity: { server_id: 'server-5FAV', ca_fingerprint: null },
-            revision: 1,
-            revoked: false,
-            last_failure: null,
-            stale: false,
-            last_confirmed_checkouts: [{ id: server.checkoutId, name: 'API' }],
-          },
-        ],
+        json: [...new Set(tabs.map((tab) => tab.binding))].map((binding) => ({
+          id: binding,
+          label: `Pairing ${binding.slice(-4)}`,
+          origin: `https://${binding.slice(-4).toLowerCase()}.example.test:7400`,
+          identity: { server_id: `server-${binding.slice(-4)}`, ca_fingerprint: null },
+          revision: 1,
+          revoked: false,
+          last_failure: null,
+          stale: false,
+          last_confirmed_checkouts: remotes
+            .filter((remote) => remote.tab.binding === binding)
+            .map((remote) => ({ id: remote.checkout, name: remote.tab.name })),
+        })),
       });
     if (path === '/selected-projects')
-      return route.fulfill({ json: [{ binding_id: BINDING, checkout_id: server.checkoutId }] });
-    if (path === `/${BINDING}/projects/${server.checkoutId}/open`)
+      return route.fulfill({
+        json: remotes.map((remote) => ({ binding_id: remote.tab.binding, checkout_id: remote.checkout })),
+      });
+    const opened = remotes.find((remote) => path === `/${remote.tab.binding}/projects/${remote.checkout}/open`);
+    if (opened)
       return route.fulfill({
         json: {
-          id: remoteId,
-          root: remoteId,
-          name: 'Build Host · API',
-          remoteHost: 'Build Host',
+          id: opened.id,
+          root: opened.id,
+          name: `${opened.tab.remoteHost} · ${opened.tab.name}`,
+          remoteHost: opened.tab.remoteHost,
           stores: [],
-          apiPath: remotePath,
+          apiPath: opened.apiPath,
         },
       });
     if (path.endsWith('/session')) return route.fulfill({ json: { binding_id: path.split('/')[1] } });
@@ -108,7 +127,7 @@ async function openLocalAndRemote(page: Page, server: Server) {
   });
   for (const [prefix, encoded] of [
     [apiPath, undefined],
-    [remotePath, encodeURIComponent(remoteId)],
+    ...remotes.map((remote) => [remote.apiPath, encodeURIComponent(remote.id)] as const),
   ] as const)
     await page.route(`**${prefix}/**`, async (route) => {
       const incoming = new URL(route.request().url());
@@ -128,7 +147,21 @@ async function openLocalAndRemote(page: Page, server: Server) {
   await page.addInitScript((root) => {
     localStorage.setItem('hotsheet.open-projects', JSON.stringify([root]));
   }, server.root);
-  return { apiPath, remotePath };
+  return { apiPath, remotePath: remotes[0]?.apiPath ?? '', remotes };
+}
+
+/**
+ * Open Cross-Project Stats from the Global Dashboards menu. With four project tabs at 1440 px the tab
+ * strip folds its dashboard buttons into that menu; waiting for the menu button and settled motion
+ * first keeps the click from racing the strip's fit pass.
+ */
+async function openCrossProjectStats(page: Page) {
+  const menu = page.getByRole('button', { name: 'Global Dashboards' });
+  await expect(menu).toBeVisible();
+  await waitForSettledMotion(page);
+  await menu.click();
+  await page.getByRole('menuitemcheckbox', { name: 'Cross-Project Stats' }).click();
+  await expect(page.getByRole('region', { name: 'Cross-Project Stats' })).toBeVisible();
 }
 
 async function captureWidths(page: Page, name: string) {
@@ -139,7 +172,7 @@ async function captureWidths(page: Page, name: string) {
     ['wide-return', 1440, 900],
   ] as const) {
     await page.setViewportSize({ width, height });
-    const section = page.locator('[data-component="stats-this-mac"]');
+    const section = page.locator('[data-component="stats-this-mac"]').first();
     await expect(section).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     // Start the capture at the section's header, a little below the pane's top edge.
@@ -227,6 +260,81 @@ test('HS2-0TRWE1 project Stats shows a remote tab its own server, loading until 
     // And to the remote once more: its snapshot is kept, with no loading flash.
     await remoteTab.click();
     await expect(section.getByRole('heading', { name: 'build-host' })).toBeVisible();
+  } finally {
+    await server.stop(page);
+  }
+});
+
+test('HS2-2396Q3 cross-project Stats shows this machine, then one section per remote server with an open tab', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await mkdir(CAPTURES, { recursive: true });
+  const server = await realTicketServer({ env: { HOTSHEET_HOST_HEALTH_SAMPLER: 'off' } });
+  const LAB = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
+  // Build Host has two open tabs; Analysis Lab one, and it sorts first by name.
+  const tabs: RemoteTab[] = [
+    BUILD_API,
+    { binding: BINDING, checkout: 'web-e5f6', name: 'Web', remoteHost: 'Build Host' },
+    { binding: LAB, checkout: 'ops-a1a1', name: 'Ops', remoteHost: 'Analysis Lab' },
+  ];
+  try {
+    const paths = await openLocalAndRemote(page, server, tabs);
+    const local = named('normal', 'launch-host');
+    const snapshots = new Map<string, HostHealthSnapshot>([
+      [BINDING, named('disks', 'build-host')],
+      [LAB, named('crossed', 'analysis-lab')],
+    ]);
+    const healthReads = new Map<string, number>();
+    await syntheticHostChannel(page, paths.apiPath, server, () => local);
+    await page.route(
+      (url) => url.pathname === `${paths.apiPath}/host-health`,
+      (route) => route.fulfill({ json: local }),
+    );
+    for (const remote of paths.remotes) {
+      const snapshot = () => snapshots.get(remote.tab.binding);
+      await syntheticHostChannel(page, remote.apiPath, server, snapshot);
+      await page.route(
+        (url) => url.pathname === `${remote.apiPath}/host-health`,
+        (route) => {
+          healthReads.set(remote.id, (healthReads.get(remote.id) ?? 0) + 1);
+          return route.fulfill({ json: snapshot() });
+        },
+      );
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await expect(page.locator('[data-tab-kind="project"][data-location="remote"]')).toHaveCount(3);
+    await openCrossProjectStats(page);
+    const sections = page.locator('[data-component="stats-this-mac"]');
+    const headings = sections.getByRole('heading', { level: 3 });
+    // This machine first, then servers by name; two Build Host tabs are one section.
+    await expect(headings).toHaveText(['launch-host', 'analysis-lab', 'build-host']);
+    await expect(sections.nth(0).locator('[data-host-context]')).toContainText('Server host ·');
+    await expect(sections.nth(1).locator('[data-host-context]')).toContainText('Paired Remote ·');
+    await expect(sections.nth(1).locator('[data-card="disk"]')).toHaveAttribute('data-status', 'warning');
+    await expect(sections.nth(2).locator('[data-pending-disk]')).toContainText('in Hot Sheet on build-host.');
+    await expect(sections.locator('[data-action="choose-host-disk"]')).toHaveCount(0);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await captureWidths(page, `hs2-2396q3-all-${scheme}`);
+      await sections.nth(2).evaluate((element) => {
+        element.scrollIntoView({ block: 'start' });
+      });
+      await waitForSettledMotion(page);
+      const browser = page.context().browser()?.browserType().name() ?? 'browser';
+      await page.screenshot({ path: `${CAPTURES}/hs2-2396q3-all-${scheme}-${browser}-third-section.png` });
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    // Closing Analysis Lab's only tab removes its section; Build Host keeps one section.
+    const labName = 'Analysis Lab · Ops';
+    await page.getByRole('tab', { name: labName }).click();
+    await page.getByRole('button', { name: `Close ${labName}` }).click();
+    await page.getByRole('button', { name: 'Close Project' }).click();
+    await expect(page.locator('[data-tab-kind="project"][data-location="remote"]')).toHaveCount(2);
+    await openCrossProjectStats(page);
+    await expect(headings).toHaveText(['launch-host', 'build-host']);
   } finally {
     await server.stop(page);
   }

@@ -109,7 +109,7 @@ describe('HS2-NS0AYR StatsThisMac', () => {
           projectName,
           analytics: [],
           rightNow: { scope: { kind: 'all' }, stores: 0, tiles: {} as never, rows: [] },
-          thisMac: { state: { snapshot: hostHealthFixture('normal'), loading: false } },
+          hosts: [{ state: { snapshot: hostHealthFixture('normal'), loading: false } }],
         }),
       );
       const rightNow = html.indexOf('data-component="stats-right-now"');
@@ -118,6 +118,42 @@ describe('HS2-NS0AYR StatsThisMac', () => {
       expect(thisMac).toBeGreaterThan(rightNow);
       expect(thisMac).toBeLessThan(html.indexOf('data-component="stats-dashboard"'));
     }
+  });
+});
+
+describe('HS2-2396Q3 cross-project Stats host sections', () => {
+  it('renders one section per host in order, between Right now and Ticket flow and usage', () => {
+    const html = String(
+      GlobalWorkspaceSurface({
+        kind: 'stats',
+        analytics: [],
+        rightNow: { scope: { kind: 'all' }, stores: 0, tiles: {} as never, rows: [] },
+        hosts: [
+          { state: { snapshot: hostHealthFixture('normal'), loading: false } },
+          { state: { loading: true }, context: 'Paired Remote', machineName: 'Analysis Lab', diskChoices: 'elsewhere' },
+          {
+            state: { loading: false, error: 'The remote did not answer.' },
+            context: 'Paired Remote',
+            machineName: 'Build Host',
+            diskChoices: 'elsewhere',
+          },
+        ],
+      }),
+    );
+    const sections = html.match(/<section[^>]*data-component="stats-this-mac"[^>]*>/gu) ?? [];
+    expect(sections.map((tag) => /aria-label="([^"]*)"/u.exec(tag)?.[1])).toEqual([
+      'Server Host studio',
+      'Paired Remote Analysis Lab',
+      'Paired Remote Build Host',
+    ]);
+    expect(html).toContain('Loading Analysis Lab Health');
+    expect(html).toContain('Build Host health is unavailable.');
+    expect(html.indexOf('data-component="stats-this-mac"')).toBeGreaterThan(
+      html.indexOf('data-component="stats-right-now"'),
+    );
+    expect(html.lastIndexOf('data-component="stats-this-mac"')).toBeLessThan(
+      html.indexOf('data-component="stats-dashboard"'),
+    );
   });
 });
 

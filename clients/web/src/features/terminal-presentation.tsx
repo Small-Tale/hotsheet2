@@ -56,7 +56,7 @@ export interface TerminalPresentationDependencies {
   repositorySizeByProject: Signal<Record<string, RepositorySizeState>>;
   compactionByProject: Signal<Record<string, CompactionPreviewState>>;
   /** Live glance surfaces of the Stats page (HS2-ERTNJ7). */
-  statsGlance?: Pick<StatsGlanceController, 'rightNow' | 'thisMac' | 'overnight'>;
+  statsGlance?: Pick<StatsGlanceController, 'rightNow' | 'hosts' | 'overnight'>;
   canGiveFeedback: () => boolean;
   /** Why a remote project's terminals can neither start nor attach, from its session's access (HS2-NHB2XF). */
   drawerAccessNotice?: (projectId: string) => DrawerAccessNotice | undefined;
@@ -370,7 +370,7 @@ export function createTerminalPresentation(dependencies: TerminalPresentationDep
       kind: 'stats',
       projectName: statsProject?.name,
       rightNow: statsGlance?.rightNow(),
-      thisMac: statsGlance?.thisMac(),
+      hosts: statsGlance?.hosts(),
       overnight: statsGlance?.overnight(),
       analytics: statsProject
         ? [
