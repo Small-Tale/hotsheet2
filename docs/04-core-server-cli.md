@@ -3216,14 +3216,33 @@ within `EXPIRY_MARGIN` (30 s) of its expiry. Each reference names one strategy:
 - `static`: a pasted key in the `SecretStore`, re-read after 5 minutes so a replaced key
   takes effect.
 - `vault_read`: a vault item, re-read after the vault's own TTL.
-- `oauth_refresh`: a refresh token in the `SecretStore`, minted into a short-lived access
-  token through a `TokenEndpoint`. A rotated refresh token is stored before the access
-  token is returned. A revoked grant purges the cache and fails with "sign in again", while
-  a transient failure keeps the stored grant.
+- `oauth_refresh`: a persisted `Grant` in a `GrantStore` (HS2-BTPA9Q) that holds:
+  - the refresh token;
+  - the last access token and its `expires_at`;
+  - non-secret provider details such as the token type and scope.
+
+  A persisted access token that is still valid outside the store's refresh margin
+  (`EXPIRY_MARGIN` by default) is returned as is, so short-lived CLI processes reuse it.
+  Otherwise the resolver:
+  1. takes a process-wide refresh lock for that grant;
+  2. reads the grant again, because another caller may have refreshed it;
+  3. runs the store's `before_refresh` check;
+  4. mints through a `TokenEndpoint`;
+  5. saves the new access token, its expiry and the rotated (or previous) refresh token in
+     one write before returning the token.
+
+  A due grant without a refresh token fails as `Expired` ("sign in again"). A revoked grant
+  purges the cache and fails with "sign in again". A transient failure, a refused check and a
+  refused save write nothing and keep the stored grant. `SecretGrant` is the generic store:
+  JSON in one `SecretStore` account, where a bare value is read as a refresh token. It is for
+  the Jira (HS2-HP35HT) and GitLab (HS2-TQJBTF) sign-ins. `resolve_grant` resolves one grant
+  once, without a cache, for stores that borrow request state. Refreshes are serialized only
+  within one process; two processes can still refresh the same grant at once (HS2-C5XFEN).
 
 A provider instance declares its supported strategies, and any other fails explicitly
 rather than falling back. Each resolution emits one `hotsheet::credentials` tracing event
-with the reference, strategy, consumer and outcome (`fetched`, `cached` or `refused`),
+with the reference, strategy, consumer and outcome (`fetched`, `cached`, `persisted`,
+`refreshed` or `refused`),
 never the value; `Resolved` prints its value as `<redacted>`. `credential_resolution::fixtures`
 provides a fake clock, a scripted token endpoint, a fake vault and an in-memory secret store
 for consumers' tests.
@@ -3246,11 +3265,26 @@ HS2-TQJBTF) add one.
   The GitHub tiers fall back to the `github-live` registry key as a `static` reference. The
   live tier declares its own strategies (`static`, `vault_read`), since it is a consumer
   rather than a provider connection.
-- GitHub's device sign-in bundle has not moved. It keeps the access token, `obtained_at`
-  and the refresh token together in one keychain item, reused across CLI processes until it
-  is due, and the contract's `oauth_refresh` source keeps only a refresh token and an
-  in-memory cache. Moving it needs a contract decision (CHOICE on HS2-77WFZ4, follow-up
-  HS2-BTPA9Q). GitHub personal tokens read through the same bundle path stay put until then.
+- GitHub token reads (`connection_access_token`, `public_connection_access_token` and
+  `access_token_from_raw`) resolve through the contract (HS2-BTPA9Q, the maintainer's choice
+  on HS2-77WFZ4). Each read emits one audit event with consumer `github`.
+  - **Device sign-in bundle.** The bundle is an `oauth_refresh` grant whose `GrantStore` is
+    the keychain item.
+    - Loading uses the bundle already read, so a valid token costs no second keychain read.
+    - The access token is due 60 s before `obtained_at + expires_in`.
+    - The store calls `ConnectionRead::check()` before each re-read, refresh and save.
+    - On a connection read, the store reads the item again under the refresh lock and refuses
+      (`Drift`) a bundle that is no longer the same sign-in, meaning a changed client id or
+      web base, or a personal token. An explicit account lookup (`access_token_from_raw`)
+      keeps its single keychain read (HS2-6H8ZY6) and re-uses the value already read, so only
+      connection reads pick up a refresh that another thread saved meanwhile.
+    - Saving rewrites the whole bundle: `obtained_at = now`, every field of the refreshed
+      token, and the previous refresh token when GitHub does not rotate it.
+  - **Checks and errors.** The origin and web-base checks, `validate_bundle_origin` and the
+    checks before and after the read are unchanged. Typed errors (`Endpoint`, `Secret`,
+    `Invalid`, `Expired`, `Refresh`) come back exactly as before.
+  - **Personal tokens.** A GitHub personal token resolves as a `static` reference over the
+    value already read.
 
 ## 4.8 Implementation decisions
 

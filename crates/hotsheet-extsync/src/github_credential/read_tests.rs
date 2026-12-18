@@ -430,3 +430,77 @@ fn hs2_6h8zy6_account_raw_resolver_does_not_guess_unrelated_source_authority() {
     // Public mutation Expected remains separate from the opaque read proof.
     assert!(Expected::capture(&f.source).is_ok());
 }
+
+/// HS2-BTPA9Q: two reads that both find the device grant due refresh it once. The second
+/// waits for the grant's refresh lock, re-reads the bundle and reuses the token the first
+/// one saved, so a rotated refresh token is never spent twice.
+#[test]
+fn hs2_btpa9q_concurrent_reads_of_a_due_bundle_refresh_once() {
+    use std::sync::mpsc;
+    let f = Fixture::new("inferred");
+    let refreshes = AtomicUsize::new(0);
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (proceed_tx, proceed_rx) = mpsc::channel::<()>();
+    let (loaded_tx, loaded_rx) = mpsc::channel();
+    let (fixture, counter) = (&f, &refreshes);
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(move || {
+            connection_token_with(&fixture.read(), 1000, None, |_, _, refresh| {
+                assert_eq!(refresh, "refresh");
+                counter.fetch_add(1, Ordering::SeqCst);
+                entered_tx.send(()).unwrap();
+                proceed_rx.recv().unwrap();
+                Ok(GitHubTokenBundle {
+                    refresh_token: Some("rotated".into()),
+                    ..token("new")
+                })
+            })
+        });
+        // The first read holds the refresh lock inside the token endpoint.
+        entered_rx.recv().unwrap();
+        *f.secrets.after_get.lock().unwrap() = Some(Box::new(move || {
+            loaded_tx.send(()).unwrap();
+        }));
+        let second = scope.spawn(|| {
+            connection_token_with(&f.read(), 1000, None, |_, _, _| {
+                refreshes.fetch_add(1, Ordering::SeqCst);
+                Ok(token("second"))
+            })
+        });
+        // The second read has the due bundle and now heads for the lock.
+        loaded_rx.recv().unwrap();
+        proceed_tx.send(()).unwrap();
+        (first.join().unwrap(), second.join().unwrap())
+    });
+    assert_eq!(first.unwrap(), "new");
+    assert_eq!(second.unwrap(), "new");
+    assert_eq!(refreshes.load(Ordering::SeqCst), 1);
+    let stored: Value =
+        serde_json::from_str(&f.keys.get("synthetic-read-account").unwrap()).unwrap();
+    assert_eq!(stored["token"]["refresh_token"], "rotated");
+    assert_eq!(stored["obtained_at"], 1000);
+}
+
+/// HS2-BTPA9Q: the re-read under the refresh lock refuses a bundle that is no longer the same
+/// sign-in (another origin, or a personal token), before any refresh or write.
+#[test]
+fn hs2_btpa9q_a_due_bundle_replaced_by_another_sign_in_is_refused() {
+    for replacement in [
+        raw(json!("https://ghe.synthetic.test")),
+        "synthetic-personal-token".to_owned(),
+    ] {
+        let f = Fixture::new("inferred");
+        let secrets = f.secrets.clone();
+        *f.secrets.after_get.lock().unwrap() = Some(Box::new(move || {
+            *secrets.value.lock().unwrap() = replacement;
+        }));
+        let sets = f.secrets.sets.load(Ordering::SeqCst);
+        assert!(matches!(
+            connection_token_with(&f.read(), 1000, None, |_, _, _| panic!(
+                "a replaced sign-in never refreshes"
+            )),
+            Err(GitHubCredentialError::Endpoint(EndpointError::Drift))
+        ));
+        assert_eq!(f.secrets.sets.load(Ordering::SeqCst), sets, "no write");
+    }
+}

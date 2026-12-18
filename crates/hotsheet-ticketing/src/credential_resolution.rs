@@ -9,10 +9,12 @@
 //!   It does not expire, but is re-read after [`STATIC_TTL`] so a replaced key takes effect.
 //! - [`Strategy::VaultRead`]: a value read from a secret vault (an automation vault or a
 //!   service account), re-read after the vault's own TTL.
-//! - [`Strategy::OAuthRefresh`]: a refresh token kept in the [`SecretStore`]; a short-lived
-//!   access token is minted on demand through a [`TokenEndpoint`]. A rotated refresh token
-//!   is stored before the access token is returned, and a revoked grant purges the cache and
-//!   fails explicitly.
+//! - [`Strategy::OAuthRefresh`]: a persisted [`Grant`] (refresh token, access token and its
+//!   expiry) kept in a [`GrantStore`] (HS2-BTPA9Q). A persisted access token that is still
+//!   valid is returned as is, so short-lived processes reuse it; otherwise a new one is minted
+//!   through a [`TokenEndpoint`] and saved together with the rotated (or previous) refresh
+//!   token in one write before it is returned. Refreshes of one grant are serialized within
+//!   the process. A revoked grant purges the cache and fails explicitly.
 //!
 //! A provider instance declares the strategies it supports ([`Capabilities`]); asking for any
 //! other fails with [`CredentialError::Unsupported`] rather than falling back. Every
@@ -22,11 +24,11 @@
 //! Consumers (HS2-77WFZ4): pasted provider keys read through the [`KeyRegistry`] (Jira,
 //! GitLab and installed-source credential references) resolve as [`Strategy::Static`]
 //! references through [`resolve_registry_key`], and each provider kind declares its
-//! strategies in [`provider_capabilities`]. GitHub's device sign-in bundle keeps its own
-//! refresh path until the contract can persist a minted access token (`docs/04` §4.7.1).
+//! strategies in [`provider_capabilities`]. GitHub's device sign-in bundle is a
+//! [`GrantStore`] resolved through [`resolve_grant`] (HS2-BTPA9Q, `docs/04` §4.7.1).
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Mutex;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use hotsheet_sync::LockExt;
 use hotsheet_sync::secret::SecretString;
@@ -96,6 +98,8 @@ pub enum CredentialError {
     Missing(String),
     #[error("the grant behind credential {0} was revoked; sign in again")]
     Revoked(String),
+    #[error("credential {0} expired and has no refresh token; sign in again")]
+    Expired(String),
     #[error("credential source failed: {0}")]
     Source(String),
 }
@@ -124,10 +128,126 @@ impl Clock for SystemClock {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MintedToken {
     pub access_token: SecretString,
-    /// Seconds the access token stays valid.
-    pub expires_in: i64,
+    /// Seconds the access token stays valid; `None` when it does not expire.
+    pub expires_in: Option<i64>,
     /// A rotated refresh token, when the provider rotates them.
     pub refresh_token: Option<SecretString>,
+    /// Non-secret provider fields (token type, scope) persisted with the grant.
+    pub details: serde_json::Map<String, serde_json::Value>,
+}
+
+/// A persisted OAuth grant (HS2-BTPA9Q): what a [`GrantStore`] keeps between processes.
+#[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Grant {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<SecretString>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_token: Option<SecretString>,
+    /// Unix seconds after which `access_token` is invalid; `None` when it does not expire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+    /// Non-secret provider fields kept with the grant.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub details: serde_json::Map<String, serde_json::Value>,
+}
+
+impl std::fmt::Debug for Grant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Grant")
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "<redacted>"),
+            )
+            .field(
+                "access_token",
+                &self.access_token.as_ref().map(|_| "<redacted>"),
+            )
+            .field("expires_at", &self.expires_at)
+            .field("details", &self.details)
+            .finish()
+    }
+}
+
+impl Grant {
+    /// The persisted access token, when it is still valid `margin` seconds from `now`.
+    fn usable(&self, now: i64, margin: i64) -> Option<Resolved> {
+        let access = self.access_token.as_ref()?;
+        let fresh = self
+            .expires_at
+            .is_none_or(|at| now < at.saturating_sub(margin));
+        fresh.then(|| Resolved {
+            value: access.expose().to_owned(),
+            expires_at: self.expires_at.unwrap_or(i64::MAX),
+        })
+    }
+}
+
+/// Where an [`Strategy::OAuthRefresh`] grant persists (HS2-BTPA9Q). A store bound to a
+/// reviewed read (GitHub's `ConnectionRead`) re-checks it in `before_refresh` and `save`.
+pub trait GrantStore {
+    /// The persisted grant, or `None` when nothing is stored.
+    fn load(&self) -> Result<Option<Grant>, CredentialError>;
+    /// Read the grant again after taking the refresh lock, since another caller may have
+    /// refreshed it meanwhile. Defaults to [`GrantStore::load`].
+    fn reload(&self) -> Result<Option<Grant>, CredentialError> {
+        self.load()
+    }
+    /// Persist the minted access token, its expiry and the refresh token in one write.
+    fn save(&self, grant: &Grant) -> Result<(), CredentialError>;
+    /// Runs right before the token endpoint is called; an error stops the refresh.
+    fn before_refresh(&self) -> Result<(), CredentialError> {
+        Ok(())
+    }
+    /// Seconds before expiry at which a persisted access token is refreshed.
+    fn refresh_margin(&self) -> i64 {
+        EXPIRY_MARGIN
+    }
+    /// Identifies the grant, so refreshes of one grant are serialized within the process.
+    fn lock_key(&self) -> String;
+}
+
+/// A [`GrantStore`] keeping the grant as JSON in one [`SecretStore`] account, for providers
+/// whose sign-in stores nothing else (Jira HS2-HP35HT, GitLab HS2-TQJBTF). A value that is
+/// not a JSON object is read as a bare refresh token.
+pub struct SecretGrant<S> {
+    secrets: S,
+    account: String,
+}
+
+impl<S: SecretStore> SecretGrant<S> {
+    pub fn new(secrets: S, account: impl Into<String>) -> Self {
+        Self {
+            secrets,
+            account: account.into(),
+        }
+    }
+}
+
+impl<S: SecretStore> GrantStore for SecretGrant<S> {
+    fn load(&self) -> Result<Option<Grant>, CredentialError> {
+        let Some(raw) = self.secrets.get(&self.account)? else {
+            return Ok(None);
+        };
+        if raw.trim_start().starts_with('{') {
+            return serde_json::from_str(&raw).map(Some).map_err(|error| {
+                CredentialError::Source(format!("stored grant is invalid: {error}"))
+            });
+        }
+        Ok(Some(Grant {
+            refresh_token: Some(raw.into()),
+            ..Grant::default()
+        }))
+    }
+
+    fn save(&self, grant: &Grant) -> Result<(), CredentialError> {
+        let raw = serde_json::to_string(grant)
+            .map_err(|error| CredentialError::Source(error.to_string()))?;
+        Ok(self.secrets.set(&self.account, &raw)?)
+    }
+
+    fn lock_key(&self) -> String {
+        format!("secret-grant:{}", self.account)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,7 +259,7 @@ pub enum EndpointError {
 }
 
 /// Mints access tokens from a refresh token (one provider's OAuth token endpoint).
-pub trait TokenEndpoint: Send + Sync {
+pub trait TokenEndpoint {
     fn refresh(&self, refresh_token: &str) -> Result<MintedToken, EndpointError>;
 }
 
@@ -171,10 +291,10 @@ pub enum Source {
     Static { account: String },
     /// A vault item.
     VaultRead { vault: Box<dyn Vault>, item: String },
-    /// A refresh token in the secret store under this account, minted through `endpoint`.
+    /// A persisted grant, refreshed through `endpoint` when its access token is due.
     OAuthRefresh {
-        account: String,
-        endpoint: Box<dyn TokenEndpoint>,
+        grant: Box<dyn GrantStore + Send + Sync>,
+        endpoint: Box<dyn TokenEndpoint + Send + Sync>,
     },
 }
 
@@ -248,51 +368,27 @@ impl<S: SecretStore> Resolver<S> {
         };
         let strategy = entry.source.strategy();
         let now = self.clock.now();
-        let outcome = if entry.capabilities.0.contains(&strategy) {
+        let outcome = gate(&entry.capabilities, strategy).and_then(|()| {
             let cached = self
                 .cache_lock()
                 .get(reference)
-                .filter(|resolved| now < resolved.expires_at - EXPIRY_MARGIN)
+                .filter(|resolved| now < resolved.expires_at.saturating_sub(EXPIRY_MARGIN))
                 .cloned();
             match cached {
                 Some(resolved) => Ok((resolved, "cached")),
-                None => self.fetch(reference, &entry.source, now).map(|resolved| {
-                    self.cache_lock()
-                        .insert(reference.clone(), resolved.clone());
-                    (resolved, "fetched")
-                }),
+                None => self
+                    .fetch(reference, &entry.source, now)
+                    .map(|(resolved, how)| {
+                        self.cache_lock()
+                            .insert(reference.clone(), resolved.clone());
+                        (resolved, how)
+                    }),
             }
-        } else {
-            Err(CredentialError::Unsupported {
-                strategy: strategy.as_str(),
-            })
-        };
-        match &outcome {
-            Ok((resolved, how)) => tracing::info!(
-                target: "hotsheet::credentials",
-                reference = reference.0.as_str(),
-                strategy = strategy.as_str(),
-                consumer,
-                outcome = *how,
-                expires_at = resolved.expires_at,
-                "credential resolved"
-            ),
-            Err(error) => {
-                if matches!(error, CredentialError::Revoked(_)) {
-                    self.invalidate(reference);
-                }
-                tracing::warn!(
-                    target: "hotsheet::credentials",
-                    reference = reference.0.as_str(),
-                    strategy = strategy.as_str(),
-                    consumer,
-                    outcome = "refused",
-                    %error,
-                    "credential not resolved"
-                );
-            }
+        });
+        if matches!(outcome, Err(CredentialError::Revoked(_))) {
+            self.invalidate(reference);
         }
-        outcome.map(|(resolved, _)| resolved)
+        audit(reference, strategy, consumer, outcome)
     }
 
     fn fetch(
@@ -300,50 +396,171 @@ impl<S: SecretStore> Resolver<S> {
         reference: &CredentialRef,
         source: &Source,
         now: i64,
-    ) -> Result<Resolved, CredentialError> {
+    ) -> Result<(Resolved, &'static str), CredentialError> {
         match source {
             Source::Static { account } => {
                 let value = self
                     .secrets
                     .get(account)?
                     .ok_or_else(|| CredentialError::Missing(reference.0.clone()))?;
-                Ok(Resolved {
-                    value,
-                    expires_at: now + STATIC_TTL,
-                })
+                Ok((
+                    Resolved {
+                        value,
+                        expires_at: now + STATIC_TTL,
+                    },
+                    "fetched",
+                ))
             }
             Source::VaultRead { vault, item } => {
                 let (value, ttl) = vault
                     .read(item)
                     .map_err(CredentialError::Source)?
                     .ok_or_else(|| CredentialError::Missing(reference.0.clone()))?;
-                Ok(Resolved {
-                    value,
-                    expires_at: now + ttl.max(0),
-                })
+                Ok((
+                    Resolved {
+                        value,
+                        expires_at: now + ttl.max(0),
+                    },
+                    "fetched",
+                ))
             }
-            Source::OAuthRefresh { account, endpoint } => {
-                let refresh = self
-                    .secrets
-                    .get(account)?
-                    .ok_or_else(|| CredentialError::Missing(reference.0.clone()))?;
-                let minted = endpoint.refresh(&refresh).map_err(|error| match error {
-                    EndpointError::Revoked => CredentialError::Revoked(reference.0.clone()),
-                    EndpointError::Failed(reason) => CredentialError::Source(reason),
-                })?;
-                // Store a rotated refresh token before handing out the access token, so a
-                // crash never strands the only valid grant in memory.
-                if let Some(rotated) = minted.refresh_token.as_ref().map(SecretString::expose)
-                    && rotated != refresh
-                {
-                    self.secrets.set(account, rotated)?;
-                }
-                Ok(Resolved {
-                    value: minted.access_token.into_inner(),
-                    expires_at: now + minted.expires_in.max(0),
-                })
+            Source::OAuthRefresh { grant, endpoint } => {
+                fetch_grant(reference, &**grant, &**endpoint, now)
             }
         }
+    }
+}
+
+fn gate(capabilities: &Capabilities, strategy: Strategy) -> Result<(), CredentialError> {
+    if capabilities.0.contains(&strategy) {
+        Ok(())
+    } else {
+        Err(CredentialError::Unsupported {
+            strategy: strategy.as_str(),
+        })
+    }
+}
+
+/// Emit the one audit event for a resolution, never with its value.
+fn audit(
+    reference: &CredentialRef,
+    strategy: Strategy,
+    consumer: &str,
+    outcome: Result<(Resolved, &'static str), CredentialError>,
+) -> Result<Resolved, CredentialError> {
+    match &outcome {
+        Ok((resolved, how)) => tracing::info!(
+            target: "hotsheet::credentials",
+            reference = reference.0.as_str(),
+            strategy = strategy.as_str(),
+            consumer,
+            outcome = *how,
+            expires_at = resolved.expires_at,
+            "credential resolved"
+        ),
+        Err(error) => tracing::warn!(
+            target: "hotsheet::credentials",
+            reference = reference.0.as_str(),
+            strategy = strategy.as_str(),
+            consumer,
+            outcome = "refused",
+            %error,
+            "credential not resolved"
+        ),
+    }
+    outcome.map(|(resolved, _)| resolved)
+}
+
+/// Process-wide locks serializing refreshes of one grant (HS2-BTPA9Q), keyed by
+/// [`GrantStore::lock_key`]; one small entry per grant refreshed in this process.
+static REFRESH_LOCKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn refresh_lock(key: String) -> Arc<Mutex<()>> {
+    REFRESH_LOCKS
+        .lock_or_recover()
+        .entry(key)
+        .or_default()
+        .clone()
+}
+
+/// The persisted-grant algorithm (HS2-BTPA9Q): reuse a valid persisted access token; else,
+/// under the grant's refresh lock, read the grant again, mint, and save the new access token
+/// with the rotated (or previous) refresh token in one write before returning it.
+fn fetch_grant(
+    reference: &CredentialRef,
+    store: &dyn GrantStore,
+    endpoint: &dyn TokenEndpoint,
+    now: i64,
+) -> Result<(Resolved, &'static str), CredentialError> {
+    let margin = store.refresh_margin();
+    let missing = || CredentialError::Missing(reference.0.clone());
+    let grant = store.load()?.ok_or_else(missing)?;
+    if let Some(resolved) = grant.usable(now, margin) {
+        return Ok((resolved, "persisted"));
+    }
+    let lock = refresh_lock(store.lock_key());
+    let _refreshing = lock.lock_or_recover();
+    // Another caller may have refreshed while this one waited for the lock.
+    let grant = store.reload()?.ok_or_else(missing)?;
+    if let Some(resolved) = grant.usable(now, margin) {
+        return Ok((resolved, "persisted"));
+    }
+    let Some(refresh) = grant.refresh_token else {
+        return Err(CredentialError::Expired(reference.0.clone()));
+    };
+    store.before_refresh()?;
+    let minted = endpoint
+        .refresh(refresh.expose())
+        .map_err(|error| match error {
+            EndpointError::Revoked => CredentialError::Revoked(reference.0.clone()),
+            EndpointError::Failed(reason) => CredentialError::Source(reason),
+        })?;
+    let expires_at = minted
+        .expires_in
+        .map(|seconds| now.saturating_add(seconds.max(0)));
+    let value = minted.access_token.expose().to_owned();
+    let next = Grant {
+        refresh_token: minted.refresh_token.or(Some(refresh)),
+        access_token: Some(minted.access_token),
+        expires_at,
+        details: minted.details,
+    };
+    // One write holds the access token and the refresh token that goes with it, so a crash
+    // never strands a rotated refresh token in memory only.
+    store.save(&next)?;
+    Ok((
+        Resolved {
+            value,
+            expires_at: expires_at.unwrap_or(i64::MAX),
+        },
+        "refreshed",
+    ))
+}
+
+/// Resolve one persisted grant once, without a cache (HS2-BTPA9Q): the capability gate, the
+/// [`Strategy::OAuthRefresh`] grant algorithm and the audit event. For consumers whose store
+/// and endpoint borrow request state (GitHub's reviewed connection read).
+pub fn resolve_grant(
+    reference: &CredentialRef,
+    store: &dyn GrantStore,
+    endpoint: &dyn TokenEndpoint,
+    capabilities: &Capabilities,
+    now: i64,
+    consumer: &str,
+) -> Result<Resolved, CredentialError> {
+    let strategy = Strategy::OAuthRefresh;
+    let outcome =
+        gate(capabilities, strategy).and_then(|()| fetch_grant(reference, store, endpoint, now));
+    audit(reference, strategy, consumer, outcome)
+}
+
+/// A clock fixed at one instant, for a one-read resolution at a caller-supplied time.
+pub struct FixedClock(pub i64);
+
+impl Clock for FixedClock {
+    fn now(&self) -> i64 {
+        self.0
     }
 }
 
@@ -434,6 +651,10 @@ fn resolve_key_with<S: SecretStore>(
 #[cfg(test)]
 #[path = "credential_resolution/registry_tests.rs"]
 mod registry_tests;
+
+#[cfg(test)]
+#[path = "credential_resolution/grant_tests.rs"]
+mod grant_tests;
 
 /// A read-only [`SecretStore`] view of a [`KeyRegistry`] for one static resolution. A storage
 /// failure is kept aside so [`resolve_registry_key`] can return it with its original type.
@@ -571,9 +792,18 @@ mod tests {
     fn minted(access: &str, expires_in: i64, refresh: Option<&str>) -> MintedToken {
         MintedToken {
             access_token: access.into(),
-            expires_in,
+            expires_in: Some(expires_in),
             refresh_token: refresh.map(SecretString::from),
+            details: serde_json::Map::new(),
         }
+    }
+
+    fn stored_refresh(secrets: &MemorySecrets) -> Option<String> {
+        SecretGrant::new(secrets.clone(), "jira:synthetic")
+            .load()
+            .unwrap()
+            .and_then(|grant| grant.refresh_token)
+            .map(SecretString::into_inner)
     }
 
     fn oauth() -> (
@@ -585,6 +815,7 @@ mod tests {
     ) {
         let clock = FakeClock::at(T0);
         let secrets = MemorySecrets::default();
+        // A bare refresh token, as a sign-in that stored nothing else leaves it.
         secrets.set("jira:synthetic", "refresh-1").unwrap();
         let endpoint = FakeTokenEndpoint::default();
         let mut resolver = Resolver::new(secrets.clone(), Box::new(clock.clone()));
@@ -592,7 +823,7 @@ mod tests {
         resolver.register(
             reference.clone(),
             Source::OAuthRefresh {
-                account: "jira:synthetic".into(),
+                grant: Box::new(SecretGrant::new(secrets.clone(), "jira:synthetic")),
                 endpoint: Box::new(endpoint.clone()),
             },
             Capabilities::of(&[Strategy::OAuthRefresh]),
@@ -600,7 +831,7 @@ mod tests {
         (resolver, clock, endpoint, secrets, reference)
     }
 
-    /// fresh → cached → expired → refreshed (rotated) → revoked → re-registered.
+    /// fresh → cached → expired → refreshed (rotated) → revoked → transient failure.
     #[test]
     fn hs2_tvwkms_oauth_refresh_walks_the_transition_matrix() {
         let (resolver, clock, endpoint, secrets, reference) = oauth();
@@ -618,7 +849,7 @@ mod tests {
             "access-1"
         );
         assert_eq!(calls(), 1);
-        // Expired (inside the margin): mint again; a rotated refresh token is stored first.
+        // Expired (inside the margin): mint again; the rotated refresh token is stored.
         clock.advance(1);
         endpoint.answer(Ok(minted("access-2", 600, Some("refresh-2"))));
         assert_eq!(
@@ -626,10 +857,7 @@ mod tests {
             "access-2"
         );
         assert_eq!(calls(), 2);
-        assert_eq!(
-            secrets.get("jira:synthetic").unwrap().as_deref(),
-            Some("refresh-2")
-        );
+        assert_eq!(stored_refresh(&secrets).as_deref(), Some("refresh-2"));
         // The next refresh uses the rotated token.
         clock.advance(600);
         endpoint.answer(Ok(minted("access-3", 600, Some("refresh-2"))));
@@ -651,10 +879,7 @@ mod tests {
             resolver.resolve(&reference, "test-consumer"),
             Err(CredentialError::Source(_))
         ));
-        assert_eq!(
-            secrets.get("jira:synthetic").unwrap().as_deref(),
-            Some("refresh-2")
-        );
+        assert_eq!(stored_refresh(&secrets).as_deref(), Some("refresh-2"));
     }
 
     #[test]
@@ -778,7 +1003,7 @@ mod tests {
             "{log}"
         );
         assert!(
-            log.contains("jira-provider") && log.contains("fetched") && log.contains("cached"),
+            log.contains("jira-provider") && log.contains("refreshed") && log.contains("cached"),
             "{log}"
         );
         assert!(
