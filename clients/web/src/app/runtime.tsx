@@ -248,7 +248,7 @@ import {
   createOrchestrationSettingsSurface,
   type OrchestrationSettingsSurface,
 } from '../features/orchestration-settings-surface';
-import { createOrchestrationTargetLines, targetLinesClientFor } from '../features/orchestration-target-lines';
+import { createOrchestrationTargetLines, targetLinesHalvesFor } from '../features/orchestration-target-lines';
 import {
   createOrchestrationViewController,
   createServerPlanner,
@@ -400,7 +400,7 @@ import {
 import { createProjectWarmCache } from '../project-warm-cache';
 import { allowanceSummary } from '../provider-allowances';
 import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
-import { createRealtimeChannels } from '../realtime-channels';
+import { createRealtimeChannels, type RealtimeChannels } from '../realtime-channels';
 import { entryOf } from '../record-entry';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { formatRelativeTime } from '../relative-time';
@@ -4947,6 +4947,8 @@ export async function startHotSheetWebClient(
   viewingOrchestrationProject = () => orchestrationView.isOrchestrationProject(selectedProjectId.peek());
   // HS2-S3FKJ7: a target project's List and Columns show the orchestration line of the tickets an
   // orchestration project on this machine plans, also when the project is a remote tab (HS2-3D8D6V).
+  // HS2-PYP3P1: the channels are created further down; the lines follow them only once a project shows.
+  const realtimeChannelsRef: { current?: RealtimeChannels } = {};
   const orchestrationTargetLines = createOrchestrationTargetLines({
     shown: computed(() =>
       shellMode.value === 'project' && (viewMode.value === 'list' || viewMode.value === 'board')
@@ -4954,7 +4956,8 @@ export async function startHotSheetWebClient(
         : undefined,
     ),
     // HS2-3D8D6V: a remote project's tab asks this machine's server, through an open local project.
-    client: (current) => targetLinesClientFor(current, projects.peek(), (apiPath) => new Api(apiPath)),
+    halves: (current) => targetLinesHalvesFor(current, projects.peek(), (apiPath) => new Api(apiPath)),
+    channel: (apiPath) => realtimeChannelsRef.current?.get(apiPath, 'tickets'),
   });
   /**
    * HS2-DBQSWB: open one orchestrator permission request where every request is answered, the
@@ -6218,6 +6221,7 @@ export async function startHotSheetWebClient(
       serverProtocolNotices.report(apiPath, channel, incompatible);
     },
   });
+  realtimeChannelsRef.current = realtimeChannels;
   const createProjectCpuFeed = (apiPath: string) => {
     const poll = () => createHostCpuFeed(() => new Api(apiPath, '', { trackBusy: false }));
     return apiPath ? createChannelHostCpuFeed(() => realtimeChannels.get(apiPath, 'host'), poll) : poll();

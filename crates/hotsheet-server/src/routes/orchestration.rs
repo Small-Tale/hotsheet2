@@ -1481,6 +1481,16 @@ pub(crate) async fn read(
     };
     execute(state, Method::GET, path, Value::Null, requester).await
 }
+
+/// HS2-PYP3P1: a machine-local GET of `path` (with its query) for a `tickets` channel producer
+/// that a verified checkout's follower started. It takes the route's own path, so it gets the
+/// same followers and the same bounded wait as the HTTP long poll.
+pub(crate) async fn read_value(state: &AppState, path: String) -> Result<Value, ApiError> {
+    execute(state.clone(), Method::GET, path, Value::Null, None)
+        .await
+        .map(|Json(value)| value)
+}
+
 pub(crate) async fn write(
     State(state): State<AppState>,
     OriginalUri(uri): OriginalUri,

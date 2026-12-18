@@ -371,3 +371,46 @@ project. It uses that project's authenticated host channel and health resource, 
 the remote snapshot on legacy invalidation or resync. Switching project, closing the sidebar, or
 hiding the document ends the subscription. When the sidebar reopens, it receives the retained
 snapshot from that host. The compact resource summary and Host Stats page use the same full snapshot.
+
+## 40.11 Orchestration target lines (HS2-PYP3P1)
+
+A shown, orchestrated project's List and Columns follow its target lines (HS2-S3FKJ7) as latest
+values on the `tickets` channel instead of holding the target-lines long polls.
+
+- **Topics.**
+  - `orchestration_target_lines` carries the lines of the checkout the connection names, with the
+    shape of `GET /checkouts/{checkout}/orchestration/target-lines`.
+  - `orchestration_remote_target_lines:<registration>:<checkout>` carries the lines this machine
+    plans for a checkout on a remote server it binds, with the shape of
+    `GET /remotes/{registration}/checkouts/{checkout}/orchestration/target-lines` (HS2-3D8D6V).
+    That route is machine-wide, so the topic names the remote checkout. Both ids must be plain
+    identifiers.
+  - A value is `{"state":"ready","lines":…}` or `{"state":"unavailable"}`.
+- **Scope.** Both routes are machine-local. Only a caller with this machine's secret from an
+  allowed peer gets the topics; a device certificate or a remote browser session does not. The
+  socket or long poll names one `checkout`, which must be registered under exactly that id. The
+  `welcome` or poll reply then advertises `orchestration_target_lines` and
+  `orchestration_remote_target_lines` in `available_topics`. Unscoped, wildcard, repeated-checkout
+  and unknown-checkout followers get nothing. Each followed topic maps to a private hub topic, so
+  one checkout's value never reaches another's follower.
+- **Bridges.** The web host bridge keeps its session's checkout for the `tickets` channel socket
+  (`terminal-ws-bridge.ts`). The project bridge binds `/rt/tickets/poll` to its own checkout only
+  when a target-lines topic is asked for (`project-bridge.ts`).
+- **Producer** (`crates/hotsheet-server/src/realtime/orchestration_target_lines.rs`). While a
+  socket holds a private topic, or a long poll asked for it within its wait and linger, one reader
+  per topic runs the HTTP route's own read (`routes::orchestration::read_value`). It reads the
+  lines, then waits up to 15 seconds for the next version with the route's file watch. A version
+  is published once. A failed read publishes `unavailable` once and retries with the bounded
+  backoff (1 second doubling to 30 seconds). The reader ends, and the retained value is dropped,
+  once nobody follows the topic.
+- **Client** (`clients/web/src/orchestration-target-lines-feed.ts`,
+  `clients/web/src/features/orchestration-target-lines.ts`). The opening HTTP read of every half
+  still decides: a project nothing orchestrates subscribes and holds nothing. While it is
+  orchestrated, this machine's half follows its topic on the `tickets` channel of the project (or,
+  for a remote tab, of the open local project) and no long poll runs. The remote server's own half
+  is machine-local there, so it keeps the versioned long poll. A host that does not advertise the
+  topic, an `unavailable` value or a malformed one switches that half to the long poll from its
+  last version; a later ready value switches back. Each half reports a version once, and a half
+  that fails keeps its last lines while the other follows.
+- **Kept.** Both HTTP routes keep their `after` and `wait_ms` long poll for the CLI, MCP and the
+  client's fallback.

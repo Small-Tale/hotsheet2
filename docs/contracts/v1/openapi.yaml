@@ -22216,7 +22216,8 @@ paths:
           in: query
           description:
             Optional authorized checkout for the host channel's exact systems_capacity, notifications, permissions and
-            host_health_snapshot topics (HS2-5K3XFW).
+            host_health_snapshot topics (HS2-5K3XFW), and for a machine-local caller's tickets channel
+            orchestration_target_lines and orchestration_remote_target_lines topics (HS2-PYP3P1).
           schema:
             type: string
         - name: secret
@@ -22251,7 +22252,8 @@ paths:
           in: query
           description:
             Optional authorized checkout for the host channel's exact systems_capacity, notifications, permissions and
-            host_health_snapshot topics (HS2-5K3XFW).
+            host_health_snapshot topics (HS2-5K3XFW), and for a machine-local caller's tickets channel
+            orchestration_target_lines and orchestration_remote_target_lines topics (HS2-PYP3P1).
           schema:
             type: string
         - name: protocol

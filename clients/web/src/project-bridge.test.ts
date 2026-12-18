@@ -770,6 +770,28 @@ describe('projectScopedServerPath', () => {
       '/rt/host/poll?topic=*',
     );
   });
+  it('binds the tickets channel target lines to its own checkout (HS2-PYP3P1)', () => {
+    expect(
+      projectScopedServerPath(
+        'native-checkout',
+        '/rt/tickets/poll?checkout=other&topic=orchestration_target_lines&checkout=third',
+      ),
+    ).toBe('/rt/tickets/poll?checkout=native-checkout&topic=orchestration_target_lines');
+    const remote = 'orchestration_remote_target_lines:01ARZ3NDEKTSV4RRFFQ69G5FAV:peer-0123456789ab';
+    expect(
+      new URL(
+        projectScopedServerPath('native-checkout', `/rt/tickets/poll?topic=${encodeURIComponent(remote)}`),
+        'http://bridge.invalid',
+      ).searchParams.getAll('checkout'),
+    ).toEqual(['native-checkout']);
+    // A wildcard or another topic never carries a checkout, even a forged one.
+    expect(projectScopedServerPath('native-checkout', '/rt/tickets/poll?checkout=other&topic=orchestration_*')).toBe(
+      '/rt/tickets/poll?topic=orchestration_*',
+    );
+    expect(projectScopedServerPath('native-checkout', '/rt/tickets/poll?checkout=other&topic=store%3A*')).toBe(
+      '/rt/tickets/poll?topic=store%3A*',
+    );
+  });
   it('scopes project settings independently of ticket sources and leaves host APIs alone', () => {
     expect(projectScopedServerPath('project one', '/commands')).toBe('/checkouts/project%20one/commands');
     // Kept (possibly empty) command groups live beside the project's commands (HS2-EZ5KMC).

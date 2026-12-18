@@ -111,6 +111,11 @@ impl Demand {
     }
 
     pub(super) fn wanted_systems_capacity(&self) -> std::collections::BTreeSet<String> {
+        self.wanted_private(super::systems_capacity::PRIVATE_PREFIX)
+    }
+
+    /// The private topics with `prefix` that an open socket holds or a recent long poll asked for.
+    pub(super) fn wanted_private(&self, prefix: &str) -> std::collections::BTreeSet<String> {
         self.state.with_lock(|state| {
             let now = Instant::now();
             state
@@ -122,7 +127,7 @@ impl Demand {
                         .iter()
                         .filter_map(|(key, deadline)| (*deadline > now).then_some(key)),
                 )
-                .filter(|topic| topic.starts_with(super::systems_capacity::PRIVATE_PREFIX))
+                .filter(|topic| topic.starts_with(prefix))
                 .cloned()
                 .collect()
         })

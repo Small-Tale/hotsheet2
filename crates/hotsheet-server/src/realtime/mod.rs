@@ -20,6 +20,7 @@ pub(crate) mod demand;
 mod host_notifications;
 mod host_permissions;
 pub(crate) mod mirror;
+mod orchestration_target_lines;
 pub(crate) mod routes;
 mod systems_capacity;
 
@@ -74,6 +75,7 @@ pub struct Realtime {
     terminal: ChannelHub,
     heartbeat: std::time::Duration,
     capacity_started: AtomicBool,
+    target_lines_started: AtomicBool,
 }
 
 impl Default for Realtime {
@@ -92,6 +94,7 @@ impl Realtime {
             terminal: ChannelHub::default(),
             heartbeat,
             capacity_started: AtomicBool::new(false),
+            target_lines_started: AtomicBool::new(false),
         }
     }
 
@@ -322,6 +325,7 @@ impl ChannelHub {
         });
         if topic.starts_with(systems_capacity::PRIVATE_PREFIX)
             || topic == crate::host_health::PRIVATE_SNAPSHOT_TOPIC
+            || orchestration_target_lines::is_private(topic)
         {
             self.scoped_latest_wake.send_replace(generation);
         } else {

@@ -16,6 +16,20 @@ export const SYSTEMS_CAPACITY_TOPIC = 'systems_capacity';
 export const HOST_NOTIFICATIONS_TOPIC = 'notifications';
 export const HOST_PERMISSIONS_TOPIC = 'permissions';
 export const HOST_HEALTH_SNAPSHOT_TOPIC = 'host_health_snapshot';
+/** HS2-PYP3P1: the bridged checkout's own orchestration target lines on the `tickets` channel. */
+export const ORCHESTRATION_TARGET_LINES_TOPIC = 'orchestration_target_lines';
+/** HS2-PYP3P1: the advertised family of a remote checkout's target lines on this machine's `tickets` channel. */
+export const ORCHESTRATION_REMOTE_TARGET_LINES_TOPIC = 'orchestration_remote_target_lines';
+
+/** The topic of the lines this machine plans for `checkout` on the remote server registered as `registration`. */
+export function orchestrationRemoteTargetLinesTopic(registration: string, checkout: string): string {
+  return `${ORCHESTRATION_REMOTE_TARGET_LINES_TOPIC}:${registration}:${checkout}`;
+}
+
+/** Whether a `tickets` topic follows the bridged checkout's target lines (HS2-PYP3P1). */
+export function isOrchestrationTargetLinesTopic(topic: string): boolean {
+  return topic === ORCHESTRATION_TARGET_LINES_TOPIC || topic.startsWith(`${ORCHESTRATION_REMOTE_TARGET_LINES_TOPIC}:`);
+}
 
 export type RealtimeChannelName = 'tickets' | 'host' | 'terminal';
 

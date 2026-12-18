@@ -1152,3 +1152,229 @@ async fn eventually(check: impl Fn() -> bool) {
         .await
         .expect("demand settles");
 }
+
+/// One synthetic display line another machine pushes for `ticket` of `connection`.
+fn pushed_line(connection: &str, ticket: &str, state: &str) -> Value {
+    json!({
+        "owner_checkout_id": "atlas",
+        "owner_label": "Atlas",
+        "proposed": false,
+        "item": {
+            "step_id": format!("step-{ticket}"),
+            "goal": {"connection_id": "goals", "native_id": "goal-1"},
+            "goal_slug": "ATL-1",
+            "target": {
+                "target_id": "01ARZ3NDEKTSV4RRFFQ69G5FJ8",
+                "connection_id": connection,
+                "native_id": ticket,
+            },
+            "slug": "SYN-1",
+            "project_label": "Synthetic",
+            "location": "local",
+            "state": state,
+            "level": "confirmed",
+        },
+    })
+}
+
+async fn tickets_poll(addr: std::net::SocketAddr, query: &str) -> (u16, Value) {
+    http_get(&format!("http://{addr}/rt/tickets/poll?{query}")).await
+}
+
+#[tokio::test]
+async fn hs2_pyp3p1_target_lines_follow_the_verified_checkout_on_the_tickets_channel() {
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    const TOPIC: &str = "orchestration_target_lines";
+    const OWNER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FA0";
+    let (dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let registry = CheckoutRegistry::new(dir.path().join("home/checkouts.json"));
+    let root = dir.path().join("lines");
+    std::fs::create_dir(&root).unwrap();
+    let checkout = registry
+        .register(&root, None, None, vec![dir.path().join("store")])
+        .unwrap();
+    let (id, connection) = (
+        checkout.id.clone(),
+        checkout.sources[0].connection_id.clone(),
+    );
+    let observations = format!("http://{addr}/checkouts/{id}/target-line-observations");
+    let push = |sequence: u64, lines: Vec<Value>| {
+        let url = observations.clone();
+        async move {
+            let (status, outcome) = http_json(
+                "PUT",
+                &url,
+                Some(json!({"owner_server_id": OWNER, "sequence": sequence, "lines": lines})),
+            )
+            .await;
+            assert_eq!(status, 200, "{outcome}");
+        }
+    };
+    let scoped =
+        |checkout: &str| format!("ws://{addr}/rt/tickets/ws?secret={SECRET}&checkout={checkout}");
+    let private = format!("\0{TOPIC}:{id}");
+    let available = json!([TOPIC, "orchestration_remote_target_lines"]);
+
+    // No checkout, an unregistered one, or two of them: nothing advertised and nothing wanted.
+    let mut unscoped = connect(addr, "tickets").await;
+    let welcome = hello(&mut unscoped, None, &[TOPIC, "*"]).await;
+    assert!(welcome.get("available_topics").is_none());
+    for refused in [
+        scoped("unregistered-0123456789ab"),
+        format!("ws://{addr}/rt/tickets/ws?secret={SECRET}&checkout={id}&checkout={id}"),
+    ] {
+        let mut socket = tokio_tungstenite::connect_async(refused).await.unwrap().0;
+        let welcome = hello(&mut socket, None, &[TOPIC]).await;
+        assert!(welcome.get("available_topics").is_none());
+    }
+    // A host-channel checkout never follows tickets-channel lines.
+    let mut host = tokio_tungstenite::connect_async(format!(
+        "ws://{addr}/rt/host/ws?secret={SECRET}&checkout={id}"
+    ))
+    .await
+    .unwrap()
+    .0;
+    hello(&mut host, None, &[TOPIC]).await;
+    assert!(!state.realtime().wanted(ChannelName::Tickets, &private));
+    // A wildcard on a scoped socket gets nothing private.
+    let mut wildcard = tokio_tungstenite::connect_async(scoped(&id))
+        .await
+        .unwrap()
+        .0;
+    let welcome = hello(&mut wildcard, None, &["*"]).await;
+    assert_eq!(welcome["available_topics"], available);
+    assert!(!state.realtime().wanted(ChannelName::Tickets, &private));
+
+    // The exact topic starts one reader, which publishes the current lines.
+    let mut follower = tokio_tungstenite::connect_async(scoped(&id))
+        .await
+        .unwrap()
+        .0;
+    hello(&mut follower, None, &[TOPIC, "marks"]).await;
+    assert!(state.realtime().wanted(ChannelName::Tickets, &private));
+    let first = next(&mut follower).await.unwrap();
+    assert_eq!(first["type"], "latest");
+    assert_eq!(first["topic"], TOPIC);
+    assert_eq!(first["data"]["state"], "ready");
+    assert_eq!(first["data"]["lines"]["orchestrated"], false);
+    assert_eq!(first["data"]["lines"]["lines"], json!([]));
+
+    // A hosted push changes the lines; the reader's wait ends and the new version follows.
+    push(1, vec![pushed_line(&connection, "ticket-1", "ready")]).await;
+    let pushed = next(&mut follower).await.unwrap();
+    assert_eq!(pushed["topic"], TOPIC);
+    assert_eq!(pushed["data"]["lines"]["orchestrated"], true);
+    assert_eq!(
+        pushed["data"]["lines"]["lines"][0]["item"]["state"],
+        "ready"
+    );
+    assert!(pushed["version"].as_u64() > first["version"].as_u64());
+    assert_ne!(
+        pushed["data"]["lines"]["version"],
+        first["data"]["lines"]["version"]
+    );
+
+    // A reconnect that has seen this version gets nothing until something changes.
+    let mut resumed = tokio_tungstenite::connect_async(scoped(&id))
+        .await
+        .unwrap()
+        .0;
+    send(
+        &mut resumed,
+        json!({"type":"hello","protocol":1,"resume":null,"topics":[TOPIC, "marks"],"seen":{TOPIC: pushed["version"]}}),
+    )
+    .await;
+    assert_eq!(next(&mut resumed).await.unwrap()["type"], "welcome");
+    state
+        .realtime()
+        .publish_latest(ChannelName::Tickets, "marks", json!("after-resume"));
+    assert_eq!(next(&mut resumed).await.unwrap()["topic"], "marks");
+    assert_eq!(next(&mut follower).await.unwrap()["topic"], "marks");
+    // A reconnect with an older version gets the current one again.
+    let mut behind = tokio_tungstenite::connect_async(scoped(&id))
+        .await
+        .unwrap()
+        .0;
+    send(
+        &mut behind,
+        json!({"type":"hello","protocol":1,"resume":null,"topics":[TOPIC],"seen":{TOPIC: first["version"]}}),
+    )
+    .await;
+    assert_eq!(next(&mut behind).await.unwrap()["type"], "welcome");
+    let replay = next(&mut behind).await.unwrap();
+    assert_eq!(replay["topic"], TOPIC);
+    assert_eq!(replay["version"], pushed["version"]);
+
+    // The long-poll fallback has the same scope: the handshake advertises and replays the lines.
+    let (status, reply) =
+        tickets_poll(addr, &format!("protocol=1&checkout={id}&topic={TOPIC}")).await;
+    assert_eq!(status, 200);
+    assert_eq!(reply["available_topics"], available);
+    assert_eq!(reply["latest"][0]["topic"], TOPIC);
+    assert_eq!(reply["latest"][0]["version"], pushed["version"]);
+    let (_, forged) = tickets_poll(addr, &format!("protocol=1&topic={TOPIC}&topic=*")).await;
+    assert!(forged.get("available_topics").is_none());
+    assert!(
+        forged["latest"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|latest| latest["topic"] == "marks"),
+        "{forged}"
+    );
+
+    // Empty, then refilled: each change arrives in order.
+    push(2, Vec::new()).await;
+    let emptied = next(&mut follower).await.unwrap();
+    assert_eq!(emptied["data"]["lines"]["lines"], json!([]));
+    assert_eq!(emptied["data"]["lines"]["orchestrated"], false);
+    let epoch = reply["epoch"].as_str().unwrap();
+    let (_, held) = tickets_poll(
+        addr,
+        &format!(
+            "protocol=1&checkout={id}&epoch={epoch}&after={}&topic={TOPIC}&seen={}:{TOPIC}&wait_ms=300",
+            reply["seq"], emptied["version"]
+        ),
+    )
+    .await;
+    assert_eq!(
+        held["latest"],
+        json!([]),
+        "a poll that saw the version waits"
+    );
+    push(3, vec![pushed_line(&connection, "ticket-2", "running")]).await;
+    let refilled = next(&mut follower).await.unwrap();
+    assert_eq!(
+        refilled["data"]["lines"]["lines"][0]["item"]["target"]["native_id"],
+        "ticket-2"
+    );
+    assert!(refilled["version"].as_u64() > emptied["version"].as_u64());
+
+    // A remote checkout bound here is named by its topic; its reader answers from this machine.
+    let remote = "orchestration_remote_target_lines:01ARZ3NDEKTSV4RRFFQ69G5FAV:peer-0123456789ab";
+    send(&mut follower, json!({"type":"subscribe","topics":[remote]})).await;
+    let remote_lines = next(&mut follower).await.unwrap();
+    assert_eq!(remote_lines["topic"], remote);
+    assert_eq!(remote_lines["data"]["lines"]["orchestrated"], false);
+
+    // Once every follower and poll has gone, the readers stop: a change publishes nothing.
+    for mut socket in [unscoped, wildcard, follower, resumed, behind, host] {
+        socket.close(None).await.unwrap();
+    }
+    eventually(|| !state.realtime().wanted(ChannelName::Tickets, &private)).await;
+    // The poll linger, then the producer's next recheck.
+    tokio::time::sleep(Duration::from_secs(11)).await;
+    let before = state
+        .realtime()
+        .publish_latest(ChannelName::Tickets, "marks", json!("before"));
+    push(4, vec![pushed_line(&connection, "ticket-3", "ready")]).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let after = state
+        .realtime()
+        .publish_latest(ChannelName::Tickets, "marks", json!("after"));
+    assert_eq!(
+        after,
+        before + 1,
+        "no reader published after its demand left"
+    );
+}

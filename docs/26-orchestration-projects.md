@@ -7106,8 +7106,10 @@ watcher was starting, ends the wait within a second (HS2-F8174X, HS2-WD475E).
 
 The web client reads the lines once when a project's List or Columns shows, after the
 next paint, so a warm project switch paints its cached tickets first (HS2-8YHY6V). While
-the answer says `orchestrated`, a cursor long poll keeps them current with bounded backoff
-on failure; a project nothing orchestrates holds no request open and is read again
+the answer says `orchestrated`, this machine's `tickets` channel pushes each new version
+(HS2-PYP3P1, [docs/40 §40.11](40-realtime-channels.md#4011-orchestration-target-lines-hs2-pyp3p1)),
+and a server without that topic keeps a cursor long poll with bounded backoff on failure;
+a project nothing orchestrates holds no request open and is read again
 when its ticket views show again (for example after adding it in the orchestration
 project's settings and returning to its tab). Leaving the ticket views stops the read;
 the lines last read stay in memory, so returning to the project paints them with its

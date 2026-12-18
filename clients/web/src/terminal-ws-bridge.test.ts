@@ -243,6 +243,14 @@ describe('terminal WebSocket bridge', () => {
         () => undefined,
       ),
     ).resolves.toBeUndefined();
+    // HS2-PYP3P1: the tickets channel keeps the session's own checkout for its target lines; the terminal has none.
+    const session = () => 'ws://127.0.0.1:1/ws/sync?secret=server-only&checkout=p&client=tab';
+    await expect(
+      browserProjectWebSocketTarget('/__hotsheet/project-api/p/rt/tickets/ws?checkout=other', () => undefined, session),
+    ).resolves.toBe('ws://127.0.0.1:1/rt/tickets/ws?secret=server-only&checkout=p');
+    await expect(
+      browserProjectWebSocketTarget('/__hotsheet/project-api/p/rt/terminal/ws', () => undefined, session),
+    ).resolves.toBe('ws://127.0.0.1:1/rt/terminal/ws?secret=server-only');
   });
 
   it('passes a terminal-ended close code to the browser, and a plain close stays plain (HS2-QWT94V)', async () => {

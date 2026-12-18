@@ -1,17 +1,21 @@
 import { signal } from 'kerfjs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { TicketRowContextLine } from '../components/ticket-row';
 import type { Project } from '../interactions/types';
+import type { TargetLinesChannel } from '../orchestration-target-lines-feed';
 import type { OrchestrationTargetLines } from '../orchestration-timeline';
 import { findTimelineItem, machineLabel } from '../orchestration-timeline-board';
+import type { RealtimeSubscriber } from '../realtime-channel';
+import { ORCHESTRATION_TARGET_LINES_TOPIC } from '../realtime-protocol';
 import { remoteHostLabel, remoteProjectTabName } from '../remote-projects/identity';
 import { demoTimeline } from '../ux-demo/orchestration-fixtures';
 import {
   createOrchestrationTargetLines,
   fromRemoteServer,
   mergeTargetLines,
-  targetLinesClientFor,
+  type TargetLinesApi,
+  targetLinesHalvesFor,
 } from './orchestration-target-lines';
 
 const project = (id: string) => ({ id, name: id, apiPath: `/api/${id}` }) as Project;
@@ -60,11 +64,53 @@ function server(answers: Array<OrchestrationTargetLines | Error>, onRead?: (afte
   };
 }
 
+/** A tickets channel double for one topic: the test decides what is advertised and what arrives. */
+function ticketsChannel(topic: string) {
+  let offered: boolean | undefined;
+  let subscriber: RealtimeSubscriber | undefined;
+  let observe: (() => void) | undefined;
+  const unsubscribe = vi.fn();
+  const fake: TargetLinesChannel = {
+    topicAvailable: (asked) => (asked === topic ? offered : undefined),
+    onAvailableTopics(listener) {
+      observe = listener;
+      return () => {
+        observe = undefined;
+      };
+    },
+    subscribe(asked, follower) {
+      expect(asked).toBe(topic);
+      subscriber = follower;
+      return unsubscribe;
+    },
+  };
+  let version = 0;
+  return {
+    fake,
+    unsubscribe,
+    offer(value: boolean) {
+      offered = value;
+      observe?.();
+    },
+    latest(data: unknown) {
+      version += 1;
+      subscriber?.onLatest?.({ topic, version, data });
+    },
+  };
+}
+
+/** A local project's one half, read from a server double. */
+const local = (fake: { client: () => Pick<TargetLinesApi, 'orchestrationTargetLines'> }) => (current: Project) =>
+  targetLinesHalvesFor(current, [current], () => ({
+    ...fake.client(),
+    orchestrationRemoteTargetLines: () => Promise.reject(new Error('not asked')),
+  }));
+
 describe('a target project’s orchestration lines (HS2-S3FKJ7)', () => {
   it('reads once and holds no request open for a project nothing orchestrates', async () => {
     const fake = server([lines('v0', false)]);
     const shown = signal<Project | undefined>(project('api'));
-    const controller = createOrchestrationTargetLines({ shown, client: fake.client, afterPaint: now });
+    const controller = createOrchestrationTargetLines({ shown, halves: local(fake), afterPaint: now });
     await settle();
     expect(fake.asked).toEqual([{ checkout: 'api', after: undefined }]);
     expect(controller.lineFor('api', ticket)).toBeUndefined();
@@ -74,7 +120,7 @@ describe('a target project’s orchestration lines (HS2-S3FKJ7)', () => {
   it('long polls an orchestrated project by version and shows each change on the ticket it names', async () => {
     const fake = server([lines('v1'), lines('v2', true, 'running')]);
     const shown = signal<Project | undefined>(project('api'));
-    const controller = createOrchestrationTargetLines({ shown, client: fake.client, afterPaint: now });
+    const controller = createOrchestrationTargetLines({ shown, halves: local(fake), afterPaint: now });
     await settle();
     await settle();
     expect(fake.asked.map((read) => read.after)).toEqual([undefined, 'v1', 'v2']);
@@ -106,7 +152,7 @@ describe('a target project’s orchestration lines (HS2-S3FKJ7)', () => {
     const shown = signal<Project | undefined>(project('api'));
     const controller = createOrchestrationTargetLines({
       shown,
-      client: fake.client,
+      halves: local(fake),
       afterPaint: now,
       delay: (ms) => {
         delays.push(ms);
@@ -123,7 +169,8 @@ describe('a target project’s orchestration lines (HS2-S3FKJ7)', () => {
       expect(await emptySnapshot.promise).toBeUndefined();
       await refillApplied.promise;
       expect(delays).toEqual([1_000]);
-      expect(fake.asked.map((read) => read.after)).toEqual([undefined, 'a1', 'a1', 'a2', 'a3', 'a4']);
+      // After a failure the read starts again without a cursor (HS2-PYP3P1).
+      expect(fake.asked.map((read) => read.after)).toEqual([undefined, 'a1', undefined, 'a2', 'a3', 'a4']);
       expect(controller.lineFor('api', ticket)?.state).toBe('Waits for permission');
       shown.value = project('web');
       expect(fake.asked.at(-1)).toEqual({ checkout: 'web', after: undefined });
@@ -143,7 +190,7 @@ describe('a target project’s orchestration lines (HS2-S3FKJ7)', () => {
     const shown = signal<Project | undefined>(project('api'));
     const controller = createOrchestrationTargetLines({
       shown,
-      client: fake.client,
+      halves: local(fake),
       afterPaint: (run) => {
         const entry = { run, cancelled: false };
         scheduled.push(entry);
@@ -224,52 +271,68 @@ describe('the lines of a remote project’s tab (HS2-3D8D6V, HS2-SHBSQF)', () =>
     expect(mergeTargetLines(answer('h', 'x', [], false), answer('t', 'pushed', [other])).orchestrated).toBe(true);
   });
 
-  it('reads both halves first, then waits on both cursors and answers the half that changes', async () => {
+  /** A controller over both halves of the remote tab, with an optional channel per API path. */
+  function follow(
+    fake: ReturnType<typeof halves>,
+    channel?: (apiPath: string) => ReturnType<typeof ticketsChannel>['fake'] | undefined,
+  ) {
+    const shown = signal<Project | undefined>(remote);
+    const controller = createOrchestrationTargetLines({
+      shown,
+      halves: (current) => targetLinesHalvesFor(current, [remote, project('owner')], fake.api),
+      ...(channel ? { channel } : {}),
+      afterPaint: now,
+    });
+    return { shown, controller };
+  }
+
+  it('reads both halves first, then each half waits on its own cursor', async () => {
     const fake = halves([answer('h1', 'mine')], [answer('t1', 'pushed', [other]), answer('t2', 'pushed', [])]);
-    const client = targetLinesClientFor(remote, [remote, project('owner')], fake.api);
-    const first = await client.orchestrationTargetLines(remote.id);
-    expect(first.version).toBe('h1~t1');
-    expect(first.lines).toHaveLength(2);
-    // The combined cursor splits: each half waits on its own version; the remote half changes first and
-    // the waiting read of this machine is cancelled.
-    const changed = await client.orchestrationTargetLines(remote.id, 'h1~t1');
-    expect(changed.version).toBe('h1~t2');
-    expect(changed.lines.map((line) => line.owner_checkout_id)).toEqual(['mine']);
-    expect(fake.asked).toEqual(['here -', 'there -', 'here h1', 'there t1']);
-    expect(fake.aborted).toEqual(['here h1']);
+    const { controller } = follow(fake);
+    await settle();
+    await settle();
+    // The remote half changes first; this machine's wait stays open on its own version.
+    expect(fake.asked).toEqual(['here -', 'there -', 'here h1', 'there t1', 'there t2']);
+    expect(fake.aborted).toEqual([]);
+    expect(
+      controller.lineFor(remote.id, { connection_id: other.target.connection_id, native_id: 'other-ticket' }),
+    ).toBeUndefined();
+    expect(controller.lineFor(remote.id, ticket)?.goal).toBe(waiting.goal_slug);
+    controller.dispose();
+    expect(fake.aborted.sort()).toEqual(['here h1', 'there t2']);
   });
 
-  it('keeps waiting on one half while the other fails, and fails only when both do', async () => {
+  it('keeps following one half while the other fails, and shows nothing when both first reads fail', async () => {
     const fake = halves(
-      [answer('h1', 'mine'), answer('h2', 'mine', [])],
+      [answer('h1', 'mine'), answer('h2', 'mine', [other])],
       [new Error('remote server unavailable'), new Error('still unavailable')],
     );
-    const client = targetLinesClientFor(remote, [remote, project('owner')], fake.api);
-    // A failed half reads as unread; the answer is this machine’s alone.
-    const first = await client.orchestrationTargetLines(remote.id);
-    expect(first.version).toBe('h1~-');
-    // The unread half is asked again with no cursor; its failure leaves the other half waiting.
-    const changed = await client.orchestrationTargetLines(remote.id, 'h1~-');
-    expect(changed.version).toBe('h2~-');
-    expect(fake.asked).toEqual(['here -', 'there -', 'here h1', 'there -']);
-    const down = halves([new Error('down')], [new Error('down too')]);
-    await expect(
-      targetLinesClientFor(remote, [remote, project('owner')], down.api).orchestrationTargetLines(remote.id),
-    ).rejects.toThrow('down');
-  });
-
-  it('answers a stale cursor at once with what it knows, and a caller’s abort cancels both waits', async () => {
-    const fake = halves([answer('h1', 'mine')], [answer('t1', 'pushed')]);
-    const client = targetLinesClientFor(remote, [remote, project('owner')], fake.api);
-    await client.orchestrationTargetLines(remote.id);
-    expect((await client.orchestrationTargetLines(remote.id, 'old~old')).version).toBe('h1~t1');
-    expect(fake.asked).toEqual(['here -', 'there -']);
-    const controller = new AbortController();
-    const waiting = client.orchestrationTargetLines(remote.id, 'h1~t1', controller.signal);
+    const delays: number[] = [];
+    const shown = signal<Project | undefined>(remote);
+    const controller = createOrchestrationTargetLines({
+      shown,
+      halves: (current) => targetLinesHalvesFor(current, [remote, project('owner')], fake.api),
+      afterPaint: now,
+      delay: (ms) => {
+        delays.push(ms);
+        return new Promise(() => undefined);
+      },
+    });
     await settle();
-    controller.abort();
-    await expect(waiting).rejects.toThrow();
-    expect(fake.aborted.sort()).toEqual(['here h1', 'there t1']);
+    await settle();
+    // The unread remote half is asked again with no cursor and backs off; this machine's half moves on.
+    expect(fake.asked).toEqual(['here -', 'there -', 'here h1', 'there -', 'here h2']);
+    expect(delays).toEqual([1_000]);
+    expect(
+      controller.lineFor(remote.id, { connection_id: other.target.connection_id, native_id: 'other-ticket' })?.goal,
+    ).toBe(waiting.goal_slug);
+    controller.dispose();
+    const down = halves([new Error('down')], [new Error('down too')]);
+    const quiet = follow(down);
+    await settle();
+    expect(down.asked).toEqual(['here -', 'there -']);
+    expect(quiet.controller.lineFor(remote.id, ticket)).toBeUndefined();
+    quiet.controller.dispose();
   });
 
   it('keeps a local project on its own server, and a remote tab with no local project on the remote one', async () => {
@@ -281,35 +344,106 @@ describe('the lines of a remote project’s tab (HS2-3D8D6V, HS2-SHBSQF)', () =>
       },
       orchestrationRemoteTargetLines: () => Promise.reject(new Error('not asked')),
     });
-    await targetLinesClientFor(project('api'), [project('api')], api).orchestrationTargetLines('api');
-    await targetLinesClientFor(remote, [remote], api).orchestrationTargetLines(remote.id);
+    const own = targetLinesHalvesFor(project('api'), [project('api')], api);
+    expect(own.map((half) => [half.half, half.live])).toEqual([
+      ['here', { apiPath: '/api/api', topic: ORCHESTRATION_TARGET_LINES_TOPIC }],
+    ]);
+    await own[0].read(undefined, new AbortController().signal);
+    const alone = targetLinesHalvesFor(remote, [remote], api);
+    expect(alone.map((half) => [half.half, half.live])).toEqual([['there', undefined]]);
+    await alone[0].read(undefined, new AbortController().signal);
     expect(asked).toEqual(['/api/api api', `/api/remote ${remote.id}`]);
+    // With a local project open, this machine's half follows that project's channel under the remote topic.
+    const both = targetLinesHalvesFor(remote, [remote, project('owner')], api);
+    expect(both.map((half) => [half.half, half.live])).toEqual([
+      ['here', { apiPath: '/api/owner', topic: `orchestration_remote_target_lines:${binding}:api-0123456789ab` }],
+      ['there', undefined],
+    ]);
   });
 
-  it('shows both halves on the remote tab’s tickets and long polls the combined version', async () => {
+  it('shows both halves on the remote tab’s tickets and follows each half’s changes', async () => {
     const fake = halves(
       [answer('h1', 'mine')],
       [answer('t1', 'pushed', [other]), answer('t2', 'pushed', [{ ...other, goal_slug: 'OTHER-2' }])],
     );
-    const shown = signal<Project | undefined>(remote);
-    const controller = createOrchestrationTargetLines({
-      shown,
-      client: (current) => targetLinesClientFor(current, [remote, project('owner')], fake.api),
-      afterPaint: now,
-    });
+    const { shown, controller } = follow(fake);
     await settle();
     await settle();
     expect(controller.lineFor(remote.id, ticket)?.goal).toBe(waiting.goal_slug);
     expect(
       controller.lineFor(remote.id, { connection_id: other.target.connection_id, native_id: 'other-ticket' })?.goal,
     ).toBe('OTHER-2');
-    // The long poll now waits on h1 and t2 together.
-    expect(fake.asked.slice(-2)).toEqual(['here h1', 'there t2']);
-    // The first wait was ended by the remote change; leaving the ticket views ends the second, both halves.
-    expect(fake.aborted).toEqual(['here h1']);
+    expect(fake.asked.slice(-2)).toEqual(['there t1', 'there t2']);
+    // Leaving the ticket views ends both open waits.
     shown.value = undefined;
     await settle();
-    expect(fake.aborted.slice(1).sort()).toEqual(['here h1', 'there t2']);
+    expect(fake.aborted.sort()).toEqual(['here h1', 'there t2']);
+    controller.dispose();
+  });
+
+  it('pushes this machine’s half on its tickets channel while the remote half long polls (HS2-PYP3P1)', async () => {
+    const topic = `orchestration_remote_target_lines:${binding}:api-0123456789ab`;
+    const fake = halves([answer('h1', 'mine')], [answer('t1', 'pushed', [other])]);
+    const host = ticketsChannel(topic);
+    const asked: string[] = [];
+    const { shown, controller } = follow(fake, (apiPath) => {
+      asked.push(apiPath);
+      return apiPath === '/api/owner' ? host.fake : undefined;
+    });
+    await settle();
+    await settle();
+    expect(asked).toEqual(['/api/owner']);
+    host.offer(true);
+    host.latest({ state: 'ready', lines: answer('h2', 'mine', [{ ...waiting, goal_slug: 'MINE-2' }]) });
+    expect(controller.lineFor(remote.id, ticket)?.goal).toBe('MINE-2');
+    // Only the remote server's half holds a request; this machine's half never long polls.
+    expect(fake.asked).toEqual(['here -', 'there -', 'there t1']);
+    shown.value = undefined;
+    expect(host.unsubscribe).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+});
+
+describe('a local project’s lines on its tickets channel (HS2-PYP3P1)', () => {
+  it('follows the advertised topic instead of the long poll, and falls back when it is not offered', async () => {
+    const fake = server([lines('v1')]);
+    const host = ticketsChannel(ORCHESTRATION_TARGET_LINES_TOPIC);
+    const shown = signal<Project | undefined>(project('api'));
+    const controller = createOrchestrationTargetLines({
+      shown,
+      halves: local(fake),
+      channel: (apiPath) => (apiPath === '/api/api' ? host.fake : undefined),
+      afterPaint: now,
+    });
+    await settle();
+    host.offer(true);
+    host.latest({ state: 'ready', lines: lines('v1') });
+    host.latest({ state: 'ready', lines: lines('v2', true, 'waits_for_decision') });
+    expect(controller.lineFor('api', ticket)?.state).toContain('decision');
+    host.latest({ state: 'ready', lines: { version: 'v3', orchestrated: false, lines: [] } });
+    expect(controller.lineFor('api', ticket)).toBeUndefined();
+    host.latest({ state: 'ready', lines: lines('v4') });
+    expect(controller.lineFor('api', ticket)?.state).toBe('Waits for permission');
+    expect(fake.asked).toEqual([{ checkout: 'api', after: undefined }]);
+    // A reconnect to a host that no longer offers the topic resumes the long poll from the last version.
+    host.offer(false);
+    expect(fake.asked.at(-1)).toEqual({ checkout: 'api', after: 'v4' });
+    controller.dispose();
+    expect(host.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(fake.open.every((abort) => abort.aborted)).toBe(true);
+  });
+
+  it('subscribes nothing for a project nothing orchestrates', async () => {
+    const fake = server([lines('v0', false)]);
+    const channel = vi.fn();
+    const controller = createOrchestrationTargetLines({
+      shown: signal<Project | undefined>(project('api')),
+      halves: local(fake),
+      channel,
+      afterPaint: now,
+    });
+    await settle();
+    expect(channel).not.toHaveBeenCalled();
     controller.dispose();
   });
 });
@@ -355,17 +489,26 @@ describe('the machine a remote server’s line runs on (HS2-CW8EY3)', () => {
       orchestrationRemoteTargetLines: () =>
         Promise.resolve(answer('h', [{ ...at('remote', 'build-box'), target: { ...waiting.target, native_id: 'x' } }])),
     });
-    const merged = await targetLinesClientFor(remote, [remote, project('owner')], api).orchestrationTargetLines(
-      remote.id,
-    );
+    const signal = new AbortController().signal;
+    const read = async (open: Project[]) => {
+      const answers = await Promise.all(
+        targetLinesHalvesFor(remote, open, api).map(async (half) => ({
+          half: half.half,
+          value: await half.read(undefined, signal),
+        })),
+      );
+      const value = (half: string) => answers.find((answer) => answer.half === half)?.value;
+      return mergeTargetLines(value('here'), value('there'));
+    };
+    const merged = await read([remote, project('owner')]);
     expect(merged.lines.map((line) => [line.item.target.native_id, machineLabel(line.item)])).toEqual([
       ['x', 'build-box'],
       [waiting.target.native_id, 'build-box'],
     ]);
-    const alone = await targetLinesClientFor(remote, [remote], api).orchestrationTargetLines(remote.id);
+    const alone = await read([remote]);
     expect(machineLabel(alone.lines[0].item)).toBe('build-box');
     // A local project's own lines stay this machine's.
-    const own = await targetLinesClientFor(project('api'), [project('api')], api).orchestrationTargetLines('api');
+    const own = await targetLinesHalvesFor(project('api'), [project('api')], api)[0].read(undefined, signal);
     expect(machineLabel(own.lines[0].item)).toBe('This machine');
   });
 
