@@ -141,7 +141,51 @@ impl Running {
             .unwrap()
             .unwrap()
             .unwrap();
+        reserve(self.address);
         self.address
+    }
+}
+
+/// HS2-GBKWJ5: ports a stopped fixture server keeps while it is offline. A test may serve
+/// again at the same address (a peer back online); left unbound, another parallel test's
+/// listener or outgoing connection could take the port meanwhile (AddrInUse in Linux CI).
+static RESERVED: Mutex<Vec<(std::net::SocketAddr, tokio::net::TcpSocket)>> = Mutex::new(Vec::new());
+
+/// Hold `address` with a bound socket that does not listen, so connections are still refused
+/// as for an offline machine.
+fn reserve(address: std::net::SocketAddr) {
+    let socket = if address.is_ipv4() {
+        tokio::net::TcpSocket::new_v4()
+    } else {
+        tokio::net::TcpSocket::new_v6()
+    };
+    let bound = socket.and_then(|socket| {
+        socket.set_reuseaddr(true)?;
+        socket.bind(address)?;
+        Ok(socket)
+    });
+    // Without a reservation, serving again binds afresh as before.
+    if let Ok(socket) = bound {
+        RESERVED.lock_or_recover().push((address, socket));
+    }
+}
+
+async fn listen(address: Option<std::net::SocketAddr>) -> tokio::net::TcpListener {
+    match address {
+        Some(address) => listen_again(address).await,
+        None => tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(),
+    }
+}
+
+/// Listen at a stopped fixture server's `address` again, on its reservation when it has one.
+pub(super) async fn listen_again(address: std::net::SocketAddr) -> tokio::net::TcpListener {
+    let reserved = RESERVED.with_lock(|reserved| {
+        let index = reserved.iter().position(|(held, _)| *held == address)?;
+        Some(reserved.swap_remove(index).1)
+    });
+    match reserved {
+        Some(socket) => socket.listen(1024).unwrap(),
+        None => tokio::net::TcpListener::bind(address).await.unwrap(),
     }
 }
 
@@ -150,10 +194,7 @@ pub(super) async fn serve(
     paths: &Paths,
     address: Option<std::net::SocketAddr>,
 ) -> Running {
-    let listener =
-        tokio::net::TcpListener::bind(address.unwrap_or_else(|| "127.0.0.1:0".parse().unwrap()))
-            .await
-            .unwrap();
+    let listener = listen(address).await;
     let address = listener.local_addr().unwrap();
     let config = hotsheet_server::tls::build_server_config(paths).unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel();

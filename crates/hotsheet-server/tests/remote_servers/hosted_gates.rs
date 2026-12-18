@@ -401,9 +401,7 @@ async fn hs2_1p1hjt_a_hosted_ci_watch_waits_out_its_host_going_offline() {
     const WINDOW: std::time::Duration = std::time::Duration::from_millis(3500);
     const MAX_IN_WINDOW: usize = 40;
     fleet.peer_offline().await;
-    let refusing = tokio::net::TcpListener::bind(fleet.peer_address)
-        .await
-        .unwrap();
+    let refusing = super::support::listen_again(fleet.peer_address).await;
     let (first, _) = tokio::time::timeout(std::time::Duration::from_secs(60), refusing.accept())
         .await
         .expect("the controller never tried the host")
@@ -515,9 +513,7 @@ async fn hs2_c5tya9_the_gate_follower_backs_off_from_a_host_that_refuses_its_rea
             }
         },
     ));
-    let listener = tokio::net::TcpListener::bind(fleet.peer_address)
-        .await
-        .unwrap();
+    let listener = super::support::listen_again(fleet.peer_address).await;
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let serving = tokio::spawn(hotsheet_server::tls::serve_tls_with_acl(
         listener,
