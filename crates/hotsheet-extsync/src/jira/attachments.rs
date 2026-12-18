@@ -706,6 +706,7 @@ mod tests {
                 email: "dev@example.com".into(),
                 token: "token".into(),
                 default: false,
+                up_next_label: "up-next".into(),
             },
             fake,
         )
@@ -1230,6 +1231,7 @@ mod tests {
             email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
             token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
             default: false,
+            up_next_label: "up-next".into(),
         });
         let issue = env("HOTSHEET_JIRA_LIVE_ATTACHMENT_ISSUE");
         let hotsheet_id = hotsheet_model::Ulid::new().to_string();

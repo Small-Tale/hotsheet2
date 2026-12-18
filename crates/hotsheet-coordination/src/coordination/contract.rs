@@ -501,6 +501,11 @@ pub struct SourceSupport {
     pub claim_verification: bool,
     pub event_subscription: bool,
     pub reasons: Vec<String>,
+    /// The label that marks an issue as Up Next in an external source: GitHub's `up-next`
+    /// or the Jira source's configured label (HS2-W95F5Z). Omitted otherwise; an older
+    /// report without it reads as None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub up_next_label: Option<String>,
 }
 
 #[cfg(test)]

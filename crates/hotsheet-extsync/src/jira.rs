@@ -30,6 +30,10 @@ mod attachments;
 #[path = "jira_trash.rs"]
 mod trash;
 
+/// Up Next through a per-source label (HS2-W95F5Z).
+#[path = "jira_up_next.rs"]
+pub mod up_next;
+
 /// Native page size for value-keyset walks; fixed so resume hints stay positionally valid.
 const NATIVE_KEYSET_PAGE: usize = 100;
 const CLAIM_PROPERTY_PREFIX: &str = "hotsheet.advisory.v1.";
@@ -53,6 +57,8 @@ pub struct JiraConfig {
     pub email: String,
     pub token: SecretString,
     pub default: bool,
+    /// The label that marks an issue as Up Next (HS2-W95F5Z); see [`up_next`].
+    pub up_next_label: String,
 }
 
 impl JiraConfig {
@@ -92,6 +98,7 @@ impl JiraConfig {
                         .into(),
             });
         }
+        let up_next_label = up_next::configured_label(connection)?;
         Ok(Self {
             connection_id: connection.id.clone(),
             project_key: connection.locator.clone(),
@@ -99,6 +106,7 @@ impl JiraConfig {
             email: email.unwrap().into(),
             token: SecretString::new(token),
             default: connection.default,
+            up_next_label,
         })
     }
 }
@@ -440,7 +448,6 @@ impl JiraProvider {
             || query.claimed.is_some()
             || query.blocked.is_some()
             || query.page_after.is_some()
-            || query.up_next_only
             || query.close_reason.is_some()
             || query.completed_after.is_some()
             || query.min_confidence.is_some()
@@ -580,10 +587,12 @@ impl JiraProvider {
             priority,
             status,
             started_phase: None,
-            up_next: false,
+            // HS2-W95F5Z: the source's label queues an open issue.
+            up_next: status.is_active()
+                && up_next::has_label(&issue.fields.labels, &self.config.up_next_label),
             feedback_needed,
             needs_review: false,
-            tags: trash::labels_with_trash(issue.fields.labels, false),
+            tags: up_next::tags(issue.fields.labels, &self.config.up_next_label),
             blocked_by: vec![],
             follow_ups: vec![],
             orchestration_links: Vec::new(),
@@ -652,7 +661,6 @@ impl TicketProvider for JiraProvider {
             || query.claimed.is_some()
             || query.blocked.is_some()
             || query.page_after.is_some()
-            || query.up_next_only
             || query.close_reason.is_some()
             || query.completed_after.is_some()
             || query.min_confidence.is_some()
@@ -667,12 +675,13 @@ impl TicketProvider for JiraProvider {
             return self.unsupported("requested query filter");
         }
         let mut tickets = self
-            .list_issues(&native_filter(query))?
+            .list_issues(&native_filter(query, &self.config.up_next_label))?
             .into_iter()
             .map(|issue| self.ticket(issue, vec![]))
             .filter(|ticket| provider_text_matches(ticket, query.text.as_deref()))
             .filter(|ticket| hotsheet_ticketing::provider_group_matches(ticket, query))
             .filter(|ticket| query.status.is_none_or(|value| ticket.status == value))
+            .filter(|ticket| !query.up_next_only || ticket.up_next)
             .filter(|ticket| query.priority.is_none_or(|value| ticket.priority == value))
             .filter(|ticket| {
                 query
@@ -783,8 +792,12 @@ impl TicketProvider for JiraProvider {
                 next_cursor: (end < rows.len()).then(|| end.to_string()),
             });
         }
-        let (issues, next_cursor) =
-            self.issue_page(cursor, &native_filter(query), limit, query.sort)?;
+        let (issues, next_cursor) = self.issue_page(
+            cursor,
+            &native_filter(query, &self.config.up_next_label),
+            limit,
+            query.sort,
+        )?;
         Ok(ProviderTicketPage {
             items: filter_provider_ticket_page(
                 issues
@@ -819,7 +832,7 @@ impl TicketProvider for JiraProvider {
         keyset_page_from_native_pages(query, after, resume, limit, |cursor| {
             let (issues, next) = self.issue_page(
                 cursor,
-                &native_filter(query),
+                &native_filter(query, &self.config.up_next_label),
                 NATIVE_KEYSET_PAGE,
                 query.sort,
             )?;
@@ -894,10 +907,6 @@ impl TicketProvider for JiraProvider {
         if !draft.blocked_by.is_empty() {
             return self.unsupported("dependencies");
         }
-        // HS2-K9H38S: no native Up Next mapping; reject rather than read back `false`.
-        if draft.up_next {
-            return self.unsupported("up_next");
-        }
         if let Some(transfer) = &draft.transfer
             && let Some(existing) = self.find_transfer(&transfer.operation_id)?
         {
@@ -922,7 +931,9 @@ impl TicketProvider for JiraProvider {
             Some(&json!({"fields":{
                 "project":{"key":self.config.project_key},"summary":draft.title,
                 "description":text_to_adf(&details),"issuetype":{"name":draft.category},
-                "priority":{"name":priority_name(draft.priority)},"labels":draft.tags
+                "priority":{"name":priority_name(draft.priority)},
+                // HS2-W95F5Z: a new issue is open, so Up Next is the source's label.
+                "labels":up_next::write_labels(draft.tags, &[], false, Some(draft.up_next), false, &self.config.up_next_label)
             }})),
         )?;
         let created: JiraCreated = self.json(response)?;
@@ -963,10 +974,6 @@ impl TicketProvider for JiraProvider {
         }
         if patch.started_phase.is_some() {
             return self.unsupported("started_phase");
-        }
-        // HS2-K9H38S: clearing is the only state these issues can hold, so `false` is honest.
-        if patch.up_next == Some(true) {
-            return self.unsupported("up_next");
         }
         let read_started = Instant::now();
         let current = self.issue(native_id)?;
@@ -1014,7 +1021,14 @@ impl TicketProvider for JiraProvider {
             "summary":patch.title.unwrap_or(current.fields.summary),
             "issuetype":{"name":patch.category.unwrap_or(current.fields.issue_type.name)},
             "priority":{"name":priority_name(patch.priority.unwrap_or_else(||current.fields.priority.as_ref().and_then(|value|parse_priority(&value.name)).unwrap_or_default()))},
-            "labels":trash::labels_with_trash(patch.tags.unwrap_or(current.fields.labels), trashed)
+            "labels":up_next::write_labels(
+                patch.tags.unwrap_or_else(|| current.fields.labels.clone()),
+                &current.fields.labels,
+                trashed,
+                patch.up_next,
+                current.fields.status.status_category.key == "done",
+                &self.config.up_next_label,
+            )
         });
         if let Some(description) = description {
             fields["description"] = description;
@@ -1504,7 +1518,7 @@ struct JiraCreated {
 /// bounds stay client-side because JQL stemming, unknown-value errors, unmapped
 /// priority names, and timezone-relative dates could otherwise drop real matches. The one
 /// date clause is the widened `updated` lower bound below.
-fn native_filter(query: &TicketQuery) -> String {
+fn native_filter(query: &TicketQuery, up_next_label: &str) -> String {
     let mut clauses = Vec::new();
     // HS2-6QJ59C: JQL reads a date in the Jira user's own time zone, which is unknown
     // here, so the pushed bound is the UTC date a day earlier: a superset in any zone.
@@ -1539,6 +1553,14 @@ fn native_filter(query: &TicketQuery) -> String {
     for tag in &query.tags {
         clauses.push(format!("labels = \"{}\"", jql_escape(tag)));
     }
+    // HS2-W95F5Z: the bounded queue read asks Jira only for the source's Up Next label on
+    // issues that are not done; Trash and exact matching stay with the client-side filter.
+    if query.up_next_only {
+        clauses.push(format!("labels = \"{}\"", jql_escape(up_next_label)));
+        if !clauses.iter().any(|clause| clause == "statusCategory != 3") {
+            clauses.push("statusCategory != 3".into());
+        }
+    }
     clauses
         .into_iter()
         .map(|clause| format!(" AND {clause}"))
@@ -1570,7 +1592,8 @@ fn capabilities() -> ProviderCapabilities {
         assignment: true,
         review_requests: false,
         dependencies: false,
-        up_next: false,
+        // The source's Up Next label (HS2-W95F5Z).
+        up_next: true,
         close_reasons: false,
         claims: false,
         advisory_claims: true,
@@ -1588,6 +1611,7 @@ fn capabilities() -> ProviderCapabilities {
         query_fields: [
             "status",
             "priority",
+            "up_next",
             "category",
             "tags",
             "assignee",
@@ -1784,6 +1808,7 @@ mod tests {
                 email: "dev@example.com".into(),
                 token: "token".into(),
                 default: false,
+                up_next_label: "up-next".into(),
             },
             fake,
         )
@@ -3157,7 +3182,7 @@ mod tests {
     /// HS2-5XXM4P: only superset-safe predicates reach JQL, with quoting escaped.
     #[test]
     fn native_filter_pushes_status_closure_and_labels_into_jql() {
-        let with = |query: TicketQuery| native_filter(&query);
+        let with = |query: TicketQuery| native_filter(&query, "up-next");
         assert_eq!(with(TicketQuery::default()), "");
         assert_eq!(
             with(TicketQuery {
@@ -3325,70 +3350,6 @@ mod tests {
     }
 
     #[test]
-    fn hs2_k9h38s_up_next_writes_are_explicitly_unsupported() {
-        let fake = Arc::new(Fake::default());
-        let provider = provider(fake.clone());
-        assert!(!provider.descriptor().capabilities.up_next);
-        assert!(matches!(
-            provider.create(
-                MutationContext {
-                    now: Timestamp::new("x"),
-                    generated_id: hotsheet_model::Ulid::new(),
-                },
-                ProviderDraft {
-                    group: None,
-                    title: "Queued".into(),
-                    category: "task".into(),
-                    priority: Priority::Default,
-                    status: Status::NotStarted,
-                    details: String::new(),
-                    tags: vec![],
-                    up_next: true,
-                    blocked_by: vec![],
-                    transfer: None,
-                    created_by: None,
-                    due_on: None,
-                    milestone: None,
-                },
-            ),
-            Err(ProviderError::Unsupported {
-                capability: "up_next",
-                ..
-            })
-        ));
-        assert!(matches!(
-            provider.update(
-                "ENG-9",
-                Timestamp::new("x"),
-                ProviderPatch {
-                    up_next: Some(true),
-                    ..Default::default()
-                },
-            ),
-            Err(ProviderError::Unsupported {
-                capability: "up_next",
-                ..
-            })
-        ));
-        // Both refusals happen before any remote request.
-        assert!(fake.requests.lock_or_recover().is_empty());
-        // Clearing matches the only state these issues hold, so it is not refused; with no
-        // scripted response it reaches the transport instead.
-        assert!(!matches!(
-            provider.update(
-                "ENG-9",
-                Timestamp::new("x"),
-                ProviderPatch {
-                    up_next: Some(false),
-                    ..Default::default()
-                },
-            ),
-            Err(ProviderError::Unsupported { .. })
-        ));
-        assert_eq!(fake.requests.lock_or_recover().len(), 1);
-    }
-
-    #[test]
     fn blocked_reason_updates_are_explicitly_unsupported() {
         let fake = Arc::new(Fake::default());
         let provider = provider(fake.clone());
@@ -3553,6 +3514,7 @@ mod tests {
                 email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
                 token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
                 default: false,
+                up_next_label: "up-next".into(),
             },
             transport.clone(),
         );
@@ -3763,6 +3725,7 @@ mod tests {
             email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
             token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
             default: false,
+            up_next_label: "up-next".into(),
         });
         let found = provider
             .json::<Value>(

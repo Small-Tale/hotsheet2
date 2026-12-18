@@ -161,6 +161,7 @@ fn controlled_gitlab_and_jira_latency_distributions() {
                     email: "bench@example.invalid".into(),
                     token: "redacted-token".into(),
                     default: false,
+                    up_next_label: "up-next".into(),
                 },
                 transport,
             ))
@@ -383,6 +384,7 @@ fn opt_in_real_jira_mutation_latency() {
         email: var("HOTSHEET_JIRA_LIVE_EMAIL"),
         token: hotsheet_extsync::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
         default: false,
+        up_next_label: "up-next".into(),
     });
     real_title_edit_latency(&provider, &issue, samples, "jira");
 }

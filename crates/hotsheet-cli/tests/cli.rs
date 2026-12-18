@@ -18551,7 +18551,7 @@ fn provider_connect_creates_a_gitlab_source_idempotently_and_reuses_its_account(
                 "--site",
                 "https://a.test",
             ],
-            "--site and --email apply to Jira",
+            "--site, --email, and --up-next-label apply to Jira",
         ),
         (
             &[
@@ -18732,6 +18732,102 @@ fn provider_connect_creates_a_jira_source_and_fills_site_and_email_from_its_acco
     .assert()
     .failure()
     .stderr(predicate::str::contains("--api-base applies to GitLab"));
+}
+
+/// HS2-W95F5Z: the headless path sets a Jira source's Up Next label, keeps it across
+/// repeated runs, and refuses an invalid one without writing. Synthetic project, site, and
+/// credential only.
+#[test]
+fn hs2_w95f5z_provider_connect_sets_the_jira_up_next_label_idempotently() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let (site, _requests) = fake_provider_api(r#"{"issues":[],"isLast":true}"#);
+    let run = |args: &[&str]| {
+        let mut cmd = hs(dir.path());
+        cmd.env("HOTSHEET_HOME", home.path())
+            .env("HOTSHEET_API_KEY_CLI_JIRA", "fixture-jira")
+            .args(args);
+        cmd
+    };
+    run(&["init"]).assert().success();
+    let base = [
+        "provider-connect",
+        "jira",
+        "APP",
+        "--credential",
+        "cli-jira",
+        "--site",
+        site.as_str(),
+        "--email",
+        "dev@example.com",
+    ];
+    let label =
+        || connection_records(home.path(), dir.path())[0]["settings"]["up_next_label"].clone();
+    // Without the flag the default applies and nothing extra is stored.
+    run(&base)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "Issues labeled 'up-next' are Up Next.",
+        ));
+    assert!(label().is_null());
+    let with = |value: &'static str| {
+        let mut args = base.to_vec();
+        args.extend(["--up-next-label", value]);
+        args
+    };
+    for _ in 0..2 {
+        run(&with("ready-for-ai"))
+            .assert()
+            .success()
+            .stdout(predicate::str::contains(
+                "Issues labeled 'ready-for-ai' are Up Next.",
+            ));
+        assert_eq!(label(), "ready-for-ai");
+    }
+    // A repeated run without the flag keeps the chosen label.
+    run(&base)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("'ready-for-ai'"));
+    assert_eq!(label(), "ready-for-ai");
+    // Invalid labels, and the flag on GitLab, fail before anything is written.
+    for bad in ["two words", "hotsheet-trash", ""] {
+        run(&with(bad))
+            .assert()
+            .failure()
+            .stderr(predicate::str::contains("Up Next label"));
+    }
+    run(&[
+        "provider-connect",
+        "gitlab",
+        "acme/app",
+        "--credential",
+        "cli-jira",
+        "--up-next-label",
+        "queued",
+    ])
+    .assert()
+    .failure()
+    .stderr(predicate::str::contains("--up-next-label apply to Jira"));
+    let records = connection_records(home.path(), dir.path());
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0]["settings"]["up_next_label"], "ready-for-ai");
+    // The source now advertises Up Next.
+    let out = run(&["providers", "--json"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let descriptors: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let jira = descriptors
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|descriptor| descriptor["connection_id"] == "jira-app")
+        .unwrap();
+    assert_eq!(jira["capabilities"]["up_next"], true);
 }
 
 #[test]

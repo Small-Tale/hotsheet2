@@ -129,6 +129,7 @@ fn provider(fake: Arc<FakeJira>) -> JiraProvider {
             email: "synthetic@example.test".into(),
             token: "fixture".into(),
             default: false,
+            up_next_label: "up-next".into(),
         },
         fake,
     )

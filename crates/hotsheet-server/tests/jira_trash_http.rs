@@ -239,6 +239,7 @@ fn project() -> Project {
         email: "synthetic@example.com".into(),
         token: "fixture-token".into(),
         default: false,
+        up_next_label: "up-next".into(),
     };
     let state = AppState::new(FsStore::open(&store_root).unwrap(), SECRET.into())
         .unwrap()
@@ -441,6 +442,82 @@ async fn hs2_73z1r8_the_retention_sweep_deletes_only_expired_jira_trash() {
     assert_eq!(swept, vec![("jira-eng".to_string(), 1, 0)]);
     assert!(project.jira.issue("ENG-5").is_none());
     assert!(project.jira.issue("ENG-6").is_some());
+}
+
+/// HS2-W95F5Z: queueing a Jira ticket through a checkout adds the source's Up Next label,
+/// the provider's Up Next read returns exactly the queued open issues, and clearing removes
+/// the label again. Shares this file's stateful REST v3 fake; synthetic issues only.
+#[tokio::test]
+async fn hs2_w95f5z_jira_up_next_round_trips_through_the_label_and_the_queue_read() {
+    let project = project();
+    project.jira.seed("ENG-1", "new", &["customer"]);
+    project.jira.seed("ENG-2", "indeterminate", &["up-next"]);
+    project.jira.seed("ENG-3", "done", &["up-next"]);
+    let router = &project.router;
+    let ticket = |key: &str| format!("{}/tickets/jira-eng:{key}", project.base);
+    let queue = || async {
+        let rows = ok(
+            router,
+            "GET",
+            "/providers/jira-eng/tickets?up_next=true",
+            None,
+        )
+        .await;
+        let mut keys = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["native_id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>();
+        keys.sort();
+        keys
+    };
+    // A labeled open issue is queued; a done issue with the label is not.
+    assert_eq!(queue().await, ["ENG-2"]);
+
+    let queued = ok(
+        router,
+        "PATCH",
+        &ticket("ENG-1"),
+        Some(json!({ "up_next": true })),
+    )
+    .await;
+    assert_eq!(t(&queued)["up_next"], true, "{queued}");
+    assert_eq!(t(&queued)["tags"], json!(["customer"]), "{queued}");
+    assert_eq!(project.jira.labels("ENG-1"), ["customer", "up-next"]);
+    assert_eq!(queue().await, ["ENG-1", "ENG-2"]);
+
+    // A tag edit keeps the ticket queued.
+    let tagged = ok(
+        router,
+        "PATCH",
+        &ticket("ENG-1"),
+        Some(json!({ "tags": ["triaged"] })),
+    )
+    .await;
+    assert_eq!(t(&tagged)["up_next"], true, "{tagged}");
+    assert_eq!(project.jira.labels("ENG-1"), ["triaged", "up-next"]);
+
+    let cleared = ok(
+        router,
+        "PATCH",
+        &ticket("ENG-2"),
+        Some(json!({ "up_next": false })),
+    )
+    .await;
+    assert_eq!(t(&cleared)["up_next"], false, "{cleared}");
+    assert!(project.jira.labels("ENG-2").is_empty());
+    assert_eq!(queue().await, ["ENG-1"]);
+
+    // The source advertises Up Next, so clients offer the control.
+    let providers = ok(router, "GET", "/providers", None).await;
+    let jira = providers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|descriptor| descriptor["connection_id"] == "jira-eng")
+        .unwrap();
+    assert_eq!(jira["capabilities"]["up_next"], true, "{jira}");
 }
 
 /// Checkout responses carry the ticket flattened beside `store`, or nested as `ticket`.

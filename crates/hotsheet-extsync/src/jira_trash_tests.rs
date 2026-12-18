@@ -365,6 +365,7 @@ fn provider(fake: &Arc<FakeJira>) -> JiraProvider {
             email: "synthetic@example.com".into(),
             token: "fixture-token".into(),
             default: false,
+            up_next_label: "up-next".into(),
         },
         fake.clone(),
     )
@@ -676,6 +677,7 @@ fn hs2_73z1r8_a_delete_racing_another_purge_counts_404_as_purged() {
             email: "synthetic@example.com".into(),
             token: "fixture-token".into(),
             default: false,
+            up_next_label: "up-next".into(),
         },
         Arc::new(Racing(fake)),
     );
@@ -799,6 +801,7 @@ fn jira_live_trash_delete_restore_and_permission_checked_purge() {
         email: env("HOTSHEET_JIRA_LIVE_EMAIL"),
         token: crate::live_credentials::live_token("HOTSHEET_JIRA_LIVE_TOKEN").into(),
         default: false,
+        up_next_label: "up-next".into(),
     });
     let created = jira
         .create(
@@ -1156,3 +1159,7 @@ fn hs2_dqtn62_trash_moves_and_field_edits_never_rewrite_a_rich_description() {
     assert_eq!(descriptions_sent(&fake), 1);
     assert_eq!(description(&fake), text_to_adf("New plain details."));
 }
+
+/// HS2-W95F5Z: Up Next label coverage reuses this stateful Jira fake.
+#[path = "jira_up_next_tests.rs"]
+mod up_next;

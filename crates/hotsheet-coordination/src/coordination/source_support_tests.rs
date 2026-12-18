@@ -332,3 +332,58 @@ fn hs2_15rtj9_jira_write_behind_is_never_reported_without_host_context() {
     let entry = report.iter().find(|r| r.connection_id == "jira").unwrap();
     assert!(!entry.capabilities.as_ref().unwrap().write_behind);
 }
+
+#[test]
+fn hs2_w95f5z_report_names_each_sources_up_next_label_and_keeps_jira_uncovered() {
+    let path = tempfile::tempdir().unwrap();
+    let mut custom = connection("jira-custom", "jira");
+    custom.settings["up_next_label"] = json!("ready-for-ai");
+    let connections = vec![
+        connection("github", "github"),
+        connection("jira", "jira"),
+        custom,
+        connection("gitlab", "gitlab"),
+    ];
+    let report = reports(Some("selected"), path.path(), &connections, &[]);
+    let entry = |id: &str| report.iter().find(|r| r.connection_id == id).unwrap();
+    assert_eq!(entry("github").up_next_label.as_deref(), Some("up-next"));
+    assert_eq!(entry("jira").up_next_label.as_deref(), Some("up-next"));
+    assert_eq!(
+        entry("jira-custom").up_next_label.as_deref(),
+        Some("ready-for-ai")
+    );
+    assert_eq!(entry("gitlab").up_next_label, None);
+    assert_eq!(entry("selected").up_next_label, None);
+    for id in ["jira", "jira-custom"] {
+        assert!(entry(id).capabilities.as_ref().unwrap().up_next);
+        assert!(!entry(id).reasons.iter().any(|r| r == "up_next_unsupported"));
+        // Up Next eligibility alone never observes the queue or authorizes claims: the
+        // source stays uncovered until HS2-J3N1TR and HS2-3SJ8JX (HS2-3ETJ26).
+        assert!(!entry(id).queue_observed && !entry(id).claim_verification);
+        assert!(
+            entry(id)
+                .reasons
+                .iter()
+                .any(|r| r == "native_claims_unsupported")
+        );
+    }
+    assert!(
+        entry("gitlab")
+            .reasons
+            .iter()
+            .any(|r| r == "up_next_unsupported")
+    );
+    // An invalid label makes the Jira metadata invalid rather than silently defaulting.
+    let mut invalid = connection("jira-invalid", "jira");
+    invalid.settings["up_next_label"] = json!("two words");
+    let report = reports(Some("selected"), path.path(), &[invalid], &[]);
+    let entry = report
+        .iter()
+        .find(|r| r.connection_id == "jira-invalid")
+        .unwrap();
+    assert_eq!(entry.configuration, SourceConfiguration::Invalid);
+    assert_eq!(entry.up_next_label, None);
+    // Older readers omit the field; it is never serialized as null.
+    let encoded = serde_json::to_value(&report).unwrap();
+    assert!(encoded[0].get("up_next_label").is_none());
+}

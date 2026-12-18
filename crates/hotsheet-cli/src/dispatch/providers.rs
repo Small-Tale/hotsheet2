@@ -1947,6 +1947,10 @@ pub(crate) struct ProviderConnectArgs {
     /// Jira account email the API token belongs to.
     #[arg(long)]
     email: Option<String>,
+    /// Jira label that marks an issue as Up Next (default `up-next`, like GitHub). A
+    /// reconnect without it keeps the label the source already has (HS2-W95F5Z).
+    #[arg(long, value_name = "LABEL")]
+    up_next_label: Option<String>,
     /// Display name (defaults to GitLab Issues or Jira Cloud).
     #[arg(long)]
     name: Option<String>,
@@ -1972,6 +1976,7 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
         api_base,
         site,
         email,
+        up_next_label,
         name,
         id,
         default: make_default,
@@ -2002,8 +2007,8 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
     let mut settings = serde_json::json!({"credential":{"secret":credential}});
     match provider {
         ConnectProvider::Gitlab => {
-            if site.is_some() || email.is_some() {
-                bail!("--site and --email apply to Jira; GitLab uses --api-base");
+            if site.is_some() || email.is_some() || up_next_label.is_some() {
+                bail!("--site, --email, and --up-next-label apply to Jira; GitLab uses --api-base");
             }
             if let Some(api_base) = api_base.or(reused_base) {
                 settings["api_base"] = api_base.trim_end_matches('/').into();
@@ -2021,6 +2026,11 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
                 .context("Jira needs --email (or --account with a known email)")?;
             settings["base_url"] = site.trim_end_matches('/').into();
             settings["email"] = email.into();
+            if let Some(label) = up_next_label {
+                hotsheet_extsync::jira::up_next::validate_label(&label)
+                    .map_err(anyhow::Error::msg)?;
+                settings[hotsheet_extsync::jira::up_next::UP_NEXT_LABEL_SETTING] = label.into();
+            }
         }
     }
     if let Some(reference) = &checkout {
@@ -2057,6 +2067,11 @@ pub(crate) fn cmd_provider_connect(path: &Path, args: ProviderConnectArgs) -> Re
         connection.locator,
         connection.id
     );
+    if provider == ConnectProvider::Jira
+        && let Some(label) = hotsheet_extsync::up_next_label(&connection)
+    {
+        println!("Issues labeled '{label}' are Up Next.");
+    }
     Ok(())
 }
 

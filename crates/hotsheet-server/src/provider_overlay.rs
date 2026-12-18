@@ -474,6 +474,7 @@ mod tests {
                 email: "dev@example.com".into(),
                 token: "fixture".into(),
                 default: false,
+                up_next_label: "up-next".into(),
             },
             transport.clone(),
         );

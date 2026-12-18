@@ -266,6 +266,7 @@ pub fn connect_source(
         if connection.name.is_none() {
             connection.name = existing.name.clone();
         }
+        keep_up_next_label(&mut connection, existing);
     } else if connection.id.trim().is_empty() {
         connection.id = hotsheet_ticketing::generate_connection_id(
             &connections,
@@ -307,6 +308,21 @@ pub fn connect_source(
         }
     }
     Ok(connection)
+}
+
+/// A reconnect that names no Jira Up Next label keeps the one the source already has, so
+/// re-running the same headless command never resets a chosen label (HS2-W95F5Z).
+fn keep_up_next_label(connection: &mut ProviderConnection, existing: &ProviderConnection) {
+    let key = crate::jira::up_next::UP_NEXT_LABEL_SETTING;
+    if connection.provider != "jira" || connection.settings.get(key).is_some() {
+        return;
+    }
+    if let (Some(label), Some(settings)) = (
+        existing.settings.get(key).cloned(),
+        connection.settings.as_object_mut(),
+    ) {
+        settings.insert(key.into(), label);
+    }
 }
 
 /// The name the client's setup form gives a new source of `provider`.
@@ -840,6 +856,51 @@ mod tests {
         assert_eq!(checkout.sources.len(), 1);
         assert_eq!(checkout.default_source.as_deref(), Some("gitlab-acme-app"));
         let _ = &fixture.project;
+    }
+
+    #[test]
+    fn hs2_w95f5z_reconnect_keeps_a_chosen_up_next_label_until_another_is_named() {
+        let fixture = fixture();
+        let label = |fixture: &Fixture| {
+            fixture.providers.load().unwrap()[0]
+                .settings
+                .get("up_next_label")
+                .cloned()
+        };
+        let with_label = |value: &str| {
+            let mut connection = jira("APP");
+            connection.settings["up_next_label"] = value.into();
+            connection
+        };
+        let connect = |connection| {
+            connect_source(
+                &fixture.providers,
+                connection,
+                link(&fixture, false),
+                ConnectMode::Reconnect,
+            )
+        };
+        // The first connect without a label leaves the setting unset: the default applies.
+        let first = connect(jira("APP")).unwrap();
+        assert_eq!(label(&fixture), None);
+        assert_eq!(crate::up_next_label(&first).as_deref(), Some("up-next"));
+        connect(with_label("ready-for-ai")).unwrap();
+        assert_eq!(label(&fixture), Some("ready-for-ai".into()));
+        // Re-running without the flag keeps the chosen label, repeatedly.
+        for _ in 0..2 {
+            let again = connect(jira("APP")).unwrap();
+            assert_eq!(label(&fixture), Some("ready-for-ai".into()));
+            assert_eq!(fixture.providers.load().unwrap()[0], again);
+        }
+        // Naming another label replaces it, and naming the default resets it.
+        connect(with_label("queued")).unwrap();
+        assert_eq!(label(&fixture), Some("queued".into()));
+        connect(with_label("up-next")).unwrap();
+        assert_eq!(label(&fixture), Some("up-next".into()));
+        // An invalid label is refused and leaves the record as it was.
+        assert!(connect(with_label("not valid")).is_err());
+        assert_eq!(label(&fixture), Some("up-next".into()));
+        assert_eq!(fixture.providers.load().unwrap().len(), 1);
     }
 
     #[test]

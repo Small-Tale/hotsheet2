@@ -104,6 +104,17 @@ pub fn descriptor(connection: &ProviderConnection) -> Result<ProviderDescriptor,
     }
 }
 
+/// The label that marks a ticket as Up Next in this source, read from metadata alone: the
+/// provider-owned `up-next` on GitHub and the configured (or default `up-next`) label on Jira
+/// (HS2-W95F5Z). None for sources without an Up Next label or with invalid metadata.
+pub fn up_next_label(connection: &ProviderConnection) -> Option<String> {
+    match connection.provider.as_str() {
+        "github" => Some("up-next".into()),
+        "jira" => jira::up_next::configured_label(connection).ok(),
+        _ => None,
+    }
+}
+
 /// Prepare a non-secret connection registry update for either the HTTP server or a headless
 /// host. The caller persists the returned list and owns any checkout link changes.
 pub fn updated_connections(
@@ -220,6 +231,35 @@ mod connection_tests {
         assert_eq!(updated[0].settings["webhook"]["secret"], "verified-hook");
         let created = updated_connections(vec![], incoming, None).unwrap();
         assert!(created[0].settings.get("webhook").is_none());
+    }
+
+    #[test]
+    fn hs2_w95f5z_up_next_label_is_read_from_metadata_and_validated_on_save() {
+        let mut jira = connection("jira-eng", "ENG", false);
+        jira.provider = "jira".into();
+        jira.settings = serde_json::json!({
+            "credential":{"secret":"must-not-resolve"},
+            "base_url":"https://jira.example.test",
+            "email":"fixture@example.test"
+        });
+        assert_eq!(up_next_label(&jira).as_deref(), Some("up-next"));
+        assert!(descriptor(&jira).unwrap().capabilities.up_next);
+        jira.settings["up_next_label"] = "ready-for-ai".into();
+        assert_eq!(up_next_label(&jira).as_deref(), Some("ready-for-ai"));
+        assert_eq!(
+            up_next_label(&connection("github-one", "acme/one", false)).as_deref(),
+            Some("up-next")
+        );
+        let mut gitlab = connection("gitlab-one", "acme/one", false);
+        gitlab.provider = "gitlab".into();
+        assert_eq!(up_next_label(&gitlab), None);
+        // An invalid label is refused before the registry changes.
+        jira.settings["up_next_label"] = "up next".into();
+        assert_eq!(up_next_label(&jira), None);
+        assert!(matches!(
+            updated_connections(vec![], jira, None),
+            Err(ProviderError::Conflict { .. })
+        ));
     }
 
     #[test]

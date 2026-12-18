@@ -64,7 +64,11 @@ fn configuration(
             ATTACHMENT_BRANCH_SETTING,
         ],
         "gitlab" => &["api_base"],
-        "jira" => &["base_url", "email"],
+        "jira" => &[
+            "base_url",
+            "email",
+            crate::jira::up_next::UP_NEXT_LABEL_SETTING,
+        ],
         _ => &[],
     };
     let settings = keys
@@ -119,5 +123,37 @@ mod tests {
         }
         assert_eq!(request.credentials.len(), 1);
         assert_eq!(request.credentials["credential"], "resolved-test-token");
+    }
+
+    #[test]
+    fn hs2_w95f5z_configuration_forwards_the_jira_up_next_label() {
+        let connection: ProviderConnection = serde_json::from_value(json!({
+            "id": "jira-eng",
+            "provider": "jira",
+            "locator": "ENG",
+            "settings": {
+                "base_url": "https://jira.example.test",
+                "email": "synthetic@example.test",
+                "up_next_label": "ready-for-ai",
+                "credential": {"secret": "host-token-reference"}
+            }
+        }))
+        .expect("jira connection");
+        let request = configuration(&connection, "resolved-test-token".into());
+        assert_eq!(request.settings.len(), 3);
+        assert_eq!(request.settings["up_next_label"], "\"ready-for-ai\"");
+        // The plugin process rebuilds the same label from the forwarded settings.
+        let rebuilt = ProviderConnection {
+            settings: serde_json::Value::Object(
+                request
+                    .settings
+                    .iter()
+                    .map(|(key, raw)| (key.clone(), serde_json::from_str(raw).unwrap()))
+                    .collect(),
+            ),
+            ..connection
+        };
+        let config = crate::JiraConfig::from_connection(&rebuilt, "token").unwrap();
+        assert_eq!(config.up_next_label, "ready-for-ai");
     }
 }

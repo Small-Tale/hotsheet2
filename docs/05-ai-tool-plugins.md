@@ -3550,6 +3550,9 @@ HS2-SGQ183. Additive `source_support` snapshot entries expose registry-only impl
 support (HS2-FG7ZMF): canonical provider capabilities (with the host-dependent
 `write_behind` always false, HS2-15RTJ9), native query/evidence-read support,
 current queue/claim/event verification support, configuration state and explicit reasons.
+A source with Up Next names its `up_next_label` (GitHub `up-next`, a Jira source's
+configured label, default `up-next`; HS2-W95F5Z); the field is omitted otherwise, and Jira
+stays uncovered for drained until HS2-J3N1TR and HS2-3SJ8JX.
 These entries never resolve an adapter, credential or external ticket, and do not prove
 remote availability or authorize a mailbox transition. Disabled, missing, invalid and
 reconfigured source metadata stay distinct; an unregistered connection gets an explicit

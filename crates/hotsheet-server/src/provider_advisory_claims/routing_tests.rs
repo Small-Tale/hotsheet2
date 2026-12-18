@@ -114,6 +114,7 @@ fn hs2_zkt5sb_discards_a_valid_jira_marker_when_its_source_changes_during_read()
             email: "fixture@example.test".into(),
             token: "fixture".into(),
             default: false,
+            up_next_label: "up-next".into(),
         },
         transport.clone(),
     )));

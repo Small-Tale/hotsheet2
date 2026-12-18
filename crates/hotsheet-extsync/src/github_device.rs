@@ -644,6 +644,7 @@ mod tests {
             email: "hs@example.test".into(),
             token: "jira_synthetic".into(),
             default: false,
+            up_next_label: "up-next".into(),
         };
         let gitlab = crate::GitLabConfig {
             connection_id: "gl".into(),

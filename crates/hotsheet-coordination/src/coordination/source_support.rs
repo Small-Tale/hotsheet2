@@ -95,11 +95,15 @@ fn describe(connection: &ProviderConnection) -> SourceSupport {
         claim_verification: false,
         event_subscription: false,
         reasons: Vec::new(),
+        up_next_label: None,
     };
     if let Some(capabilities) = &report.capabilities {
         report.native_query = true;
         report.evidence_read = capabilities.notes;
-        if !capabilities.up_next {
+        if capabilities.up_next {
+            // HS2-W95F5Z: the label that queues an issue, read from metadata alone.
+            report.up_next_label = hotsheet_extsync::up_next_label(connection);
+        } else {
             report.reasons.push("up_next_unsupported".into());
         }
         if !capabilities.claims {
@@ -137,6 +141,7 @@ fn local(connection_id: String, selected: bool) -> SourceSupport {
         } else {
             vec!["additional_local_source_not_observed".into()]
         },
+        up_next_label: None,
     }
 }
 
@@ -188,6 +193,7 @@ pub(super) fn reports(
                         claim_verification: false,
                         event_subscription: false,
                         reasons: vec!["connection_metadata_missing".into()],
+                        up_next_label: None,
                     },
                 );
             }

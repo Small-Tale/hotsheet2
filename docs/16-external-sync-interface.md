@@ -248,13 +248,14 @@ for unlinked tickets. A queued write-behind edit cannot carry either. A cross-pr
 or move carries each only to a destination with the capability, and otherwise drops it and
 names it in the outcome's `dropped_fields`.
 
-**Up Next on GitLab and Jira (HS2-K9H38S).** Only GitHub maps Up Next (its provider-owned
-`up-next` label, below). GitLab and Jira report `up_next: false`: a create or update that
-asks to queue a ticket fails with `provider connection '<id>' does not support 'up_next'`
-before any request reaches the tracker, instead of succeeding and reading back unqueued.
-Clearing Up Next (`up_next: false`) is accepted because it is the only state their tickets
-hold, so undo and full-field patches keep working. An AI command ticket created in such a
-source is created without Up Next rather than failing the run.
+**Up Next on GitLab (HS2-K9H38S).** GitHub maps Up Next to its provider-owned `up-next`
+label (below) and Jira to a per-source label (HS2-W95F5Z, below). GitLab reports
+`up_next: false`: a create or update that asks to queue a ticket fails with
+`provider connection '<id>' does not support 'up_next'` before any request reaches the
+tracker, instead of succeeding and reading back unqueued. Clearing Up Next
+(`up_next: false`) is accepted because it is the only state its tickets hold, so undo and
+full-field patches keep working. An AI command ticket created in such a source is created
+without Up Next rather than failing the run.
 The web client follows the capability, never the provider name (HS2-Y32T8A): for a
 ticket whose source reports `up_next: false`, the row and card star, the inspector and
 reader star, the ticket menu's Toggle Up Next, the toolbar's selected-ticket toggle and
@@ -262,6 +263,35 @@ its overflow entry, and the new-ticket composer's star stay in place but disable
 the reason ("<source> tickets do not support Up Next.") as their tooltip; a source that
 later reports `up_next: true` (HS2-13R2AS) enables them with no client change. A bulk
 Up Next request that reaches the client anyway is refused locally with the same reason.
+
+**Up Next on Jira through a per-source label (HS2-W95F5Z).** Jira has no Up Next field, so
+each Jira source names one label that queues an issue: the connection's
+`settings.up_next_label`, default `up-next`, the same name as GitHub (the maintainer's
+choice on HS2-W95F5Z). It is set when the source is connected: in a client through
+`POST /checkouts/{ref}/provider-connections` settings, or headlessly with
+`hotsheet provider-connect jira <KEY> ... --up-next-label <label>`. A headless reconnect
+without the flag keeps the label the source already has, and naming `up-next` resets it.
+The descriptor validates the label before anything is written: it cannot be empty, contain
+whitespace, exceed 255 characters, or be the Trash label. Jira labels are shared across a
+site, so a team that already uses `up-next` for its own meaning picks another label.
+
+- **Reading.** An issue is Up Next when it carries the label (compared without regard to
+  case, as JQL does) and its Hot Sheet status is open: a done or Trash issue with the label
+  is not. The label is never a tag. An Up Next query, including the bounded paged and
+  keyset reads, pushes `labels = "<label>"` and `statusCategory != 3` into JQL; the exact
+  client-side filter still decides.
+- **Writing.** Queueing a ticket (create or update) adds the label; clearing removes every
+  spelling of it; an edit that leaves Up Next alone keeps the label exactly as the issue
+  spells it, including a tag edit whose tags omit it. A done issue is never newly queued,
+  matching GitHub. Trash keeps the label so Restore returns the ticket exactly as it was.
+  Queued write-behind edits still carry only title, details, category, priority, and tags;
+  an Up Next change goes through the direct update.
+- **Reporting.** Jira sources report `capabilities.up_next: true` with `up_next` among the
+  `query_fields`, and the coordination source support report names each source's
+  `up_next_label` (GitHub `up-next`, Jira the configured label). Up Next eligibility alone
+  does not make a Jira source covered: it still counts as uncovered for a drained result
+  until authenticated change delivery (HS2-J3N1TR) and bound process claims (HS2-3SJ8JX)
+  exist (HS2-3ETJ26).
 
 The maintainer decision on HS2-9KZSD4 settles the mapping direction below: an external
 ticket will reference a group by an `hs-group:<id>` label whose id is the project
@@ -1528,7 +1558,8 @@ never stored, so there is nothing to migrate:
 list` prints the same `account:` and `endpoint:` values for each account.
 - **Headless GitLab and Jira sources (HS2-65KYVP).** `hotsheet provider-connect gitlab
 <namespace/project>` (`--api-base` for self-managed GitLab) and `hotsheet provider-connect
-jira <KEY> --site <URL> --email <addr>` take `--credential <ref>` or `--account <id>`. An
+jira <KEY> --site <URL> --email <addr> [--up-next-label <label>]` take `--credential <ref>`
+  or `--account <id>`. An
   account fills the credential, the Jira email, and the site or API base; explicit flags
   win, and an account of another provider is refused. `--checkout <ref>` links the source
   (`--default` makes it that checkout's default). The command runs the same
