@@ -677,6 +677,8 @@ async fn main() -> Result<()> {
     // Sample this host's health on a server-local cadence (HS2-DTAVQA).
     state.spawn_host_health_sampler();
     state.spawn_provider_usage();
+    // Read configured API billing shares once; later reads are explicit (HS2-CAJY7Q).
+    state.spawn_provider_billing();
     // Follow and reconcile orchestration runs left unfinished by the last run of this
     // server (HS2-WBREDM). Idle when there are none.
     state.spawn_run_recovery();

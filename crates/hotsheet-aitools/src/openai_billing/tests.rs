@@ -88,7 +88,7 @@ fn hs2_gbrc9j_project_scope_is_applied_at_both_request_and_response_boundaries()
             amount_cents: 0,
             currency: "USD".into(),
             enforcement: Enforcement::Inactive,
-            interval: "month",
+            interval: "month".to_owned(),
         })
         .into()
     );

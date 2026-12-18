@@ -572,8 +572,10 @@ context, shared billing observations and observations for bound profiles remain 
 
 Local callers can publish documented API response rate limits to the shared headless host
 snapshot (HS2-CAJY7Q, [API throughput observations](host-health.md#api-throughput-observations)).
-Local billing-share configuration is available through `provider-usage share add/remove/list`.
-Automatic shared billing remains pending; configuration does not initiate a provider read.
+Local billing-share configuration is available through `provider-usage share add/remove/list`;
+the host reads the shares at startup and on `provider-usage refresh` into optional
+`api_billing_accounts` (HS2-CAJY7Q, [API billing on the host](host-health.md#api-billing-on-the-host)).
+Live provider verification (HS2-6EWXWJ) and Host Stats presentation (HS2-YAN8W2) are deferred.
 
 Scheduled AI command delivery uses a durable retry budget for the exact occurrence.
 Invalid configurations stop delivery, and unconfirmed accepted turns await

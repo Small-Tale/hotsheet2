@@ -11,7 +11,6 @@ use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hotsheet_sync::secret::SecretString;
-use serde::Serialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use ureq::http::HeaderValue;
@@ -105,91 +104,9 @@ pub enum QueryError {
     Range,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BillingScope {
-    Organization,
-    Workspace,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct BillingSnapshot {
-    pub provider: &'static str,
-    pub mode: &'static str,
-    pub binding: String,
-    pub scope: BillingScope,
-    pub observed_at_ms: u64,
-    pub start_time: u64,
-    pub end_time: u64,
-    pub usage: BillingReading<Report<ApiUsage>>,
-    pub costs: BillingReading<Report<ApiCost>>,
-    pub spend_limits: BillingReading<Vec<SpendCap>>,
-    pub throughput: BillingReading<()>,
-    pub prepaid_balance: BillingReading<()>,
-}
-
-/// One analytics report. Days without usage have no row, so a missing day proves
-/// zero only when it ends at or before `data_refreshed_at`.
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct Report<T> {
-    /// Unix seconds of the provider's data export watermark.
-    pub data_refreshed_at: u64,
-    pub rows: Vec<DailyRow<T>>,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct DailyRow<T> {
-    pub start_time: u64,
-    pub end_time: u64,
-    pub product: &'static str,
-    /// The day ends at or before the watermark; later days are missing or partial.
-    pub refreshed: bool,
-    #[serde(flatten)]
-    pub value: T,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct ApiUsage {
-    pub uncached_input_tokens: u64,
-    pub cache_creation_1h_input_tokens: u64,
-    pub cache_creation_5m_input_tokens: u64,
-    pub cache_read_input_tokens: u64,
-    pub output_tokens: u64,
-    pub total_tokens: u64,
-    pub requests: Option<u64>,
-    pub web_search_requests: Option<u64>,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct ApiCost {
-    /// Post-discount, pre-credit amount in the currency's minor unit, exact decimal text.
-    pub amount_minor: String,
-    /// List-price amount in the currency's minor unit, exact decimal text.
-    pub list_amount_minor: String,
-    pub currency: String,
-    pub requests: Option<u64>,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct SpendCap {
-    pub scope: CapScope,
-    /// Integer minor units of `currency`; `None` means no numeric cap at this scope.
-    pub amount_minor: Option<String>,
-    pub currency: String,
-    pub period: &'static str,
-    /// `false` only when extra usage is switched off for the organization.
-    pub enabled: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CapScope {
-    /// The organization's configured cap.
-    Organization,
-    /// The read-only cap Anthropic sets from the organization's usage tier.
-    UsageTier,
-    Workspace,
-}
+pub use hotsheet_ticketing::provider_usage::billing::anthropic::{
+    ApiCost, ApiUsage, BillingScope, BillingSnapshot, CapScope, DailyRow, Report, SpendCap,
+};
 
 /// Make a bounded read with a previously registered Anthropic Admin key. Only
 /// sanitized results survive the transport.
@@ -359,7 +276,7 @@ fn read_series<T>(
             let previous_start = rows.last().map_or(0, |previous| previous.start_time);
             if rows.len() >= MAX_ROWS
                 || row.start_time < previous_start
-                || !seen_rows.insert((row.start_time, row.product))
+                || !seen_rows.insert((row.start_time, row.product.clone()))
             {
                 return Err(BillingReason::InvalidResponse);
             }
@@ -446,8 +363,8 @@ fn collect_with(
     );
     let spend_limits = read_spend_limits(query, &mut read);
     BillingSnapshot {
-        provider: "anthropic",
-        mode: "api_key",
+        provider: "anthropic".to_owned(),
+        mode: "api_key".to_owned(),
         binding: query.binding.clone(),
         scope: query.scope(),
         observed_at_ms: now_ms(),

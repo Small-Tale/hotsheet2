@@ -1,4 +1,5 @@
-//! Forward the documented rate-limit measurements of a response already received.
+//! Forward the documented rate-limit measurements of a response already received, manage
+//! billing shares, and ask the host to refresh their billing (HS2-CAJY7Q).
 
 use std::io::Read;
 use std::path::Path;
@@ -18,6 +19,9 @@ pub(crate) enum ProviderUsageCmd {
         #[command(subcommand)]
         cmd: ShareCmd,
     },
+    /// Ask the running host to read every configured billing share again, in the
+    /// background. Results arrive in the provider usage read and its live event.
+    Refresh,
     /// Read captured response headers from stdin and record their rate-limit measurements.
     Observe {
         /// API provider (anthropic or openai).
@@ -63,6 +67,16 @@ pub(crate) fn run(cmd: ProviderUsageCmd, store: &Path) -> Result<()> {
         ProviderUsageCmd::Share { cmd } => {
             let result = share(&hotsheet_plugins::hotsheet_home(), cmd)?;
             println!("{}", serde_json::to_string_pretty(&result)?);
+            return Ok(());
+        }
+        ProviderUsageCmd::Refresh => {
+            let accepted = super::server::host_json_with_body(
+                store,
+                "POST",
+                "host-health/provider-usage/refresh",
+                None,
+            )?;
+            println!("{}", serde_json::to_string_pretty(&accepted)?);
             return Ok(());
         }
         ProviderUsageCmd::Observe { provider, binding } => (provider, binding),

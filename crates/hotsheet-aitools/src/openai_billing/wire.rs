@@ -198,7 +198,7 @@ pub(super) fn spend_limit(bytes: &[u8], query: &BillingQuery) -> Result<SpendLim
             "inactive" => Enforcement::Inactive,
             _ => Enforcement::Unknown,
         },
-        interval: "month",
+        interval: "month".to_owned(),
     })
 }
 

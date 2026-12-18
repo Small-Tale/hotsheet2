@@ -23827,6 +23827,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /host-health/provider-usage/refresh:
+    post:
+      operationId: refreshHostApiBilling
+      security:
+        - HotsheetSecret: []
+      description:
+        Read every configured API billing share again in the background (HS2-CAJY7Q). Requires the local host bearer.
+        Overlapping requests coalesce into one further pass; results arrive as provider_usage change events.
+      responses:
+        '202':
+          description: The refresh was started, coalesced, or skipped because AI tool probes are off.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                additionalProperties: false
+                properties:
+                  status:
+                    type: string
+                    enum: [started, coalesced, probes_off]
+        default:
+          description: The host refused the request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -41828,6 +41855,144 @@ components:
                 type: string
               throughput:
                 $ref: '#/components/schemas/ProviderApiThroughput'
+        api_billing_accounts:
+          description:
+            Optional API billing for configured shares (HS2-CAJY7Q), separate from throughput and subscription accounts.
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderApiBillingAccount'
+    ProviderApiBillingAccount:
+      type: object
+      required: [provider, account, availability]
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          enum: [anthropic_api, openai_api]
+        account:
+          type: string
+        availability:
+          description: Stale once the report is a day old; unavailable until a report exists.
+          type: string
+          enum: [available, stale, unavailable]
+        reason:
+          type: string
+          enum: [credential_unresolved]
+        report:
+          oneOf:
+            - $ref: '#/components/schemas/ProviderOpenAiBillingReport'
+            - $ref: '#/components/schemas/ProviderAnthropicBillingReport'
+    ProviderBillingReading:
+      description:
+        One independently read billing field. `value` is present only when `status` is available; amounts keep the
+        provider's exact decimal text and native currency.
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [available, unavailable, unsupported]
+        value: {}
+        reason:
+          type: string
+    ProviderOpenAiBillingReport:
+      type: object
+      required:
+        [
+          provider,
+          mode,
+          binding,
+          scope,
+          observed_at_ms,
+          start_time,
+          end_time,
+          completions_usage,
+          costs,
+          spend_limit,
+          throughput,
+          prepaid_balance,
+        ]
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          enum: [openai]
+        mode:
+          type: string
+          enum: [api_key]
+        binding:
+          type: string
+        scope:
+          type: string
+          enum: [organization, project]
+        observed_at_ms:
+          type: integer
+          minimum: 0
+        start_time:
+          type: integer
+          minimum: 0
+        end_time:
+          type: integer
+          minimum: 0
+        completions_usage:
+          $ref: '#/components/schemas/ProviderBillingReading'
+        costs:
+          $ref: '#/components/schemas/ProviderBillingReading'
+        spend_limit:
+          $ref: '#/components/schemas/ProviderBillingReading'
+        throughput:
+          $ref: '#/components/schemas/ProviderBillingReading'
+        prepaid_balance:
+          $ref: '#/components/schemas/ProviderBillingReading'
+    ProviderAnthropicBillingReport:
+      type: object
+      required:
+        [
+          provider,
+          mode,
+          binding,
+          scope,
+          observed_at_ms,
+          start_time,
+          end_time,
+          usage,
+          costs,
+          spend_limits,
+          throughput,
+          prepaid_balance,
+        ]
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          enum: [anthropic]
+        mode:
+          type: string
+          enum: [api_key]
+        binding:
+          type: string
+        scope:
+          type: string
+          enum: [organization, workspace]
+        observed_at_ms:
+          type: integer
+          minimum: 0
+        start_time:
+          type: integer
+          minimum: 0
+        end_time:
+          type: integer
+          minimum: 0
+        usage:
+          $ref: '#/components/schemas/ProviderBillingReading'
+        costs:
+          $ref: '#/components/schemas/ProviderBillingReading'
+        spend_limits:
+          $ref: '#/components/schemas/ProviderBillingReading'
+        throughput:
+          $ref: '#/components/schemas/ProviderBillingReading'
+        prepaid_balance:
+          $ref: '#/components/schemas/ProviderBillingReading'
     ProviderApiThroughput:
       type: object
       required: [availability, observed_at_ms, buckets, retry_at_ms]

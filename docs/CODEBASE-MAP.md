@@ -38,8 +38,11 @@ the local command in `crates/hotsheet-cli/src/dispatch/provider_usage.rs`, and t
 serves both API and subscription observations through the existing read.
 Machine-local billing-share configuration uses `crates/hotsheet-aitools/src/billing_share.rs`
 and its sibling tests, with headless commands in the same CLI module (HS2-CAJY7Q).
-The bounded registry serializes atomic writes and gives replacements fresh generations;
-automatic host billing refresh remains unfinished.
+The bounded registry serializes atomic writes and gives replacements fresh generations.
+The host's startup and explicit billing refresh is `crates/hotsheet-server/src/provider_billing.rs`
+(`provider_billing_tests.rs`, real server and CLI in `crates/hotsheet-server/tests/provider_billing_refresh.rs`);
+the sanitized billing reports both collectors produce are typed in ticketing
+`provider_usage/billing.rs` (HS2-CAJY7Q).
 
 Jira write-behind recovery: `crates/hotsheet-server/src/provider_write_behind.rs` owns the
 idempotent list, retry and discard routes; `crates/hotsheet-cli/src/dispatch/provider_outbox.rs`

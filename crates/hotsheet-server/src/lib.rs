@@ -77,6 +77,7 @@ pub mod orchestration_tasks;
 mod presence;
 pub mod project_activity;
 pub mod provider_advisory_claims;
+mod provider_billing;
 mod provider_overlay;
 mod provider_usage;
 pub mod provider_write_behind;
@@ -3470,6 +3471,11 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/host-health/provider-usage/api-throughput",
             post(provider_usage::report_throughput).layer(DefaultBodyLimit::max(8192)),
+        )
+        // HS2-CAJY7Q: read the configured API billing shares again, in the background.
+        .route(
+            "/host-health/provider-usage/refresh",
+            post(provider_billing::refresh),
         )
         // The live CPU long poll (HS2-CPFBWP): answers when the fast sampler has a newer frame.
         .route("/host-health/cpu", get(host_health::live_cpu::get_live_cpu))

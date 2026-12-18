@@ -140,3 +140,50 @@ fn hs2_cajy7q_corrupt_registry_is_never_replaced_as_empty() {
         assert_eq!(std::fs::read(home.path().join(FILE)).unwrap(), bytes);
     }
 }
+
+#[test]
+fn hs2_cajy7q_share_range_is_the_seven_completed_utc_days() {
+    let day = 86_400;
+    let midnight = 20_000 * day;
+    // At midnight the day that just ended is included; one second earlier it is not.
+    assert_eq!(share_range(midnight), Some((midnight - 7 * day, midnight)));
+    assert_eq!(
+        share_range(midnight - 1),
+        Some((midnight - 8 * day, midnight - day))
+    );
+    assert_eq!(
+        share_range(midnight + day / 2),
+        Some((midnight - 7 * day, midnight))
+    );
+    assert_eq!(share_range(7 * day - 1), None, "no underflow");
+    assert_eq!(share_range(7 * day), Some((0, 7 * day)));
+}
+
+#[test]
+fn hs2_cajy7q_admin_credentials_are_purpose_bound_per_provider() {
+    assert_eq!(
+        admin_key_account(ApiProvider::OpenAi, "east.1").as_deref(),
+        Some("openai-admin-billing:v1:east.1")
+    );
+    assert_eq!(
+        admin_key_account(ApiProvider::Anthropic, "east.1").as_deref(),
+        Some("anthropic-admin-billing:v1:east.1")
+    );
+    let long = "x".repeat(65);
+    for invalid in ["", "a:b", "a b", long.as_str()] {
+        assert!(admin_key_account(ApiProvider::OpenAi, invalid).is_none());
+    }
+}
+
+#[test]
+fn hs2_cajy7q_a_share_that_no_longer_forms_a_query_is_not_read() {
+    // Each case fails before any transport exists, so no provider can be contacted.
+    let key = hotsheet_sync::secret::SecretString::from("synthetic-admin-key");
+    let mut share = config("openai", "one");
+    share.provider = "github".into();
+    assert!(collect_share(&share, &key, 20_000 * 86_400).is_none());
+    // Too early for any complete seven-day range.
+    assert!(collect_share(&config("openai", "one"), &key, 86_400).is_none());
+    // Anthropic analytics serve nothing before 2026-01-01.
+    assert!(collect_share(&config("anthropic", "one"), &key, 1_700_000_000).is_none());
+}

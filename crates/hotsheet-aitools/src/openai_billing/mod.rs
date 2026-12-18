@@ -6,7 +6,6 @@ use std::collections::BTreeSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hotsheet_sync::secret::SecretString;
-use serde::Serialize;
 use ureq::http::HeaderValue;
 
 mod wire;
@@ -79,102 +78,11 @@ pub enum QueryError {
     Range,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BillingScope {
-    Organization,
-    Project,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BillingReason {
-    InvalidCredential,
-    AccessDenied,
-    NotFound,
-    RateLimited,
-    ProviderUnavailable,
-    RequestRejected,
-    InvalidResponse,
-    PageLimit,
-    ThroughputUnobserved,
-    PrepaidBalanceUnsupported,
-    /// Anthropic: the provider expired the pagination cursor (HTTP 410, HS2-1JGQBW).
-    CursorExpired,
-    /// Anthropic: no data export covers the requested range yet (HS2-1JGQBW).
-    NotRefreshed,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum BillingReading<T> {
-    Available { value: T },
-    Unavailable { reason: BillingReason },
-    Unsupported { reason: BillingReason },
-}
-
-impl<T> From<Result<T, BillingReason>> for BillingReading<T> {
-    fn from(result: Result<T, BillingReason>) -> Self {
-        match result {
-            Ok(value) => Self::Available { value },
-            Err(reason) => Self::Unavailable { reason },
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct BillingSnapshot {
-    pub provider: &'static str,
-    pub mode: &'static str,
-    pub binding: String,
-    pub scope: BillingScope,
-    pub observed_at_ms: u64,
-    pub start_time: u64,
-    pub end_time: u64,
-    pub completions_usage: BillingReading<Vec<BillingBucket<CompletionUsage>>>,
-    pub costs: BillingReading<Vec<BillingBucket<Option<CostAmount>>>>,
-    pub spend_limit: BillingReading<SpendLimit>,
-    pub throughput: BillingReading<()>,
-    pub prepaid_balance: BillingReading<()>,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct BillingBucket<T> {
-    pub start_time: u64,
-    pub end_time: u64,
-    pub results: Vec<T>,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct CompletionUsage {
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-    pub input_cached_tokens: Option<u64>,
-    pub requests: u64,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct CostAmount {
-    /// Cost API amount in the reported currency, preserving the JSON decimal exactly.
-    pub amount: String,
-    pub currency: String,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct SpendLimit {
-    pub amount_cents: u64,
-    pub currency: String,
-    pub enforcement: Enforcement,
-    pub interval: &'static str,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Enforcement {
-    Enforcing,
-    Inactive,
-    Unknown,
-}
+pub use hotsheet_ticketing::provider_usage::billing::openai::{
+    BillingBucket, BillingScope, BillingSnapshot, CompletionUsage, CostAmount, Enforcement,
+    SpendLimit,
+};
+pub use hotsheet_ticketing::provider_usage::billing::{BillingReading, BillingReason};
 
 /// Make a bounded read with a previously configured OpenAI Admin key. Only
 /// sanitized results survive the transport. The generic provider snapshot does
@@ -336,8 +244,8 @@ fn collect_with(
     })
     .and_then(|body| wire::spend_limit(&body, query));
     BillingSnapshot {
-        provider: "openai",
-        mode: "api_key",
+        provider: "openai".to_owned(),
+        mode: "api_key".to_owned(),
         binding: query.binding.clone(),
         scope: query.scope(),
         observed_at_ms: now_ms(),

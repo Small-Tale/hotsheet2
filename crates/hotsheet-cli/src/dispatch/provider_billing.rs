@@ -5,7 +5,8 @@ use std::io::IsTerminal;
 
 use anyhow::{Result, anyhow};
 use clap::Args as ClapArgs;
-use hotsheet_aitools::{anthropic_billing, openai_billing};
+use hotsheet_aitools::api_throughput::ApiProvider;
+use hotsheet_aitools::{anthropic_billing, billing_share, openai_billing};
 use hotsheet_sync::secret::SecretString;
 use hotsheet_ticketing::{OsKeychain, SecretStore};
 
@@ -58,10 +59,10 @@ impl AdminProvider {
         }
     }
 
-    fn namespace(self) -> &'static str {
+    fn api(self) -> ApiProvider {
         match self {
-            Self::OpenAi => "openai-admin-billing:v1",
-            Self::Anthropic => "anthropic-admin-billing:v1",
+            Self::OpenAi => ApiProvider::OpenAi,
+            Self::Anthropic => ApiProvider::Anthropic,
         }
     }
 }
@@ -126,17 +127,10 @@ pub(super) fn delete_admin_key(provider: AdminProvider, reference: &str) -> Resu
     Ok(())
 }
 
+/// The host's automatic billing refresh resolves the same namespace (HS2-CAJY7Q).
 fn admin_key_account(provider: AdminProvider, reference: &str) -> Result<String> {
-    if reference.is_empty()
-        || reference.len() > 64
-        || !reference
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-    {
-        return Err(anyhow!("invalid {} credential reference", provider.label()));
-    }
-    // The generic key registry disallows colons in aliases. No environment lookup is used.
-    Ok(format!("{}:{reference}", provider.namespace()))
+    billing_share::admin_key_account(provider.api(), reference)
+        .ok_or_else(|| anyhow!("invalid {} credential reference", provider.label()))
 }
 
 fn with_admin_key<T>(

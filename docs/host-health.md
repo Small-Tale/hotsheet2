@@ -550,8 +550,36 @@ fields remain absent values. A reset or the observation freshness limit marks th
 stale. New observations reuse `provider_usage` invalidation; reads and idle time make no
 inference or billing requests. The snapshot keeps only validated measurements and local
 binding labels. Headless `provider-usage share add/remove/list` manages local billing
-configuration without credential reads or provider requests. Automatic shared billing
-stays pending under HS2-CAJY7Q; these configuration commands do not refresh the host.
+configuration without credential reads or provider requests.
+
+## API billing on the host
+
+The host reads every configured billing share (HS2-CAJY7Q) once at startup when AI tool
+probes are on, and again only when a local caller asks with `hotsheet-cli provider-usage
+refresh` (local-bearer-only `POST /host-health/provider-usage/refresh`, answered 202 with
+`started`, `coalesced` or `probes_off`). There is no timer: snapshot reads and idle time
+never contact a provider, and with `HOTSHEET_AI_TOOL_PROBES=off` no credential is resolved.
+One background pass runs at a time; requests during a pass coalesce into one further pass.
+Each pass checks for shutdown between shares, and each provider read keeps the explicit
+read's bounds (6 seconds per request, 4 pages).
+
+A pass resolves the share's Admin reference only in that provider's purpose-bound namespace,
+the same one `key set-openai-admin` and `key set-anthropic-admin` write. It reads the 7
+completed UTC days before the current day through the explicit collectors
+([OpenAI](04-core-server-cli.md#read-openai-api-billing-hs2-gbrc9j),
+[Anthropic](04-core-server-cli.md#read-anthropic-api-billing-hs2-1jgqbw)), so a partial day is
+never included. A result is published only while its share still has the generation it was
+read with; a share removed, replaced or removed and re-added during a read never receives
+that read's report. An unreadable registry keeps the previous results. A successful pass
+retires billing for removed or replaced shares without touching API throughput.
+
+The provider-usage read lists results in optional `api_billing_accounts`, keyed by the same
+`anthropic_api` / `openai_api` provider id and binding as `api_accounts`, and separate from
+both throughput and subscription accounts. Each entry has `availability` (`available`,
+`stale` once the report is a day old, or `unavailable` with `reason: credential_unresolved`
+when the reference is not registered) and the typed `report` the explicit read prints, with
+exact decimal amounts and native currencies. Provider scope ids and credential references
+stay in the machine registry. Changes use the existing `provider_usage` event.
 
 [OpenAI rate-limit headers](https://developers.openai.com/api/docs/guides/rate-limits#rate-limits-in-headers) ·
 [Anthropic response headers](https://platform.claude.com/docs/en/api/rate-limits#response-headers)
@@ -582,8 +610,9 @@ can refresh activity at most once every five minutes. An idle connection sends n
 requests and the last observation ages to stale after 15 minutes. Fields keep their reported tokens,
 seconds, days and dates. A null metric is unavailable, while a reported zero is a reading.
 
-The host snapshot covers the default native credential binding. API-key billing and throughput
-(HS2-CAJY7Q) and independently bound profiles (HS2-62M866) remain tracked under HS2-YF1NRT.
+The host snapshot covers the default native credential binding. API-key throughput and billing
+are separate optional sections (HS2-CAJY7Q, [above](#api-billing-on-the-host)); independently
+bound profiles (HS2-62M866) remain tracked under HS2-YF1NRT.
 
 A tool whose manifest declares `subscription = "session_status_line"` (Claude Code) has a
 **session-scoped** reading instead (HS2-6Q98HJ). Its windows come from the newest status-line

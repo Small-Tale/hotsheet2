@@ -36,6 +36,8 @@ const ACTIVITY_REFRESH_INTERVAL: Duration = Duration::from_secs(5 * 60);
 pub(crate) struct ProviderUsage {
     accounts: Mutex<BTreeMap<String, ProviderAccountUsage>>,
     api_accounts: Mutex<BTreeMap<(ApiProvider, String), ApiThroughput>>,
+    /// HS2-CAJY7Q: billing for configured shares, refreshed only at startup or on request.
+    pub(crate) billing: crate::provider_billing::ProviderBilling,
 }
 
 pub(crate) async fn snapshot(State(state): State<AppState>) -> Json<ProviderUsageSnapshot> {
@@ -75,6 +77,7 @@ pub(crate) async fn snapshot(State(state): State<AppState>) -> Json<ProviderUsag
         as_of_ms: now,
         accounts,
         api_accounts,
+        api_billing_accounts: state.provider_usage.billing.snapshot(now),
     })
 }
 

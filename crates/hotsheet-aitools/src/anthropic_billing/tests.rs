@@ -284,7 +284,7 @@ fn hs2_1jgqbw_freshness_marks_days_past_the_watermark_and_never_reads_missing_da
         report
             .rows
             .iter()
-            .map(|row| (row.start_time, row.product, row.refreshed))
+            .map(|row| (row.start_time, row.product.as_str(), row.refreshed))
             .collect::<Vec<_>>(),
         [
             (START, "messages_api", true),
@@ -523,14 +523,14 @@ fn hs2_1jgqbw_spend_caps_keep_scopes_distinct_and_fail_independently() {
                     scope: CapScope::Organization,
                     amount_minor: Some("50000".to_owned()),
                     currency: "USD".to_owned(),
-                    period: "monthly",
+                    period: "monthly".to_owned(),
                     enabled: false,
                 },
                 SpendCap {
                     scope: CapScope::UsageTier,
                     amount_minor: Some("10000000".to_owned()),
                     currency: "USD".to_owned(),
-                    period: "monthly",
+                    period: "monthly".to_owned(),
                     enabled: true,
                 },
             ]
@@ -562,7 +562,7 @@ fn hs2_1jgqbw_spend_caps_keep_scopes_distinct_and_fail_independently() {
                 scope: CapScope::Workspace,
                 amount_minor: None,
                 currency: "USD".to_owned(),
-                period: "monthly",
+                period: "monthly".to_owned(),
                 enabled: true,
             }]
         }

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod account_activity;
 pub mod api;
+pub mod billing;
 pub mod session;
 
 /// The freshness window for a passive observation when no earlier provider reset applies.
@@ -174,4 +175,8 @@ pub struct ProviderUsageSnapshot {
     pub accounts: Vec<ProviderAccountUsage>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub api_accounts: Vec<api::ApiAccountUsage>,
+    /// HS2-CAJY7Q: billing for configured shares, separate from throughput so a
+    /// billing-only binding never yields a throughput entry older clients cannot read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub api_billing_accounts: Vec<billing::ApiBillingAccountUsage>,
 }

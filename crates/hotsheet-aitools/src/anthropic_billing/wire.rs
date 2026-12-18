@@ -167,7 +167,7 @@ fn report<W: DeserializeOwned, T>(
             Ok(DailyRow {
                 start_time,
                 end_time,
-                product: product.ok_or(BillingReason::InvalidResponse)?,
+                product: product.ok_or(BillingReason::InvalidResponse)?.to_owned(),
                 refreshed: false,
                 value: metrics(row.metrics)?,
             })
@@ -269,7 +269,7 @@ pub(super) fn spend_limits(
             scope,
             amount_minor: limit.amount,
             currency: limit.currency,
-            period,
+            period: period.to_owned(),
             enabled: limit.is_enabled,
         });
     }

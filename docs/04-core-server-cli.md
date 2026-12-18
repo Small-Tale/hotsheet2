@@ -2341,8 +2341,9 @@ logic separately.
 it omits the provider scope ID. `provider-usage share remove --provider <openai|anthropic>
 --binding <label>` removes that provider's configuration and reports whether it existed.
 These commands work without a ticket store or running host and never resolve credentials
-or contact providers. Automatic host refresh remains unfinished under HS2-CAJY7Q;
-configuration alone does not initiate a billing read.
+or contact providers. The host reads the shares at startup and on
+`hotsheet-cli provider-usage refresh`, which asks the running host for one more background
+pass; see [API billing on the host](host-health.md#api-billing-on-the-host).
 
 The versioned registry accepts at most 32 distinct provider/binding pairs and 64 KiB.
 Every entry is validated before use; malformed or duplicate records block writes rather
