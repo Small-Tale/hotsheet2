@@ -571,6 +571,27 @@ mod tests {
             markers: 2,
             polls: &[],
         },
+        // HS2-EV11MK: the `tickets` channel producers (HS2-PYP3P1, HS2-MA5VQA) wait in process
+        // through `routes::orchestration::read_value` on these conditional long polls.
+        LongPollSource {
+            path: "hotsheet-server/src/realtime/orchestration_target_lines.rs",
+            markers: 1,
+            polls: &[
+                waiting_get("/checkouts/{owner}/orchestration/target-lines", WAIT),
+                waiting_get(
+                    "/remotes/{id}/checkouts/{checkout}/orchestration/target-lines",
+                    WAIT,
+                ),
+            ],
+        },
+        LongPollSource {
+            path: "hotsheet-server/src/realtime/orchestration_timeline.rs",
+            markers: 1,
+            polls: &[waiting_get(
+                "/checkouts/{owner}/orchestration/timeline",
+                WAIT,
+            )],
+        },
         LongPollSource {
             path: "hotsheet-server/src/realtime/routes.rs",
             markers: 3,
