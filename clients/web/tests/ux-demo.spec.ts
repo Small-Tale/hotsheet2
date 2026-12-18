@@ -407,6 +407,7 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
       if (component === 'settings-navigation') {
         // HS2-H4BKQS: the regular project demo includes the independent Milestones category (HS2-VNQ4AS),
         // followed by Automation (HS2-Q60S9A). Ticket guidance follows Project guidance (HS2-6HNKGA).
+        // Claim backends follows Development workflow (HS2-VXGJTD, HS2-ZNNV92).
         await expect(rows).toHaveText([
           'General',
           'Ticket sources',
@@ -421,6 +422,7 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
           'Terminals',
           'Permissions',
           'Development workflow',
+          'Claim backends',
         ]);
       } else {
         await expect(rows).toHaveCount(3);
@@ -4218,6 +4220,8 @@ test('switches the SettingsWorkspace demo across every category, then resets (HS
     ['lifecycle', 'Lifecycle'],
     ['terminals', 'Terminals'],
     ['permissions', 'Permissions'],
+    // HS2-ZNNV92: Claim backends (HS2-VXGJTD).
+    ['claim-backends', 'Claim backends'],
     ['general', 'General'],
     ['accounts', 'Accounts'],
     ['terminal-memory', 'Terminal memory'],
