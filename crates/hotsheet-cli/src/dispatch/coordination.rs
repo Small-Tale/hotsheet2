@@ -933,7 +933,13 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
     if speculation::policy(&args.project, &args.command)? {
         return Ok(());
     }
-    let coordinator = Coordinator::open(&args.project, &ctx.path)?;
+    // HS2-F27PB6: every registration from this process reports the checkout it runs in,
+    // from its working directory; readers validate it against the pool's repository.
+    let working_checkout = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| hotsheet_cli::coordination::checkout_location::discover_root(&cwd));
+    let coordinator = Coordinator::open(&args.project, &ctx.path)?
+        .with_session_checkout(working_checkout.as_deref());
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     match args.command {
         CoordinationCmd::Setup { resume } => {
@@ -1020,12 +1026,13 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             } else {
                 hotsheet_cli::coordination::worker_view::WorkerView::from_snapshot
             };
-            let view = project(
+            let mut view = project(
                 &snapshot,
                 time::OffsetDateTime::now_utc().unix_timestamp(),
                 &std::collections::BTreeMap::new(),
                 false,
             );
+            view.locate(&snapshot, coordinator.git_common_dir());
             println!("{}", serde_json::to_string_pretty(&view)?);
             return Ok(());
         }

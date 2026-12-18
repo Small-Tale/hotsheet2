@@ -19,6 +19,9 @@ export const VIEWS_AND_SAVED_VIEWS_ACTIONS = {
   refreshProviderQueue: action('refresh-provider-queue'),
   /** HS2-CPBSG9: the Workers status strip's "N past" toggle. */
   togglePastWorkers: action('toggle-past-workers'),
+  /** HS2-F27PB6: a worker card's location opens its scoped Git status dialog. */
+  openWorkerGitStatus: action('open-worker-git-status'),
+  refreshWorkerGitStatus: action('refresh-worker-git-status'),
 } as const;
 
 /**

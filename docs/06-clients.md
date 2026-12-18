@@ -550,6 +550,26 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   once. The choice belongs to the current project for this session; the toggle
   is absent while the count is zero, and an otherwise empty view says
   "No current workers for this project."
+  Each worker card shows where the worker works (HS2-F27PB6): one full-width plain
+  control with the Lucide `git-branch` icon reading `<branch> · <worktree folder>`
+  (branch first, so a narrow card ellipsizes the folder), or **Detached at
+  <short SHA>**, **Worktree missing** (`folder-x`) or **Location unknown**
+  (`map-pin-off`). The location comes from `coordination register`, which records the
+  checkout root of its working directory automatically (`Session.checkout`; a
+  same-generation renewal without a report keeps it). The server shows it only after
+  validating, through plain Git file reads, that it is the project's own checkout or a
+  linked worktree whose common directory is the pool's and whose back-link in
+  `<common>/worktrees/<name>/gitdir` names it; any other report reads **Location
+  unknown** and its path never leaves the server. Paths are shown relative to the
+  project checkout, never absolute. A session that reported nothing shows no control.
+  The control opens **<worker> Git Status**, a Kerf `DialogSurface` (full screen on a
+  phone) reading `GET /checkouts/{reference}/workers/{worker}/git-status?connection_id=`.
+  The request names a worker, never a path; the route revalidates and then shows the
+  branch, worktree path, upstream and ahead/behind, the default branch (`origin/HEAD`,
+  else the project checkout's branch) with ahead/behind counts, and the working-tree
+  changes (first 500). It is inspection only: Refresh and Close are its controls. It
+  re-reads when its source's worker view is pushed, and closes when the project or the
+  Workers stream changes. Missing and unverified locations explain why nothing is read.
   Coverage lists each uncovered ticket source once, by name, merging the server's
   `coverage_gaps`, the project's non-Git sources and failed worker-view loads by
   connection id (HS2-7WE7CQ). A failed read or failed load is a warning banner,

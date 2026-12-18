@@ -3511,12 +3511,15 @@ mod core_backend {
                 } else {
                     hotsheet_coordination::worker_view::WorkerView::from_snapshot
                 };
-                return Ok(to_value(&project(
+                let mut view = project(
                     &snapshot,
                     OffsetDateTime::now_utc().unix_timestamp(),
                     &std::collections::BTreeMap::new(),
                     false,
-                )));
+                );
+                // HS2-F27PB6: only validated worker locations are shown.
+                view.locate(&snapshot, coordinator.git_common_dir());
+                return Ok(to_value(&view));
             }
             // Repository size (HS2-R0131R): the server endpoint's and `checkout repo-size
             // --json`'s report, computed locally from git object counts.

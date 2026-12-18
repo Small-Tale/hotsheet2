@@ -113,7 +113,12 @@ pub(crate) async fn checkout_workers(
     } else {
         WorkerView::from_snapshot
     };
-    let view = project(&snapshot, now, &observations, true);
+    let view = located(
+        project(&snapshot, now, &observations, true),
+        snapshot,
+        coordinator.clone(),
+    )
+    .await?;
     if after.as_deref() != Some(&view.cursor) || wait_ms == 0 {
         revalidate(&state, &checkout, &source_id, &source_locator).await?;
         return Ok(Json(view));
@@ -162,10 +167,25 @@ pub(crate) async fn checkout_workers(
         let (observations, _) = observe_connections(&state, &checkout).await?;
         let updated = project(&snapshot, now, &observations, true);
         if updated.cursor != after || wake == 0 {
+            let updated = located(updated, snapshot, coordinator.clone()).await?;
             revalidate(&state, &checkout, &source_id, &source_locator).await?;
             return Ok(Json(updated));
         }
     }
+}
+
+/// Attach each session's validated location (HS2-F27PB6) on the blocking pool: the checks read
+/// each reported root's Git files. An unvalidated report reads `unknown` without its path.
+async fn located(
+    mut view: WorkerView,
+    snapshot: hotsheet_coordination::Snapshot,
+    coordinator: Arc<Coordinator>,
+) -> Result<WorkerView, ApiError> {
+    blocking(move || {
+        view.locate(&snapshot, coordinator.git_common_dir());
+        Ok(view)
+    })
+    .await
 }
 
 /// Run a step of synchronous registry or store work on the blocking pool (HS2-EDX523).
@@ -175,6 +195,23 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+}
+
+/// HS2-F27PB6: the pool a Workers read of `reference` and `connection_id` names, resolved and
+/// verified exactly as that read resolves it. Reads the registry and the store, so call it on
+/// a blocking thread.
+pub(crate) fn source_coordinator(
+    state: &AppState,
+    reference: &str,
+    connection_id: Option<String>,
+) -> Result<Coordinator, ApiError> {
+    let resolved = resolve_source(state, reference, connection_id)?;
+    Coordinator::open_with_registry_home(
+        Path::new(&resolved.project),
+        &resolved.source,
+        resolved.registry_home,
+    )
+    .map_err(worker_error)
 }
 
 /// The checkout and linked Git source a Workers read names.

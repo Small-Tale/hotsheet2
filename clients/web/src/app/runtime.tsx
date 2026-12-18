@@ -177,6 +177,7 @@ import type { TicketPriority, TicketRowProps } from '../components/ticket-row';
 import { wireTicketSchedule } from '../components/ticket-schedule-interactions';
 import { restoreTicketSelection } from '../components/ticket-selection';
 import { type TrashRetentionDraft, type TrashRetentionFeedback } from '../components/trash-settings';
+import { WorkerGitStatusDialog } from '../components/worker-git-status-dialog';
 import {
   type WorkspaceSort,
   type WorkspaceSortDirection,
@@ -305,6 +306,7 @@ import { createTicketScheduleEditor } from '../features/ticket-schedule-editor';
 import { createTicketStoreSync } from '../features/ticket-store-sync';
 import { createTicketViewSurface } from '../features/ticket-view-surface';
 import { createTicketWorkflows } from '../features/ticket-workflows';
+import { createWorkerGitStatusController } from '../features/worker-git-status';
 import { createWorkspaceSearchController, type SidebarSearchCounts } from '../features/workspace-search';
 import { createWorkspaceSurface } from '../features/workspace-surface';
 import { type InlineFeedbackReply } from '../feedback-replies';
@@ -714,6 +716,17 @@ export async function startHotSheetWebClient(
     changeEvidenceSurfaceProps,
     changeEvidenceSurface,
   } = repositoryController;
+  // HS2-F27PB6: a worker's validated checkout, read on open and on each pushed view of its source.
+  const workerGitStatus = createWorkerGitStatusController({
+    projectId: () => project()?.id,
+    workerViews: () => workerViews.value,
+    read: (projectId, sourceId, worker, abort) => {
+      const current = project();
+      if (!current || current.id !== projectId) return Promise.reject(new Error('The project is no longer open.'));
+      return new Api(current.apiPath).workerGitStatus(current.id, sourceId, worker, abort);
+    },
+    errorText,
+  });
   const followUpLinkController = createFollowUpLinkController({
     project: () => project(),
     projects,
@@ -2345,6 +2358,7 @@ export async function startHotSheetWebClient(
     workerStreamKey = key;
     workerStreamIncludePast = includePast;
     const generation = ++workerStreamGeneration;
+    workerGitStatus.close();
     workerViews.value = {};
     workerDetails.value = {};
     workerErrors.value = {};
@@ -2401,6 +2415,7 @@ export async function startHotSheetWebClient(
           if (changed) workerViews.value = { ...workerViews.value, [source]: snapshot };
         });
         if (!changed) return;
+        workerGitStatus.viewChanged(source);
         const refs = [
           ...snapshot.workers.flatMap((worker) => [
             ...worker.tickets.map((item) => item.ticket),
@@ -8882,6 +8897,9 @@ export async function startHotSheetWebClient(
     changeEvidenceSurface,
     commandDialogSurface,
     attachmentRepairDialog: () => <AttachmentRepairDialog state={attachmentRepair.presentation()} />,
+    workerGitStatusDialog: () => (
+      <WorkerGitStatusDialog state={workerGitStatus.dialog.value} compact={viewportMobile.value} />
+    ),
     milestoneDialog: () => (
       <MilestoneDialog
         state={milestoneWorkspace.dialog.value}
@@ -9522,6 +9540,17 @@ export async function startHotSheetWebClient(
     settingScopes,
     refreshProviderQueue: () => {
       providerQueue.refresh();
+    },
+    workerGitStatus: {
+      open: (worker) => {
+        if (viewMode.value === 'workers') workerGitStatus.open(worker);
+      },
+      refresh: () => {
+        workerGitStatus.refresh();
+      },
+      close: () => {
+        workerGitStatus.close();
+      },
     },
     togglePastWorkers: () => {
       const current = project();

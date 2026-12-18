@@ -189,6 +189,7 @@ import type { TerminalQuestionAnswers } from './terminal-question-answer';
 import type { TicketCloseReason } from './ticket-close';
 import { completionDayStarts } from './ticket-completion-trend';
 import type { ProjectedTicketRow } from './ticket-row-response-schema';
+import { parseWorkerGitStatus } from './worker-location';
 import { parseWorkerView } from './worker-view-model';
 
 export type DevelopmentPreset = 'ticket-assured' | 'steady-main' | 'risk-guided' | 'ci-first';
@@ -2855,6 +2856,16 @@ export class Api {
       false,
     );
   };
+  /**
+   * HS2-F27PB6: one worker's scoped, read-only Git status. The request names the worker, never a
+   * path; the server reads only a checkout it validated as this project's repository or worktree.
+   */
+  workerGitStatus = (checkout: string, connectionId: string, worker: string, signal?: AbortSignal) =>
+    this.parsed(
+      parseWorkerGitStatus,
+      `/checkouts/${encodeURIComponent(checkout)}/workers/${encodeURIComponent(worker)}/git-status?${new URLSearchParams({ connection_id: connectionId })}`,
+      { signal },
+    );
   observeProviderQueue = (checkout: string, connectionId: string, signal: AbortSignal) =>
     this.parsed(
       parseProviderQueueObservation,

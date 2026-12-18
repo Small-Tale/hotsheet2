@@ -4,10 +4,13 @@ import { createScope } from 'kerfjs/scope';
 import type { TicketRow as WireTicketRow } from '../api';
 import type { TicketRowProps } from '../components/ticket-row';
 import { WorkerColumns } from '../components/worker-columns';
+import { WorkerGitStatusDialog, type WorkerGitStatusDialogState } from '../components/worker-git-status-dialog';
+import { syncControlledOpen } from '../controlled-open';
 import {
   VIEWS_AND_SAVED_VIEWS_ACTIONS,
   VIEWS_AND_SAVED_VIEWS_TARGETS,
 } from '../interaction-attrs/views-and-saved-views';
+import type { WorkerGitStatus, WorkerLocation } from '../worker-location';
 import type { WorkerCoverageSource, WorkerRow, WorkerTicket, WorkerView } from '../worker-view-model';
 import { demoJobsProps } from './jobs-demo';
 import { collectionTickets } from './ticket-collections-demo';
@@ -17,6 +20,62 @@ const demoQueueSelection = signal('');
 const demoQueueUpdated = signal(false);
 /** HS2-CPBSG9: the Past Workers specimen's toggle, flipped by the same delegated action as the app. */
 const demoShowPast = signal(false);
+/** HS2-F27PB6: the Git status dialog a worker card's location opens, with synthetic reads. */
+const demoGitStatus = signal<WorkerGitStatusDialogState | undefined>(undefined);
+/** Opened from the Phone specimen: the dialog fills the screen as on a phone. */
+const demoGitStatusCompact = signal(false);
+
+/** Synthetic locations: the project checkout, a linked worktree, a deleted worktree, and an unverified report. */
+const DEMO_LOCATIONS: Partial<Record<string, WorkerLocation>> = {
+  Integrator: { state: 'checkout', folder: 'hotsheet2', path: '.', linked: false, branch: 'main', detached_at: null },
+  'Codex B': {
+    state: 'checkout',
+    folder: 'agent-codex-b',
+    path: '.claude/worktrees/agent-codex-b',
+    linked: true,
+    branch: 'worktree-agent-codex-b',
+    detached_at: null,
+  },
+  'Claude C': { state: 'unknown' },
+  'Claude Earlier': { state: 'missing', folder: 'agent-claude-earlier' },
+};
+
+function demoGitStatusReport(worker: string): WorkerGitStatus {
+  const location = DEMO_LOCATIONS[worker] ?? null;
+  const located = location?.state === 'checkout';
+  return {
+    worker,
+    location,
+    status: located
+      ? {
+          branch: location.branch ?? undefined,
+          upstream: location.linked ? undefined : 'origin/main',
+          ahead: location.linked ? 0 : 1,
+          behind: 0,
+          staged: 1,
+          unstaged: 1,
+          untracked: 1,
+          conflicted: 0,
+          files: location.linked
+            ? [
+                { path: 'clients/web/src/worker-location.ts', staged: 'added', untracked: false, conflicted: false },
+                {
+                  path: 'crates/hotsheet-coordination/src/coordination/worker_view.rs',
+                  unstaged: 'modified',
+                  untracked: false,
+                  conflicted: false,
+                },
+                { path: 'docs/synthetic-notes.md', unstaged: 'untracked', untracked: true, conflicted: false },
+              ]
+            : [],
+        }
+      : null,
+    files_truncated: false,
+    default_branch: located ? 'origin/main' : null,
+    default_ahead: located ? (location.linked ? 3 : 1) : null,
+    default_behind: located ? (location.linked ? 2 : 0) : null,
+  };
+}
 
 export function wireWorkerQueueDemo(root: HTMLElement): () => void {
   const lifetime = createScope();
@@ -34,6 +93,37 @@ export function wireWorkerQueueDemo(root: HTMLElement): () => void {
   lifetime.add(
     delegate(root, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.togglePastWorkers.selector, () => {
       demoShowPast.value = !demoShowPast.value;
+    }),
+  );
+  // HS2-F27PB6: the same actions as the app; the read answers at once with a synthetic report.
+  lifetime.add(
+    delegate(root, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.openWorkerGitStatus.selector, (_event, target) => {
+      const worker = target.getAttribute('data-worker-id') ?? '';
+      demoGitStatusCompact.value = Boolean(target.closest('[data-layout="paged"]'));
+      demoGitStatus.value = {
+        projectId: 'demo',
+        sourceId: 'demo',
+        worker,
+        label: worker,
+        location: DEMO_LOCATIONS[worker] ?? null,
+        loading: false,
+        error: '',
+        report: demoGitStatusReport(worker),
+      };
+      queueMicrotask(() => {
+        syncControlledOpen(root);
+      });
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.refreshWorkerGitStatus.selector, () => {
+      const current = demoGitStatus.value;
+      if (current) demoGitStatus.value = { ...current, report: demoGitStatusReport(current.worker) };
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'kui-request-close', '[data-worker-git-status]', () => {
+      demoGitStatus.value = undefined;
     }),
   );
   return () => {
@@ -94,6 +184,7 @@ function worker(
     tickets,
     planned,
     integration_strategy: role === 'integrator' ? 'serial' : null,
+    location: DEMO_LOCATIONS[id] ?? null,
   };
 }
 
@@ -242,54 +333,65 @@ export function DemoWorkerColumns({
     ],
   };
   return (
-    <WorkerColumns
-      systems={
-        demoJobsProps()
-          ? [
-              { id: 'local', label: 'This Computer', projects: [{ ...demoJobsProps()!, name: 'Synthetic project' }] },
-              {
-                id: 'demo-remote',
-                label: 'Synthetic workstation',
-                projects: [
-                  { projectId: 'demo-remote', name: 'Remote project', state: { loading: false, details: {} }, now: 0 },
-                ],
-              },
-            ]
-          : []
-      }
-      views={showWorkers ? [view] : [{ ...view, workers: [] }]}
-      showPast={past && demoShowPast.value}
-      details={details}
-      ticketRow={(row) => originals.find((item) => item.slug === row.slug)!}
-      loading={false}
-      sourceErrors={[]}
-      sources={coverage === 'gaps' ? DEMO_SOURCES : DEMO_SOURCES.slice(0, 1)}
-      layout={layout}
-      providerQueue={
-        coverage === 'gaps'
-          ? {
-              sources: [demoQueueSource],
-              selection: demoQueueSelection.value,
-              state: demoQueueSelection.value
-                ? {
-                    kind: 'ready',
-                    stale: false,
-                    snapshot: {
-                      items: demoQueueUpdated.value
-                        ? []
-                        : rows.slice(0, 1).map((row) => ({
-                            ...row,
-                            connection_id: demoQueueSource.connectionId,
-                            qualified_id: `${demoQueueSource.connectionId}:${row.native_id}`,
-                          })),
-                      truncated: false,
-                      watch_ready: demoQueueUpdated.value,
+    <>
+      {/* One dialog for every specimen: the default one renders it (HS2-F27PB6). */}
+      {layout === 'grid' && coverage === 'complete' && showWorkers && !batches && !past && (
+        <WorkerGitStatusDialog state={demoGitStatus.value} compact={demoGitStatusCompact.value} />
+      )}
+      <WorkerColumns
+        systems={
+          demoJobsProps()
+            ? [
+                { id: 'local', label: 'This Computer', projects: [{ ...demoJobsProps()!, name: 'Synthetic project' }] },
+                {
+                  id: 'demo-remote',
+                  label: 'Synthetic workstation',
+                  projects: [
+                    {
+                      projectId: 'demo-remote',
+                      name: 'Remote project',
+                      state: { loading: false, details: {} },
+                      now: 0,
                     },
-                  }
-                : { kind: 'idle' },
-            }
-          : undefined
-      }
-    />
+                  ],
+                },
+              ]
+            : []
+        }
+        views={showWorkers ? [view] : [{ ...view, workers: [] }]}
+        showPast={past && demoShowPast.value}
+        details={details}
+        ticketRow={(row) => originals.find((item) => item.slug === row.slug)!}
+        loading={false}
+        sourceErrors={[]}
+        sources={coverage === 'gaps' ? DEMO_SOURCES : DEMO_SOURCES.slice(0, 1)}
+        layout={layout}
+        providerQueue={
+          coverage === 'gaps'
+            ? {
+                sources: [demoQueueSource],
+                selection: demoQueueSelection.value,
+                state: demoQueueSelection.value
+                  ? {
+                      kind: 'ready',
+                      stale: false,
+                      snapshot: {
+                        items: demoQueueUpdated.value
+                          ? []
+                          : rows.slice(0, 1).map((row) => ({
+                              ...row,
+                              connection_id: demoQueueSource.connectionId,
+                              qualified_id: `${demoQueueSource.connectionId}:${row.native_id}`,
+                            })),
+                        truncated: false,
+                        watch_ready: demoQueueUpdated.value,
+                      },
+                    }
+                  : { kind: 'idle' },
+              }
+            : undefined
+        }
+      />
+    </>
   );
 }

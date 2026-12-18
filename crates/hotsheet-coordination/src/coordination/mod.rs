@@ -25,6 +25,9 @@ pub mod batch_staged;
 mod batch_staged_tests;
 #[cfg(test)]
 mod batch_tests;
+pub mod checkout_location;
+#[cfg(test)]
+mod checkout_location_tests;
 pub mod contract;
 pub mod development_strategy;
 #[cfg(test)]
@@ -123,6 +126,9 @@ pub struct Coordinator {
     /// file-event path alone (the HS2-HQJTR6 re-check) turns it off.
     #[cfg(test)]
     pub(crate) producer_wake: std::sync::atomic::AtomicBool,
+    /// HS2-F27PB6: the checkout root this process reports with every registration, from
+    /// its working directory; `None` reports nothing and keeps a renewal's recorded root.
+    session_checkout: Option<String>,
 }
 
 /// Fresh reservation checks run under the ticket transaction and state lock, after the
@@ -203,7 +209,21 @@ impl Coordinator {
             stream: std::sync::Mutex::new(None),
             #[cfg(test)]
             producer_wake: std::sync::atomic::AtomicBool::new(true),
+            session_checkout: None,
         })
+    }
+
+    /// Report `root` as the checkout of every session this coordinator registers or renews
+    /// (HS2-F27PB6). Readers validate it with [`checkout_location`] before showing it.
+    #[must_use]
+    pub fn with_session_checkout(mut self, root: Option<&Path>) -> Self {
+        self.session_checkout = root.map(|root| root.to_string_lossy().into_owned());
+        self
+    }
+
+    /// The pool's Git common directory, the identity a reported checkout must share.
+    pub fn git_common_dir(&self) -> &Path {
+        self.directory.parent().unwrap_or(&self.directory)
     }
 
     fn lock(&self) -> Result<FileLock, CoordinationError> {
@@ -375,6 +395,7 @@ impl Coordinator {
                 return_route,
                 strategy,
                 preferences,
+                self.session_checkout.clone(),
             )
         })
     }
@@ -452,6 +473,7 @@ impl Coordinator {
                 return_route,
                 strategy,
                 preferences,
+                self.session_checkout.clone(),
             )?;
             Ok(true)
         })
@@ -485,6 +507,7 @@ impl Coordinator {
         return_route: ReturnRoute,
         strategy: StrategyRequest,
         preferences: PreferenceRequest,
+        checkout: Option<String>,
     ) -> Result<(), CoordinationError> {
         if role == Role::Worker
             && let Some(a) = state.active_assignment(id)
@@ -518,6 +541,8 @@ impl Coordinator {
         let same = previous.filter(|p| p.id == id && p.generation == generation);
         let kept = same.map(|p| p.strategy);
         let kept_preferences = same.map(|p| p.preferences.clone());
+        // HS2-F27PB6: a report replaces the root; none keeps a same-generation renewal's.
+        let checkout = checkout.or_else(|| same.and_then(|p| p.checkout.clone()));
         let strategy = Self::registered_strategy(state, role, kept, strategy)?;
         let preferences = Self::registered_preferences(state, role, kept_preferences, preferences)?;
         let session = Session {
@@ -527,6 +552,7 @@ impl Coordinator {
             return_route,
             strategy,
             preferences,
+            checkout,
         };
         match role {
             Role::Integrator => state.integrator = Some(session),

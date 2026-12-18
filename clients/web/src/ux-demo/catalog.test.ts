@@ -549,6 +549,8 @@ describe('UX demo catalog', () => {
         'Template editor dialog opened from the Templates section of the cataloged OrchestrationSettings (HS2-1XCW6N, demoed in place in every state).',
       'orchestration-template-button':
         'Use Template… button rendered within the cataloged OrchestrationToolbar and OrchestrationTimelineView (HS2-A4RVYA, demoed).',
+      'worker-git-status-dialog':
+        'Git Status dialog opened from a worker card location in the cataloged WorkerColumns (HS2-F27PB6, demoed in place for each location state).',
       'orchestration-trigger-dialog':
         'Triggers… dialog opened from the cataloged OrchestrationToolbar (HS2-KXKA7X, demoed in place in every state).',
       'schedule-recurrence-fields':

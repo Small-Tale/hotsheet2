@@ -1344,6 +1344,13 @@ MCP Job tool definitions, routing and serverless parity live in
   reader also supplies Code Review, which performs its own Git verification (HS2-59B0Z3).
   `crates/hotsheet-server/src/routes/checkout_workers.rs` adds authenticated
   registered-checkout observations and an event-backed worker cursor (HS2-DBECD0).
+  `coordination/checkout_location.rs` validates the checkout root each registration
+  reports from its working directory (`Session.checkout`) against the pool's Git
+  common directory and worktree back-link, with plain file reads; `WorkerView::locate`
+  attaches only validated, project-relative locations. The read-only
+  `routes/worker_git_status.rs` serves one worker's scoped status (HS2-F27PB6); the web
+  card control and dialog live in `clients/web/src/worker-location.ts`,
+  `components/worker-git-status-dialog.tsx` and `features/worker-git-status.ts`.
   `parse_cli` isolates the large debug Clap builder on an explicit 8 MiB parser
   thread; dispatch remains on the original thread (HS2-H0MF53). The small-entry-stack
   process regression lives in `tests/coordination_portable.rs`.

@@ -72,6 +72,12 @@ pub struct Session {
         skip_serializing_if = "super::preferences::WorkerPreferences::is_empty"
     )]
     pub preferences: super::preferences::WorkerPreferences,
+    /// The checkout root the registering process reported from its working directory
+    /// (HS2-F27PB6). Advisory and unvalidated here: readers show it only after
+    /// [`super::checkout_location`] proves it is this pool's repository or a linked
+    /// worktree of it. Skipped when absent, so older readers ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkout: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

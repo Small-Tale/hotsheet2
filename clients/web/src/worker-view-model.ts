@@ -2,6 +2,7 @@ import type { TicketRow } from './api';
 import type { WorkspaceSort, WorkspaceSortDirection } from './components/workspace-header';
 import { ServerResponseShapeError } from './server-response-parsers';
 import { parseWorkerBatches, type WorkerBatches } from './worker-batches';
+import { parseWorkerLocation, type WorkerLocation } from './worker-location';
 import { parseWorkerSpeculation, type WorkerSpeculation } from './worker-provisional';
 import { compareWorkspaceTickets } from './workspace-ticket-sort';
 
@@ -86,6 +87,8 @@ export interface WorkerRow {
   /** HS2-6WFCZR: absent from older servers and for workers that state none. */
   preferences?: WorkerPreferences | null;
   matching?: WorkerMatching | null;
+  /** HS2-F27PB6: the server-validated checkout; absent from older servers and unreported sessions. */
+  location?: WorkerLocation | null;
 }
 
 /** HS2-83KFB5: why a ticket source's workers are not shown. */
@@ -274,6 +277,14 @@ function matching(value: unknown): WorkerMatching | null {
     request: request && { slug: string(request.slug), reasons: array(request.reasons, string) },
   };
 }
+/** HS2-F27PB6: read leniently; a malformed location only hides that worker's location. */
+function lenientLocation(value: unknown): WorkerLocation | null {
+  try {
+    return parseWorkerLocation(value);
+  } catch {
+    return null;
+  }
+}
 function worker(value: unknown): WorkerRow {
   const item = record(value),
     role = nullableString(item.role),
@@ -301,6 +312,7 @@ function worker(value: unknown): WorkerRow {
     integration_strategy: item.integration_strategy === undefined ? null : nullableString(item.integration_strategy),
     preferences: preferences(item.preferences),
     matching: matching(item.matching),
+    location: lenientLocation(item.location),
   };
 }
 

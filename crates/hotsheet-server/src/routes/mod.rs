@@ -50,5 +50,6 @@ pub(crate) mod ticket_writes;
 pub(crate) mod tickets;
 pub(crate) mod time_zone_settings;
 pub(crate) mod transfer;
+pub(crate) mod worker_git_status;
 
 pub(crate) mod jobs;

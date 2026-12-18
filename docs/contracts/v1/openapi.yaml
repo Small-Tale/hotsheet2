@@ -23292,6 +23292,49 @@ paths:
         '400': *a49
         '500': *a49
         default: *a49
+  /checkouts/{reference}/workers/{worker}/git-status:
+    parameters:
+      - $ref: '#/components/parameters/CheckoutReference'
+      - name: worker
+        in: path
+        required: true
+        description: The coordination session id; the request never names a path.
+        schema:
+          type: string
+    get:
+      operationId: worker_git_status
+      description:
+        Read one worker's scoped, read-only Git status (HS2-F27PB6). The worker's session must have reported a checkout
+        root that validates as the project's own repository or a linked worktree of it, through the Git common directory
+        and the worktree back-link; only then is that checkout's status read. Shown paths are relative to the project
+        checkout.
+      parameters:
+        - name: connection_id
+          in: query
+          description: Linked Git source id; required when no unambiguous default exists.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The validated location and, for a checkout, its status and default-branch divergence.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerGitStatus'
+        '400':
+          $ref: '#/components/responses/CoordinationInvalid'
+        '404':
+          description: The checkout, source or worker session was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '500':
+          description: The pool or the worker's repository status could not be read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -37505,6 +37548,56 @@ components:
           oneOf:
             - $ref: '#/components/schemas/WorkerMatch'
             - type: 'null'
+        location:
+          $ref: '#/components/schemas/WorkerLocation'
+      additionalProperties: false
+    WorkerLocation:
+      description:
+        Where a session works, validated against the pool's repository (HS2-F27PB6). Absent when the session reported no
+        checkout. An unvalidated report is `unknown` and carries no path; shown paths are relative to the project
+        checkout.
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [checkout, missing, unknown]
+        folder:
+          type: [string, 'null']
+        path:
+          type: string
+        linked:
+          type: boolean
+        branch:
+          type: [string, 'null']
+        detached_at:
+          type: [string, 'null']
+      additionalProperties: false
+    WorkerGitStatus:
+      description: One worker's scoped, read-only Git status (HS2-F27PB6).
+      type: object
+      required: [worker, location, status, files_truncated, default_branch, default_ahead, default_behind]
+      properties:
+        worker:
+          type: string
+        location:
+          oneOf:
+            - $ref: '#/components/schemas/WorkerLocation'
+            - type: 'null'
+        status:
+          description: The repository status of the validated checkout; null unless the location is a checkout.
+          type: [object, 'null']
+          additionalProperties: true
+        files_truncated:
+          type: boolean
+        default_branch:
+          type: [string, 'null']
+        default_ahead:
+          type: [integer, 'null']
+          minimum: 0
+        default_behind:
+          type: [integer, 'null']
+          minimum: 0
       additionalProperties: false
     WorkerTicketFilter:
       description: A preference filter; matching ignores ASCII case (HS2-6WFCZR).

@@ -45,6 +45,12 @@ export interface ViewAndSavedViewInteractionsDependencies {
   readonly refreshProviderQueue?: () => void;
   /** HS2-CPBSG9: show or hide the Workers view's past workers. */
   readonly togglePastWorkers?: () => void;
+  /** HS2-F27PB6: a worker card's scoped Git status dialog. */
+  readonly workerGitStatus?: {
+    readonly open: (worker: string) => void;
+    readonly refresh: () => void;
+    readonly close: () => void;
+  };
 }
 
 /** Register this group only when the application wiring owner invokes it. */
@@ -72,6 +78,7 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
     selectProviderQueueSource,
     refreshProviderQueue,
     togglePastWorkers,
+    workerGitStatus,
   } = dependencies;
   lifetime.add(wireOrchestrationTimeline(document.body, orchestrationView));
   lifetime.add(
@@ -89,6 +96,32 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
       togglePastWorkers?.();
     }),
   );
+  // HS2-F27PB6: the dialog is removed with its state, so focus returns to the opening control here.
+  let workerGitStatusOpener: HTMLElement | undefined;
+  lifetime.add(
+    delegate(document.body, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.openWorkerGitStatus.selector, (_event, target) => {
+      const worker = target.getAttribute('data-worker-id');
+      if (!worker) return;
+      workerGitStatusOpener = target as HTMLElement;
+      workerGitStatus?.open(worker);
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.refreshWorkerGitStatus.selector, () => {
+      workerGitStatus?.refresh();
+    }),
+  );
+  // The close button and Escape ask to close; clear the state in the same turn (controlled-open).
+  lifetime.add(
+    delegate(document.body, 'kui-request-close', '[data-worker-git-status]', () => {
+      workerGitStatus?.close();
+      const opener = workerGitStatusOpener;
+      workerGitStatusOpener = undefined;
+      queueMicrotask(() => {
+        if (opener?.isConnected) opener.focus();
+      });
+    }),
+  );
   const savedViewNameInput = createCoalescedInput<string>((name) => {
     savedViewName.value = name;
   });
@@ -102,6 +135,8 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
         (event.target as Element).closest('[data-action="select-ticket-row"]') ||
         // Showing or hiding past workers keeps the selected ticket and its inspector (HS2-CPBSG9).
         (event.target as Element).closest(VIEWS_AND_SAVED_VIEWS_ACTIONS.togglePastWorkers.selector) ||
+        // Opening a worker's Git status keeps the selection too (HS2-F27PB6).
+        (event.target as Element).closest(VIEWS_AND_SAVED_VIEWS_ACTIONS.openWorkerGitStatus.selector) ||
         // Collapsing or expanding a group, or opening its menu, keeps the selection, so an expanded
         // group shows the members a column's Select All took while it was collapsed (HS2-3SJ5G8).
         // A click anywhere in a group's frame selects its members instead (HS2-3GHMPB).

@@ -2188,6 +2188,11 @@ pub fn app(state: AppState) -> Router {
             get(resolve_checkout).delete(remove_checkout_route),
         )
         .route("/checkouts/{reference}/workers", get(checkout_workers))
+        // HS2-F27PB6: one worker's validated checkout, read-only; the request names no path.
+        .route(
+            "/checkouts/{reference}/workers/{worker}/git-status",
+            get(routes::worker_git_status::worker_git_status),
+        )
         .route(
             "/checkouts/{reference}/workers/up-next/{connection_id}",
             get(routes::providers::queue_observation::observe_provider_queue),

@@ -9,7 +9,7 @@ import { List } from '@kerfjs/ui/list';
 import { LucideIcon } from '@kerfjs/ui/lucide-icon';
 import { StateBanner } from '@kerfjs/ui/state-banner';
 import { Text } from '@kerfjs/ui/text';
-import { Bot, CircleHelp, History, UserRound } from 'lucide';
+import { Bot, CircleHelp, FolderX, GitBranch, History, MapPinOff, UserRound } from 'lucide';
 
 import type { TicketRow as WireTicketRow } from '../api';
 import {
@@ -18,6 +18,7 @@ import {
 } from '../interaction-attrs/views-and-saved-views';
 import type { SystemJobColumn } from '../system-jobs';
 import { workerBatchBanners } from '../worker-batches';
+import { workerLocationLabel } from '../worker-location';
 import { provisionalLines } from '../worker-provisional';
 import {
   filterWorkerGroups,
@@ -187,6 +188,33 @@ function WorkerCard({ worker, past }: { worker: ReturnType<typeof mergeWorkerVie
           </Badge>
         ))}
       </div>
+      {worker.location && (
+        // HS2-F27PB6: the server-validated location; it opens the worker's scoped Git status dialog.
+        // Branch first, so a narrow card ellipsizes the folder before the branch.
+        <Button
+          size="compact"
+          emphasis="plain"
+          fill
+          icon={
+            worker.location.state === 'checkout' ? (
+              <LucideIcon icon={GitBranch} name="git-branch" />
+            ) : worker.location.state === 'missing' ? (
+              <LucideIcon icon={FolderX} name="folder-x" />
+            ) : (
+              <LucideIcon icon={MapPinOff} name="map-pin-off" />
+            )
+          }
+          ariaHasPopup="dialog"
+          title={`${workerLocationLabel(worker.location)}. Show Git status`}
+          action={VIEWS_AND_SAVED_VIEWS_ACTIONS.openWorkerGitStatus.value}
+          rootAttributes={{
+            'data-worker-id': worker.id,
+            'data-worker-location': worker.location.state,
+          }}
+        >
+          {`${workerLocationLabel(worker.location)}…`}
+        </Button>
+      )}
       {requestStatus && (
         <Text variant="p" tone={worker.preferences?.refusal ? 'danger' : 'quiet'} size="compact">
           {requestStatus}

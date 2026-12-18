@@ -136,6 +136,8 @@ export interface HotSheetAppDependencies {
   /** HS2-77SRHC: the Orchestration view's Show All Decisions… dialog. */
   orchestrationDecisionsDialog: () => SafeHtml;
   milestoneDialog?: () => SafeHtml;
+  /** HS2-F27PB6: a worker's scoped Git status dialog, opened from its Workers card. */
+  workerGitStatusDialog?: () => SafeHtml;
   composerAttachmentError: Signal<boolean>;
   composerAttachmentMessage: Signal<string>;
   composerAttachments: Signal<PendingEvidence[]>;
@@ -657,6 +659,7 @@ export function createHotSheetApp(dependencies: HotSheetAppDependencies) {
         {commandDialogSurface()}
         {orchestrationDecisionsDialog()}
         {dependencies.milestoneDialog?.()}
+        {dependencies.workerGitStatusDialog?.()}
         <ConnectionDetailsSurface
           assessment={project()?.compatibility}
           clientBundle={{ loaded: loadedClientBuildId(), served: hostClientBuild.value }}

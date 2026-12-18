@@ -2916,6 +2916,23 @@ and check the choice stayed with the first project. With VoiceOver, the toggle
 reads "Show 1 Past Worker" with its pressed state. Review 1440, 900, 390 and
 returned 1440 widths in light and dark.
 
+### Worker branch, worktree and Git status (HS2-F27PB6)
+
+In a disposable checkout with the Workers area turned on, add a linked worktree on a
+new branch with one commit and one untracked file, and a separate unrelated repository.
+Run `coordination register` once from inside the worktree and once from the unrelated
+repository. Open Workers: the first card reads `<branch> · <folder>` with a branch icon,
+the second **Location unknown**. Tab to the first control and press Enter: the dialog
+names the worker, shows the branch, the worktree path relative to the project, the
+default branch with ahead 1, and the untracked file. Create another file and press
+Refresh; it appears. Press Escape: focus returns to the control. Open the second card:
+it explains the checkout could not be verified and lists nothing. Delete the worktree
+folder and reopen the first card: **Worktree Missing**. Detach HEAD in a worktree and
+re-register: **Detached at <sha>**. With VoiceOver, the control reads its label and
+"Show Git status". Review 1440, 900, 390 (dialog full screen, folder ellipsized before
+the branch) and returned 1440 widths in light and dark. Check from a paired remote
+browser that the card and dialog show the same relative paths and no absolute path.
+
 ## Public beta package acceptance (HS2-Y17V12)
 
 Use the same immutable candidate and final installer/archive bytes for HS2-7MGYJQ,

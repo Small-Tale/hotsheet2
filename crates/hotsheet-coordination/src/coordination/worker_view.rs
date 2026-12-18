@@ -12,6 +12,7 @@ use hotsheet_ticketing::TicketRef;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::checkout_location::{self, WorkerLocation};
 use super::contract::{
     CoverageGap, HandoffEvidence, IntegrationSuspension, PlanEvent, PlannedTicket, SourceSupport,
 };
@@ -89,6 +90,10 @@ pub struct WorkerRow {
     /// That worker's candidates, idle reason and request check (HS2-6WFCZR).
     #[serde(default)]
     pub matching: Option<WorkerMatch>,
+    /// Where this session works, validated against the pool's repository (HS2-F27PB6).
+    /// Absent when the session never reported a checkout or the row has no session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<WorkerLocation>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +227,26 @@ impl WorkerBatches {
 }
 
 impl WorkerView {
+    /// Attach each session's validated location (HS2-F27PB6). `common_dir` is the pool's Git
+    /// common directory ([`Coordinator::git_common_dir`]); an unvalidated report reads
+    /// `unknown` and its path is dropped. Plain file reads only; the cursor is unchanged.
+    pub fn locate(&mut self, snapshot: &Snapshot, common_dir: &std::path::Path) {
+        let state = &snapshot.state;
+        let reported: BTreeMap<&str, &str> = state
+            .integrator
+            .iter()
+            .chain(state.dispatcher.iter())
+            .chain(state.workers.values())
+            .filter_map(|session| Some((session.id.as_str(), session.checkout.as_deref()?)))
+            .collect();
+        for row in &mut self.workers {
+            row.location = row
+                .role
+                .and_then(|_| reported.get(row.id.as_str()))
+                .map(|root| checkout_location::resolve(common_dir, root).0);
+        }
+    }
+
     /// The first component is the authoritative coordination cursor. The second
     /// covers only explicitly observed host connections.
     pub fn coordination_cursor(after: &str) -> &str {
@@ -333,6 +358,7 @@ impl WorkerView {
                     preferences: (!session.preferences.is_empty())
                         .then(|| session.preferences.clone()),
                     matching: snapshot.worker_matches.get(&session.id).cloned(),
+                    location: None,
                 },
             );
         }
@@ -420,6 +446,7 @@ impl WorkerView {
                 integration_strategy: None,
                 preferences: None,
                 matching: None,
+                location: None,
             });
             held.sort_by_key(|ticket| (ticket.ticket.qualified(), ticket.assignment_id.clone()));
             row.tickets = held;
@@ -458,6 +485,7 @@ impl WorkerView {
                     integration_strategy: None,
                     preferences: None,
                     matching: None,
+                    location: None,
                 },
             );
         }
@@ -484,6 +512,7 @@ impl WorkerView {
                     integration_strategy: None,
                     preferences: None,
                     matching: None,
+                    location: None,
                 });
             row.planned.push(planned.clone());
         }
@@ -853,6 +882,7 @@ mod tests {
             return_route: route,
             strategy: Default::default(),
             preferences: Default::default(),
+            checkout: None,
         }
     }
 

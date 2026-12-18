@@ -103,3 +103,75 @@ fn hs2_trp2mj_a_worker_records_its_worktree_with_the_assignment() {
         Some(resolved.as_str())
     );
 }
+
+/// HS2-F27PB6: `coordination register` records the checkout root of the directory it runs
+/// in, with no flag; `coordination workers` shows it only once validated as this project's
+/// repository or a linked worktree, and never shows a foreign repository's path.
+#[test]
+fn hs2_f27pb6_register_records_the_working_checkout_and_workers_validates_it() {
+    let f = Fixture::new();
+    let worktree = f.root.path().join("project-agent");
+    git(
+        &f.project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "agent/a",
+            worktree.to_str().unwrap(),
+        ],
+    );
+    let nested = worktree.join("nested");
+    std::fs::create_dir(&nested).unwrap();
+    let foreign = f.root.path().join("foreign");
+    std::fs::create_dir(&foreign).unwrap();
+    git(&foreign, &["init", "-q", "-b", "main"]);
+    let register = |id: &str, cwd: &std::path::Path| {
+        let args = f.coord(&[
+            "register",
+            "--role",
+            "worker",
+            "--id",
+            id,
+            "--session",
+            "s1",
+            "--route",
+            "human",
+        ]);
+        let out = f.command(&strs(&args)).current_dir(cwd).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    register("synthetic-linked", &nested);
+    register("synthetic-foreign", &foreign);
+    let state = f.run(&["status"]).state;
+    let resolved = hotsheet_sync::paths::canonicalize(&worktree).unwrap();
+    assert_eq!(
+        state.workers["synthetic-linked"].checkout.as_deref(),
+        Some(resolved.to_str().unwrap()),
+        "the root of the working directory's checkout, not the --project path"
+    );
+    let workers = f.cli(&strs(&f.coord(&["workers", "--wait-ms", "0"])));
+    assert!(!workers.contains(foreign.to_str().unwrap()));
+    let view: serde_json::Value = serde_json::from_str(&workers).unwrap();
+    let location = |id: &str| {
+        view["workers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()["location"]
+            .clone()
+    };
+    assert_eq!(location("synthetic-linked")["state"], "checkout");
+    assert_eq!(location("synthetic-linked")["branch"], "agent/a");
+    assert_eq!(location("synthetic-linked")["path"], "../project-agent");
+    assert_eq!(
+        location("synthetic-foreign"),
+        serde_json::json!({"state": "unknown"})
+    );
+}
