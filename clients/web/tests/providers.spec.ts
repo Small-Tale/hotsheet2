@@ -32262,6 +32262,23 @@ test('Stats This Mac asks once about a newly detected disk and shows each monito
   ]);
 });
 
+/**
+ * HS2-BSJZZE: the Add Disk… button lines up with the Host Health Disks card. The grouped card takes Kerf's
+ * 8px layout inline margin, and the button's Row takes the matching control inset, so both bordered edges
+ * share one column at every width (the HS2-HYFS7V composition).
+ */
+async function expectAddDiskOnCardEdge(section: Locator) {
+  // Retried until the resized layout settles: Chromium can report the card's box mid-reflow.
+  await expect(async () => {
+    const card = await section.getByRole('group', { name: 'Host Health Disks' }).boundingBox();
+    const add = await section.getByRole('button', { name: 'Add Disk…' }).boundingBox();
+    expect(card && add).toBeTruthy();
+    if (!card || !add) return;
+    expect(Math.abs(add.x - card.x)).toBeLessThanOrEqual(0.5);
+    expect(add.x + add.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+  }).toPass({ timeout: 5_000 });
+}
+
 test('App Settings manages the disks host health monitors, by switch, path, and forget (HS2-KBVZV1)', async ({
   page,
 }) => {
@@ -32338,6 +32355,23 @@ test('App Settings manages the disks host health monitors, by switch, path, and 
   await expect(store).toBeChecked();
   await expect(store).toBeDisabled();
   await expect(section.locator(`[data-host-disk="${archive}"]`)).toContainText('not connected');
+  await test.step('HS2-BSJZZE Add Disk… sits on the Host Health Disks card edge, wide → narrow → wide', async () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const [label, width] of [
+        ['1440', 1440],
+        ['900', 900],
+        ['390', 390],
+        ['1440-return', 1440],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await expectAddDiskOnCardEdge(section);
+        await section.getByRole('button', { name: 'Add Disk…' }).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: test.info().outputPath(`hs2-bsjzze-after-${scheme}-${label}.png`) });
+      }
+    }
+    await page.emulateMedia({ colorScheme: 'light' });
+  });
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const [label, width] of [

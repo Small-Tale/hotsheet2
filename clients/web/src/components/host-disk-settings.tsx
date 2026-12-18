@@ -95,7 +95,9 @@ export function HostDiskSettings({ disks, hostName, dialog, message = '' }: Host
             })}
           </List>
         )}
-        <Row gap="xs" vAlign="middle">
+        {/* The control inset puts the button's edge on the grouped card's edge, as Bind Namespace… does
+            under Claim backends (HS2-HYFS7V, HS2-BSJZZE). */}
+        <Row gap="xs" vAlign="middle" controlInsets="rl">
           <Button type="button" action={SHELL_AND_GLOBAL_ACTIONS.openAddHostDisk.value}>
             Add Disk…
           </Button>
