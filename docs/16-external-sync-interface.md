@@ -421,8 +421,12 @@ qualified ticket re-reads once, and stream reconnect rechecks the selected notic
 without fixed polling. Failed remote reads clear the displayed projection and present
 automatic handoff as unsafe. Provider transport failures and upstream 5xx responses
 return a typed `provider_unavailable` 503, while malformed or conflicting remote
-metadata remains a 409. The web still keeps provisional admission fail-closed until
-HS2-315TEM adds the explicit transport-unavailable action and replay flow.
+metadata remains a 409. Only that typed `provider_unavailable` answer from the local
+server offers **Claim Provisionally** in the web inspector and reader (HS2-315TEM).
+The claim posts `provisional: true` to the same ledger, reuses the saved v2 operation id
+and expiry on retry or reload, and renders as pending with automatic handoff paused
+until replay confirms it. Malformed or conflicting metadata, authentication, rate
+limits, and a local server that cannot be reached stay fail-closed with no claim action.
 
 The host owns multi-provider routing, aggregation, normalized validation,
 server/API/MCP presentation, caching, credential resolution, and capability-aware

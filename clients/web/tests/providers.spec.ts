@@ -16319,6 +16319,180 @@ test('shows selected Jira advisory conflict, provisional state, and safe actions
   await page.screenshot({ path: 'target/visual-captures/hs2-2mzwzt-unavailable-wide.png', fullPage: true });
 });
 
+test('HS2-315TEM offers a provisional advisory claim only while the provider is typed unreachable', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await mockProject(page);
+  const external = {
+    ...row,
+    id: 'PROJ-7',
+    native_id: 'PROJ-7',
+    qualified_id: 'jira-1:PROJ-7',
+    connection_id: 'jira-1',
+    slug: 'JIRA-7',
+    title: 'Advisory process ticket',
+  };
+  const empty: AdvisoryClaimStatus = {
+    projection: { claims: [], conflicted: false, invalid_markers: 0 },
+    provisional: false,
+    remote_verified: true,
+    automatic_handoff_safe: true,
+    pending_operation_ids: [],
+    pending_operations: [],
+  };
+  let provider: 'unreachable' | 'malformed' | 'reachable' = 'unreachable';
+  let failNextWrite = false;
+  let advisory: AdvisoryClaimStatus = empty;
+  const writes: Array<{
+    worker: string;
+    operation_id: string;
+    kind: { type: string; expires_unix_ms?: number };
+    provisional?: boolean;
+  }> = [];
+  await page.route('**/providers', (route) =>
+    route.fulfill({
+      json: [
+        {
+          connection_id: 'git-local',
+          provider: 'git',
+          display_name: 'Hot Sheet Git',
+          locator: '/tickets',
+          default: true,
+          capabilities: { update: true, notes: true },
+        },
+        {
+          connection_id: 'jira-1',
+          provider: 'jira',
+          display_name: 'Jira',
+          locator: 'https://jira.test',
+          default: false,
+          capabilities: { update: true, notes: true, advisory_claims: true, claims: false },
+        },
+      ],
+    }),
+  );
+  await page.route(/\/checkouts\/demo-checkout\/tickets(?:\/|\?|$)/, (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname);
+    if (path.endsWith('/tickets'))
+      return route.fulfill({
+        json: {
+          items: [external],
+          counts: {
+            total: 1,
+            queued: 1,
+            backlog: 0,
+            archive: 0,
+            trash: 0,
+            open: 1,
+            up_next: 0,
+            active: 0,
+            started: 1,
+            completed_today: 0,
+          },
+        },
+      });
+    if (path.endsWith('/tickets/jira-1:PROJ-7'))
+      return route.fulfill({ json: { store: 'jira-1', ...full, ...external } });
+    return route.fallback();
+  });
+  await page.route('**/checkouts/demo-checkout/providers/jira-1/tickets/PROJ-7/advisory-claim', (route) => {
+    if (route.request().method() === 'POST') {
+      const event = route.request().postDataJSON() as (typeof writes)[number];
+      writes.push(event);
+      if (failNextWrite) {
+        failNextWrite = false;
+        return route.abort('connectionreset');
+      }
+      // The real route admits a provisional claim to the ledger without a remote read (HS2-BPKM76).
+      advisory = {
+        ...empty,
+        projection: {
+          ...empty.projection,
+          claims: [
+            { worker: event.worker, operation_id: event.operation_id, expires_unix_ms: Date.now() + 30 * 60_000 },
+          ],
+        },
+        provisional: true,
+        remote_verified: false,
+        automatic_handoff_safe: false,
+        pending_operation_ids: [event.operation_id],
+        pending_operations: [{ operation_id: event.operation_id, state: 'queued' }],
+      };
+      return route.fulfill({ json: advisory });
+    }
+    if (provider === 'malformed')
+      return route.fulfill({ status: 409, json: { error: 'malformed Jira advisory marker' } });
+    if (provider === 'unreachable' && !advisory.provisional)
+      return route.fulfill({
+        status: 503,
+        json: { error: 'Jira could not be reached', code: 'provider_unavailable' },
+      });
+    return route.fulfill({ json: advisory });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await openMockedProject(page);
+  const row7 = page.locator('[data-component="summary-row"][data-ticket-slug="JIRA-7"]');
+  await row7.click();
+  const inspector = page.locator('#app-right-rail');
+  await expect(inspector).toContainText('Provider unreachable');
+  await expect(inspector).toContainText('Automatic handoff is paused');
+  await expect(inspector.getByRole('button', { name: 'Claim Advisory' })).toHaveCount(0);
+  await page.screenshot({ path: 'target/visual-captures/hs2-315tem-unreachable-wide.png', fullPage: true });
+
+  // Losing the local server mid-write is not a typed provider answer, so the offer closes. The
+  // attempt keeps its operation id across a reload, so the retry is the same claim.
+  failNextWrite = true;
+  await inspector.getByRole('button', { name: 'Claim Provisionally' }).click();
+  await expect.poll(() => writes.length).toBe(1);
+  await expect(inspector).toContainText('Advisory claim state unavailable');
+  await expect(inspector.getByRole('button', { name: 'Claim Provisionally' })).toHaveCount(0);
+  await page.reload();
+  // The ticket route restores the project and the selected ticket.
+  await expect(row7).toHaveAttribute('aria-selected', 'true');
+  await inspector.getByRole('button', { name: 'Claim Provisionally' }).click();
+  await expect(inspector).toContainText('Provisional advisory claim pending');
+  await expect(inspector).toContainText('Local intent is pending provider confirmation');
+  await expect(inspector).toContainText('Automatic handoff is paused');
+  await expect(inspector.getByRole('button', { name: 'Release Advisory' })).toHaveCount(0);
+  await expect(inspector.getByRole('button', { name: 'Claim Provisionally' })).toHaveCount(0);
+  expect(writes).toHaveLength(2);
+  expect(writes[0].operation_id).toMatch(/^v2:\d{13}:[a-z0-9-]+$/);
+  expect(writes[1].operation_id).toBe(writes[0].operation_id);
+  expect(writes[1].kind.expires_unix_ms).toBe(writes[0].kind.expires_unix_ms);
+  expect(writes.map((write) => write.provisional)).toEqual([true, true]);
+  await page.screenshot({ path: 'target/visual-captures/hs2-315tem-provisional-wide.png', fullPage: true });
+
+  await inspector.getByRole('button', { name: 'Open Ticket Reader' }).click();
+  const readerNotice = ticketReader(page).locator('[data-component="advisory-claim-notice"]');
+  await page.setViewportSize({ width: 940, height: 844 });
+  await expect(readerNotice).toContainText('Provisional advisory claim pending');
+  await page.screenshot({ path: 'target/visual-captures/hs2-315tem-provisional-medium.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(readerNotice).toContainText('Automatic handoff is paused');
+  await page.screenshot({ path: 'target/visual-captures/hs2-315tem-provisional-narrow.png', fullPage: true });
+
+  // The provider comes back and the server confirms the replayed claim under the same id.
+  provider = 'reachable';
+  advisory = {
+    ...empty,
+    projection: { ...empty.projection, claims: [{ ...advisory.projection.claims[0] }] },
+  };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await readerNotice.getByRole('button', { name: 'Refresh' }).click();
+  await expect(readerNotice).toContainText('Your advisory claim is active');
+  await expect(readerNotice.getByRole('button', { name: 'Release Advisory' })).toBeVisible();
+
+  // Damaged markers stay fail-closed: no claim of either kind.
+  provider = 'malformed';
+  await readerNotice.getByRole('button', { name: 'Refresh' }).click();
+  await expect(readerNotice).toContainText('Advisory claim state unavailable');
+  await expect(readerNotice.getByRole('button', { name: 'Claim Provisionally' })).toHaveCount(0);
+  await expect(readerNotice.getByRole('button', { name: 'Claim Advisory' })).toHaveCount(0);
+  expect(writes).toHaveLength(2);
+});
+
 test('HS2-WHW46N two open clients reconcile advisory claim, conflict, provisional settlement, and release', async ({
   page,
   browser,

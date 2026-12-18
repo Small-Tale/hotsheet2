@@ -288,6 +288,69 @@ async fn hs2_bpkm76_provisional_claim_replays_after_restart_and_reconciles() {
     );
 }
 
+/// HS2-315TEM: the web client offers an offline provisional claim only on this typed
+/// unreachable result, so a malformed marker must never share its status or code.
+#[tokio::test]
+async fn hs2_315tem_advisory_read_types_unreachable_apart_from_malformed_markers() {
+    let dir = tempfile::tempdir().unwrap();
+    let checkout_dir = tempfile::tempdir().unwrap();
+    let store = FsStore::init(dir.path(), &StoreMetadata::new("HS")).unwrap();
+    let fake = Arc::new(FakeJira::default());
+    let state = isolated_state(store, "synthetic-secret".into())
+        .unwrap()
+        .with_checkout_registry(dir.path().join("checkouts.json"))
+        .with_ticket_provider(Arc::new(provider(fake.clone())))
+        .with_advisory_claim_ledger(dir.path().join("advisory.sqlite"))
+        .unwrap();
+    let server = app(state);
+    let (status, _) = response_json(server.clone().oneshot(request("POST", "/provider-connections", Some(json!({
+        "id":"jira-eng","provider":"jira","locator":"ENG","default":false,
+        "settings":{"base_url":"https://jira.test","email":"synthetic@example.test","credential":{"secret":"fixture"}}
+    })))).await.unwrap()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, registration) = response_json(
+        server
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/checkouts",
+                Some(json!({
+                    "root":checkout_dir.path(),"alias":"synthetic-jira",
+                    "sources":[{"connection_id":"jira-eng","provider":"jira","locator":"ENG"}],
+                    "default_source":"jira-eng"
+                })),
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{registration}");
+    let checkout_id = registration["id"].as_str().unwrap();
+    let uri = format!("/checkouts/{checkout_id}/providers/jira-eng/tickets/ENG-9/advisory-claim");
+    let read = |server: axum::Router| {
+        let uri = uri.clone();
+        async move { response_json(server.oneshot(request("GET", &uri, None)).await.unwrap()).await }
+    };
+
+    fake.offline.store(true, Ordering::SeqCst);
+    let (status, unreachable) = read(server.clone()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{unreachable}");
+    assert_eq!(unreachable["code"], "provider_unavailable");
+
+    fake.offline.store(false, Ordering::SeqCst);
+    let (status, empty) = read(server.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{empty}");
+    assert_eq!(empty["remote_verified"], true);
+
+    fake.properties.lock().unwrap().insert(
+        "hotsheet.advisory.v2.synthetic-malformed".into(),
+        json!({"not":"an advisory event"}),
+    );
+    let (status, malformed) = read(server.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{malformed}");
+    assert_ne!(malformed["code"], "provider_unavailable");
+}
+
 #[tokio::test]
 async fn hs2_htyzag_http_claim_prunes_fenced_v2_properties_before_remote_write() {
     let dir = tempfile::tempdir().unwrap();

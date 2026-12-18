@@ -1,6 +1,6 @@
 import { signal } from 'kerfjs';
 
-import type { AdvisoryClaimEventInput, AdvisoryClaimStatus } from './api';
+import { type AdvisoryClaimEventInput, type AdvisoryClaimStatus, ApiHttpError } from './api';
 import { errorText } from './json-value';
 
 export interface AdvisoryClaimTarget {
@@ -16,7 +16,26 @@ export interface AdvisoryClaimResourceState {
   loading: boolean;
   busy: boolean;
   error?: string;
+  /** The failed request's stable server `code`, when the local server answered with one. */
+  errorCode?: string;
 }
+
+/** The local server's typed answer for a provider it could not reach (HS2-2YAM7F). */
+export const ADVISORY_PROVIDER_UNREACHABLE = 'provider_unavailable';
+
+/**
+ * HS2-315TEM: only a typed unreachable provider, reported by a local server that answered and
+ * holds the ledger, may take an offline provisional claim. Malformed markers, conflicts, auth,
+ * rate limits, and a local server that cannot be reached at all stay fail-closed.
+ */
+export function advisoryProviderUnreachable(state: AdvisoryClaimResourceState): boolean {
+  return !state.status && state.errorCode === ADVISORY_PROVIDER_UNREACHABLE;
+}
+
+const failure = (reason: unknown) => ({
+  error: errorText(reason),
+  errorCode: reason instanceof ApiHttpError ? reason.code : undefined,
+});
 
 type Transport = {
   advisoryClaimStatus: (checkout: string, connection: string, nativeId: string) => Promise<AdvisoryClaimStatus>;
@@ -86,7 +105,7 @@ export function createAdvisoryClaimResource(transport: () => Transport) {
       if (read === generation) state.value = { target, status, loading: false, busy: false };
     } catch (reason) {
       // A failed remote read cannot be represented by a stale or empty projection.
-      if (read === generation) state.value = { target, loading: false, busy: false, error: errorText(reason) };
+      if (read === generation) state.value = { target, loading: false, busy: false, ...failure(reason) };
     }
   }
 
@@ -94,7 +113,7 @@ export function createAdvisoryClaimResource(transport: () => Transport) {
     const target = state.peek().target;
     if (!target || state.peek().busy) return;
     const write = ++generation;
-    state.value = { ...state.peek(), busy: true, error: undefined };
+    state.value = { ...state.peek(), busy: true, error: undefined, errorCode: undefined };
     try {
       const status = await transport().appendAdvisoryClaimEvent(
         target.checkout,
@@ -107,7 +126,7 @@ export function createAdvisoryClaimResource(transport: () => Transport) {
         return status;
       }
     } catch (reason) {
-      if (write === generation) state.value = { target, loading: false, busy: false, error: errorText(reason) };
+      if (write === generation) state.value = { target, loading: false, busy: false, ...failure(reason) };
     } finally {
       if (write === generation && refreshAfterWrite) {
         refreshAfterWrite = false;

@@ -18,6 +18,7 @@ import {
 import { filterAdvancedSearchResults, needsLocalSearchEvaluation } from '../advanced-search';
 import {
   activeAdvisoryOperationId,
+  advisoryProviderUnreachable,
   advisoryRenewExpiry,
   createAdvisoryClaimResource,
 } from '../advisory-claim-resource';
@@ -3345,6 +3346,7 @@ export async function startHotSheetWebClient(
       loading: state.loading,
       busy: state.busy,
       error: state.error,
+      unreachable: advisoryProviderUnreachable(state),
       worker: advisoryWorker(),
       operationId: activeAdvisoryOperationId(
         state.status,
@@ -3371,8 +3373,11 @@ export async function startHotSheetWebClient(
       return;
     }
     const own = state.status?.projection.claims.find((claim) => claim.worker === advisoryWorker());
+    // HS2-315TEM: an unreachable provider takes a provisional claim the server replays under the same id.
+    const provisional = action === 'advisory-claim' && advisoryProviderUnreachable(state);
     if (
       action === 'advisory-claim' &&
+      !provisional &&
       (!state.status?.remote_verified ||
         state.status.provisional ||
         state.status.projection.conflicted ||
@@ -3404,7 +3409,12 @@ export async function startHotSheetWebClient(
             type: action === 'advisory-renew' ? ('renew' as const) : ('claim' as const),
             expires_unix_ms: action === 'advisory-claim' ? expires : (renewExpiry ?? expires),
           };
-    const result = await advisoryClaimResource.submit({ worker: advisoryWorker(), operation_id: operationId, kind });
+    const result = await advisoryClaimResource.submit({
+      worker: advisoryWorker(),
+      operation_id: operationId,
+      kind,
+      ...(provisional ? { provisional: true } : {}),
+    });
     if (result && action === 'advisory-claim')
       setAdvisoryClaimAttempt(current.id, ticket.connection_id, ticket.native_id);
     if (result && action === 'advisory-release')

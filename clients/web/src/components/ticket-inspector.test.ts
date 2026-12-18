@@ -75,6 +75,25 @@ describe('TicketInspector', () => {
     expect(unavailable).toContain('Advisory claim state unavailable');
     expect(unavailable).not.toContain('data-action="advisory-release"');
   });
+  it('offers a provisional claim only when the provider is typed unreachable (HS2-315TEM)', () => {
+    const notice = (unreachable: boolean, busy = false) =>
+      String(
+        TicketInspector({
+          ...base,
+          advisoryClaim: { loading: false, busy, error: 'Jira is unreachable', worker: 'worker-one', unreachable },
+        }),
+      );
+    const offline = notice(true);
+    expect(offline).toContain('Provider unreachable');
+    expect(offline).toContain('Automatic handoff is paused');
+    expect(offline).toContain('sent when the provider is reachable');
+    expect(offline).toContain('Claim Provisionally');
+    expect(offline).toContain('data-action="advisory-claim"');
+    expect(notice(true, true)).not.toContain('data-action="advisory-claim"');
+    const failClosed = notice(false);
+    expect(failClosed).toContain('Advisory claim state unavailable');
+    expect(failClosed).not.toContain('data-action="advisory-claim"');
+  });
   it('renders the row-backed partial variant with placeholders for loaded-only content (HS2-15833W)', () => {
     const partial = { ...base, blockedReason: 'Waiting on review', contentLoading: true, details: '' };
     const info = String(TicketInspector({ ...partial, activeTab: 'info', notes: [] }));

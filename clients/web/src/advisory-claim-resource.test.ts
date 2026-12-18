@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { activeAdvisoryOperationId, advisoryRenewExpiry, createAdvisoryClaimResource } from './advisory-claim-resource';
-import type { AdvisoryClaimStatus } from './api';
+import {
+  activeAdvisoryOperationId,
+  advisoryProviderUnreachable,
+  advisoryRenewExpiry,
+  createAdvisoryClaimResource,
+} from './advisory-claim-resource';
+import { type AdvisoryClaimStatus, ApiHttpError } from './api';
 
 const status = (worker: string): AdvisoryClaimStatus => ({
   projection: {
@@ -174,5 +179,55 @@ describe('HS2-2MZWZT advisory claim resource', () => {
     expect(resource.state.value.error).toContain('provider unavailable');
     expect(await resource.submit(event)).toEqual(status('worker-a'));
     expect(send).toHaveBeenNthCalledWith(2, 'code', 'jira', 'ENG-1', event);
+  });
+});
+
+describe('HS2-315TEM typed unreachable provider', () => {
+  const unreachable = () => new ApiHttpError('Jira is unreachable', 503, 'provider_unavailable');
+
+  it.each([
+    ['a typed unreachable provider', unreachable(), true],
+    ['a malformed marker conflict', new ApiHttpError('malformed Jira advisory marker', 409), false],
+    ['an auth failure', new ApiHttpError('token rejected', 401, 'provider_auth'), false],
+    ['a rate limit', new ApiHttpError('slow down', 429, 'provider_rate_limited'), false],
+    ['a local server that cannot be reached', new TypeError('Failed to fetch'), false],
+  ])('offers a provisional claim only for %s', async (_, reason, offered) => {
+    const resource = createAdvisoryClaimResource(() => ({
+      advisoryClaimStatus: vi.fn().mockRejectedValue(reason),
+      appendAdvisoryClaimEvent: vi.fn(),
+    }));
+    resource.select({ checkout: 'code', connection: 'jira', nativeId: 'ENG-1' });
+    await vi.waitFor(() => {
+      expect(resource.state.value.loading).toBe(false);
+    });
+    expect(resource.state.value.error).toBe(reason.message);
+    expect(advisoryProviderUnreachable(resource.state.value)).toBe(offered);
+  });
+
+  it('clears the unreachable code on a provisional write and on a later verified read', async () => {
+    const provisional: AdvisoryClaimStatus = { ...status('worker-a'), provisional: true, remote_verified: false };
+    const read = vi.fn().mockRejectedValueOnce(unreachable()).mockResolvedValueOnce(status('worker-a'));
+    const send = vi.fn().mockRejectedValueOnce(unreachable()).mockResolvedValueOnce(provisional);
+    const resource = createAdvisoryClaimResource(() => ({ advisoryClaimStatus: read, appendAdvisoryClaimEvent: send }));
+    resource.select({ checkout: 'code', connection: 'jira', nativeId: 'ENG-1' });
+    await vi.waitFor(() => {
+      expect(advisoryProviderUnreachable(resource.state.value)).toBe(true);
+    });
+    const event = {
+      worker: 'worker-a',
+      operation_id: 'v2:2000000000000:op',
+      kind: { type: 'claim' as const, expires_unix_ms: 2_000_000_000_000 },
+      provisional: true,
+    };
+    // A failed provisional write stays retryable under the same id.
+    expect(await resource.submit(event)).toBeUndefined();
+    expect(advisoryProviderUnreachable(resource.state.value)).toBe(true);
+    expect(await resource.submit(event)).toEqual(provisional);
+    expect(send).toHaveBeenNthCalledWith(2, 'code', 'jira', 'ENG-1', event);
+    expect(resource.state.value.errorCode).toBeUndefined();
+    expect(advisoryProviderUnreachable(resource.state.value)).toBe(false);
+    await resource.refresh();
+    expect(resource.state.value.status).toEqual(status('worker-a'));
+    expect(resource.state.value.errorCode).toBeUndefined();
   });
 });

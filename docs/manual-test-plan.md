@@ -1767,6 +1767,13 @@ Claim/Renew/Release appear only for valid current-session state. Reconnect and
 refresh to confirm the projection updates without periodic requests. Exercise
 the checkout-qualified MCP status/event tools against the same linked source.
 
+For HS2-315TEM, disconnect the synthetic Jira site while the Hot Sheet server
+stays up. Confirm the notice reads Provider unreachable, offers only Claim
+Provisionally and Refresh, and turns pending with automatic handoff paused
+after the claim. Reload, reconnect Jira, refresh, and confirm the same claim
+becomes active. A malformed marker or a stopped Hot Sheet server must offer no
+claim action.
+
 For HS2-WHW46N, leave the same synthetic Jira ticket open in two independent
 browser sessions. Claim, release, and reconcile a provisional operation in one
 session, and confirm the other notice updates through the change stream without
