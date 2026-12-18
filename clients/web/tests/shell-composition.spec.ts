@@ -188,7 +188,7 @@ test('composes the desktop shell, project strip, grid zoom, and magnified focus 
   await expect(strip).toHaveCSS('border-bottom-width', '0px');
 });
 
-test('tracks the phone bottom edge and dedicated-terminal clipping through the drawer state (HS2-DR549A)', async ({
+test('tracks the phone bottom edge and dedicated-terminal clipping through the drawer state (HS2-DR549A) @ci-webkit', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -215,13 +215,24 @@ test('tracks the phone bottom edge and dedicated-terminal clipping through the d
     'clip',
   );
 
-  // Collapsing the drawer hands the edge to the workspace, which then pads by the inset.
+  // Collapsing the drawer hands the edge to the workspace, which then pads by the inset plus the floating
+  // restore corner's overlap beyond it (HS2-FW9CJT). Assert the settled value Workbench publishes after its
+  // measurement frame: a bare `ordinary + 34` matched only the frame before that measurement, so Chromium
+  // passed early and WebKit, sampling after it, always failed (HS2-5XKC4C).
   await drawer.getByRole('button', { name: 'Hide Terminal Drawer' }).click();
   await expect(workspace).toHaveAttribute('data-bottom-edge', 'true');
+  const restore = page.getByRole('toolbar', { name: 'Terminal Drawer Controls' });
+  await expect(restore).toBeVisible();
+  const endInset = Math.max(34, Math.ceil(844 - (await restore.boundingBox())!.y));
+  expect(endInset).toBeGreaterThan(34);
   await expect
-    .poll(() => workspace.evaluate((node) => parseFloat(getComputedStyle(node).paddingBottom)))
-    .toBe(ordinary + 34);
-  await expect(workspace).toHaveCSS('scroll-padding-bottom', '34px');
+    .poll(() =>
+      workspace.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return [Math.round(parseFloat(style.paddingBottom) * 10) / 10, style.scrollPaddingBottom];
+      }),
+    )
+    .toEqual([Math.round((ordinary + endInset) * 10) / 10, `${endInset}px`]);
 
   // Reopening the drawer returns the edge to it.
   await page.getByRole('button', { name: 'Show Terminal Drawer' }).click();

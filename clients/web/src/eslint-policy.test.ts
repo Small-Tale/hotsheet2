@@ -469,6 +469,17 @@ describe('web ESLint policy', () => {
     expect(spec.match(/\(\$\{surface\}\) @ci-webkit`/g)).toHaveLength(1);
   });
 
+  it('HS2-5XKC4C runs the phone bottom-edge drawer regression in the required WebKit route', () => {
+    // Chromium sampled the frame before Workbench published its restore-corner clearance and passed
+    // early; only WebKit observed the settled padding, so the check must run there to stay honest.
+    const packageSource = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
+    const script = packageSource.match(/"test:ci:webkit": "([^"]+)"/)?.[1];
+    expect(script).toContain('tests/shell-composition.spec.ts');
+    const spec = readFileSync(new URL('../tests/shell-composition.spec.ts', import.meta.url), 'utf8');
+    expect(spec.match(/through the drawer state \(HS2-DR549A\) @ci-webkit'/g)).toHaveLength(1);
+    expect(spec).not.toContain('.toBe(ordinary + 34)');
+  });
+
   it('HS2-SSD28G runs the per-run CI chips regression in the required WebKit route', () => {
     // The maintainer uses Safari; CI otherwise ran the shipped sidebar's per-run chips only in Chromium.
     const packageSource = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
