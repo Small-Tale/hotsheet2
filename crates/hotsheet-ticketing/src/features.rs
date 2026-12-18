@@ -62,8 +62,10 @@ pub const FEATURES: &[FeatureDefinition] = &[
     feature("note-repair", FeatureGroup::Experimental, false),
     feature("ai-recommendations", FeatureGroup::Experimental, false),
     feature("code-review", FeatureGroup::Experimental, false),
+    // HS2-06BG7M: still rough for the beta, so off unless a person turns them on.
+    feature("workers-view", FeatureGroup::Experimental, false),
+    feature("announcer", FeatureGroup::Experimental, false),
     feature("workspace-grid", FeatureGroup::Workspace, true),
-    feature("workers-view", FeatureGroup::Workspace, true),
     feature("commands", FeatureGroup::Workspace, true),
     feature("repository-status", FeatureGroup::Workspace, true),
     feature("live-activity", FeatureGroup::Workspace, true),
@@ -72,7 +74,6 @@ pub const FEATURES: &[FeatureDefinition] = &[
     feature("confidence", FeatureGroup::Tickets, true),
     feature("annotations", FeatureGroup::Tickets, true),
     feature("not-working", FeatureGroup::Tickets, true),
-    feature("announcer", FeatureGroup::Ambient, true),
     feature("standby", FeatureGroup::Ambient, true),
 ];
 
@@ -186,8 +187,15 @@ mod tests {
                 feature.id
             );
         }
-        // The four areas the ticket named are experimental.
-        for id in ["ai-chat", "drive", "project-stats", "cross-project-stats"] {
+        // The areas HS2-3GJZGG and HS2-06BG7M named are experimental.
+        for id in [
+            "ai-chat",
+            "drive",
+            "project-stats",
+            "cross-project-stats",
+            "workers-view",
+            "announcer",
+        ] {
             assert_eq!(definition(id).unwrap().group, FeatureGroup::Experimental);
         }
     }
@@ -217,6 +225,8 @@ mod tests {
             "features.drive" => Some(json!(true)),
             "features.standby" => Some(json!(false)),
             "features.ai-chat" => Some(json!("yes")),
+            // HS2-06BG7M: an explicit choice made while an area defaulted on still holds.
+            "features.workers-view" => Some(json!(true)),
             _ => None,
         });
         assert!(view.effective["drive"]);
@@ -224,7 +234,11 @@ mod tests {
         assert!(!view.effective["standby"]);
         assert!(!view.effective["ai-chat"]);
         assert_eq!(view.configured["ai-chat"], None);
-        assert!(view.effective["announcer"]);
+        assert!(!view.effective["announcer"]);
+        assert!(!view.defaults["workers-view"]);
+        assert!(view.effective["workers-view"]);
+        assert!(!is_on("announcer", None));
+        assert!(is_on("announcer", Some(&json!(true))));
         assert_eq!(view.defaults.len(), FEATURES.len());
         assert!(is_on(AUTO_GROUPING, Some(&json!(true))));
         assert!(!is_on(AUTO_GROUPING, None));

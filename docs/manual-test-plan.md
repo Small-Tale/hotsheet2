@@ -1044,6 +1044,16 @@ button too. Turn it off again from a terminal with `hotsheet-cli settings set fe
 both clients drop the button. Playwright covers one client and the headless path against a real
 server; two real devices on one host are manual.
 
+### Experimental Workers view and Announcer across an upgrade (HS2-06BG7M)
+
+On a machine whose previous build had the Workers view and the Announcer at their old default (on),
+install the new build without touching App Settings › Features. Both are now off: no Workers choice
+in the view switcher, no Announcer control, and both listed under **Experimental** with a maturity
+line. On a second machine where `hotsheet-cli settings set features.workers-view on` and
+`features.announcer on` were run before the upgrade, both stay on after it, and a Workers view left
+open survives a reload. Playwright covers a fresh machine and the switch and headless paths; a real
+upgrade over an existing `settings.json` is manual.
+
 ### Standby on a real phone or tablet (HS2-EQVZTZ)
 
 On a **physical phone and tablet** (iOS Safari, the installed PWA, and Android Chrome), open a
@@ -1567,6 +1577,8 @@ gains the delivery activity note (HS2-WKRFD5).
 
 ### Announcer audio on a real device (HS2-5PSQJQ)
 
+The Announcer is an experimental area (HS2-06BG7M): turn it on in App Settings › Features first.
+
 On a rebuilt local macOS server with a synthetic project, open Announcer and play
 one retained item with Browser voice, then Mac voice on server. Check that both
 are audible on the client device, stop and restart playback, select another
@@ -1576,6 +1588,8 @@ Repeat with an incoming synthetic live event while Live is enabled. The browser
 suite uses fake audio to verify request and state wiring; it cannot hear output.
 
 ### Announcer editing of a real agent session (HS2-RKYCTP)
+
+The Announcer is an experimental area (HS2-06BG7M): turn it on in App Settings › Features first.
 
 With Live on, drive a real Codex and a real Claude session on a synthetic project
 through a task that reads and searches the code, edits a few files, runs tests,
@@ -1591,6 +1605,8 @@ exhaustive. Unit and browser tests pin the policy; only listening can judge the
 pace.
 
 ### Announcer Highlights with the real AI tool (HS2-G3HJZH)
+
+The Announcer is an experimental area (HS2-06BG7M): turn it on in App Settings › Features first.
 
 Automated tests never run a real model. On a machine signed in to `claude`, with
 the Announcer open and Live on and both **Highlights** switches on, have an agent
@@ -2808,6 +2824,8 @@ synthetic tools of `clients/web/tests/first-turn-fallback.spec.ts`. Check each c
 Check 1440, 900 and 390 widths in both color schemes, in Chromium and Safari/WebKit.
 
 ### Workers view retention (HS2-59B0Z3)
+
+The Workers view is an experimental area (HS2-06BG7M): turn it on in App Settings › Features first.
 
 In a disposable checkout, open Workers with a live idle worker, a stopped worker
 whose code handoff is on a parked branch, and a recently stopped worker holding no

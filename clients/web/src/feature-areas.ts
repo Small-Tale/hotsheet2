@@ -26,8 +26,9 @@ export type FeatureId =
   | 'note-repair'
   | 'ai-recommendations'
   | 'code-review'
-  | 'workspace-grid'
   | 'workers-view'
+  | 'announcer'
+  | 'workspace-grid'
   | 'commands'
   | 'repository-status'
   | 'live-activity'
@@ -36,7 +37,6 @@ export type FeatureId =
   | 'confidence'
   | 'annotations'
   | 'not-working'
-  | 'announcer'
   | 'standby';
 
 /** Where the Features page lists an area. Experimental areas default off; the rest default on. */
@@ -117,13 +117,25 @@ export const FEATURE_AREAS: readonly FeatureArea[] = [
     'The Code Review tab in the ticket inspector.',
     'Early design concept; only partly works.',
   ),
+  // HS2-06BG7M: still rough for the beta, so off unless a person turns them on.
+  experimental(
+    'workers-view',
+    'Workers view',
+    'The Workers choice in the view switcher.',
+    'Early; lightly tested, and its columns and status strip are still changing.',
+  ),
+  experimental(
+    'announcer',
+    'Announcer',
+    'The activity reel and spoken announcements.',
+    'Early; lightly tested, and its narration and highlights still need refinement.',
+  ),
   optional(
     'workspace',
     'workspace-grid',
     'Workspace Grid',
     'Every project’s terminals and AI sessions on one page, from the project strip.',
   ),
-  optional('workspace', 'workers-view', 'Workers view', 'The Workers choice in the view switcher.'),
   optional(
     'workspace',
     'commands',
@@ -152,7 +164,6 @@ export const FEATURE_AREAS: readonly FeatureArea[] = [
   ),
   optional('tickets', 'annotations', 'Attachment annotations', 'Drawing and commenting on images in the gallery.'),
   optional('tickets', 'not-working', 'Not Working reports', 'The Not Working… action on tickets and its dialog.'),
-  optional('ambient', 'announcer', 'Announcer', 'The activity reel and spoken announcements.'),
   optional('ambient', 'standby', 'Standby', 'The moon button, idle entry, and the away digest.'),
 ];
 
@@ -281,6 +292,15 @@ export function viewModeShown(
 ): boolean {
   const feature = VIEW_MODE_FEATURES[mode];
   return feature === undefined || featureOn(feature, settings);
+}
+
+/**
+ * Whether a remembered view must fall back to the list: only once the server's settings are read and
+ * they hide it. Before the first read a default-off area (the Workers view, HS2-06BG7M) would otherwise
+ * drop the view a person who turned it on left open, on every reload.
+ */
+export function viewModeHidden(mode: string, settings: FeatureSettingsView | undefined): boolean {
+  return settings !== undefined && !viewModeShown(mode, settings);
 }
 
 /** A settings view with each feature at its default unless `choices` names it (demos and tests). */

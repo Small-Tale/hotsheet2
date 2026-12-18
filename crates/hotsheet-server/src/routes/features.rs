@@ -241,17 +241,20 @@ mod tests {
         assert!(cleared["configured"]["standby"].is_null());
         assert_eq!(settings.get("features.drive", Scope::Global).unwrap(), None);
 
-        // The CLI wrote the machine settings file itself, then announced it.
+        // The CLI wrote the machine settings file itself, then announced it: turning the default-off
+        // Workers view on headlessly (HS2-06BG7M).
+        assert_eq!(cleared["effective"]["workers-view"], false);
         settings
             .set(
                 "features.workers-view",
-                serde_json::json!(false),
+                serde_json::json!(true),
                 Scope::Global,
             )
             .unwrap();
         let (status, announced) = json(&router, "POST", "/feature-settings/changed", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(announced["effective"]["workers-view"], false);
+        assert_eq!(announced["effective"]["workers-view"], true);
+        assert_eq!(announced["configured"]["workers-view"], true);
         let all = feature_events(&state, start);
         assert_eq!(all.len(), 4);
         assert!(all.windows(2).all(|pair| pair[1] > pair[0]));

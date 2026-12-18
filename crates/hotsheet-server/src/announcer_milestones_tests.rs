@@ -35,8 +35,22 @@ struct Harness {
     events: tokio::sync::broadcast::Receiver<crate::events::ChangeEvent>,
 }
 
+/// A running announcer with the Announcer feature area turned on, as these cases exercise it; it
+/// is a default-off experimental area (HS2-06BG7M).
 fn harness(ai: Option<SharedAi>) -> Harness {
     let harness = unstarted_harness();
+    machine_settings(&harness.state)
+        .set(
+            &hotsheet_ticketing::features::setting_key("announcer"),
+            json!(true),
+            Scope::Global,
+        )
+        .unwrap();
+    spawned(harness, ai)
+}
+
+/// A running announcer with every feature choice left at its default.
+fn spawned(harness: Harness, ai: Option<SharedAi>) -> Harness {
     drop(spawn_announcer_milestones_with(
         harness.state.clone(),
         ai,
@@ -416,6 +430,30 @@ async fn hs2_g3hjzh_switches_off_never_ask_the_model() {
             ai_rewrite: false
         }
     );
+    let ticket = create(&harness, "Pick a color");
+    note(
+        &harness,
+        &ticket,
+        NoteKind::FeedbackNeeded,
+        "FEEDBACK NEEDED\n\nWhich accent?",
+        "Which accent color",
+    );
+    let event = next_milestone(&mut harness).await;
+    assert_eq!(event.detail["milestone"], "question");
+    assert_eq!(event.detail["scored_by"], "rules");
+    assert!(fake.prompts.lock().unwrap().is_empty());
+}
+
+/// HS2-06BG7M: the Announcer is a default-off experimental area, so a machine that never chose
+/// spends no AI turn; highlights are still decided by the rules.
+#[tokio::test(flavor = "multi_thread")]
+async fn hs2_06bg7m_default_off_announcer_never_asks_the_model() {
+    let fake = Arc::new(Fake {
+        prompts: Mutex::default(),
+        reply: Box::new(|_, _| Err("must not be asked".into())),
+    });
+    let mut harness = spawned(unstarted_harness(), Some(fake.clone()));
+    assert!(!announcer_feature_on(&harness.state));
     let ticket = create(&harness, "Pick a color");
     note(
         &harness,

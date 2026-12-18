@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { allFeaturesOn, featureSettings, resetFeatureSettings } from '../feature-areas';
 import { createTicketSearchModel } from '../ticket-search-model';
 import {
   applyWorkspaceSortDirection,
@@ -28,6 +29,14 @@ function searchModelWith(text: string, tags: readonly string[]) {
 }
 
 describe('WorkspaceHeader', () => {
+  // The Workers view is a default-off experimental area (HS2-06BG7M); these cases cover it on.
+  beforeEach(() => {
+    featureSettings.value = allFeaturesOn();
+  });
+  afterEach(() => {
+    resetFeatureSettings();
+  });
+
   it('HS2-WEKNRD shows a guidance-only Lucide recommendations action and narrow overflow entry', () => {
     const guidance = String(
       WorkspaceControls({ mode: 'settings', guidanceSearch: true, guidanceRecommendations: true }),

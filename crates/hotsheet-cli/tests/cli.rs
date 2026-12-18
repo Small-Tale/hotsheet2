@@ -15511,7 +15511,7 @@ fn hs2_3mkhvq_machine_feature_write_preserves_checkout_worklist_and_index() {
     .unwrap();
     let server = std::thread::spawn(move || capture_one_request(listener));
     run()
-        .args(["settings", "set", "features.workers-view", "off"])
+        .args(["settings", "set", "features.workers-view", "on"])
         .assert()
         .success()
         .stderr(predicate::str::is_empty())
@@ -15522,7 +15522,8 @@ fn hs2_3mkhvq_machine_feature_write_preserves_checkout_worklist_and_index() {
     assert!(body.is_empty());
     let global: serde_json::Value =
         serde_json::from_slice(&std::fs::read(home.join("settings.json")).unwrap()).unwrap();
-    assert_eq!(global["features.workers-view"], false);
+    // HS2-06BG7M: the default-off Workers view turns on headlessly.
+    assert_eq!(global["features.workers-view"], true);
     assert_eq!(std::fs::read_to_string(&worklist).unwrap(), sentinel);
     assert!(!index.exists());
 

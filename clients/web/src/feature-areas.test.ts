@@ -12,6 +12,7 @@ import {
   restoreFeatureDefaults,
   shellModeEnabled,
   shellModeFeature,
+  viewModeHidden,
   viewModeShown,
 } from './feature-areas';
 import { matchesShortcut } from './keyboard-shortcuts';
@@ -32,6 +33,12 @@ describe('feature areas (HS2-3GJZGG)', () => {
     for (const id of ['ai-chat', 'drive', 'project-stats', 'cross-project-stats'] as const)
       expect(featureDefault(id)).toBe(false);
     expect(featureDefault('ticket-groups')).toBe(true);
+    // HS2-06BG7M: the Workers view and the announcer are still rough, so they are experimental too.
+    for (const id of ['workers-view', 'announcer'] as const) {
+      expect(FEATURE_AREAS.find((area) => area.id === id)?.group, id).toBe('experimental');
+      expect(featureDefault(id), id).toBe(false);
+      expect(featureOn(id), id).toBe(false);
+    }
     expect(new Set(FEATURE_AREAS.map((area) => area.id)).size).toBe(FEATURE_AREAS.length);
   });
 
@@ -88,7 +95,7 @@ describe('feature areas (HS2-3GJZGG)', () => {
     expect(shellModeEnabled('terminals', undefined)).toBe(true);
     expect(shellModeEnabled('stats', undefined)).toBe(false);
     expect(shellModeEnabled('stats', 'project-1')).toBe(false);
-    expect(viewModeShown('workers')).toBe(true);
+    expect(viewModeShown('workers')).toBe(false);
     const grid = { key: 'g', metaKey: true, ctrlKey: false, shiftKey: true, altKey: false } as KeyboardEvent;
     const stats = { key: 'd', metaKey: true, ctrlKey: false, shiftKey: true, altKey: false } as KeyboardEvent;
     expect(matchesShortcut('view-workspace-grid', grid, {}, true)).toBe(true);
@@ -101,8 +108,22 @@ describe('feature areas (HS2-3GJZGG)', () => {
     expect(viewModeShown('list')).toBe(true);
     expect(matchesShortcut('view-workspace-grid', grid, {}, true)).toBe(false);
     expect(matchesShortcut('view-all-stats', stats, {}, true)).toBe(true);
+    // An explicit choice turns the default-off Workers view on (HS2-06BG7M).
+    featureSettings.value = view({ 'workers-view': true });
+    expect(viewModeShown('workers')).toBe(true);
     resetFeatureSettings();
     expect(matchesShortcut('view-workspace-grid', grid, {}, true)).toBe(true);
-    expect(viewModeShown('workers')).toBe(true);
+    expect(viewModeShown('workers')).toBe(false);
+  });
+
+  it('drops a remembered hidden view only once the settings are read (HS2-06BG7M)', () => {
+    // Unread: a remembered Workers view is kept, so a person who turned it on keeps it across reloads.
+    expect(viewModeHidden('workers', undefined)).toBe(false);
+    expect(viewModeHidden('workers', view({ 'workers-view': true }))).toBe(false);
+    expect(viewModeHidden('workers', view({}))).toBe(true);
+    expect(viewModeHidden('workers', view({ 'workers-view': false }))).toBe(true);
+    // Core views are never hidden, read or not.
+    expect(viewModeHidden('list', view({}))).toBe(false);
+    expect(viewModeHidden('board', undefined)).toBe(false);
   });
 });

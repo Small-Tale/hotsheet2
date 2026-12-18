@@ -211,7 +211,7 @@ import { draftFiles } from '../draft-file-recovery';
 import { flushDraftInputs } from '../draft-input-coalescing';
 import { type PendingDrawerTab } from '../drawer-tab-order';
 import { createDriveContextReadings } from '../drive-context-reading';
-import { featureOn, featureSettings, shellModeEnabled, viewModeShown } from '../feature-areas';
+import { featureOn, featureSettings, shellModeEnabled, viewModeHidden } from '../feature-areas';
 import { createAiConfigurationController } from '../features/ai-configuration';
 import { createAnnouncerController } from '../features/announcer-controller';
 import { createAttachmentRepairController } from '../features/attachment-repair';
@@ -4091,11 +4091,12 @@ export async function startHotSheetWebClient(
       } else terminalDashboardSizeObserver.disconnect();
     });
   }
-  // A view whose feature area is off (the Workers view) falls back to the list (HS2-3GJZGG).
+  // A view whose feature area is off (the Workers view) falls back to the list (HS2-3GJZGG), once the
+  // settings are read (HS2-06BG7M).
   effect(() => {
     const settings = featureSettings.value;
-    if (!viewModeShown(viewMode.value, settings)) viewMode.value = 'list';
-    if (!viewModeShown(ticketViewMode.value, settings)) ticketViewMode.value = 'list';
+    if (viewModeHidden(viewMode.value, settings)) viewMode.value = 'list';
+    if (viewModeHidden(ticketViewMode.value, settings)) ticketViewMode.value = 'list';
   });
   // Turning a dashboard's feature off while it shows returns to the project (HS2-3GJZGG).
   effect(() => {

@@ -191,7 +191,7 @@ describe('feature areas controller (HS2-3GJZGG)', () => {
     const save = vi.fn(() => defaults.promise).mockImplementationOnce(() => earlier.promise);
     const controller = createFeatureAreasController({
       api: () => ({
-        featureSettings: async () => view({ 'workers-view': false }),
+        featureSettings: async () => view({ commands: false }),
         saveFeatureSettings: save,
       }),
       notify,
@@ -201,7 +201,7 @@ describe('feature areas controller (HS2-3GJZGG)', () => {
     await controller.applyEvents([event(17)]);
     defaults.resolve(view({}));
     await resetting;
-    expect(featureOn('workers-view')).toBe(false);
+    expect(featureOn('commands')).toBe(false);
     expect(restore.mock.calls).toEqual([[false]]);
     earlier.reject(new Error('Drive save refused'));
     await old;
@@ -221,7 +221,8 @@ describe('feature areas controller (HS2-3GJZGG)', () => {
       }),
     });
     await old.refresh();
-    expect(featureOn('workers-view')).toBe(true);
+    expect(featureOn('commands')).toBe(true);
+    expect(featureOn('workers-view')).toBe(false);
     expect(featureOn('drive')).toBe(false);
     expect(old.settingsMessage.value).toBe('404');
   });

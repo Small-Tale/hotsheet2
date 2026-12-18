@@ -102,6 +102,9 @@ for (const scheme of ['light', 'dark'] as const)
       await expect(sidebar.locator('[data-component="drive-control"]')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Cross-Project Stats' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Workspace Grid' })).toBeVisible();
+      // HS2-06BG7M: the Workers view and the announcer are experimental, so a fresh machine shows neither.
+      await expect(page.getByLabel(/^Workers View/)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Announcer' })).toHaveCount(0);
       await expect(sidebar.locator('[data-component="project-summary"]')).toHaveAttribute('data-interactive', 'false');
       // The All-Project Stats shortcut of a turned-off feature is ignored.
       await page.keyboard.press('ControlOrMeta+Shift+D');
@@ -148,7 +151,18 @@ for (const scheme of ['light', 'dark'] as const)
       await expect(driveRow.getByText(maturity)).toBeVisible();
       expect(await driveRow.getByText(maturity).evaluate((node) => getComputedStyle(node).fontStyle)).toBe('italic');
       await expect(drive).toHaveAccessibleDescription(new RegExp(maturity.replace(/[.;,]/g, '.')));
-      await expect(features.locator('[data-feature-row="workers-view"]').getByText(/^Early/)).toHaveCount(0);
+      await expect(features.locator('[data-feature-row="standby"]').getByText(/^Early/)).toHaveCount(0);
+      // HS2-06BG7M: the Workers view and the announcer are listed, off, among the experimental areas.
+      const experimentalRows = features.locator('[data-feature-row]');
+      const rowIds = await experimentalRows.evaluateAll((rows) =>
+        rows.map((row) => row.getAttribute('data-feature-row')),
+      );
+      expect(rowIds.indexOf('workers-view')).toBeLessThan(rowIds.indexOf('workspace-grid'));
+      expect(rowIds.indexOf('announcer')).toBeLessThan(rowIds.indexOf('workspace-grid'));
+      for (const id of ['workers-view', 'announcer'])
+        await expect(features.locator(`[data-feature-row="${id}"]`).getByText(/^Early/)).toBeVisible();
+      await expect(features.getByRole('switch', { name: 'Workers view' })).not.toBeChecked();
+      await expect(features.getByRole('switch', { name: 'Announcer' })).not.toBeChecked();
       await expect(drive).not.toBeChecked();
       await drive.check();
       await expect
@@ -158,15 +172,19 @@ for (const scheme of ['light', 'dark'] as const)
         )
         .toBe(true);
 
-      // A headless change reaches the open client through the change stream, without a reload.
-      await expect(page.getByLabel(/^Workers View/)).toHaveCount(1);
-      execFileSync(server.cli, ['-C', server.store, 'settings', 'set', 'features.workers-view', 'off'], {
+      // A headless change reaches the open client through the change stream, without a reload: turning
+      // the default-off Workers view on adds it to the view switcher (HS2-06BG7M).
+      await expect(page.getByLabel(/^Workers View/)).toHaveCount(0);
+      execFileSync(server.cli, ['-C', server.store, 'settings', 'set', 'features.workers-view', 'on'], {
         cwd: server.root,
         env: server.env,
       });
       await server.request('/feature-settings/changed', 'POST');
-      await expect(page.getByLabel(/^Workers View/)).toHaveCount(0);
-      await expect(features.getByRole('switch', { name: 'Workers view' })).not.toBeChecked();
+      await expect(page.getByLabel(/^Workers View/)).toHaveCount(1);
+      await expect(features.getByRole('switch', { name: 'Workers view' })).toBeChecked();
+      // The announcer switch shows its trigger at once.
+      await features.getByRole('switch', { name: 'Announcer' }).check();
+      await expect(page.getByRole('button', { name: 'Announcer' })).toHaveCount(1);
 
       // The quiet workspace: every optional area off; Ticket groups off shows grouped tickets ungrouped.
       for (const name of [
@@ -175,8 +193,10 @@ for (const scheme of ['light', 'dark'] as const)
         'Repository status',
         'Live activity',
         'Ticket groups and saved views',
-        'Announcer',
         'Standby',
+        // HS2-06BG7M: both experimental areas turned on above go off again.
+        'Workers view',
+        'Announcer',
       ])
         await features.getByRole('switch', { name }).uncheck();
       await expect
@@ -195,6 +215,8 @@ for (const scheme of ['light', 'dark'] as const)
       await expect(page.locator('[data-component="ticket-list"] [data-ticket-group]')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Workspace Grid' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Enter Standby' })).toHaveCount(0);
+      await expect(page.getByLabel(/^Workers View/)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Announcer' })).toHaveCount(0);
       await acrossWidths(page, () => shot(page, 'shell-quiet-groups-off-project', scheme));
       await page.setViewportSize({ width: 1440, height: 1100 });
 
@@ -210,9 +232,12 @@ for (const scheme of ['light', 'dark'] as const)
         )
         .toBeNull();
       await expect(features.getByRole('switch', { name: 'Standby' })).toBeChecked();
+      await expect(features.getByRole('switch', { name: 'Workers view' })).not.toBeChecked();
+      await expect(features.getByRole('switch', { name: 'Announcer' })).not.toBeChecked();
       await page.getByLabel('List View').click();
       await expect(page.locator('[data-component="ticket-list"] [data-ticket-group]').first()).toBeVisible();
       await expect(sidebar.locator('[data-component="drive-control"]')).toHaveCount(0);
+      await expect(page.getByLabel(/^Workers View/)).toHaveCount(0);
     } finally {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await server.stop();

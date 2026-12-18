@@ -7467,12 +7467,13 @@ notices are ignored.
   - Every change pushes a cursored `feature_settings` change event. Clients re-read on that event and on each stream resync, never on a timer.
   - The desktop reads and saves this computer's choices (and Standby's) through an open local project's server, even while a remote tab is selected; a remote tab answers only when no local project is open. Remote tabs share the bridge's origin, so the client re-reads when that source changes, not when the URL origin does. Before this, opening on a remote tab showed the other machine's choices until a switch saved this computer's (HS2-N3QBVG).
 - **New defaults reach everyone.** A choice that was never set takes the registered default. On upgrade, every install gets the new defaults with no migration and no notice.
+  - For the beta the Workers view and the Announcer moved from Optional to Experimental and default off, because both are still rough (HS2-06BG7M). A machine that never chose now has both off. A stored explicit choice is never rewritten, so a person who turned either on keeps it on. A remembered Workers view is kept until the settings are read, so that person's reload does not drop it.
 - **Turning an area off hides it.** Its buttons, view-switcher choices, menu items, shortcuts and settings controls go away.
   - A shortcut, a dashboard request or a restored view, tab or category for an area that is off is ignored. The client falls back to the project, the List view, the Info tab, the Ticket sources category or the Queue.
   - A statistics opener never stays clickable while its feature is off (HS2-CB0QBX). All projects belongs to Cross-project stats; any single project belongs to Project statistics. The completion charts and Workspace Grid gauge tiles become plain labeled summaries. The Workspace Grid triage rows become Kerf `ListItem` display rows: non-focusable named groups that keep their live state at full contrast, never dimmed disabled buttons (KF-0JPY4R, HS2-YJQWXX). The repository-size banner drops View Repository Size and keeps Dismiss. A stray click opens nothing and does not switch project tabs.
   - Its data is kept. Work that is already running continues: open AI chat tabs stay.
   - The CLI and MCP are unaffected.
-- **The server consults one area itself.** With Automatic ticket grouping off, the server spends no AI turn on new tickets. The per-project "Group new tickets automatically" setting keeps its value and its switch is hidden.
+- **The server consults two areas itself.** With Automatic ticket grouping off, the server spends no AI turn on new tickets. The per-project "Group new tickets automatically" setting keeps its value and its switch is hidden. With the Announcer off, the server decides announcer highlights by its rules and spends no AI turn scoring or wording them (HS2-G3HJZH, HS2-06BG7M).
 
 ### Registry
 
@@ -7504,13 +7505,14 @@ Experimental (off by default):
 | `note-repair`         | Note repair               | AI Fix This Note                                                                                           |
 | `ai-recommendations`  | AI recommendations        | The guidance toolbar's AI Recommendations action                                                           |
 | `code-review`         | Code review tab           | The inspector's Code Review tab                                                                            |
+| `workers-view`        | Workers view              | The Workers choice in the view switcher and the overflow menu (HS2-06BG7M)                                 |
+| `announcer`           | Announcer                 | The announcer control, reel and spoken narration, and the server's AI milestone turn (HS2-06BG7M)          |
 
 Optional (on by default):
 
 | Group     | Id                  | Area                          | What it hides                                                                                                                |
 | --------- | ------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Workspace | `workspace-grid`    | Workspace Grid                | The strip's Grid button and its shortcut                                                                                     |
-| Workspace | `workers-view`      | Workers view                  | The Workers choice in the view switcher and the overflow menu                                                                |
 | Workspace | `commands`          | Commands                      | Sidebar command buttons and Project Settings › Commands                                                                      |
 | Workspace | `repository-status` | Repository status             | The sidebar branch summary and its changes popover                                                                           |
 | Workspace | `live-activity`     | Live activity                 | The sidebar Live section                                                                                                     |
@@ -7519,7 +7521,6 @@ Optional (on by default):
 | Tickets   | `confidence`        | Completion confidence         | Confidence badges, Correct Confidence, and the calibration table                                                             |
 | Tickets   | `annotations`       | Attachment annotations        | Starting markup in the gallery, which also holds crop                                                                        |
 | Tickets   | `not-working`       | Not Working reports           | The row menu's Not Working… action                                                                                           |
-| Ambient   | `announcer`         | Announcer                     | The announcer control, reel and spoken narration                                                                             |
 | Ambient   | `standby`           | Standby                       | The moon button, idle entry (and so the away digest), and the Standby settings                                               |
 
 Always on: tickets, search, notes, notifications, permissions, the terminal drawer, ticket sources and accounts, trash, theme, keyboard, projects, settings, and the Systems screen (§6.13). Orchestration shows only for an Orchestration project, and HS1 migration only when an HS1 database is found, so neither is listed.

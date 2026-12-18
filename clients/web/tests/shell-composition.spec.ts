@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
 import { appRequests } from './app-requests';
+import { routeAllFeaturesOn } from './feature-areas-route';
 
 // The app shell, terminal grid, terminal drawer, and project strip configure one another through
 // props rather than cross-component CSS (HS2-DR549A). These flows drive the real client against the
@@ -43,7 +44,7 @@ const ticket = (slug: string) => ({
   claim_count: 0,
 });
 
-async function openProject(page: Page) {
+async function openProject(page: Page, options: { allFeatures?: boolean } = {}) {
   await page.route(appRequests, async (route) => {
     const request = route.request(),
       url = new URL(request.url()),
@@ -112,6 +113,8 @@ async function openProject(page: Page) {
       return route.fulfill({ json: [] });
     return route.continue();
   });
+  // Registered after the catch-all so it answers first (Playwright tries the newest route first).
+  if (options.allFeatures) await routeAllFeaturesOn(page);
   await page.addInitScript(() => {
     localStorage.setItem('hotsheet.terminals.drawer-open', 'true');
   });
@@ -230,7 +233,8 @@ test('tracks the phone bottom edge and dedicated-terminal clipping through the d
 
 test('HS2-P9A21R keeps the phone sidebar toggle reachable with Workers in navigation', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await openProject(page);
+  // The Workers view is a default-off experimental area (HS2-06BG7M).
+  await openProject(page, { allFeatures: true });
   const showSidebar = page.getByRole('button', { name: 'Show Project Sidebar' });
   await expect(showSidebar).toBeVisible();
   await expect(page.getByRole('group', { name: 'View mode' })).toBeVisible();
