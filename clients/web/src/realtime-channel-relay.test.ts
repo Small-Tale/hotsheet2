@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createChangeStreamSharedHub } from './change-stream-shared-hub';
 import type { RealtimeSocket } from './realtime-channel';
+import { channelCloseEvent } from './realtime-channel-mux';
 import {
   type ChannelRelayEvent,
   type ChannelRelayPort,
@@ -55,7 +56,7 @@ class FakeSocket implements RealtimeSocket {
   }
   serverClose(code = 1006): void {
     this.readyState = 3;
-    this.onclose?.(new CloseEvent('close', { code }));
+    this.onclose?.(channelCloseEvent(code, ''));
     this.emit('close', { code });
   }
 }

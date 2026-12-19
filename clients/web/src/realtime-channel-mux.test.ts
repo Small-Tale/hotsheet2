@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RealtimeChannel, type RealtimeSocket } from './realtime-channel';
 import {
   CHANNEL_MUX_PATH,
+  channelCloseEvent,
   type ChannelMuxBridgeSocket,
   channelMuxRoute,
   ChannelSocketMultiplexer,
@@ -75,7 +76,7 @@ class FakeDirect implements RealtimeSocket {
   }
   serverClose(): void {
     this.readyState = 3;
-    this.onclose?.(new CloseEvent('close', { code: 1006 }));
+    this.onclose?.(channelCloseEvent(1006, ''));
   }
 }
 
