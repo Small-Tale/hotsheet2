@@ -40658,6 +40658,22 @@ test('switches already-open projects from cache within one frame and rejects sta
     return route.fulfill({ status: 201, json: project });
   });
   await page.route('**/__hotsheet/folders/choose', (route) => route.fulfill({ json: { path: '/work/other' } }));
+  // HS2-7VQYY4: in the app the bridge serves each open project's host and tickets channel sockets. Refused
+  // here, every channel fell back to its long poll and retried on the 1/2/4/8 s backoff whatever the user
+  // did, so one could start inside the switch frame by chance. Serve them (the tickets channel unscoped, so
+  // its follower lets it go) and require that no channel socket is refused and no channel long poll starts.
+  for (const id of ['demo-checkout', 'other-checkout']) {
+    await mockHostChannel(page, providerHostSocketPath(id));
+    await mockHostChannel(page, `/__hotsheet/project-api/${id}/rt/tickets/ws`);
+  }
+  const unservedChannels: string[] = [];
+  page.on('websocket', (socket) => {
+    if (/\/rt\/[^/]+\/ws$/.test(new URL(socket.url()).pathname))
+      socket.on('socketerror', () => unservedChannels.push(new URL(socket.url()).pathname));
+  });
+  page.on('request', (request) => {
+    if (/\/rt\/[^/]+\/poll$/.test(new URL(request.url()).pathname)) unservedChannels.push(request.url());
+  });
   // Terminal limits are machine-wide: one load per server, not one per project tab or switch (HS2-8YHY6V).
   const terminalLimitReads: string[] = [];
   page.on('request', (request) => {
@@ -40806,6 +40822,7 @@ test('switches already-open projects from cache within one frame and rejects sta
   await expect(page.locator('[data-ticket-slug="HS2-OTHER1"]')).toContainText('Other project refreshed ticket');
   await expect(page.getByText('Stale demo response must stay hidden')).toHaveCount(0);
   expect(terminalLimitReads).toHaveLength(1);
+  expect(unservedChannels).toEqual([]);
   await expect(projectTabs.filter({ hasText: 'demo' }).locator('.project-tab__work-count')).not.toContainText('≥');
   await expect(projectTabs.filter({ hasText: 'other' }).locator('.project-tab__work-count')).toHaveText('2');
   if (process.env.HOTSHEET_WEB_PERFORMANCE_GATE === '1') {
