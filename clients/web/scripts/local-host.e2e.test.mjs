@@ -24,7 +24,7 @@ import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { afterAll, beforeAll, it } from 'vitest';
 
-import { alternateRevisionFixture } from './alternate-revision-fixture.mjs';
+import { ALTERNATE_REVISION_BUILD_TIMEOUT_MS, alternateRevisionFixture } from './alternate-revision-fixture.mjs';
 import { cargoDebugBinary } from './cargo-debug-binary.mjs';
 import { launchOnce } from './first-launch.mjs';
 import { fixtureBrowserMarker, fixtureProjectId, startLocalHostFixture } from './local-host-fixture-owner.mjs';
@@ -301,7 +301,7 @@ beforeAll(async () => {
     (await run(workingTreeBinaries.HOTSHEET_SERVER_BIN, ['--revision-status'])).stdout,
   ).build_revision;
   alternateBuild = await alternateRevisionFixture(repoRoot, revision);
-}, 10 * 60_000);
+}, ALTERNATE_REVISION_BUILD_TIMEOUT_MS);
 beforeAll(async () => {
   assertFixtureServer(workingTreeBinaries.HOTSHEET_SERVER_BIN);
   assertFixtureCli(workingTreeBinaries.HOTSHEET_CLI_BIN);

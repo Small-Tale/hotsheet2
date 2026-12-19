@@ -8,6 +8,12 @@ import { assertFixtureCli, assertFixtureServer } from './test-fixture-capabiliti
 
 const executeFile = promisify(execFile);
 
+/**
+ * HS2-QW65DY: bound for a hook that awaits this cold, separate-target debug build. Measured on hosted
+ * runners: about 245 s on Linux x86_64, 490 s to over 600 s on the 3-core macOS arm64 runner.
+ */
+export const ALTERNATE_REVISION_BUILD_TIMEOUT_MS = 20 * 60_000;
+
 /** HS2-GBNYX0: Cargo owns freshness; never reuse an artifact merely because it exists. */
 export async function alternateRevisionFixture(
   root,

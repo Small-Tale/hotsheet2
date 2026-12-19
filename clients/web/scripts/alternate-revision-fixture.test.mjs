@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { alternateRevisionFixture } from './alternate-revision-fixture.mjs';
+import { ALTERNATE_REVISION_BUILD_TIMEOUT_MS, alternateRevisionFixture } from './alternate-revision-fixture.mjs';
 
 function harness({ stale = false, failure } = {}) {
   let revision;
@@ -84,5 +85,14 @@ describe('HS2-GBNYX0 alternate-revision fixture', () => {
     );
     expect(calls.execute).toHaveBeenCalledTimes(1);
     expect(calls.assertCli).not.toHaveBeenCalled();
+  });
+
+  it('HS2-QW65DY bounds the cold build hook for the slowest hosted runner', () => {
+    // The macOS arm64 runner took 490 s to over 600 s; the old 10-minute bound failed there.
+    expect(ALTERNATE_REVISION_BUILD_TIMEOUT_MS).toBeGreaterThanOrEqual(20 * 60_000);
+    const e2e = readFileSync(new URL('./local-host.e2e.test.mjs', import.meta.url), 'utf8');
+    expect(e2e).toContain(
+      'alternateBuild = await alternateRevisionFixture(repoRoot, revision);\n}, ALTERNATE_REVISION_BUILD_TIMEOUT_MS);',
+    );
   });
 });
