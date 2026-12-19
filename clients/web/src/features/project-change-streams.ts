@@ -21,6 +21,7 @@ import { type ChangeStreamWorkerLike, createChangeStreamWorkerHost } from '../ch
 import { createChangeWebSocketMultiplexers } from '../change-ws-mux';
 import { noteHostClientBuild } from '../client-update-notice';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
+import { followHostLatestChanges } from '../host-channel-changes';
 import { followHostConversation } from '../host-conversation';
 import type { HostHealthResource, ProviderUsageResource } from '../host-health-resource';
 import { followHostPermissions, isPermissionChange } from '../host-permissions';
@@ -58,7 +59,12 @@ import { remoteSessionMayHaveChanged } from '../remote-session-access';
 import { type ServerClocks, serverClocks } from '../server-clock';
 import { parsePollResponse } from '../server-response-parsers';
 import { createTerminalControl } from '../terminal-control';
-import { createChangeCursorLedger, followTicketsChannel, legacyTicketsFilter } from '../tickets-channel-changes';
+import {
+  type ChangeCursorLedger,
+  createChangeCursorLedger,
+  followTicketsChannel,
+  legacyChannelFilter,
+} from '../tickets-channel-changes';
 import type { createDriveConversationsController } from './drive-conversations';
 import type { createPermissionsController } from './permissions';
 import type { createTerminalNamesController } from './terminal-names';
@@ -442,6 +448,8 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
   const refreshTerminalControl = contained(async (target: Project) => {
     await refreshTerminalDashboard(true, target);
   });
+  /** Each open project's change-ring ledger, shared by its channels and its legacy stream (HS2-44YMZ1). */
+  const changeLedgers = new Map<string, ChangeCursorLedger>();
   const terminalControl = createTerminalControl(
     (apiPath) => {
       const api = new Api(apiPath, '', { trackBusy: false });
@@ -453,6 +461,12 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     },
     (target: Project) => {
       void refreshTerminalControl(target);
+    },
+    // HS2-C47C43: a rename on the terminal channel applies once per project, sharing the
+    // project's change ledger with the legacy stream's copy.
+    (target: Project, change) => {
+      if (changeLedgers.get(target.id)?.claim(change.epoch, change.cursor) !== true) return;
+      applyTerminalRenamed(target, change.id, change.name);
     },
   );
   const hostPermissionsByProject = new Map<string, ReturnType<typeof followHostPermissions>>();
@@ -736,15 +750,17 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void refreshConversations();
             },
           );
-        // HS2-44YMZ1: the checkout-scoped tickets channel and the legacy stream share one ledger of
-        // change-ring positions, so each ticket change applies once, from whichever arrives first.
-        const ticketsLedger = createChangeCursorLedger();
+        // HS2-44YMZ1, HS2-C47C43: the checkout-scoped tickets channel, the host channel, Terminal
+        // control's terminal channel and the legacy stream share one ledger of change-ring positions,
+        // so each change applies once, from whichever transport delivers it first.
+        const changeLedger = createChangeCursorLedger();
+        changeLedgers.set(current.id, changeLedger);
         const changeOptions: ProjectChangeStreamOptions = {
           wake,
           client: new Api(current.apiPath),
           beforeRefresh: () => localTicketMutationBarrier.wait(),
           shouldRefresh,
-          filterEvents: legacyTicketsFilter(ticketsLedger),
+          filterEvents: legacyChannelFilter(changeLedger),
           // Event-driven state reconciles when the stream (re)establishes continuity rather than
           // on a polling timer (HS2-NKCXW4): permissions on every resync, drive connections only
           // after an outage or overflow (opening the project already loaded them).
@@ -753,7 +769,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             sessionRecheckDue = true;
             onStreamHealth?.(current.id, true);
             if (reason === 'reconnect') realtimeChannels?.retryIncompatible(current.apiPath);
-            if (reason !== 'initial') terminalControl.legacyResync(current, reason === 'reconnect');
+            if (reason === 'reconnect') terminalControl.legacyReconnected(current);
             // Opening the tab already read the session; a later resync may have missed a grants event.
             if (reason !== 'initial') remoteSession?.(current.id);
             if (reason !== 'initial') orchestrationChanged?.(current);
@@ -851,7 +867,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             // MCP presence and a visible permission ask independently prove a live hook, even
             // when its terminal event arrived separately (HS2-SX3DDS, HS2-XYSXVT).
             if (
-              terminalControl.legacyNeedsRefresh(current, response.events) ||
+              terminalControl.legacyNeedsRefresh(current, response.events, response.epoch) ||
               permissions.some((event) => event.kind === 'permission_asked')
             )
               void refreshTerminalDashboard(true, current);
@@ -882,33 +898,61 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         };
         const stopStream = startStream(current, changeOptions);
         const ticketsChannel = realtimeChannels?.get?.(current.apiPath, 'tickets');
-        const ticketsStop = new AbortController();
-        let ticketsQueue = Promise.resolve();
-        // The channel's own events were claimed when they arrived; only the legacy stream is narrowed.
-        const ticketsConsumer =
-          ticketsChannel &&
-          createProjectChangeConsumer({ ...changeOptions, filterEvents: undefined }, ticketsStop.signal);
-        // Each channel event runs through the legacy stream's own consumer, one at a time in channel order.
-        const deliverTickets = (response: PollResponse, force: boolean) => {
-          if (!ticketsConsumer) return;
-          ticketsQueue = ticketsQueue.then(() => ticketsConsumer.deliver(response, force)).catch(() => undefined);
+        const channelsStop = new AbortController();
+        let channelQueue = Promise.resolve();
+        // The channels' own events were claimed when they arrived; only the legacy stream is narrowed.
+        const channelConsumer =
+          (ticketsChannel || permissionChannel) &&
+          createProjectChangeConsumer({ ...changeOptions, filterEvents: undefined }, channelsStop.signal);
+        // Each channel event runs through the legacy stream's own consumer, one at a time in arrival
+        // order. Order across channels does not matter: every consumer here re-reads (§40.8).
+        const deliverChannel = (response: PollResponse, force: boolean) => {
+          if (!channelConsumer) return;
+          channelQueue = channelQueue.then(() => channelConsumer.deliver(response, force)).catch(() => undefined);
         };
         const ticketChanges =
           ticketsChannel &&
-          followTicketsChannel(ticketsChannel, ticketsLedger, {
+          followTicketsChannel(ticketsChannel, changeLedger, {
             deliver: (response) => {
-              deliverTickets(response, false);
+              deliverChannel(response, false);
             },
             // Missed channel events reconcile like a legacy overflow.
             reset: () => {
-              deliverTickets({ cursor: 0, events: [], overflow: true }, true);
+              deliverChannel({ cursor: 0, events: [], overflow: true }, true);
+            },
+          });
+        // HS2-C47C43: the host latest-value kinds also arrive on the host channel. A reset (another
+        // server run, or a cursor past the resend ring) re-reads the host resources, which also
+        // clears their ring-cursor watermarks, as a legacy resync does.
+        const rereadHostKinds = contained(async () => {
+          await Promise.all([
+            ...(projectLiveStore ? [projectLiveStore.resync(new Api(current.apiPath))] : []),
+            ...(projectHostHealth ? [projectHostHealth.resync()] : []),
+            ...(projectProviderUsage ? [projectProviderUsage.resync()] : []),
+            ...hostResources.map((resource) => resource?.resync()),
+            ...(driveContext ? [driveContext.resync(current.id)] : []),
+            ...(launchAvailability ? [launchAvailability.resync(current.id)] : []),
+            refreshTerminalDashboard(true, current),
+          ]);
+        });
+        const hostChanges =
+          permissionChannel &&
+          followHostLatestChanges(permissionChannel, changeLedger, {
+            deliver: (response) => {
+              deliverChannel(response, false);
+            },
+            reset: () => {
+              remoteSession?.(current.id);
+              void rereadHostKinds();
             },
           });
         projectChangeStreams.set(current.id, () => {
           streamWakes.delete(current.id);
           stopStream();
-          ticketsStop.abort();
+          channelsStop.abort();
           ticketChanges?.stop();
+          hostChanges?.stop();
+          if (changeLedgers.get(current.id) === changeLedger) changeLedgers.delete(current.id);
           hostNotifications?.stop();
           hostPermissions?.stop();
           hostConversation?.stop();

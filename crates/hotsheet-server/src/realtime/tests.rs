@@ -267,6 +267,49 @@ fn hs2_ma5vqa_a_latest_kind_keeps_one_value_per_kind_and_store() {
     );
 }
 
+/// HS2-C47C43: a recorded host latest value names the change ring's epoch and cursor, like a
+/// must-deliver event, so a client keys it by server run on either transport.
+#[test]
+fn hs2_c47c43_recorded_latest_values_name_the_ring_epoch() {
+    let realtime = Realtime::default();
+    for (kind, cursor) in [("standby_settings", 7), ("terminal_renamed", 8)] {
+        let event = crate::events::ChangeEvent {
+            live: None,
+            cursor: Some(cursor),
+            store: String::new(),
+            kind: kind.into(),
+            id: "synthetic".into(),
+            slug: String::new(),
+            message: None,
+            activity: None,
+            assignment: None,
+            turn: None,
+            milestone: None,
+        };
+        super::mirror::publish_from_ring(&realtime, &event, Some("ring-epoch"));
+    }
+    let host = realtime.hub(ChannelName::Host).delta(
+        None,
+        &Topics::new(["standby_settings:*".to_owned()]).unwrap(),
+        &Default::default(),
+    );
+    assert_eq!(host.latest.len(), 1);
+    assert_eq!(host.latest[0].topic, "standby_settings:");
+    assert_eq!(host.latest[0].data["epoch"], "ring-epoch");
+    assert_eq!(host.latest[0].data["cursor"], 7);
+    let terminal = realtime.hub(ChannelName::Terminal).delta(
+        Some(Cursor {
+            epoch: realtime.hub(ChannelName::Terminal).epoch(),
+            after: 0,
+        }),
+        &Topics::new(["store:".to_owned()]).unwrap(),
+        &Default::default(),
+    );
+    assert_eq!(terminal.events.len(), 1);
+    assert_eq!(terminal.events[0].data["kind"], "terminal_renamed");
+    assert_eq!(terminal.events[0].data["epoch"], "ring-epoch");
+}
+
 /// HS2-5Z8HY5: every permission event reaches the private machine topic with its identity, in
 /// publish order; an exact checkout identity also keeps its own topic. Wildcards see neither.
 #[test]

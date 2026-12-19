@@ -1376,10 +1376,18 @@ type SyncSocket =
 /// One remote session's `/ws/sync` socket, carrying the session and CSRF cookies the way a
 /// browser's upgrade does.
 async fn sync_socket(addr: std::net::SocketAddr, session: &str, csrf: &str) -> SyncSocket {
+    remote_socket(addr, "/ws/sync", session, csrf).await
+}
+
+/// One remote session's socket at `path`, carrying its cookies as a browser upgrade does.
+async fn remote_socket(
+    addr: std::net::SocketAddr,
+    path: &str,
+    session: &str,
+    csrf: &str,
+) -> SyncSocket {
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-    let mut upgrade = format!("ws://{addr}/ws/sync")
-        .into_client_request()
-        .unwrap();
+    let mut upgrade = format!("ws://{addr}{path}").into_client_request().unwrap();
     let headers = upgrade.headers_mut();
     headers.insert("origin", ORIGIN.parse().unwrap());
     headers.insert(
@@ -1469,6 +1477,147 @@ async fn hs2_sy7xst_remote_websocket_keeps_a_contiguous_cursor_without_exposing_
     assert_eq!(replayed_cursor, cursor);
     assert_eq!(events.len(), 2, "{events:?}");
     assert!(events.iter().all(|event| event["kind"] == "browser_grants"));
+}
+
+/// The host channel's latest values one remote session's poll returns for `topics`.
+async fn host_latest_as(router: &axum::Router, cookie: &str, topics: &[&str]) -> Vec<Value> {
+    let query = topics
+        .iter()
+        .map(|topic| format!("&topic={topic}"))
+        .collect::<String>();
+    let page = json_body(
+        router
+            .clone()
+            .oneshot(request(
+                "GET",
+                &format!("/rt/host/poll?protocol=1&wait_ms=0{query}"),
+                None,
+                Some(cookie),
+                None,
+                false,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    page["latest"].as_array().unwrap().clone()
+}
+
+/// HS2-C47C43: the host channel's latest values name the change ring's epoch and cursor, and a
+/// remote session loses the kinds `/ws/sync` withholds from it: pairing requests reach only a
+/// device manager, over the socket and the long poll alike.
+#[tokio::test]
+async fn hs2_c47c43_host_latest_values_name_the_ring_and_withhold_pairing_requests() {
+    use futures_util::SinkExt;
+    let (_dir, state) = fixture();
+    let router = app(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let served = app(state);
+    tokio::spawn(async move { axum::serve(listener, served).await.unwrap() });
+    let (admin, admin_csrf, _admin_device) = paired(
+        &router,
+        "Synthetic tablet",
+        json!({"role": "read_only", "admin": true}),
+    )
+    .await;
+    let (reader, reader_csrf, reader_device) =
+        paired(&router, "Synthetic phone", json!({"role": "read_only"})).await;
+    let topics = json!(["pairing_requests:*", "browser_grants:*"]);
+    let mut sockets = Vec::new();
+    for (session, csrf) in [(&admin, &admin_csrf), (&reader, &reader_csrf)] {
+        let mut socket = remote_socket(addr, "/rt/host/ws", session, csrf).await;
+        socket
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                json!({"type": "hello", "protocol": 1, "topics": topics})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(next_event(&mut socket).await["type"], "welcome");
+        sockets.push(socket);
+    }
+    let legacy = json_body(
+        router
+            .clone()
+            .oneshot(request(
+                "GET",
+                "/ws/poll?since=0&timeout_ms=0",
+                None,
+                None,
+                None,
+                true,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let (epoch, before) = (legacy["epoch"].clone(), legacy["cursor"].as_u64().unwrap());
+
+    pending(&router, "Synthetic stranger").await;
+    let reader_path = format!(
+        "/remote-auth/owner/devices/{}",
+        reader_device["id"].as_str().unwrap()
+    );
+    let patched = request(
+        "PATCH",
+        &reader_path,
+        Some(json!({"role": "read_write"})),
+        None,
+        None,
+        true,
+    );
+    assert_eq!(status(&router, patched).await, StatusCode::OK);
+
+    // Each socket reads until the grants change made after the pairing request.
+    let mut seen = Vec::new();
+    for socket in &mut sockets {
+        let mut messages = Vec::new();
+        loop {
+            let message = next_event(socket).await;
+            assert_eq!(message["type"], "latest", "{message}");
+            let fresh = message["data"]["cursor"].as_u64().unwrap() > before;
+            let grants = message["data"]["kind"] == "browser_grants";
+            messages.push(message);
+            if fresh && grants {
+                break;
+            }
+        }
+        seen.push(messages);
+    }
+    let kinds = |messages: &[Value]| {
+        messages
+            .iter()
+            .map(|message| message["data"]["kind"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let admin_pairing = seen[0]
+        .iter()
+        .find(|message| {
+            message["data"]["kind"] == "pairing_requests"
+                && message["data"]["cursor"].as_u64().unwrap() > before
+        })
+        .expect("the manager follows pairing requests");
+    assert_eq!(admin_pairing["topic"], "pairing_requests:");
+    assert_eq!(admin_pairing["data"]["epoch"], epoch, "the ring's epoch");
+    assert_eq!(seen[1].last().unwrap()["data"]["epoch"], epoch);
+    assert!(
+        !kinds(&seen[1]).contains(&"pairing_requests".to_owned()),
+        "a read-only session never sees pairing requests: {:?}",
+        seen[1]
+    );
+
+    // The long poll withholds them the same way.
+    let reader_latest = host_latest_as(
+        &router,
+        &reader,
+        &["pairing_requests:*", "browser_grants:*"],
+    )
+    .await;
+    assert_eq!(kinds(&reader_latest), vec!["browser_grants".to_owned()]);
+    let admin_latest = host_latest_as(&router, &admin, &["pairing_requests:*"]).await;
+    assert_eq!(kinds(&admin_latest), vec!["pairing_requests".to_owned()]);
 }
 
 /// HS2-YDDPN4: a paired device authorizes the machine's server, not one primary store. A

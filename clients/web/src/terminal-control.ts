@@ -6,8 +6,9 @@ import { isRemoteProjectId } from './remote-projects/identity';
 
 // The native change ring mirrors these host-wide invalidations on the empty store topic.
 const terminalTopic = 'store:';
-// Match exact events across overlapping transports. A late callback from an old server
-// instance must not suppress every lower cursor from the replacement.
+// Match exact events across overlapping transports. Stamps name the change ring's epoch
+// (HS2-C47C43), so a replacement server's lower cursors never match an old instance's stamps and
+// no legacy resync has to forget them.
 const recentEventsLimit = 1_024;
 const dashboardKinds = new Set([
   'terminal_exited',
@@ -18,6 +19,16 @@ const dashboardKinds = new Set([
   'terminal_orchestrator',
   'terminal_feedback_primary',
 ]);
+
+/** A `terminal_renamed` change, with the ring position both transports name (HS2-C47C43). */
+export interface TerminalRenamed {
+  epoch: string;
+  cursor: number;
+  /** The terminal id. */
+  id: string;
+  /** The new name; absent when it was cleared. */
+  name?: string;
+}
 
 type ControlProject = Pick<Project, 'id' | 'apiPath' | 'terminalControlServerId' | 'remoteTerminalControlId'>;
 type Channel = Pick<RealtimeChannel, 'subscribe' | 'retryIncompatible'>;
@@ -45,6 +56,11 @@ function controlPath(project: ControlProject): string {
   return project.apiPath + '/terminal-control/' + encodeURIComponent(project.remoteTerminalControlId);
 }
 
+/** One exact change: its server run (when named), ring cursor, kind and id. */
+function stamp(epoch: unknown, cursor: number, kind: string, id: string): string {
+  return `${typeof epoch === 'string' ? epoch : ''}\n${cursor}:${kind}:${id}`;
+}
+
 function acceptEvent(recentEvents: Map<string, Set<string>>, projectId: string, key: string): boolean {
   let observed = recentEvents.get(projectId);
   if (!observed) recentEvents.set(projectId, (observed = new Set<string>()));
@@ -61,6 +77,11 @@ function acceptEvent(recentEvents: Map<string, Set<string>>, projectId: string, 
 export function createTerminalControl<T extends ControlProject>(
   connect: (apiPath: string) => Channel,
   refresh: (project: T) => void,
+  /**
+   * HS2-C47C43: a terminal was renamed. Called once per member project; the caller claims the
+   * position in that project's change ledger, which the legacy stream shares.
+   */
+  renamed?: (project: T, change: TerminalRenamed) => void,
 ) {
   const servers = new Map<string, ServerSubscription<T>>();
 
@@ -74,15 +95,23 @@ export function createTerminalControl<T extends ControlProject>(
       onEvent({ data }) {
         if (!current() || !isRecord(data) || data.store !== '' || typeof data.kind !== 'string') return;
         const cursor = data.cursor;
-        if (
-          !dashboardKinds.has(data.kind) ||
-          typeof data.id !== 'string' ||
-          typeof cursor !== 'number' ||
-          !Number.isSafeInteger(cursor) ||
-          cursor <= 0
-        )
+        if (typeof data.id !== 'string' || typeof cursor !== 'number' || !Number.isSafeInteger(cursor) || cursor <= 0)
           return;
-        const key = `${cursor}:${data.kind}:${data.id}`;
+        if (data.kind === 'terminal_renamed') {
+          // An older server names no epoch: its rename stays with the legacy stream.
+          if (typeof data.epoch !== 'string' || (data.message !== undefined && typeof data.message !== 'string'))
+            return;
+          const change: TerminalRenamed = {
+            epoch: data.epoch,
+            cursor,
+            id: data.id,
+            ...(typeof data.message === 'string' ? { name: data.message } : {}),
+          };
+          for (const project of server.projects.values()) renamed?.(project, change);
+          return;
+        }
+        if (!dashboardKinds.has(data.kind)) return;
+        const key = stamp(data.epoch, cursor, data.kind, data.id);
         for (const project of server.projects.values())
           if (acceptEvent(server.recentEvents, project.id, key)) refresh(project);
       },
@@ -130,14 +159,21 @@ export function createTerminalControl<T extends ControlProject>(
 
   return {
     sync,
-    legacyResync(project: T, reconnect: boolean): void {
+    /**
+     * The project's legacy stream reconnected: give an incompatible terminal channel one more
+     * attempt (HS2-WY8QZX's reconnect signal, which HS2-00JF6R moves off the legacy stream). The
+     * stamps need no reset, because they name the server run (HS2-C47C43).
+     */
+    legacyReconnected(project: T): void {
       const id = serverId(project);
       const server = id ? servers.get(id) : undefined;
-      server?.recentEvents.delete(project.id);
-      if (reconnect) server?.connection?.channel.retryIncompatible();
+      server?.connection?.channel.retryIncompatible();
     },
-    /** Ignore duplicate stamps while continuing to serve the authorized legacy fallback. */
-    legacyNeedsRefresh(project: T, events: readonly ChangeEvent[]): boolean {
+    /**
+     * Ignore duplicate stamps while continuing to serve the authorized legacy fallback. `epoch` is
+     * the legacy page's change ring epoch.
+     */
+    legacyNeedsRefresh(project: T, events: readonly ChangeEvent[], epoch?: string): boolean {
       const id = serverId(project);
       const server = id ? servers.get(id) : undefined;
       let needed = false;
@@ -146,7 +182,7 @@ export function createTerminalControl<T extends ControlProject>(
         if (!dashboardKinds.has(event.kind)) continue;
         if (!server?.projects.has(project.id) || event.store !== '' || event.cursor === undefined) {
           needed = true;
-        } else if (acceptEvent(server.recentEvents, project.id, `${event.cursor}:${event.kind}:${event.id}`)) {
+        } else if (acceptEvent(server.recentEvents, project.id, stamp(epoch, event.cursor, event.kind, event.id))) {
           needed = true;
         }
       }

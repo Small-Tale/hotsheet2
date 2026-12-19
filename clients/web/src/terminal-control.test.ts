@@ -68,7 +68,7 @@ describe('HS2-3Z0TNH terminal control', () => {
     expect(refresh).not.toHaveBeenCalled();
     emit(1, 14);
     expect(refresh).toHaveBeenCalledExactlyOnceWith(second);
-    control.legacyResync(second, true);
+    control.legacyReconnected(second);
     expect(connections[1]?.retryIncompatible).toHaveBeenCalledOnce();
 
     refresh.mockClear();
@@ -109,7 +109,7 @@ describe('HS2-3Z0TNH terminal control', () => {
     control.sync([first, second]);
     emit(0, 200);
     refresh.mockClear();
-    control.legacyResync(first, true);
+    control.legacyReconnected(first);
     expect(control.legacyNeedsRefresh(first, [question(1)])).toBe(true);
     expect(connections[0]?.retryIncompatible).toHaveBeenCalledOnce();
     defined(connections[0]).subscriber.onReset?.();
@@ -158,6 +158,67 @@ describe('HS2-3Z0TNH terminal control', () => {
     expect(refresh).not.toHaveBeenCalled();
     emit(4, 1);
     expect(refresh).toHaveBeenCalledExactlyOnceWith(newRevision);
+  });
+
+  it('HS2-C47C43 keys stamps by server run, so no legacy resync has to forget them', () => {
+    const { control, refresh, connections } = fixture();
+    control.sync([first, second]);
+    const emitRun = (cursor: number, epoch: string) =>
+      defined(connections[0]).subscriber.onEvent?.({
+        seq: cursor,
+        topic: 'store:',
+        data: { ...question(cursor), epoch },
+      });
+    emitRun(5, 'R1');
+    expect(refresh.mock.calls.flat()).toEqual([first, second]);
+    // The legacy copy names the same run: one refresh only.
+    expect(control.legacyNeedsRefresh(first, [question(5)], 'R1')).toBe(false);
+    // A replacement server reuses cursor 5, on either transport, without any resync in between.
+    expect(control.legacyNeedsRefresh(first, [question(5)], 'R2')).toBe(true);
+    refresh.mockClear();
+    emitRun(5, 'R2');
+    expect(refresh.mock.calls.flat()).toEqual([second]);
+  });
+
+  it('HS2-C47C43 hands a terminal rename to every member project, and nothing else', () => {
+    const renamed = vi.fn();
+    const subscribers: RealtimeSubscriber[] = [];
+    const control = createTerminalControl(
+      () => ({
+        subscribe: (_topic, subscriber) => {
+          subscribers.push(subscriber);
+          return vi.fn();
+        },
+        retryIncompatible: vi.fn(),
+      }),
+      vi.fn(),
+      renamed,
+    );
+    control.sync([first, second, other]);
+    const emit = (index: number, data: Record<string, unknown>) => {
+      defined(subscribers[index]).onEvent?.({ seq: 1, topic: 'store:', data });
+    };
+    const rename = { kind: 'terminal_renamed', store: '', id: 'term-1', slug: '', cursor: 9, epoch: 'R1' };
+    emit(0, { ...rename, message: 'Synthetic build' });
+    expect(renamed.mock.calls).toEqual([
+      [first, { epoch: 'R1', cursor: 9, id: 'term-1', name: 'Synthetic build' }],
+      [second, { epoch: 'R1', cursor: 9, id: 'term-1', name: 'Synthetic build' }],
+    ]);
+    renamed.mockClear();
+    // A cleared name has no message.
+    emit(1, { ...rename, cursor: 10 });
+    expect(renamed).toHaveBeenCalledExactlyOnceWith(other, { epoch: 'R1', cursor: 10, id: 'term-1' });
+    renamed.mockClear();
+    // An older server without the ring epoch, or a malformed rename, stays with the legacy stream.
+    for (const bad of [
+      { ...rename, epoch: undefined },
+      { ...rename, message: 7 },
+      { ...rename, cursor: 0 },
+      { ...rename, id: 3 },
+      { ...rename, store: 'store-local' },
+    ])
+      emit(0, bad);
+    expect(renamed).not.toHaveBeenCalled();
   });
 
   it('retains legacy reads for older and paired sessions and independent MCP presence', () => {

@@ -6,7 +6,7 @@ import {
   createChangeCursorLedger,
   followTicketsChannel,
   isTicketsChannelKind,
-  legacyTicketsFilter,
+  legacyChannelFilter,
   parseTicketsChannelEvent,
   TICKETS_STORE_EVENTS_TOPIC,
 } from './tickets-channel-changes';
@@ -120,18 +120,18 @@ describe('tickets channel change kinds (HS2-44YMZ1)', () => {
 
   it('drops only the legacy tickets events already claimed, never an overflow or unpositioned page', () => {
     const ledger = createChangeCursorLedger();
-    const filter = legacyTicketsFilter(ledger);
+    const filter = legacyChannelFilter(ledger);
     const unpositioned: ChangeEvent = { kind: 'updated', store: 'S1', id: 'ticket-4', slug: 'SYN-4' };
     ledger.claim('R1', 5);
     const page: PollResponse = {
       cursor: 7,
       epoch: 'R1',
       overflow: false,
-      events: [change(5), change(6), change(5, 'live_state'), unpositioned],
+      events: [change(5), change(6), change(5, 'permission_asked'), unpositioned],
     };
     expect(filter(page).events.map((event) => [event.kind, event.cursor])).toEqual([
       ['updated', 6],
-      ['live_state', 5],
+      ['permission_asked', 5],
       ['updated', undefined],
     ]);
     // The legacy delivery claimed 6, so a channel copy is dropped.

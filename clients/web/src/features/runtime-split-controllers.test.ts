@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { beginConversationTurn, type ConversationState, EMPTY_CONVERSATION } from '../ai-conversation';
 import {
   ApiHttpError,
+  type ChangeEvent,
   type CheckoutTicketQuery,
   type PollResponse,
   type TicketRow,
@@ -14,6 +15,7 @@ import { checkoutTicketCountsFixture } from '../checkout-ticket-counts-fixture';
 import type { ProjectCloseDialogState } from '../components/project-close-dialog';
 import type { ProjectRestoreFailure } from '../components/project-restore-error';
 import type { TerminalDashboardGroup } from '../components/terminal-dashboard';
+import { HOST_LATEST_TOPICS } from '../host-channel-changes';
 import type { InlineSearchToken } from '../inline-search';
 import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
@@ -2199,6 +2201,220 @@ describe('checkout-scoped tickets channel (HS2-44YMZ1)', () => {
   });
 });
 
+describe('host latest kinds and terminal renames on their channels (HS2-C47C43)', () => {
+  class ChannelSocket implements RealtimeSocket {
+    static opened: ChannelSocket[] = [];
+    readyState = 0;
+    onopen: ((event: Event) => void) | null = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onclose: ((event: CloseEvent) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    readonly sent: { type?: string; topics?: string[] }[] = [];
+    constructor(readonly url = '') {
+      ChannelSocket.opened.push(this);
+    }
+    send(data: string) {
+      this.sent.push(JSON.parse(data) as { topics?: string[] });
+    }
+    close() {
+      this.readyState = 3;
+    }
+    open() {
+      this.readyState = 1;
+      this.onopen?.({} as Event);
+      this.receive({ type: 'welcome', protocol: 1, heartbeat_ms: 20_000, epoch: 'C1', seq: 0 });
+    }
+    receive(message: unknown) {
+      this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent);
+    }
+  }
+  const change = (kind: string, cursor: number, extra: Record<string, unknown> = {}) => ({
+    kind,
+    store: '',
+    id: '',
+    slug: '',
+    cursor,
+    epoch: 'R1',
+    ...extra,
+  });
+
+  function owner() {
+    ChannelSocket.opened = [];
+    vi.stubGlobal('WebSocket', ChannelSocket);
+    const channels = new Map<string, RealtimeChannel>(),
+      hostSockets: ChannelSocket[] = [],
+      projects = signal([{ ...project('a'), terminalControlServerId: 'generation' }]),
+      noop = vi.fn(async () => undefined),
+      refreshTerminalDashboard = vi.fn(async () => undefined),
+      applyTerminalRenamed = vi.fn(),
+      standbySettings = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
+      hostHealth = { applyEvents: vi.fn(() => undefined), resync: vi.fn(async () => undefined) },
+      controller = createProjectChangeStreamsController({
+        projects,
+        project: () => projects.value[0],
+        shellMode: signal('project'),
+        statsProjectId: signal(undefined),
+        localTicketMutationBarrier: createRefreshBarrier(),
+        localTicketChangeAcknowledgements: new LocalTicketChangeAcknowledgements(),
+        projectTabRefresh: { request: noop },
+        turnStreamEvents: () => [],
+        conversationPersistence: { flush: vi.fn() } as never,
+        updateConversation: vi.fn(),
+        deliverConversationActivity: vi.fn(),
+        refreshDriveConnections: noop,
+        refreshPermissions: noop,
+        serverResolvedPermission: vi.fn(),
+        permissionRulesChanged: vi.fn(),
+        applyTerminalRenamed,
+        refreshTerminalDashboard,
+        refreshProviderOutbox: noop,
+        refreshCommands: noop,
+        refreshCustomViews: noop,
+        refreshRepositoryStatus: noop,
+        loadConfidenceReport: noop,
+        loadRepositorySize: noop,
+        standbySettings,
+        hostHealth,
+        realtimeChannels: {
+          get: (apiPath: string, name: 'tickets' | 'host' | 'terminal') => {
+            const key = `${apiPath}|${name}`;
+            let channel = channels.get(key);
+            if (!channel) {
+              channel = new RealtimeChannel({
+                channel: name,
+                openSocket: () => {
+                  const socket = new ChannelSocket(key);
+                  if (name === 'host') hostSockets.push(socket);
+                  return socket;
+                },
+                poll: () => new Promise(() => undefined),
+                delay: () => new Promise(() => undefined),
+                setTimer: () => 0,
+                clearTimer: () => undefined,
+              });
+              channels.set(key, channel);
+            }
+            return channel;
+          },
+          retryIncompatible: vi.fn(),
+          close: vi.fn(),
+        },
+      } as never);
+    controller.syncProjectChangeStreams();
+    const host = () => defined(hostSockets[0]);
+    const terminal = () => defined(ChannelSocket.opened.find((socket) => socket.url.includes('/rt/terminal/ws')));
+    const legacy = async (...events: unknown[]) => {
+      const page = defined(streams.filterEvents.get('/api/a'))({
+        cursor: 0,
+        epoch: 'R1',
+        overflow: false,
+        events,
+      } as PollResponse);
+      if (page.events.length) await defined(streams.onEvents.get('/api/a'))(page);
+      return page.events;
+    };
+    const settle = () => vi.advanceTimersByTimeAsync(500);
+    const kinds = (spy: { mock: { calls: unknown[][] } }) =>
+      spy.mock.calls.map(([events]) => (events as ChangeEvent[]).map((event) => [event.kind, event.cursor]));
+    return {
+      controller,
+      host,
+      terminal,
+      legacy,
+      settle,
+      kinds,
+      standbySettings,
+      hostHealth,
+      refreshTerminalDashboard,
+      applyTerminalRenamed,
+      projects,
+    };
+  }
+
+  it('applies a host latest value once, from whichever transport delivers it first', async () => {
+    const { controller, host, legacy, settle, kinds, standbySettings, hostHealth, refreshTerminalDashboard } = owner();
+    host().open();
+    expect(host().sent[0]?.topics).toEqual(expect.arrayContaining([...HOST_LATEST_TOPICS]));
+    // The host channel delivers first: the settings are read, and the legacy copy is dropped.
+    host().receive({ type: 'latest', topic: 'standby_settings:', version: 1, data: change('standby_settings', 10) });
+    await settle();
+    expect(kinds(standbySettings.applyEvents)).toEqual([[['standby_settings', 10]]]);
+    expect(await legacy(change('standby_settings', 10))).toEqual([]);
+    // The legacy stream delivers first: the channel copy is dropped.
+    expect(await legacy(change('host_health', 11))).toHaveLength(1);
+    host().receive({ type: 'latest', topic: 'host_health:', version: 2, data: change('host_health', 11) });
+    await settle();
+    expect(kinds(hostHealth.applyEvents).filter((batch) => batch.length)).toEqual([
+      [['standby_settings', 10]],
+      [['host_health', 11]],
+    ]);
+    expect(kinds(standbySettings.applyEvents)).toHaveLength(2);
+    // MCP presence on the host channel still refreshes the terminal dashboard.
+    refreshTerminalDashboard.mockClear();
+    host().receive({ type: 'latest', topic: 'mcp_presence:S1', version: 3, data: change('mcp_presence', 12) });
+    await settle();
+    expect(refreshTerminalDashboard).toHaveBeenCalled();
+    // A value from an older server without the ring epoch stays with the legacy stream.
+    host().receive({
+      type: 'latest',
+      topic: 'standby_settings:',
+      version: 4,
+      data: { ...change('standby_settings', 13), epoch: undefined },
+    });
+    await settle();
+    expect(kinds(standbySettings.applyEvents)).toHaveLength(3);
+    controller.dispose();
+  });
+
+  it('re-reads the host resources on a host channel reset', async () => {
+    const { controller, host, settle, standbySettings, hostHealth, refreshTerminalDashboard } = owner();
+    host().open();
+    await settle();
+    standbySettings.resync.mockClear();
+    hostHealth.resync.mockClear();
+    refreshTerminalDashboard.mockClear();
+    host().receive({ type: 'reset', epoch: 'C2', seq: 0 });
+    await settle();
+    expect(standbySettings.resync).toHaveBeenCalledOnce();
+    expect(hostHealth.resync).toHaveBeenCalledOnce();
+    expect(refreshTerminalDashboard).toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it('renames a terminal once, from the terminal channel or the legacy stream', async () => {
+    const { controller, terminal, legacy, applyTerminalRenamed, projects } = owner();
+    terminal().open();
+    expect(terminal().sent[0]).toMatchObject({ type: 'hello', topics: ['store:'] });
+    terminal().receive({
+      type: 'event',
+      topic: 'store:',
+      seq: 1,
+      data: change('terminal_renamed', 20, { id: 'term-1', message: 'Synthetic build' }),
+    });
+    expect(applyTerminalRenamed).toHaveBeenCalledExactlyOnceWith(projects.value[0], 'term-1', 'Synthetic build');
+    expect(await legacy(change('terminal_renamed', 20, { id: 'term-1', message: 'Synthetic build' }))).toEqual([]);
+    // The legacy stream delivers first.
+    expect(await legacy(change('terminal_renamed', 21, { id: 'term-1' }))).toHaveLength(1);
+    expect(applyTerminalRenamed).toHaveBeenLastCalledWith(projects.value[0], 'term-1', undefined);
+    terminal().receive({
+      type: 'event',
+      topic: 'store:',
+      seq: 2,
+      data: change('terminal_renamed', 21, { id: 'term-1' }),
+    });
+    expect(applyTerminalRenamed).toHaveBeenCalledTimes(2);
+    // A disposed runtime applies no late rename.
+    controller.dispose();
+    terminal().receive({
+      type: 'event',
+      topic: 'store:',
+      seq: 3,
+      data: change('terminal_renamed', 22, { id: 'term-1' }),
+    });
+    expect(applyTerminalRenamed).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('host channel conversation and machine permissions (HS2-5Z8HY5)', () => {
   /** A scripted host socket with the browser's shape. */
   class HostSocket implements RealtimeSocket {
@@ -2345,7 +2561,7 @@ describe('host channel conversation and machine permissions (HS2-5Z8HY5)', () =>
     const { controller, socket, legacy, log, transcript } = owner(['a', 'b']);
     const host = socket('a');
     host.open({ epoch: 'E1', seq: 0 });
-    expect(host.sent[0]?.topics).toEqual(['permissions', 'machine_permissions', 'store:*']);
+    expect(host.sent[0]?.topics).toEqual(['permissions', 'machine_permissions', 'store:*', ...HOST_LATEST_TOPICS]);
     // The legacy stream still carries the kinds, and the host channel owns them: nothing applies.
     await legacy('a', output(9, 'legacy'), { kind: 'activity', store: 'S1', id: 'x', slug: '', cursor: 9, activity });
     expect(log).toEqual([]);
@@ -2429,7 +2645,7 @@ describe('host channel conversation and machine permissions (HS2-5Z8HY5)', () =>
     const { controller, spies, socket, legacy } = owner(['a']);
     const host = socket('a');
     host.open({ epoch: 'E1', seq: 0, available_topics: ['permissions', 'machine_permissions'] });
-    expect(host.sent[0]?.topics).toEqual(['permissions', 'machine_permissions', 'store:*']);
+    expect(host.sent[0]?.topics).toEqual(['permissions', 'machine_permissions', 'store:*', ...HOST_LATEST_TOPICS]);
     const baseline = {
       permissions: spies.refreshPermissions.mock.calls.length,
       terminals: spies.refreshTerminalDashboard.mock.calls.length,

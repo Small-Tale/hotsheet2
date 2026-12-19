@@ -1,6 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX), and each open project takes its ticket change kinds from that checkout-scoped subscription as well as the legacy change stream, applying each change once (§40.16, HS2-44YMZ1). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX), and each open project takes its ticket change kinds from that checkout-scoped subscription as well as the legacy change stream, applying each change once (§40.16, HS2-44YMZ1). The host latest-value kinds and terminal renames reach each open project the same way, from its `host` channel and Terminal control's `terminal` channel (§40.17, HS2-C47C43). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -176,6 +176,7 @@ arrival order converges. The rules below cover the consumers that are not plain 
    - Standby settings, feature settings, browser grants and pairing requests each keep one cursor watermark for the page.
    - A remote tab's server numbers its events independently, so only local streams feed these resources.
    - Each channel numbers its own sequence. A consumer that keeps a watermark keys it by channel and server, never across them.
+   - These watermarks are the change ring's cursor, which the mirrored payload carries on either transport, and the payload names the ring's epoch (§40.9). A host channel `reset` re-reads them and so clears the watermark, as a legacy resync does (HS2-C47C43, §40.17).
 6. **Milestone kinds in one batch** run only the broadest handler on purpose. `milestones_changed`
    re-reads the registry under a superset of the conditions the registry-sync and risk handlers
    use.
@@ -243,9 +244,11 @@ authenticated route. If that representative closes, the client moves to a remain
 route and refreshes its dashboard state. Closing the last project ends the subscription.
 
 Terminal exit, halt, question, hook, AI connection, orchestration and feedback-primary changes
-use the existing scoped dashboard read. The native ring's shared event cursor coalesces duplicate
-invalidations across Terminal and legacy delivery. Resets and authenticated legacy reconnects
-reconcile the state and discard the earlier replay stamps where applicable. The key follows the
+use the existing scoped dashboard read. The native ring's shared event epoch and cursor coalesce
+duplicate invalidations across Terminal and legacy delivery, so a replacement server's lower cursors
+never match an older run's stamps (HS2-C47C43). A Terminal reset reconciles the state and discards
+the earlier stamps; an authenticated legacy reconnect only retries an incompatible Terminal channel.
+Terminal renames arrive the same way (§40.17). The key follows the
 bridge's supervised server across process replacement. It carries no address or credential and
 confers no access.
 
@@ -280,10 +283,14 @@ two event sources.
   - A kind the table does not name goes to the `tickets` channel as must-deliver, so a new kind is
     never coalesced by accident.
 - **Payload:** the event's JSON as `/ws/sync` sends it, including the ring's `cursor`, so a
-  consumer can be moved over unchanged. Every must-deliver event also names the ring's `epoch`, the
-  one `/ws/sync` and `/ws/poll` report (HS2-5Z8HY5 for the conversation kinds, HS2-44YMZ1 for all), so
-  a client keys a change by server run and cursor on either transport. Latest-value snapshots are
-  unchanged.
+  consumer can be moved over unchanged. Every recorded event also names the ring's `epoch`, the
+  one `/ws/sync` and `/ws/poll` report (HS2-5Z8HY5 for the conversation kinds, HS2-44YMZ1 for every
+  must-deliver kind, HS2-C47C43 for the latest-value kinds), so a client keys a change by server run
+  and cursor on either transport.
+- **Remote callers** lose the kinds `/ws/sync` withholds from them on every connection, scoped or
+  not, as must-deliver events and latest values alike: pairing requests unless the session manages
+  devices, and code-plugin status unless it is local (HS2-C47C43). The cursor still passes a withheld
+  event; a socket records a withheld latest value as seen, and a long poll treats it as nothing new.
 
 The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced long polls
 (stage 3) follow. The orchestration timeline is the first long poll replaced (§40.12), and the run events follow (§40.13). `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
@@ -664,10 +671,10 @@ applies it; the other copy is dropped.
   resync covers are read again.
 - **Idle cost.** The project's tickets channel socket is the one the orchestration and worker topics
   share. It adds no timer or poll, and a quiet socket exchanges only heartbeats.
-- **Not yet moved.** The legacy stream still owns the host latest-value kinds, `terminal_renamed`,
-  and the stream lifecycle signals: resync reasons, session-lost reopen, remote session recheck,
-  stream health, wake, the served client build, handshake-gap replay, SharedWorker sharing and the
-  bridge mux. HS2-C47C43 moves the host and terminal kinds, HS2-00JF6R the lifecycle signals, and
+- **Not yet moved.** The host latest-value kinds and `terminal_renamed` moved with HS2-C47C43
+  (§40.17). The legacy stream still owns the stream lifecycle signals: resync reasons, session-lost
+  reopen, remote session recheck, stream health, wake, the served client build, handshake-gap
+  replay, SharedWorker sharing and the bridge mux. HS2-00JF6R moves the lifecycle signals, and
   HS2-AD0BXV then removes `/ws/sync`, `/ws/poll` and the legacy client.
 - **Tests.** Real TCP: `crates/hotsheet-server/tests/realtime_checkout_scope.rs #
 hs2_44ymz1_scoped_ticket_events_name_the_legacy_ring_cursor_live_and_on_replay`. Client:
@@ -675,3 +682,43 @@ hs2_44ymz1_scoped_ticket_events_name_the_legacy_ring_cursor_live_and_on_replay`.
   `features/runtime-split-controllers.test.ts # HS2-44YMZ1`, and the bridge cases in
   `project-bridge.test.ts` and `terminal-ws-bridge.test.ts`. Browser:
   `clients/web/tests/tickets-channel-changes.spec.ts`.
+
+## 40.17 Host latest kinds and terminal renames on their channels (HS2-C47C43)
+
+Each open project also takes the host latest-value kinds from its `host` channel, and terminal
+renames from Terminal control's `terminal` channel, while the legacy change stream still delivers
+them. They share the project's ledger of change-ring positions with the tickets channel (§40.16):
+whichever transport delivers a change first applies it, and the other copy is dropped. Nothing
+switches over, so there is no gap.
+
+- **Host kinds.** The project follows `<kind>:*` on its host channel for every host latest-value
+  kind the browser reads: `live_state`, `host_health`, `provider_usage`, `drive_provider_usage`,
+  `tool_capacity`, `mcp_presence`, `standby_settings`, `feature_settings`, `browser_grants` and
+  `pairing_requests` (`clients/web/src/host-channel-changes.ts`). `terminal_provider_usage` is
+  mirrored too, but no browser surface reads it, so it is not followed.
+  - _Payload._ The latest value is the mirrored change event, which names the ring's `epoch` and
+    `cursor` (§40.9). A value without the epoch (an older server) is left to the legacy stream.
+  - _Application._ Each value runs through the legacy stream's own consumer, so the same resources
+    read again, through the same coalescing and cursor watermarks. Every kind is a re-read nudge or
+    a snapshot (`live_state` applies only a newer `epoch_ms` and revision), so a coalesced value or a
+    copy the ledger has forgotten costs at most one more read.
+  - _Audience._ The host channel is not checkout-scoped, like the legacy stream, which also carries
+    every store's host kinds. The server withholds from a remote caller what `/ws/sync` withholds
+    (§40.9), so a read-only session never sees `pairing_requests`.
+  - _Recovery._ A subscribe and a reconnect send each topic's current value unless `seen` holds it.
+    A `reset` re-reads the host resources (live state, host health, provider usage, standby and
+    feature settings, browser grants, pairing requests, drive context, launch availability and the
+    terminal dashboard) and rechecks a remote tab's session, as a legacy resync does.
+- **Terminal renames.** Terminal control's subscription to `store:` on the terminal channel hands
+  each `terminal_renamed` to every member project, which claims its ring position in its own ledger
+  and retitles the tab (`clients/web/src/terminal-control.ts`). Terminal control's dashboard stamps
+  name the ring's epoch, so the legacy resync no longer clears them; a legacy reconnect only retries
+  an incompatible terminal channel (HS2-WY8QZX's reconnect signal, which HS2-00JF6R moves).
+- **Idle cost.** The subscriptions ride the project's host socket and the shared Terminal control
+  socket, which are already open. They add no timer or poll.
+- **Tests.** Server: `realtime/tests.rs # hs2_c47c43_recorded_latest_values_name_the_ring_epoch` and
+  real TCP `tests/remote_auth.rs #
+hs2_c47c43_host_latest_values_name_the_ring_and_withhold_pairing_requests`. Client:
+  `clients/web/src/host-channel-changes.test.ts`, `terminal-control.test.ts # HS2-C47C43` and
+  `features/runtime-split-controllers.test.ts # HS2-C47C43`. Browser:
+  `clients/web/tests/host-terminal-channel-changes.spec.ts`.

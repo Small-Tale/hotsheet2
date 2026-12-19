@@ -10,6 +10,7 @@
  * copy the ledger has forgotten costs only one more read, never a wrong state.
  */
 import type { ChangeEvent, PollResponse } from './api';
+import { isHostLatestKind } from './host-channel-changes';
 import { isRecord } from './json-value';
 import type { RealtimeChannel } from './realtime-channel';
 
@@ -69,15 +70,24 @@ export function createChangeCursorLedger(limit = 4096) {
 export type ChangeCursorLedger = ReturnType<typeof createChangeCursorLedger>;
 
 /**
- * The legacy stream's half of the ledger: its tickets-kind events that the channel already
- * delivered are dropped. Events without a ring position (an older server) pass unchanged.
+ * Whether a channel also delivers `kind` to the project, so both transports share its ledger: the
+ * tickets kinds, the host latest-value kinds (HS2-C47C43) and `terminal_renamed` on Terminal
+ * control's terminal channel (HS2-C47C43).
  */
-export function legacyTicketsFilter(ledger: ChangeCursorLedger) {
+export function isLedgerKind(kind: string): boolean {
+  return isTicketsChannelKind(kind) || isHostLatestKind(kind) || kind === 'terminal_renamed';
+}
+
+/**
+ * The legacy stream's half of the ledger: its events that a channel already delivered are dropped.
+ * Events without a ring position (an older server) pass unchanged.
+ */
+export function legacyChannelFilter(ledger: ChangeCursorLedger) {
   return (response: PollResponse): PollResponse => {
     if (response.overflow || response.epoch === undefined) return response;
     const { epoch } = response;
     const events = response.events.filter(
-      (event) => !isTicketsChannelKind(event.kind) || event.cursor === undefined || ledger.claim(epoch, event.cursor),
+      (event) => !isLedgerKind(event.kind) || event.cursor === undefined || ledger.claim(epoch, event.cursor),
     );
     return events.length === response.events.length ? response : { ...response, events };
   };

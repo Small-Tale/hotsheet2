@@ -131,6 +131,52 @@ async fn scope_checkout_delta(
     Ok(delta)
 }
 
+/// HS2-C47C43: whether a remote caller may receive a mirrored change carrying `data`, by the rule
+/// `/ws/sync` applies to its kind (pairing requests only for a device manager, code-plugin status
+/// only for a local device). A local caller, and data that names no kind, pass.
+fn remote_kind_visible(
+    state: &AppState,
+    remote: Option<&HeaderMap>,
+    websocket: bool,
+    data: &serde_json::Value,
+) -> bool {
+    let Some(headers) = remote else {
+        return true;
+    };
+    let kind = data
+        .get("kind")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    crate::routes::remote_auth::kind_visible(state, headers, false, websocket, kind)
+}
+
+/// HS2-C47C43: withhold from a remote caller the kinds `/ws/sync` withholds from it, on every
+/// connection, scoped or not, for must-deliver events and latest values alike. The cursor still
+/// passes a withheld event. Returns the topics and versions of the latest values it withheld, which
+/// a socket records as seen so they are not offered again.
+fn withhold_remote_kinds(
+    state: &AppState,
+    remote: Option<&HeaderMap>,
+    websocket: bool,
+    delta: &mut Delta,
+) -> Vec<(String, u64)> {
+    if remote.is_none() {
+        return Vec::new();
+    }
+    delta
+        .events
+        .retain(|event| remote_kind_visible(state, remote, websocket, &event.data));
+    let mut withheld = Vec::new();
+    delta.latest.retain(|latest| {
+        let visible = remote_kind_visible(state, remote, websocket, &latest.data);
+        if !visible {
+            withheld.push((latest.topic.clone(), latest.version));
+        }
+        visible
+    });
+    withheld
+}
+
 pub(crate) async fn channel_socket(
     State(state): State<AppState>,
     Path(name): Path<String>,
@@ -488,7 +534,7 @@ impl<'a> Connection<'a> {
         if self.checkout_scope.is_some() && checkout_scope::has_store_events(&delta) {
             self.recheck_scoped_access()?;
         }
-        scope_checkout_delta(
+        let mut delta = scope_checkout_delta(
             self.state,
             self.checkout_scope.as_ref(),
             self.remote.as_ref(),
@@ -496,7 +542,14 @@ impl<'a> Connection<'a> {
             delta,
         )
         .await
-        .map_err(|ScopeEnd::Stale| End::Close("checkout scope is stale".into()))
+        .map_err(|ScopeEnd::Stale| End::Close("checkout scope is stale".into()))?;
+        // HS2-C47C43: a withheld latest value counts as seen, so it is not offered again.
+        for (topic, version) in
+            withhold_remote_kinds(self.state, self.remote.as_ref(), true, &mut delta)
+        {
+            self.seen.insert(topic, version);
+        }
+        Ok(delta)
     }
 
     async fn deliver(&mut self, mut delta: Delta) -> Result<(), End> {
@@ -1058,6 +1111,8 @@ pub(crate) async fn channel_poll(
     let Ok(mut delta) = scope_checkout_delta(&state, scoped, remote, false, delta).await else {
         return stale();
     };
+    // HS2-C47C43: a withheld latest value is nothing new, so the poll still waits.
+    withhold_remote_kinds(&state, remote, false, &mut delta);
     let waited = cursor.is_some() && delta.is_empty() && !request.wait.is_zero();
     if waited {
         let until = tokio::time::sleep(request.wait);
@@ -1074,9 +1129,11 @@ pub(crate) async fn channel_poll(
                 () = state.stopping() => true,
             };
             let next = scope_poll_delta(&state, scope, hub.delta(cursor, &topics, &seen)).await;
-            let Ok(next) = scope_checkout_delta(&state, scoped, remote, false, next).await else {
+            let Ok(mut next) = scope_checkout_delta(&state, scoped, remote, false, next).await
+            else {
                 return stale();
             };
+            withhold_remote_kinds(&state, remote, false, &mut next);
             delta = next;
             if done
                 || !(wants_scoped_latest || wants_private_events || scoped.is_some())
