@@ -13,6 +13,7 @@ import {
   linkedGitConnections,
   profileFromTags,
   readTicketProfile,
+  requireLookup,
   resolveConfiguredDevelopmentStrategy,
   strategyCliCandidates,
   withCiFirstRecovery,
@@ -429,10 +430,9 @@ test('HS2-E5EX0M a machine-wide provider the gate cannot list does not hide the 
     const bin = join(dir, 'bin');
     mkdirSync(bin);
     const fake = join(bin, 'hotsheet-cli');
-    const listed = JSON.stringify([
-      { slug: 'HS2-AAAAAA', connection_id: 'git', native_id: 'A', qualified_id: 'git:A', claimed_by: null, tags: [] },
-    ]);
-    const detail = JSON.stringify({ slug: 'HS2-AAAAAA', tags: ['tier:T0'] });
+    const detail = JSON.stringify({
+      slug: 'HS2-AAAAAA', connection_id: 'git', native_id: 'A', qualified_id: 'git:A', tags: ['tier:T0'],
+    });
     const providers = JSON.stringify([
       { connection_id: 'other-credentialed', provider: 'git', locator: join(dir, 'unavailable.hs2') },
       { connection_id: 'git', provider: 'git', locator: join(dir, 'other.hs2') },
@@ -443,10 +443,9 @@ test('HS2-E5EX0M a machine-wide provider the gate cannot list does not hide the 
         '#!/bin/sh',
         'case "$1" in',
         "  providers) printf %s '" + providers + "' ;;",
-        '  provider-ls) if [ "$2" = git ]; then printf %s \'' +
-          listed +
+        '  provider-get) if [ "$2" = git ]; then printf %s \'' +
+          detail +
           '\'; else echo "credential store unavailable" >&2; exit 1; fi ;;',
-        "  provider-get) printf %s '" + detail + "' ;;",
         '  *) exit 2 ;;',
         'esac',
         '',
@@ -467,7 +466,12 @@ test('HS2-E5EX0M a machine-wide provider the gate cannot list does not hide the 
 });
 
 /** HS2-EBZ0CS: a fake hotsheet-cli on PATH that records each call and the secrets mode it ran with. */
-function recordingCli(dir, connections, listed, legacyCli) {
+// HS2-QP65TN: `tickets` are the provider records `provider-get <connection> <slug>` returns; any other
+// pair answers the real CLI's not-found error. `failing` maps a connection to the stderr every
+// lookup against it fails with ('@overflow' instead prints more stdout than the gate's buffer: a
+// genuine ENOBUFS). `provider-ls` prints more than the 64 MiB buffer, as the full listing of a large
+// store does, so any regression to listing the store overflows.
+function recordingCli(dir, connections, tickets, { legacyCli = false, failing = {} } = {}) {
   const bin = join(dir, 'bin');
   mkdirSync(bin, { recursive: true });
   const log = join(dir, 'calls.log');
@@ -475,6 +479,21 @@ function recordingCli(dir, connections, listed, legacyCli) {
   const legacyProviderGuard = legacyCli
     ? `if [ "$2" = --linked ]; then echo "unexpected argument '--linked'" >&2; exit 2; fi; `
     : '';
+  const overflow = 'head -c 67108865 /dev/zero | tr "\\000" x';
+  const locatorOf = new Map(connections.map((connection) => [connection.connection_id, connection.locator]));
+  const getFailure = Object.entries(failing).map(([connection, stderr]) =>
+    stderr === '@overflow'
+      ? `    if [ "$2" = '${connection}' ]; then ${overflow}; exit 0; fi`
+      : `    if [ "$2" = '${connection}' ]; then echo '${stderr}' >&2; exit 1; fi`,
+  );
+  const lsFailure = Object.entries(failing).map(
+    ([connection, stderr]) => `    if [ "$4" = '${locatorOf.get(connection)}' ]; then echo '${stderr}' >&2; exit 1; fi`,
+  );
+  const claimedIn = (locator) =>
+    tickets
+      .filter((ticket) => ticket.claimed_by && locatorOf.get(ticket.connection_id) === locator)
+      .map((ticket) => ` ● ${ticket.slug}   started      Synthetic claimed ticket`)
+      .join('\n');
   writeFileSync(
     fake,
     [
@@ -482,8 +501,18 @@ function recordingCli(dir, connections, listed, legacyCli) {
       `printf '%s|%s\\n' "\${HOTSHEET_NATIVE_SECRETS:-unset}" "$*" >> '${log}'`,
       'case "$1" in',
       `  providers) ${legacyProviderGuard}printf %s '${JSON.stringify(connections)}' ;;`,
-      `  provider-ls) printf %s '${JSON.stringify(listed)}' ;;`,
-      `  provider-get) printf %s '${JSON.stringify({ slug: 'HS2-AAAAAA', tags: ['tier:T0'] })}' ;;`,
+      `  provider-ls) ${overflow} ;;`,
+      '  provider-get)',
+      ...getFailure,
+      '    case "$2:$3" in',
+      ...tickets.map((ticket) => `      '${ticket.connection_id}:${ticket.slug}') printf %s '${JSON.stringify(ticket)}' ;;`),
+      `      *) echo "Error: ticket '$3' was not found in provider connection '$2'" >&2; exit 1 ;;`,
+      '    esac ;;',
+      '  ls)',
+      ...lsFailure,
+      '    case "$4" in',
+      ...[...new Set(locatorOf.values())].map((locator) => `      '${locator}') printf '%s\\n' '${claimedIn(locator)}' ;;`),
+      '    esac ;;',
       '  *) exit 2 ;;',
       'esac',
       '',
@@ -493,7 +522,37 @@ function recordingCli(dir, connections, listed, legacyCli) {
   return { bin, calls: () => readFileSync(log, 'utf8').trim().split('\n') };
 }
 
-function syntheticCheckout(dir, link) {
+const syntheticTicket = (connection_id, slug, tags, claimed_by = null) => ({
+  slug,
+  tags,
+  claimed_by,
+  connection_id,
+  native_id: `N-${slug}`,
+  qualified_id: `${connection_id}:N-${slug}`,
+});
+
+/** HS2-QP65TN: a synthetic checkout linked to one external store, with the fake CLI first on PATH. */
+function withFakeCli(t, { connections, tickets, failing, subject = 'HS2-AAAAAA Synthetic change', worker }) {
+  const dir = mkdtempSync(join(tmpdir(), 'hs2-qp65tn-'));
+  const saved = { PATH: process.env.PATH, HOTSHEET_WORKER_ID: process.env.HOTSHEET_WORKER_ID };
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const store = join(dir, 'project.hs2');
+  mkdirSync(store);
+  const repo = syntheticCheckout(dir, (root) => writeFileSync(join(root, '.hotsheet2/store'), `${store}\n`), subject);
+  const linked = connections.map((connection) => ({ ...connection, locator: connection.locator ?? store }));
+  const fake = recordingCli(dir, linked, tickets, { failing });
+  process.env.PATH = `${fake.bin}:${saved.PATH}`;
+  if (worker === undefined) delete process.env.HOTSHEET_WORKER_ID;
+  else process.env.HOTSHEET_WORKER_ID = worker;
+  return { repo, calls: fake.calls };
+}
+
+function syntheticCheckout(dir, link, subject = 'HS2-AAAAAA Synthetic change') {
   const repo = join(dir, 'repo');
   mkdirSync(join(repo, '.hotsheet2'), { recursive: true });
   link(repo);
@@ -509,7 +568,7 @@ function syntheticCheckout(dir, link) {
     '-q',
     '--allow-empty',
     '-m',
-    'HS2-AAAAAA Synthetic change',
+    subject,
   );
   return repo;
 }
@@ -538,17 +597,8 @@ for (const layout of ['in-tree store', 'external store locator'])
           { connection_id: 'other-git', provider: 'git', locator: join(dir, 'other.hs2') },
           { connection_id: 'linked-git', provider: 'git', locator: store },
         ],
-        [
-          {
-            slug: 'HS2-AAAAAA',
-            connection_id: 'linked-git',
-            native_id: 'A',
-            qualified_id: 'linked-git:A',
-            claimed_by: null,
-            tags: [],
-          },
-        ],
-        legacyCli,
+        [syntheticTicket('linked-git', 'HS2-AAAAAA', ['tier:T0'])],
+        { legacyCli },
       );
       process.env.PATH = `${fake.bin}:${savedPath}`;
       delete process.env.HOTSHEET_WORKER_ID;
@@ -562,8 +612,11 @@ for (const layout of ['in-tree store', 'external store locator'])
         legacyCli ? ['deny|providers --linked --json', 'deny|providers --json'] : ['deny|providers --linked --json'],
       );
       for (const call of calls) assert.match(call, /^deny\|/, `hotsheet-cli ran without NATIVE_SECRETS=deny: ${call}`);
-      const listed = calls.filter((call) => call.startsWith('deny|provider-ls '));
-      assert.deepEqual(listed, ['deny|provider-ls linked-git'], 'provider-ls ran only for the linked Git store');
+      assert.deepEqual(
+        calls.filter((call) => call.startsWith('deny|provider-')),
+        ['deny|provider-get linked-git HS2-AAAAAA'],
+        'only the subject slug was looked up, only in the linked Git store, and the store was never listed (HS2-QP65TN)',
+      );
       assert.ok(!calls.some((call) => call.includes('github-other-project')), 'no credentialed provider was called');
     } finally {
       process.env.PATH = savedPath;
@@ -583,6 +636,79 @@ test('HS2-EBZ0CS never lists a non-Git connection, even when no Git connection n
   ];
   assert.deepEqual(linkedGitConnections(connections, ['/synthetic/linked']), ['git-c']);
   assert.deepEqual(linkedGitConnections(connections.slice(0, 2), ['/synthetic/linked']), []);
+});
+
+test('HS2-QP65TN a store too large to list still yields the ticket profile by targeted lookup', ROOT_TEST_OPTIONS, (t) => {
+  // Synthetic: the linked store's full listing exceeds the 64 MiB buffer; slug lookups stay small.
+  const tickets = [
+    syntheticTicket('linked-git', 'HS2-AAAAAA', ['tier:T2', 'testing:browser']),
+    syntheticTicket('linked-git', 'HS2-BBBBBB', ['tier:T0'], 'synthetic-worker'),
+    syntheticTicket('linked-git', 'HS2-CCCCCC', ['tier:T1'], 'other-worker'),
+  ];
+  const connections = [{ connection_id: 'linked-git', provider: 'git' }];
+
+  const subject = withFakeCli(t, { connections, tickets });
+  const fromSubject = readTicketProfile(subject.repo);
+  assert.equal(fromSubject.tier, 'T2');
+  assert.equal(fromSubject.browser, true);
+  assert.equal(fromSubject.ticket, 'linked-git:N-HS2-AAAAAA');
+  assert.match(fromSubject.reason, /HEAD commit subject; tier from tier:T2/);
+  const explicit = readTicketProfile(subject.repo, { ticket: 'HS2-BBBBBB' });
+  assert.equal(explicit.tier, 'T0');
+  assert.match(explicit.reason, /explicit --ticket/);
+  assert.ok(!subject.calls().some((call) => call.includes('provider-ls')), 'the store was never listed');
+
+  const claims = withFakeCli(t, {
+    connections, tickets, subject: 'Synthetic change without a slug', worker: 'synthetic-worker',
+  });
+  const fromClaim = readTicketProfile(claims.repo);
+  assert.equal(fromClaim.tier, 'T0');
+  assert.match(fromClaim.reason, /worker live claim/);
+  const lookups = claims.calls().filter((call) => /\|(ls|provider-)/.test(call));
+  assert.deepEqual(
+    lookups.map((call) => call.split('|')[1].split(' ').slice(0, 3).join(' ')),
+    ['ls --claimed -C', 'provider-get linked-git HS2-BBBBBB', 'provider-get linked-git HS2-CCCCCC'],
+  );
+});
+
+test('HS2-QP65TN a failed ticket lookup stops the gate instead of defaulting to T1', ROOT_TEST_OPTIONS, (t) => {
+  const connections = [{ connection_id: 'linked-git', provider: 'git' }];
+  const tickets = [syntheticTicket('linked-git', 'HS2-AAAAAA', ['tier:T2'], 'synthetic-worker')];
+  const overflow = withFakeCli(t, { connections, tickets, failing: { 'linked-git': '@overflow' } });
+  assert.throws(
+    () => readTicketProfile(overflow.repo, { ticket: 'HS2-AAAAAA' }),
+    /HS2-QP65TN: ticket lookup for HS2-AAAAAA failed.*linked-git: .*ENOBUFS/s,
+  );
+  const broken = withFakeCli(t, {
+    connections, tickets, failing: { 'linked-git': 'synthetic store lock timeout' },
+    subject: 'Synthetic change without a slug', worker: 'synthetic-worker',
+  });
+  assert.throws(
+    () => readTicketProfile(broken.repo),
+    /ticket lookup for claims of synthetic-worker failed.*synthetic store lock timeout/s,
+  );
+  assert.throws(() => readTicketProfile(broken.repo, { ticket: 'HS2-AAAAAA' }), /synthetic store lock timeout/);
+});
+
+test('HS2-QP65TN only a not-found answer is an absent ticket', ROOT_TEST_OPTIONS, (t) => {
+  const connections = [{ connection_id: 'linked-git', provider: 'git' }];
+  const missing = withFakeCli(t, { connections, tickets: [], subject: 'HS2-ZZZZZZ Synthetic change elsewhere' });
+  const profile = readTicketProfile(missing.repo);
+  assert.equal(profile.tier, 'T1');
+  assert.match(profile.reason, /commit subject resolved 0 tickets; default profile/);
+  assert.throws(() => readTicketProfile(missing.repo, { ticket: 'HS2-ZZZZZZ' }), /resolved to 0 provider tickets/);
+
+  const warnings = [];
+  const warn = (line) => warnings.push(line);
+  const found = [syntheticTicket('a', 'HS2-AAAAAA', [])];
+  assert.deepEqual(requireLookup({ tickets: found, failures: [] }, 'HS2-AAAAAA', warn), found);
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(requireLookup({ tickets: found, failures: ['b: synthetic failure'] }, 'HS2-AAAAAA', warn), found);
+  assert.match(warnings[0], /warning \(HS2-QP65TN\).*b: synthetic failure/);
+  assert.throws(
+    () => requireLookup({ tickets: [], failures: ['b: synthetic failure'] }, 'HS2-AAAAAA', warn),
+    /HS2-QP65TN: ticket lookup for HS2-AAAAAA failed.*b: synthetic failure/,
+  );
 });
 
 test('HS2-Y183ZJ strategy resolution tries the newest CLI first and fails plainly when none can resolve it', ROOT_TEST_OPTIONS, (t) => {

@@ -515,10 +515,18 @@ non-floor stages exist; conflicting tier tags fail the plan. `--tier` remains a
 headless override for an explicit analyzed or diagnostic run. HS2-EJ8JTG owns
 the corresponding worker and policy wording.
 
-The slug and claim lookups list only the local Git stores this checkout links
+The slug and claim lookups query only the local Git stores this checkout links
 (`.hotsheet2/store`, a directory or a locator file), falling back to other local
 Git connections but never to a GitHub, GitLab, or Jira connection, even though
-provider configuration is machine-wide. Every `hotsheet-cli` call the gate and
+provider configuration is machine-wide. They never list a whole store: a slug
+resolves through one `provider-get <connection> <slug>` per linked connection,
+and a worker's claim through `ls --claimed` plus `provider-get` for each claimed
+row. A full listing of a store with about 7.5k tickets exceeded the gate's
+subprocess buffer (HS2-QP65TN). Only a "not found" answer counts as an absent
+ticket. Any other lookup failure (an overflowed buffer, a timeout, a locked or
+unreadable store) stops the plan with the connection and error named. If another
+linked connection still found the ticket, the failure is printed as a warning
+instead. A failed lookup never silently becomes the default T1 profile. Every `hotsheet-cli` call the gate and
 `scripts/push.sh` make for this runs with `HOTSHEET_NATIVE_SECRETS=deny` and a
 30-second timeout, so finding a ticket never reads the OS keychain or waits on a
 network provider (HS2-EBZ0CS). A configured development strategy is resolved by

@@ -467,18 +467,86 @@ export function linkedGitConnections(connections, stores) {
   return (linked.length ? linked : git).map((connection) => connection.connection_id);
 }
 
+const notFoundPattern = /was not found in provider connection/u;
+const cliFailure = (connection, error) =>
+  `${connection}: ${error.stderr?.toString().trim() || error.message || String(error)}`;
+
+/**
+ * HS2-QP65TN: resolve a slug with one bounded `provider-get` per linked Git connection. The Git
+ * provider accepts a slug as the native id, so the gate never lists the whole store (a 7.5k-ticket
+ * listing overflowed the child-process buffer). Only "not found" means absent; any other failure is
+ * returned so the caller can report it.
+ */
+export function lookupTicketsBySlug(connections, slugs, run) {
+  const tickets = [];
+  const failures = [];
+  for (const connection of connections)
+    for (const slug of slugs) {
+      try {
+        tickets.push(JSON.parse(run('provider-get', connection, slug)));
+      } catch (error) {
+        if (!notFoundPattern.test(error.stderr?.toString() ?? '')) failures.push(cliFailure(connection, error));
+      }
+    }
+  return { tickets, failures };
+}
+
+const listedSlugPattern = /^\W*([A-Z][A-Z0-9]*-[A-Z0-9]+)\b/u;
+
+/**
+ * HS2-QP65TN: a worker's live-claim candidates come from `ls --claimed` (a handful of rows), each
+ * confirmed with `provider-get` so the claim holder is read from the provider record.
+ */
+export function lookupClaimedTickets(connections, locators, workerId, run) {
+  const tickets = [];
+  const failures = [];
+  for (const connection of connections) {
+    let listing;
+    try {
+      listing = run('ls', '--claimed', '-C', locators.get(connection));
+    } catch (error) {
+      failures.push(cliFailure(connection, error));
+      continue;
+    }
+    const slugs = [...new Set(listing.split('\n').flatMap((line) => line.match(listedSlugPattern)?.slice(1) ?? []))];
+    const found = lookupTicketsBySlug([connection], slugs, run);
+    tickets.push(...found.tickets.filter((ticket) => ticket.claimed_by === workerId));
+    failures.push(...found.failures);
+  }
+  return { tickets, failures };
+}
+
+/**
+ * HS2-QP65TN: a lookup failure is never a silent default profile. When another linked connection
+ * still found the ticket the failure is a visible warning (HS2-E5EX0M); otherwise the gate stops.
+ */
+export function requireLookup({ tickets, failures }, what, warn = (line) => process.stderr.write(`${line}\n`)) {
+  if (!failures.length) return tickets;
+  const detail = failures.join('; ');
+  if (!tickets.length)
+    throw new Error(
+      `HS2-QP65TN: ticket lookup for ${what} failed, so the gate cannot read its risk profile: ${detail}`,
+    );
+  warn(`warning (HS2-QP65TN): ticket lookup for ${what} skipped connections that failed: ${detail}`);
+  return tickets;
+}
+
 export function readTicketProfile(
   repo,
   {
-    ticket: explicit, workerId = process.env.HOTSHEET_WORKER_ID, dirty = false,
-    observeBreaker = true, persistBreaker = true,
+    ticket: explicit,
+    workerId = process.env.HOTSHEET_WORKER_ID,
+    dirty = false,
+    observeBreaker = true,
+    persistBreaker = true,
   } = {},
 ) {
   const project = projectTicketRoot(repo);
   const selected = (profile) => {
     const settings = projectSettings(repo);
     return resolveConfiguredDevelopmentStrategy(repo, profile, settings, undefined, undefined, {
-      observeBreaker, persistBreaker,
+      observeBreaker,
+      persistBreaker,
     });
   };
   if (!existsSync(join(project, '.hotsheet2/store'))) {
@@ -512,22 +580,22 @@ export function readTicketProfile(
     descriptors = JSON.parse(run('providers', '--json'));
   }
   const connections = linkedGitConnections(descriptors, linkedStores(project));
-  // A Git store that cannot be listed cannot hold this checkout's ticket; skip it (HS2-E5EX0M).
-  const tickets = connections.flatMap((connection) => {
-    try {
-      return JSON.parse(run('provider-ls', connection));
-    } catch {
-      return [];
-    }
-  });
+  const locators = new Map(descriptors.map((descriptor) => [descriptor.connection_id, descriptor.locator]));
   const subject = execFileSync('git', ['log', '-1', '--format=%s'], {
     cwd: repo,
     env: withoutGitRepositoryEnv(process.env),
     encoding: 'utf8',
   }).trim();
+  // HS2-QP65TN: look up only the tickets this gate can choose; never list the whole store.
+  const subjectSlugs = dirty ? [] : [...new Set(subject.match(slugPattern) ?? [])];
+  let candidates = { tickets: [], failures: [] };
+  if (explicit) candidates = lookupTicketsBySlug(connections, [explicit], run);
+  else if (subjectSlugs.length === 1) candidates = lookupTicketsBySlug(connections, subjectSlugs, run);
+  else if (!subjectSlugs.length && workerId) candidates = lookupClaimedTickets(connections, locators, workerId, run);
+  const tickets = requireLookup(candidates, explicit ?? subjectSlugs[0] ?? `claims of ${workerId}`);
   const chosen = chooseTicket({ explicit, subject, dirty, workerId, tickets });
   if (!chosen.ticket) return selected(defaultProfile(chosen.reason));
-  const ticket = JSON.parse(run('provider-get', chosen.ticket.connection_id, chosen.ticket.native_id));
+  const ticket = chosen.ticket;
   const profile = profileFromTags(ticket);
   return selected({ ...profile, reason: `${chosen.reason}; ${profile.reason}` });
 }
