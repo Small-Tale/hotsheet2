@@ -12,7 +12,7 @@ import WebSocket from 'ws';
 
 import { withoutGitRepositoryEnv } from '../scripts/repository-env.mjs';
 import { assertFixtureCli, assertFixtureServer } from '../scripts/test-fixture-capabilities.mjs';
-import { defined } from '../src/test-defined';
+import { defined } from '../src/test-defined.ts';
 
 const execute = promisify(execFile);
 const fixtureCleanup = { recursive: true, force: true, maxRetries: 5, retryDelay: 50 } as const;
