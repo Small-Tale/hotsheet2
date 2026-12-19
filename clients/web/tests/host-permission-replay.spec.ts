@@ -151,3 +151,83 @@ test('HS2-5K3XFW replays the checkout permission prompt while hidden and refresh
     await Promise.all(requests);
   }
 });
+
+test('HS2-5Z8HY5 a machine-scope permission alias reaches the open project only over the host channel', async ({
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const app = await desktopApp(context, baseURL!);
+  const { server } = app;
+  const requests: Promise<unknown>[] = [];
+  try {
+    const page = await app.launch();
+    const prefix = `/__hotsheet/project-api/${server.checkoutId}`;
+    const wire = new URL('/rt/host/ws', server.url);
+    wire.protocol = 'ws:';
+    wire.searchParams.set('secret', server.secret);
+    wire.searchParams.set('checkout', server.checkoutId);
+    let welcomes = 0;
+    const machine: Array<{ kind: string; store: string }> = [];
+    // The legacy change stream answers its handshake and then holds every later read: only the
+    // host channel can deliver the permission events.
+    await page.route(`**${prefix}/ws/poll*`, async (route) => {
+      if (!new URL(route.request().url()).searchParams.has('since'))
+        await route.fulfill({ json: { cursor: 0, events: [], overflow: false } });
+    });
+    await page.routeWebSocket(
+      (url) => url.pathname === `${prefix}/rt/host/ws`,
+      (browser) => {
+        const upstream = openUpstreamSocket(browser, wire);
+        if (!upstream) return;
+        const ready = new Promise<void>((resolve) => {
+          upstream.once('open', resolve);
+          upstream.once('close', resolve);
+        });
+        browser.onMessage(async (message) => {
+          await ready;
+          if (upstream.readyState === WebSocket.OPEN) upstream.send(message);
+        });
+        upstream.on('message', (message: Buffer, binary) => {
+          if (binary) return;
+          const frame = JSON.parse(message.toString('utf8')) as {
+            type: string;
+            topic?: string;
+            data?: { kind: string; store: string };
+          };
+          if (frame.type === 'welcome') welcomes++;
+          if (frame.topic === 'machine_permissions' && frame.data) machine.push(frame.data);
+          browser.send(message.toString('utf8'));
+        });
+      },
+    );
+    await waitForStartScreen(page);
+    await startScreenOpenProject(page).click();
+    await page.getByRole('button', { name: 'Local Project' }).click();
+    await page.getByRole('button', { name: 'Open Project', exact: true }).last().click();
+    await expect.poll(() => welcomes).toBe(1);
+
+    const action = 'echo synthetic machine-scope prompt';
+    const answer = server.request<{ decision: string }>('/permissions/ask', 'POST', {
+      project: 'unregistered:/synthetic/outside-every-checkout',
+      connection: '',
+      tool: 'Bash',
+      action,
+    });
+    requests.push(answer.catch(() => undefined));
+    await expect
+      .poll(() => machine.filter((event) => event.kind === 'permission_asked').map((event) => event.store))
+      .toEqual(['unregistered:/synthetic/outside-every-checkout']);
+    const popup = page.locator('[data-component="permission-request-popup"]');
+    await expect(popup).toContainText(action);
+    await expect(popup).toContainText('This machine');
+    await popup.getByRole('button', { name: 'Deny', exact: true }).click();
+    expect(await answer).toEqual({ decision: 'deny' });
+    await expect(popup).toHaveCount(0);
+    await expect.poll(() => machine.some((event) => event.kind === 'permission_resolved')).toBe(true);
+  } finally {
+    await context.unrouteAll({ behavior: 'ignoreErrors' });
+    await app.stop();
+    await Promise.all(requests);
+  }
+});

@@ -1,6 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -156,6 +156,8 @@ arrival order converges. The rules below cover the consumers that are not plain 
    - It drops turn output that arrives after the turn's `done`.
    - Latest-value delivery would therefore lose transcript text, and two channels would reorder rows.
    - Their host-channel neighbours `live_state` and `mcp_presence` stay latest-value: `live_state` applies only a newer `epoch_ms` and revision.
+   - The browser takes both kinds only from its project's host channel (HS2-5Z8HY5, "Host
+     conversation and machine permissions" below), never also from the legacy change stream.
    - A failed turn's `done` carries its typed `provider_limit` (HS2-E0QB55). A client watching the
      first turn of a new default chat or Drive chat claims a `done` whose limit was
      `refused_before_execution` before it lands as a failure, and moves the turn to the next
@@ -184,6 +186,48 @@ arrival order converges. The rules below cover the consumers that are not plain 
 The pairs above are pinned in both orders by
 `clients/web/src/features/runtime-split-controllers.test.ts # HS2-SX3DDS` and
 `clients/web/src/pending-activities.test.ts`.
+
+### Host conversation and machine permissions (HS2-5Z8HY5)
+
+The browser applies `turn_event`, `activity` and every permission event from its project's host
+channel. Each project's host socket carries all of them in one sequence, in the server's publish
+order.
+
+- **Conversation.** The project follows `store:*` on the host channel. Each mirrored `turn_event`
+  or `activity` is applied alone, in channel order, through the same handler the legacy stream used.
+  A conversation still drops output that arrives after its turn's `done`.
+  - _Replay guard._ The mirrored payload also names the change ring's `epoch` (the one `/ws/sync`
+    and `/ws/poll` report). The turn replay guard therefore keys an event by the same server run,
+    store and change cursor whichever transport or open project delivered it.
+  - _Switch._ The host channel takes over from its first `welcome` or poll reply. From then on the
+    legacy stream's copies of these kinds are ignored, so the two transports never interleave.
+  - _Fallback._ A host channel that was never reached, or a server that speaks another protocol,
+    leaves them on the legacy stream.
+  - _Recovery._ A reconnect resumes from the channel cursor, so the server resends what was missed.
+    A `reset` re-reads the project's drive connections, the same reconcile a legacy overflow uses.
+- **Machine-wide permissions.** A verified checkout's host connection can follow the advertised
+  must-deliver topic `machine_permissions`.
+  - _Payload._ Every permission event, as `{kind, id, cursor, store, message?}`. `store` is the
+    request's permission identity (a machine alias, an ambiguous alias or `checkout:<id>`); the
+    `message` carries only a known decision.
+  - _Routing._ The browser routes nudges the way it routed legacy events. Machine-scope, ambiguous
+    and unowned identities (a checkout that is not open here) go to this machine's scope
+    (HS2-VA5MGY). An exact open owner's event applies once, in that owner's project, because the
+    owner's exact `permissions` nudge (§40.10) shares its change cursor.
+  - _Switch._ Once the host advertises the topic, the legacy stream's permission events are ignored.
+    A server that does not advertise it keeps the legacy routing.
+  - _Audience._ The scope matches the exact topic: a registered checkout, a remote session rechecked
+    before delivery, and a certificate that may read. Unscoped, wildcard and unregistered followers
+    get nothing.
+  - _Dashboard._ Each ask still refreshes the terminal dashboard (HS2-XYSXVT).
+- **Kept for HS2-44YMZ1.** The server still sends these kinds on `/ws/sync` and `/ws/poll` until that
+  ticket removes them.
+- **Tests.** `crates/hotsheet-server/tests/realtime.rs # hs2_5z8hy5_host_orders_conversation_and_machine_permissions_together`
+  is the real-stream order witness. Turn output, a machine-scope ask, activity, the answer, `done` and
+  late output arrive in native ring order. They are resent in that order after a reconnect and over
+  the long poll. Client: `realtime-channel.test.ts # HS2-5Z8HY5` and
+  `features/runtime-split-controllers.test.ts # HS2-5Z8HY5`. Browser:
+  `clients/web/tests/host-permission-replay.spec.ts # HS2-5Z8HY5`.
 
 The host also publishes remote-change connection health on the latest-value topic
 `remote-change-health` (HS2-6269XG). Each event is the full authenticated
@@ -236,7 +280,8 @@ two event sources.
   - A kind the table does not name goes to the `tickets` channel as must-deliver, so a new kind is
     never coalesced by accident.
 - **Payload:** the event's JSON as `/ws/sync` sends it, including the ring's `cursor`, so a
-  consumer can be moved over unchanged.
+  consumer can be moved over unchanged. A `turn_event` or `activity` also names the ring's `epoch`
+  (HS2-5Z8HY5).
 
 The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced long polls
 (stage 3) follow. The orchestration timeline is the first long poll replaced (§40.12), and the run events follow (§40.13). `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
@@ -344,9 +389,9 @@ invalidates the remembered answers for that checkout.
 
 Older peers and interruptions keep the existing change stream. When both transports deliver the
 same scoped event, the owning project applies it once using the shared change cursor. On a channel
-reset it refreshes the permission, rules and terminal projections. Machine-scope and ambiguous
-legacy identities still use their existing routing through the change stream. Live-agent telemetry
-and older endpoint retirement remain separate stages.
+reset it refreshes the permission, rules and terminal projections. Machine-scope, ambiguous and
+unowned identities arrive on the host channel's `machine_permissions` topic (HS2-5Z8HY5, §40.8).
+Retiring the older endpoints is HS2-44YMZ1.
 
 ### Visible local Stats live state (HS2-5K3XFW)
 
@@ -355,8 +400,9 @@ in the selected scope, with one interest for a shared store. Hiding the page, le
 changing its scope releases the affected topics. Reopening receives current retained snapshots.
 The existing live-state cache validates server epoch and revision across both transports, and
 older peers keep the project change stream and its existing resync read. Stats adds no timed reads.
-The sidebar and standby still use their existing projection. Remote Stats scope and the ordered
-`turn_event` and `activity` consumers remain separate migration stages.
+The sidebar and standby still use their existing projection. Remote Stats scope remains a separate
+migration stage; the ordered `turn_event` and `activity` consumers moved to the host channel in
+HS2-5Z8HY5 (§40.8).
 
 ### Visible local Stats host health (HS2-5K3XFW)
 
@@ -364,7 +410,7 @@ While the document shows Stats, This Mac follows the exact `host_health_snapshot
 topic on the local host channel. The host publishes the same complete `HostHealthSnapshot` as
 `GET /host-health` when the sampler emits a change or an explicit disk choice changes the snapshot.
 The sampler keeps its existing cadence. One retained value covers any updates missed before a
-subscription. Ordered turn and activity events stay on their existing paths.
+subscription.
 
 Both host transports advertise the topic only for an authenticated, registered checkout. Exact
 subscriptions recheck that checkout before delivery, and wildcard or unscoped subscribers receive

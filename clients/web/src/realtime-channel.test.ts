@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { followHostConversation, isHostConversationKind, parseHostConversationEvent } from './host-conversation';
 import { followHostPermissions } from './host-permissions';
 import {
   RealtimeChannel,
@@ -569,5 +570,196 @@ describe('RealtimeChannel (HS2-78H260)', () => {
     pollAt(3).reject(new RealtimeIncompatibleError('409'));
     await tick();
     expect(channel.status).toBe('incompatible');
+  });
+});
+
+describe('host conversation stream (HS2-5Z8HY5)', () => {
+  const turn = (cursor: number, type: string, content?: string) => ({
+    kind: 'turn_event',
+    store: 'S1',
+    id: 'chat-1',
+    slug: 'fake',
+    cursor,
+    turn: { connection_id: 'chat-1', turn_id: 't1', event: { type, ...(content ? { content } : {}) } },
+  });
+  const activity = (cursor: number) => ({
+    kind: 'activity',
+    store: 'S1',
+    id: 'act-1',
+    slug: '',
+    cursor,
+    activity: { id: 'act-1', session: 'chat-1' },
+  });
+
+  it('hands over each conversation event alone, in sequence order, and resends after a reconnect', async () => {
+    const witness = harness();
+    const applied: unknown[] = [];
+    let resets = 0;
+    const conversation = followHostConversation(
+      witness.channel,
+      (response) => applied.push(response),
+      () => resets++,
+    );
+    // Until the host channel is reached, the legacy stream keeps the conversation kinds.
+    expect(conversation.owns()).toBe(false);
+    const first = witness.socketAt(0);
+    first.open();
+    expect(first.sent).toEqual([{ type: 'hello', protocol: 1, topics: ['store:*'], resume: null, seen: {} }]);
+    first.receive(welcome());
+    expect(conversation.owns()).toBe(true);
+    const push = (socket: FakeSocket, seq: number, data: unknown) => {
+      socket.receive({ type: 'event', topic: 'store:S1', seq, data });
+    };
+    push(first, 1, turn(10, 'output', 'one'));
+    // Other host kinds on the same topic, and malformed frames, are not conversation events.
+    push(first, 2, { kind: 'announce', store: 'S1', id: '', slug: '', cursor: 11 });
+    push(first, 3, { ...turn(12, 'output'), turn: undefined });
+    push(first, 4, { ...activity(13), cursor: 0 });
+    push(first, 5, activity(14));
+    first.drop();
+    await tick();
+    // A dropped connection keeps the host channel in charge: the resend covers the gap.
+    expect(conversation.owns()).toBe(true);
+    await witness.releaseDelay();
+
+    const resumed = witness.socketAt(1);
+    resumed.open();
+    expect(resumed.sent[0]).toMatchObject({ resume: { epoch: 'E1', after: 5 }, topics: ['store:*'] });
+    resumed.receive(welcome(7));
+    // The server resends from the cursor: a repeat is dropped, the missed events arrive in order.
+    push(resumed, 5, activity(14));
+    push(resumed, 6, turn(15, 'done'));
+    push(resumed, 7, turn(16, 'output', 'after done'));
+    // A server that names its change ring's epoch keys the event by it.
+    push(resumed, 8, { ...turn(17, 'output', 'ring'), epoch: 'RING1' });
+    expect(applied).toEqual([
+      { cursor: 10, epoch: 'rt:E1', events: [turn(10, 'output', 'one')], overflow: false },
+      { cursor: 14, epoch: 'rt:E1', events: [activity(14)], overflow: false },
+      { cursor: 15, epoch: 'rt:E1', events: [turn(15, 'done')], overflow: false },
+      { cursor: 16, epoch: 'rt:E1', events: [turn(16, 'output', 'after done')], overflow: false },
+      { cursor: 17, epoch: 'RING1', events: [{ ...turn(17, 'output', 'ring'), epoch: 'RING1' }], overflow: false },
+    ]);
+    expect(resets).toBe(0);
+    resumed.receive({ type: 'reset', epoch: 'E2', seq: 0 });
+    expect(resets).toBe(1);
+    conversation.stop();
+    expect(resumed.closed).toBe(true);
+  });
+
+  it('gives the conversation kinds back to the legacy stream on an incompatible server', async () => {
+    const witness = harness();
+    const conversation = followHostConversation(
+      witness.channel,
+      () => undefined,
+      () => undefined,
+    );
+    witness.socketAt(0).open();
+    witness.socketAt(0).receive(welcome());
+    expect(conversation.owns()).toBe(true);
+    witness.socketAt(0).receive({ type: 'incompatible', protocol: 2 });
+    await tick();
+    expect(witness.channel.status).toBe('incompatible');
+    expect(conversation.owns()).toBe(false);
+    conversation.stop();
+  });
+
+  it('accepts only well-formed conversation kinds', () => {
+    expect(isHostConversationKind('turn_event')).toBe(true);
+    expect(isHostConversationKind('activity')).toBe(true);
+    expect(isHostConversationKind('permission_asked')).toBe(false);
+    expect(parseHostConversationEvent(turn(1, 'output', 'x'))).toEqual(turn(1, 'output', 'x'));
+    expect(parseHostConversationEvent(activity(2))).toEqual(activity(2));
+    for (const malformed of [
+      null,
+      { ...turn(1, 'output'), store: 3 },
+      { ...turn(1, 'output'), id: 3 },
+      { ...turn(1, 'output'), cursor: 1.5 },
+      { ...turn(1, 'output'), turn: { event: 'output' } },
+      { ...activity(2), activity: { id: 4 } },
+      { ...activity(2), kind: 'notification' },
+    ])
+      expect(parseHostConversationEvent(malformed)).toBeUndefined();
+  });
+});
+
+describe('machine-wide permission events (HS2-5Z8HY5)', () => {
+  it('routes every identity once the host advertises it, and keeps the exact owner deduplicated', async () => {
+    const witness = harness();
+    const exact: unknown[] = [];
+    const machine: unknown[] = [];
+    let resyncs = 0;
+    const permissions = followHostPermissions(
+      witness.channel,
+      (nudge) => exact.push(nudge),
+      () => resyncs++,
+      (nudge) => machine.push(nudge),
+    );
+    const socket = witness.socketAt(0);
+    socket.open();
+    expect(socket.sent[0]).toMatchObject({ topics: ['permissions', 'machine_permissions'] });
+    // An older host advertises only the exact topic: the legacy stream keeps routing.
+    socket.receive({ ...welcome(), available_topics: ['permissions'] });
+    expect(permissions.machineSupported()).toBe(false);
+    socket.receive({
+      type: 'event',
+      topic: 'machine_permissions',
+      seq: 1,
+      data: { kind: 'permission_asked', id: '1', cursor: 5, store: 'alias' },
+    });
+    expect(machine).toEqual([]);
+    socket.drop();
+    await tick();
+    await witness.releaseDelay();
+
+    const current = witness.socketAt(1);
+    current.open();
+    current.receive({ ...welcome(1), available_topics: ['permissions', 'machine_permissions'] });
+    expect(permissions.machineSupported()).toBe(true);
+    const asked = { kind: 'permission_asked', id: '7', cursor: 20 };
+    current.receive({ type: 'event', topic: 'permissions', seq: 2, data: asked });
+    current.receive({
+      type: 'event',
+      topic: 'machine_permissions',
+      seq: 3,
+      data: { ...asked, store: 'checkout:a' },
+    });
+    current.receive({
+      type: 'event',
+      topic: 'machine_permissions',
+      seq: 4,
+      data: { kind: 'permission_resolved', id: '8', cursor: 21, store: 'alias', message: 'allow:once' },
+    });
+    // Malformed: no identity, or an unknown kind.
+    current.receive({ type: 'event', topic: 'machine_permissions', seq: 5, data: { ...asked, cursor: 22 } });
+    current.receive({
+      type: 'event',
+      topic: 'machine_permissions',
+      seq: 6,
+      data: { kind: 'notification', id: '9', cursor: 23, store: 'alias' },
+    });
+    expect(exact).toEqual([asked]);
+    expect(machine).toEqual([
+      { ...asked, store: 'checkout:a' },
+      { kind: 'permission_resolved', id: '8', cursor: 21, store: 'alias', message: 'allow:once' },
+    ]);
+    // The exact owner's copy of the same change cursor is already taken.
+    expect(permissions.acceptLegacy({ ...asked, store: 'checkout:a' } as never)).toBe(false);
+    expect(resyncs).toBe(2);
+    permissions.stop();
+    expect(current.closed).toBe(true);
+  });
+
+  it('never claims machine support without a machine handler', () => {
+    const witness = harness();
+    const permissions = followHostPermissions(
+      witness.channel,
+      () => undefined,
+      () => undefined,
+    );
+    witness.socketAt(0).open();
+    witness.socketAt(0).receive({ ...welcome(), available_topics: ['permissions', 'machine_permissions'] });
+    expect(witness.socketAt(0).sent[0]).toMatchObject({ topics: ['permissions'] });
+    expect(permissions.machineSupported()).toBe(false);
+    permissions.stop();
   });
 });

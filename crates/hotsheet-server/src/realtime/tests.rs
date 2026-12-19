@@ -266,3 +266,112 @@ fn hs2_ma5vqa_a_latest_kind_keeps_one_value_per_kind_and_store() {
         "only the ticket change is on the tickets channel"
     );
 }
+
+/// HS2-5Z8HY5: every permission event reaches the private machine topic with its identity, in
+/// publish order; an exact checkout identity also keeps its own topic. Wildcards see neither.
+#[test]
+fn hs2_5z8hy5_every_permission_event_reaches_the_private_machine_topic() {
+    let realtime = Realtime::default();
+    let event = |kind: &str, store: &str, id: &str, message: Option<&str>, cursor: u64| {
+        crate::events::ChangeEvent {
+            live: None,
+            cursor: Some(cursor),
+            store: store.into(),
+            kind: kind.into(),
+            id: id.into(),
+            slug: "Bash".into(),
+            message: message.map(str::to_owned),
+            activity: None,
+            assignment: None,
+            turn: None,
+            milestone: None,
+        }
+    };
+    for (cursor, (kind, store, id, message)) in [
+        ("permission_asked", "synthetic-alias", "7", None),
+        ("permission_asked", "checkout:abc", "8", None),
+        (
+            "permission_resolved",
+            "checkout:abc",
+            "8",
+            Some("allow:once"),
+        ),
+        (
+            "permission_resolved",
+            "synthetic-alias",
+            "7",
+            Some("not a decision"),
+        ),
+        ("permission_rules_changed", "checkout:abc", "", None),
+        // Malformed ids are never mirrored.
+        ("permission_asked", "synthetic-alias", "not-a-number", None),
+        ("permission_rules_changed", "checkout:abc", "9", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        super::mirror::publish(
+            &realtime,
+            &event(kind, store, id, message, cursor as u64 + 1),
+        );
+    }
+    let hub = realtime.hub(ChannelName::Host);
+    let replay = |topics: &Topics| {
+        hub.delta(
+            Some(Cursor {
+                epoch: hub.epoch(),
+                after: 0,
+            }),
+            topics,
+            &Default::default(),
+        )
+    };
+    let machine = replay(
+        &Topics::default().with_private_topic("unused", host_permissions::MACHINE_PRIVATE_TOPIC),
+    );
+    let nudges: Vec<_> = machine
+        .events
+        .iter()
+        .map(|event| {
+            (
+                event.data["kind"].as_str().unwrap(),
+                event.data["store"].as_str().unwrap(),
+                event.data["id"].as_str().unwrap(),
+                event.data["cursor"].as_u64().unwrap(),
+                event.data.get("message").cloned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        nudges,
+        [
+            ("permission_asked", "synthetic-alias", "7", 1, None),
+            ("permission_asked", "checkout:abc", "8", 2, None),
+            (
+                "permission_resolved",
+                "checkout:abc",
+                "8",
+                3,
+                Some(json!("allow:once"))
+            ),
+            ("permission_resolved", "synthetic-alias", "7", 4, None),
+            ("permission_rules_changed", "checkout:abc", "", 5, None),
+        ]
+    );
+    assert!(
+        machine
+            .events
+            .windows(2)
+            .all(|pair| pair[0].seq < pair[1].seq)
+    );
+    let exact =
+        replay(&Topics::default().with_private_topic("unused", &host_permissions::topic("abc")));
+    assert_eq!(exact.events.len(), 3);
+    assert!(
+        exact
+            .events
+            .iter()
+            .all(|event| event.data.get("store").is_none())
+    );
+    assert!(replay(&topics(&["*"])).events.is_empty());
+}

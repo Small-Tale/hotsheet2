@@ -73,6 +73,13 @@ pub(crate) fn store_topic(store: &str) -> String {
 
 /// Publish `event` on its channel.
 pub(crate) fn publish(realtime: &Realtime, event: &ChangeEvent) {
+    publish_from_ring(realtime, event, None);
+}
+
+/// Publish a recorded `event`. HS2-5Z8HY5: a conversation event (`turn_event`, `activity`) also
+/// names the change ring's `epoch`, so a client keys its replay guard by the same server run and
+/// cursor whichever transport delivered it.
+pub(crate) fn publish_from_ring(realtime: &Realtime, event: &ChangeEvent, epoch: Option<&str>) {
     if matches!(
         event.kind.as_str(),
         "notification" | "notification_acknowledged"
@@ -84,13 +91,18 @@ pub(crate) fn publish(realtime: &Realtime, event: &ChangeEvent) {
         super::host_permissions::publish(realtime, event);
         return;
     }
-    let data = match serde_json::to_value(event) {
+    let mut data = match serde_json::to_value(event) {
         Ok(data) => data,
         Err(error) => {
             tracing::warn!(%error, kind = %event.kind, "a change event could not be mirrored");
             return;
         }
     };
+    if let Some(epoch) = epoch
+        && matches!(event.kind.as_str(), "turn_event" | "activity")
+    {
+        data["epoch"] = serde_json::Value::String(epoch.to_owned());
+    }
     match route(&event.kind) {
         (channel, Delivery::Must) => {
             realtime.publish_must(channel, &store_topic(&event.store), data);

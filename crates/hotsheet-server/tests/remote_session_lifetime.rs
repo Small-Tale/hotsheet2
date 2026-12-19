@@ -531,7 +531,8 @@ async fn hs2_5k3xfw_systems_capacity_checks_remote_authorization_before_initial_
             "systems_capacity",
             "notifications",
             "permissions",
-            "host_health_snapshot"
+            "host_health_snapshot",
+            "machine_permissions"
         ])
     );
     let retained: Value =

@@ -21,6 +21,7 @@ import { type ChangeStreamWorkerLike, createChangeStreamWorkerHost } from '../ch
 import { createChangeWebSocketMultiplexers } from '../change-ws-mux';
 import { noteHostClientBuild } from '../client-update-notice';
 import type { ProjectTabBarMode } from '../components/project-tab-bar';
+import { followHostConversation } from '../host-conversation';
 import type { HostHealthResource, ProviderUsageResource } from '../host-health-resource';
 import { followHostPermissions, isPermissionChange } from '../host-permissions';
 import type { Project } from '../interactions/types';
@@ -531,7 +532,45 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
     serverResolvedPermission(machinePermissionKey(permissionMachineScope(current).id, event.id), resolution);
   }
 
-  function legacyPermissionEvents(current: Project, events: readonly ChangeEvent[]): ChangeEvent[] {
+  /**
+   * Apply a batch's turn events and activity in order (HS2-SX3DDS rule 1). The host channel hands
+   * them over one event at a time (HS2-5Z8HY5); the legacy change stream only until the host
+   * channel is first reached, or while it speaks another protocol.
+   */
+  function applyConversation(current: Project, response: PollResponse) {
+    const acceptedTurns = new Set(turnStreamEvents(response));
+    for (const event of response.events) {
+      if (
+        event.kind === 'turn_event' &&
+        event.turn &&
+        acceptedTurns.has(event.turn) &&
+        claimTurnEvent?.(event.turn) !== true
+      ) {
+        // Each stamped event also samples the server's clock for remote clients (HS2-GA5ASE).
+        clocks.observe(current.id, event.turn.at_ms);
+        updateConversation(
+          event.turn.connection_id,
+          (state) =>
+            applyConversationEvent(state, event.turn!.event, event.turn!.turn_id, event.turn, clocks.now(current.id)),
+          event.turn.event.type !== 'done',
+        );
+        if (event.turn.event.type === 'done') void conversationPersistence.flush();
+      }
+      if (event.kind === 'activity' && event.activity) {
+        const activity = event.activity;
+        onActivity?.(current, event.store, activity);
+        // A ticket highlight is the server's account of ticket writes, not a step of one
+        // conversation's turn (HS2-G3HJZH).
+        if (!ticketHighlight(activity)) deliverConversationActivity(current, activity);
+      }
+    }
+  }
+
+  /**
+   * The permission events `current`'s stream applies: machine-scope, ambiguous and unowned
+   * identities everywhere, and an exact open owner's only once, in that owner's stream.
+   */
+  function routedPermissionEvents(current: Project, events: readonly ChangeEvent[]): ChangeEvent[] {
     const machine = permissionMachineScope(current).id;
     return events.filter((event) => {
       if (!isPermissionChange(event.kind)) return false;
@@ -649,26 +688,52 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
         const refreshHostPermissionTerminals = contained(async () => {
           await refreshTerminalDashboard(true, current);
         });
+        const applyHostPermission = (event: { kind: string; id: string; message?: string }) => {
+          if (event.kind === 'permission_resolved') applyPermissionResolution(current, event);
+          if (event.kind === 'permission_rules_changed') {
+            permissionRulesChanged(current.id);
+          } else {
+            void refreshHostPermissions();
+            // HS2-XYSXVT: a visible ask proves the session's hook is live.
+            if (event.kind === 'permission_asked') void refreshHostPermissionTerminals();
+          }
+        };
         const hostPermissions =
           permissionChannel &&
           followHostPermissions(
             permissionChannel,
-            (event) => {
-              if (event.kind === 'permission_resolved') applyPermissionResolution(current, event);
-              if (event.kind === 'permission_rules_changed') {
-                permissionRulesChanged(current.id);
-              } else {
-                void refreshHostPermissions();
-                if (event.kind === 'permission_asked') void refreshHostPermissionTerminals();
-              }
-            },
+            applyHostPermission,
             () => {
               permissionRulesChanged(current.id);
               void refreshHostPermissions();
               void refreshHostPermissionTerminals();
             },
+            // HS2-5Z8HY5: machine-scope, ambiguous and unowned identities, routed as the legacy
+            // stream's were; an exact open owner's copy is dropped by the shared cursor check.
+            (nudge) => {
+              for (const event of routedPermissionEvents(current, [
+                { ...nudge, kind: nudge.kind as ChangeEvent['kind'], slug: '' },
+              ]))
+                applyHostPermission(event);
+            },
           );
         if (hostPermissions) hostPermissionsByProject.set(current.id, hostPermissions);
+        // HS2-5Z8HY5: turn events and activity, in publish order on the host channel only.
+        const refreshConversations = contained(async () => {
+          await refreshDriveConnections(current, false, true);
+        });
+        const hostConversation =
+          permissionChannel &&
+          followHostConversation(
+            permissionChannel,
+            (response) => {
+              applyConversation(current, response);
+            },
+            // The server could not resume the cursor: re-read the connections the turns belong to.
+            () => {
+              void refreshConversations();
+            },
+          );
         const stopStream = startStream(current, {
           wake,
           client: new Api(current.apiPath),
@@ -735,41 +800,14 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             void projectHostHealth?.applyEvents(response.events);
             void projectProviderUsage?.applyEvents(response.events);
             for (const resource of hostResources) void resource?.applyEvents(response.events);
-            const acceptedTurns = new Set(turnStreamEvents(response));
-            const permissions = legacyPermissionEvents(current, response.events);
+            // HS2-5Z8HY5: the host channel owns permissions once it advertises every identity, and
+            // owns the conversation kinds; applying both transports would repeat or reorder them.
+            const permissions = hostPermissions?.machineSupported()
+              ? []
+              : routedPermissionEvents(current, response.events);
             for (const event of permissions)
               if (event.kind === 'permission_resolved') applyPermissionResolution(current, event);
-            for (const event of response.events) {
-              if (
-                event.kind === 'turn_event' &&
-                event.turn &&
-                acceptedTurns.has(event.turn) &&
-                claimTurnEvent?.(event.turn) !== true
-              ) {
-                // Each stamped event also samples the server's clock for remote clients (HS2-GA5ASE).
-                clocks.observe(current.id, event.turn.at_ms);
-                updateConversation(
-                  event.turn.connection_id,
-                  (state) =>
-                    applyConversationEvent(
-                      state,
-                      event.turn!.event,
-                      event.turn!.turn_id,
-                      event.turn,
-                      clocks.now(current.id),
-                    ),
-                  event.turn.event.type !== 'done',
-                );
-                if (event.turn.event.type === 'done') void conversationPersistence.flush();
-              }
-              if (event.kind === 'activity' && event.activity) {
-                const activity = event.activity;
-                onActivity?.(current, event.store, activity);
-                // A ticket highlight is the server's account of ticket writes, not a step of one
-                // conversation's turn (HS2-G3HJZH).
-                if (!ticketHighlight(activity)) deliverConversationActivity(current, activity);
-              }
-            }
+            if (!hostConversation?.owns()) applyConversation(current, response);
             if (permissions.some((event) => event.kind === 'permission_asked' || event.kind === 'permission_resolved'))
               await refreshPermissions(current.id);
             const advisoryInvalidations = new Set<string>();
@@ -841,6 +879,7 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           stopStream();
           hostNotifications?.stop();
           hostPermissions?.stop();
+          hostConversation?.stop();
           hostPermissionsByProject.delete(current.id);
           remoteHostHealth?.drop(current.id);
           realtimeChannels?.close(current.apiPath);

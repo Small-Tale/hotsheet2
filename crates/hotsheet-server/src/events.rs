@@ -832,6 +832,9 @@ pub(crate) struct EventLog {
     /// The real-time channels each recorded event is also published on (HS2-MA5VQA). Publishing
     /// inside this log's lock keeps every channel's order the same as the ring's.
     pub(crate) mirror: Option<Arc<crate::realtime::Realtime>>,
+    /// The change ring's epoch (`AppState::change_epoch`), which mirrored conversation events name
+    /// (HS2-5Z8HY5).
+    epoch: Option<String>,
 }
 
 pub(crate) fn emit_change(
@@ -846,9 +849,10 @@ pub(crate) fn emit_change(
 
 impl EventLog {
     /// An empty log whose events are also published on `realtime`'s channels (HS2-MA5VQA).
-    pub(crate) fn mirrored(realtime: Arc<crate::realtime::Realtime>) -> Self {
+    pub(crate) fn mirrored(realtime: Arc<crate::realtime::Realtime>, epoch: String) -> Self {
         Self {
             mirror: Some(realtime),
+            epoch: Some(epoch),
             ..Self::default()
         }
     }
@@ -867,7 +871,7 @@ impl EventLog {
         self.seq += 1;
         event.cursor = Some(self.seq);
         if let Some(realtime) = &self.mirror {
-            crate::realtime::mirror::publish(realtime, &event);
+            crate::realtime::mirror::publish_from_ring(realtime, &event, self.epoch.as_deref());
         }
         self.ring.push_back((self.seq, event.clone()));
         while self.ring.len() > EVENT_LOG_CAP {

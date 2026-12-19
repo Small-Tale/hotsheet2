@@ -701,7 +701,11 @@ impl AppState {
         host.register(primary.clone());
         prewarm_corrupt_tickets(primary);
         let realtime = Arc::new(realtime::Realtime::default());
-        let event_log = Arc::new(Mutex::new(EventLog::mirrored(Arc::clone(&realtime))));
+        let change_epoch = Ulid::new();
+        let event_log = Arc::new(Mutex::new(EventLog::mirrored(
+            Arc::clone(&realtime),
+            change_epoch.to_string(),
+        )));
         // A permission request enqueued by a driven tool pushes a `permission_asked` nudge
         // over the event bus (WS + long-poll ring), so clients fetch + answer it.
         let permissions = Arc::new(hotsheet_aitools::SharedPermissionBridge::default());
@@ -799,7 +803,7 @@ impl AppState {
             claims,
             freshness,
             event_log,
-            change_epoch: Ulid::new(),
+            change_epoch,
             realtime,
             host,
             injected_providers: ProviderRegistry::default(),

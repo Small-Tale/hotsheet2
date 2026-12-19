@@ -509,13 +509,14 @@ impl<'a> Connection<'a> {
             .await?;
         }
         for event in &delta.events {
-            if matches!(
+            let permission = matches!(
                 event.topic.as_str(),
-                host_notifications::TOPIC | host_permissions::TOPIC
-            ) {
+                host_permissions::TOPIC | host_permissions::MACHINE_TOPIC
+            );
+            if permission || event.topic == host_notifications::TOPIC {
                 self.recheck_remote()?;
             }
-            if event.topic == host_permissions::TOPIC
+            if permission
                 && self
                     .certificate
                     .is_some_and(|certificate| !certificate.allows(false))
@@ -591,6 +592,7 @@ const CHECKOUT_HOST_TOPICS: &[&str] = &[
     host_notifications::TOPIC,
     host_permissions::TOPIC,
     host_health::SNAPSHOT_TOPIC,
+    host_permissions::MACHINE_TOPIC,
 ];
 
 /// What a verified checkout's `tickets` connection may follow (HS2-PYP3P1, HS2-MA5VQA,
@@ -732,6 +734,17 @@ fn scoped_topics(topics: &Topics, scope: Option<&str>) -> Topics {
         {
             authorized = authorized
                 .with_private_topic(host_permissions::TOPIC, &host_permissions::topic(checkout));
+        }
+        // HS2-5Z8HY5: the machine-wide permission nudges need the same verified checkout.
+        if checkout_id(Some(scope)).is_some()
+            && topics
+                .iter()
+                .any(|topic| topic == host_permissions::MACHINE_TOPIC)
+        {
+            authorized = authorized.with_private_topic(
+                host_permissions::MACHINE_TOPIC,
+                host_permissions::MACHINE_PRIVATE_TOPIC,
+            );
         }
     }
     authorized
@@ -1036,8 +1049,7 @@ pub(crate) async fn channel_poll(
     let mut scoped_latest_wake = hub.subscribe_scoped_latest_wake();
     scoped_latest_wake.mark_unchanged();
     let wants_private_events = topics.iter().any(|topic| {
-        topic == host_notifications::PRIVATE_TOPIC
-            || topic.starts_with(host_permissions::PRIVATE_PREFIX)
+        topic == host_notifications::PRIVATE_TOPIC || host_permissions::is_private(topic)
     });
     // HS2-BR4TFX: a scoped poll keeps waiting past publishes it withholds (another store's events).
     let scoped = checkout_scope.as_ref();

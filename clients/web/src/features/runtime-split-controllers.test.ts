@@ -1,7 +1,14 @@
 import { effect, signal } from 'kerfjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiHttpError, type CheckoutTicketQuery, type TicketRow } from '../api';
+import { beginConversationTurn, type ConversationState, EMPTY_CONVERSATION } from '../ai-conversation';
+import {
+  ApiHttpError,
+  type CheckoutTicketQuery,
+  type PollResponse,
+  type TicketRow,
+  TurnStreamReplayGuard,
+} from '../api';
 import { ticketReadCursors } from '../change-read-gap';
 import { checkoutTicketCountsFixture } from '../checkout-ticket-counts-fixture';
 import type { ProjectCloseDialogState } from '../components/project-close-dialog';
@@ -12,6 +19,7 @@ import type { Project } from '../interactions/types';
 import { createLiveStateStore } from '../live-state';
 import { LocalTicketChangeAcknowledgements } from '../local-ticket-changes';
 import { PROJECT_SESSION_LOST_MESSAGE } from '../project-session-recovery';
+import { RealtimeChannel, type RealtimeSocket } from '../realtime-channel';
 import { createRefreshBarrier } from '../refresh-barrier';
 import { createRemoteHostHealth } from '../remote-host-health';
 import { createRemoteLiveStates } from '../remote-live-states';
@@ -2033,6 +2041,275 @@ describe('cross-channel event order (HS2-SX3DDS)', () => {
     }
     await streams.onResync.get('/api/a')!('reconnect');
     for (const item of Object.values(hosts)) expect(item.resync).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+});
+
+describe('host channel conversation and machine permissions (HS2-5Z8HY5)', () => {
+  /** A scripted host socket with the browser's shape. */
+  class HostSocket implements RealtimeSocket {
+    readyState = 0;
+    onopen: ((event: Event) => void) | null = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onclose: ((event: CloseEvent) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    readonly sent: { topics?: string[]; resume?: unknown }[] = [];
+    send(data: string) {
+      this.sent.push(JSON.parse(data) as { topics?: string[] });
+    }
+    close() {
+      this.readyState = 3;
+    }
+    open(welcome: Record<string, unknown>) {
+      this.readyState = 1;
+      this.onopen?.({} as Event);
+      this.receive({ type: 'welcome', protocol: 1, heartbeat_ms: 20_000, ...welcome });
+    }
+    receive(message: unknown) {
+      this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent);
+    }
+    event(topic: string, seq: number, data: unknown) {
+      this.receive({ type: 'event', topic, seq, data });
+    }
+    drop() {
+      this.readyState = 3;
+      this.onclose?.({} as CloseEvent);
+    }
+  }
+  const turn = (cursor: number, event: Record<string, unknown>) => ({
+    kind: 'turn_event',
+    store: 'S1',
+    id: 'chat-1',
+    slug: 'fake',
+    cursor,
+    turn: { connection_id: 'chat-1', turn_id: 't1', at_ms: 1_800_000_000_000, event },
+  });
+  const output = (cursor: number, content: string) => turn(cursor, { type: 'output', content, truncated: false });
+  const activity = {
+    id: 'act-1',
+    ts: '',
+    tool: 'claude',
+    session: 'chat-1',
+    kind: 'tool',
+    summary: 'Read',
+    importance: 'normal',
+  };
+
+  function owner(ids: string[]) {
+    const sockets = new Map<string, HostSocket[]>(),
+      releases: (() => void)[] = [],
+      channels = new Map<string, RealtimeChannel>(),
+      log: string[] = [],
+      updaters: ((state: ConversationState) => ConversationState)[] = [],
+      guard = new TurnStreamReplayGuard(),
+      projects = signal(ids.map(project)),
+      noop = vi.fn(async () => undefined),
+      spies = {
+        refreshPermissions: vi.fn(async () => undefined),
+        serverResolvedPermission: vi.fn(),
+        refreshTerminalDashboard: vi.fn(async () => undefined),
+        refreshDriveConnections: vi.fn(async () => undefined),
+        permissionRulesChanged: vi.fn(),
+      },
+      realtimeChannels = {
+        get: (apiPath: string) => {
+          let channel = channels.get(apiPath);
+          if (!channel) {
+            channel = new RealtimeChannel({
+              channel: 'host',
+              openSocket: () => {
+                const socket = new HostSocket();
+                sockets.set(apiPath, [...(sockets.get(apiPath) ?? []), socket]);
+                return socket;
+              },
+              poll: () => new Promise(() => undefined),
+              delay: (_ms, signal) =>
+                new Promise<void>((resolve) => {
+                  releases.push(resolve);
+                  signal.addEventListener(
+                    'abort',
+                    () => {
+                      resolve();
+                    },
+                    { once: true },
+                  );
+                }),
+              setTimer: () => 0,
+              clearTimer: () => undefined,
+            });
+            channels.set(apiPath, channel);
+          }
+          return channel;
+        },
+        retryIncompatible: vi.fn(),
+        close: vi.fn(),
+      },
+      controller = createProjectChangeStreamsController({
+        projects,
+        project: () => projects.value[0],
+        shellMode: signal('project'),
+        statsProjectId: signal(undefined),
+        localTicketMutationBarrier: createRefreshBarrier(),
+        localTicketChangeAcknowledgements: new LocalTicketChangeAcknowledgements(),
+        projectTabRefresh: { request: noop },
+        turnStreamEvents: (response: PollResponse) => guard.events(response),
+        conversationPersistence: { flush: vi.fn() } as never,
+        updateConversation: (_id: string, updater: (state: ConversationState) => ConversationState) => {
+          log.push('turn');
+          updaters.push(updater);
+        },
+        deliverConversationActivity: () => log.push('activity'),
+        applyTerminalRenamed: vi.fn(),
+        refreshProviderOutbox: noop,
+        refreshCommands: noop,
+        refreshCustomViews: noop,
+        refreshRepositoryStatus: noop,
+        loadConfidenceReport: noop,
+        loadRepositorySize: noop,
+        realtimeChannels,
+        ...spies,
+      } as never);
+    controller.syncProjectChangeStreams();
+    const socket = (id: string, index = 0) => {
+      const found = sockets.get(`/api/${id}`)?.[index];
+      if (!found) throw new Error(`no host socket ${index} for ${id}`);
+      return found;
+    };
+    const legacy = (id: string, ...events: unknown[]) =>
+      streams.onEvents.get(`/api/${id}`)!({ cursor: 0, overflow: false, events });
+    const transcript = () =>
+      updaters.reduce((state, update) => update(state), beginConversationTurn(EMPTY_CONVERSATION, 't1', 'hi'));
+    const reconnect = async () => {
+      await vi.advanceTimersByTimeAsync(0);
+      releases.shift()?.();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    return { controller, spies, socket, legacy, log, transcript, reconnect };
+  }
+
+  it('applies turns and activity only from the host channel, in its order, dropping output after done', async () => {
+    const { controller, socket, legacy, log, transcript } = owner(['a', 'b']);
+    const host = socket('a');
+    host.open({ epoch: 'E1', seq: 0 });
+    expect(host.sent[0]?.topics).toEqual(['permissions', 'machine_permissions', 'store:*']);
+    // The legacy stream still carries the kinds, and the host channel owns them: nothing applies.
+    await legacy('a', output(9, 'legacy'), { kind: 'activity', store: 'S1', id: 'x', slug: '', cursor: 9, activity });
+    expect(log).toEqual([]);
+    host.event('store:S1', 1, output(10, 'one'));
+    host.event('store:S1', 2, { kind: 'activity', store: 'S1', id: activity.id, slug: '', cursor: 11, activity });
+    host.event('store:S1', 3, turn(12, { type: 'done', reason: 'completed' }));
+    host.event('store:S1', 4, output(13, 'after done'));
+    expect(log).toEqual(['turn', 'activity', 'turn', 'turn']);
+    // Another open project on the same server receives the same events: each turn applies once.
+    const other = socket('b');
+    other.open({ epoch: 'E1', seq: 0 });
+    other.event('store:S1', 1, output(10, 'one'));
+    expect(log).toEqual(['turn', 'activity', 'turn', 'turn']);
+    const state = transcript();
+    expect(state.messages.map((message) => message.content)).toEqual(['hi', 'one']);
+    expect(state.messages[1]?.status).toBe('completed');
+    controller.dispose();
+  });
+
+  it('resends missed events once after a reconnect, and re-reads connections after a reset', async () => {
+    const { controller, spies, socket, log, reconnect } = owner(['a']);
+    const first = socket('a');
+    first.open({ epoch: 'E1', seq: 0 });
+    first.event('store:S1', 1, output(10, 'one'));
+    first.drop();
+    await reconnect();
+    const resumed = socket('a', 1);
+    expect(resumed).toBeDefined();
+    resumed.open({ epoch: 'E1', seq: 3 });
+    expect(resumed.sent[0]?.resume).toEqual({ epoch: 'E1', after: 1 });
+    resumed.event('store:S1', 1, output(10, 'one'));
+    resumed.event('store:S1', 2, output(11, 'two'));
+    resumed.event('store:S1', 3, turn(12, { type: 'done', reason: 'completed' }));
+    expect(log).toEqual(['turn', 'turn', 'turn']);
+    expect(spies.refreshDriveConnections).not.toHaveBeenCalled();
+    resumed.receive({ type: 'reset', epoch: 'E2', seq: 0 });
+    expect(spies.refreshDriveConnections).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }), false, true);
+    controller.dispose();
+  });
+
+  it('switches from the legacy stream once the host channel is reached, applying each turn once', async () => {
+    const { controller, socket, legacy, log, transcript } = owner(['a']);
+    const ringed = (event: ReturnType<typeof turn>) => ({ ...event, epoch: 'RING1' });
+    // Before the host channel answers, the legacy stream carries the conversation.
+    await streams.onEvents.get('/api/a')!({
+      cursor: 10,
+      epoch: 'RING1',
+      overflow: false,
+      events: [output(10, 'one')],
+    });
+    expect(log).toEqual(['turn']);
+    socket('a').open({ epoch: 'E1', seq: 0 });
+    // The same change cursor arriving on the channel just after its welcome is a repeat.
+    socket('a').event('store:S1', 1, ringed(output(10, 'one')));
+    socket('a').event('store:S1', 2, ringed(output(11, ' two')));
+    await streams.onEvents.get('/api/a')!({
+      cursor: 11,
+      epoch: 'RING1',
+      overflow: false,
+      events: [output(11, ' two')],
+    });
+    await legacy('a', output(12, 'legacy after the switch'));
+    expect(log).toEqual(['turn', 'turn']);
+    expect(transcript().messages[1]?.content).toBe('one two');
+    controller.dispose();
+  });
+
+  it('keeps the legacy conversation stream for a host that speaks another protocol', async () => {
+    const { controller, socket, legacy, log } = owner(['a']);
+    const host = socket('a');
+    host.readyState = 1;
+    host.onopen?.({} as Event);
+    host.receive({ type: 'incompatible', protocol: 2 });
+    await Promise.resolve();
+    await legacy('a', output(9, 'legacy'));
+    expect(log).toEqual(['turn']);
+    controller.dispose();
+  });
+
+  it('routes machine, ambiguous and unowned permissions from the host once it advertises them', async () => {
+    const { controller, spies, socket, legacy } = owner(['a']);
+    const host = socket('a');
+    host.open({ epoch: 'E1', seq: 0, available_topics: ['permissions', 'machine_permissions'] });
+    expect(host.sent[0]?.topics).toEqual(['permissions', 'machine_permissions', 'store:*']);
+    const baseline = {
+      permissions: spies.refreshPermissions.mock.calls.length,
+      terminals: spies.refreshTerminalDashboard.mock.calls.length,
+    };
+    const asked = (id: string, cursor: number, store: string) => ({ kind: 'permission_asked', id, cursor, store });
+    // The legacy stream's permission events no longer apply.
+    await legacy('a', { ...asked('1', 30, 'synthetic-alias'), slug: 'Bash' });
+    expect(spies.refreshPermissions).toHaveBeenCalledTimes(baseline.permissions);
+    // A machine-scope alias, and a checkout that is not open here, reach this tab's machine scope.
+    host.event('machine_permissions', 1, asked('1', 30, 'synthetic-alias'));
+    host.event('machine_permissions', 2, asked('2', 31, 'checkout:not-open'));
+    // The open owner's own copy arrives on its exact topic first, and is applied once.
+    host.event('permissions', 3, { kind: 'permission_asked', id: '3', cursor: 32 });
+    host.event('machine_permissions', 4, asked('3', 32, 'checkout:a'));
+    host.event('machine_permissions', 5, {
+      kind: 'permission_resolved',
+      id: '1',
+      cursor: 33,
+      store: 'synthetic-alias',
+      message: 'allow:once',
+    });
+    expect(spies.refreshPermissions).toHaveBeenCalledTimes(baseline.permissions + 4);
+    // HS2-XYSXVT: every ask still refreshes the terminal dashboard.
+    expect(spies.refreshTerminalDashboard).toHaveBeenCalledTimes(baseline.terminals + 3);
+    expect(spies.serverResolvedPermission).toHaveBeenCalledWith('a:1', { decision: 'allow', scope: 'once' });
+    controller.dispose();
+  });
+
+  it('keeps legacy permission routing for a host without the machine topic', async () => {
+    const { controller, spies, socket, legacy } = owner(['a']);
+    socket('a').open({ epoch: 'E1', seq: 0, available_topics: ['permissions'] });
+    const before = spies.refreshPermissions.mock.calls.length;
+    await legacy('a', { kind: 'permission_asked', id: '1', cursor: 30, store: 'synthetic-alias', slug: 'Bash' });
+    expect(spies.refreshPermissions).toHaveBeenCalledTimes(before + 1);
     controller.dispose();
   });
 });

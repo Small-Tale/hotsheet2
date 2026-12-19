@@ -15,6 +15,10 @@ export const REALTIME_PROTOCOL = 1;
 export const SYSTEMS_CAPACITY_TOPIC = 'systems_capacity';
 export const HOST_NOTIFICATIONS_TOPIC = 'notifications';
 export const HOST_PERMISSIONS_TOPIC = 'permissions';
+/** HS2-5Z8HY5: every permission event with its identity, for a verified checkout's host channel. */
+export const HOST_MACHINE_PERMISSIONS_TOPIC = 'machine_permissions';
+/** HS2-5Z8HY5: every store's ordered host events (`turn_event`, `activity`) on the host channel. */
+export const HOST_STORE_EVENTS_TOPIC = 'store:*';
 export const HOST_HEALTH_SNAPSHOT_TOPIC = 'host_health_snapshot';
 /** HS2-PYP3P1: the bridged checkout's own orchestration target lines on the `tickets` channel. */
 export const ORCHESTRATION_TARGET_LINES_TOPIC = 'orchestration_target_lines';

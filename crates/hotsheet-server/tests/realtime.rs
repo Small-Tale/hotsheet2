@@ -111,7 +111,8 @@ async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_d
             "systems_capacity",
             "notifications",
             "permissions",
-            "host_health_snapshot"
+            "host_health_snapshot",
+            "machine_permissions"
         ])
     );
     assert_eq!(samples.load(Ordering::SeqCst), 0);
@@ -157,7 +158,8 @@ async fn hs2_5k3xfw_real_systems_capacity_is_scoped_and_stops_sampling_without_d
             "systems_capacity",
             "notifications",
             "permissions",
-            "host_health_snapshot"
+            "host_health_snapshot",
+            "machine_permissions"
         ])
     );
     let epoch = reply["epoch"].as_str().unwrap();
@@ -239,7 +241,8 @@ async fn hs2_5k3xfw_notification_replay_matches_the_checkout_inbox_and_keeps_con
             "systems_capacity",
             "notifications",
             "permissions",
-            "host_health_snapshot"
+            "host_health_snapshot",
+            "machine_permissions"
         ])
     );
     let epoch = welcome["epoch"].as_str().unwrap();
@@ -1002,6 +1005,15 @@ async fn hs2_qerxr8_host_replays_conversation_in_native_publish_order() {
         truncated: false,
     };
     let mut native = state.subscribe();
+    // HS2-5Z8HY5: a mirrored conversation event also names the change ring's epoch, the one the
+    // legacy change stream reports, so a client keys both transports alike.
+    let (_, legacy) = http_get(&format!("http://{addr}/ws/poll?since=0&timeout_ms=0")).await;
+    let ring_epoch = legacy["epoch"].as_str().unwrap().to_owned();
+    let mut mirrored = move || {
+        let mut data = serde_json::to_value(native.try_recv().unwrap()).unwrap();
+        data["epoch"] = json!(ring_epoch);
+        data
+    };
 
     let mut socket = connect(addr, "host").await;
     let welcome = hello(&mut socket, None, &[&topic]).await;
@@ -1013,7 +1025,7 @@ async fn hs2_qerxr8_host_replays_conversation_in_native_publish_order() {
     assert_eq!(
         first,
         json!({"type": "event", "seq": before, "topic": topic,
-               "data": native.try_recv().unwrap()})
+               "data": mirrored()})
     );
     socket.close(None).await.unwrap();
     drop(socket);
@@ -1029,8 +1041,8 @@ async fn hs2_qerxr8_host_replays_conversation_in_native_publish_order() {
     state.record_activity(&store, activity).unwrap();
     turn(output("after"));
     let expected = [
-        json!({"seq": before + 1, "topic": topic, "data": native.try_recv().unwrap()}),
-        json!({"seq": before + 2, "topic": topic, "data": native.try_recv().unwrap()}),
+        json!({"seq": before + 1, "topic": topic, "data": mirrored()}),
+        json!({"seq": before + 2, "topic": topic, "data": mirrored()}),
     ];
     assert_eq!(expected[0]["data"]["kind"], "activity");
     assert_eq!(expected[1]["data"]["turn"]["event"]["content"], "after");
@@ -1078,8 +1090,8 @@ async fn hs2_qerxr8_host_replays_conversation_in_native_publish_order() {
         message: None,
         provider_limit: None,
     });
-    let done = native.try_recv().unwrap();
-    assert!(done.cursor.unwrap() > expected[1]["data"]["cursor"].as_u64().unwrap());
+    let done = mirrored();
+    assert!(done["cursor"].as_u64().unwrap() > expected[1]["data"]["cursor"].as_u64().unwrap());
     let (status, reply) = tokio::time::timeout(Duration::from_secs(5), pending)
         .await
         .expect("publishing done wakes a caught-up poll")
@@ -1090,6 +1102,227 @@ async fn hs2_qerxr8_host_replays_conversation_in_native_publish_order() {
     assert_eq!(
         reply["events"],
         json!([{"seq": before + 3, "topic": topic, "data": done}])
+    );
+}
+
+/// HS2-5Z8HY5: a checkout-scoped Host socket receives turn output, activity and a machine-scope
+/// permission's ask and answer in the native publish order, and resends them in that order after
+/// a reconnect and over the long poll. Unscoped and wildcard followers get no permission nudges.
+#[tokio::test]
+async fn hs2_5z8hy5_host_orders_conversation_and_machine_permissions_together() {
+    use hotsheet_server::turn_stream::ClientTurnEvent;
+    use hotsheet_ticketing::checkouts::CheckoutRegistry;
+    use hotsheet_ticketing::{ActivityEvent, ActivityKind};
+
+    let (dir, state, addr) = serve(Duration::from_secs(60)).await;
+    let registry = CheckoutRegistry::new(dir.path().join("home/checkouts.json"));
+    let root = dir.path().join("first");
+    std::fs::create_dir(&root).unwrap();
+    let checkout = registry.register(&root, None, None, vec![]).unwrap();
+    let store = FsStore::open(dir.path().join("store")).unwrap();
+    let topics = ["store:*", "machine_permissions"];
+    let scoped_url = format!(
+        "ws://{addr}/rt/host/ws?secret={SECRET}&checkout={}",
+        checkout.id
+    );
+    let mut scoped = tokio_tungstenite::connect_async(&scoped_url)
+        .await
+        .unwrap()
+        .0;
+    let welcome = hello(&mut scoped, None, &topics).await;
+    assert!(
+        welcome["available_topics"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("machine_permissions"))
+    );
+    let epoch = welcome["epoch"].as_str().unwrap().to_owned();
+    let start = welcome["seq"].as_u64().unwrap();
+    let mut unscoped = connect(addr, "host").await;
+    hello(&mut unscoped, None, &topics).await;
+    let mut native = state.subscribe();
+
+    let turn =
+        |event| state.emit_turn_event(&store, "worker-1", None, Some("turn-1"), "fake", event);
+    let output = |content: &str| ClientTurnEvent::Output {
+        content: content.into(),
+        truncated: false,
+    };
+    turn(output("before the ask"));
+    // A permission alias names no checkout: only the browser can place it in a machine scope.
+    let ask = tokio::spawn(async move {
+        http_json(
+            "POST",
+            &format!("http://{addr}/permissions/ask"),
+            Some(json!({
+                "project": "synthetic-alias",
+                "connection": "synthetic-connection",
+                "tool": "Bash",
+                "action": "echo synthetic-machine-permission"
+            })),
+        )
+        .await
+    });
+    let mut frames = vec![next(&mut scoped).await.unwrap()];
+    frames.push(next(&mut scoped).await.unwrap());
+    assert_eq!(frames[1]["topic"], "machine_permissions");
+    let id = frames[1]["data"]["id"].as_str().unwrap().to_owned();
+    let mut activity = ActivityEvent::new(
+        hotsheet_model::Ulid::new().to_string(),
+        "2026-01-01T00:00:00Z",
+        "fake",
+        ActivityKind::Plan,
+        json!({"text": "synthetic plan"}),
+    );
+    activity.session = Some("worker-1".into());
+    state.record_activity(&store, activity).unwrap();
+    turn(output("while asking"));
+    let (status, _) = http_json(
+        "POST",
+        &format!("http://{addr}/permissions/{id}"),
+        Some(json!({"decision": "allow", "scope": "once"})),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(ask.await.unwrap().0, 200);
+    turn(ClientTurnEvent::Done {
+        reason: "completed".into(),
+        exit_code: None,
+        message: None,
+        provider_limit: None,
+    });
+    turn(output("after done"));
+    state
+        .realtime()
+        .publish_must(ChannelName::Host, "store:end", json!({"kind": "end"}));
+    frames.extend(until(&mut scoped, |frame| frame["topic"] == "store:end").await);
+    frames.pop();
+
+    let described: Vec<(String, u64)> = frames
+        .iter()
+        .map(|frame| {
+            (
+                frame["data"]["kind"].as_str().unwrap().to_owned(),
+                frame["data"]["cursor"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    let mut expected = Vec::new();
+    while let Ok(event) = native.try_recv() {
+        if matches!(
+            event.kind.as_str(),
+            "turn_event" | "activity" | "permission_asked" | "permission_resolved"
+        ) {
+            expected.push((event.kind.clone(), event.cursor.unwrap()));
+        }
+    }
+    assert_eq!(described, expected);
+    assert_eq!(
+        described
+            .iter()
+            .map(|(kind, _)| kind.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "turn_event",
+            "permission_asked",
+            "activity",
+            "turn_event",
+            "permission_resolved",
+            "turn_event",
+            "turn_event",
+        ]
+    );
+    assert!(described.windows(2).all(|pair| pair[0].1 < pair[1].1));
+    let resolved = &frames[4];
+    assert_eq!(resolved["topic"], "machine_permissions");
+    assert_eq!(
+        resolved["data"],
+        json!({"kind": "permission_resolved", "id": id, "cursor": described[4].1,
+               "store": "synthetic-alias", "message": "allow:once"})
+    );
+    assert!(
+        frames
+            .windows(2)
+            .all(|pair| pair[0]["seq"].as_u64() < pair[1]["seq"].as_u64())
+    );
+    // Conversation events name the legacy change ring's epoch, so either transport keys alike.
+    let (_, legacy) = http_get(&format!("http://{addr}/ws/poll?since=0&timeout_ms=0")).await;
+    assert!(legacy["epoch"].is_string());
+    assert!(
+        frames
+            .iter()
+            .filter(|frame| frame["topic"] != "machine_permissions")
+            .all(|frame| frame["data"]["epoch"] == legacy["epoch"])
+    );
+
+    // The unscoped follower sees the conversation but no permission nudge.
+    let mut public = until(&mut unscoped, |frame| frame["topic"] == "store:end").await;
+    public.pop();
+    assert_eq!(
+        public,
+        frames
+            .iter()
+            .filter(|frame| frame["topic"] != "machine_permissions")
+            .cloned()
+            .collect::<Vec<_>>()
+    );
+
+    // Resend after a reconnect, then over the long poll, in the same order.
+    scoped.close(None).await.unwrap();
+    let mut resumed = tokio_tungstenite::connect_async(&scoped_url)
+        .await
+        .unwrap()
+        .0;
+    hello(
+        &mut resumed,
+        Some((&epoch, start)),
+        &["store:*", "machine_permissions"],
+    )
+    .await;
+    let mut replayed = until(&mut resumed, |frame| frame["topic"] == "store:end").await;
+    replayed.pop();
+    assert_eq!(replayed, frames);
+    let (status, reply) = poll(
+        addr,
+        &format!(
+            "protocol=1&epoch={epoch}&after={start}&checkout={}&topic=store:*&topic=machine_permissions&wait_ms=0",
+            checkout.id
+        ),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let mut polled: Vec<Value> = reply["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| {
+            let mut event = event.clone();
+            event["type"] = json!("event");
+            event
+        })
+        .collect();
+    polled.pop();
+    assert_eq!(polled, frames);
+    let (_, unscoped_poll) = poll(
+        addr,
+        &format!("protocol=1&epoch={epoch}&after={start}&topic=machine_permissions&wait_ms=0"),
+    )
+    .await;
+    assert_eq!(unscoped_poll["events"], json!([]));
+    let (_, wildcard) = poll(
+        addr,
+        &format!(
+            "protocol=1&epoch={epoch}&after={start}&checkout={}&topic=*&wait_ms=0",
+            checkout.id
+        ),
+    )
+    .await;
+    assert!(
+        wildcard["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|event| event["topic"] != "machine_permissions")
     );
 }
 
