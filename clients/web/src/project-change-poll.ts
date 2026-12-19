@@ -24,6 +24,11 @@ export interface ProjectChangePollOptions {
   shouldRefresh?(response: PollResponse): boolean;
   onEvents?(response: PollResponse): Promise<void>;
   /**
+   * Narrow a page before anything applies it (HS2-44YMZ1): the legacy stream drops the ticket
+   * events the project's tickets channel already delivered. An overflow page is never narrowed.
+   */
+  filterEvents?(response: PollResponse): PollResponse;
+  /**
    * Continuity was (re)established without a replayable gap: the first handshake, a fresh
    * handshake after an outage, or an overflowed replay. Event-driven state that is not
    * ticket rows (pending permissions, drive connections) reconciles here instead of on a
@@ -246,8 +251,9 @@ export interface ProjectChangeTransportOptions {
 export function createProjectChangeConsumer(options: ProjectChangePollOptions, signal: AbortSignal): ProjectChangeSink {
   return {
     resync: (reason, cursor) => resync(options, reason, cursor),
-    deliver: async (response, forceRefresh) => {
+    deliver: async (page, forceRefresh) => {
       if (wasAborted(signal)) return;
+      const response = page.overflow || !options.filterEvents ? page : options.filterEvents(page);
       if (response.overflow) await resync(options, 'overflow', response.cursor);
       if (wasAborted(signal)) return;
       if (response.events.length && options.onEvents)

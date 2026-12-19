@@ -573,6 +573,51 @@ describe('RealtimeChannel (HS2-78H260)', () => {
   });
 });
 
+describe('checkout scope (HS2-44YMZ1)', () => {
+  it('takes the checkout scope from each welcome and poll reply, and rejects a malformed one', async () => {
+    const { channel, socketAt, pollAt, releaseDelay } = harness({ channel: 'tickets' });
+    const seen: (string | undefined)[] = [];
+    channel.subscribe('store:*', { onEvent: () => seen.push(channel.checkoutScope) });
+    expect(channel.checkoutScope).toBeUndefined();
+    socketAt(0).open();
+    socketAt(0).receive({ ...welcome(), checkout_scope: 'checkout-a' });
+    expect(channel.checkoutScope).toBe('checkout-a');
+    socketAt(0).receive({ type: 'event', seq: 1, topic: 'store:S1', data: 'one' });
+    expect(seen).toEqual(['checkout-a']);
+    expect(parseServerMessage(JSON.stringify({ ...welcome(), checkout_scope: 7 }))).toBeUndefined();
+    expect(
+      parsePollReply({ protocol: 1, epoch: 'E', seq: 0, reset: false, events: [], latest: [], checkout_scope: 7 }),
+    ).toBeUndefined();
+
+    // The poll fallback names its scope too, before it hands over the reply's events.
+    socketAt(0).drop();
+    await tick();
+    await releaseDelay();
+    socketAt(1).drop();
+    await tick();
+    await releaseDelay();
+    socketAt(2).drop();
+    await tick();
+    await releaseDelay();
+    pollAt(0).resolve({
+      protocol: 1,
+      epoch: 'E1',
+      seq: 2,
+      reset: false,
+      events: [{ seq: 2, topic: 'store:S1', data: 'two' }],
+      latest: [],
+      checkout_scope: 'checkout-b',
+    });
+    await tick();
+    expect(channel.status).toBe('polling');
+    expect(seen).toEqual(['checkout-a', 'checkout-b']);
+    // An unscoped reply clears it.
+    pollAt(1).resolve({ protocol: 1, epoch: 'E1', seq: 2, reset: false, events: [], latest: [] });
+    await tick();
+    expect(channel.checkoutScope).toBeUndefined();
+  });
+});
+
 describe('host conversation stream (HS2-5Z8HY5)', () => {
   const turn = (cursor: number, type: string, content?: string) => ({
     kind: 'turn_event',

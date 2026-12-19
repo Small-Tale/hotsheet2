@@ -1,6 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX), and each open project takes its ticket change kinds from that checkout-scoped subscription as well as the legacy change stream, applying each change once (§40.16, HS2-44YMZ1). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -280,8 +280,10 @@ two event sources.
   - A kind the table does not name goes to the `tickets` channel as must-deliver, so a new kind is
     never coalesced by accident.
 - **Payload:** the event's JSON as `/ws/sync` sends it, including the ring's `cursor`, so a
-  consumer can be moved over unchanged. A `turn_event` or `activity` also names the ring's `epoch`
-  (HS2-5Z8HY5).
+  consumer can be moved over unchanged. Every must-deliver event also names the ring's `epoch`, the
+  one `/ws/sync` and `/ws/poll` report (HS2-5Z8HY5 for the conversation kinds, HS2-44YMZ1 for all), so
+  a client keys a change by server run and cursor on either transport. Latest-value snapshots are
+  unchanged.
 
 The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced long polls
 (stage 3) follow. The orchestration timeline is the first long poll replaced (§40.12), and the run events follow (§40.13). `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
@@ -594,9 +596,9 @@ cursor long poll per source.
 
 ## 40.15 Checkout-scoped ticket subscriptions (HS2-BR4TFX)
 
-A native client can bind a `tickets` channel socket or long poll to one open checkout. This is the
-mode HS2-44YMZ1 moves the project change stream onto; without it the channel keeps its unscoped
-behavior, and the production browser bridge does not use it yet.
+A native client can bind a `tickets` channel socket or long poll to one open checkout. The browser
+bridges use it for every open project whose tab names itself (§40.16, HS2-44YMZ1); without it the
+channel keeps its unscoped behavior.
 
 - **Request.** `scope=checkout`, exactly one `checkout` (a plain id registered under exactly that
   id) and exactly one `client` (the tab's plain id, at most 128 characters), with the channel's
@@ -624,11 +626,52 @@ behavior, and the production browser bridge does not use it yet.
   Only opening or reopening the socket asks a stale watcher to verify its stream (HS2-5FSJYB); an
   idle socket and later polls never do. `POST /checkouts/{checkout}/close?client=…` ends the lease
   at once, and a late teardown of an older socket or poll cannot reduce a reopened lease (HS2-ZRC3VS).
-- **Kept for HS2-44YMZ1.** The mirrored payload keeps the change ring's `cursor`, distinct from the
-  channel's epoch and sequence, and the `welcome` carries no legacy read watermark. The browser's
-  handshake-gap recovery, the source-qualified reconnect signal (HS2-WY8QZX) and the SharedWorker
-  path stay on `/ws/sync` until HS2-44YMZ1 defines the paired watermark and reset.
+- **Legacy watermark.** The mirrored payload keeps the change ring's `cursor` and `epoch`, distinct
+  from the channel's epoch and sequence, and the `welcome` carries no legacy read watermark. The
+  browser pairs the two transports by that ring position (§40.16). The browser's handshake-gap
+  recovery, the source-qualified reconnect signal (HS2-WY8QZX) and the SharedWorker path stay on
+  `/ws/sync` until the legacy stream is retired (HS2-00JF6R, HS2-AD0BXV).
 - **Code and tests.** `crates/hotsheet-server/src/realtime/checkout_scope.rs`; the route wiring is in
   `realtime/routes.rs`. Real TCP: `crates/hotsheet-server/tests/realtime_checkout_scope.rs`. Presence
   lease: `realtime/checkout_scope_tests.rs`. Watcher witness: `watcher.rs #
 hs2_br4tfx_scoped_tickets_reconnect_recovers_a_write_held_by_the_native_stream`.
+
+## 40.16 Project ticket changes on the tickets channel (HS2-44YMZ1)
+
+Each open project follows its ticket change kinds on its checkout-scoped `tickets` channel (§40.15)
+while the legacy change stream still delivers them too. Whichever transport delivers a change first
+applies it; the other copy is dropped.
+
+- **Binding.** The page names its tab (`client`, the change stream's tab id) on the tickets channel's
+  socket and long poll. The web host bridge then asks for `scope=checkout` with the project's own
+  checkout (`terminal-ws-bridge.ts`), and the project bridge does the same for `/rt/tickets/poll`
+  (`project-bridge.ts`). A page-supplied `checkout` or `scope` never passes, and a repeated or
+  malformed tab id keeps the unscoped protocol. A remote tab binds its remote checkout the same way.
+- **Kinds.** Every kind the server mirrors onto the `tickets` channel (§40.8): every kind that is not
+  a host kind or a `terminal_*` kind, including kinds the client does not know yet.
+- **One application per change.** Both transports name the change ring's `epoch` and `cursor`
+  (§40.9). A bounded per-project ledger of those positions (the latest 4,096) lets the first copy
+  through and drops the second. The channel's events run through the legacy stream's own consumer,
+  one at a time in channel order, so the same ticket refresh, local-write barrier and per-kind
+  handlers run. Because both transports keep delivering, there is no switch-over moment and no
+  pre-welcome gap. Ticket kinds are re-read nudges, so a copy the ledger has forgotten costs one
+  more read, never a wrong state.
+- **Unscoped connections.** A `welcome` or poll reply without `checkout_scope` (an older bridge or
+  server, or a connection made without the bridge) would carry every store's events. The project
+  applies nothing from it, lets go of `store:*`, and keeps the legacy stream.
+- **Recovery.** A reconnect resumes from the channel cursor, so the server resends what was missed.
+  A channel `reset` reconciles like a legacy overflow: the project's tickets and the state its
+  resync covers are read again.
+- **Idle cost.** The project's tickets channel socket is the one the orchestration and worker topics
+  share. It adds no timer or poll, and a quiet socket exchanges only heartbeats.
+- **Not yet moved.** The legacy stream still owns the host latest-value kinds, `terminal_renamed`,
+  and the stream lifecycle signals: resync reasons, session-lost reopen, remote session recheck,
+  stream health, wake, the served client build, handshake-gap replay, SharedWorker sharing and the
+  bridge mux. HS2-C47C43 moves the host and terminal kinds, HS2-00JF6R the lifecycle signals, and
+  HS2-AD0BXV then removes `/ws/sync`, `/ws/poll` and the legacy client.
+- **Tests.** Real TCP: `crates/hotsheet-server/tests/realtime_checkout_scope.rs #
+hs2_44ymz1_scoped_ticket_events_name_the_legacy_ring_cursor_live_and_on_replay`. Client:
+  `clients/web/src/tickets-channel-changes.test.ts`, `realtime-channel.test.ts # HS2-44YMZ1`,
+  `features/runtime-split-controllers.test.ts # HS2-44YMZ1`, and the bridge cases in
+  `project-bridge.test.ts` and `terminal-ws-bridge.test.ts`. Browser:
+  `clients/web/tests/tickets-channel-changes.spec.ts`.

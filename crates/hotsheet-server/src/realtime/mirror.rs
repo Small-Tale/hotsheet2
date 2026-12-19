@@ -76,9 +76,10 @@ pub(crate) fn publish(realtime: &Realtime, event: &ChangeEvent) {
     publish_from_ring(realtime, event, None);
 }
 
-/// Publish a recorded `event`. HS2-5Z8HY5: a conversation event (`turn_event`, `activity`) also
-/// names the change ring's `epoch`, so a client keys its replay guard by the same server run and
-/// cursor whichever transport delivered it.
+/// Publish a recorded `event`. A must-deliver event also names the change ring's `epoch`
+/// (HS2-5Z8HY5 for the conversation kinds, HS2-44YMZ1 for every kind), so a client keys its replay
+/// guard and its ring-cursor ledger by the same server run and cursor whichever transport
+/// delivered it. Latest-value snapshots carry no cursor guarantee and stay unchanged.
 pub(crate) fn publish_from_ring(realtime: &Realtime, event: &ChangeEvent, epoch: Option<&str>) {
     if matches!(
         event.kind.as_str(),
@@ -98,13 +99,13 @@ pub(crate) fn publish_from_ring(realtime: &Realtime, event: &ChangeEvent, epoch:
             return;
         }
     };
-    if let Some(epoch) = epoch
-        && matches!(event.kind.as_str(), "turn_event" | "activity")
-    {
-        data["epoch"] = serde_json::Value::String(epoch.to_owned());
-    }
     match route(&event.kind) {
         (channel, Delivery::Must) => {
+            // HS2-44YMZ1: every recorded must-deliver event names the ring's epoch, so a client
+            // keys the change ring's cursor by server run on whichever transport delivered it.
+            if let Some(epoch) = epoch {
+                data["epoch"] = serde_json::Value::String(epoch.to_owned());
+            }
             realtime.publish_must(channel, &store_topic(&event.store), data);
         }
         (channel, Delivery::Latest) => {

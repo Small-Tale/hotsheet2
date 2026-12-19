@@ -6,6 +6,7 @@ import WebSocket, { WebSocketServer } from 'ws';
 import { CHANGE_WS_MUX_PATH, type ChangeWsCommand, type ChangeWsMessage, parseChangeWsCommand } from './change-ws-mux';
 import {
   browserAuthRequest,
+  isTicketsScopeClient,
   onRemoteProjectSessionClosed,
   projectChangeStoreIds,
   projectChangeWebSocketUrl,
@@ -100,6 +101,19 @@ export async function browserProjectWebSocketTarget(
       target.pathname = `/rt/${channel}/ws`;
       target.searchParams.delete('client');
       if (channel === 'terminal') target.searchParams.delete('checkout');
+      // HS2-44YMZ1: a tab that names itself binds its tickets channel to this project's checkout
+      // scope (docs/40 §40.15), so the server delivers only the checkout's own and linked stores'
+      // change events and holds the tab's presence lease. The checkout is always the bridge's own.
+      const client = url.searchParams.get('client');
+      if (
+        channel === 'tickets' &&
+        target.searchParams.has('checkout') &&
+        url.searchParams.getAll('client').length === 1 &&
+        isTicketsScopeClient(client)
+      ) {
+        target.searchParams.set('scope', 'checkout');
+        target.searchParams.set('client', client);
+      }
       return target.toString();
     } catch {
       return undefined;

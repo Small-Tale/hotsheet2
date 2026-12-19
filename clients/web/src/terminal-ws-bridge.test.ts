@@ -253,6 +253,30 @@ describe('terminal WebSocket bridge', () => {
     await expect(
       browserProjectWebSocketTarget('/__hotsheet/project-api/p/rt/terminal/ws', () => undefined, session),
     ).resolves.toBe('ws://127.0.0.1:1/rt/terminal/ws?secret=server-only');
+    // HS2-44YMZ1: a named tab binds its tickets channel to the session's checkout scope; the terminal
+    // and host channels, a repeated or malformed tab id, and a session without a checkout never do.
+    await expect(
+      browserProjectWebSocketTarget(
+        '/__hotsheet/project-api/p/rt/tickets/ws?client=tab-1&checkout=other&scope=other',
+        () => undefined,
+        session,
+      ),
+    ).resolves.toBe('ws://127.0.0.1:1/rt/tickets/ws?secret=server-only&checkout=p&scope=checkout&client=tab-1');
+    for (const query of ['client=a&client=b', 'client=tab%2F1', 'client='])
+      await expect(
+        browserProjectWebSocketTarget(`/__hotsheet/project-api/p/rt/tickets/ws?${query}`, () => undefined, session),
+        query,
+      ).resolves.toBe('ws://127.0.0.1:1/rt/tickets/ws?secret=server-only&checkout=p');
+    await expect(
+      browserProjectWebSocketTarget('/__hotsheet/project-api/p/rt/host/ws?client=tab-1', () => undefined, session),
+    ).resolves.toBe('ws://127.0.0.1:1/rt/host/ws?secret=server-only&checkout=p');
+    await expect(
+      browserProjectWebSocketTarget(
+        '/__hotsheet/project-api/p/rt/tickets/ws?client=tab-1',
+        () => undefined,
+        () => 'ws://127.0.0.1:1/ws/sync?secret=server-only',
+      ),
+    ).resolves.toBe('ws://127.0.0.1:1/rt/tickets/ws?secret=server-only');
   });
 
   it('passes a terminal-ended close code to the browser, and a plain close stays plain (HS2-QWT94V)', async () => {

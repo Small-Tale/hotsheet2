@@ -823,6 +823,31 @@ describe('projectScopedServerPath', () => {
       '/rt/tickets/poll?topic=store%3A*',
     );
   });
+  it('binds a named tab to the checkout scope of its own project (HS2-44YMZ1)', () => {
+    const scoped = (path: string) => {
+      const params = new URL(projectScopedServerPath('native-checkout', path), 'http://bridge.invalid').searchParams;
+      return Object.fromEntries([...new Set(params.keys())].map((key) => [key, params.getAll(key)]));
+    };
+    // The checkout is always the project's own, whatever the page names.
+    expect(scoped('/rt/tickets/poll?topic=store%3A*&client=tab-1&checkout=other&scope=other')).toEqual({
+      topic: ['store:*'],
+      client: ['tab-1'],
+      scope: ['checkout'],
+      checkout: ['native-checkout'],
+    });
+    // A repeated or malformed tab id is not a scope, and keeps the unscoped protocol.
+    for (const client of ['client=a&client=b', 'client=tab%2F1', `client=${'a'.repeat(129)}`, 'client='])
+      expect(scoped(`/rt/tickets/poll?topic=store%3A*&${client}&scope=checkout`), client).toEqual({
+        topic: ['store:*'],
+      });
+    // Target lines with a tab id keep the one checkout.
+    expect(scoped('/rt/tickets/poll?topic=orchestration_target_lines&client=tab-1')).toEqual({
+      topic: ['orchestration_target_lines'],
+      client: ['tab-1'],
+      scope: ['checkout'],
+      checkout: ['native-checkout'],
+    });
+  });
   it('binds the exact orchestration timeline topic to the native checkout (HS2-MA5VQA)', () => {
     expect(
       projectScopedServerPath(

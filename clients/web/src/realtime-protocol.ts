@@ -66,7 +66,16 @@ export interface RealtimeLatestEvent {
 }
 
 export type RealtimeServerMessage =
-  | { type: 'welcome'; protocol: number; epoch: string; seq: number; heartbeat_ms: number; available_topics?: string[] }
+  | {
+      type: 'welcome';
+      protocol: number;
+      epoch: string;
+      seq: number;
+      heartbeat_ms: number;
+      available_topics?: string[];
+      /** The checkout a `scope=checkout` tickets connection serves (HS2-BR4TFX, HS2-44YMZ1). */
+      checkout_scope?: string;
+    }
   | { type: 'reset'; epoch: string; seq: number }
   | ({ type: 'event' } & RealtimeMustEvent)
   | ({ type: 'latest' } & RealtimeLatestEvent)
@@ -83,6 +92,8 @@ export interface RealtimePollReply {
   events: RealtimeMustEvent[];
   latest: RealtimeLatestEvent[];
   available_topics?: string[];
+  /** The checkout a `scope=checkout` tickets connection serves (HS2-BR4TFX, HS2-44YMZ1). */
+  checkout_scope?: string;
 }
 
 /** Whether a subscription (`name`, or `prefix*`) covers `topic`, as the server's `Topics::matches`. */
@@ -132,7 +143,8 @@ export function parseServerMessage(raw: string): RealtimeServerMessage | undefin
         text(value.epoch) &&
         count(value.seq) &&
         count(value.heartbeat_ms) &&
-        (value.available_topics === undefined || topicList(value.available_topics))
+        (value.available_topics === undefined || topicList(value.available_topics)) &&
+        (value.checkout_scope === undefined || text(value.checkout_scope))
         ? {
             type: 'welcome',
             protocol: value.protocol,
@@ -140,6 +152,7 @@ export function parseServerMessage(raw: string): RealtimeServerMessage | undefin
             seq: value.seq,
             heartbeat_ms: value.heartbeat_ms,
             ...(value.available_topics === undefined ? {} : { available_topics: value.available_topics }),
+            ...(value.checkout_scope === undefined ? {} : { checkout_scope: value.checkout_scope }),
           }
         : undefined;
     case 'reset':
@@ -173,7 +186,8 @@ export function parsePollReply(value: unknown): RealtimePollReply | undefined {
     typeof value.reset !== 'boolean' ||
     !Array.isArray(value.events) ||
     !Array.isArray(value.latest) ||
-    (value.available_topics !== undefined && !topicList(value.available_topics))
+    (value.available_topics !== undefined && !topicList(value.available_topics)) ||
+    (value.checkout_scope !== undefined && !text(value.checkout_scope))
   )
     return undefined;
   const events = value.events.map(mustEvent),
@@ -187,6 +201,7 @@ export function parsePollReply(value: unknown): RealtimePollReply | undefined {
     events: events as RealtimeMustEvent[],
     latest: latest as RealtimeLatestEvent[],
     ...(value.available_topics === undefined ? {} : { available_topics: value.available_topics }),
+    ...(value.checkout_scope === undefined ? {} : { checkout_scope: value.checkout_scope }),
   };
 }
 

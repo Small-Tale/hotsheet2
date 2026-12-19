@@ -1341,6 +1341,27 @@ describe('real-time channel transport (HS2-5K3XFW)', () => {
       vi.unstubAllGlobals();
     }
   });
+  it('names the tab on the tickets channel only, for the bridge to bind the checkout scope (HS2-44YMZ1)', async () => {
+    const socket = new URL(new Api('/__hotsheet/project-api/p').realtimeWebSocketUrl('tickets'));
+    expect(socket.pathname).toBe('/__hotsheet/project-api/p/rt/tickets/ws');
+    expect(socket.searchParams.getAll('client')).toEqual([CHANGE_STREAM_CLIENT_ID]);
+    const reply = { protocol: 1, epoch: 'e', seq: 3, events: [], latest: [], reset: false };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(reply), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const api = new Api('/api'),
+        query = new URLSearchParams({ topic: 'store:*', client: 'forged' });
+      await api.realtimePoll('tickets', query, new AbortController().signal);
+      const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]), 'http://localhost');
+      expect(url.searchParams.getAll('client')).toEqual([CHANGE_STREAM_CLIENT_ID]);
+      // The caller's query is left as it was.
+      expect(query.get('client')).toBe('forged');
+      await api.realtimePoll('host', new URLSearchParams({ topic: 'x' }), new AbortController().signal);
+      expect(String((fetchMock.mock.calls[1] as unknown[])[0])).toBe('/api/rt/host/poll?topic=x');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('project session close (HS2-ARJ9J1)', () => {

@@ -635,3 +635,65 @@ async fn hs2_br4tfx_relink_stale_checkout_and_revocation_apply_before_the_next_d
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// HS2-44YMZ1: the browser applies a ticket change from whichever transport delivers it first, so
+/// a scoped event names the legacy change ring's epoch and cursor, live and on a resumed replay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_44ymz1_scoped_ticket_events_name_the_legacy_ring_cursor_live_and_on_replay() {
+    let fixture = fixture().await;
+    let router = &fixture.router;
+    let legacy_poll = |since: Option<u64>| {
+        let since = since
+            .map(|since| format!("&since={since}"))
+            .unwrap_or_default();
+        format!(
+            "/ws/poll?timeout_ms=0{since}&checkout={}&client=tab-ledger",
+            fixture.a
+        )
+    };
+    let (status, handshake) =
+        call(router, "GET", &legacy_poll(None), None, &Principal::Native).await;
+    assert_eq!(status, StatusCode::OK, "{handshake}");
+    let ring_epoch = handshake["epoch"].as_str().unwrap().to_owned();
+    let since = handshake["cursor"].as_u64().unwrap();
+
+    let query = format!("secret={SECRET}&{}", scope_query(&fixture.a, "tab-ledger"));
+    let mut socket = open(&fixture, &query, &Principal::Native).await.unwrap();
+    let welcome = hello(&mut socket, None).await;
+    let epoch = welcome["epoch"].as_str().unwrap().to_owned();
+    let start = welcome["seq"].as_u64().unwrap();
+    let slug = create(&fixture, &fixture.a, "Synthetic ledger ticket").await;
+    let live = created_until(&mut socket, "SYA-", 1).await;
+    let live = live.last().unwrap();
+    assert_eq!(live["data"]["slug"], slug.as_str());
+    assert_eq!(live["data"]["epoch"], ring_epoch.as_str(), "{live}");
+
+    let (status, legacy) = call(
+        router,
+        "GET",
+        &legacy_poll(Some(since)),
+        None,
+        &Principal::Native,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{legacy}");
+    assert_eq!(legacy["epoch"], ring_epoch.as_str());
+    let legacy_created = legacy["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["kind"] == "created" && event["slug"] == slug.as_str())
+        .unwrap_or_else(|| panic!("the legacy stream has the write: {legacy}"))
+        .clone();
+    assert_eq!(live["data"]["cursor"], legacy_created["cursor"]);
+    socket.close(None).await.unwrap();
+
+    // A reconnect from the channel cursor resends the same ring identity.
+    let mut resumed = open(&fixture, &query, &Principal::Native).await.unwrap();
+    hello(&mut resumed, Some((&epoch, start))).await;
+    let replayed = created_until(&mut resumed, "SYA-", 1).await;
+    let replayed = replayed.last().unwrap();
+    assert_eq!(replayed["data"]["slug"], slug.as_str());
+    assert_eq!(replayed["data"]["epoch"], ring_epoch.as_str());
+    assert_eq!(replayed["data"]["cursor"], legacy_created["cursor"]);
+}

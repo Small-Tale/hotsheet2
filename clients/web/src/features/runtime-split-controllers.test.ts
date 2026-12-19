@@ -43,6 +43,7 @@ const streams = vi.hoisted(() => ({
   onResync: new Map<string, (reason: 'initial' | 'reconnect' | 'overflow', cursor?: number) => Promise<void>>(),
   refresh: new Map<string, () => Promise<void>>(),
   onError: new Map<string, (reason: unknown) => void>(),
+  filterEvents: new Map<string, (response: PollResponse) => PollResponse>(),
 }));
 vi.mock('../project-change-poll', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../project-change-poll')>()),
@@ -52,6 +53,7 @@ vi.mock('../project-change-poll', async (importOriginal) => ({
     onResync: (reason: 'initial' | 'reconnect' | 'overflow', cursor?: number) => Promise<void>;
     refresh: () => Promise<void>;
     onError?: (reason: unknown) => void;
+    filterEvents?: (response: PollResponse) => PollResponse;
   }) => {
     const id = (options.client as unknown as { origin: string }).origin;
     streams.started.push(id);
@@ -59,6 +61,7 @@ vi.mock('../project-change-poll', async (importOriginal) => ({
     streams.onResync.set(id, options.onResync);
     streams.refresh.set(id, options.refresh);
     if (options.onError) streams.onError.set(id, options.onError);
+    if (options.filterEvents) streams.filterEvents.set(id, options.filterEvents);
     return () => streams.stopped.push(id);
   },
 }));
@@ -2041,6 +2044,155 @@ describe('cross-channel event order (HS2-SX3DDS)', () => {
     }
     await streams.onResync.get('/api/a')!('reconnect');
     for (const item of Object.values(hosts)) expect(item.resync).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+});
+
+describe('checkout-scoped tickets channel (HS2-44YMZ1)', () => {
+  class TicketsSocket implements RealtimeSocket {
+    readyState = 0;
+    onopen: ((event: Event) => void) | null = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onclose: ((event: CloseEvent) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    readonly sent: { topics?: string[] }[] = [];
+    send(data: string) {
+      this.sent.push(JSON.parse(data) as { topics?: string[] });
+    }
+    close() {
+      this.readyState = 3;
+    }
+    open(welcome: Record<string, unknown>) {
+      this.readyState = 1;
+      this.onopen?.({} as Event);
+      this.receive({ type: 'welcome', protocol: 1, heartbeat_ms: 20_000, epoch: 'C1', seq: 0, ...welcome });
+    }
+    receive(message: unknown) {
+      this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent);
+    }
+  }
+  const updated = (cursor: number, kind = 'updated') => ({
+    kind,
+    store: 'S1',
+    id: `ticket-${cursor}`,
+    slug: `SYN-${cursor}`,
+    cursor,
+    epoch: 'R1',
+  });
+
+  function owner() {
+    const sockets = new Map<string, TicketsSocket[]>(),
+      channels = new Map<string, RealtimeChannel>(),
+      projects = signal([project('a')]),
+      noop = vi.fn(async () => undefined),
+      request = vi.fn(async () => undefined),
+      refreshCommands = vi.fn(async () => undefined),
+      refreshPermissions = vi.fn(async () => undefined),
+      controller = createProjectChangeStreamsController({
+        projects,
+        project: () => projects.value[0],
+        shellMode: signal('project'),
+        statsProjectId: signal(undefined),
+        localTicketMutationBarrier: createRefreshBarrier(),
+        localTicketChangeAcknowledgements: new LocalTicketChangeAcknowledgements(),
+        projectTabRefresh: { request },
+        turnStreamEvents: () => [],
+        conversationPersistence: { flush: vi.fn() } as never,
+        updateConversation: vi.fn(),
+        deliverConversationActivity: vi.fn(),
+        refreshDriveConnections: noop,
+        refreshPermissions,
+        serverResolvedPermission: vi.fn(),
+        permissionRulesChanged: vi.fn(),
+        applyTerminalRenamed: vi.fn(),
+        refreshTerminalDashboard: noop,
+        refreshProviderOutbox: noop,
+        refreshCommands,
+        refreshCustomViews: noop,
+        refreshRepositoryStatus: noop,
+        loadConfidenceReport: noop,
+        loadRepositorySize: noop,
+        realtimeChannels: {
+          get: (apiPath: string, name: 'tickets' | 'host' | 'terminal') => {
+            const key = `${apiPath}|${name}`;
+            let channel = channels.get(key);
+            if (!channel) {
+              channel = new RealtimeChannel({
+                channel: name,
+                openSocket: () => {
+                  const socket = new TicketsSocket();
+                  sockets.set(key, [...(sockets.get(key) ?? []), socket]);
+                  return socket;
+                },
+                poll: () => new Promise(() => undefined),
+                delay: () => new Promise(() => undefined),
+                setTimer: () => 0,
+                clearTimer: () => undefined,
+              });
+              channels.set(key, channel);
+            }
+            return channel;
+          },
+          retryIncompatible: vi.fn(),
+          close: vi.fn(),
+        },
+      } as never);
+    controller.syncProjectChangeStreams();
+    const tickets = () => defined(sockets.get('/api/a|tickets')?.[0]);
+    const legacy = async (...events: unknown[]) => {
+      const page = defined(streams.filterEvents.get('/api/a'))({
+        cursor: 0,
+        epoch: 'R1',
+        overflow: false,
+        events,
+      } as PollResponse);
+      if (page.events.length) await defined(streams.onEvents.get('/api/a'))(page);
+      return page.events;
+    };
+    const settle = () => vi.advanceTimersByTimeAsync(500);
+    return { controller, tickets, legacy, settle, request, refreshCommands, refreshPermissions };
+  }
+
+  it('applies a ticket change once, from whichever transport delivers it first', async () => {
+    const { controller, tickets, legacy, settle, request, refreshCommands } = owner();
+    tickets().open({ checkout_scope: 'a' });
+    expect(tickets().sent[0]).toMatchObject({ type: 'hello', topics: ['store:*'] });
+    // The channel delivers first: the project's tickets are read, and the legacy copy is dropped.
+    tickets().receive({ type: 'event', topic: 'store:S1', seq: 1, data: updated(10) });
+    await settle();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await legacy(updated(10))).toEqual([]);
+    // The legacy stream delivers first: the channel copy is dropped.
+    expect(await legacy(updated(11, 'command_updated'))).toHaveLength(1);
+    expect(refreshCommands).toHaveBeenCalledTimes(1);
+    tickets().receive({ type: 'event', topic: 'store:S1', seq: 2, data: updated(11, 'command_updated') });
+    await settle();
+    expect(refreshCommands).toHaveBeenCalledTimes(1);
+    // Kinds of other channels always pass the legacy stream.
+    expect(await legacy({ ...updated(12), kind: 'live_state' })).toHaveLength(1);
+    controller.dispose();
+  });
+
+  it('reconciles a channel reset like a legacy overflow', async () => {
+    const { controller, tickets, settle, request, refreshPermissions } = owner();
+    tickets().open({ checkout_scope: 'a' });
+    await settle();
+    refreshPermissions.mockClear();
+    tickets().receive({ type: 'reset', epoch: 'C2', seq: 3 });
+    await settle();
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(refreshPermissions).toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it('ignores an unscoped tickets connection and keeps the legacy stream whole', async () => {
+    const { controller, tickets, legacy, settle, request } = owner();
+    tickets().open({});
+    expect(tickets().sent.at(-1)).toMatchObject({ type: 'unsubscribe', topics: ['store:*'] });
+    tickets().receive({ type: 'event', topic: 'store:S1', seq: 1, data: updated(10) });
+    await settle();
+    expect(request).not.toHaveBeenCalled();
+    expect(await legacy(updated(10))).toHaveLength(1);
     controller.dispose();
   });
 });

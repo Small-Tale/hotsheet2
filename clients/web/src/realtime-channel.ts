@@ -81,6 +81,7 @@ export class RealtimeChannel {
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly availabilityListeners = new Set<() => void>();
   private availableTopics: ReadonlySet<string> | undefined;
+  private scopedCheckout: string | undefined;
   private currentStatus: RealtimeStatus = 'idle';
   private socket: RealtimeSocket | undefined;
   private run: AbortController | undefined;
@@ -116,6 +117,14 @@ export class RealtimeChannel {
   /** The latest handshake's explicit topic support, or undefined before negotiation. */
   topicAvailable(topic: string): boolean | undefined {
     return this.availableTopics?.has(topic);
+  }
+
+  /**
+   * The checkout the latest `welcome` or poll reply names for a `scope=checkout` tickets connection
+   * (HS2-BR4TFX), or undefined for an unscoped one or before negotiation (HS2-44YMZ1).
+   */
+  get checkoutScope(): string | undefined {
+    return this.scopedCheckout;
   }
 
   onAvailableTopics(listener: () => void): () => void {
@@ -334,6 +343,7 @@ export class RealtimeChannel {
             this.heartbeatMs = message.heartbeat_ms;
             this.armLiveness(socket);
             this.cursor.welcome(message.epoch, message.seq);
+            this.scopedCheckout = message.checkout_scope;
             this.setAvailableTopics(message.available_topics ?? []);
             this.setStatus('open');
             this.sendTopicsChangedSinceHello(socket, helloTopics);
@@ -401,6 +411,7 @@ export class RealtimeChannel {
         if (reply.protocol !== REALTIME_PROTOCOL) return 'incompatible';
         this.incompatible = undefined;
         answered = true;
+        this.scopedCheckout = reply.checkout_scope;
         this.setAvailableTopics(reply.available_topics ?? []);
         this.setStatus('polling');
         if (reply.reset) this.reset(reply.epoch, reply.seq);

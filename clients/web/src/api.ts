@@ -4602,6 +4602,9 @@ export class Api {
       typeof location === 'undefined' ? 'http://localhost' : location.href,
     );
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    // HS2-44YMZ1: the tab names itself on its tickets channel; the bridge binds that to the project's
+    // checkout scope (docs/40 §40.15). A server reached without the bridge ignores it.
+    if (channel === 'tickets') url.searchParams.set('client', CHANGE_STREAM_CLIENT_ID);
     return url.toString();
   };
   /**
@@ -4609,6 +4612,10 @@ export class Api {
    * 409 `realtime_protocol_mismatch`, which rejects with {@link RealtimeIncompatibleError}.
    */
   realtimePoll = async (channel: RealtimeChannelName, query: URLSearchParams, signal: AbortSignal) => {
+    if (channel === 'tickets') {
+      query = new URLSearchParams(query);
+      query.set('client', CHANGE_STREAM_CLIENT_ID);
+    }
     try {
       return await this.parsed(parseRealtimePollReply, `/rt/${channel}/poll?${query}`, { signal }, false);
     } catch (error) {

@@ -2725,6 +2725,11 @@ export async function proxyProjectRequest(
   }
 }
 
+/** A tab id the server accepts as a tickets checkout scope's `client` (docs/40 §40.15). */
+export function isTicketsScopeClient(client: string | null | undefined): client is string {
+  return typeof client === 'string' && client.length > 0 && client.length <= 128 && /^[A-Za-z0-9._-]+$/u.test(client);
+}
+
 /** Whether a `tickets` poll topic reads this project's own checkout (HS2-PYP3P1, HS2-MA5VQA, HS2-MV2YGD,
  * HS2-RK9DY5). */
 function isProjectCheckoutTicketsTopic(topic: string): boolean {
@@ -2782,7 +2787,14 @@ export function projectScopedServerPath(projectId: string, path: string): string
   // run events and worker views belong to this project's own checkout.
   if (pathname === '/rt/tickets/poll') {
     const params = new URLSearchParams(search);
-    if (params.getAll('topic').some(isProjectCheckoutTicketsTopic)) params.set('checkout', projectId);
+    // HS2-44YMZ1: a tab that names itself follows its project's change events in the checkout scope
+    // (docs/40 §40.15); the checkout is always this project's own.
+    const client = params.get('client');
+    params.delete('scope');
+    if (params.getAll('client').length === 1 && isTicketsScopeClient(client)) params.set('scope', 'checkout');
+    else params.delete('client');
+    if (params.has('scope') || params.getAll('topic').some(isProjectCheckoutTicketsTopic))
+      params.set('checkout', projectId);
     else params.delete('checkout');
     search = params.toString();
   }

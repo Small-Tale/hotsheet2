@@ -40,6 +40,7 @@ import {
   containsRepositorySizeChange,
   containsTicketChange,
   containsTicketStoreSyncChange,
+  createProjectChangeConsumer,
   createProjectChangeWake,
   type ProjectChangeStreamOptions,
   startProjectChangeStream,
@@ -57,6 +58,7 @@ import { remoteSessionMayHaveChanged } from '../remote-session-access';
 import { type ServerClocks, serverClocks } from '../server-clock';
 import { parsePollResponse } from '../server-response-parsers';
 import { createTerminalControl } from '../terminal-control';
+import { createChangeCursorLedger, followTicketsChannel, legacyTicketsFilter } from '../tickets-channel-changes';
 import type { createDriveConversationsController } from './drive-conversations';
 import type { createPermissionsController } from './permissions';
 import type { createTerminalNamesController } from './terminal-names';
@@ -734,11 +736,15 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void refreshConversations();
             },
           );
-        const stopStream = startStream(current, {
+        // HS2-44YMZ1: the checkout-scoped tickets channel and the legacy stream share one ledger of
+        // change-ring positions, so each ticket change applies once, from whichever arrives first.
+        const ticketsLedger = createChangeCursorLedger();
+        const changeOptions: ProjectChangeStreamOptions = {
           wake,
           client: new Api(current.apiPath),
           beforeRefresh: () => localTicketMutationBarrier.wait(),
           shouldRefresh,
+          filterEvents: legacyTicketsFilter(ticketsLedger),
           // Event-driven state reconciles when the stream (re)establishes continuity rather than
           // on a polling timer (HS2-NKCXW4): permissions on every resync, drive connections only
           // after an outage or overflow (opening the project already loaded them).
@@ -873,10 +879,36 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
             if (reloadTicketGroups && containsGroupRegistrySyncChange(response, current.id))
               void reloadTicketGroups(current);
           }),
-        });
+        };
+        const stopStream = startStream(current, changeOptions);
+        const ticketsChannel = realtimeChannels?.get?.(current.apiPath, 'tickets');
+        const ticketsStop = new AbortController();
+        let ticketsQueue = Promise.resolve();
+        // The channel's own events were claimed when they arrived; only the legacy stream is narrowed.
+        const ticketsConsumer =
+          ticketsChannel &&
+          createProjectChangeConsumer({ ...changeOptions, filterEvents: undefined }, ticketsStop.signal);
+        // Each channel event runs through the legacy stream's own consumer, one at a time in channel order.
+        const deliverTickets = (response: PollResponse, force: boolean) => {
+          if (!ticketsConsumer) return;
+          ticketsQueue = ticketsQueue.then(() => ticketsConsumer.deliver(response, force)).catch(() => undefined);
+        };
+        const ticketChanges =
+          ticketsChannel &&
+          followTicketsChannel(ticketsChannel, ticketsLedger, {
+            deliver: (response) => {
+              deliverTickets(response, false);
+            },
+            // Missed channel events reconcile like a legacy overflow.
+            reset: () => {
+              deliverTickets({ cursor: 0, events: [], overflow: true }, true);
+            },
+          });
         projectChangeStreams.set(current.id, () => {
           streamWakes.delete(current.id);
           stopStream();
+          ticketsStop.abort();
+          ticketChanges?.stop();
           hostNotifications?.stop();
           hostPermissions?.stop();
           hostConversation?.stop();
