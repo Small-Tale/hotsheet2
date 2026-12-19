@@ -22281,17 +22281,41 @@ paths:
             checkout_workers_past:<connection_id> worker views (HS2-RK9DY5).
           schema:
             type: string
+        - name: scope
+          in: query
+          description:
+            HS2-BR4TFX, docs/40-realtime-channels.md section 40.15. `checkout` binds a tickets channel subscription to
+            exactly one registered checkout and one client, holds that checkout's presence lease like /ws/sync, and
+            limits mirrored store events to the checkout's own id, its verified linked Git stores and the machine-wide
+            store. Any other value, another channel, or a missing or repeated checkout or client is refused.
+          schema:
+            type: string
+            enum: [checkout]
+        - name: client
+          in: query
+          description: The tab client a scope=checkout subscription serves (a plain id, at most 128 characters).
+          schema:
+            type: string
+            maxLength: 128
         - name: secret
           in: query
           schema:
             type: string
       responses:
         '101':
-          description: WebSocket upgrade; JSON text frames follow docs/40-realtime-channels.md section 40.3.
+          description:
+            WebSocket upgrade; JSON text frames follow docs/40-realtime-channels.md section 40.3. A scope=checkout
+            welcome names its checkout in checkout_scope (HS2-BR4TFX).
+        '400':
+          description: An invalid or ambiguous checkout scope (code invalid_checkout_scope, HS2-BR4TFX).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
         '401':
           description: Not authenticated.
         '404':
-          description: Unknown channel.
+          description: Unknown channel, or a checkout scope naming no registered checkout (code unknown_checkout_scope).
   /rt/{channel}/poll:
     parameters:
       - name: channel
@@ -22320,6 +22344,22 @@ paths:
             checkout_workers_past:<connection_id> worker views (HS2-RK9DY5).
           schema:
             type: string
+        - name: scope
+          in: query
+          description:
+            HS2-BR4TFX, docs/40-realtime-channels.md section 40.15. `checkout` binds a tickets channel subscription to
+            exactly one registered checkout and one client, holds that checkout's presence lease like /ws/sync, and
+            limits mirrored store events to the checkout's own id, its verified linked Git stores and the machine-wide
+            store. Any other value, another channel, or a missing or repeated checkout or client is refused.
+          schema:
+            type: string
+            enum: [checkout]
+        - name: client
+          in: query
+          description: The tab client a scope=checkout subscription serves (a plain id, at most 128 characters).
+          schema:
+            type: string
+            maxLength: 128
         - name: protocol
           in: query
           required: true
@@ -22370,6 +22410,9 @@ paths:
                     type: array
                     items:
                       type: string
+                  checkout_scope:
+                    description: The checkout a scope=checkout poll serves (HS2-BR4TFX).
+                    type: string
                   protocol:
                     type: integer
                   epoch:
@@ -22402,7 +22445,7 @@ paths:
                           type: integer
                         data: {}
         '400':
-          description: Malformed query.
+          description: Malformed query, or an invalid or ambiguous checkout scope (code invalid_checkout_scope).
           content:
             application/json:
               schema:
@@ -22410,7 +22453,9 @@ paths:
         '401':
           description: Not authenticated.
         '404':
-          description: Unknown channel.
+          description:
+            Unknown channel, or a checkout scope naming no registered checkout, including one removed during the wait
+            (code unknown_checkout_scope).
         '409':
           description: Another protocol version (code realtime_protocol_mismatch).
           content:

@@ -147,7 +147,18 @@ pub(crate) fn event_visible(
     websocket: bool,
     event: &ChangeEvent,
 ) -> bool {
-    match event.kind.as_str() {
+    kind_visible(state, headers, local, websocket, &event.kind)
+}
+
+/// [`event_visible`] by the event's kind alone, for a mirrored channel event (HS2-BR4TFX).
+pub(crate) fn kind_visible(
+    state: &AppState,
+    headers: &HeaderMap,
+    local: bool,
+    websocket: bool,
+    kind: &str,
+) -> bool {
+    match kind {
         PAIRING_REQUESTS_EVENT => {
             local || session(state, headers, false, websocket).is_ok_and(|device| device.admin)
         }

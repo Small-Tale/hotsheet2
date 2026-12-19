@@ -63,9 +63,12 @@ pub(crate) fn route(kind: &str) -> (ChannelName, Delivery) {
     }
 }
 
+/// The prefix of every store's must-deliver topic.
+pub(crate) const STORE_TOPIC_PREFIX: &str = "store:";
+
 /// The topic a store's must-deliver events use; a client follows a project with it.
 pub(crate) fn store_topic(store: &str) -> String {
-    format!("store:{store}")
+    format!("{STORE_TOPIC_PREFIX}{store}")
 }
 
 /// Publish `event` on its channel.

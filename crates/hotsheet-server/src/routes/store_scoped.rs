@@ -220,8 +220,9 @@ pub(crate) async fn ws_sync(
 }
 
 /// Start a change-stream lease. A lease on a checkout also brings its stores and repository
-/// monitor back if an earlier sweep stopped them, off the request path.
-fn begin_presence(
+/// monitor back if an earlier sweep stopped them, off the request path. The checkout-scoped
+/// `tickets` channel holds the same lease (HS2-BR4TFX).
+pub(crate) fn begin_presence(
     state: &AppState,
     checkout: Option<&str>,
     client: Option<&str>,

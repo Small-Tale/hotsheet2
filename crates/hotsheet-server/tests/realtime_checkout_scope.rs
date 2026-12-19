@@ -1,0 +1,637 @@
+//! HS2-BR4TFX: the checkout-scoped `tickets` channel over a real TCP listener (docs/40 §40.15).
+//! Two checkouts with their own linked Git stores, followed under the native secret, a paired
+//! bearer and a browser cookie session. Each scoped follower receives only its checkout's store
+//! events, live and on replay, and an invalid, ambiguous, unknown or stale scope fails closed.
+//! The presence lease and the watcher witness are in-crate (`realtime/checkout_scope_tests.rs`,
+//! `watcher.rs`). Synthetic data only.
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use futures_util::{SinkExt, StreamExt};
+use hotsheet_server::realtime::Realtime;
+use hotsheet_server::{AppState, app};
+use hotsheet_sync::secret::SecretString;
+use hotsheet_ticketing::checkouts::{CheckoutRegistry, TicketSource};
+use hotsheet_ticketing::{FsStore, StoreMetadata};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tower::ServiceExt;
+
+const SECRET: &str = "synthetic-checkout-scope-secret";
+const ORIGIN: &str = "http://localhost:4175";
+const BOUND: Duration = Duration::from_secs(20);
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    home: PathBuf,
+    router: axum::Router,
+    addr: std::net::SocketAddr,
+    /// Checkout A links the server's own store, checkout B a second store.
+    a: String,
+    b: String,
+    store_a: String,
+    store_b: PathBuf,
+    store_b_id: String,
+}
+
+fn git_project(root: &Path) {
+    std::fs::create_dir(root).unwrap();
+    assert!(
+        hotsheet_ticketing::git::launch("git")
+            .args(["init", "-q"])
+            .arg(root)
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+async fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let store_a_root = dir.path().join("store-a");
+    let store_a = FsStore::init_git(&store_a_root, &StoreMetadata::new("SYA")).unwrap();
+    let store_a_id = hotsheet_ticketing::git_connection_id(&store_a);
+    let store_b = dir.path().join("store-b");
+    let store_b_id = hotsheet_ticketing::git_connection_id(
+        &FsStore::init_git(&store_b, &StoreMetadata::new("SYB")).unwrap(),
+    );
+    let state = AppState::new(store_a, SECRET.into())
+        .unwrap()
+        .with_machine_home(home.clone())
+        .with_remote_auth(home.join("remote-auth.json"))
+        .unwrap()
+        .with_realtime(Realtime::with_heartbeat(Duration::from_secs(60)));
+    let registry = CheckoutRegistry::new(home.join("checkouts.json"));
+    let (project_a, project_b) = (dir.path().join("project-a"), dir.path().join("project-b"));
+    git_project(&project_a);
+    git_project(&project_b);
+    let a = registry
+        .register(&project_a, None, None, vec![store_a_root])
+        .unwrap()
+        .id;
+    let b = registry
+        .register(&project_b, None, None, vec![store_b.clone()])
+        .unwrap()
+        .id;
+    let router = app(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let served = app(state);
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            served.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    Fixture {
+        _dir: dir,
+        home,
+        router,
+        addr,
+        a,
+        b,
+        store_a: store_a_id,
+        store_b,
+        store_b_id,
+    }
+}
+
+/// A caller's credential: the machine secret, a paired bearer, or a browser cookie session.
+#[derive(Clone)]
+enum Principal {
+    Native,
+    Bearer(SecretString),
+    Cookie {
+        cookie: SecretString,
+        csrf: SecretString,
+    },
+}
+
+impl Principal {
+    fn apply(&self, headers: &mut axum::http::HeaderMap) {
+        match self {
+            Self::Native => {
+                headers.insert("x-hotsheet-secret", SECRET.parse().unwrap());
+            }
+            Self::Bearer(token) => {
+                let mut value =
+                    header::HeaderValue::from_str(&format!("Bearer {}", token.expose())).unwrap();
+                value.set_sensitive(true);
+                headers.insert(header::AUTHORIZATION, value);
+            }
+            Self::Cookie { cookie, csrf } => {
+                headers.insert(header::ORIGIN, ORIGIN.parse().unwrap());
+                let mut value = header::HeaderValue::from_str(&format!(
+                    "{}; hs2_remote_csrf={}",
+                    cookie.expose(),
+                    csrf.expose()
+                ))
+                .unwrap();
+                value.set_sensitive(true);
+                headers.insert(header::COOKIE, value);
+            }
+        }
+    }
+}
+
+async fn call(
+    router: &axum::Router,
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+    principal: &Principal,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder().method(method).uri(path);
+    principal.apply(request.headers_mut().unwrap());
+    let request = match body {
+        Some(body) => request
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+        None => request.body(Body::empty()).unwrap(),
+    };
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// Pair a browser device and approve it; returns its session cookie, CSRF token and id.
+async fn pair(router: &axum::Router, label: &str) -> (String, String, String) {
+    let browser = |method: &str, path: &str, body: Value, owner: bool| {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::CONTENT_TYPE, "application/json");
+        if owner {
+            request = request.header("x-hotsheet-secret", SECRET);
+        }
+        request.body(Body::from(body.to_string())).unwrap()
+    };
+    let response = router
+        .clone()
+        .oneshot(browser(
+            "POST",
+            "/remote-auth/pair",
+            json!({"label": label}),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let pairing: Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let approved = router
+        .clone()
+        .oneshot(browser(
+            "POST",
+            "/remote-auth/owner/approve",
+            json!({"id": pairing["id"], "role": "read_write"}),
+            true,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(approved.status(), StatusCode::NO_CONTENT);
+    let redeemed = router
+        .clone()
+        .oneshot(browser(
+            "POST",
+            "/remote-auth/redeem",
+            json!({"id": pairing["id"], "challenge": pairing["challenge"]}),
+            false,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(redeemed.status(), StatusCode::OK);
+    let cookies: Vec<String> = redeemed
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| {
+            value
+                .to_str()
+                .unwrap()
+                .split(';')
+                .next()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    let device: Value =
+        serde_json::from_slice(&redeemed.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    (
+        cookies[0].clone(),
+        cookies[1].split_once('=').unwrap().1.to_owned(),
+        device["id"].as_str().unwrap().to_owned(),
+    )
+}
+
+fn scope_query(checkout: &str, client: &str) -> String {
+    format!("scope=checkout&checkout={checkout}&client={client}")
+}
+
+async fn open(
+    fixture: &Fixture,
+    query: &str,
+    principal: &Principal,
+) -> Result<Socket, tokio_tungstenite::tungstenite::Error> {
+    let mut upgrade = format!("ws://{}/rt/tickets/ws?{query}", fixture.addr)
+        .into_client_request()
+        .unwrap();
+    principal.apply(upgrade.headers_mut());
+    tokio_tungstenite::connect_async(upgrade)
+        .await
+        .map(|(socket, _)| socket)
+}
+
+fn refused_status(error: &tokio_tungstenite::tungstenite::Error) -> u16 {
+    match error {
+        tokio_tungstenite::tungstenite::Error::Http(response) => response.status().as_u16(),
+        other => panic!("expected an HTTP refusal, got {other}"),
+    }
+}
+
+async fn next(socket: &mut Socket) -> Option<Value> {
+    loop {
+        let frame = tokio::time::timeout(BOUND, socket.next())
+            .await
+            .expect("a frame in time")?;
+        match frame.ok()? {
+            Message::Text(text) => return Some(serde_json::from_str(&text).unwrap()),
+            Message::Close(frame) => {
+                return Some(json!({
+                    "type": "closed",
+                    "reason": frame.map(|frame| frame.reason.to_string()),
+                }));
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn hello(socket: &mut Socket, resume: Option<(&str, u64)>) -> Value {
+    let resume = resume.map(|(epoch, after)| json!({"epoch": epoch, "after": after}));
+    socket
+        .send(Message::Text(
+            json!({"type": "hello", "protocol": 1, "resume": resume, "topics": ["store:*"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let welcome = next(socket).await.unwrap();
+    assert_eq!(welcome["type"], "welcome", "{welcome}");
+    welcome
+}
+
+/// Every `created` event up to the `count`th whose slug starts with `slug_prefix`.
+async fn created_until(socket: &mut Socket, slug_prefix: &str, count: usize) -> Vec<Value> {
+    let mut created = Vec::new();
+    let mut matched = 0;
+    while matched < count {
+        let message = next(socket).await.expect("socket open");
+        assert_ne!(message["type"], "closed", "{message}");
+        if message["type"] == "event" && message["data"]["kind"] == "created" {
+            if message["data"]["slug"]
+                .as_str()
+                .unwrap_or_default()
+                .starts_with(slug_prefix)
+            {
+                matched += 1;
+            }
+            created.push(message);
+        }
+    }
+    created
+}
+
+async fn create(fixture: &Fixture, checkout: &str, title: &str) -> String {
+    let (status, ticket) = call(
+        &fixture.router,
+        "POST",
+        &format!("/checkouts/{checkout}/tickets"),
+        Some(json!({"title": title})),
+        &Principal::Native,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{ticket}");
+    ticket["slug"].as_str().unwrap().to_owned()
+}
+
+fn stores(events: &[Value]) -> Vec<String> {
+    events
+        .iter()
+        .map(|event| event["data"]["store"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_br4tfx_each_principal_follows_only_its_checkouts_stores_live_and_on_replay() {
+    let fixture = fixture().await;
+    let router = &fixture.router;
+    let (cookie, csrf, _) = pair(router, "Synthetic tablet").await;
+    let (bearer_cookie, _, _) = pair(router, "Synthetic machine").await;
+    let cookie_principal = Principal::Cookie {
+        cookie: cookie.into(),
+        csrf: csrf.into(),
+    };
+    let bearer = Principal::Bearer(bearer_cookie.split_once('=').unwrap().1.into());
+
+    // The native client and the cookie session follow A; the paired bearer follows B; an
+    // unscoped native follower is the control that sees both.
+    let mut native_a = open(
+        &fixture,
+        &format!("secret={SECRET}&{}", scope_query(&fixture.a, "tab-native")),
+        &Principal::Native,
+    )
+    .await
+    .unwrap();
+    let welcome = hello(&mut native_a, None).await;
+    assert_eq!(welcome["checkout_scope"], fixture.a.as_str());
+    let epoch = welcome["epoch"].as_str().unwrap().to_owned();
+    let start = welcome["seq"].as_u64().unwrap();
+    let mut cookie_a = open(
+        &fixture,
+        &scope_query(&fixture.a, "tab-cookie"),
+        &cookie_principal,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        hello(&mut cookie_a, None).await["checkout_scope"],
+        fixture.a.as_str()
+    );
+    let mut bearer_b = open(&fixture, &scope_query(&fixture.b, "tab-bearer"), &bearer)
+        .await
+        .unwrap();
+    assert_eq!(
+        hello(&mut bearer_b, None).await["checkout_scope"],
+        fixture.b.as_str()
+    );
+    let mut unscoped = open(&fixture, &format!("secret={SECRET}"), &Principal::Native)
+        .await
+        .unwrap();
+    assert!(
+        hello(&mut unscoped, None)
+            .await
+            .get("checkout_scope")
+            .is_none()
+    );
+
+    create(&fixture, &fixture.b, "Synthetic B one").await;
+    create(&fixture, &fixture.a, "Synthetic A one").await;
+    create(&fixture, &fixture.b, "Synthetic B two").await;
+    create(&fixture, &fixture.a, "Synthetic A two").await;
+
+    for socket in [&mut native_a, &mut cookie_a] {
+        let created = created_until(socket, "SYA-", 2).await;
+        assert_eq!(
+            stores(&created),
+            [fixture.store_a.as_str(); 2],
+            "{created:?}"
+        );
+    }
+    let created = created_until(&mut bearer_b, "SYB-", 2).await;
+    assert_eq!(
+        stores(&created),
+        [fixture.store_b_id.as_str(); 2],
+        "{created:?}"
+    );
+    let created = created_until(&mut unscoped, "SYA-", 2).await;
+    assert_eq!(created.len(), 4, "the unscoped control sees both stores");
+
+    // Replay from the cursor before the writes resends only checkout A's store events.
+    let mut replay = open(
+        &fixture,
+        &scope_query(&fixture.a, "tab-cookie"),
+        &cookie_principal,
+    )
+    .await
+    .unwrap();
+    hello(&mut replay, Some((&epoch, start))).await;
+    let created = created_until(&mut replay, "SYA-", 2).await;
+    assert_eq!(
+        stores(&created),
+        [fixture.store_a.as_str(); 2],
+        "{created:?}"
+    );
+
+    // The long poll has the same scope for each principal, from the same cursor.
+    for (principal, checkout, expected) in [
+        (&Principal::Native, &fixture.a, &fixture.store_a),
+        (&cookie_principal, &fixture.a, &fixture.store_a),
+        (&bearer, &fixture.b, &fixture.store_b_id),
+    ] {
+        let (status, reply) = call(
+            router,
+            "GET",
+            &format!(
+                "/rt/tickets/poll?protocol=1&{}&topic=store:*&epoch={epoch}&after={start}&wait_ms=0",
+                scope_query(checkout, "tab-poll")
+            ),
+            None,
+            principal,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        assert_eq!(reply["checkout_scope"], checkout.as_str());
+        let created: Vec<Value> = reply["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|event| event["data"]["kind"] == "created")
+            .cloned()
+            .collect();
+        assert_eq!(stores(&created), [expected.as_str(); 2], "{reply}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_br4tfx_invalid_ambiguous_and_unknown_scopes_fail_closed() {
+    let fixture = fixture().await;
+    let secret = format!("secret={SECRET}");
+    for (query, status) in [
+        (format!("{secret}&scope=checkout&client=tab"), 400),
+        (
+            format!("{secret}&scope=checkout&checkout={}", fixture.a),
+            400,
+        ),
+        (
+            format!(
+                "{secret}&scope=checkout&checkout={}&checkout={}&client=tab",
+                fixture.a, fixture.b
+            ),
+            400,
+        ),
+        (
+            format!(
+                "{secret}&scope=checkout&checkout={}&client=tab&client=other",
+                fixture.a
+            ),
+            400,
+        ),
+        (
+            format!("{secret}&scope=store&checkout={}&client=tab", fixture.a),
+            400,
+        ),
+        (
+            format!("{secret}&scope=checkout&checkout=synthetic-unregistered&client=tab"),
+            404,
+        ),
+    ] {
+        let error = open(&fixture, &query, &Principal::Native)
+            .await
+            .expect_err(&query);
+        assert_eq!(refused_status(&error), status, "{query}");
+        let (code, reply) = call(
+            &fixture.router,
+            "GET",
+            &format!("/rt/tickets/poll?protocol=1&topic=store:*&{query}"),
+            None,
+            &Principal::Native,
+        )
+        .await;
+        assert_eq!(code.as_u16(), status, "{query}: {reply}");
+    }
+    // Another channel never takes a checkout scope.
+    let error = open_channel(
+        &fixture,
+        "host",
+        &format!("{secret}&{}", scope_query(&fixture.a, "tab")),
+    )
+    .await;
+    assert_eq!(refused_status(&error), 400);
+    // An unauthenticated scoped request is refused like any other.
+    let error = open_channel(&fixture, "tickets", &scope_query(&fixture.a, "tab")).await;
+    assert_eq!(refused_status(&error), 401);
+}
+
+async fn open_channel(
+    fixture: &Fixture,
+    channel: &str,
+    query: &str,
+) -> tokio_tungstenite::tungstenite::Error {
+    tokio_tungstenite::connect_async(format!("ws://{}/rt/{channel}/ws?{query}", fixture.addr))
+        .await
+        .err()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_br4tfx_relink_stale_checkout_and_revocation_apply_before_the_next_delivery() {
+    let fixture = fixture().await;
+    let router = &fixture.router;
+    let registry = CheckoutRegistry::new(fixture.home.join("checkouts.json"));
+    let (cookie, csrf, device) = pair(router, "Synthetic tablet").await;
+    let cookie_principal = Principal::Cookie {
+        cookie: cookie.into(),
+        csrf: csrf.into(),
+    };
+    let mut socket = open(
+        &fixture,
+        &format!("secret={SECRET}&{}", scope_query(&fixture.a, "tab")),
+        &Principal::Native,
+    )
+    .await
+    .unwrap();
+    hello(&mut socket, None).await;
+    let mut remote = open(
+        &fixture,
+        &scope_query(&fixture.a, "tab-remote"),
+        &cookie_principal,
+    )
+    .await
+    .unwrap();
+    hello(&mut remote, None).await;
+
+    // Linking B's store to A delivers its events to A's scope at once.
+    registry
+        .add_source(&fixture.a, TicketSource::git(&fixture.store_b), false)
+        .unwrap();
+    create(&fixture, &fixture.b, "Synthetic B linked").await;
+    let created = created_until(&mut socket, "SYB-", 1).await;
+    assert_eq!(stores(&created), [fixture.store_b_id.as_str()]);
+
+    // Unlinking it withholds them again: the next delivered event is A's own.
+    registry
+        .remove_source(&fixture.a, &fixture.store_b_id)
+        .unwrap();
+    create(&fixture, &fixture.b, "Synthetic B unlinked").await;
+    create(&fixture, &fixture.a, "Synthetic A after unlink").await;
+    let created = created_until(&mut socket, "SYA-", 1).await;
+    assert_eq!(stores(&created), [fixture.store_a.as_str()], "{created:?}");
+
+    // Revoking the cookie session ends its scoped socket and refuses its poll.
+    let (status, _) = call(
+        router,
+        "DELETE",
+        &format!("/remote-auth/owner/devices/{device}"),
+        None,
+        &Principal::Native,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    // Frames delivered before the revocation may still be queued; the socket then closes.
+    while let Some(message) = next(&mut remote).await {
+        if message["type"] == "closed" {
+            break;
+        }
+    }
+    let (status, _) = call(
+        router,
+        "GET",
+        &format!(
+            "/rt/tickets/poll?protocol=1&topic=store:*&{}",
+            scope_query(&fixture.a, "tab-remote")
+        ),
+        None,
+        &cookie_principal,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // A checkout that is no longer registered ends the scoped socket before its next store
+    // event, and a new scope naming it is refused.
+    let path = fixture.home.join("checkouts.json");
+    let mut file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    file["checkouts"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|checkout| checkout["id"] != fixture.a.as_str());
+    std::fs::write(&path, serde_json::to_vec_pretty(&file).unwrap()).unwrap();
+    create(&fixture, &fixture.b, "Synthetic B after removal").await;
+    loop {
+        let message = next(&mut socket).await.expect("a close frame");
+        if message["type"] == "closed" {
+            assert_eq!(message["reason"], "checkout scope is stale");
+            break;
+        }
+        assert_ne!(message["data"]["kind"], "created", "{message}");
+    }
+    let (status, _) = call(
+        router,
+        "GET",
+        &format!(
+            "/rt/tickets/poll?protocol=1&topic=store:*&{}",
+            scope_query(&fixture.a, "tab")
+        ),
+        None,
+        &Principal::Native,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

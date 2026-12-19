@@ -5,12 +5,13 @@
 //! `X-Hotsheet-Secret` header) from an allowed local peer, a device certificate, or a remote
 //! browser session, which is rechecked while a socket stays open.
 
+use super::checkout_scope::{self, CheckoutScope};
 use super::{
     ChannelHub, ChannelName, ClientMessage, Cursor, Delta, REALTIME_PROTOCOL, ServerMessage,
     Topics, checkout_workers, host_notifications, host_permissions, orchestration_run_events,
     orchestration_target_lines, orchestration_timeline, systems_capacity,
 };
-use crate::{AppState, host_health};
+use crate::{AppState, host_health, presence};
 use axum::Extension;
 use axum::Json;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
@@ -62,6 +63,74 @@ fn channel(name: &str) -> Result<ChannelName, Box<Response>> {
     })
 }
 
+/// HS2-BR4TFX: the verified checkout scope a request names, or the response that refuses it.
+async fn requested_checkout_scope(
+    state: &AppState,
+    channel: ChannelName,
+    params: &[(String, String)],
+) -> Result<Option<CheckoutScope>, Box<Response>> {
+    checkout_scope::scope(state, channel, params)
+        .await
+        .map_err(|refusal| {
+            let (status, code, error) = match refusal {
+                checkout_scope::Refusal::Invalid(error) => {
+                    (StatusCode::BAD_REQUEST, "invalid_checkout_scope", error)
+                }
+                checkout_scope::Refusal::Unknown => (
+                    StatusCode::NOT_FOUND,
+                    "unknown_checkout_scope",
+                    "the checkout scope names no registered checkout",
+                ),
+            };
+            Box::new(
+                (
+                    status,
+                    Json(serde_json::json!({ "error": error, "code": code })),
+                )
+                    .into_response(),
+            )
+        })
+}
+
+/// Why a scoped delivery cannot go ahead.
+enum ScopeEnd {
+    /// The checkout is no longer registered under its id.
+    Stale,
+}
+
+/// HS2-BR4TFX: withhold the store events a checkout-scoped connection may not receive. Membership
+/// is reread before any store event is delivered or replayed, so a relink applies at once. A
+/// remote caller also loses the kinds `/ws/sync` withholds from it.
+async fn scope_checkout_delta(
+    state: &AppState,
+    scope: Option<&CheckoutScope>,
+    remote: Option<&HeaderMap>,
+    websocket: bool,
+    mut delta: Delta,
+) -> Result<Delta, ScopeEnd> {
+    let Some(scope) = scope else {
+        return Ok(delta);
+    };
+    if !checkout_scope::has_store_events(&delta) {
+        return Ok(delta);
+    }
+    let stores = checkout_scope::membership(state, &scope.checkout)
+        .await
+        .ok_or(ScopeEnd::Stale)?;
+    checkout_scope::retain(&mut delta, &stores, |event| {
+        remote.is_none_or(|headers| {
+            crate::routes::remote_auth::kind_visible(
+                state,
+                headers,
+                false,
+                websocket,
+                checkout_scope::kind(event),
+            )
+        })
+    });
+    Ok(delta)
+}
+
 pub(crate) async fn channel_socket(
     State(state): State<AppState>,
     Path(name): Path<String>,
@@ -89,6 +158,11 @@ pub(crate) async fn channel_socket(
         Err(response) => return *response,
     };
     let access = access.map(|Extension(access)| access);
+    // HS2-BR4TFX: an invalid, ambiguous or unknown checkout scope is refused before the upgrade.
+    let checkout_scope = match requested_checkout_scope(&state, channel, &params).await {
+        Ok(scope) => scope,
+        Err(response) => return *response,
+    };
     let capacity_scope = systems_capacity::scope(&state, channel, &params).await;
     // HS2-PYP3P1, HS2-MA5VQA: target lines and the timeline are machine-local, so only this
     // machine's secret follows them.
@@ -113,6 +187,7 @@ pub(crate) async fn channel_socket(
                     capacity: capacity_scope,
                     target_lines: target_lines_scope,
                     workers: workers_scope,
+                    checkout: checkout_scope,
                 },
                 access.as_ref(),
             )
@@ -137,6 +212,9 @@ struct Connection<'a> {
     capacity_scope: Option<String>,
     target_lines_scope: Option<orchestration_target_lines::Scope>,
     workers_scope: Option<checkout_workers::Scope>,
+    /// HS2-BR4TFX: the explicit checkout scope and, once `hello` is accepted, its presence lease.
+    checkout_scope: Option<CheckoutScope>,
+    presence: Option<presence::PresenceGuard>,
     seen: HashMap<String, u64>,
 }
 
@@ -145,6 +223,7 @@ struct Scopes {
     capacity: Option<String>,
     target_lines: Option<orchestration_target_lines::Scope>,
     workers: Option<checkout_workers::Scope>,
+    checkout: Option<CheckoutScope>,
 }
 
 impl Drop for Connection<'_> {
@@ -186,6 +265,8 @@ impl<'a> Connection<'a> {
             capacity_scope: scopes.capacity,
             target_lines_scope: scopes.target_lines,
             workers_scope: scopes.workers,
+            checkout_scope: scopes.checkout,
+            presence: None,
             seen: HashMap::new(),
         }
     }
@@ -253,6 +334,18 @@ impl<'a> Connection<'a> {
         if self.capacity_scope.is_some() || self.workers_scope.is_some() {
             self.recheck_remote()?;
         }
+        // HS2-BR4TFX: an accepted scoped hello holds the checkout's presence lease, under the
+        // same key as `/ws/sync`, until the socket closes. Opening (or reopening) the socket is
+        // the one point that asks a stale watcher to verify its stream.
+        if let Some(scope) = &self.checkout_scope {
+            self.recheck_scoped_access()?;
+            self.presence = Some(crate::routes::store_scoped::begin_presence(
+                self.state,
+                Some(&scope.checkout),
+                Some(&scope.client),
+                presence::Channel::Socket,
+            ));
+        }
         self.set_topics(Topics::new(topics).map_err(refuse)?);
         self.seen = checkout_hub_seen(
             scoped_seen(seen, self.capacity_scope.as_deref()),
@@ -264,7 +357,11 @@ impl<'a> Connection<'a> {
         wake.mark_unchanged();
         let mut scoped_latest_wake = self.hub.subscribe_scoped_latest_wake();
         scoped_latest_wake.mark_unchanged();
-        let delta = self.visible_delta(resume).await;
+        let delta = self.visible_delta(resume).await?;
+        let scoped_checkout = self
+            .checkout_scope
+            .as_ref()
+            .map(|scope| scope.checkout.clone());
         self.send(&ServerMessage::Welcome {
             protocol: REALTIME_PROTOCOL,
             epoch: self.hub.epoch(),
@@ -276,6 +373,7 @@ impl<'a> Connection<'a> {
                 self.target_lines_scope.as_ref(),
                 self.workers_scope.as_ref(),
             ),
+            checkout_scope: scoped_checkout.as_deref(),
         })
         .await?;
         self.deliver(delta).await?;
@@ -288,7 +386,7 @@ impl<'a> Connection<'a> {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    let delta = self.visible_delta(Some(self.cursor)).await;
+                    let delta = self.visible_delta(Some(self.cursor)).await?;
                     if !delta.is_empty() {
                         heartbeat.reset();
                     }
@@ -299,7 +397,7 @@ impl<'a> Connection<'a> {
                     if changed.is_err() {
                         return Ok(());
                     }
-                    let delta = self.visible_delta(Some(self.cursor)).await;
+                    let delta = self.visible_delta(Some(self.cursor)).await?;
                     if !delta.is_empty() {
                         heartbeat.reset();
                         self.deliver(delta).await?;
@@ -346,7 +444,7 @@ impl<'a> Connection<'a> {
                 let mut wanted = self.topics.clone();
                 wanted.add(topics).map_err(refuse)?;
                 self.set_topics(wanted);
-                let delta = self.visible_delta(Some(self.cursor)).await;
+                let delta = self.visible_delta(Some(self.cursor)).await?;
                 self.deliver(delta).await
             }
             ClientMessage::Unsubscribe { topics } => {
@@ -370,9 +468,35 @@ impl<'a> Connection<'a> {
         Ok(())
     }
 
-    async fn visible_delta(&mut self, cursor: Option<Cursor>) -> Delta {
+    /// HS2-BR4TFX: the remote session or device certificate may still read.
+    fn recheck_scoped_access(&self) -> Result<(), End> {
+        self.recheck_remote()?;
+        if self
+            .certificate
+            .is_some_and(|certificate| !certificate.allows(false))
+        {
+            return Err(End::Close("client certificate is not authorized".into()));
+        }
+        Ok(())
+    }
+
+    async fn visible_delta(&mut self, cursor: Option<Cursor>) -> Result<Delta, End> {
         let delta = self.hub.delta(cursor, &self.hub_topics, &self.seen);
-        scope_ordered_events(self.state, self.capacity_scope.as_deref(), delta).await
+        let delta = scope_ordered_events(self.state, self.capacity_scope.as_deref(), delta).await;
+        // HS2-BR4TFX: recheck the caller and the checkout's membership before any store event
+        // is delivered or replayed.
+        if self.checkout_scope.is_some() && checkout_scope::has_store_events(&delta) {
+            self.recheck_scoped_access()?;
+        }
+        scope_checkout_delta(
+            self.state,
+            self.checkout_scope.as_ref(),
+            self.remote.as_ref(),
+            true,
+            delta,
+        )
+        .await
+        .map_err(|ScopeEnd::Stale| End::Close("checkout scope is stale".into()))
     }
 
     async fn deliver(&mut self, mut delta: Delta) -> Result<(), End> {
@@ -664,6 +788,9 @@ struct PollReply {
     latest: Vec<super::LatestEvent>,
     #[serde(skip_serializing_if = "Option::is_none")]
     available_topics: Option<&'static [&'static str]>,
+    /// The checkout a `scope=checkout` poll serves (HS2-BR4TFX).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checkout_scope: Option<String>,
 }
 
 impl PollReply {
@@ -684,6 +811,7 @@ impl PollReply {
             events: delta.events,
             latest: delta.latest,
             available_topics: available_topics(scope, target_lines, workers),
+            checkout_scope: None,
         }
     }
 }
@@ -829,16 +957,43 @@ pub(crate) async fn channel_poll(
             .into_response();
     }
     let hub = state.realtime.hub(channel);
+    // HS2-BR4TFX: an invalid, ambiguous or unknown checkout scope is refused.
+    let checkout_scope = match requested_checkout_scope(&state, channel, &params).await {
+        Ok(scope) => scope,
+        Err(response) => return *response,
+    };
     let capacity_scope = systems_capacity::scope(&state, channel, &params).await;
     let machine = local && certificate.is_none();
     let target_lines_scope = tickets_checkout_scope(&state, channel, &params, machine).await;
     let workers_scope = checkout_workers::scope(&state, channel, &params).await;
     let workers = workers_scope.as_ref();
-    if (capacity_scope.is_some() || workers.is_some())
+    if (capacity_scope.is_some() || workers.is_some() || checkout_scope.is_some())
         && let Some(denial) = poll_denial(&state, &headers, local, access.as_ref())
     {
         return denial;
     }
+    // HS2-BR4TFX: a validated scoped poll holds the checkout's presence lease for its wait, under
+    // the same key as `/ws/poll`; the reconnect gap then covers the pause until the next poll. A
+    // poll never asks a watcher to verify its stream.
+    let _presence = checkout_scope.as_ref().map(|scope| {
+        crate::routes::store_scoped::begin_presence(
+            &state,
+            Some(&scope.checkout),
+            Some(&scope.client),
+            presence::Channel::Poll,
+        )
+    });
+    let remote = (!local).then_some(&headers);
+    let stale = || {
+        (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({
+                "error": "the checkout scope names no registered checkout",
+                "code": "unknown_checkout_scope",
+            })),
+        )
+            .into_response()
+    };
     let scope = capacity_scope.as_deref();
     let wants_capacity = wants_capacity(&request.topics, scope);
     let target_lines = target_lines_scope.as_ref();
@@ -884,8 +1039,13 @@ pub(crate) async fn channel_poll(
         topic == host_notifications::PRIVATE_TOPIC
             || topic.starts_with(host_permissions::PRIVATE_PREFIX)
     });
+    // HS2-BR4TFX: a scoped poll keeps waiting past publishes it withholds (another store's events).
+    let scoped = checkout_scope.as_ref();
     let mut cursor = request.cursor;
-    let mut delta = scope_poll_delta(&state, scope, hub.delta(cursor, &topics, &seen)).await;
+    let delta = scope_poll_delta(&state, scope, hub.delta(cursor, &topics, &seen)).await;
+    let Ok(mut delta) = scope_checkout_delta(&state, scoped, remote, false, delta).await else {
+        return stale();
+    };
     let waited = cursor.is_some() && delta.is_empty() && !request.wait.is_zero();
     if waited {
         let until = tokio::time::sleep(request.wait);
@@ -901,19 +1061,28 @@ pub(crate) async fn channel_poll(
                 _ = scoped_latest_wake.changed(), if wants_scoped_latest => false,
                 () = state.stopping() => true,
             };
-            delta = scope_poll_delta(&state, scope, hub.delta(cursor, &topics, &seen)).await;
-            if done || !(wants_scoped_latest || wants_private_events) || !delta.is_empty() {
+            let next = scope_poll_delta(&state, scope, hub.delta(cursor, &topics, &seen)).await;
+            let Ok(next) = scope_checkout_delta(&state, scoped, remote, false, next).await else {
+                return stale();
+            };
+            delta = next;
+            if done
+                || !(wants_scoped_latest || wants_private_events || scoped.is_some())
+                || !delta.is_empty()
+            {
                 break;
             }
         }
     }
     // Recheck after a wait or an audience lookup before sending any checkout-bound data.
-    if (waited || scope.is_some() || workers.is_some())
+    if (waited || scope.is_some() || workers.is_some() || scoped.is_some())
         && let Some(denial) = poll_denial(&state, &headers, local, access.as_ref())
     {
         return denial;
     }
-    Json(PollReply::new(hub, delta, scope, target_lines, workers)).into_response()
+    let mut reply = PollReply::new(hub, delta, scope, target_lines, workers);
+    reply.checkout_scope = scoped.map(|scope| scope.checkout.clone());
+    Json(reply).into_response()
 }
 
 #[cfg(test)]

@@ -132,6 +132,21 @@ impl Presence {
         self.live_at(Instant::now())
     }
 
+    /// Test-only: the open sockets and in-flight polls of one lease, `None` without a lease.
+    #[cfg(test)]
+    pub(crate) fn transports(&self, checkout: &str, client: &str) -> Option<(u32, u32)> {
+        self.leases
+            .lock_or_recover()
+            .get(&Self::key(Some(checkout), Some(client)))
+            .map(|lease| (lease.sockets, lease.polls))
+    }
+
+    /// Test-only: what would still be live `after` from now.
+    #[cfg(test)]
+    pub(crate) fn live_after(&self, after: Duration) -> LiveCheckouts {
+        self.live_at(Instant::now() + after)
+    }
+
     fn live_at(&self, now: Instant) -> LiveCheckouts {
         let mut live = LiveCheckouts::default();
         {

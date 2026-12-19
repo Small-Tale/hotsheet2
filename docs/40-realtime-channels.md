@@ -1,6 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -242,10 +242,9 @@ The client switch (stage 2) and removing `/ws/sync`, `/ws/poll` and the replaced
 (stage 3) follow. The orchestration timeline is the first long poll replaced (§40.12), and the run events follow (§40.13). `/ws/sync` stays until HS2-5K3XFW and HS2-3Z0TNH have also moved their kinds,
 because it still carries them.
 
-Before replacing the checkout change socket, carry HS2-5FSJYB's store verification hint to the
-authenticated ticket-channel checkout open and reconnect. Request it only for the checkout's
-linked Git stores, using the existing coalescing and verified window. Keep idle socket traffic
-and subsequent long polls free of verification requests.
+HS2-5FSJYB's store verification hint already rides the checkout-scoped ticket channel's open and
+reconnect (§40.15, HS2-BR4TFX). It is requested only for the checkout's linked Git stores, with the
+existing coalescing and verified window, and idle socket traffic and later long polls request none.
 
 Preserve the source-qualified reconnect signal for HS2-WY8QZX when retiring the legacy change
 socket. A server restart can then recheck an incompatible demanded channel through the
@@ -546,3 +545,44 @@ cursor long poll per source.
   Past on or off restarts the stream on the other topic.
 - **Kept.** `GET /checkouts/{checkout}/workers?after=…&wait_ms=…` stays for the CLI, MCP and the
   client's fallback.
+
+## 40.15 Checkout-scoped ticket subscriptions (HS2-BR4TFX)
+
+A native client can bind a `tickets` channel socket or long poll to one open checkout. This is the
+mode HS2-44YMZ1 moves the project change stream onto; without it the channel keeps its unscoped
+behavior, and the production browser bridge does not use it yet.
+
+- **Request.** `scope=checkout`, exactly one `checkout` (a plain id registered under exactly that
+  id) and exactly one `client` (the tab's plain id, at most 128 characters), with the channel's
+  usual authentication: the machine secret, a device certificate, a paired bearer or a browser
+  session. A `scope` on another channel, another `scope` value, a missing or repeated `checkout`,
+  `client` or `scope`, or a malformed value is refused with 400 `invalid_checkout_scope`; a checkout
+  that is not registered gets 404 `unknown_checkout_scope`. Both refusals come before the upgrade or
+  the reply. The `welcome` and every poll reply name the scope in `checkout_scope`.
+- **Topics.** A scoped follower receives the mirrored change events (§40.9) of the checkout's own id
+  (`store:<checkout>`, for example jobs and advisory claims), of each linked Git store whose recorded
+  identity verifies, and of the machine-wide `store:` topic. Every other store's events are withheld,
+  including under `store:*` and on replay, and the cursor still moves past them. A remote caller also
+  loses the kinds `/ws/sync` withholds from it (pairing requests unless it manages devices, and
+  code-plugin status unless it is local). Credentials and grants keep their meaning: the scope narrows
+  what a caller already reads and grants nothing.
+- **Revalidation.** Before it delivers or replays any store event, the connection rereads the
+  checkout's links and store identities, so a relink applies to the next event, and rechecks the
+  remote session or device certificate. A checkout that is no longer registered closes the socket
+  with the reason `checkout scope is stale`; a poll answers 404. A revoked session closes the socket
+  and its poll is refused (401).
+- **Presence.** An accepted `hello`, or a validated poll, holds the same presence lease as `/ws/sync`
+  and `/ws/poll` (HS2-ARJ9J1) under the same checkout and client key, so it reuses the linked
+  store rehosting, the repository monitor and its catch-up. The socket holds its lease until it
+  closes; a poll holds it for its request, and the reconnect gap covers the pause to the next one.
+  Only opening or reopening the socket asks a stale watcher to verify its stream (HS2-5FSJYB); an
+  idle socket and later polls never do. `POST /checkouts/{checkout}/close?client=…` ends the lease
+  at once, and a late teardown of an older socket or poll cannot reduce a reopened lease (HS2-ZRC3VS).
+- **Kept for HS2-44YMZ1.** The mirrored payload keeps the change ring's `cursor`, distinct from the
+  channel's epoch and sequence, and the `welcome` carries no legacy read watermark. The browser's
+  handshake-gap recovery, the source-qualified reconnect signal (HS2-WY8QZX) and the SharedWorker
+  path stay on `/ws/sync` until HS2-44YMZ1 defines the paired watermark and reset.
+- **Code and tests.** `crates/hotsheet-server/src/realtime/checkout_scope.rs`; the route wiring is in
+  `realtime/routes.rs`. Real TCP: `crates/hotsheet-server/tests/realtime_checkout_scope.rs`. Presence
+  lease: `realtime/checkout_scope_tests.rs`. Watcher witness: `watcher.rs #
+hs2_br4tfx_scoped_tickets_reconnect_recovers_a_write_held_by_the_native_stream`.

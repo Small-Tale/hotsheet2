@@ -16,6 +16,7 @@
 //! long poll with the same semantics, used only when a WebSocket cannot connect. Producers
 //! publish through [`Realtime`]; each channel's ticket wires its own producers and consumers.
 
+pub(crate) mod checkout_scope;
 mod checkout_workers;
 pub(crate) mod demand;
 mod host_notifications;
@@ -452,6 +453,9 @@ pub(crate) enum ServerMessage<'a> {
         heartbeat_ms: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         available_topics: Option<&'static [&'static str]>,
+        /// The checkout a `scope=checkout` connection serves (HS2-BR4TFX).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        checkout_scope: Option<&'a str>,
     },
     /// The client's cursor cannot be resumed; it re-reads its state and continues from `seq`.
     Reset {
