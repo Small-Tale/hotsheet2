@@ -2,11 +2,17 @@ import { createChangePollMultiplexers } from './change-poll-mux';
 import { CHANGE_STREAM_HEARTBEAT_IDLE_MS, CHANGE_STREAM_HEARTBEAT_TYPE } from './change-stream-protocol';
 import { type ChangeStreamWorkerRuntimeOptions, createChangeStreamWorkerRuntime } from './change-stream-worker-runtime';
 import { createChangeWebSocketMultiplexers } from './change-ws-mux';
+import { createChannelSocketMultiplexers } from './realtime-channel-mux';
+import { createChannelRelayPort } from './realtime-channel-relay';
 import { parsePollResponse } from './server-response-parsers';
 
 type SharedPort = Pick<MessagePort, 'postMessage' | 'addEventListener' | 'start' | 'close'>;
 
-/** SharedWorker ports own independent transports and delivery queues; their socket and poll pools are shared. */
+/**
+ * SharedWorker ports own independent transports and delivery queues; their socket and poll pools are
+ * shared. Each port may also relay its tab's real-time channel sockets, which share one channel mux
+ * socket per web host across every port (HS2-BR87BQ).
+ */
 export function createChangeStreamSharedHub(
   options: Pick<ChangeStreamWorkerRuntimeOptions, 'runTransport' | 'openWebSocket' | 'fetch'> & {
     now?: () => number;
@@ -32,6 +38,9 @@ export function createChangeStreamSharedHub(
     directOnly: true,
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
+  const channelMuxFor = options.openWebSocket
+    ? createChannelSocketMultiplexers(options.openWebSocket, options.openWebSocket)
+    : createChannelSocketMultiplexers();
   const now = options.now ?? Date.now;
   const idleMs = options.idleMs ?? CHANGE_STREAM_HEARTBEAT_IDLE_MS;
   return {
@@ -46,9 +55,13 @@ export function createChangeStreamSharedHub(
         ...(options.fetch ? { fetch: options.fetch } : {}),
         ...(options.runTransport ? { runTransport: options.runTransport } : {}),
       });
+      const relay = createChannelRelayPort((event) => {
+        port.postMessage(event);
+      }, channelMuxFor);
       const owner = {
         dispose: () => {
           runtime.dispose();
+          relay.dispose();
         },
         lastSeen: now(),
         noteClientBuild: runtime.noteClientBuild,
@@ -69,6 +82,7 @@ export function createChangeStreamSharedHub(
           port.postMessage({ type: CHANGE_STREAM_HEARTBEAT_TYPE });
           return;
         }
+        if (relay.handle(data)) return;
         runtime.handle(data);
       });
       port.start();

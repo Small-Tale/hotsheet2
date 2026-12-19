@@ -116,3 +116,47 @@ describe('channel lifecycle helpers (HS2-00JF6R)', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('createRealtimeChannels sharing (HS2-BR87BQ)', () => {
+  it('opens each channel socket by its direct URL and runs its long polls in the shared slots', async () => {
+    vi.stubGlobal('window', globalThis);
+    const urls: string[] = [];
+    const granted: string[] = [];
+    const realtimePoll = vi.fn((_name: string, query: URLSearchParams) => {
+      granted.push(query.get('wait_ms') ?? '');
+      return new Promise<never>(() => undefined);
+    });
+    const channels = createRealtimeChannels(
+      (apiPath) => ({
+        realtimeWebSocketUrl: (name) => `ws://host${apiPath}/rt/${name}/ws`,
+        realtimePoll,
+      }),
+      {
+        openSocketUrl: (url) => {
+          urls.push(url);
+          const opened = socket();
+          // The socket never opens: two failed opens move the channel to its long poll.
+          queueMicrotask(() => opened.onclose?.({} as CloseEvent));
+          return opened;
+        },
+        pollSlots: {
+          run: (_signal, poll) => poll({ contended: true }),
+          onContention: () => () => undefined,
+        },
+      },
+    );
+    const channel = channels.get('/p/a', 'tickets');
+    channel.subscribe('store:*', {});
+    await vi.waitFor(
+      () => {
+        expect(realtimePoll).toHaveBeenCalled();
+      },
+      { timeout: 10_000 },
+    );
+    expect(urls).toEqual(['ws://host/p/a/rt/tickets/ws', 'ws://host/p/a/rt/tickets/ws']);
+    // A contended slot caps the poll's wait to the one-second turn.
+    expect(granted[0]).toBe('1000');
+    channels.closeAll();
+    vi.unstubAllGlobals();
+  });
+});

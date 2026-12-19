@@ -50,8 +50,9 @@ import {
 import { createProjectChangeRefresh } from '../project-change-refresh';
 import { followProjectChannelLifecycle } from '../project-channel-lifecycle';
 import { isProjectSessionLost } from '../project-session-recovery';
-import { RealtimeChannel } from '../realtime-channel';
+import { RealtimeChannel, type RealtimeSocket } from '../realtime-channel';
 import type { RealtimeChannels } from '../realtime-channels';
+import { type RealtimePollSlots, withRealtimePollSlots } from '../realtime-poll-slots';
 import { HOST_NOTIFICATIONS_TOPIC, type RealtimeChangeRing } from '../realtime-protocol';
 import type { createRefreshBarrier } from '../refresh-barrier';
 import type { RemoteHostHealth, RemoteProviderUsage } from '../remote-host-health';
@@ -252,6 +253,10 @@ export interface ProjectChangeStreamsDependencies {
    * (`false`), or was stopped (`undefined`). Standby's freshness line reads it (HS2-EQVZTZ).
    */
   onStreamHealth?: (projectId: string, live: boolean | undefined) => void;
+  /** Opens a channel socket by its direct URL, sharing a browser socket where it can (HS2-BR87BQ). */
+  openChannelSocket?: (url: string) => RealtimeSocket;
+  /** The origin's shared direct-poll slots, which channel long polls take (HS2-BR87BQ). */
+  channelPollSlots?: RealtimePollSlots;
   realtimeChannels?: Pick<RealtimeChannels, 'retryIncompatible' | 'close'> &
     Partial<Pick<RealtimeChannels, 'get' | 'wake'>>;
   /**
@@ -478,8 +483,16 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
       const api = new Api(apiPath, '', { trackBusy: false });
       return new RealtimeChannel({
         channel: 'terminal',
-        openSocket: () => new WebSocket(api.realtimeWebSocketUrl('terminal')),
-        poll: (channel, query, signal) => api.realtimePoll(channel, query, signal),
+        openSocket: () => {
+          const url = api.realtimeWebSocketUrl('terminal');
+          return dependencies.openChannelSocket ? dependencies.openChannelSocket(url) : new WebSocket(url);
+        },
+        poll: dependencies.channelPollSlots
+          ? withRealtimePollSlots(
+              (channel, query, signal) => api.realtimePoll(channel, query, signal),
+              dependencies.channelPollSlots,
+            )
+          : (channel, query, signal) => api.realtimePoll(channel, query, signal),
       });
     },
     (target: Project) => {

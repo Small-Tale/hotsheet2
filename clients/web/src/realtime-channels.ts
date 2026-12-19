@@ -1,5 +1,6 @@
 import type { Api } from './api';
-import { RealtimeChannel, type RealtimeChannelOptions } from './realtime-channel';
+import { RealtimeChannel, type RealtimeChannelOptions, type RealtimeSocket } from './realtime-channel';
+import { type RealtimePollSlots, withRealtimePollSlots } from './realtime-poll-slots';
 import type { RealtimeChannelName } from './realtime-protocol';
 
 /**
@@ -9,6 +10,10 @@ import type { RealtimeChannelName } from './realtime-protocol';
 export function createRealtimeChannels(
   api: (apiPath: string) => Pick<Api, 'realtimeWebSocketUrl' | 'realtimePoll'>,
   options: Partial<Pick<RealtimeChannelOptions, 'openSocket' | 'onClientBuild'>> & {
+    /** Open a channel socket by its direct URL, which may share a browser socket (HS2-BR87BQ). */
+    openSocketUrl?: (url: string) => RealtimeSocket;
+    /** Run each long poll in the origin's shared direct-poll slots (HS2-BR87BQ). */
+    pollSlots?: RealtimePollSlots;
     reportProtocol?: (apiPath: string, channel: RealtimeChannelName, incompatible: boolean) => void;
   } = {},
 ) {
@@ -34,8 +39,18 @@ export function createRealtimeChannels(
         const server = api(apiPath);
         found = new RealtimeChannel({
           channel,
-          openSocket: options.openSocket ?? ((name) => new WebSocket(server.realtimeWebSocketUrl(name))),
-          poll: (name, query, signal) => server.realtimePoll(name, query, signal),
+          openSocket:
+            options.openSocket ??
+            ((name) => {
+              const url = server.realtimeWebSocketUrl(name);
+              return options.openSocketUrl ? options.openSocketUrl(url) : new WebSocket(url);
+            }),
+          poll: options.pollSlots
+            ? withRealtimePollSlots(
+                (name, query, signal) => server.realtimePoll(name, query, signal),
+                options.pollSlots,
+              )
+            : (name, query, signal) => server.realtimePoll(name, query, signal),
           ...(options.onClientBuild ? { onClientBuild: options.onClientBuild } : {}),
         });
         found.onStatus((status) => {

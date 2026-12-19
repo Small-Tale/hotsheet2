@@ -79,6 +79,7 @@ import {
   TERMINAL_NAMES_STORAGE_KEY,
 } from '../browser-storage';
 import { type BulkUpdateProgress, createBulkUpdateProgress } from '../bulk-update-progress';
+import { DirectPollSlots } from '../change-poll-slots';
 import { claimHolderName } from '../claim-holder';
 import { createClientNotifications } from '../client-notifications';
 import {
@@ -258,7 +259,11 @@ import {
 } from '../features/orchestration-view';
 import { createPairingRequests, pairingRequestNotice, renewalRequestNotice } from '../features/pairing-requests';
 import { createPermissionsController } from '../features/permissions';
-import { createProjectChangeStreamsController } from '../features/project-change-streams';
+import {
+  changeStreamSharedWorkerEnabled,
+  changeStreamWorkerEnabled,
+  createProjectChangeStreamsController,
+} from '../features/project-change-streams';
 import { createProjectCloseController } from '../features/project-close';
 import { createProjectLifecycleController } from '../features/project-lifecycle';
 import {
@@ -409,6 +414,7 @@ import {
 import { createProjectWarmCache } from '../project-warm-cache';
 import { allowanceSummary } from '../provider-allowances';
 import { createProviderQueueObservation, type ProviderQueueState } from '../provider-queue-observation';
+import { channelSocketSharingMode, createChannelSocketSharing } from '../realtime-channel-sharing';
 import { createRealtimeChannels, type RealtimeChannels } from '../realtime-channels';
 import { entryOf } from '../record-entry';
 import { createRefreshBarrier } from '../refresh-barrier';
@@ -6246,7 +6252,17 @@ export async function startHotSheetWebClient(
     remoteHostHealth,
   );
   const serverProtocolNotices = createServerProtocolNotices();
+  // HS2-BR87BQ: channel sockets share one browser socket per web host, across tabs through the
+  // change-stream SharedWorker, under the legacy stream's cross-tab adoption gate (docs/40 §40.20).
+  const openChannelSocket = createChannelSocketSharing({
+    mode: channelSocketSharingMode(changeStreamWorkerEnabled(), changeStreamSharedWorkerEnabled()),
+  });
+  // Channel long polls take the origin's four direct-poll slots, so a fallback never fills the
+  // browser's HTTP/1.1 connections (HS2-BR87BQ, HS2-GDF4ZJ).
+  const channelPollSlots = new DirectPollSlots();
   const realtimeChannels = createRealtimeChannels((apiPath) => new Api(apiPath, '', { trackBusy: false }), {
+    openSocketUrl: openChannelSocket,
+    pollSlots: channelPollSlots,
     reportProtocol: (apiPath, channel, incompatible) => {
       serverProtocolNotices.report(apiPath, channel, incompatible);
     },
@@ -6476,6 +6492,8 @@ export async function startHotSheetWebClient(
     wakeProjectChangeStream,
     dispose: disposeProjectChangeStreams,
   } = createProjectChangeStreamsController({
+    openChannelSocket,
+    channelPollSlots,
     projects,
     project,
     shellMode,

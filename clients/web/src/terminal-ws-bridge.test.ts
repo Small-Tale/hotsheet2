@@ -850,3 +850,151 @@ describe('channel welcome client build (HS2-00JF6R)', () => {
     expect(withRealtimeClientBuild('not json', 'b1')).toBeUndefined();
   });
 });
+
+describe('channel mux bridge (HS2-BR87BQ)', () => {
+  /** A real upstream channel server that records each socket's URL and frames, and answers `hello`. */
+  async function channelUpstream() {
+    const upstreamHttp = createServer(),
+      upstream = new WebSocketServer({ server: upstreamHttp });
+    servers.push(upstream, upstreamHttp);
+    const connections: Array<{ url: string; socket: WebSocket; frames: string[] }> = [];
+    upstream.on('connection', (socket, request) => {
+      const connection = { url: request.url ?? '', socket, frames: [] as string[] };
+      connections.push(connection);
+      socket.on('message', (data) => {
+        const text = webSocketRawText(data);
+        connection.frames.push(text);
+        if ((JSON.parse(text) as { type?: string }).type === 'hello')
+          socket.send(JSON.stringify({ type: 'welcome', protocol: 1, epoch: 'C1', seq: 0, heartbeat_ms: 20_000 }));
+      });
+    });
+    return { port: await listen(upstreamHttp), connections };
+  }
+
+  async function muxBridge(upstreamPort: number) {
+    const bridgeHttp = createServer();
+    servers.push(bridgeHttp);
+    installProjectWebSocketBridge(
+      { httpServer: bridgeHttp },
+      () => undefined,
+      (project) =>
+        project === 'missing'
+          ? undefined
+          : `ws://127.0.0.1:${upstreamPort}/ws/sync?secret=server-only&checkout=${project}`,
+      () => undefined,
+      () => 'bundle-served',
+    );
+    const port = await listen(bridgeHttp);
+    const browser = new WebSocket(`ws://127.0.0.1:${port}/__hotsheet/channel-mux/ws`),
+      frames: Array<Record<string, unknown>> = [];
+    // Teardown ends the browser socket first, so the bridge's server can close.
+    servers.unshift({
+      close: (callback) => {
+        browser.terminate();
+        callback();
+      },
+    });
+    browser.on('message', (data) => {
+      frames.push(JSON.parse(webSocketRawText(data)) as Record<string, unknown>);
+    });
+    await once(browser, 'open');
+    return {
+      browser,
+      frames,
+      send: (command: unknown) => {
+        browser.send(JSON.stringify(command));
+      },
+    };
+  }
+
+  it('pipes each virtual socket to its own upstream, resolved like a direct channel upgrade', async () => {
+    expect(isProjectWebSocketPath('/__hotsheet/channel-mux/ws')).toBe(true);
+    const upstream = await channelUpstream();
+    const { browser, frames, send } = await muxBridge(upstream.port);
+    send({ version: 1, type: 'open', id: 1, path: '/__hotsheet/project-api/p/rt/tickets/ws?client=tab-1' });
+    send({ version: 1, type: 'open', id: 2, path: '/__hotsheet/project-api/p/rt/tickets/ws?client=tab-2' });
+    send({ version: 1, type: 'open', id: 3, path: '/__hotsheet/project-api/q/rt/host/ws' });
+    // Sent before the upstream opens: held, then delivered in order.
+    send({ version: 1, type: 'send', id: 1, data: '{"type":"hello","protocol":1}' });
+    await vi.waitFor(() => {
+      expect(
+        frames
+          .filter((frame) => frame.type === 'opened')
+          .map((frame) => frame.id)
+          .sort(),
+      ).toEqual([1, 2, 3]);
+    });
+    // Each tab keeps its own scoped upstream, so its presence lease and checkout scope stay its own.
+    expect(upstream.connections.map((connection) => connection.url).sort()).toEqual([
+      '/rt/host/ws?secret=server-only&checkout=q',
+      '/rt/tickets/ws?secret=server-only&checkout=p&scope=checkout&client=tab-1',
+      '/rt/tickets/ws?secret=server-only&checkout=p&scope=checkout&client=tab-2',
+    ]);
+    await vi.waitFor(() => {
+      expect(frames.find((frame) => frame.type === 'message' && frame.id === 1)).toBeDefined();
+    });
+    // The first upstream frame is the welcome, which names the served client build (HS2-00JF6R).
+    const welcome = defined(frames.find((frame) => frame.type === 'message' && frame.id === 1));
+    expect(JSON.parse(welcome.data as string)).toMatchObject({ type: 'welcome', client_build: 'bundle-served' });
+    expect(frames.some((frame) => frame.type === 'message' && frame.id !== 1)).toBe(false);
+    browser.close();
+    await vi.waitFor(() => {
+      expect(upstream.connections.every((connection) => connection.socket.readyState === WebSocket.CLOSED)).toBe(true);
+    });
+  });
+
+  it('closes one virtual socket either way without touching the others', async () => {
+    const upstream = await channelUpstream();
+    const { frames, send } = await muxBridge(upstream.port);
+    send({ version: 1, type: 'open', id: 1, path: '/__hotsheet/project-api/p/rt/host/ws' });
+    send({ version: 1, type: 'open', id: 2, path: '/__hotsheet/project-api/p/rt/terminal/ws' });
+    await vi.waitFor(() => {
+      expect(upstream.connections).toHaveLength(2);
+      expect(frames.filter((frame) => frame.type === 'opened')).toHaveLength(2);
+    });
+    const byPath = (path: string) =>
+      defined(upstream.connections.find((connection) => connection.url.startsWith(path)));
+    // The browser closes socket 1: only its upstream closes.
+    send({ version: 1, type: 'close', id: 1 });
+    await vi.waitFor(() => {
+      expect(byPath('/rt/host/ws').socket.readyState).toBe(WebSocket.CLOSED);
+    });
+    expect(byPath('/rt/terminal/ws').socket.readyState).toBe(WebSocket.OPEN);
+    // A send for the closed socket never reaches an upstream.
+    send({ version: 1, type: 'send', id: 1, data: '{"type":"hello"}' });
+    // The upstream closes socket 2 with an application code, which the browser learns.
+    byPath('/rt/terminal/ws').socket.close(4001, 'ended');
+    await vi.waitFor(() => {
+      expect(frames.find((frame) => frame.type === 'closed' && frame.id === 2)).toEqual({
+        version: 1,
+        type: 'closed',
+        id: 2,
+        code: 4001,
+        reason: 'ended',
+      });
+    });
+    expect(byPath('/rt/host/ws').frames).toEqual([]);
+    expect(frames.some((frame) => frame.type === 'closed' && frame.id === 1)).toBe(false);
+  });
+
+  it('refuses what a direct upgrade refuses and closes the mux on a malformed command', async () => {
+    const upstream = await channelUpstream();
+    const { browser, frames, send } = await muxBridge(upstream.port);
+    send({ version: 1, type: 'open', id: 1, path: '/__hotsheet/project-api/missing/rt/tickets/ws' });
+    send({ version: 1, type: 'open', id: 2, path: '/__hotsheet/project-api/p/terminal-control/c1/rt/host/ws' });
+    await vi.waitFor(() => {
+      expect(
+        frames
+          .filter((frame) => frame.type === 'closed')
+          .map((frame) => frame.id)
+          .sort(),
+      ).toEqual([1, 2]);
+    });
+    expect(upstream.connections).toHaveLength(0);
+    const closed = once(browser, 'close');
+    send({ version: 1, type: 'open', id: 3, path: '/__hotsheet/project-api/p/ws/sync' });
+    const [code] = (await closed) as [number];
+    expect(code).toBe(1008);
+    expect(upstream.connections).toHaveLength(0);
+  });
+});

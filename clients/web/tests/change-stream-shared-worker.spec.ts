@@ -303,17 +303,21 @@ async function observeSharedWorkerPagePort(page: Page) {
         const { port } = this,
           nativePost = port.postMessage.bind(port),
           nativeClose = port.close.bind(port);
+        // Only the change stream's own port, which greets the worker with `hello`. The same worker
+        // also relays channel sockets on ports of their own (HS2-BR87BQ), which this does not count.
+        let stream = false;
         port.postMessage = (message: unknown, ...args: unknown[]) => {
           const type = (message as { type?: unknown } | null)?.type;
-          if (type === 'heartbeat') lifecycle.heartbeats += 1;
-          if (type === 'dispose') lifecycle.disposes += 1;
+          if (type === 'hello') stream = true;
+          if (stream && type === 'heartbeat') lifecycle.heartbeats += 1;
+          if (stream && type === 'dispose') lifecycle.disposes += 1;
           Reflect.apply(nativePost, port, [message, ...args]);
         };
         port.addEventListener('message', (event) => {
-          if ((event.data as { type?: unknown } | null)?.type === 'heartbeat') lifecycle.replies += 1;
+          if (stream && (event.data as { type?: unknown } | null)?.type === 'heartbeat') lifecycle.replies += 1;
         });
         port.close = () => {
-          lifecycle.closes += 1;
+          if (stream) lifecycle.closes += 1;
           nativeClose();
         };
       }

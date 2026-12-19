@@ -3597,7 +3597,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   both client and project, while the bridge keeps separate upstream presence per client.
   When WebSockets fail, version 2 change-mux polls carry a client id for every project poll,
   so even two tabs watching the same project share one browser long-poll request without
-  merging presence or answers. Closing one tab only drops that tab's subscriptions. The
+  merging presence or answers. The same setting lets the worker carry every tab's real-time
+  channel sockets on one channel mux socket per web host, and channel long polls always share
+  the four direct-poll slots (HS2-BR87BQ, docs/40 §40.20). Closing one tab only drops that tab's subscriptions. The
   SharedWorker disposes ports that stop sending heartbeats; a stale port restarts from its
   last applied cursor. Where SharedWorker is unavailable, a dedicated worker runs the tab's
   transports; `hotsheet.change-stream-shared-worker=false` also selects this mode.
