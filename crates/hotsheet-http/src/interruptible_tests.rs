@@ -26,6 +26,9 @@ struct Deaf {
     data_at: Option<Instant>,
     /// Report each wait's timeout after this fraction of it (a socket timer firing early).
     early: bool,
+    /// Sleep this much longer than each wait asks (a loaded scheduler waking the thread
+    /// late, HS2-CFGJTC).
+    late: Duration,
 }
 
 impl Deaf {
@@ -37,6 +40,7 @@ impl Deaf {
                 waits: waits.clone(),
                 data_at: None,
                 early: false,
+                late: Duration::ZERO,
             },
             waits,
         )
@@ -69,7 +73,7 @@ impl Transport for Deaf {
                 return Ok(true);
             }
         }
-        std::thread::sleep(wait);
+        std::thread::sleep(wait + self.late);
         Err(Error::Timeout(timeout.reason))
     }
 
@@ -142,9 +146,28 @@ fn hs2_pa6dke_an_interrupt_ends_a_wait_the_socket_never_wakes() {
     assert!(!transport.is_open());
 }
 
-#[test]
-fn hs2_pa6dke_the_callers_timeout_keeps_its_length_and_reason() {
-    let (deaf, waits) = Deaf::new();
+/// The slicing of one caller's timeout of `length`, whatever the scheduler does
+/// (HS2-CFGJTC). The fake socket never wakes early, so the time passed is at least the sum
+/// of the waits already made; that makes each check exact rather than a wall-clock bound.
+fn assert_slices_fit(waits: &Mutex<Vec<TimeoutDuration>>, length: Duration) {
+    assert_all_within_a_slice(waits);
+    let waits = waits.lock().unwrap();
+    // No extra slices: a late wake-up only spends the caller's time sooner.
+    let most = length.as_nanos().div_ceil(SLICE.as_nanos());
+    assert!(waits.len() as u128 <= most, "{waits:?}");
+    // Each wait is clamped to what is left, so the waits never add up to more than the
+    // caller's length (a whole last slice would).
+    let mut spent = Duration::ZERO;
+    for wait in waits.iter() {
+        assert!(**wait <= length.saturating_sub(spent), "{waits:?}");
+        spent += **wait;
+    }
+}
+
+/// Wait out a caller's timeout of two and a half slices on a socket that wakes `late`.
+fn wait_out_a_callers_timeout(late: Duration) {
+    let (mut deaf, waits) = Deaf::new();
+    deaf.late = late;
     let (mut transport, _flag) = sliced(deaf);
     let began = Instant::now();
     let length = SLICE * 2 + SLICE / 2;
@@ -154,9 +177,12 @@ fn hs2_pa6dke_the_callers_timeout_keeps_its_length_and_reason() {
         matches!(outcome, Err(Error::Timeout(Timeout::RecvBody))),
         "{outcome:?}"
     );
-    assert_all_within_a_slice(&waits);
-    // The last stretch is what was left, not a whole slice.
-    assert!(**waits.lock().unwrap().last().unwrap() < SLICE);
+    assert_slices_fit(&waits, length);
+}
+
+#[test]
+fn hs2_pa6dke_the_callers_timeout_keeps_its_length_and_reason() {
+    wait_out_a_callers_timeout(Duration::ZERO);
 
     // A per-read limit is applied here and reported as such.
     let (deaf, _) = Deaf::new();
@@ -180,6 +206,14 @@ fn hs2_pa6dke_the_callers_timeout_keeps_its_length_and_reason() {
     );
     let first = waits.lock().unwrap()[0];
     assert!(*first <= short, "{first:?}");
+}
+
+#[test]
+fn hs2_cfgjtc_a_late_wake_up_neither_stretches_nor_adds_slices() {
+    // A loaded runner (macOS CI) wakes each wait late, so the caller's time can run out
+    // after two whole slices; the slicing must still fit the caller's length.
+    wait_out_a_callers_timeout(SLICE / 4);
+    wait_out_a_callers_timeout(SLICE / 2);
 }
 
 #[test]
