@@ -47904,6 +47904,9 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
       await route.fulfill({ response });
     });
     await page.setViewportSize({ width: 1440, height: 900 });
+    // HS2-28RF3Y: a controllable clock (flowing in real time until paused below) keeps the toast the
+    // type dialog dismisses alive however slow the runner is.
+    await page.clock.install();
     await page.goto('/');
     await openMockedProject(page);
     await page.locator(`[data-ticket-slug="${created.slug}"]`).first().click();
@@ -47958,6 +47961,10 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
       .getByRole('dialog', { name: 'Correct confidence' })
       .getByRole('spinbutton', { name: 'Confidence' })
       .fill('');
+    // HS2-28RF3Y: this save's "Note details updated." toast lives TOAST_MIN_MS. Reaching its Close
+    // button below took longer than that on macOS runners, so the toast hid itself and the click waited
+    // out the test timeout. Pause the page clock (after a jump shorter than that lifetime) until the click.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + TOAST_MIN_MS / 2);
     await page.getByRole('dialog', { name: 'Correct confidence' }).getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('dialog', { name: 'Correct confidence' })).toHaveCount(0);
     await expect.poll(async () => (await noteOf(activity.id))?.confidence).toBeUndefined();
@@ -47977,7 +47984,10 @@ test('HS2-Q0GWXT edits and clears note metadata through the sidebar and reader',
     // HS2-SC6TP0: dismiss the prior edit's real toast from inside the type dialog.
     const toast = kind.locator('[data-app-toast]').filter({ hasText: 'Note details updated.' });
     await toast.getByRole('button', { name: 'Close', exact: true }).click();
+    // Advance less than the toast's remaining lifetime: only the Close click can have dismissed it.
+    await page.clock.runFor(TOAST_MIN_MS / 5);
     await expect(toast).toHaveCount(0);
+    await page.clock.resume();
     await expect(kindSelect).toHaveJSProperty('value', 'feedback_needed');
     await page.screenshot({ path: test.info().outputPath('hs2-q0gwxt-narrow-kind.png') });
     // HS2-6T8C1D: an unsaved type choice survives re-renders of the open dialog.
