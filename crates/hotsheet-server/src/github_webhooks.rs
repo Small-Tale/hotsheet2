@@ -43,8 +43,10 @@ struct RecentDeliveries {
     verified_sources: HashMap<String, [u8; 32]>,
 }
 
+/// Shared by every signed provider route (GitHub, and Jira/GitLab under HS2-J3N1TR);
+/// every key is scoped by connection id.
 impl DeliveryState {
-    fn reserve(&self, key: &str) -> bool {
+    pub(crate) fn reserve(&self, key: &str) -> bool {
         let mut recent = self.0.lock_or_recover();
         let now = Instant::now();
         while recent.order.front().is_some_and(|(oldest, recorded)| {
@@ -91,7 +93,28 @@ impl DeliveryState {
         true
     }
 
-    fn mark_verified(&self, source_key: &str, secret: &[u8]) {
+    /// HS2-J3N1TR: advance an issue to a later instant, or to different notes at the
+    /// same instant. An older or identical re-read is a stale or replayed delivery.
+    pub(crate) fn advance_revision(&self, issue: &str, at: &str, fingerprint: &str) -> bool {
+        let mut recent = self.0.lock_or_recover();
+        if let Some((old_at, old_fingerprint)) = recent
+            .revisions
+            .get(issue)
+            .and_then(|old| old.split_once('|'))
+            && (old_at > at || (old_at == at && old_fingerprint == fingerprint))
+        {
+            return false;
+        }
+        if recent.revisions.len() >= MAX_DELIVERIES {
+            recent.revisions.clear();
+        }
+        recent
+            .revisions
+            .insert(issue.to_owned(), format!("{at}|{fingerprint}"));
+        true
+    }
+
+    pub(crate) fn mark_verified(&self, source_key: &str, secret: &[u8]) {
         let mut recent = self.0.lock_or_recover();
         if recent.verified_sources.len() >= MAX_DELIVERIES {
             recent.verified_sources.clear();
@@ -101,7 +124,7 @@ impl DeliveryState {
             .insert(source_key.to_owned(), secret_proof(secret));
     }
 
-    fn verified(&self, source_key: &str, secret: &[u8]) -> bool {
+    pub(crate) fn verified(&self, source_key: &str, secret: &[u8]) -> bool {
         self.0
             .lock_or_recover()
             .verified_sources
@@ -120,14 +143,14 @@ impl DeliveryState {
 
 /// A disconnected HTTP caller must not strand a reserved delivery while its
 /// provider read continues on the blocking pool.
-struct DeliveryReservation {
+pub(crate) struct DeliveryReservation {
     deliveries: DeliveryState,
     key: String,
     committed: bool,
 }
 
 impl DeliveryReservation {
-    fn new(deliveries: &DeliveryState, key: String) -> Self {
+    pub(crate) fn new(deliveries: &DeliveryState, key: String) -> Self {
         Self {
             deliveries: deliveries.clone(),
             key,
@@ -135,7 +158,7 @@ impl DeliveryReservation {
         }
     }
 
-    fn commit(&mut self) {
+    pub(crate) fn commit(&mut self) {
         self.committed = true;
     }
 }
@@ -149,14 +172,14 @@ impl Drop for DeliveryReservation {
 }
 
 pub(crate) fn forget_connection(state: &AppState, connection_id: &str) {
-    state.github_deliveries.unverify_connection(connection_id);
+    state.webhook_deliveries.unverify_connection(connection_id);
 }
 
 #[derive(Serialize)]
 pub(crate) struct WebhookReceipt {
-    accepted: bool,
-    duplicate: bool,
-    cursor: u64,
+    pub(crate) accepted: bool,
+    pub(crate) duplicate: bool,
+    pub(crate) cursor: u64,
 }
 
 #[derive(Deserialize)]
@@ -167,13 +190,13 @@ pub(crate) struct WebhookSetupBody {
 
 #[derive(Serialize)]
 pub(crate) struct WebhookSetup {
-    path: String,
-    secret_ref: Option<String>,
-    events: &'static [&'static str],
-    content_type: &'static str,
-    configured: bool,
+    pub(crate) path: String,
+    pub(crate) secret_ref: Option<String>,
+    pub(crate) events: &'static [&'static str],
+    pub(crate) content_type: &'static str,
+    pub(crate) configured: bool,
     /// Successful authenticated delivery was observed during this server process.
-    active: bool,
+    pub(crate) active: bool,
 }
 
 fn setup_provider_error(error: ProviderError) -> ApiError {
@@ -188,7 +211,7 @@ fn setup_provider_error(error: ProviderError) -> ApiError {
 
 /// HS2-6H8ZY6: call only after linkage lookup, retaining the SAME selected read
 /// across the actual key lookup. None preserves unavailable-key readiness behavior.
-fn hook_secret<S: hotsheet_ticketing::SecretStore>(
+pub(crate) fn hook_secret<S: hotsheet_ticketing::SecretStore>(
     read: &hotsheet_extsync::ConnectionRead<'_, S>,
     keys: &hotsheet_ticketing::KeyRegistry<S>,
     reference: &str,
@@ -201,6 +224,9 @@ fn hook_secret<S: hotsheet_ticketing::SecretStore>(
 
 fn setup(state: &AppState, connection_id: &str) -> Result<WebhookSetup, ApiError> {
     let registry = state.provider_config();
+    if crate::provider_webhooks::is_signed_source(&registry, connection_id)? {
+        return crate::provider_webhooks::setup(state, &registry, connection_id);
+    }
     let snapshot = hotsheet_ticketing::github_endpoint::EndpointRegistry::new(&registry)
         .capture_ordinary(connection_id)
         .map_err(setup_provider_error)?;
@@ -252,7 +278,7 @@ fn setup_from_connection(
     let configured = resolved_secret.is_some();
     let active = configured
         && resolved_secret.as_deref().is_some_and(|secret| {
-            state.github_deliveries.verified(
+            state.webhook_deliveries.verified(
                 &format!(
                     "{connection_id}:{}:{}",
                     connection.locator,
@@ -286,7 +312,7 @@ fn linked_checkout(state: &AppState, connection: &ProviderConnection) -> Result<
     linked_checkouts(state, connection).map(|checkouts| !checkouts.is_empty())
 }
 
-fn linked_checkouts(
+pub(crate) fn linked_checkouts(
     state: &AppState,
     connection: &ProviderConnection,
 ) -> Result<Vec<hotsheet_ticketing::checkouts::Checkout>, ApiError> {
@@ -331,6 +357,9 @@ fn watch_ready_with(
     registry: &ProviderConfigRegistry,
     keys: &hotsheet_ticketing::KeyRegistry<impl hotsheet_ticketing::SecretStore>,
 ) -> bool {
+    if connection.is_provider(ProviderKind::Jira) || connection.is_provider(ProviderKind::GitLab) {
+        return crate::provider_webhooks::watch_ready_with(state, connection, registry, keys);
+    }
     if !connection.is_provider(ProviderKind::GitHub) || connection.disabled {
         return false;
     }
@@ -353,7 +382,7 @@ fn watch_ready_with(
         return false;
     };
     state
-        .github_deliveries
+        .webhook_deliveries
         .verified(&source_key, secret.as_bytes())
 }
 
@@ -375,6 +404,16 @@ pub(crate) async fn configure(
     tokio::task::spawn_blocking(move || {
         let registry = state.provider_config();
         let keys = state.key_registry();
+        if crate::provider_webhooks::is_signed_source(&registry, &connection_id)? {
+            return crate::provider_webhooks::configure_sync(
+                &state,
+                &registry,
+                &keys,
+                &connection_id,
+                &body.secret_ref,
+            )
+            .map(Json);
+        }
         let configured =
             hotsheet_extsync::configure_webhook(&registry, &keys, &connection_id, &body.secret_ref)
                 .map_err(|error| match error {
@@ -567,14 +606,14 @@ fn receive_sync(
     }
     let delivery_key = format!("{connection_id}:{delivery}");
     read.check().map_err(connection_credential_error)?;
-    if !state.github_deliveries.reserve(&delivery_key) {
+    if !state.webhook_deliveries.reserve(&delivery_key) {
         return Ok(Json(WebhookReceipt {
             accepted: false,
             duplicate: true,
             cursor: state.event_cursor(),
         }));
     }
-    let mut reservation = DeliveryReservation::new(&state.github_deliveries, delivery_key.clone());
+    let mut reservation = DeliveryReservation::new(&state.webhook_deliveries, delivery_key.clone());
     let invalidation = match delivered {
         Delivery::Issue(invalidation) => invalidation,
         Delivery::Push { branch, .. } => {
@@ -652,7 +691,7 @@ fn receive_sync(
             // compare after deletion; the signed delivery id prevents a duplicate.
             read.check().map_err(connection_credential_error)?;
             state
-                .github_deliveries
+                .webhook_deliveries
                 .mark_verified(&verification_key, secret.as_bytes());
             state.emit(ChangeEvent {
                 live: None,
@@ -675,7 +714,7 @@ fn receive_sync(
             }));
         }
         Err(error) => {
-            state.github_deliveries.retry(&delivery_key);
+            state.webhook_deliveries.retry(&delivery_key);
             return Err(ApiError::new(
                 StatusCode::BAD_GATEWAY,
                 format!("GitHub re-read failed: {error}"),
@@ -683,14 +722,14 @@ fn receive_sync(
         }
     };
     let authoritative_at = OffsetDateTime::parse(&ticket.updated_at, &Rfc3339).map_err(|_| {
-        state.github_deliveries.retry(&delivery_key);
+        state.webhook_deliveries.retry(&delivery_key);
         ApiError::new(
             StatusCode::BAD_GATEWAY,
             "GitHub returned an invalid revision",
         )
     })?;
     if signed_at > authoritative_at {
-        state.github_deliveries.retry(&delivery_key);
+        state.webhook_deliveries.retry(&delivery_key);
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "GitHub returned an older revision",
@@ -699,7 +738,7 @@ fn receive_sync(
     if signed_at < authoritative_at {
         read.check().map_err(connection_credential_error)?;
         state
-            .github_deliveries
+            .webhook_deliveries
             .mark_verified(&verification_key, secret.as_bytes());
         reservation.commit();
         return Ok(Json(WebhookReceipt {
@@ -712,10 +751,10 @@ fn receive_sync(
     // these independent caches/events are not a cross-file transaction.
     read.check().map_err(connection_credential_error)?;
     let fresh = state
-        .github_deliveries
+        .webhook_deliveries
         .newer_revision(&issue_key, &ticket.updated_at);
     state
-        .github_deliveries
+        .webhook_deliveries
         .mark_verified(&verification_key, secret.as_bytes());
     if fresh {
         state.emit(ChangeEvent {

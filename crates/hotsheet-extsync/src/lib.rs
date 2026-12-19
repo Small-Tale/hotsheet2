@@ -23,6 +23,7 @@ pub mod live_credentials;
 mod native_id;
 mod native_time;
 pub mod plugin_dispatch;
+pub mod provider_webhook;
 mod runtime_provider;
 mod source_resolution;
 pub use source_resolution::source_resolution;
@@ -50,6 +51,11 @@ pub use github_device::{
 pub use github_webhook_setup::{WebhookConfiguration, WebhookSetupError, configure_webhook};
 pub use gitlab::{GitLabConfig, GitLabProvider};
 pub use jira::{JiraConfig, JiraProvider};
+pub use provider_webhook::{
+    ProviderWebhook, ProviderWebhookError, configure_provider_webhook, parse_gitlab_webhook,
+    parse_jira_webhook, provider_instant, verify_gitlab_token, verify_jira_signature,
+    webhook_provider,
+};
 pub use source_connect::{
     CheckoutLink, ConnectMode, ConnectSourceError, GithubLinkRecovery, RecoverGithubLink,
     connect_github_source, connect_source, recover_github_link,

@@ -225,6 +225,15 @@ enum Cmd {
         #[arg(long)]
         secret_ref: String,
     },
+    /// Configure a Jira or GitLab webhook key (GitHub sources use github-webhook-setup's
+    /// workflow) and print exact external webhook steps. Safely repeatable.
+    #[command(display_order = root_help::PROVIDERS)]
+    ProviderWebhookSetup {
+        connection: String,
+        /// Existing machine key reference created with `key set`.
+        #[arg(long)]
+        secret_ref: String,
+    },
     /// Create or update a GitLab or Jira ticket source, safely repeatable: the same validated
     /// workflow as the client form, optionally reusing a signed-in `--account`.
     #[command(display_order = root_help::PROVIDERS)]

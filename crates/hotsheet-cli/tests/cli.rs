@@ -20347,3 +20347,88 @@ fn hs2_7wvw4b_a_refresh_never_recreates_a_removed_project() {
         .stderr(predicate::str::contains("no longer exists"));
     assert!(!gone.exists(), "the removed project must not be recreated");
 }
+
+/// HS2-J3N1TR: the headless half of the shared Jira/GitLab webhook setup is
+/// idempotent, stores only a key reference and prints the remote steps.
+#[test]
+fn hs2_j3n1tr_provider_webhook_setup_records_a_key_reference_and_prints_steps() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let (origin, _requests) = fake_provider_api("[]");
+    let api_base = format!("{origin}/api/v4");
+    let run = |args: &[&str]| {
+        let mut cmd = hs(dir.path());
+        cmd.env("HOTSHEET_HOME", home.path())
+            .env("HOTSHEET_API_KEY_CLI_J3N1TR_GITLAB", "fixture-gitlab")
+            .env("HOTSHEET_API_KEY_CLI_J3N1TR_HOOK", "fixture-hook")
+            .args(args);
+        cmd
+    };
+    run(&["init"]).assert().success();
+    run(&[
+        "checkout",
+        "register",
+        project.path().to_str().unwrap(),
+        "--alias",
+        "linked",
+    ])
+    .assert()
+    .success();
+    run(&[
+        "provider-connect",
+        "gitlab",
+        "acme/app",
+        "--credential",
+        "cli-j3n1tr-gitlab",
+        "--api-base",
+        api_base.as_str(),
+        "--checkout",
+        "linked",
+    ])
+    .assert()
+    .success();
+    for _ in 0..2 {
+        run(&[
+            "provider-webhook-setup",
+            "gitlab-acme-app",
+            "--secret-ref",
+            "cli-j3n1tr-hook",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "Configured GitLab webhook key reference for gitlab-acme-app.",
+        ))
+        .stdout(predicate::str::contains("/webhooks/gitlab/gitlab-acme-app"))
+        .stdout(predicate::str::contains("cli-j3n1tr-hook"))
+        .stdout(predicate::str::contains("fixture-hook").not());
+    }
+    let records = connection_records(home.path(), dir.path());
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        records[0]["settings"]["webhook"]["secret"],
+        "cli-j3n1tr-hook"
+    );
+    assert_eq!(
+        records[0]["settings"]["credential"]["secret"],
+        "cli-j3n1tr-gitlab"
+    );
+    // The provider credential is never reused as the webhook key.
+    run(&[
+        "provider-webhook-setup",
+        "gitlab-acme-app",
+        "--secret-ref",
+        "cli-j3n1tr-gitlab",
+    ])
+    .assert()
+    .failure();
+    run(&[
+        "provider-webhook-setup",
+        "unknown-source",
+        "--secret-ref",
+        "cli-j3n1tr-hook",
+    ])
+    .assert()
+    .failure();
+}

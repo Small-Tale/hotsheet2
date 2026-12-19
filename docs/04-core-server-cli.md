@@ -1590,7 +1590,7 @@ restart can cause an extra harmless invalidation. A successful synchronous write
 through the provider routes (create, edit, close, restore, assign, note delete, Not
 Working report) to a GitHub, GitLab or Jira connection emits the same `changed`
 event, scoped to the connection and native id, so other open clients refresh
-without a webhook; GitLab and Jira have none (HS2-YBF6Y3). A refused write emits
+without a webhook (HS2-YBF6Y3). A refused write emits
 nothing. Server provider descriptors
 advertise GitHub `watch:true` only after a successful signed delivery bound to
 the current connection, repository, resolved key value, and linked checkout during
@@ -1607,6 +1607,47 @@ reachability, credentials, or provider-read failure, use the repository's
 **Settings → Webhooks → [hook] → Recent Deliveries → Redeliver** for each failed
 delivery. The GitHub delivery GUID is deduplicated after a successful receipt;
 failed authoritative reads leave it retryable.
+
+Jira and GitLab issue change delivery (HS2-J3N1TR) follows the same contract.
+Store a random webhook key with `hotsheet-cli key set <WEBHOOK_KEY_REFERENCE>`, then
+run `hotsheet-cli provider-webhook-setup <CONNECTION_ID> --secret-ref
+<WEBHOOK_KEY_REFERENCE>`. It calls the same idempotent workflow as `PUT
+/providers/<CONNECTION_ID>/webhook` and prints the remote steps. A GitHub
+connection is handed to the `github-webhook-setup` workflow. Hot Sheet does not
+register the remote hook itself. That needs Jira administrator or GitLab project
+Maintainer rights plus a public HTTPS origin that Hot Sheet cannot verify, so the
+provider-neutral steps are printed instead. The key reference must differ from the
+connection's credential reference.
+
+- **Jira** (`POST /webhooks/jira/<CONNECTION_ID>`): create an admin webhook under
+  **System → WebHooks** and set its secret to the stored value. Restrict it with
+  the JQL `project = <KEY>` and select issue created, updated and deleted plus
+  comment created, updated and deleted. Jira signs the raw body as
+  `X-Hub-Signature: sha256=<hex>` and repeats `X-Atlassian-Webhook-Identifier` on
+  retries. Jira retries 408, 409, 425, 429 and 5xx responses.
+- **GitLab** (`POST /webhooks/gitlab/<CONNECTION_ID>`): add a project webhook
+  under **Settings → Webhooks** with the secret token set to the stored value.
+  Select the Issues, Confidential issues, Comments and Confidential comments
+  triggers. GitLab sends the token as `X-Gitlab-Token`, which is compared in
+  constant time. The delivery id is `webhook-id`, with `Idempotency-Key` as the
+  fallback. Hooks and comments on other objects answer `200` with
+  `accepted:false`, so GitLab does not count them as failures and auto-disable
+  the hook.
+
+The server binds a delivery to the source's project key or project path. It
+re-reads the issue through the same provider detail path as GitHub. It emits
+`changed`, or `deleted` after an authoritative 404, into the cursor replay
+stream. Jira reports deletions explicitly. GitLab has no deletion hook, so a 404
+after any issue delivery means removal.
+
+A re-read that returns an already-emitted revision emits nothing. This covers
+delayed, stale and replayed deliveries. A revision is the issue's update instant
+plus its comment fingerprint, so a comment edit still invalidates. A signed
+revision newer than the provider's read answers 502, so the provider redelivers
+it. `watch:true` and the setup `active` flag appear only after a verified,
+re-read delivery in the current server process, with the same rotation and
+disable rules as GitHub. Coordinator coverage still lists these sources as
+uncovered until it consumes the events (HS2-3ETJ26).
 
 `batch <ids…>` accepts the same field and note options as `edit`, reads a `--note-file`
 once, and applies the update to each id independently. It prints JSON with `updated`
@@ -2455,7 +2496,7 @@ links each subcommand to the document that owns its behavior.
 | Trash                                   | `restore`, `purge-trash`                                                                                                                                                                                                                                                                            | [02](02-ticket-storage.md)                                                                                                |
 | Attachments                             | `attach`, `attachment-rename`, `attachment-delete`, `attachment-metadata`, `attachment-actor`, `annotate`                                                                                                                                                                                           | [02](02-ticket-storage.md), [17](17-ticket-file-format.md)                                                                |
 | Ticket providers                        | `providers`, `provider-ls`, `provider-get`, `provider-new`, `provider-edit`, `provider-close`, `provider-assign`, `provider-restore`, `provider-report-not-working`, `provider-delete-note`, `provider-advisory-claim`, `provider-outbox`, `provider-disable`, `provider-enable`, `provider-remove` | [16](16-external-sync-interface.md)                                                                                       |
-| Ticket-source setup                     | `github-sign-in`, `github-connect`, `github-recover`, `github-webhook-setup`, `jira-sign-in`, `gitlab-sign-in`, `provider-connect`, `provider-attach`, `provider-attach-plugin`                                                                                                                     | [16](16-external-sync-interface.md)                                                                                       |
+| Ticket-source setup                     | `github-sign-in`, `github-connect`, `github-recover`, `github-webhook-setup`, `provider-webhook-setup`, `jira-sign-in`, `gitlab-sign-in`, `provider-connect`, `provider-attach`, `provider-attach-plugin`                                                                                           | [16](16-external-sync-interface.md)                                                                                       |
 | Cross-store and cross-provider transfer | `copy`, `move`, `provider-copy`, `provider-move`                                                                                                                                                                                                                                                    | [02](02-ticket-storage.md), [16](16-external-sync-interface.md)                                                           |
 | Collaboration                           | `assign`, `people`, `read`                                                                                                                                                                                                                                                                          | [10](10-assignment-and-collaboration.md)                                                                                  |
 | Claims                                  | `claim`, `claim-next`, `renew`, `release`, `claim-run`                                                                                                                                                                                                                                              | [02](02-ticket-storage.md), [05](05-ai-tool-plugins.md), [10](10-assignment-and-collaboration.md)                         |

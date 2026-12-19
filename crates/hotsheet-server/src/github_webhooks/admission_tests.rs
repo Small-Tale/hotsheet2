@@ -205,12 +205,12 @@ fn hs2_6h8zy6_setup_watch_counted_matrix_keeps_six_fields(
             "watch {condition}"
         );
         if condition == "valid" {
-            state.github_deliveries.mark_verified(
+            state.webhook_deliveries.mark_verified(
                 &format!("{}:{}:{HOOK}", row.id, row.locator),
                 b"synthetic-hook-bytes",
             );
             assert!(watch_ready_with(state, &row, config, &keys));
-            state.github_deliveries.unverify_connection(&row.id);
+            state.webhook_deliveries.unverify_connection(&row.id);
         }
     }
     corrupt_owned(config, raw("b2-counted-source"));
@@ -245,7 +245,7 @@ fn hs2_6h8zy6_hook_get_checks_original_read_after_real_link_lookup(
         .unwrap();
     let cursor = state.event_cursor();
     let before = {
-        let recent = state.github_deliveries.0.lock_or_recover();
+        let recent = state.webhook_deliveries.0.lock_or_recover();
         (
             recent.seen.clone(),
             recent.revisions.clone(),
@@ -316,7 +316,7 @@ fn hs2_6h8zy6_hook_get_checks_original_read_after_real_link_lookup(
             .disabled
     );
     assert_eq!(state.event_cursor(), cursor);
-    let recent = state.github_deliveries.0.lock_or_recover();
+    let recent = state.webhook_deliveries.0.lock_or_recover();
     assert_eq!(
         (
             recent.seen.clone(),
@@ -445,7 +445,7 @@ async fn hs2_6h8zy6_webhook_original_proof_get_mutation_preserves_effect_state(
     let selected = state.clone().with_ticket_provider(Arc::new(provider));
     let cursor = state.event_cursor();
     let before = {
-        let recent = state.github_deliveries.0.lock_or_recover();
+        let recent = state.webhook_deliveries.0.lock_or_recover();
         (recent.revisions.clone(), recent.verified_sources.clone())
     };
     let body = json!({"action":"edited","repository":{"full_name":"synthetic/project"},"issue":{"number":7,"updated_at":"2026-10-31T00:00:00Z"}}).to_string();
@@ -482,7 +482,7 @@ async fn hs2_6h8zy6_webhook_original_proof_get_mutation_preserves_effect_state(
         "actual issue and comment reads complete before same-proof refusal"
     );
     assert_eq!(state.event_cursor(), cursor);
-    let recent = state.github_deliveries.0.lock_or_recover();
+    let recent = state.webhook_deliveries.0.lock_or_recover();
     assert_eq!(
         (recent.revisions.clone(), recent.verified_sources.clone()),
         before

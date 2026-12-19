@@ -6001,7 +6001,9 @@ paths:
       - $ref: '#/components/parameters/Connection'
     get:
       operationId: getGithubWebhookSetup
-      description: Return GitHub webhook setup instructions without revealing the secret value.
+      description:
+        Return GitHub, Jira or GitLab webhook setup instructions without revealing the secret value (HS2-J3N1TR adds
+        Jira and GitLab).
       responses:
         '200':
           description: Current setup and process-local delivery readiness.
@@ -6017,7 +6019,9 @@ paths:
                 $ref: '#/components/schemas/ApiError'
     put:
       operationId: configureGithubWebhook
-      description: Idempotently associate an existing machine secret reference with a GitHub source.
+      description:
+        Idempotently associate an existing machine secret reference with a GitHub, Jira or GitLab source. The same
+        workflow backs `github-webhook-setup` and `provider-webhook-setup`.
       requestBody:
         required: true
         content:
@@ -6120,6 +6124,162 @@ paths:
                 $ref: '#/components/schemas/ApiError'
         '503':
           description: Local configuration or GitHub read unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /webhooks/jira/{connection_id}:
+    parameters:
+      - $ref: '#/components/parameters/Connection'
+    post:
+      operationId: receiveJiraWebhook
+      description:
+        Verify the HMAC-SHA256 `X-Hub-Signature` of the raw body with the source's webhook key. Issue and comment events
+        re-read the issue from Jira before a replayable invalidation (HS2-J3N1TR). Bodies are limited to 256 KiB.
+      security: []
+      parameters:
+        - name: x-hub-signature
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: ^sha256=[0-9a-fA-F]{64}$
+        - name: x-atlassian-webhook-identifier
+          in: header
+          description: Delivery id, the same across Jira retries.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Jira event payload. Only the issue identity and revision are used.
+              additionalProperties: true
+      responses:
+        '200':
+          description: Delivery accepted, ignored, or identified as a duplicate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GithubWebhookReceipt'
+        '400':
+          description: Missing header, invalid delivery id or invalid delivery payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Invalid webhook signature or token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Project or checkout mismatch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: Jira source or webhook configuration unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '502':
+          description: Jira issue re-read failed or lags the signed revision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Local configuration or Jira read unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /webhooks/gitlab/{connection_id}:
+    parameters:
+      - $ref: '#/components/parameters/Connection'
+    post:
+      operationId: receiveGitLabWebhook
+      description:
+        Compare `X-Gitlab-Token` with the source's webhook key in constant time. Issue and comment events re-read the
+        issue from GitLab before a replayable invalidation (HS2-J3N1TR). Bodies are limited to 256 KiB.
+      security: []
+      parameters:
+        - name: x-gitlab-token
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: x-gitlab-event
+          in: header
+          description: Issue Hook, Note Hook or their Confidential forms; others are ignored.
+          required: true
+          schema:
+            type: string
+        - name: webhook-id
+          in: header
+          description: Delivery id, the same across retries; Idempotency-Key is the legacy fallback.
+          required: false
+          schema:
+            type: string
+        - name: idempotency-key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: GitLab event payload. Only the issue identity and revision are used.
+              additionalProperties: true
+      responses:
+        '200':
+          description: Delivery accepted, ignored, or identified as a duplicate.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GithubWebhookReceipt'
+        '400':
+          description: Missing header, invalid delivery id or invalid delivery payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '401':
+          description: Invalid webhook signature or token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '403':
+          description: Project or checkout mismatch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '404':
+          description: GitLab source or webhook configuration unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '502':
+          description: GitLab issue re-read failed or lags the signed revision.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '503':
+          description: Local configuration or GitLab read unavailable.
           content:
             application/json:
               schema:

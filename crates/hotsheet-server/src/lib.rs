@@ -71,6 +71,7 @@ mod milestone_gate_watch;
 pub mod multistore;
 pub mod notification_router;
 pub mod notifications;
+mod provider_webhooks;
 mod remote_change_runtime;
 // HS2-H1CSSN: the owner of this server's orchestration loops and threads.
 pub mod orchestration_tasks;
@@ -374,7 +375,7 @@ pub struct AppState {
     live_providers: LiveProviderCache,
     external_backlinks: Arc<external_backlinks::ExternalBacklinks>,
     /// Recent GitHub delivery ids and per-issue revisions, bounded in github_webhooks.
-    github_deliveries: github_webhooks::DeliveryState,
+    webhook_deliveries: github_webhooks::DeliveryState,
     /// Experimental durable Jira field-edit admission. None keeps every existing write synchronous.
     jira_outbox: Option<Arc<Mutex<ProviderOutbox>>>,
     /// Wakes the Jira dispatch loop on admission, retry, or discard (HS2-SDDD2A).
@@ -810,7 +811,7 @@ impl AppState {
             injected_providers: ProviderRegistry::default(),
             live_providers: Arc::default(),
             external_backlinks: Arc::default(),
-            github_deliveries: github_webhooks::DeliveryState::default(),
+            webhook_deliveries: github_webhooks::DeliveryState::default(),
             jira_outbox: None,
             jira_dispatch_wake: Arc::default(),
             advisory_claim_ledger: None,
@@ -3618,6 +3619,17 @@ pub fn app(state: AppState) -> Router {
         .route(
             "/webhooks/github/{connection_id}",
             post(github_webhooks::receive)
+                .layer(DefaultBodyLimit::max(github_webhooks::MAX_WEBHOOK_BYTES)),
+        )
+        // Jira and GitLab authenticate with the source's own key (HS2-J3N1TR).
+        .route(
+            "/webhooks/jira/{connection_id}",
+            post(provider_webhooks::receive_jira)
+                .layer(DefaultBodyLimit::max(github_webhooks::MAX_WEBHOOK_BYTES)),
+        )
+        .route(
+            "/webhooks/gitlab/{connection_id}",
+            post(provider_webhooks::receive_gitlab)
                 .layer(DefaultBodyLimit::max(github_webhooks::MAX_WEBHOOK_BYTES)),
         )
         // A renewal token is the only credential here (HS2-FMHH9Y): it renews or releases

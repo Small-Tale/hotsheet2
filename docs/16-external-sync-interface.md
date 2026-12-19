@@ -91,7 +91,9 @@ The server authenticates GitHub webhook deliveries against the bound source.
 Its authoritative issue reread uses the exact approved package when it
 supports the detail route, with native detail as the pre-dispatch fallback.
 Signature validation, source rechecks, deduplication and event publication
-remain in the server.
+remain in the server. Jira (`X-Hub-Signature` HMAC) and GitLab (`X-Gitlab-Token`)
+deliveries use the same reread and event path (HS2-J3N1TR); see
+[04](04-core-server-cli.md) for setup.
 Server-hosted orchestration reads ticket detail through the exact approved
 first-party package when it supports resolved detail. The host checks the
 checkout's selected source before admission and verifies the returned ticket

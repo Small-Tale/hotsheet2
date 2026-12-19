@@ -49,6 +49,10 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
             connection,
             secret_ref,
         } => cmd_github_webhook_setup(path, &connection, &secret_ref),
+        Cmd::ProviderWebhookSetup {
+            connection,
+            secret_ref,
+        } => cmd_provider_webhook_setup(path, &connection, &secret_ref),
         Cmd::ProviderConnect(args) => cmd_provider_connect(path, args),
         Cmd::ProviderAttachPlugin(args) => cmd_provider_attach_plugin(path, args),
         Cmd::ProviderAttach {
@@ -429,6 +433,69 @@ pub(crate) fn cmd_github_webhook_setup(
     );
     println!(
         "5. If a delivery fails, fix reachability or credentials and redeliver it from the provider's Recent Deliveries. GitHub does not retry failed deliveries automatically."
+    );
+    Ok(())
+}
+
+/// Headless counterpart of `PUT /providers/{connection_id}/webhook` for Jira and
+/// GitLab (HS2-J3N1TR): both call `configure_provider_webhook`. Registering the
+/// remote hook needs provider admin rights and a public HTTPS origin that Hot Sheet
+/// cannot verify, so the remote step is printed rather than performed.
+pub(crate) fn cmd_provider_webhook_setup(
+    path: &Path,
+    connection_id: &str,
+    secret_ref: &str,
+) -> Result<()> {
+    let store = FsStore::open(path)?;
+    let registry = ProviderConfigRegistry::for_store(store.root())?;
+    if registry
+        .load()?
+        .iter()
+        .any(|item| item.id == connection_id && item.is_provider(ProviderKind::GitHub))
+    {
+        return cmd_github_webhook_setup(path, connection_id, secret_ref);
+    }
+    let keys = KeyRegistry::new(hotsheet_plugins::hotsheet_home(), OsKeychain);
+    let connection =
+        hotsheet_extsync::configure_provider_webhook(&registry, &keys, connection_id, secret_ref)?
+            .connection;
+    let jira = connection.is_provider(ProviderKind::Jira);
+    let (label, route) = if jira {
+        ("Jira", "jira")
+    } else {
+        ("GitLab", "gitlab")
+    };
+    let id = &connection.id;
+    println!("Configured {label} webhook key reference for {id}.");
+    println!(
+        "If this source is not linked to a checkout, run `hotsheet-cli checkout add-source <CHECKOUT> {id} {} {}`.",
+        connection.provider, connection.locator
+    );
+    println!(
+        "1. Make this server reachable through HTTPS; forward only /webhooks/{route}/{id} to its local listener."
+    );
+    if jira {
+        println!(
+            "2. As a Jira administrator, open System > WebHooks and create a webhook whose URL is that HTTPS origin plus /webhooks/jira/{id}.",
+        );
+        println!(
+            "3. Set the secret to the value stored under key reference {secret_ref}, limit it with the JQL filter project = {}, and select issue created, updated and deleted plus comment created, updated and deleted.",
+            connection.locator
+        );
+    } else {
+        println!(
+            "2. As a project Maintainer of {}, open Settings > Webhooks and add a webhook whose URL is that HTTPS origin plus /webhooks/gitlab/{id}.",
+            connection.locator
+        );
+        println!(
+            "3. Set the secret token to the value stored under key reference {secret_ref} and select the Issues, Confidential issues, Comments and Confidential comments triggers."
+        );
+    }
+    println!(
+        "4. Send a test delivery for an issue in this project, then inspect GET /providers/{id}/webhook with the local server bearer; active becomes true only after a verified delivery is re-read."
+    );
+    println!(
+        "5. If a delivery fails, fix reachability or keys; the provider retries or lets you resend recent deliveries, and Hot Sheet ignores a delivery id it already accepted."
     );
     Ok(())
 }

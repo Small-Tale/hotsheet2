@@ -407,7 +407,7 @@ addressed note evidence are shipped for mixed native, terminal, and human worker
 returns (HS2-HM9FRV); omitted overrides retain the registered default and replays
 retain their original route. External-source adapters remain partial
 (HS2-3ETJ26), blocked on native claim evidence (HS2-BPKM76) and authenticated events/setup
-(HS2-SGQ183). Registry-only source support diagnostics and honest external watch capability
+(HS2-SGQ183; Jira and GitLab signed delivery HS2-J3N1TR). Registry-only source support diagnostics and honest external watch capability
 are shipped independently (HS2-FG7ZMF); they do not enable external assignments or drained.
 A project may opt in to provisional readiness (HS2-2SJPCH): with the committed
 `speculation` policy enabled, `coordination assign` starts a ticket on a prerequisite

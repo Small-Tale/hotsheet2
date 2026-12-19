@@ -1532,6 +1532,15 @@ pins two more selections for each: the `project-tab-warm-cache.spec.ts` search
 width cases (HS2-RDFY4A, HS2-C5Y899) and the `providers.spec.ts` workspace search
 focus case (HS2-GRAQ2K). Both escaped a green local gate for HS2-6PZ35D.
 
+HS2-J3N1TR covers Jira and GitLab change delivery:
+
+- Signature, token, timestamp and project-binding parsers, plus idempotent shared setup, in `crates/hotsheet-extsync/src/provider_webhook_tests.rs`.
+- Revision advance by instant and comment fingerprint in `crates/hotsheet-server/src/provider_webhooks_tests.rs`.
+- Real-router tests against synthetic Jira REST v3 and GitLab v4 fakes in `crates/hotsheet-server/tests/provider_webhooks_http.rs`. Cases: valid, bad signature or token, missing or invalid delivery id, cross-source, wrong route, future time, transient read failure retry, duplicate, stale re-read, provider read lagging the signed revision, comment-only change, reconnect replay from a cursor, deletion, key rotation, disabled source, and `watch` readiness.
+- The headless command in `crates/hotsheet-cli/tests/cli.rs # hs2_j3n1tr`.
+
+No live provider was contacted.
+
 HS2-SGQ183 has synthetic HMAC and repository parsing tests in
 `crates/hotsheet-extsync/src/github.rs`, a shared CLI/HTTP idempotent setup test
 in `crates/hotsheet-extsync/src/github_webhook_setup.rs`, concurrent setup and
