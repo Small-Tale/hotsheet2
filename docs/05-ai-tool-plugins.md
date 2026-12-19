@@ -2982,9 +2982,11 @@ route. Jobs stay on their host and are never ticket-store sync records.
 >   sources have no claim leases and are skipped; a checkout with only such sources,
 >   or none, returns an explicit unsupported (409) error rather than an empty queue,
 >   and a `connection` argument is refused. Exact `hotsheet_claim`, `hotsheet_renew`
->   and `hotsheet_release` refuse a `connection` argument the same way before any
->   request (HS2-XA5ZCN): the server has no lease route under `/providers/{connection}`,
->   so an external ticket uses the best-effort `hotsheet_advisory_claim_event` instead.
+>   and `hotsheet_release` with a `connection` take a process claim on that provider
+>   ticket through the connection's bound claim backend (HS2-JZ7RG9, `docs/36` §36.18),
+>   using the checkout's `process-claim` route. An unbound connection answers an
+>   explicit `unsupported` error naming `hotsheet-cli resource source bind`, and the
+>   best-effort `hotsheet_advisory_claim_event` stays available for Jira.
 >   Each claim re-validates its selection
 >   inside the owning store's transaction, so racing workers never receive the same
 >   ticket and a lost race selects again instead of reporting an empty queue. The

@@ -549,3 +549,143 @@ fn hs2_3sj8jx_a_configured_key_that_is_missing_fails_closed() {
             .is_none()
     );
 }
+
+#[test]
+fn hs2_jz7rg9_a_claim_lost_on_this_machine_is_told_to_its_worker_once() {
+    let f = local();
+    // One machine (one token store), two workers.
+    let machine = f.session("machine");
+    let (connection, native) = TICKETS[1];
+    machine
+        .claim(connection, native, "worker-a", Some("Session A"), LEASE)
+        .unwrap();
+    // The live holder is the record's own claim: nothing is lost.
+    assert!(machine.reconcile(connection, native).unwrap().is_empty());
+    f.clock.advance_ms(61_000);
+    // Lapsed with no new holder: not a loss to tell.
+    assert!(machine.reconcile(connection, native).unwrap().is_empty());
+    machine
+        .claim(connection, native, "worker-b", Some("Session B"), LEASE)
+        .unwrap();
+
+    let losses = machine.reconcile(connection, native).unwrap();
+    assert_eq!(losses.len(), 1, "{losses:?}");
+    let loss = &losses[0];
+    assert_eq!(loss.worker, "worker-a");
+    assert_eq!(loss.holder, "Session B");
+    assert!(!loss.conflict);
+    // Found once; pending until told.
+    assert!(machine.reconcile(connection, native).unwrap().is_empty());
+    assert_eq!(machine.pending_losses().unwrap(), losses);
+
+    assert!(machine.take_notices(&["worker-b"]).unwrap().is_empty());
+    let told = machine.take_notices(&["worker-a"]).unwrap();
+    assert_eq!(told.len(), 1);
+    assert!(
+        told[0].message.contains("gitlab-demo-group/17") && told[0].message.contains("Session B"),
+        "{}",
+        told[0].message
+    );
+    assert!(!told[0].message.contains("worker-a"));
+    assert!(machine.take_notices(&["worker-a"]).unwrap().is_empty());
+    assert!(machine.pending_losses().unwrap().is_empty());
+
+    // The worker's next renew still reports the loss and cleans up.
+    assert_eq!(
+        machine
+            .renew(connection, native, "worker-a", LEASE)
+            .unwrap_err()
+            .code(),
+        "lost"
+    );
+    assert_eq!(
+        machine
+            .renew(connection, native, "worker-a", LEASE)
+            .unwrap_err()
+            .code(),
+        "not_held"
+    );
+    // The winner is untouched.
+    assert!(
+        machine
+            .status(connection, native, Some("worker-b"))
+            .unwrap()
+            .automatic_handoff_safe
+    );
+}
+
+#[test]
+fn hs2_jz7rg9_acknowledging_a_released_loss_is_harmless() {
+    let f = local();
+    let machine = f.session("machine");
+    let (connection, native) = TICKETS[0];
+    machine
+        .claim(connection, native, "worker-a", None, LEASE)
+        .unwrap();
+    f.clock.advance_ms(61_000);
+    machine
+        .claim(connection, native, "worker-b", None, LEASE)
+        .unwrap();
+    let losses = machine.reconcile(connection, native).unwrap();
+    assert_eq!(losses.len(), 1);
+    assert!(!machine.release(connection, native, "worker-a").unwrap());
+    machine.acknowledge(&losses).unwrap();
+    assert!(machine.pending_losses().unwrap().is_empty());
+}
+
+#[test]
+fn hs2_jz7rg9_reconcile_turns_a_lost_provisional_claim_into_a_conflict() {
+    let r = remote();
+    let a = r.session(&r.a, OfflinePolicy::Provisional, true);
+    let b = r.session(&r.b, OfflinePolicy::Provisional, true);
+    let (connection, native) = TICKETS[2];
+    r.offline(&r.a);
+    a.claim(connection, native, "worker-a", Some("Session A"), LEASE)
+        .unwrap();
+    b.claim(connection, native, "worker-b", Some("Session B"), LEASE)
+        .unwrap();
+    r.reconnect(&r.a);
+
+    let losses = a.reconcile(connection, native).unwrap();
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0].conflict);
+    assert_eq!(losses[0].holder, "Session B");
+    let notices = a.take_notices(&["worker-a"]).unwrap();
+    assert!(
+        notices[0].message.contains("conflict"),
+        "{}",
+        notices[0].message
+    );
+    let seen = a.status(connection, native, Some("worker-a")).unwrap();
+    assert_eq!(seen.conflict.as_deref(), Some("Session B"));
+    assert!(!seen.automatic_handoff_safe);
+    assert_eq!(
+        a.renew(connection, native, "worker-a", LEASE)
+            .unwrap_err()
+            .code(),
+        "conflict"
+    );
+    assert!(!a.release(connection, native, "worker-a").unwrap());
+    assert!(a.pending_losses().unwrap().is_empty());
+}
+
+#[test]
+fn hs2_jz7rg9_a_promoted_provisional_claim_is_never_a_false_conflict() {
+    let r = remote();
+    let a = r.session(&r.a, OfflinePolicy::Provisional, true);
+    let (connection, native) = TICKETS[0];
+    r.offline(&r.a);
+    a.claim(connection, native, "worker-a", None, LEASE)
+        .unwrap();
+    r.reconnect(&r.a);
+    // Before the promoting renew the remote names no holder.
+    assert!(a.reconcile(connection, native).unwrap().is_empty());
+    assert!(
+        a.renew(connection, native, "worker-a", LEASE)
+            .unwrap()
+            .automatic_handoff_safe
+    );
+    // After it, the remote holder is this record's own claim.
+    assert!(a.reconcile(connection, native).unwrap().is_empty());
+    assert!(a.pending_losses().unwrap().is_empty());
+}

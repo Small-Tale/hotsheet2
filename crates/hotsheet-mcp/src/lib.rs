@@ -583,6 +583,7 @@ fn base_tools_list() -> Value {
             "inputSchema": { "type": "object", "properties": {
                 "id": str_prop("slug or ULID"),
                 "checkout": str_prop("optional checkout id, alias, or path; defaults to the launched project"),
+                "connection": str_prop("provider connection id: id is then its native ticket id, process-claimed through the connection's bound claim backend"),
                 "worker": str_prop("worker id recorded on the claim; required unless this MCP server has HOTSHEET_WORKER_ID"),
                 "label": str_prop("human-readable worker label"),
                 "lease_minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "lease length in minutes, 1 to 1440 (default 30)" },
@@ -634,6 +635,7 @@ fn base_tools_list() -> Value {
             "inputSchema": { "type": "object", "properties": {
                 "id": str_prop("slug or ULID"),
                 "checkout": str_prop("optional checkout id, alias, or path; defaults to the launched project"),
+                "connection": str_prop("provider connection id: id is then its native ticket id, process-claimed through the connection's bound claim backend"),
                 "worker": str_prop("the releasing worker; required unless this MCP server has HOTSHEET_WORKER_ID"),
                 "force": { "type": "boolean", "description": "release even if held by another worker" }
             }, "required": ["id"] }
@@ -644,6 +646,7 @@ fn base_tools_list() -> Value {
             "inputSchema": { "type": "object", "properties": {
                 "id": str_prop("slug or ULID"),
                 "checkout": str_prop("optional checkout id, alias, or path; defaults to the launched project"),
+                "connection": str_prop("provider connection id: id is then its native ticket id, process-claimed through the connection's bound claim backend"),
                 "worker": str_prop("the holding worker; required unless this MCP server has HOTSHEET_WORKER_ID"),
                 "lease_minutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "new lease length in minutes, 1 to 1440 (default 30)" },
                 "eta": str_prop("new estimated completion time: a duration from now (45m, 2h) or an RFC 3339 timestamp; omit to keep the current one")
@@ -716,7 +719,10 @@ fn call_tool(
         }),
         args.as_object_mut(),
     ) && !object.contains_key("checkout")
-        && !object.contains_key("connection")
+        && (!object.contains_key("connection")
+            // HS2-JZ7RG9: a provider lease resolves its claim backend binding through the
+            // launched project's registry, so it keeps the project checkout.
+            || matches!(name, "hotsheet_claim" | "hotsheet_renew" | "hotsheet_release"))
     {
         object.insert("checkout".to_owned(), Value::String(checkout.to_owned()));
     }
@@ -749,8 +755,8 @@ fn call_tool(
     };
     if let Some(content) = result["content"].as_array_mut() {
         content.extend(
-            lost.iter()
-                .map(|notice| json!({ "type": "text", "text": notice.message })),
+            lost.messages()
+                .map(|message| json!({ "type": "text", "text": message })),
         );
     }
     // HS2-4BG2QN: a notice is an extra text item, so the first item stays the tool's own
@@ -1405,7 +1411,9 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 .map_err(be_msg)
         }
         "hotsheet_claim" => {
-            refuse_provider_lease(args, "claim")?;
+            if let Some(answer) = provider_lease(args, "claim", backend) {
+                return answer;
+            }
             let id = arg_str(args, "id")?;
             backend
                 .send(
@@ -1449,7 +1457,9 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 .map_err(be_msg)
         }
         "hotsheet_release" => {
-            refuse_provider_lease(args, "release")?;
+            if let Some(answer) = provider_lease(args, "release", backend) {
+                return answer;
+            }
             let id = arg_str(args, "id")?;
             backend
                 .send(
@@ -1460,7 +1470,9 @@ fn dispatch_tool(name: &str, args: &Value, backend: &dyn Backend) -> Result<Valu
                 .map_err(be_msg)
         }
         "hotsheet_renew" => {
-            refuse_provider_lease(args, "renew")?;
+            if let Some(answer) = provider_lease(args, "renew", backend) {
+                return answer;
+            }
             let id = arg_str(args, "id")?;
             let mut renewed = backend
                 .send(
@@ -1931,21 +1943,57 @@ fn milestones_tool(args: &Value, backend: &dyn Backend) -> Result<Value, String>
     result.map_err(be_msg)
 }
 
-/// HS2-XA5ZCN: ticket claim leases live only in a local ticket store. The server registers no
-/// claim, release or renew route under `/providers/{connection}`, so a provider connection is
-/// refused here instead of building a route that does not exist. External tickets take the
-/// best-effort advisory claim tools.
-fn refuse_provider_lease(args: &Value, operation: &str) -> Result<(), String> {
-    if args
+/// HS2-JZ7RG9: a lease on a provider ticket (`connection` set, `id` its native id) is a
+/// process claim through the connection's bound claim backend, served by
+/// `POST /checkouts/{checkout}/providers/{connection}/tickets/{id}/process-claim/{action}`.
+/// The checkout selects the project registry that binds the connection. A connection bound
+/// to no backend answers `unsupported`, naming `hotsheet-cli resource source bind`; `force`
+/// has no provider meaning and is refused. `None` for a local ticket.
+fn provider_lease(
+    args: &Value,
+    action: &str,
+    backend: &dyn Backend,
+) -> Option<Result<Value, String>> {
+    let connection = args
         .get("connection")
         .and_then(Value::as_str)
-        .is_some_and(|value| !value.is_empty())
-    {
-        return Err(format!(
-            "{operation} is unsupported for a provider connection: claim leases exist only in local ticket stores; pass checkout for a local ticket, or use hotsheet_advisory_claim_event for an external one"
-        ));
-    }
-    Ok(())
+        .filter(|value| !value.is_empty())?;
+    Some((|| {
+        let checkout = args
+            .get("checkout")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| {
+                format!(
+                    "{action} on a provider ticket needs checkout: the project whose registry binds connection '{connection}' to a claim backend"
+                )
+            })?;
+        if args.get("force").and_then(Value::as_bool) == Some(true) {
+            return Err(
+                "force is unsupported for a provider process claim; a stuck claim lapses when its lease ends"
+                    .to_owned(),
+            );
+        }
+        let id = arg_str(args, "id")?;
+        let mut body = json!({ "worker": args.get("worker").cloned().unwrap_or(Value::Null) });
+        for key in ["label", "lease_minutes"] {
+            if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
+                body[key] = value.clone();
+            }
+        }
+        backend
+            .send(
+                "POST",
+                &format!(
+                    "/checkouts/{}/providers/{}/tickets/{}/process-claim/{action}",
+                    encode_checkout_reference(checkout),
+                    encode_checkout_reference(connection),
+                    encode_checkout_reference(&id)
+                ),
+                &body,
+            )
+            .map_err(be_msg)
+    })())
 }
 
 fn checkout_route(args: &Value, suffix: &str) -> String {
@@ -2398,6 +2446,43 @@ mod core_backend {
                 .path()
                 .parent()
                 .map_or_else(hotsheet_home, Path::to_path_buf)
+        }
+
+        /// HS2-JZ7RG9: serverless parity for the provider process-claim routes. The checkout
+        /// root is the project whose registry binds the connection, as the server resolves it.
+        /// Afterwards this machine's claims on the ticket are reconciled, so a loss waits for
+        /// its worker's `/claim-conflicts` read (there is no terminal to push to here).
+        fn process_claim_request(
+            &self,
+            route: &hotsheet_resource_claims::ticket_claim_routes::TicketClaimRoute<'_>,
+            serve: impl FnOnce(
+                &hotsheet_resource_claims::ticket_claims::TicketClaims,
+                &str,
+                &str,
+            ) -> Result<
+                Value,
+                hotsheet_resource_claims::ticket_claims::TicketClaimError,
+            >,
+        ) -> Result<Value, BackendError> {
+            let reference = decode_checkout_reference(route.checkout)?;
+            let connection = decode_checkout_reference(route.connection)?;
+            let native_id = decode_checkout_reference(route.native_id)?;
+            let checkout = self
+                .checkout_registry
+                .resolve(&reference)
+                .map_err(checkout_err)?;
+            let claims = hotsheet_resource_claims::ticket_claims::TicketClaims::open(
+                &self.machine_home(),
+                Some(Path::new(&checkout.root)),
+            );
+            let answer = serve(&claims, &connection, &native_id);
+            let _ = claims.reconcile(&connection, &native_id); // reason: best effort; the answer stands
+            answer.map_err(|error| BackendError {
+                status: Some(hotsheet_resource_claims::ticket_claim_routes::http_status(
+                    &error,
+                )),
+                message: format!("{}: {error}", error.code()),
+            })
         }
 
         /// HS2-AV80C4: serverless parity for `POST /checkouts/{reference}/claim-next`.
@@ -3414,6 +3499,19 @@ mod core_backend {
                     message: "external advisory claims require a running Hot Sheet server in serverless MCP mode".into(),
                 });
             }
+            if let Some(route) = hotsheet_resource_claims::ticket_claim_routes::route(path)
+                && route.action.is_none()
+            {
+                let worker = query
+                    .iter()
+                    .find(|(key, _)| key == "worker")
+                    .map(|(_, value)| value.as_str());
+                return self.process_claim_request(&route, |claims, connection, native| {
+                    hotsheet_resource_claims::ticket_claim_routes::status(
+                        claims, connection, native, worker,
+                    )
+                });
+            }
             if path == "/providers" {
                 // The machine bootstrap anchor is not a ticket provider (HS2-726EXJ).
                 if hotsheet_ticketing::store_git::is_machine_anchor(self.store.root()) {
@@ -4021,6 +4119,22 @@ mod core_backend {
                     message: "external advisory claims require a running Hot Sheet server in serverless MCP mode".into(),
                 });
             }
+            if method == "POST"
+                && let Some(route) = hotsheet_resource_claims::ticket_claim_routes::route(path)
+                && let Some(action) = route.action
+            {
+                use hotsheet_resource_claims::ticket_claim_routes::{
+                    TicketClaimAction, TicketClaimRequest, answer,
+                };
+                let action = TicketClaimAction::parse(action).ok_or_else(|| {
+                    bad_request("unknown process-claim action (claim, renew, or release)")
+                })?;
+                let request: TicketClaimRequest = serde_json::from_value(body.clone())
+                    .map_err(|error| bad_request(error.to_string()))?;
+                return self.process_claim_request(&route, |claims, connection, native| {
+                    answer(claims, connection, native, action, &request)
+                });
+            }
             if let Some(answer) = self.milestones_request(method, path, &[], body) {
                 return answer;
             }
@@ -4140,7 +4254,11 @@ mod core_backend {
                         .into_iter()
                         .filter_map(|source| open_source(Path::new(&source.locator)).ok())
                         .collect::<Vec<_>>();
-                    return Ok(crate::lost_claim_notices::take(&stores, body));
+                    return Ok(crate::lost_claim_notices::take(
+                        &stores,
+                        &self.machine_home(),
+                        body,
+                    ));
                 }
                 if let Some(reference) = rest.strip_suffix("/worker-plan")
                     && method == "PUT"
@@ -5005,6 +5123,7 @@ mod core_backend {
                 // HS2-0M383C: serverless parity for `POST /claim-conflicts`.
                 "POST" if path == "/claim-conflicts" => Ok(crate::lost_claim_notices::take(
                     std::slice::from_ref(&self.store),
+                    &self.machine_home(),
                     body,
                 )),
                 // Coordination: claim next or one exact ticket / release / renew.
@@ -8661,32 +8780,83 @@ mod tests {
         assert!(calls[2].starts_with("GET /providers/jira-work/tickets/42"));
     }
 
-    /// HS2-XA5ZCN: claim, release and renew never build a `/providers/{connection}` lease route
-    /// the server does not register; a connection is refused before any backend call, and the
-    /// local checkout path is unchanged.
+    /// HS2-JZ7RG9 (replaces the HS2-XA5ZCN refusal): claim, renew and release with a provider
+    /// connection route to the checkout-qualified process-claim route with the native id, the
+    /// worker, label and lease; the local checkout path is unchanged. Without a checkout, or with
+    /// `force`, a provider lease is refused before any backend call.
     #[test]
-    fn hs2_xa5zcn_provider_connection_lease_tools_are_refused_without_a_call() {
+    fn hs2_jz7rg9_provider_connection_lease_tools_route_to_the_process_claim_route() {
         let backend = FakeBackend::default();
-        for name in ["hotsheet_claim", "hotsheet_release", "hotsheet_renew"] {
-            let refused = handle_message_for_checkout(
+        for (name, action) in [
+            ("hotsheet_claim", "claim"),
+            ("hotsheet_release", "release"),
+            ("hotsheet_renew", "renew"),
+        ] {
+            let routed = handle_message_for_checkout(
                 &req(
                     "tools/call",
-                    json!({"name": name, "arguments": {"id": "42", "connection": "github-issues", "worker": "agent"}}),
+                    json!({"name": name, "arguments": {"id": "DEMO 7", "connection": "jira-demo", "worker": "agent", "label": "Agent", "lease_minutes": 15}}),
                 ),
                 &backend,
                 Some("code-project"),
             )
             .unwrap();
-            assert_eq!(refused["result"]["isError"], true, "{name}");
-            let text = refused["result"]["content"][0]["text"].as_str().unwrap();
+            assert_ne!(routed["result"]["isError"], true, "{name}: {routed}");
+            let calls = lease_calls(&backend);
+            let call = calls.last().unwrap();
             assert!(
-                text.contains("unsupported for a provider connection"),
-                "{name}: {text}"
+                call.starts_with(&format!(
+                    "POST /checkouts/code-project/providers/jira-demo/tickets/DEMO%207/process-claim/{action} "
+                )),
+                "{name}: {call}"
             );
             assert!(
-                text.contains("hotsheet_advisory_claim_event"),
-                "{name}: {text}"
+                call.contains("\"worker\":\"agent\"")
+                    && call.contains("\"label\":\"Agent\"")
+                    && call.contains("\"lease_minutes\":15"),
+                "{name}: {call}"
             );
+            // The provider lease asks its checkout for lost claims, not a `/providers` route.
+            assert!(
+                backend
+                    .calls
+                    .borrow()
+                    .iter()
+                    .any(|call| call.starts_with("POST /checkouts/code-project/claim-conflicts ")),
+                "{name}"
+            );
+
+            let before = lease_calls(&backend).len();
+            let no_checkout = handle_message_for_checkout(
+                &req(
+                    "tools/call",
+                    json!({"name": name, "arguments": {"id": "42", "connection": "github-issues", "worker": "agent"}}),
+                ),
+                &backend,
+                None,
+            )
+            .unwrap();
+            assert_eq!(no_checkout["result"]["isError"], true, "{name}");
+            let text = no_checkout["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap();
+            assert!(text.contains("needs checkout"), "{name}: {text}");
+            let forced = handle_message_for_checkout(
+                &req(
+                    "tools/call",
+                    json!({"name": name, "arguments": {"id": "42", "connection": "github-issues", "worker": "agent", "force": true}}),
+                ),
+                &backend,
+                Some("code-project"),
+            )
+            .unwrap();
+            assert_eq!(forced["result"]["isError"], true, "{name}");
+            assert_eq!(
+                lease_calls(&backend).len(),
+                before,
+                "{name}: refused without a call"
+            );
+
             let local = handle_message_for_checkout(
                 &req(
                     "tools/call",
@@ -8700,19 +8870,146 @@ mod tests {
                 local["result"]["isError"], true,
                 "{name}: a local ticket still claims through the launched checkout"
             );
+            let calls = lease_calls(&backend);
+            assert!(
+                calls
+                    .last()
+                    .unwrap()
+                    .starts_with("POST /checkouts/code-project/tickets/HS-1/"),
+                "{calls:?}"
+            );
         }
-        let calls = lease_calls(&backend);
-        assert_eq!(calls.len(), 3, "{calls:?}");
-        assert!(
-            calls
-                .iter()
-                .all(|call| call.starts_with("POST /checkouts/code-project/tickets/HS-1/")),
-            "{calls:?}"
+    }
+
+    /// HS2-JZ7RG9: the serverless backend serves the provider process-claim routes through the
+    /// same workflow as the server, reading the checkout's project binding, and returns a lost
+    /// provider claim once through `/claim-conflicts`.
+    #[test]
+    fn hs2_jz7rg9_serverless_provider_process_claims_match_the_server() {
+        use hotsheet_resource_claims::ticket_claims::{BoundSource, HolderKeying, TicketClaims};
+        use hotsheet_resource_claims::{
+            ClaimKey, LocalBackend, ManualClock, OfflinePolicy, StaticKeyProvider,
+        };
+        use hotsheet_ticketing::claim_backends::{BackendConfiguration, BackendKind, Scope};
+        use std::sync::Arc;
+
+        let root = tempfile::tempdir().unwrap();
+        let project = root.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let home = root.path().join("home");
+        let store_root = root.path().join("S.hs2");
+        FsStore::init_git(&store_root, &StoreMetadata::new("S")).unwrap();
+        let registry =
+            hotsheet_ticketing::checkouts::CheckoutRegistry::new(home.join("checkouts.json"));
+        let checkout = registry
+            .register(&project, Some("project"), None, vec![store_root.clone()])
+            .unwrap();
+        let backend =
+            CoreBackend::new(FsStore::open(&store_root).unwrap()).with_checkout_registry(registry);
+        let lease = |name: &str, args: Value| {
+            handle_message_for_checkout(
+                &req("tools/call", json!({"name": name, "arguments": args})),
+                &backend,
+                Some(&checkout.id),
+            )
+            .unwrap()["result"]
+                .clone()
+        };
+        let text = |result: &Value| result["content"][0]["text"].as_str().unwrap().to_owned();
+
+        let unbound = lease(
+            "hotsheet_claim",
+            json!({"id": "42", "connection": "github-demo", "worker": "worker-a"}),
         );
-        assert!(
-            !calls.iter().any(|call| call.contains("/providers/")),
-            "{calls:?}"
+        assert_eq!(unbound["isError"], true);
+        assert!(text(&unbound).contains("resource source bind"), "{unbound}");
+
+        Scope::Project {
+            root: project.clone(),
+        }
+        .update(|registry| {
+            registry.upsert_configuration(BackendConfiguration::new(
+                "project-local",
+                BackendKind::Local,
+            )?)?;
+            registry.bind_source("github-demo", "project-local");
+            Ok(())
+        })
+        .unwrap();
+        let claimed = lease(
+            "hotsheet_claim",
+            json!({"id": "42", "connection": "github-demo", "worker": "worker-a", "label": "Session A"}),
         );
+        assert_ne!(claimed["isError"], true, "{claimed}");
+        let status: Value = serde_json::from_str(&text(&claimed)).unwrap();
+        assert_eq!(status["holder"]["holder"], "Session A");
+        assert_eq!(status["configuration"], "project-local");
+        let held = lease(
+            "hotsheet_claim",
+            json!({"id": "42", "connection": "github-demo", "worker": "worker-b"}),
+        );
+        assert_eq!(held["isError"], true);
+        assert!(text(&held).contains("held_by"), "{held}");
+        let path = format!(
+            "/checkouts/{}/providers/github-demo/tickets/42/process-claim",
+            checkout.id
+        );
+        let seen = backend
+            .get(&path, &[("worker".into(), "worker-b".into())])
+            .unwrap();
+        assert_eq!(seen["holder"]["mine"], false);
+        let renewed = lease(
+            "hotsheet_renew",
+            json!({"id": "42", "connection": "github-demo", "worker": "worker-a"}),
+        );
+        assert_ne!(renewed["isError"], true, "{renewed}");
+        let released = lease(
+            "hotsheet_release",
+            json!({"id": "42", "connection": "github-demo", "worker": "worker-a"}),
+        );
+        let released: Value = serde_json::from_str(&text(&released)).unwrap();
+        assert_eq!(released["released"], true);
+        assert!(backend.get(&path, &[]).unwrap()["holder"].is_null());
+
+        // A loss recorded under this machine home reaches its worker once.
+        let clock = Arc::new(ManualClock::new(1_000_000_000_000));
+        let source = BoundSource {
+            configuration: "shared".into(),
+            binding_scope: "machine",
+            offline: OfflinePolicy::FailClosed,
+            keying: HolderKeying::Required,
+            backend: Arc::new(LocalBackend::new(
+                root.path().join("backend"),
+                clock.clone(),
+                Arc::new(StaticKeyProvider::new(ClaimKey::from_bytes([2; 32]))),
+            )),
+        };
+        let claims =
+            TicketClaims::with_resolver(&home, Arc::new(move |_: &str| Ok(Some(source.clone()))));
+        let minute = std::time::Duration::from_secs(60);
+        claims
+            .claim("jira-demo", "DEMO-7", "worker-x", None, minute)
+            .unwrap();
+        clock.advance_ms(61_000);
+        claims
+            .claim("jira-demo", "DEMO-7", "worker-y", Some("Session Y"), minute)
+            .unwrap();
+        claims.reconcile("jira-demo", "DEMO-7").unwrap();
+        let take = || {
+            backend
+                .send(
+                    "POST",
+                    &format!("/checkouts/{}/claim-conflicts", checkout.id),
+                    &json!({"workers": ["worker-x"]}),
+                )
+                .unwrap()
+        };
+        let told = take();
+        assert_eq!(
+            told["process_claim_conflicts"][0]["holder"], "Session Y",
+            "{told}"
+        );
+        assert!(take().get("process_claim_conflicts").is_none());
     }
 
     #[test]

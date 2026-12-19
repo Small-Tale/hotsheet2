@@ -57,6 +57,7 @@ pub(crate) const KNOWN_KINDS: &[&str] = &[
     "permission_asked",
     "permission_resolved",
     "permission_rules_changed",
+    "process_claim_changed",
     "provider_usage",
     "released",
     "renewed",

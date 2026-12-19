@@ -144,11 +144,14 @@ _conflict_ until the worker releases it. An unbound connection is refused with a
 Shipped surfaces:
 
 - the CLI: `claim|renew|release <native-id> --connection <id>` and `resource source status <connection> <native-id>`;
-- the shared workflow `hotsheet_resource_claims::ticket_claims` ([36](36-resource-claims.md) §36.18).
+- the shared workflow `hotsheet_resource_claims::ticket_claims` ([36](36-resource-claims.md) §36.18);
+- the server's checkout-qualified `process-claim` routes and MCP `hotsheet_claim`,
+  `hotsheet_renew` and `hotsheet_release` with `connection` (HS2-JZ7RG9). A claim this machine
+  held that another holder took is pushed to the losing session's terminal, or returned once to
+  an MCP worker through `/claim-conflicts`.
 
 Not yet shipped:
 
-- server and MCP routing (HS2-JZ7RG9);
 - web holder display (HS2-T0ENZG);
 - provider claim-next and claim-run (HS2-GSAA65).
 

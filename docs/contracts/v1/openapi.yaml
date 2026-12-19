@@ -23899,6 +23899,101 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
+  /checkouts/{checkout}/providers/{connection_id}/tickets/{id}/process-claim:
+    parameters:
+      - name: checkout
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: get_process_claim
+      description:
+        HS2-JZ7RG9 process claim of a provider ticket through its connection's bound claim backend, resolved with the
+        checkout's project registry. The holder is a readable label; worker ids and renewal tokens are never returned.
+      parameters:
+        - name: worker
+          in: query
+          required: false
+          description: Marks this worker's own claim and includes its local provisional or conflict state.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The ticket's process claim status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessClaimStatus'
+        default:
+          description:
+            The request failed; code is present for errors with a stable machine-readable identifier (unsupported 501
+            names `hotsheet-cli resource source bind`; held_by, conflict and not_held 409; lost 410).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+  /checkouts/{checkout}/providers/{connection_id}/tickets/{id}/process-claim/{action}:
+    parameters:
+      - name: checkout
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: connection_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: action
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: post_process_claim
+      description:
+        HS2-JZ7RG9 claim, renew or release (the action path segment) a provider ticket's process claim. Claim and renew
+        answer the status; release answers whether a live claim ended. A write that changes what readers see emits
+        `process_claim_changed`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProcessClaimRequest'
+      responses:
+        '200':
+          description: The status after claim or renew, or the release outcome.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ProcessClaimStatus'
+                  - $ref: '#/components/schemas/ProcessClaimRelease'
+        default:
+          description:
+            The request failed; code is present for errors with a stable machine-readable identifier (unsupported 501
+            names `hotsheet-cli resource source bind`; held_by, conflict and not_held 409; lost 410).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -35579,6 +35674,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/LostClaimNotice'
+        process_claim_conflicts:
+          description: Lost provider process claims of the named workers, present only when there are any (HS2-JZ7RG9).
+          type: array
+          items:
+            $ref: '#/components/schemas/ProcessClaimNotice'
       additionalProperties: false
     ReviewRequest:
       type: object
@@ -38884,6 +38984,122 @@ components:
       properties:
         disabled:
           type: boolean
+      additionalProperties: false
+    ProcessClaimRequest:
+      type: object
+      required:
+        - worker
+      properties:
+        worker:
+          type: string
+        label:
+          type:
+            - string
+            - 'null'
+        lease_minutes:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 1440
+          default: 30
+      additionalProperties: false
+    ProcessClaimHolder:
+      type: object
+      required:
+        - holder
+        - mine
+        - claim_id
+        - fencing_token
+        - expires_at
+        - expires_at_ms
+        - guarantee
+      properties:
+        holder:
+          type: string
+        mine:
+          type: boolean
+        claim_id:
+          type: string
+        fencing_token:
+          type: integer
+        expires_at:
+          type: string
+        expires_at_ms:
+          type: integer
+        guarantee:
+          type: string
+      additionalProperties: false
+    ProcessClaimStatus:
+      type: object
+      required:
+        - connection_id
+        - native_id
+        - configuration
+        - holder
+        - provisional
+        - conflict
+        - automatic_handoff_safe
+      properties:
+        connection_id:
+          type: string
+        native_id:
+          type: string
+        configuration:
+          type: string
+        holder:
+          oneOf:
+            - $ref: '#/components/schemas/ProcessClaimHolder'
+            - type: 'null'
+        provisional:
+          type: boolean
+        conflict:
+          type:
+            - string
+            - 'null'
+        automatic_handoff_safe:
+          type: boolean
+      additionalProperties: false
+    ProcessClaimRelease:
+      type: object
+      required:
+        - connection_id
+        - native_id
+        - released
+      properties:
+        connection_id:
+          type: string
+        native_id:
+          type: string
+        released:
+          type: boolean
+      additionalProperties: false
+    ProcessClaimNotice:
+      description: One provider process claim this machine held that another holder took, returned once (HS2-JZ7RG9).
+      type: object
+      required:
+        - connection_id
+        - native_id
+        - configuration
+        - worker
+        - holder
+        - conflict
+        - message
+      properties:
+        connection_id:
+          type: string
+        native_id:
+          type: string
+        configuration:
+          type: string
+        worker:
+          type: string
+        holder:
+          type: string
+        conflict:
+          type: boolean
+        message:
+          type: string
       additionalProperties: false
     AdvisoryClaimRequest:
       type: object

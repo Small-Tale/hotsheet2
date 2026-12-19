@@ -419,9 +419,14 @@ pub(crate) struct ClaimConflictsReq {
 #[derive(Debug, Serialize)]
 pub(crate) struct ClaimConflictsAnswer {
     claim_conflicts: Vec<claim_gate::LostClaimNotice>,
+    /// HS2-JZ7RG9: lost provider process claims, kept apart because they name a
+    /// `(connection_id, native_id)` rather than a ticket of a local store.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    process_claim_conflicts: Vec<hotsheet_resource_claims::ticket_claims::ProcessClaimNotice>,
 }
 
 fn take_notices(
+    state: &AppState,
     stores: &[&hotsheet_ticketing::FsStore],
     req: &ClaimConflictsReq,
 ) -> Json<ClaimConflictsAnswer> {
@@ -436,6 +441,7 @@ fn take_notices(
             .iter()
             .flat_map(|store| claim_gate::take_worker_notices(store, &workers))
             .collect(),
+        process_claim_conflicts: crate::provider_process_claims::take_notices(state, &workers),
     })
 }
 
@@ -446,7 +452,7 @@ pub(crate) async fn take_claim_conflicts(
     Json(req): Json<ClaimConflictsReq>,
 ) -> Json<ClaimConflictsAnswer> {
     let entry = state.default_entry();
-    take_notices(&[&entry.store], &req)
+    take_notices(&state, &[&entry.store], &req)
 }
 
 /// `POST /checkouts/{reference}/claim-conflicts` — HS2-0M383C: the same across the project's
@@ -467,7 +473,7 @@ pub(crate) async fn take_checkout_claim_conflicts(
         .filter_map(|source| state.hosted_source(source))
         .collect();
     let stores: Vec<_> = entries.iter().map(|entry| &entry.store).collect();
-    Ok(take_notices(&stores, &req))
+    Ok(take_notices(&state, &stores, &req))
 }
 
 #[cfg(test)]

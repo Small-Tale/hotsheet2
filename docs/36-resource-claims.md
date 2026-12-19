@@ -1113,7 +1113,26 @@ user assignment stays separate.
   - CLI: `claim <native-id> --connection <id>`, `renew` and `release` with the same flag, each
     taking `--claim-project <dir>` for a project binding; `resource source status <connection>
 <native-id> [--worker] [--project]` prints `TicketClaimStatus` JSON.
-  - Server and MCP routing: HS2-JZ7RG9.
+  - Server (HS2-JZ7RG9): `GET /checkouts/{checkout}/providers/{connection}/tickets/{native}/process-claim[?worker=]`
+    answers the status. `POST .../process-claim/{claim|renew|release}` takes
+    `{ worker, label?, lease_minutes? }` (default 30, at most 1440). Claim and renew answer the
+    status, release answers `{ connection_id, native_id, released }`, and an error carries its
+    code (`unsupported` 501, `held_by`/`conflict`/`not_held` 409, `lost` 410). The checkout's
+    project registry binds over the machine's. Each write that changes what readers see emits
+    `process_claim_changed`, which names the checkout, connection and native id only. The shared
+    adapter is `hotsheet_resource_claims::ticket_claim_routes`, and the serverless MCP backend
+    serves the same routes through it.
+  - MCP: `hotsheet_claim`, `hotsheet_renew` and `hotsheet_release` with `connection` (with `id`
+    as the native id) call those routes for the launched or given checkout. Without a checkout,
+    or with `force`, they are refused before any request.
+  - **Lost claims (HS2-JZ7RG9).** After each route call, this machine's claim records on the
+    ticket are compared with its live holder (`TicketClaims::reconcile`). A record whose claim
+    another holder now has is marked lost, and a provisional one also becomes the recorded
+    conflict. The server pushes each pending loss to the live terminal whose claim worker lost
+    it, the way lost Git claims are pushed (HS2-1639Q0), and acknowledges it. An MCP worker
+    without a terminal reads it once as `process_claim_conflicts` in the `/claim-conflicts`
+    answer, which the MCP shim attaches to its next ticket tool result. A loss is found when a
+    surface on this machine touches the ticket. Nothing polls the backend.
   - Web holder display: HS2-T0ENZG.
   - Provider `claim-next` and `claim-run`: HS2-GSAA65.
 

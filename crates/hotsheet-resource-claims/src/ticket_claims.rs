@@ -176,6 +176,64 @@ struct Record {
     provisional: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     conflict: Option<String>,
+    /// HS2-JZ7RG9: another holder now has this claim's ticket. Kept until the worker
+    /// renews or releases, so the loss can be told to its session once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lost_to: Option<LostTo>,
+}
+
+/// Who took a claim this machine held, and whether its worker has been told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct LostTo {
+    holder: String,
+    claim_id: String,
+    #[serde(default)]
+    notified: bool,
+}
+
+/// HS2-JZ7RG9: a claim this machine held on a provider ticket that another holder now
+/// has. The worker is the losing session's claim worker id; it is matched against live
+/// sessions on this machine and never sent to the claim backend.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessClaimLoss {
+    pub connection_id: String,
+    pub native_id: String,
+    pub configuration: String,
+    pub worker: String,
+    /// The readable label of the holder that has the ticket now, or [`UNREADABLE_HOLDER`].
+    pub holder: String,
+    /// The lost claim was provisional, so it is now a recorded conflict that blocks
+    /// handoff until it is released.
+    pub conflict: bool,
+}
+
+/// HS2-JZ7RG9: one lost provider claim as a CLI or MCP worker reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessClaimNotice {
+    #[serde(flatten)]
+    pub loss: ProcessClaimLoss,
+    pub message: String,
+}
+
+/// The words a losing session is told: the same text reaches a live terminal and an MCP
+/// notice (the provider counterpart of `claim_gate::conflict_message`).
+pub fn loss_message(loss: &ProcessClaimLoss) -> String {
+    let target = describe(&loss.connection_id, &loss.native_id);
+    let next = if loss.conflict {
+        format!(
+            "Your provisional claim is now a conflict: release it with `hotsheet-cli release {native} --connection {connection}` before claiming again.",
+            native = loss.native_id,
+            connection = loss.connection_id,
+        )
+    } else {
+        "Take other work.".to_owned()
+    };
+    format!(
+        "Hot Sheet: your claim on {target} was lost. Another holder has it now ({holder}). Stop work on {target} now and set down anything you started for it. {next} `hotsheet-cli resource source status {connection} {native}` names the current holder.",
+        holder = loss.holder,
+        connection = loss.connection_id,
+        native = loss.native_id,
+    )
 }
 
 /// The resource that holds the process claim of `(connection_id, native_id)`.
@@ -307,6 +365,7 @@ impl TicketClaims {
             renewal_token: grant.renewal_token.clone(),
             provisional,
             conflict: None,
+            lost_to: None,
         };
         if let Err(error) = self.save(&record) {
             // Without its token the claim could neither be renewed nor released; give
@@ -564,6 +623,156 @@ impl TicketClaims {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error.into()),
         }
+    }
+}
+
+/// HS2-JZ7RG9: detecting and telling lost claims.
+impl TicketClaims {
+    /// Compare this machine's claims on `(connection_id, native_id)` with the ticket's live
+    /// holder. Each claim another holder now has is recorded as lost; a provisional one also
+    /// becomes the recorded conflict. Returns the losses found by this call. A loss stays
+    /// pending (see [`Self::pending_losses`]) until it is acknowledged.
+    pub fn reconcile(
+        &self,
+        connection_id: &str,
+        native_id: &str,
+    ) -> Result<Vec<ProcessClaimLoss>, TicketClaimError> {
+        let bound = self.require(connection_id)?;
+        let target = ticket_resource(connection_id, native_id)?;
+        let mine: Vec<Record> = self
+            .records()?
+            .into_iter()
+            .filter(|record| {
+                record.configuration == bound.configuration
+                    && record.connection_id == connection_id
+                    && record.native_id == native_id
+                    && record.conflict.is_none()
+                    && record.lost_to.is_none()
+            })
+            .collect();
+        if mine.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some(live) = bound.backend.get(&target)? else {
+            // A lapsed claim with no new holder is not a loss to tell; its next renew
+            // reports it.
+            return Ok(Vec::new());
+        };
+        let codecs = holder_codecs(&bound).ok().flatten();
+        let mut losses = Vec::new();
+        for mut record in mine {
+            if record.claim_id == live.claim_id {
+                continue;
+            }
+            let holder = view(codecs.as_ref(), &live, Some(&record.worker)).holder;
+            if record.provisional {
+                record.conflict = Some(holder.clone());
+            }
+            record.lost_to = Some(LostTo {
+                holder,
+                claim_id: live.claim_id.clone(),
+                notified: false,
+            });
+            self.save(&record)?;
+            losses.push(loss_of(&record));
+        }
+        Ok(losses)
+    }
+
+    /// Every loss on this machine that no session has been told yet.
+    pub fn pending_losses(&self) -> Result<Vec<ProcessClaimLoss>, ClaimError> {
+        Ok(self
+            .records()?
+            .iter()
+            .filter(|record| record.lost_to.as_ref().is_some_and(|lost| !lost.notified))
+            .map(loss_of)
+            .collect())
+    }
+
+    /// Mark `losses` told, so each is delivered once. A record that changed meanwhile
+    /// (released, or claimed again) is left alone.
+    pub fn acknowledge(&self, losses: &[ProcessClaimLoss]) -> Result<(), ClaimError> {
+        for loss in losses {
+            let path = self.path(
+                &loss.configuration,
+                &loss.connection_id,
+                &loss.native_id,
+                &loss.worker,
+            );
+            let Some(mut record) = read_record(&path)? else {
+                continue;
+            };
+            if let Some(lost) = record.lost_to.as_mut()
+                && !lost.notified
+            {
+                lost.notified = true;
+                self.save(&record)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The pending losses of `workers`, acknowledged: an MCP worker without a live
+    /// terminal reads each once (the provider counterpart of HS2-0M383C).
+    pub fn take_notices(&self, workers: &[&str]) -> Result<Vec<ProcessClaimNotice>, ClaimError> {
+        let mine: Vec<ProcessClaimLoss> = self
+            .pending_losses()?
+            .into_iter()
+            .filter(|loss| workers.contains(&loss.worker.as_str()))
+            .collect();
+        self.acknowledge(&mine)?;
+        Ok(mine
+            .into_iter()
+            .map(|loss| ProcessClaimNotice {
+                message: loss_message(&loss),
+                loss,
+            })
+            .collect())
+    }
+
+    /// Every readable claim record on this machine. Unreadable files are skipped: they
+    /// belong to no session that could be told.
+    fn records(&self) -> Result<Vec<Record>, ClaimError> {
+        let entries = match fs::read_dir(&self.tokens) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) => return Err(error.into()),
+        };
+        let mut records = Vec::new();
+        for entry in entries {
+            let path = entry?.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+                continue;
+            }
+            if let Ok(Some(record)) = read_record(&path) {
+                records.push(record);
+            }
+        }
+        Ok(records)
+    }
+}
+
+fn read_record(path: &Path) -> Result<Option<Record>, ClaimError> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let record: Record = serde_json::from_str(&text).map_err(|_| ClaimError::Corrupt)?;
+    Ok((record.schema == RECORD_SCHEMA).then_some(record))
+}
+
+fn loss_of(record: &Record) -> ProcessClaimLoss {
+    ProcessClaimLoss {
+        connection_id: record.connection_id.clone(),
+        native_id: record.native_id.clone(),
+        configuration: record.configuration.clone(),
+        worker: record.worker.clone(),
+        holder: record
+            .lost_to
+            .as_ref()
+            .map_or_else(|| UNREADABLE_HOLDER.to_owned(), |lost| lost.holder.clone()),
+        conflict: record.conflict.is_some(),
     }
 }
 

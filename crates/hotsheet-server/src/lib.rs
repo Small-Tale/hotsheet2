@@ -79,6 +79,7 @@ pub mod project_activity;
 pub mod provider_advisory_claims;
 mod provider_billing;
 mod provider_overlay;
+pub mod provider_process_claims;
 mod provider_usage;
 pub mod provider_write_behind;
 pub mod realtime;
@@ -2688,6 +2689,16 @@ pub fn app(state: AppState) -> Router {
             "/checkouts/{checkout}/providers/{connection_id}/tickets/{id}/advisory-claim",
             get(provider_advisory_claims::get_advisory_claim)
                 .post(provider_advisory_claims::post_advisory_claim),
+        )
+        // HS2-JZ7RG9: process claims on a provider ticket through its connection's bound
+        // claim backend (docs/36 §36.18).
+        .route(
+            "/checkouts/{checkout}/providers/{connection_id}/tickets/{id}/process-claim",
+            get(provider_process_claims::get_process_claim),
+        )
+        .route(
+            "/checkouts/{checkout}/providers/{connection_id}/tickets/{id}/process-claim/{action}",
+            post(provider_process_claims::post_process_claim),
         )
         .route(
             "/providers/{connection_id}/tickets/{id}/not-working",

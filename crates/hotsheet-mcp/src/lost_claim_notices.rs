@@ -7,10 +7,33 @@
 //! `POST [/checkouts/{reference}]/claim-conflicts` for that worker's pending conflicts. Each
 //! one is returned once and acknowledged; the call's result carries it as a notice text item
 //! and, for an object result, a `claim_conflicts` field.
+//!
+//! HS2-JZ7RG9: the same answer carries the worker's lost provider process claims as
+//! `process_claim_conflicts`, attached under that name.
 
+use std::path::Path;
+
+use hotsheet_resource_claims::ticket_claims::{ProcessClaimNotice, TicketClaims};
 use hotsheet_ticketing::FsStore;
 use hotsheet_ticketing::claim_gate::{LostClaimNotice, take_worker_notices};
 use serde_json::{Value, json};
+
+/// The lost claims one call reports.
+#[derive(Debug, Default)]
+pub(crate) struct Notices {
+    pub(crate) lost: Vec<LostClaimNotice>,
+    pub(crate) process: Vec<ProcessClaimNotice>,
+}
+
+impl Notices {
+    /// Every notice's words, local-store claims first.
+    pub(crate) fn messages(&self) -> impl Iterator<Item = &str> {
+        self.lost
+            .iter()
+            .map(|notice| notice.message.as_str())
+            .chain(self.process.iter().map(|notice| notice.message.as_str()))
+    }
+}
 
 use crate::Backend;
 
@@ -61,39 +84,61 @@ pub(crate) fn named_workers(args: &Value) -> Vec<String> {
     workers
 }
 
-/// After a tool call: the named workers' lost claims, acknowledged by the backend. A provider
-/// connection, a tool outside [`TICKET_TOOLS`], or a backend without the route (an older
-/// server) has none.
-pub(crate) fn after_call(name: &str, args: &Value, backend: &dyn Backend) -> Vec<LostClaimNotice> {
+/// After a tool call: the named workers' lost claims, acknowledged by the backend. A tool
+/// outside [`TICKET_TOOLS`], a provider connection without a checkout (no lease route), or a
+/// backend without the route (an older server) has none. A provider lease call (HS2-JZ7RG9)
+/// asks its checkout, so it hears of local and provider losses alike.
+pub(crate) fn after_call(name: &str, args: &Value, backend: &dyn Backend) -> Notices {
     let provider = args
         .get("connection")
         .and_then(Value::as_str)
         .is_some_and(|connection| !connection.is_empty());
-    if provider || !TICKET_TOOLS.contains(&name) {
-        return Vec::new();
+    let checkout = args
+        .get("checkout")
+        .and_then(Value::as_str)
+        .filter(|checkout| !checkout.is_empty());
+    if (provider && checkout.is_none()) || !TICKET_TOOLS.contains(&name) {
+        return Notices::default();
     }
     let workers = named_workers(args);
     if workers.is_empty() {
-        return Vec::new();
+        return Notices::default();
     }
-    let path = crate::checkout_route(args, "/claim-conflicts");
-    backend
-        .send("POST", &path, &json!({ "workers": workers }))
-        .ok()
-        .and_then(|answer| serde_json::from_value(answer["claim_conflicts"].clone()).ok())
-        .unwrap_or_default()
+    let path = checkout.map_or_else(
+        || "/claim-conflicts".to_owned(),
+        |checkout| {
+            format!(
+                "/checkouts/{}/claim-conflicts",
+                crate::encode_checkout_reference(checkout)
+            )
+        },
+    );
+    let Ok(answer) = backend.send("POST", &path, &json!({ "workers": workers })) else {
+        return Notices::default();
+    };
+    Notices {
+        lost: serde_json::from_value(answer["claim_conflicts"].clone()).unwrap_or_default(),
+        process: serde_json::from_value(answer["process_claim_conflicts"].clone())
+            .unwrap_or_default(),
+    }
 }
 
-/// Add `claim_conflicts` to an object result when there are any.
-pub(crate) fn attach(mut value: Value, notices: &[LostClaimNotice]) -> Value {
-    if let (false, Some(object)) = (notices.is_empty(), value.as_object_mut()) {
-        object.insert("claim_conflicts".into(), json!(notices));
+/// Add `claim_conflicts` and `process_claim_conflicts` to an object result when there are any.
+pub(crate) fn attach(mut value: Value, notices: &Notices) -> Value {
+    if let Some(object) = value.as_object_mut() {
+        if !notices.lost.is_empty() {
+            object.insert("claim_conflicts".into(), json!(notices.lost));
+        }
+        if !notices.process.is_empty() {
+            object.insert("process_claim_conflicts".into(), json!(notices.process));
+        }
     }
     value
 }
 
-/// The serverless answer to `POST /claim-conflicts`: `body.workers`' notices from `stores`.
-pub(crate) fn take(stores: &[FsStore], body: &Value) -> Value {
+/// The serverless answer to `POST /claim-conflicts`: `body.workers`' notices from `stores`,
+/// plus their lost provider process claims recorded under `home` (HS2-JZ7RG9).
+pub(crate) fn take(stores: &[FsStore], home: &Path, body: &Value) -> Value {
     let workers: Vec<&str> = body["workers"]
         .as_array()
         .map(|workers| {
@@ -109,5 +154,16 @@ pub(crate) fn take(stores: &[FsStore], body: &Value) -> Value {
         .iter()
         .flat_map(|store| take_worker_notices(store, &workers))
         .collect();
-    json!({ "claim_conflicts": notices })
+    let process = if workers.is_empty() {
+        Vec::new()
+    } else {
+        TicketClaims::open(home, None)
+            .take_notices(&workers)
+            .unwrap_or_default()
+    };
+    let mut answer = json!({ "claim_conflicts": notices });
+    if !process.is_empty() {
+        answer["process_claim_conflicts"] = json!(process);
+    }
+    answer
 }
