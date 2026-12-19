@@ -2188,7 +2188,9 @@ describe('checkout-scoped tickets channel (HS2-44YMZ1)', () => {
   it('ignores an unscoped tickets connection and keeps the legacy stream whole', async () => {
     const { controller, tickets, legacy, settle, request } = owner();
     tickets().open({});
-    expect(tickets().sent.at(-1)).toMatchObject({ type: 'unsubscribe', topics: ['store:*'] });
+    // Its only topic is released, so the channel closes the socket and sends nothing more on it.
+    expect(tickets().readyState).toBe(3);
+    expect(tickets().sent).toEqual([expect.objectContaining({ type: 'hello' })]);
     tickets().receive({ type: 'event', topic: 'store:S1', seq: 1, data: updated(10) });
     await settle();
     expect(request).not.toHaveBeenCalled();

@@ -372,6 +372,8 @@ export class RealtimeChannel {
 
   /** HS2-4CTS4B: send the subscription changes made between `hello` and `welcome`. */
   private sendTopicsChangedSinceHello(socket: RealtimeSocket, helloTopics: readonly string[]): void {
+    // HS2-44YMZ1: a status listener may have dropped the last topic, which closes this socket.
+    if (this.socket !== socket || socket.readyState !== SOCKET_OPEN) return;
     const listed = new Set(helloTopics),
       added = this.topics.filter((topic) => !listed.has(topic)),
       removed = helloTopics.filter((topic) => !this.subscribers.has(topic));

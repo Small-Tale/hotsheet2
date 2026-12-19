@@ -618,6 +618,30 @@ describe('checkout scope (HS2-44YMZ1)', () => {
   });
 });
 
+describe('a listener that drops the last topic on welcome (HS2-44YMZ1)', () => {
+  it('closes the socket without sending on it again', () => {
+    const { channel, socketAt } = harness({ channel: 'tickets' });
+    const unfollow = channel.subscribe('store:*', {});
+    channel.onStatus((status) => {
+      if (status === 'open') unfollow();
+    });
+    const socket = socketAt(0);
+    // A browser throws on a send to a closing or closed socket (WebKit: InvalidStateError).
+    const send = socket.send.bind(socket);
+    socket.send = (data: string) => {
+      if (socket.readyState !== 1) throw new Error('WebSocket is already in CLOSING or CLOSED state.');
+      send(data);
+    };
+    socket.open();
+    expect(() => {
+      socket.receive({ ...welcome(), checkout_scope: undefined });
+    }).not.toThrow();
+    expect(socket.closed).toBe(true);
+    expect(channel.status).toBe('idle');
+    expect(socket.sent).toEqual([expect.objectContaining({ type: 'hello', topics: ['store:*'] })]);
+  });
+});
+
 describe('host conversation stream (HS2-5Z8HY5)', () => {
   const turn = (cursor: number, type: string, content?: string) => ({
     kind: 'turn_event',
