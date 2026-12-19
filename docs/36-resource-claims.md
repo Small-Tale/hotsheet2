@@ -1050,6 +1050,12 @@ pruned with HS2-FYXHA6.
   The close works the same on every platform, Windows included (HS2-4XC2Y3): the agent shuts its
   connection down with the standard library's socket shutdown, with no platform-specific lookup.
   A transport-level test pins that the closer ends a blocked read on its own stream only.
+  Windows sends the FIN but does not wake a read already blocked on the socket, which kept the
+  helper thread, its stream and its closer registration until the service wrote again
+  (HS2-PA6DKE, HS2-SMPYAD). The stream's agent therefore comes from
+  `hotsheet_http::build_interruptible`: it waits for input in 250 ms slices and the closer also
+  sets its interrupt flag, so the blocked read ends within one slice on every platform. Slices are
+  local socket timeouts only; nothing is sent.
 - **Rate limits and errors.** A REST command receiving 429 makes at most three
   attempts total, including the first request. The two possible retries wait for
   `Retry-After` (capped at 2 s), or 250 ms when the service gives no usable delay.

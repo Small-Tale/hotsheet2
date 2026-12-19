@@ -23,6 +23,9 @@
 //!
 //! [`failure_kind`] sorts a failed request into the categories callers branch on, and
 //! [`is_timeout`] recognises a timeout while reading a response body.
+//!
+//! [`build_interruptible`] makes an agent whose blocked reads another thread can end on every
+//! platform, Windows included, through its [`Interrupter`] (HS2-PA6DKE).
 
 use std::io;
 use std::sync::Arc;
@@ -37,7 +40,9 @@ use ureq::unversioned::transport::{
     ConnectProxyConnector, Connector, DefaultConnector, NextTimeout, TcpConnector,
 };
 
+mod interruptible;
 mod own_tls;
+pub use interruptible::{Interrupter, SLICE as INTERRUPT_SLICE, build_interruptible};
 use ureq::{Agent, Error, Timeout};
 
 /// Redirects followed before the next one fails with [`FailureKind::TooManyRedirects`].
@@ -82,7 +87,7 @@ pub fn agent() -> Agent {
 
 /// The standard resolver, with a failed lookup reported as `HostNotFound`.
 #[derive(Debug)]
-struct LookupResolver;
+pub(crate) struct LookupResolver;
 
 impl Resolver for LookupResolver {
     fn resolve(

@@ -220,10 +220,12 @@ impl RestTransport for UreqTransport {
         channel: &str,
         lifetime: Duration,
     ) -> Result<Box<dyn Subscription>, RestError> {
-        // HS2-VDF7VS: each stream has its own agent, so shutting that agent down closes
-        // exactly this stream's connection (and interrupts a read blocked on it in another
-        // thread) and nothing else.
-        let agent = hotsheet_http::build(
+        // HS2-VDF7VS: each stream has its own agent, so interrupting that agent closes
+        // exactly this stream's connection and nothing else. HS2-PA6DKE / HS2-SMPYAD: the
+        // agent is interruptible, so a read already blocked on the stream in another
+        // thread ends within one slice even where a socket shutdown does not wake it
+        // (Windows).
+        let (agent, interrupter) = hotsheet_http::build_interruptible(
             hotsheet_http::config()
                 .http_status_as_error(false)
                 .timeout_connect(Some(Duration::from_secs(10))),
@@ -240,15 +242,16 @@ impl RestTransport for UreqTransport {
         )?;
         Ok(Box::new(SseStream {
             reader: BufReader::new(response.into_body().into_reader()),
-            agent,
+            interrupter,
         }))
     }
 }
 
 struct SseStream {
     reader: BufReader<ureq::BodyReader<'static>>,
-    /// The stream's own agent (HS2-VDF7VS), whose shutdown closes the stream.
-    agent: ureq::Agent,
+    /// Interrupts the stream's own agent (HS2-VDF7VS, HS2-PA6DKE), which closes the stream
+    /// and ends a read blocked on it.
+    interrupter: hotsheet_http::Interrupter,
 }
 
 /// One `data:` payload of the stream. `subscribe,<channel>,<count>` confirms the
@@ -282,9 +285,8 @@ impl Subscription for SseStream {
     }
 
     fn closer(&self) -> Option<StreamCloser> {
-        let agent = self.agent.clone();
-        // Clones share one pool, so shutting down a clone closes the stream; a second
-        // shutdown finds nothing left to close.
-        Some(Box::new(move || agent.clone().shutdown()))
+        let interrupter = self.interrupter.clone();
+        // Clones share one agent and flag; a second interrupt finds nothing left to close.
+        Some(Box::new(move || interrupter.interrupt()))
     }
 }

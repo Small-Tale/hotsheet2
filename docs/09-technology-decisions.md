@@ -386,8 +386,11 @@ X25519MLKEM768 key exchange first and falls back to X25519. rustls deprecates ri
 for lacking it (HS2-C51KNF). `hotsheet_http::failure_kind` sorts a failure into the kinds callers branch on (a
 connection or TLS handshake that failed, a name that did not resolve, an unusable URL, too
 many redirects, an HTTP status, a broken connection). `ureq` 3 was chosen over staying on
-`ureq` 2 because `Agent::shutdown` closes a response being read from another thread on
-every platform, which an abandoned claim wait needs (HS2-VDF7VS, HS2-4XC2Y3).
+`ureq` 2 because `Agent::shutdown` closes a response being read from another thread, which
+an abandoned claim wait needs (HS2-VDF7VS, HS2-4XC2Y3). On Windows a socket shutdown does not
+wake a read that is already blocked, so `hotsheet_http::build_interruptible` adds an
+`Interrupter` whose agent waits for input in 250 ms slices between TCP and TLS and stops at
+the next slice once interrupted, with no network traffic (HS2-PA6DKE, HS2-SMPYAD).
 
 ---
 

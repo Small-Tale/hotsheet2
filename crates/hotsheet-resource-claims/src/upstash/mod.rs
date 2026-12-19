@@ -14,7 +14,11 @@
 //!
 //! HS2-VDF7VS: the cancel also closes that stream at once
 //! ([`transport::Subscription::closer`]): each stream has its own `ureq` agent, and
-//! shutting it down interrupts the helper thread's blocked read on every platform.
+//! interrupting it ends the helper thread's blocked read on every platform. A socket
+//! shutdown alone does not wake a read already blocked on Windows, so the agent also waits
+//! for input in short slices and stops at the next one (HS2-PA6DKE, HS2-SMPYAD,
+//! [`hotsheet_http::build_interruptible`]); the helper thread then drops the stream and the
+//! closer it registered.
 
 pub mod scripts;
 pub mod transport;
