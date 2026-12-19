@@ -8,6 +8,7 @@ import { HTTPException } from 'hono/http-exception';
 import {
   createDesktopDraftOwnership,
   DESKTOP_DRAFT_FILES_DIRECTORY,
+  DESKTOP_DRAFT_LEGACY_FILES_DIRECTORY,
   type DesktopDraftOwnership,
   desktopRecordName,
   desktopTemporaryName,
@@ -28,7 +29,7 @@ import {
 } from './desktop-storage-contract';
 import { parseJson } from './json-value';
 
-export { DESKTOP_DRAFT_FILES_DIRECTORY } from './desktop-draft-ownership';
+export { DESKTOP_DRAFT_FILES_DIRECTORY, DESKTOP_DRAFT_LEGACY_FILES_DIRECTORY } from './desktop-draft-ownership';
 
 /** Per-key atomic records avoid losing unrelated writes from another desktop bridge. */
 export function desktopStorageBridge(
@@ -121,7 +122,12 @@ export function desktopStorageBridge(
     // Null is a tombstone: an old webview origin must never import a deleted setting again.
     return context.body(null, 204);
   });
-  draftFileRoutes(app, join(directory, DESKTOP_DRAFT_FILES_DIRECTORY), ownership);
+  draftFileRoutes(
+    app,
+    join(directory, DESKTOP_DRAFT_FILES_DIRECTORY),
+    join(directory, DESKTOP_DRAFT_LEGACY_FILES_DIRECTORY),
+    ownership,
+  );
   return app;
 }
 
@@ -132,8 +138,12 @@ export function desktopStorageBridge(
  * the record, so a reader sees the whole old record or the whole new one, never a mix. Content is
  * never logged. Every route owns or disowns its key through `ownership` (HS2-K17CD0) before
  * any bytes are written or read, so a collection in any bridge process never removes them.
+ *
+ * Saves write `draft-files-v2`, the only directory a collection sweeps. A record an older,
+ * pre-ownership build wrote to `legacy` is still restored and removed here but never collected,
+ * because that build may hold it without registering (HS2-ZK9RAG).
  */
-function draftFileRoutes(app: Hono, directory: string, ownership: DesktopDraftOwnership) {
+function draftFileRoutes(app: Hono, directory: string, legacy: string, ownership: DesktopDraftOwnership) {
   const writes = new Map<string, Promise<unknown>>();
   const keyOf = (url: string) => {
     const key = new URL(url).searchParams.get('key') ?? '';
@@ -141,8 +151,9 @@ function draftFileRoutes(app: Hono, directory: string, ownership: DesktopDraftOw
   };
   const recordOf = (key: string) => {
     const name = desktopRecordName(key);
-    return { path: join(directory, `${name}.draft`), name };
+    return { path: join(directory, `${name}.draft`), legacy: join(legacy, `${name}.draft`), name };
   };
+  const notFound = (error: unknown) => error instanceof Error && 'code' in error && error.code === 'ENOENT';
   // One queue per key: a removal issued after a save must not be overtaken by it.
   const serialized = (key: string, work: () => Promise<void>) => {
     const write = (writes.get(key) ?? Promise.resolve()).catch(() => undefined).then(work);
@@ -160,14 +171,17 @@ function draftFileRoutes(app: Hono, directory: string, ownership: DesktopDraftOw
     await ownership.hold([key]).catch((error: unknown) => {
       if (!(error instanceof DraftOwnershipUnusable)) throw error;
     });
+    // A newer build's record wins; an older build's record is still restored (HS2-ZK9RAG).
     let record;
-    try {
-      record = await readFile(recordOf(key).path);
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
-        return context.json({ error: 'Desktop draft file not found.' }, 404);
-      throw error;
+    for (const path of [recordOf(key).path, recordOf(key).legacy]) {
+      try {
+        record = await readFile(path);
+        break;
+      } catch (error) {
+        if (!notFound(error)) throw error;
+      }
     }
+    if (!record) return context.json({ error: 'Desktop draft file not found.' }, 404);
     const { metadata, bytes } = parseDraftRecord(record);
     if (metadata.key !== key) return context.json({ error: 'Desktop draft file not found.' }, 404);
     return context.body(new Uint8Array(bytes), 200, {
@@ -224,7 +238,11 @@ function draftFileRoutes(app: Hono, directory: string, ownership: DesktopDraftOw
   app.delete(DESKTOP_DRAFT_FILES_PATH, async (context) => {
     const key = keyOf(context.req.url);
     if (!key) return context.json({ error: 'Invalid desktop draft file.' }, 400);
-    const remove = () => rm(recordOf(key).path, { force: true });
+    const { path, legacy: older } = recordOf(key),
+      remove = async () => {
+        await rm(path, { force: true });
+        await rm(older, { force: true });
+      };
     await serialized(key, () =>
       ownership.discard(key, remove).catch(async (error: unknown) => {
         // Removing bytes never endangers a draft; it still happens without a usable index.

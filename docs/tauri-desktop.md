@@ -30,7 +30,7 @@ WebKit origins abandoned by earlier random-port launches cannot be enumerated
 from JavaScript, so previously forgotten projects may need to be reopened once.
 Staged ticket-composer and Not working attachment bytes also survive the port change
 (HS2-791W19). The desktop client sends them to the bridge, which stores each one as a single
-private `<sha256 key>.draft` record under `draft-files-v1` in the same directory: a 4-byte
+private `<sha256 key>.draft` record under `draft-files-v2` in the same directory: a 4-byte
 metadata length, the metadata JSON, then the bytes. A save writes a temporary and renames it
 over the record, so a reader gets the complete old record or the complete new one, never old
 metadata with new bytes. The directory is 0700 and records are 0600. Saves must declare a
@@ -53,8 +53,20 @@ Temporary files name their writer's process. The index is versioned: an index of
 version, an unknown shape or a corrupt file blocks every collection and fails new draft saves
 (the staged file stays attached with the recovery warning), while restores, removals and
 preference saves continue. The shared collection lifecycle and its fail-closed census are
-described in [clients](06-clients.md); an older app build running at the same time does not
-register its keys.
+described in [clients](06-clients.md).
+
+An older app build from before draft ownership (HS2-791W19 up to HS2-K17CD0) does not register
+its keys, so its records are kept apart (HS2-ZK9RAG). Such a build reads and writes records only
+under `draft-files-v1` and lists only preference records, while ownership-aware builds save to
+`draft-files-v2`. A newer build still restores a `draft-files-v1` record (a `draft-files-v2`
+record of the same key wins) and a removal clears both, but no collection ever lists or deletes
+anything in `draft-files-v1`, and that build's unnamed temporaries there do not block one.
+Because an older build can never read or hold a `draft-files-v2` record, a collection can never
+take a draft such a build is using, even when it runs at the same time and no saved session
+names the draft. Records an older build left behind stay until a draft action removes them
+(HS2-JYDKCP). A draft staged by a newer build is not readable by an older build launched later;
+that build treats it like any missing record. The ownership
+index stays at `draft-files-v1/ownership-v1.sqlite` so every ownership-aware build shares it.
 
 Unreferenced records are collected (HS2-RR4PMF). Once per page load, after project restore, the
 client asks its bridge to collect; the request carries nothing, and the bridge decides from its

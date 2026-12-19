@@ -22,9 +22,9 @@ import { parseJson } from './json-value';
  * lifecycle in `draft-file-collection.ts`.
  *
  * Every desktop bridge process sharing one app-data directory coordinates through
- * `draft-files-v1/ownership-v1.sqlite`. Its write transaction (`BEGIN IMMEDIATE`) is the
- * cross-process exclusion: the operating system releases it when a process dies, so no stale lock
- * is ever guessed at. Inside it a bridge records the keys it owns (`holders`), and a collection
+ * `draft-files-v1/ownership-v1.sqlite`; the records it governs live in `draft-files-v2`. Its
+ * write transaction (`BEGIN IMMEDIATE`) is the cross-process exclusion: the operating system
+ * releases it when a process dies, so no stale lock is ever guessed at. Inside it a bridge records the keys it owns (`holders`), and a collection
  * reads owners, marks, the saved-session census and the record files together.
  *
  * A bridge owns a key before any of its bytes exist or are read: a save registers on arrival and
@@ -34,8 +34,19 @@ import { parseJson } from './json-value';
  * relaunched bridge stays protected. Liveness is never inferred from time.
  */
 
-/** Draft bytes live beside the preference records; the preference listing ignores directories. */
-export const DESKTOP_DRAFT_FILES_DIRECTORY = 'draft-files-v1';
+/**
+ * Draft bytes live beside the preference records; the preference listing ignores directories.
+ * Ownership-aware builds write records here, and only here are records ever collected
+ * (HS2-ZK9RAG): a pre-ownership build never reads or writes this directory, so no record in it can
+ * be one an older build running at the same time holds without registering.
+ */
+export const DESKTOP_DRAFT_FILES_DIRECTORY = 'draft-files-v2';
+/**
+ * Records written by pre-ownership builds (HS2-791W19) and the shared ownership index. Restores
+ * still read a record here and removals still clear one, but no collection ever lists or deletes
+ * it: an older build running beside this one may hold any of its keys without registering them.
+ */
+export const DESKTOP_DRAFT_LEGACY_FILES_DIRECTORY = 'draft-files-v1';
 export const DESKTOP_DRAFT_OWNERSHIP_FILE = 'ownership-v1.sqlite';
 export const DESKTOP_DRAFT_OWNERSHIP_SCHEMA = 'hotsheet-desktop-draft-ownership';
 export const DESKTOP_DRAFT_OWNERSHIP_VERSION = 1;
@@ -99,6 +110,9 @@ function busy(error: unknown): boolean {
 
 export function createDesktopDraftOwnership(preferences: string, options: DesktopDraftOwnershipOptions = {}) {
   const drafts = join(preferences, DESKTOP_DRAFT_FILES_DIRECTORY),
+    // The index stays where the first ownership-aware builds put it, so every one of them shares
+    // the same lock and owners, whichever directory its records are in.
+    index = join(preferences, DESKTOP_DRAFT_LEGACY_FILES_DIRECTORY),
     pids = [...new Set(options.pids ?? [process.pid, process.ppid])].filter((pid) => pid > 0),
     alive = options.processMayRun ?? processMayRun,
     now = options.now ?? Date.now,
@@ -110,10 +124,10 @@ export function createDesktopDraftOwnership(preferences: string, options: Deskto
     queue: Promise<unknown> = Promise.resolve();
 
   async function openDatabase(): Promise<DatabaseSync> {
-    await mkdir(drafts, { recursive: true, mode: 0o700 });
+    await mkdir(index, { recursive: true, mode: 0o700 });
     // Loaded on first use: only a desktop bridge needs it, and it reports itself experimental.
     const { DatabaseSync } = await import('node:sqlite'),
-      path = join(drafts, DESKTOP_DRAFT_OWNERSHIP_FILE),
+      path = join(index, DESKTOP_DRAFT_OWNERSHIP_FILE),
       opened = new DatabaseSync(path);
     // Never block the event loop waiting: `begin` retries with a bounded backoff instead.
     opened.exec('PRAGMA busy_timeout = 0');

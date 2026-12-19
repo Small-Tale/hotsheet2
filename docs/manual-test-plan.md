@@ -130,7 +130,7 @@ with a second isolated app-data profile and confirm profiles do not import each
 other's preferences. Previously abandoned random-port origins may need a one-time
 project reopen. For HS2-791W19, stage a synthetic file in New ticket and another in
 Not working, quit, relaunch, and confirm both files return with their contents; remove
-one, create the ticket, and confirm the app-data `draft-files-v1` directory empties.
+one, create the ticket, and confirm the app-data `draft-files-v2` directory has no `.draft` records.
 Validate codesign, notarization, and
 Gatekeeper with [the desktop guide](tauri-desktop.md).
 
@@ -1492,6 +1492,12 @@ stays open, and confirm both records remain while the first app runs. Quit both,
 `--collect-desktop-draft-files` with the bundled Node against that directory twice more than 24 hours apart
 (or relaunch): only the unreferenced record disappears, and the staged file still restores. Force-quit the
 app during a large save and confirm the next collection reports an aborted run and deletes nothing.
+
+For HS2-ZK9RAG, with the same disposable directory, run a pre-ownership build (before HS2-K17CD0) and a
+current build at the same time. Stage a synthetic file in the older build, clear the project's draft from
+the current build so no saved session names it, and run the collection repeatedly more than 24 hours apart:
+the older build's `draft-files-v1` record stays and still submits, while a current build's unreferenced
+`draft-files-v2` record is collected.
 
 ### In-app prompt replacements (HS2-WMZ6Z5)
 

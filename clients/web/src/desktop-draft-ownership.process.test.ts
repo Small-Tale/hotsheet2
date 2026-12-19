@@ -19,12 +19,72 @@ import { DESKTOP_DRAFT_FILES_DIRECTORY, desktopRecordName } from './desktop-draf
 
 const CHILD = String.raw`
 import { spawn } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const [bundle, directory, role] = process.argv.slice(2);
-if (role === 'host') {
+const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
+const answer = (run) =>
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const command = JSON.parse(line);
+    run(command).then(
+      (result) => send({ id: command.id, done: true, ...result }),
+      (error) => send({ id: command.id, done: true, error: String(error) }),
+    );
+  });
+if (role === 'legacy') {
+  // HS2-ZK9RAG: a stand-in for a pre-ownership desktop build (HS2-791W19 up to HS2-K17CD0's
+  // parent). Like that build it keeps no owner index and computes record paths only under
+  // draft-files-v1, writing a temporary with no writer pid and renaming it over the record.
+  const drafts = join(directory, 'draft-files-v1'),
+    named = (key) => createHash('sha256').update(key).digest('hex'),
+    releases = new Map();
+  const commit = async (folder, name, extension, contents, held) => {
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    const temporary = join(folder, name + '.' + randomUUID() + '.tmp');
+    try {
+      await writeFile(temporary, contents, { mode: 0o600, flag: 'wx' });
+      if (held) await held();
+      await rename(temporary, join(folder, name + extension));
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  };
+  answer(async (command) => {
+    const name = named(command.key ?? '');
+    switch (command.op) {
+      case 'put': {
+        const metadata = Buffer.from(JSON.stringify({ key: command.key, name: 'synthetic.bin', type: 'application/x-synthetic', lastModified: 1700000000000 })),
+          length = Buffer.alloc(4);
+        length.writeUInt32BE(metadata.length);
+        const contents = Buffer.concat([length, metadata, new Uint8Array(command.size).fill(3)]);
+        const held = command.held
+          ? () => new Promise((resolve) => { releases.set(command.key, resolve); send({ id: command.id, event: 'uploading' }); })
+          : undefined;
+        await commit(drafts, name, '.draft', contents, held);
+        return { status: 204 };
+      }
+      case 'release':
+        releases.get(command.key)();
+        return {};
+      case 'get':
+        try {
+          const record = await readFile(join(drafts, name + '.draft'));
+          return { status: 200, size: record.length - 4 - record.readUInt32BE(0) };
+        } catch {
+          return { status: 404, size: 0 };
+        }
+      case 'pref':
+        await commit(directory, named(command.key), '.json', JSON.stringify({ key: command.key, value: command.value }));
+        return { status: 204 };
+      default:
+        return { error: 'unknown op' };
+    }
+  });
+  send({ ready: true, pid: process.pid, ppid: process.ppid });
+} else if (role === 'host') {
   // A stand-in desktop shell: the bridge it launches shares the test's pipes and names it as ppid.
   const bridge = spawn(process.execPath, [process.argv[1], bundle, directory, 'bridge'], { stdio: 'inherit' });
   bridge.on('error', () => process.exit(1));
@@ -39,7 +99,6 @@ if (role === 'host') {
     origin = 'http://127.0.0.1:45678',
     releases = new Map(),
     gates = new Map();
-  const send = (message) => process.stdout.write(JSON.stringify(message) + '\n');
   const url = (key) => origin + '/__hotsheet/desktop-draft-files?key=' + encodeURIComponent(key);
   const headers = (size) => ({
     'Content-Type': 'application/octet-stream',
@@ -110,13 +169,7 @@ if (role === 'host') {
         return { error: 'unknown op' };
     }
   };
-  createInterface({ input: process.stdin }).on('line', (line) => {
-    const command = JSON.parse(line);
-    run(command).then(
-      (result) => send({ id: command.id, done: true, ...result }),
-      (error) => send({ id: command.id, done: true, error: String(error) }),
-    );
-  });
+  answer(run);
   send({ ready: true, pid: process.pid, ppid: process.ppid });
 }
 `;
@@ -168,7 +221,11 @@ async function appData() {
 }
 
 /** Start a bridge process; `host` launches it through a stand-in shell process instead. */
-function launch(directory: string, role: 'bridge' | 'host' = 'bridge', sweepDelayMs?: number): Promise<Bridge> {
+function launch(
+  directory: string,
+  role: 'bridge' | 'host' | 'legacy' = 'bridge',
+  sweepDelayMs?: number,
+): Promise<Bridge> {
   const child = spawn(process.execPath, ['--no-warnings', script, bundle, directory, role], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, SYNTHETIC_SWEEP_DELAY_MS: sweepDelayMs === undefined ? '' : String(sweepDelayMs) },
@@ -259,7 +316,7 @@ describe('desktop draft ownership across bridge processes (HS2-K17CD0)', () => {
     // The second process finds the transaction taken and cannot commit while the first holds it.
     await waiting;
     expect(saved).toBe(false);
-    expect(await readdir(join(directory, DESKTOP_DRAFT_FILES_DIRECTORY))).not.toContain(
+    expect(await readdir(join(directory, DESKTOP_DRAFT_FILES_DIRECTORY)).catch(() => [])).not.toContain(
       `${desktopRecordName('composer:project-a:file')}.draft`,
     );
     await first.send({ op: 'unlock', name: 'held' });
@@ -415,5 +472,71 @@ describe('desktop draft collection across bridge processes (HS2-RR4PMF)', () => 
     expect((await window.send({ op: 'get', key: orphan })).status).toBe(404);
     // Nothing else becomes collectable afterwards.
     expect((await collector.send({ op: 'collect' })).result).toMatchObject({ deleted: [], marked: [] });
+  });
+});
+
+describe('an older desktop build running beside a newer one (HS2-ZK9RAG)', () => {
+  it('never collects what a pre-ownership build stages or holds, while newer orphans still go', async () => {
+    const directory = await appData(),
+      closed = await launch(directory, 'host'),
+      older = await launch(directory, 'legacy'),
+      staged = 'composer:project-a:older-staged',
+      uploading = 'composer:project-a:older-uploading',
+      orphan = 'composer:project-a:newer-orphan',
+      kept = 'not-working:project-b:newer-held';
+    // A newer app staged a file and quit without a session naming it.
+    expect((await closed.send({ op: 'put', key: orphan, size: 256 })).status).toBe(204);
+    process.kill(closed.pid, 'SIGKILL');
+    process.kill(closed.ppid, 'SIGKILL');
+    await Promise.all([exited(closed.pid), exited(closed.ppid)]);
+    // The older build stages one file and is midway through saving another. Neither is owned in
+    // the index, and a newer window's session snapshot for the same project names neither.
+    expect((await older.send({ op: 'put', key: staged, size: 4096 })).status).toBe(204);
+    const held = older.event({ op: 'put', key: uploading, size: 64, held: true });
+    await held.event;
+    const [window, collector] = await Promise.all([launch(directory), launch(directory, 'bridge', 0)]);
+    expect((await window.send({ op: 'put', key: kept, size: 32 })).status).toBe(204);
+    expect(
+      (await window.send({ op: 'pref', key: 'hotsheet.workspace.project-session.v1.project-a', value: session([]) }))
+        .status,
+    ).toBe(204);
+    // Its unnamed temporary does not block the sweep, which never looks at the older build's files.
+    expect((await collector.send({ op: 'collect' })).result).toMatchObject({
+      status: 'collected',
+      marked: [orphan],
+      deleted: [],
+    });
+    expect((await collector.send({ op: 'collect' })).result).toMatchObject({ deleted: [orphan], marked: [] });
+    await older.send({ op: 'release', key: uploading });
+    expect((await held.done).status).toBe(204);
+    expect((await collector.send({ op: 'collect' })).result).toMatchObject({ deleted: [], marked: [] });
+    // Everything the older build holds is intact, and it cannot see a newer build's record at all.
+    expect(await older.send({ op: 'get', key: staged })).toMatchObject({ status: 200, size: 4096 });
+    expect(await older.send({ op: 'get', key: uploading })).toMatchObject({ status: 200, size: 64 });
+    expect((await older.send({ op: 'get', key: kept })).status).toBe(404);
+    // A newer window still restores the older build's record, and removing it clears it there too.
+    expect(await window.send({ op: 'get', key: staged })).toMatchObject({ status: 200, size: 4096 });
+    expect((await window.send({ op: 'delete', key: staged })).status).toBe(204);
+    expect((await older.send({ op: 'get', key: staged })).status).toBe(404);
+    expect((await window.send({ op: 'get', key: kept })).status).toBe(200);
+  });
+
+  it("keeps an idle older window's staged record through repeated sweeps past the delay", async () => {
+    const directory = await appData(),
+      older = await launch(directory, 'legacy'),
+      collector = await launch(directory, 'bridge', 0),
+      key = 'composer:project-a:older-idle';
+    expect((await older.send({ op: 'put', key, size: 128 })).status).toBe(204);
+    expect(
+      (await older.send({ op: 'pref', key: 'hotsheet.workspace.project-session.v1.project-a', value: session([]) }))
+        .status,
+    ).toBe(204);
+    for (let run = 0; run < 3; run += 1)
+      expect((await collector.send({ op: 'collect' })).result).toMatchObject({
+        status: 'collected',
+        deleted: [],
+        marked: [],
+      });
+    expect(await older.send({ op: 'get', key })).toMatchObject({ status: 200, size: 128 });
   });
 });

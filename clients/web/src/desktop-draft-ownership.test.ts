@@ -9,6 +9,7 @@ import {
   collectDesktopDraftFilesCommand,
   createDesktopDraftOwnership,
   DESKTOP_DRAFT_FILES_DIRECTORY,
+  DESKTOP_DRAFT_LEGACY_FILES_DIRECTORY,
   DESKTOP_DRAFT_OWNERSHIP_FILE,
   type DesktopDraftOwnershipOptions,
   type DesktopDraftSurvey,
@@ -67,6 +68,8 @@ function planned(survey: DesktopDraftSurvey) {
   return survey.plan;
 }
 const drafts = (directory: string) => join(directory, DESKTOP_DRAFT_FILES_DIRECTORY);
+/** Pre-ownership records and the shared ownership index (HS2-ZK9RAG). */
+const index = (directory: string) => join(directory, DESKTOP_DRAFT_LEGACY_FILES_DIRECTORY);
 
 describe('desktop draft ownership index (HS2-K17CD0)', () => {
   it('measures the unowned retention shape, then owns and releases it by process proof', async () => {
@@ -224,7 +227,7 @@ describe('desktop draft ownership index (HS2-K17CD0)', () => {
       first = bridge(directory, [1], new Set());
     expect((await first.app.request(draftUrl(key), put(new Uint8Array([4])))).status).toBe(204);
     await first.ownership.close();
-    const db = new DatabaseSync(join(drafts(directory), DESKTOP_DRAFT_OWNERSHIP_FILE));
+    const db = new DatabaseSync(join(index(directory), DESKTOP_DRAFT_OWNERSHIP_FILE));
     db.prepare("UPDATE meta SET value = '2' WHERE name = 'version'").run();
     db.close();
     const { app, ownership } = bridge(directory, [1], new Set());
@@ -249,8 +252,8 @@ describe('desktop draft ownership index (HS2-K17CD0)', () => {
       },
     ]) {
       const directory = await appData();
-      await mkdir(drafts(directory), { recursive: true });
-      await arrange(join(drafts(directory), DESKTOP_DRAFT_OWNERSHIP_FILE));
+      await mkdir(index(directory), { recursive: true });
+      await arrange(join(index(directory), DESKTOP_DRAFT_OWNERSHIP_FILE));
       const { app, ownership } = bridge(directory, [1], new Set());
       await expect(ownership.inspect()).rejects.toBeInstanceOf(DraftOwnershipUnusable);
       expect((await app.request(draftUrl('composer:p:f'), put(new Uint8Array([1])))).status).toBe(500);
@@ -397,7 +400,7 @@ describe('desktop draft collection (HS2-RR4PMF)', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'collected', deleted: [], marked: [], kept: 0, removedOwners: 0 });
     // An unusable index answers an aborted run, never an error page.
-    await writeFile(join(drafts(directory), DESKTOP_DRAFT_OWNERSHIP_FILE), 'synthetic corruption');
+    await writeFile(join(index(directory), DESKTOP_DRAFT_OWNERSHIP_FILE), 'synthetic corruption');
     const other = bridge(directory, [1], new Set());
     expect(
       await (
@@ -426,5 +429,61 @@ describe('desktop draft collection (HS2-RR4PMF)', () => {
       code: 1,
       output: JSON.stringify({ status: 'aborted', reason: 'a saved preference is malformed' }),
     });
+  });
+});
+
+describe('records of an older, pre-ownership build (HS2-ZK9RAG)', () => {
+  /** A record exactly as a pre-ownership build wrote it, under the legacy directory. */
+  async function legacyRecord(directory: string, key: string, bytes: Uint8Array) {
+    const header = Buffer.from(
+        JSON.stringify({ key, name: 'synthetic.bin', type: 'application/x-synthetic', lastModified: 1700000000000 }),
+      ),
+      length = Buffer.alloc(4);
+    length.writeUInt32BE(header.length);
+    await mkdir(index(directory), { recursive: true });
+    await writeFile(join(index(directory), `${desktopRecordName(key)}.draft`), Buffer.concat([length, header, bytes]));
+  }
+
+  it('saves only where older builds never look, and never surveys or collects the legacy directory', async () => {
+    const directory = await appData(),
+      gone = new Set([5]),
+      { app, ownership } = bridge(directory, [5], gone, { sweepDelayMs: 0 }),
+      older = 'composer:project-a:older',
+      newer = 'composer:project-a:newer';
+    await legacyRecord(directory, older, new Uint8Array([1, 2, 3]));
+    // An older build's in-flight save names no writer; it does not block this directory's sweep.
+    await writeFile(join(index(directory), `${desktopRecordName(older)}.0f5c1b1e-1111-4222-8333-944445555666.tmp`), '');
+    expect((await app.request(draftUrl(newer), put(new Uint8Array([4])))).status).toBe(204);
+    expect(await readdir(drafts(directory))).toEqual([`${desktopRecordName(newer)}.draft`]);
+    expect((await readdir(index(directory))).filter((name) => name.endsWith('.draft'))).toEqual([
+      `${desktopRecordName(older)}.draft`,
+    ]);
+    // Owned by a process that has since gone: the newer record is marked, then deleted.
+    expect(await ownership.collect()).toMatchObject({ status: 'collected', marked: [newer], deleted: [] });
+    expect(await ownership.collect()).toMatchObject({ status: 'collected', marked: [], deleted: [newer] });
+    expect(await ownership.collect()).toEqual({
+      status: 'collected',
+      deleted: [],
+      marked: [],
+      kept: 0,
+      removedOwners: 0,
+    });
+    expect((await readdir(index(directory))).filter((name) => name.endsWith('.draft'))).toHaveLength(1);
+  });
+
+  it('restores an older build’s record, prefers a newer one, and removes both', async () => {
+    const directory = await appData(),
+      { app } = bridge(directory, [1], new Set()),
+      key = 'not-working:project-b:file';
+    await legacyRecord(directory, key, new Uint8Array([9, 9]));
+    const restored = await app.request(draftUrl(key), { headers: { Origin: origin } });
+    expect([restored.status, new Uint8Array(await restored.arrayBuffer())]).toEqual([200, new Uint8Array([9, 9])]);
+    expect((await app.request(draftUrl(key), put(new Uint8Array([7])))).status).toBe(204);
+    const newer = await app.request(draftUrl(key), { headers: { Origin: origin } });
+    expect(new Uint8Array(await newer.arrayBuffer())).toEqual(new Uint8Array([7]));
+    expect((await app.request(draftUrl(key), { method: 'DELETE', headers: { Origin: origin } })).status).toBe(204);
+    expect((await app.request(draftUrl(key), { headers: { Origin: origin } })).status).toBe(404);
+    for (const folder of [drafts(directory), index(directory)])
+      expect((await readdir(folder)).filter((name) => name.endsWith('.draft'))).toEqual([]);
   });
 });

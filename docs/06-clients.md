@@ -4412,7 +4412,10 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   interrupted save) block that collection as well. The desktop bridge applies the same mark,
   24-hour wait and revalidated deletion once per page load and through a headless
   `local-host --collect-desktop-draft-files <directory>` path that runs the same transaction
-  (HS2-RR4PMF, [desktop guide](tauri-desktop.md)).
+  (HS2-RR4PMF, [desktop guide](tauri-desktop.md)). It sweeps only `draft-files-v2`, which
+  pre-ownership builds never read or write; their `draft-files-v1` records are restored and
+  removed but never collected, so an older build running beside a newer one keeps every draft it
+  holds (HS2-ZK9RAG).
   The packaged desktop app keeps
   them in private native app-data records so a relaunch on a new bridge port restores them
   too ([desktop guide](tauri-desktop.md), HS2-791W19). A staged file whose recovery copy fails

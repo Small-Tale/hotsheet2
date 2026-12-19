@@ -158,7 +158,8 @@ retry, timeout and stale acknowledgements (HS2-E0H7S0). `src-tauri/src/bridge_su
 non-blocking on failure) before the bridge starts (HS2-HYF56Y). `src/desktop-cursor.ts` asks the shell's
 `desktop_hide_cursor_until_moves` command (AppKit `setHiddenUntilMouseMoves:` on macOS) to hide the
 cursor while standby rests, because WKWebView repaints a CSS cursor only on a move (HS2-1RGBCT). The same bridge keeps staged draft attachment
-bytes as single atomic records under `draft-files-v1`, `src/desktop-draft-files.ts` routes
+bytes as single atomic records under `draft-files-v2` (pre-ownership builds' `draft-files-v1` records are
+restored and removed but never collected, HS2-ZK9RAG), `src/desktop-draft-files.ts` routes
 `workspace-session.ts` draft files there instead of IndexedDB on desktop, and
 `src/browser-draft-file-contract.ts` validates browser IndexedDB recovery records: the existing
 `blob` field carries ArrayBuffer bytes for insecure-origin WebKit, with compatible legacy Blob/File
@@ -174,7 +175,8 @@ transaction excludes other bridge processes, process-proven bridge owners regist
 save/restore/removal, and the strict preference census (HS2-K17CD0; multi-process proof in
 `desktop-draft-ownership.process.test.ts`). Its `collect` applies the plan, reached by the page-load
 `POST /__hotsheet/desktop-draft-files/collect` (`collectDraftFiles` in `workspace-session.ts`) and the headless
-`local-host --collect-desktop-draft-files <dir>` (HS2-RR4PMF; E2E `tests/desktop-draft-collection.spec.ts`).
+`local-host --collect-desktop-draft-files <dir>` (HS2-RR4PMF; E2E `tests/desktop-draft-collection.spec.ts`;
+older-build stand-in process in `desktop-draft-ownership.process.test.ts`, HS2-ZK9RAG).
 `src/draft-file-recovery.ts` derives blocking recovery state from failed saves and unreadable
 references; `src/draft-submission-state.ts` cleans submitted origin references while preserving
 later draft text and references (HS2-791W19).
