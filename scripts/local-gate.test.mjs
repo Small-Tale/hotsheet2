@@ -326,7 +326,7 @@ test('HS2-QQYP1J gate stages never inherit explicit browser fixture binaries', R
 // child in a session of its own, records their pids and writes a late marker if it outlives the gate.
 const OWNED_STAGE_SOURCE = `
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 const marks = process.env.HS2_CTMGXP_MARKS;
 if (process.env.HS2_CTMGXP_QUICK) process.exit(0);
 const hold = "process.on('SIGTERM', () => {}); setTimeout(() => {}, 30000);";
@@ -336,11 +336,19 @@ const session = spawn(process.execPath, ['-e', hold], { env, stdio: 'ignore', de
 process.on('SIGTERM', () => {});
 setTimeout(() => {
   const pids = { stage: process.pid, stubborn: stubborn.pid, session: session.pid };
-  writeFileSync(marks + '/pids.json', JSON.stringify(pids));
+  // HS2-Q197BF: the test parses pids.json as soon as it exists, so publish it complete by rename.
+  writeFileSync(marks + '/pids.json.tmp', JSON.stringify(pids));
+  renameSync(marks + '/pids.json.tmp', marks + '/pids.json');
 }, 100);
 setTimeout(() => writeFileSync(marks + '/late-write', 'the stage outlived its gate'), 20000);
 setTimeout(() => process.exit(0), 21000);
 `;
+
+test('HS2-Q197BF the owned stage publishes pids.json only by rename', () => {
+  // The SIGKILL/SIGTERM cases parse pids.json once it exists; a direct write exposes a truncated file.
+  assert.doesNotMatch(OWNED_STAGE_SOURCE, /writeFileSync\(marks \+ '\/pids\.json'/);
+  assert.match(OWNED_STAGE_SOURCE, /renameSync\(marks \+ '\/pids\.json\.tmp', marks \+ '\/pids\.json'\)/);
+});
 
 function processRows() {
   const listed = spawnSync('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid='], { encoding: 'utf8' });
