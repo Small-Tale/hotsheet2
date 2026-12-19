@@ -225,6 +225,15 @@ test('HS2-EJ8JTG pins authoritative tier tags and analyzed T2 testing', ROOT_TES
   assert.match(integrator, /Record deferred\s+checks and the covering main CI run in the completion note/);
 });
 
+test('HS2-ZQ0VT2 routes a sandboxed worker to a separate clone', ROOT_TEST_OPTIONS, () => {
+  const worker = read('plugins/shared/role-skills/hotsheet-worker.md');
+  const integrator = read('plugins/shared/role-skills/hotsheet-integrator.md');
+  assert.match(worker, /If your sandbox refuses a write to the shared\s+Git directory/);
+  assert.match(worker, /do not ask for a bypass: clone the shipping branch into a\s+separate checkout/);
+  assert.match(worker, /set its `origin` to the shipping\s+remote's URL/);
+  assert.match(integrator, /a prepared checkout is a separate clone whose `origin` is the shipping\s+remote/);
+});
+
 test('HS2-353K21 keeps project push timing and generated guidance aligned', ROOT_TEST_OPTIONS, () => {
   const settings = JSON.parse(read('.hotsheet2/settings.json'));
   assert.equal(settings.push_policy, 'push-per-batch');

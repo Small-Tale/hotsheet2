@@ -195,7 +195,12 @@ ticket handoff and route each commit through the integration owner.
    integrator, and the
    shared Hot Sheet store, and explicit return route with its exact recipient. Create a
    ticket-named branch and separate Git worktree from the current shipping branch, or use
-   the worktree the integrator prepared. Never edit
+   the worktree the integrator prepared. If your sandbox refuses a write to the shared
+   Git directory (`git worktree add` or a commit in a linked worktree fails with
+   `Operation not permitted`), do not ask for a bypass: clone the shipping branch into a
+   separate checkout under the project's work root, set its `origin` to the shipping
+   remote's URL, branch from the exact base there, and name that clone as your worktree
+   (HS2-ZQ0VT2). Never edit
    the integrator's checkout. Link the worktree to the same ticket store and set up its
    AI-tool integration if needed; do not create a second ticket store. Keep build and
    test state inside the worktree. If the assigned ticket overlaps another worker's

@@ -381,7 +381,9 @@ above still applies before invoking any command with a schema-three CLI.
    `ls --unblocked` is a visible-reason filter,
    not dependency eligibility; the runtime separately checks `blocked_by`
    (HS2-BSYW6F). A worker creates its own ticket branch and worktree unless one is
-   already prepared. Do not give two workers the same checkout.
+   already prepared. For a worker whose sandbox keeps the shared Git directory
+   read-only, a prepared checkout is a separate clone whose `origin` is the shipping
+   remote, not a linked worktree (HS2-ZQ0VT2). Do not give two workers the same checkout.
 2. Keep the assignment visible in the ticket with a regular note. Do not claim a
    worker's ticket yourself while it holds the live lease. If a worker stops, read
    its ticket and handoff before reassigning; an expired lease alone does not prove
