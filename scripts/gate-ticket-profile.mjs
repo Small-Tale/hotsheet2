@@ -78,6 +78,8 @@ const customKeys = new Set([
   'staging_branch',
   'green_main_goal_minutes',
   'red_ci_recovery',
+  // HS2-ZE6Q8R: a ci-staged strategy's release train (HS2-RCKZSE); the CLI validates its schedule.
+  'release_train',
 ]);
 const customName = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
@@ -121,6 +123,14 @@ function validateCustomDevelopmentStrategy(name, custom, settings) {
     throw new Error(`Invalid red-CI recovery for ${name}`);
   if (custom.red_ci_recovery !== (custom.integration === 'serial' ? 'attribute-and-retry' : 'fallback-to-serial'))
     throw new Error(`Custom strategy ${name} red-CI recovery must match the integration circuit breaker`);
+  if (
+    custom.release_train !== undefined &&
+    (custom.integration !== 'ci-staged' ||
+      !custom.release_train ||
+      typeof custom.release_train !== 'object' ||
+      Array.isArray(custom.release_train))
+  )
+    throw new Error(`Only a ci-staged custom strategy ${name} may declare a release train`);
   if (custom.integration === 'ci-staged') {
     const allowed = settings.integration_strategies?.allowed?.find((item) => item.strategy === 'ci-staged');
     if (!allowed) throw new Error(`Custom strategy ${name} requires an allowed ci-staged integration strategy`);
@@ -156,7 +166,7 @@ export function developmentStrategyFromSettings(settings, { session, ticket } = 
             'custom',
           ].includes(key),
       ) ||
-      ![1, 2].includes(policy.version) ||
+      ![1, 2, 3].includes(policy.version) ||
       !presets.has(policy.default ?? 'ticket-assured')
     )
       throw new Error('Invalid versioned development_strategy policy');
@@ -168,6 +178,9 @@ export function developmentStrategyFromSettings(settings, { session, ticket } = 
     if (policy.ci_first_circuit_breaker !== undefined) validateCiFirstBreaker(policy.ci_first_circuit_breaker);
     if (policy.version === 1 && (policy.default_custom !== undefined || policy.custom !== undefined))
       throw new Error('Version 1 development_strategy cannot contain custom strategies');
+    // HS2-ZE6Q8R: version 3 exists to hold release trains (HS2-RCKZSE), as in the Rust policy.
+    if (policy.version < 3 && Object.values(policy.custom ?? {}).some((item) => item?.release_train !== undefined))
+      throw new Error('A release train needs development_strategy version 3');
     const definitions = policy.custom ?? {};
     if (
       !definitions ||

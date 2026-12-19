@@ -229,7 +229,7 @@ test('HS2-BF79YX rejects invalid or unauthorized gate policy', ROOT_TEST_OPTIONS
     /Invalid versioned/,
   );
   assert.throws(
-    () => developmentStrategyFromSettings({ development_strategy: { version: 3, default: 'ticket-assured' } }),
+    () => developmentStrategyFromSettings({ development_strategy: { version: 4, default: 'ticket-assured' } }),
     /Invalid versioned/,
   );
   assert.throws(
@@ -315,6 +315,35 @@ test('HS2-ARJNJV named custom strategies raise floors and preserve precedence an
     },
   };
   assert.equal(developmentStrategyFromSettings(rollback).preset, 'ticket-assured');
+});
+
+test('HS2-ZE6Q8R accepts a version 3 release-train policy and refuses a misplaced train', ROOT_TEST_OPTIONS, () => {
+  const nightly = {
+    integration: 'ci-staged',
+    local_gate: 'targeted',
+    minimum_tier: 'T1',
+    test_plan_timing: 'before-work',
+    ci_gate: 'CI',
+    staging_branch: 'integration',
+    red_ci_recovery: 'fallback-to-serial',
+    release_train: { schedule: { time_zone: 'UTC', local_time: '17:00', recurrence: { kind: 'daily' } } },
+  };
+  const settings = (version, custom) => ({
+    integration_strategies: { allowed: [{ strategy: 'ci-staged', staging_branch: 'integration' }] },
+    development_strategy: { version, default: 'ticket-assured', default_custom: 'nightly', custom: { nightly: custom } },
+  });
+  const selected = developmentStrategyFromSettings(settings(3, nightly));
+  assert.equal(selected.preset, 'nightly');
+  assert.equal(selected.integration, 'ci-staged');
+  assert.throws(() => developmentStrategyFromSettings(settings(2, nightly)), /needs development_strategy version 3/);
+  assert.throws(
+    () =>
+      developmentStrategyFromSettings(
+        settings(3, { ...nightly, integration: 'serial', staging_branch: undefined, red_ci_recovery: 'attribute-and-retry' }),
+      ),
+    /may declare a release train/,
+  );
+  assert.throws(() => developmentStrategyFromSettings(settings(4, nightly)), /Invalid versioned/);
 });
 
 test('HS2-ARJNJV refuses unsupported custom capabilities and invalid constraints', ROOT_TEST_OPTIONS, () => {
