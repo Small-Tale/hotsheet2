@@ -28,6 +28,11 @@ test('HS2-5K3XFW visible Stats reads live agent state over the host channel and 
     wire.searchParams.set('secret', server.secret);
     wire.searchParams.set('checkout', server.checkoutId);
     let hostTopics = new Set<string>();
+    // HS2-S012ZR: each open project also follows the host latest-value kinds on this same channel
+    // (HS2-C47C43, `HOST_LATEST_TOPICS`), so its `live_state:*` wildcard keeps every store's frames
+    // flowing whatever Stats wants. This case proves the Stats glance's own interest, so the proxy
+    // records the wildcard the browser asks for but never forwards it, as it drops `/ws/poll` copies.
+    const followerWildcard = 'live_state:*';
     let latestFrames = 0;
     let liveStateReads = 0;
     page.on('request', (request) => {
@@ -51,7 +56,7 @@ test('HS2-5K3XFW visible Stats reads live agent state over the host channel and 
         if (!upstream) return;
         const topics = new Set<string>();
         hostTopics = topics;
-        const held: Array<string | Buffer> = [];
+        const held: string[] = [];
         browser.onMessage((message) => {
           const control = JSON.parse(message.toString()) as { type: string; topics?: string[] };
           if (control.type === 'hello' || control.type === 'subscribe') {
@@ -59,8 +64,12 @@ test('HS2-5K3XFW visible Stats reads live agent state over the host channel and 
           } else if (control.type === 'unsubscribe') {
             for (const name of control.topics ?? []) topics.delete(name);
           }
-          if (upstream.readyState === WebSocket.OPEN) upstream.send(message);
-          else held.push(message);
+          const kept = control.topics?.filter((name) => name !== followerWildcard);
+          // A subscribe or unsubscribe that named only the wildcard has nothing left to send.
+          if (kept?.length === 0 && control.type !== 'hello') return;
+          const forwarded = JSON.stringify(kept ? { ...control, topics: kept } : control);
+          if (upstream.readyState === WebSocket.OPEN) upstream.send(forwarded);
+          else held.push(forwarded);
         });
         upstream.on('open', () => {
           for (const message of held.splice(0)) upstream.send(message);
@@ -95,6 +104,8 @@ test('HS2-5K3XFW visible Stats reads live agent state over the host channel and 
     await expect.poll(() => liveStateReads).toBeGreaterThan(0);
     await expect.poll(() => hostTopics.has('permissions')).toBe(true);
     expect(hostTopics.has(topic)).toBe(false);
+    // HS2-S012ZR: the project's follower asks for every store's live state, which the proxy withholds.
+    await expect.poll(() => hostTopics.has(followerWildcard)).toBe(true);
     await stats.click();
     const rightNow = page.locator('[data-component="stats-right-now"]');
     const row = rightNow.locator(`[data-store="${defined(initial).store}"]`);
