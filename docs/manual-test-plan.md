@@ -2660,6 +2660,10 @@ and a repository you can push to. Never use a key that can publish or manage the
 2. With a throwaway `HOTSHEET_HOME`: `hotsheet-cli remote-change connection add shared --plugin ably`,
    `connection secret shared` (key on standard input), `connection test shared` (expect `ok: true`).
    A wrong key must fail with `auth_failed` and the output must not contain the key.
+   HS2-3FY66R: the Ably app's request log (or a capturing proxy) shows a token request,
+   `POST /keys/<name>/requestToken`, with Basic auth and then a realtime connect whose query has
+   `accessToken` and no `key`. Base64-decoding the issued token's capability, or listing it in Ably,
+   shows subscribe on exactly the bound channels.
 3. Bind a checkout or store: `bind checkout:<id> --connection shared --channel repo-events --repository
 <owner/name>`. Start a server (or the hub in a test harness) and confirm the connection reads
    `connected` and the bound source is asked to recheck once.
@@ -2672,8 +2676,13 @@ and a repository you can push to. Never use a key that can publish or manage the
    asked when every channel came back `RESUMED`; otherwise every bound source is asked to recheck.
    Keep the network off longer than the connection state TTL (two minutes by default): the
    reconnect is fresh and every bound source is asked to recheck.
-6. Revoke the key in Ably: health becomes `auth_failed` and the connection stops retrying.
-7. Record the date and the Ably plan in the ticket.
+6. Token renewal (HS2-3FY66R): keep a connection open for 25 minutes. At about 22.5 minutes
+   (three quarters of the 30-minute token) the request log shows a second `requestToken`, the
+   connection stays `connected` with no reconnect, and a push after it still arrives. This
+   confirms that the REST host for the default endpoint is `main.realtime.ably.net` and that the service accepts
+   the `AUTH` message.
+7. Revoke the key in Ably: health becomes `auth_failed` and the connection stops retrying.
+8. Record the date and the Ably plan in the ticket.
 
 ### Milestones workspace and inspector (HS2-NSVKGE)
 

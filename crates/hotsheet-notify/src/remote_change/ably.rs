@@ -2,9 +2,13 @@
 //! connection over a JSON WebSocket that attaches the bound channels and turns a GitHub push
 //! payload delivered through an Ably incoming webhook into a remote-change hint.
 //!
-//! The credential is an Ably API key kept in the OS credential store. It is sent once, in the
-//! connect URL's `key` parameter over `wss`, and never printed: every error message has it
-//! stripped. Give the key the narrowest capability, subscribe on exactly the bound channels.
+//! The credential is an Ably API key kept in the OS credential store. It never travels in a URL
+//! (HS2-3FY66R): the adapter sends it only in the `Authorization` header of a REST
+//! `requestToken` call, for a short-lived token whose capability is subscribe on exactly the
+//! bound channels, and connects with that token. The token is renewed in place with an `AUTH`
+//! message before it expires; a token the service no longer accepts is replaced on the next
+//! connection, which resumes. Neither the key nor a token is printed: every error message has
+//! them stripped. Give the key the narrowest capability too, subscribe on the bound channels.
 //! The adapter reads only the repository, ref and tip of a push; the payload is never kept.
 //!
 //! Reconnection resumes (HS2-BWJWWX): the adapter remembers, per connection, Ably's connection
@@ -52,7 +56,19 @@ const ATTACHED: u8 = 11;
 const DETACHED: u8 = 13;
 const PRESENCE: u8 = 14;
 const MESSAGE: u8 = 15;
+const AUTH: u8 = 17;
 
+/// Ably's token error codes (40140–40149, 40142 "token expired"): the token is no longer
+/// accepted, but the key may still issue another, so the connection is replaced, not stopped.
+const TOKEN_ERRORS: std::ops::RangeInclusive<u32> = 40140..=40149;
+/// The most of a token-request answer the adapter reads.
+const MAX_TOKEN_RESPONSE_BYTES: u64 = 64 * 1024;
+/// A path segment: everything but RFC 3986's unreserved characters is percent-encoded.
+const PATH_SEGMENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'.')
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'~');
 /// The `ATTACHED` flag saying the channel's message continuity was kept (Ably `RESUMED`, 1 << 2).
 const FLAG_RESUMED: u64 = 1 << 2;
 /// Ably's defaults when `CONNECTED` omits `connectionDetails`: how long the service keeps a
@@ -220,6 +236,10 @@ pub struct Timing {
     /// How long a connection may be silent before it is treated as dead. Ably sends a
     /// heartbeat every 15 s, so a minute of silence is a lost connection.
     pub silence: Duration,
+    /// The lifetime the adapter asks for each token (HS2-3FY66R). It renews a token at three
+    /// quarters of the lifetime the service grants, so a connection sends one `AUTH` frame per
+    /// renewal and nothing else on a schedule.
+    pub token_ttl: Duration,
 }
 
 impl Timing {
@@ -227,7 +247,61 @@ impl Timing {
         tick: Duration::from_secs(1),
         handshake: Duration::from_secs(15),
         silence: Duration::from_secs(60),
+        token_ttl: Duration::from_secs(30 * 60),
     };
+}
+
+/// A token the service issued for one connection (HS2-3FY66R).
+#[derive(Clone)]
+struct Token {
+    value: hotsheet_sync::secret::SecretString,
+    /// The endpoint, key and channels it was issued for: anything else needs a new token.
+    scope: [u8; 32],
+    /// When the adapter asked for it: the start of its life on this machine's clock.
+    issued: Instant,
+    /// When to renew it: three quarters of the way through the lifetime the service granted.
+    renew_at: Instant,
+}
+
+/// The secrets no error message may carry (HS2-3FY66R): the API key and its secret half, every
+/// token, the resume key, and the percent-encoded form of each as a URL would carry it.
+#[derive(Clone, Default)]
+struct Secrets(Vec<String>);
+
+impl Secrets {
+    fn of_key(key: &str) -> Self {
+        let mut secrets = Secrets::default();
+        secrets.add(key);
+        // The key's secret half alone is as sensitive as the whole.
+        if let Some((_, secret)) = key.split_once(':') {
+            secrets.add(secret);
+        }
+        secrets
+    }
+
+    fn add(&mut self, secret: &str) {
+        if secret.is_empty() {
+            return;
+        }
+        let encoded: String =
+            percent_encoding::utf8_percent_encode(secret, percent_encoding::NON_ALPHANUMERIC)
+                .collect();
+        for value in [secret.to_owned(), encoded] {
+            if !self.0.contains(&value) {
+                self.0.push(value);
+            }
+        }
+        // Replace the longest first, so a secret that contains another is removed whole.
+        self.0.sort_by_key(|value| std::cmp::Reverse(value.len()));
+    }
+
+    fn scrub(&self, message: &str) -> String {
+        let mut text = message.to_owned();
+        for secret in &self.0 {
+            text = text.replace(secret.as_str(), "<redacted>");
+        }
+        text.chars().filter(|c| !c.is_control()).take(300).collect()
+    }
 }
 
 pub struct AblyAdapter {
@@ -235,6 +309,8 @@ pub struct AblyAdapter {
     timing: Timing,
     /// Resume state per connection id, kept across the hub's reconnects.
     resume: Mutex<HashMap<String, Resume>>,
+    /// The current token per connection id, reused by a reconnect inside its life.
+    tokens: Mutex<HashMap<String, Token>>,
 }
 
 impl Default for AblyAdapter {
@@ -296,23 +372,58 @@ fn is_loopback_authority(authority: &str) -> bool {
     port_ok && matches!(host, "localhost" | "127.0.0.1" | "[::1]")
 }
 
-fn redact(message: &str, key: &str) -> String {
-    let mut text = if key.is_empty() {
-        message.to_owned()
-    } else {
-        message.replace(key, "<redacted>")
-    };
-    // The key's secret half alone is as sensitive as the whole.
-    if let Some((_, secret)) = key.split_once(':') {
-        text = text.replace(secret, "<redacted>");
-    }
-    text.chars().filter(|c| !c.is_control()).take(300).collect()
+fn auth_status(info: &ErrorInfo) -> bool {
+    !token_error(info)
+        && (matches!(info.status_code, 401 | 403)
+            || (40100..40200).contains(&info.code)
+            || (40300..40400).contains(&info.code))
 }
 
-fn auth_status(info: &ErrorInfo) -> bool {
-    matches!(info.status_code, 401 | 403)
-        || (40100..40200).contains(&info.code)
-        || (40300..40400).contains(&info.code)
+/// Whether the service no longer accepts the token (it expired or was revoked), as opposed to
+/// refusing the key itself.
+fn token_error(info: &ErrorInfo) -> bool {
+    TOKEN_ERRORS.contains(&info.code)
+}
+
+/// The REST origin beside a realtime endpoint: `wss://host` → `https://host`, and a loopback
+/// `ws://host` → `http://host` in development. Ably serves both on the same domain.
+fn rest_origin(endpoint: &str) -> String {
+    match (
+        endpoint.strip_prefix("wss://"),
+        endpoint.strip_prefix("ws://"),
+    ) {
+        (Some(rest), _) => format!("https://{rest}"),
+        (None, Some(rest)) => format!("http://{rest}"),
+        _ => endpoint.to_owned(),
+    }
+}
+
+/// The scope a token belongs to: the endpoint, a digest of the key, and the channels.
+fn token_scope(endpoint: &str, key: &str, channels: &[String]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(fingerprint(endpoint, key));
+    let mut sorted: Vec<&String> = channels.iter().collect();
+    sorted.sort();
+    for channel in sorted {
+        hash.update([0]);
+        hash.update(channel.as_bytes());
+    }
+    hash.finalize().into()
+}
+
+#[derive(Deserialize)]
+struct TokenDetails {
+    #[serde(default)]
+    token: hotsheet_sync::secret::SecretString,
+    #[serde(default)]
+    issued: Option<u64>,
+    #[serde(default)]
+    expires: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct ErrorBody {
+    error: Option<ErrorInfo>,
 }
 
 impl AblyAdapter {
@@ -325,6 +436,7 @@ impl AblyAdapter {
             stats: Arc::new(Stats::default()),
             timing,
             resume: Mutex::new(HashMap::new()),
+            tokens: Mutex::new(HashMap::new()),
         }
     }
 
@@ -348,38 +460,183 @@ impl AblyAdapter {
         Ok(Arc::new(config))
     }
 
-    /// Connect and finish the WebSocket handshake. A refused handshake is an auth failure.
-    fn open(
-        &self,
-        context: &ConnectionContext,
-        key: &str,
-        resume: Option<&str>,
-    ) -> Result<Socket, AdapterError> {
-        let endpoint = Self::endpoint(context);
-        validate_endpoint(endpoint).map_err(AdapterError::Config)?;
-        if key.is_empty() || key.chars().any(|c| c.is_control() || c.is_whitespace()) {
+    /// The stored key, checked for the `name:secret` shape of an Ably API key.
+    fn key(context: &ConnectionContext) -> Result<&str, AdapterError> {
+        let key = context
+            .credential
+            .as_ref()
+            .map(hotsheet_sync::secret::SecretString::expose)
+            .ok_or_else(|| {
+                AdapterError::Config("no credential is stored for this connection".into())
+            })?;
+        let shaped = key
+            .split_once(':')
+            .is_some_and(|(name, secret)| !name.is_empty() && !secret.is_empty());
+        if !shaped || key.chars().any(|c| c.is_control() || c.is_whitespace()) {
             return Err(AdapterError::Config(
                 "the stored credential is not an Ably API key".into(),
             ));
         }
-        let encoded: String =
-            percent_encoding::utf8_percent_encode(key, percent_encoding::NON_ALPHANUMERIC)
+        Ok(key)
+    }
+
+    /// Ask the service for a token (HS2-3FY66R): `POST /keys/<name>/requestToken` with the key
+    /// in the `Authorization` header only, for subscribe on exactly `channels` (the key's own
+    /// capability when there are none, as for a connection test) and [`Timing::token_ttl`].
+    fn request_token(
+        &self,
+        endpoint: &str,
+        key: &str,
+        channels: &[String],
+        secrets: &Secrets,
+    ) -> Result<Token, AdapterError> {
+        validate_endpoint(endpoint).map_err(AdapterError::Config)?;
+        let key_name = key.split_once(':').map_or(key, |(name, _)| name);
+        let ttl_ms = u64::try_from(self.timing.token_ttl.as_millis()).unwrap_or(u64::MAX);
+        let mut params = json!({ "keyName": key_name, "ttl": ttl_ms, "timestamp": now_ms() });
+        if !channels.is_empty() {
+            let capability: serde_json::Map<String, Value> = channels
+                .iter()
+                .map(|channel| (channel.clone(), json!(["subscribe"])))
                 .collect();
-        let mut url = format!("{endpoint}/?key={encoded}&format=json&v=2&heartbeats=true");
-        // The resume key is as private as the connection: it is scrubbed from errors too.
-        let resume_key = resume.unwrap_or_default();
-        if !resume_key.is_empty() {
+            // Ably takes the capability as a JSON string.
+            params["capability"] = json!(Value::Object(capability).to_string());
+        }
+        let url = format!(
+            "{}/keys/{}/requestToken",
+            rest_origin(endpoint),
+            percent_encoding::utf8_percent_encode(key_name, PATH_SEGMENT)
+        );
+        let authorization = {
+            use base64::Engine;
+            format!(
+                "Basic {}",
+                base64::engine::general_purpose::STANDARD.encode(key.as_bytes())
+            )
+        };
+        // No redirect: the key must reach only the host the endpoint names.
+        let agent = hotsheet_http::build(
+            hotsheet_http::config()
+                .max_redirects(0)
+                .http_status_as_error(false)
+                .timeout_global(Some(self.timing.handshake)),
+        );
+        let sent = Instant::now();
+        let body = params.to_string();
+        let transient = |e: &dyn std::fmt::Display| {
+            AdapterError::Transient(secrets.scrub(&format!("the token request failed: {e}")))
+        };
+        let mut response = hotsheet_http::run(
+            &agent,
+            "POST",
+            &url,
+            &[
+                ("authorization", authorization.as_str()),
+                ("content-type", "application/json"),
+                ("accept", "application/json"),
+            ],
+            Some(body.as_bytes()),
+        )
+        .map_err(|e| transient(&e))?;
+        let status = response.status().as_u16();
+        let text = response
+            .body_mut()
+            .with_config()
+            .limit(MAX_TOKEN_RESPONSE_BYTES)
+            .read_to_string()
+            .map_err(|e| transient(&e))?;
+        if !(200..300).contains(&status) {
+            let info = serde_json::from_str::<ErrorBody>(&text)
+                .ok()
+                .and_then(|body| body.error);
+            let detail = info.as_ref().map_or_else(String::new, |info| {
+                format!(": {} (code {})", secrets.scrub(&info.message), info.code)
+            });
+            let what = format!("the service refused the token request (HTTP {status}){detail}");
+            return Err(
+                if matches!(status, 401 | 403) || info.as_ref().is_some_and(auth_status) {
+                    AdapterError::Auth(what)
+                } else {
+                    AdapterError::Transient(what)
+                },
+            );
+        }
+        let details: TokenDetails = serde_json::from_str(&text).map_err(|_| {
+            AdapterError::Transient("the token request returned no token details".into())
+        })?;
+        let token = details.token.expose();
+        let usable = !token.is_empty()
+            && token.len() <= 4096
+            && !token.chars().any(|c| c.is_control() || c.is_whitespace());
+        if !usable {
+            return Err(AdapterError::Transient(
+                "the token request returned no usable token".into(),
+            ));
+        }
+        // The lifetime the service granted, measured on its own clock so skew does not matter.
+        let lifetime = match (details.issued, details.expires) {
+            (Some(issued), Some(expires)) if expires > issued => {
+                Duration::from_millis(expires - issued)
+            }
+            (_, Some(expires)) => Duration::from_millis(expires.saturating_sub(now_ms())),
+            _ => self.timing.token_ttl,
+        };
+        Ok(Token {
+            value: details.token,
+            scope: token_scope(endpoint, key, channels),
+            issued: sent,
+            renew_at: sent + lifetime * 3 / 4,
+        })
+    }
+
+    /// The connection's current token while it is fresh, else a new one.
+    fn token_for(
+        &self,
+        context: &ConnectionContext,
+        key: &str,
+        channels: &[String],
+        secrets: &Secrets,
+    ) -> Result<Token, AdapterError> {
+        let endpoint = Self::endpoint(context);
+        let scope = token_scope(endpoint, key, channels);
+        let cached = self
+            .tokens
+            .lock_or_recover()
+            .remove(&context.connection)
+            .filter(|token| token.scope == scope && Instant::now() < token.renew_at);
+        match cached {
+            Some(token) => Ok(token),
+            None => self.request_token(endpoint, key, channels, secrets),
+        }
+    }
+
+    /// Connect with a token and finish the WebSocket handshake. A refused handshake is an auth
+    /// failure. The URL carries the token, never the key (HS2-3FY66R).
+    fn open(
+        &self,
+        context: &ConnectionContext,
+        token: &str,
+        resume: Option<&str>,
+        secrets: &Secrets,
+    ) -> Result<Socket, AdapterError> {
+        let endpoint = Self::endpoint(context);
+        validate_endpoint(endpoint).map_err(AdapterError::Config)?;
+        let encoded: String =
+            percent_encoding::utf8_percent_encode(token, percent_encoding::NON_ALPHANUMERIC)
+                .collect();
+        let mut url = format!("{endpoint}/?accessToken={encoded}&format=json&v=2&heartbeats=true");
+        // The resume key is as private as the connection: the caller scrubs it from errors too.
+        if let Some(resume_key) = resume.filter(|k| !k.is_empty()) {
             url.push_str("&resume=");
             url.extend(percent_encoding::utf8_percent_encode(
                 resume_key,
                 percent_encoding::NON_ALPHANUMERIC,
             ));
         }
-        let scrub = move |text: &str| redact(&redact(text, key), resume_key);
         let request = url
             .as_str()
             .into_client_request()
-            .map_err(|e| AdapterError::Config(scrub(&e.to_string())))?;
+            .map_err(|e| AdapterError::Config(secrets.scrub(&e.to_string())))?;
         let uri = request.uri().clone();
         let tls = uri.scheme_str() == Some("wss");
         let host = uri
@@ -387,7 +644,8 @@ impl AblyAdapter {
             .ok_or_else(|| AdapterError::Config("the endpoint has no host".into()))?
             .to_owned();
         let port = uri.port_u16().unwrap_or(if tls { 443 } else { 80 });
-        let transient = |e: &dyn std::fmt::Display| AdapterError::Transient(scrub(&e.to_string()));
+        let transient =
+            |e: &dyn std::fmt::Display| AdapterError::Transient(secrets.scrub(&e.to_string()));
         let addr = (host.as_str(), port)
             .to_socket_addrs()
             .map_err(|e| transient(&e))?
@@ -427,7 +685,11 @@ impl AblyAdapter {
     }
 
     /// Read until the next protocol message, a stop, or `deadline`.
-    fn read(&self, socket: &mut Socket, key: &str) -> Result<Option<Protocol>, AdapterError> {
+    fn read(
+        &self,
+        socket: &mut Socket,
+        secrets: &Secrets,
+    ) -> Result<Option<Protocol>, AdapterError> {
         match socket.read() {
             Ok(Message::Text(text)) => serde_json::from_str::<Protocol>(text.as_str())
                 .map(Some)
@@ -448,32 +710,35 @@ impl AblyAdapter {
             Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed) => {
                 Err(AdapterError::Transient("the connection closed".into()))
             }
-            Err(e) => Err(AdapterError::Transient(redact(&e.to_string(), key))),
+            Err(e) => Err(AdapterError::Transient(secrets.scrub(&e.to_string()))),
         }
     }
 
-    fn failure(info: Option<&ErrorInfo>, what: &str, key: &str) -> AdapterError {
+    /// The error for a refusing frame. A token error is transient (HS2-3FY66R): the key may
+    /// still issue a token the service accepts.
+    fn failure(info: Option<&ErrorInfo>, what: &str, secrets: &Secrets) -> AdapterError {
         match info {
             Some(info) if auth_status(info) => AdapterError::Auth(format!(
                 "{what}: {} (code {}, HTTP {})",
-                redact(&info.message, key),
+                secrets.scrub(&info.message),
                 info.code,
                 info.status_code
             )),
             Some(info) => AdapterError::Transient(format!(
                 "{what}: {} (code {})",
-                redact(&info.message, key),
+                secrets.scrub(&info.message),
                 info.code
             )),
             None => AdapterError::Transient(what.to_owned()),
         }
     }
 
-    /// Wait for the service to confirm the connection; `None` when a stop came first.
+    /// Wait for the service to confirm the connection; `None` when a stop came first. A refusal
+    /// of the token marks `live` so the token is not reused.
     fn await_connected(
         &self,
         socket: &mut Socket,
-        key: &str,
+        live: &mut Live,
         stop: &AtomicBool,
     ) -> Result<Option<Protocol>, AdapterError> {
         let deadline = Instant::now() + self.timing.handshake;
@@ -481,13 +746,14 @@ impl AblyAdapter {
             if stop.load(Ordering::SeqCst) {
                 return Ok(None);
             }
-            match self.read(socket, key)? {
+            match self.read(socket, &live.secrets)? {
                 Some(p) if p.action == CONNECTED => return Ok(Some(p)),
                 Some(p) if matches!(p.action, ERROR | DISCONNECT_ED | CLOSED) => {
+                    live.note_refusal(p.error.as_ref());
                     return Err(Self::failure(
                         p.error.as_ref(),
                         "the service refused the connection",
-                        key,
+                        &live.secrets,
                     ));
                 }
                 _ => {}
@@ -500,15 +766,20 @@ impl AblyAdapter {
         }
     }
 
-    fn send(&self, socket: &mut Socket, value: &Value, key: &str) -> Result<(), AdapterError> {
+    fn send(
+        &self,
+        socket: &mut Socket,
+        value: &Value,
+        secrets: &Secrets,
+    ) -> Result<(), AdapterError> {
         socket
             .send(Message::text(value.to_string()))
-            .map_err(|e| AdapterError::Transient(redact(&e.to_string(), key)))
+            .map_err(|e| AdapterError::Transient(secrets.scrub(&e.to_string())))
     }
 
     /// Close politely: a `CLOSE` frame, then the WebSocket close.
-    fn close(&self, socket: &mut Socket, key: &str) {
-        let _ = self.send(socket, &json!({ "action": CLOSE }), key); // best effort: the connection is ending either way
+    fn close(&self, socket: &mut Socket, secrets: &Secrets) {
+        let _ = self.send(socket, &json!({ "action": CLOSE }), secrets); // best effort: the connection is ending either way
         let _ = socket.close(None); // best effort: a socket that already dropped needs no close
     }
 
@@ -543,6 +814,37 @@ impl AblyAdapter {
             }
         }
     }
+
+    /// Renew the token in place (HS2-3FY66R, RTC8a): a new token from the REST API, sent in an
+    /// `AUTH` message on the open connection. A transient failure keeps the current token and
+    /// tries again halfway to its expiry, never sooner than a handshake's time; the service
+    /// ends the connection if the token lapses first.
+    fn renew(
+        &self,
+        run: &Session<'_>,
+        socket: &mut Socket,
+        live: &mut Live,
+    ) -> Result<(), AdapterError> {
+        let endpoint = Self::endpoint(run.context);
+        match self.request_token(endpoint, run.key, run.channels, &live.secrets) {
+            Ok(token) => {
+                live.secrets.add(token.value.expose());
+                let auth =
+                    json!({ "action": AUTH, "auth": { "accessToken": token.value.expose() } });
+                self.send(socket, &auth, &live.secrets)?;
+                live.renew_due = token.renew_at;
+                live.token = token;
+                Ok(())
+            }
+            Err(AdapterError::Transient(_)) => {
+                let now = Instant::now();
+                let left = live.expires_estimate().saturating_duration_since(now);
+                live.renew_due = now + (left / 2).max(self.timing.handshake);
+                Ok(())
+            }
+            Err(other) => Err(other),
+        }
+    }
 }
 
 /// The fixed inputs of one connection attempt.
@@ -554,51 +856,102 @@ struct Session<'a> {
     prior: Option<&'a Resume>,
 }
 
+/// What changes during one connection: its resume state, its token and what to scrub.
+struct Live {
+    state: Resume,
+    token: Token,
+    secrets: Secrets,
+    /// When to renew next: the token's own renewal time, or a retry after a failed renewal.
+    renew_due: Instant,
+    /// Set when the service refused the token itself, so it is not reused.
+    token_refused: bool,
+}
+
+impl Live {
+    fn note_refusal(&mut self, info: Option<&ErrorInfo>) {
+        if info.is_some_and(token_error) {
+            self.token_refused = true;
+        }
+    }
+
+    /// When the current token lapses, estimated from its renewal point: renewal is three
+    /// quarters of the way through its life, so expiry lies a third of the time to renewal on.
+    fn expires_estimate(&self) -> Instant {
+        let issued_to_renew = self.token.issued_to_renew();
+        self.token.renew_at + issued_to_renew / 3
+    }
+}
+
+impl Token {
+    /// The span from issue to renewal, recorded when the token was issued.
+    fn issued_to_renew(&self) -> Duration {
+        self.renew_at.saturating_duration_since(self.issued)
+    }
+}
+
+impl Resume {
+    /// Take what a `CONNECTED` frame says about the connection (RTN21: a later one replaces it).
+    fn adopt(&mut self, details: Option<ConnectionDetails>) {
+        let details = details.unwrap_or_default();
+        if details.connection_key.is_some() {
+            self.connection_key = details.connection_key;
+        }
+        if let Some(ttl) = details.connection_state_ttl.filter(|ms| *ms > 0) {
+            self.state_ttl = Duration::from_millis(ttl);
+        }
+        if let Some(idle) = details.max_idle_interval.filter(|ms| *ms > 0) {
+            self.max_idle = Duration::from_millis(idle);
+        }
+        self.last_activity = Instant::now();
+    }
+}
+
 impl AblyAdapter {
     /// One connection: connect (resuming when the prior state allows), attach every channel
-    /// from its last serial, then read until a stop or a failure. `state` tracks what a later
-    /// reconnect may resume.
+    /// from its last serial, then read until a stop or a failure, renewing the token on the
+    /// way. `live.state` tracks what a later reconnect may resume.
     fn session(
         &self,
         run: &Session<'_>,
-        state: &mut Resume,
+        live: &mut Live,
         emit: &mut dyn FnMut(Event),
         stop: &AtomicBool,
     ) -> Result<(), AdapterError> {
-        let key = run.key;
         let resume_key = run.prior.and_then(|p| p.connection_key.as_deref());
-        let mut socket = self.open(run.context, key, resume_key)?;
-        let Some(connected) = self.await_connected(&mut socket, key, stop)? else {
-            self.close(&mut socket, key);
+        let mut socket = self.open(
+            run.context,
+            live.token.value.expose(),
+            resume_key,
+            &live.secrets,
+        )?;
+        let Some(connected) = self.await_connected(&mut socket, live, stop)? else {
+            self.close(&mut socket, &live.secrets);
             return Ok(());
         };
-        let details = connected.connection_details.unwrap_or_default();
-        state.connection_key = details.connection_key;
-        if let Some(ttl) = details.connection_state_ttl.filter(|ms| *ms > 0) {
-            state.state_ttl = Duration::from_millis(ttl);
+        // A fresh connection's key replaces any earlier one; none means it cannot resume.
+        live.state.connection_key = None;
+        live.state.adopt(connected.connection_details);
+        if let Some(key) = live.state.connection_key.clone() {
+            live.secrets.add(&key);
         }
-        if let Some(idle) = details.max_idle_interval.filter(|ms| *ms > 0) {
-            state.max_idle = Duration::from_millis(idle);
-        }
-        state.last_activity = Instant::now();
         // RTN23a: a healthy connection is never silent longer than `maxIdleInterval` plus a
         // request timeout; the configured threshold caps it.
         let silence = self
             .timing
             .silence
-            .min(state.max_idle + self.timing.handshake);
+            .min(live.state.max_idle + self.timing.handshake);
         // Continuity is possible only if every channel goes back with a serial to resume from.
         let mut continuous = run.prior.is_some();
-        state
+        live.state
             .serials
             .retain(|channel, _| run.channels.contains(channel));
         for channel in run.channels {
             let mut attach = json!({ "action": ATTACH, "channel": channel });
-            match state.serials.get(channel) {
+            match live.state.serials.get(channel) {
                 Some(serial) => attach["channelSerial"] = json!(serial),
                 None => continuous = false,
             }
-            self.send(&mut socket, &attach, key)?;
+            self.send(&mut socket, &attach, &live.secrets)?;
         }
         let mut pending: Vec<&String> = run.channels.iter().collect();
         let deadline = Instant::now() + self.timing.handshake;
@@ -608,16 +961,19 @@ impl AblyAdapter {
         }
         loop {
             if stop.load(Ordering::SeqCst) {
-                self.close(&mut socket, key);
+                self.close(&mut socket, &live.secrets);
                 return Ok(());
             }
-            let Some(frame) = self.read(&mut socket, key)? else {
+            if Instant::now() >= live.renew_due {
+                self.renew(run, &mut socket, live)?;
+            }
+            let Some(frame) = self.read(&mut socket, &live.secrets)? else {
                 if !announced && Instant::now() >= deadline {
                     return Err(AdapterError::Transient(
                         "the channels were not attached in time".into(),
                     ));
                 }
-                if state.last_activity.elapsed() > silence {
+                if live.state.last_activity.elapsed() > silence {
                     return Err(AdapterError::Transient(format!(
                         "no traffic for {} ms",
                         silence.as_millis()
@@ -625,8 +981,8 @@ impl AblyAdapter {
                 }
                 continue;
             };
-            state.last_activity = Instant::now();
-            state.observe(&frame);
+            live.state.last_activity = Instant::now();
+            live.state.observe(&frame);
             match frame.action {
                 ATTACHED => {
                     let resumed = frame.flags & FLAG_RESUMED != 0;
@@ -649,6 +1005,15 @@ impl AblyAdapter {
                     }
                 }
                 MESSAGE => self.deliver(&frame, emit),
+                // RTN22: the service asks for a fresh token now.
+                AUTH => live.renew_due = Instant::now(),
+                // RTN24: the answer to an AUTH (or a service update) on the same connection.
+                CONNECTED => {
+                    live.state.adopt(frame.connection_details);
+                    if let Some(key) = live.state.connection_key.clone() {
+                        live.secrets.add(&key);
+                    }
+                }
                 HEARTBEAT => {}
                 ERROR | DETACHED | DISCONNECT_ED | CLOSED => {
                     let what = match (frame.action, &frame.channel) {
@@ -656,11 +1021,14 @@ impl AblyAdapter {
                         (ERROR, Some(channel)) => format!("channel '{channel}' failed"),
                         _ => "the service ended the connection".to_owned(),
                     };
+                    if frame.channel.is_none() {
+                        live.note_refusal(frame.error.as_ref());
+                    }
                     if matches!(frame.action, ERROR | CLOSED) && frame.channel.is_none() {
                         // A connection-level ERROR or CLOSED ends the connection's state.
-                        state.connection_key = None;
+                        live.state.connection_key = None;
                     }
-                    return Err(Self::failure(frame.error.as_ref(), &what, key));
+                    return Err(Self::failure(frame.error.as_ref(), &what, &live.secrets));
                 }
                 _ => {}
             }
@@ -704,49 +1072,66 @@ impl ChangeAdapter for AblyAdapter {
         emit: &mut dyn FnMut(Event),
         stop: &AtomicBool,
     ) -> Result<(), AdapterError> {
-        let key = context
-            .credential
-            .as_ref()
-            .map(hotsheet_sync::secret::SecretString::expose)
-            .ok_or_else(|| {
-                AdapterError::Config("no credential is stored for this connection".into())
-            })?;
+        let key = Self::key(context)?;
+        let mut secrets = Secrets::of_key(key);
+        let token = self.token_for(context, key, channels, &secrets)?;
+        secrets.add(token.value.expose());
         let print = fingerprint(Self::endpoint(context), key);
         let prior = self
             .resume
             .lock_or_recover()
             .remove(&context.connection)
             .filter(|state| state.usable(&print));
-        let mut state = prior.clone().unwrap_or_else(|| Resume::fresh(print));
+        if let Some(resume_key) = prior.as_ref().and_then(|p| p.connection_key.as_deref()) {
+            secrets.add(resume_key);
+        }
         let session = Session {
             context,
             key,
             channels,
             prior: prior.as_ref(),
         };
-        let result = self.session(&session, &mut state, emit, stop);
+        let mut live = Live {
+            state: prior.clone().unwrap_or_else(|| Resume::fresh(print)),
+            renew_due: token.renew_at,
+            token,
+            secrets,
+            token_refused: false,
+        };
+        let result = self.session(&session, &mut live, emit, stop);
         // Only a connection that dropped may resume. A stop closes it on purpose, and a refused
         // credential or configuration starts afresh once it changes.
-        if matches!(result, Err(AdapterError::Transient(_))) && state.connection_key.is_some() {
+        if matches!(result, Err(AdapterError::Transient(_))) && live.state.connection_key.is_some()
+        {
             self.resume
                 .lock_or_recover()
-                .insert(context.connection.clone(), state);
+                .insert(context.connection.clone(), live.state);
+        }
+        // A token the service still accepts serves the next connection; a refused one does not.
+        if !live.token_refused && !matches!(result, Err(AdapterError::Auth(_))) {
+            self.tokens
+                .lock_or_recover()
+                .insert(context.connection.clone(), live.token);
         }
         result
     }
 
     fn test(&self, context: &ConnectionContext) -> Result<(), AdapterError> {
-        let key = context
-            .credential
-            .as_ref()
-            .map(hotsheet_sync::secret::SecretString::expose)
-            .ok_or_else(|| {
-                AdapterError::Config("no credential is stored for this connection".into())
-            })?;
-        let mut socket = self.open(context, key, None)?;
+        let key = Self::key(context)?;
+        let mut secrets = Secrets::of_key(key);
+        let token = self.request_token(Self::endpoint(context), key, &[], &secrets)?;
+        secrets.add(token.value.expose());
+        let mut socket = self.open(context, token.value.expose(), None, &secrets)?;
         let never = AtomicBool::new(false);
-        self.await_connected(&mut socket, key, &never)?;
-        self.close(&mut socket, key);
+        let mut live = Live {
+            state: Resume::fresh([0; 32]),
+            renew_due: token.renew_at,
+            token,
+            secrets,
+            token_refused: false,
+        };
+        self.await_connected(&mut socket, &mut live, &never)?;
+        self.close(&mut socket, &live.secrets);
         Ok(())
     }
 }

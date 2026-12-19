@@ -182,8 +182,32 @@ to GitHub and Ably only: Hot Sheet never stores them, and the subscribe key neve
 
 **The connection.** Blocking `tungstenite` over `wss` uses the shared `aws-lc-rs` TLS provider
 from `hotsheet_http::crypto_provider()` (HS2-C51KNF) and the bundled web PKI roots.
-The connection uses JSON protocol version 2 with heartbeats. The key goes in the connect URL's
-`key` parameter once, over TLS, and every error message has it stripped. The adapter waits for
+The connection uses JSON protocol version 2 with heartbeats.
+
+**Token authentication (HS2-3FY66R).** The API key never travels in a URL, where a proxy or
+service log could keep it. Before each connection the adapter asks Ably's REST API for a token:
+`POST /keys/<key name>/requestToken` on the endpoint's own domain (`https://` beside `wss://`, or
+`http://` beside a loopback `ws://` in development). The key goes only in that request's
+`Authorization: Basic` header, and redirects are refused. The request asks for subscribe on
+exactly the bound channels (a `connection test`, which binds none, inherits the key's own
+capability) and a 30-minute `ttl`. The connect URL carries `accessToken`. A reconnect inside
+the token's life reuses it; a changed key, endpoint or channel set asks for a new one.
+
+- **Renewal.** At three quarters of the lifetime the service granted (measured from the token's
+  `issued` to its `expires`, so clock skew does not matter), the adapter asks for a new token and
+  sends it in an `AUTH` message on the open connection. It sends nothing else on a schedule. When the service
+  sends `AUTH` itself, the adapter renews at once. A `CONNECTED` that follows updates the
+  connection details. A renewal that fails transiently keeps the current token and tries again
+  halfway to its expiry, never sooner than the 15 s handshake bound.
+- **A lapsed or refused token.** A token error (codes 40140–40149, 40142 when the token
+  expired) on `ERROR` or `DISCONNECTED` is transient. The token is dropped, and the hub's
+  reconnect asks for a new one and resumes. A refused token request (HTTP 401 or 403, or an
+  authorization code) is an auth failure. A server error, an unreachable REST API or an answer
+  without a usable token is transient.
+- **Scrubbing.** Every error message has the key, its secret half, each token and the resume key
+  stripped, in plain and percent-encoded form.
+
+The adapter waits for
 `CONNECTED`, sends `ATTACH` for each channel, announces the connection once every channel is
 `ATTACHED`, then reads `MESSAGE` frames.
 
@@ -227,8 +251,10 @@ message is the stronger setup; the adapter accepts such a message as long as it 
 `after` and `repository`.
 
 **Verification.** `crates/hotsheet-notify/tests/ably.rs` runs the adapter and the hub against a
-scripted fake Ably Realtime server (a WebSocket server on loopback that speaks CONNECTED with
-`connectionDetails`, ATTACH and ATTACHED with `channelSerial` and the `RESUMED` flag, MESSAGE,
+scripted fake Ably service on loopback. It answers `requestToken` with TTL-bound tokens or a
+scripted refusal, refuses a connect whose token it never issued, answers `AUTH` and ends a
+connection whose token lapsed with `DISCONNECTED` 40142 (HS2-3FY66R). Its WebSocket side speaks
+CONNECTED with `connectionDetails`, ATTACH and ATTACHED with `channelSerial` and the `RESUMED` flag, MESSAGE,
 HEARTBEAT, ERROR, DISCONNECTED and DETACHED, honours `resume`, replays a channel from a serial,
 refuses handshakes, and drops sockets). It pins resumption with replay, every gap case, and that an
 idle connection sends no frame on a timer. The live service, the real TLS handshake and the

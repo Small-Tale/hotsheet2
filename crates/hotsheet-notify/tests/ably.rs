@@ -8,9 +8,14 @@
 //! published `MESSAGE` and `ATTACHED` carries the channel's `channelSerial`, and an `ATTACH`
 //! with a known serial is answered with the `RESUMED` flag and a replay of what was published
 //! after it, when the script grants continuity.
+//!
+//! HS2-3FY66R: the fake also answers Ably's REST `POST /keys/<name>/requestToken` on the same
+//! port, issues tokens that expire after the requested `ttl`, refuses a connect whose token it
+//! never issued, answers an `AUTH` frame with `CONNECTED`, and ends a connection whose token
+//! lapsed with `DISCONNECTED` 40142, as the service does.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::io::ErrorKind;
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -67,8 +72,29 @@ struct Script {
     away: Vec<(&'static str, &'static str, Value)>,
 }
 
+/// The fake's answer to one token request.
+enum TokenReply {
+    /// Issue a token for the requested `ttl`.
+    Grant,
+    /// Answer with this status and JSON body.
+    Status(u16, Value),
+}
+
+/// A token the fake issued, and when it lapses.
+struct Issued {
+    token: hotsheet_sync::secret::SecretString,
+    expires: Instant,
+}
+
 #[derive(Default)]
 struct Server {
+    /// Every token request: (path, `Authorization` header, JSON body).
+    token_requests: Mutex<Vec<(String, String, Value)>>,
+    /// Answers for the next token requests, in order; a grant once they run out.
+    token_replies: Mutex<VecDeque<TokenReply>>,
+    issued: Mutex<Vec<Issued>>,
+    /// The token of every `AUTH` frame the client sent.
+    auths: Mutex<Vec<String>>,
     scripts: Mutex<VecDeque<Script>>,
     queries: Mutex<Vec<String>>,
     attached: Mutex<Vec<Vec<String>>>,
@@ -83,6 +109,19 @@ struct Server {
 }
 
 impl Server {
+    /// Whether `token` was issued here and has not lapsed; `None` when it was never issued.
+    fn token_fresh(&self, token: &str) -> Option<bool> {
+        let issued = self.issued.lock().unwrap();
+        issued
+            .iter()
+            .find(|i| i.token.expose() == token)
+            .map(|i| Instant::now() < i.expires)
+    }
+
+    fn token_requests(&self) -> Vec<(String, String, Value)> {
+        self.token_requests.lock().unwrap().clone()
+    }
+
     /// Log a message on `channel` with the next serial, returning the MESSAGE frame.
     fn publish(&self, channel: &str, id: &str, data: Value) -> Value {
         let mut log = self.log.lock().unwrap();
@@ -181,6 +220,10 @@ fn push(name: &str, reference: &str, tip: &str) -> Value {
     reason = "tungstenite's handshake callback fixes its Err type (HS2-BWJWWX)"
 )]
 fn serve(server: &Server, stream: TcpStream) {
+    if is_token_request(&stream) {
+        serve_token(server, stream);
+        return;
+    }
     server.connections.fetch_add(1, Ordering::SeqCst);
     let script = server
         .scripts
@@ -189,12 +232,14 @@ fn serve(server: &Server, stream: TcpStream) {
         .pop_front()
         .unwrap_or_default();
     let refuse = script.refuse;
+    let token = std::cell::RefCell::new(String::new());
     let callback = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
-        server
-            .queries
-            .lock()
-            .unwrap()
-            .push(request.uri().query().unwrap_or_default().to_owned());
+        let query = request.uri().query().unwrap_or_default().to_owned();
+        server.queries.lock().unwrap().push(query.clone());
+        *token.borrow_mut() = query_param(&query, "accessToken");
+        // A token the fake never issued is refused like a bad credential.
+        let refuse =
+            refuse.or_else(|| server.token_fresh(&token.borrow()).is_none().then_some(401));
         match refuse {
             Some(status) => Err(tungstenite::http::Response::builder()
                 .status(status)
@@ -206,6 +251,12 @@ fn serve(server: &Server, stream: TcpStream) {
     let Ok(mut ws) = accept_hdr(stream, callback) else {
         return;
     };
+    let mut current = token.into_inner();
+    let lapsed = json!({ "action": 6, "error": { "code": 40142, "statusCode": 401, "message": "Token expired" } });
+    if server.token_fresh(&current) == Some(false) {
+        let _ = ws.send(Message::text(lapsed.to_string()));
+        return;
+    }
     if script.silent {
         std::thread::sleep(Duration::from_secs(5));
         return;
@@ -255,6 +306,21 @@ fn serve(server: &Server, stream: TcpStream) {
                         server.closed_by_client.fetch_add(1, Ordering::SeqCst);
                         return;
                     }
+                    Some(17) => {
+                        let renewed = value["auth"]["accessToken"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned();
+                        server.auths.lock().unwrap().push(renewed.clone());
+                        if server.token_fresh(&renewed) == Some(true) {
+                            current = renewed;
+                            let _ = ws.send(Message::text(connected.to_string()));
+                        } else {
+                            let refused = json!({ "action": 9, "error": { "code": 40101, "statusCode": 401, "message": "Invalid token" } });
+                            let _ = ws.send(Message::text(refused.to_string()));
+                            return;
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -266,6 +332,11 @@ fn serve(server: &Server, stream: TcpStream) {
             Err(tungstenite::Error::Io(e))
                 if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
             {
+                // The service ends a connection whose token lapsed without renewal.
+                if server.token_fresh(&current) == Some(false) {
+                    let _ = ws.send(Message::text(lapsed.to_string()));
+                    return;
+                }
                 if channels.is_empty() {
                     continue;
                 }
@@ -289,10 +360,105 @@ fn serve(server: &Server, stream: TcpStream) {
     }
 }
 
+/// Whether the connection is a REST token request rather than a WebSocket upgrade.
+fn is_token_request(stream: &TcpStream) -> bool {
+    let mut head = [0u8; 11];
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match stream.peek(&mut head) {
+            Ok(n) if n >= head.len() => return &head == b"POST /keys/",
+            Ok(0) | Err(_) => return false,
+            Ok(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(1)),
+            Ok(_) => return false,
+        }
+    }
+}
+
+fn query_param(query: &str, name: &str) -> String {
+    query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+        .map(|value| {
+            percent_encoding::percent_decode_str(value)
+                .decode_utf8_lossy()
+                .into_owned()
+        })
+        .unwrap_or_default()
+}
+
+/// Answer one `POST /keys/<name>/requestToken` as Ably's REST API does: `TokenDetails`, or the
+/// scripted status and error body.
+fn serve_token(server: &Server, stream: TcpStream) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
+    let (mut authorization, mut length) = (String::new(), 0usize);
+    loop {
+        let mut header = String::new();
+        reader.read_line(&mut header).unwrap();
+        let header = header.trim_end();
+        if header.is_empty() {
+            break;
+        }
+        let (name, value) = header.split_once(':').unwrap();
+        match name.to_ascii_lowercase().as_str() {
+            "authorization" => authorization = value.trim().to_owned(),
+            "content-length" => length = value.trim().parse().unwrap(),
+            _ => {}
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    let params: Value = serde_json::from_slice(&body).unwrap();
+    let ttl = params["ttl"].as_u64().unwrap();
+    server
+        .token_requests
+        .lock()
+        .unwrap()
+        .push((path, authorization, params));
+    let reply = server
+        .token_replies
+        .lock()
+        .unwrap()
+        .pop_front()
+        .unwrap_or(TokenReply::Grant);
+    let (status, answer) = match reply {
+        TokenReply::Grant => {
+            let mut issued = server.issued.lock().unwrap();
+            let token = format!("synthetic-token-{}", issued.len() + 1);
+            issued.push(Issued {
+                token: token.clone().into(),
+                expires: Instant::now() + Duration::from_millis(ttl),
+            });
+            let now = u64::try_from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis(),
+            )
+            .unwrap();
+            (
+                201,
+                json!({ "token": token, "keyName": "appid.keyid", "issued": now, "expires": now + ttl }),
+            )
+        }
+        TokenReply::Status(status, body) => (status, body),
+    };
+    let text = answer.to_string();
+    let mut stream = stream;
+    let _ = write!(
+        stream,
+        "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+        text.len()
+    );
+}
+
 const FAST: Timing = Timing {
     tick: Duration::from_millis(20),
     handshake: Duration::from_secs(5),
     silence: Duration::from_millis(600),
+    token_ttl: Duration::from_secs(600),
 };
 
 fn adapter() -> AblyAdapter {
@@ -584,8 +750,8 @@ fn hs2_bwjwwx_a_refused_handshake_connect_error_or_denied_channel_is_an_auth_fai
                 .lock()
                 .unwrap()
                 .iter()
-                .all(|q| q.contains("key=")),
-            "the key travels in the connect query only"
+                .all(|q| q.contains("accessToken=synthetic%2Dtoken%2D") && !q.contains("key=")),
+            "a connect carries a token, never the key (HS2-3FY66R)"
         );
     }
 }
@@ -1236,6 +1402,7 @@ fn hs2_bwjwwx_silence_follows_the_services_max_idle_interval() {
         tick: Duration::from_millis(20),
         handshake: Duration::from_millis(300),
         silence: Duration::from_secs(30),
+        token_ttl: Duration::from_secs(600),
     });
     let started = Instant::now();
     let (_, result) = collect(&fake, &adapter, &["code"], |_| false);
@@ -1374,5 +1541,317 @@ fn hs2_bwjwwx_the_hub_skips_the_recheck_after_a_resumed_reconnect_and_delivers_t
             .any(|h| matches!(h, Health::Reconnecting { .. })),
         "{health:?}"
     );
+    hub.shutdown();
+}
+
+// ---- HS2-3FY66R: token authentication ------------------------------------------------
+
+/// No message, event or connect URL may carry the key, its secret half or a token.
+fn assert_no_secret(text: &str) {
+    for secret in [KEY, "synthetic-secret-half", "synthetic-token-"] {
+        assert!(!text.contains(secret), "{secret} leaked: {text}");
+    }
+}
+
+fn basic(key: &str) -> String {
+    use base64::Engine;
+    format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(key)
+    )
+}
+
+#[test]
+fn hs2_3fy66r_connects_with_a_subscribe_only_token_and_never_puts_the_key_in_a_url() {
+    let fake = Fake::start(vec![Script::default()]);
+    let (events, result) = collect(&fake, &adapter(), &["code", "tickets"], |e| {
+        !connected_events(e).is_empty()
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(connected_events(&events), vec![false]);
+    let requests = fake.server.token_requests();
+    assert_eq!(requests.len(), 1, "one token per connection");
+    let (path, authorization, params) = &requests[0];
+    assert_eq!(path, "/keys/appid.keyid/requestToken");
+    assert_eq!(
+        authorization,
+        &basic(KEY),
+        "the key travels only in the header"
+    );
+    assert_eq!(params["keyName"], "appid.keyid");
+    assert_eq!(params["ttl"], 600_000);
+    let capability: Value = serde_json::from_str(params["capability"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        capability,
+        json!({ "code": ["subscribe"], "tickets": ["subscribe"] }),
+        "subscribe on exactly the bound channels"
+    );
+    let queries = queries(&fake);
+    assert_eq!(queries.len(), 1);
+    assert!(
+        queries[0].contains("accessToken=synthetic%2Dtoken%2D1"),
+        "{}",
+        queries[0]
+    );
+    assert!(!queries[0].contains("key="), "{}", queries[0]);
+    assert!(
+        !queries[0].contains("synthetic-secret-half"),
+        "{}",
+        queries[0]
+    );
+}
+
+#[test]
+fn hs2_3fy66r_a_reconnect_inside_the_tokens_life_reuses_it_and_a_new_channel_set_does_not() {
+    let fake = Fake::start(vec![
+        Script::default(),
+        Script::default(),
+        Script::default(),
+    ]);
+    let ably = adapter();
+    let once =
+        |channels: &[&str]| collect(&fake, &ably, channels, |e| !connected_events(e).is_empty()).1;
+    assert_eq!(once(&["code"]), Ok(()));
+    assert_eq!(once(&["code"]), Ok(()));
+    assert_eq!(
+        fake.server.token_requests().len(),
+        1,
+        "the fresh token served both"
+    );
+    assert_eq!(once(&["code", "tickets"]), Ok(()));
+    assert_eq!(
+        fake.server.token_requests().len(),
+        2,
+        "a token is scoped to its channels"
+    );
+}
+
+#[test]
+fn hs2_3fy66r_renews_the_token_in_place_before_it_expires() {
+    let fake = Fake::start(vec![Script {
+        connected: connected("key1", 120_000, 15_000),
+        ..Script::default()
+    }]);
+    let ably = AblyAdapter::with_timing(Timing {
+        silence: Duration::from_secs(30),
+        token_ttl: Duration::from_millis(400),
+        ..FAST
+    });
+    let server = Arc::clone(&fake.server);
+    let (events, result) = collect(&fake, &ably, &["code"], move |_| {
+        server.auths.lock().unwrap().len() >= 2
+    });
+    assert_eq!(result, Ok(()), "renewal never drops the connection");
+    assert_eq!(connected_events(&events), vec![false], "announced once");
+    assert_eq!(fake.connections(), 1, "one connection throughout");
+    assert_eq!(
+        fake.server.auths.lock().unwrap()[..2],
+        [
+            "synthetic-token-2".to_owned(),
+            "synthetic-token-3".to_owned()
+        ],
+        "each AUTH carries the newest token"
+    );
+    let requests = fake.server.token_requests();
+    assert!(requests.len() >= 3);
+    assert!(requests.iter().all(|(_, auth, _)| auth == &basic(KEY)));
+}
+
+#[test]
+fn hs2_3fy66r_a_service_auth_request_renews_at_once() {
+    let fake = Fake::start(vec![Script {
+        steps: vec![Step::Frame(json!({ "action": 17 }))],
+        ..Script::default()
+    }]);
+    let server = Arc::clone(&fake.server);
+    let (_, result) = collect(&fake, &adapter(), &["code"], move |_| {
+        !server.auths.lock().unwrap().is_empty()
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(fake.server.token_requests().len(), 2);
+    assert_eq!(fake.server.auths.lock().unwrap()[0], "synthetic-token-2");
+    assert_eq!(fake.connections(), 1);
+}
+
+#[test]
+fn hs2_3fy66r_a_token_that_lapses_mid_connection_reconnects_with_a_new_token_and_resumes() {
+    let fake = Fake::start(vec![
+        Script {
+            connected: connected("key1", 120_000, 15_000),
+            continuity: true,
+            steps: vec![Step::Publish("code", "m1", push_text("acme/app", TIP_A))],
+            ..Script::default()
+        },
+        reconnect(true),
+    ]);
+    // The first token is granted; every renewal fails, so it lapses on the open connection.
+    {
+        let mut replies = fake.server.token_replies.lock().unwrap();
+        replies.push_back(TokenReply::Grant);
+        for _ in 0..50 {
+            replies.push_back(TokenReply::Status(
+                503,
+                json!({ "error": { "code": 50003, "statusCode": 503, "message": "busy" } }),
+            ));
+        }
+    }
+    let ably = AblyAdapter::with_timing(Timing {
+        silence: Duration::from_secs(30),
+        token_ttl: Duration::from_millis(500),
+        ..FAST
+    });
+    let (events, result) = collect(&fake, &ably, &["code"], |_| false);
+    let Err(AdapterError::Transient(message)) = result else {
+        panic!("a lapsed token is transient: {result:?}");
+    };
+    assert!(message.contains("40142"), "{message}");
+    assert_no_secret(&message);
+    assert_eq!(hints(&events).len(), 1);
+    assert!(fake.server.token_requests().len() >= 2, "it tried to renew");
+
+    // The next connection asks for a new token and resumes where the lapsed one stopped.
+    fake.server.token_replies.lock().unwrap().clear();
+    let (events, result) = collect(&fake, &ably, &["code"], |e| !connected_events(e).is_empty());
+    assert_eq!(result, Ok(()));
+    assert_eq!(connected_events(&events), vec![true], "resumed");
+    let queries = queries(&fake);
+    assert!(queries[1].contains("resume=key1"), "{}", queries[1]);
+    assert!(
+        queries[1].contains("accessToken=synthetic%2Dtoken%2D2"),
+        "a fresh token: {}",
+        queries[1]
+    );
+}
+
+#[test]
+fn hs2_3fy66r_a_refused_token_request_is_an_auth_failure_and_a_failed_one_is_transient() {
+    let cases = [
+        (
+            TokenReply::Status(
+                401,
+                json!({ "error": { "code": 40101, "statusCode": 401,
+                    "message": "Invalid key appid.keyid:synthetic-secret-half" } }),
+            ),
+            "auth",
+        ),
+        (TokenReply::Status(403, json!({})), "auth"),
+        (
+            TokenReply::Status(
+                400,
+                json!({ "error": { "code": 40160, "statusCode": 401, "message": "capability" } }),
+            ),
+            "auth",
+        ),
+        (
+            TokenReply::Status(500, json!({ "error": { "code": 50000 } })),
+            "transient",
+        ),
+        (TokenReply::Status(201, json!({ "token": "" })), "transient"),
+        (
+            TokenReply::Status(200, json!({ "token": "has space" })),
+            "transient",
+        ),
+    ];
+    for (reply, kind) in cases {
+        let fake = Fake::start(vec![Script::default()]);
+        fake.server.token_replies.lock().unwrap().push_back(reply);
+        let (events, result) = collect(&fake, &adapter(), &["code"], |_| false);
+        assert!(events.is_empty());
+        let message = match (&result, kind) {
+            (Err(AdapterError::Auth(m)), "auth")
+            | (Err(AdapterError::Transient(m)), "transient") => m,
+            _ => panic!("{kind}: {result:?}"),
+        };
+        assert_no_secret(message);
+        assert_eq!(fake.connections(), 0, "no connect without a token");
+    }
+}
+
+#[test]
+fn hs2_3fy66r_a_connection_test_asks_for_a_token_with_the_keys_own_capability() {
+    let fake = Fake::start(vec![Script::default()]);
+    assert_eq!(adapter().test(&fake.context(Some(KEY))), Ok(()));
+    let requests = fake.server.token_requests();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        requests[0].2.get("capability").is_none(),
+        "no channels to name"
+    );
+    assert!(queries(&fake)[0].contains("accessToken="));
+    for key in ["no-colon", ":secret", "name:", "name:has space"] {
+        assert!(matches!(
+            adapter().test(&fake.context(Some(key))),
+            Err(AdapterError::Config(_))
+        ));
+    }
+    assert_eq!(
+        fake.server.token_requests().len(),
+        1,
+        "a malformed key is never sent"
+    );
+}
+
+#[test]
+fn hs2_3fy66r_a_refused_token_request_through_the_hub_stops_without_a_retry_loop() {
+    let fake = Fake::start(vec![Script::default()]);
+    fake.server
+        .token_replies
+        .lock()
+        .unwrap()
+        .push_back(TokenReply::Status(401, json!({})));
+    let home = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(Memory::default());
+    let recorder = Arc::new(Recorder::default());
+    let adapters: Vec<Arc<dyn ChangeAdapter>> = vec![Arc::new(adapter())];
+    let wf = Workflow {
+        home: home.path(),
+        adapters: &adapters,
+        secrets: secrets.as_ref(),
+    };
+    wf.add_connection(
+        "shared",
+        "ably",
+        [("endpoint".to_owned(), fake.endpoint.clone())].into(),
+    )
+    .unwrap();
+    wf.set_secret("shared", Some(KEY)).unwrap();
+    wf.bind(
+        "checkout:code",
+        "shared",
+        "ch",
+        RepoIdentity {
+            id: None,
+            full_name: Some("acme/app".into()),
+        },
+        vec![],
+    )
+    .unwrap();
+    let hub = Hub::start(
+        home.path().to_path_buf(),
+        adapters.clone(),
+        secrets.clone(),
+        recorder.clone(),
+        Backoff {
+            start: Duration::from_millis(20),
+            cap: Duration::from_millis(50),
+        },
+        Duration::ZERO,
+        Arc::new(|| 0),
+    );
+    hub.reload().unwrap();
+    wait_for("auth failure", || {
+        matches!(hub.health().get("shared"), Some(Health::AuthFailed { .. }))
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        fake.server.token_requests().len(),
+        1,
+        "a refused key is not retried"
+    );
+    assert_eq!(fake.connections(), 0);
+    let Some(Health::AuthFailed { error }) = hub.health().get("shared").cloned() else {
+        unreachable!()
+    };
+    assert_no_secret(&error);
     hub.shutdown();
 }
