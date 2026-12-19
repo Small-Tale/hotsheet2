@@ -102,6 +102,15 @@ test('HS2-VXGJTD Settings › Claim backends adds, binds, tests, refuses and rem
     await expect(dialog.getByRole('alert')).toContainText('An ID is');
     expect((await scope('project'))?.configurations).toEqual([]);
     await dialog.getByRole('textbox', { name: 'ID' }).fill('team');
+    // HS2-NYXQ3Y: When Unreachable is offered for Git Ref and External Plugin only.
+    const unreachable = dialog.getByRole('combobox', { name: 'When Unreachable', exact: true });
+    await expect(unreachable).toHaveCount(0);
+    await pick(page, dialog, 'Kind', 'External Plugin');
+    await expect(unreachable).toBeVisible();
+    await pick(page, dialog, 'When Unreachable', 'Take Provisional Claims');
+    await shot('add-dialog-external-1440');
+    await pick(page, dialog, 'Kind', 'Upstash Redis');
+    await expect(unreachable).toHaveCount(0);
     await pick(page, dialog, 'Kind', 'Git Ref');
     // Changing Kind keeps the typed ID and shows the kind's own settings.
     await expect(dialog.getByRole('textbox', { name: 'ID' })).toHaveValue('team');

@@ -54,6 +54,19 @@ impl LocalBackend {
         Self::new(root, Arc::new(SystemClock), keys)
     }
 
+    /// The advisory fallback a remote configuration with the `provisional` offline policy
+    /// grants from while its remote cannot be reached (`docs/36` §36.7):
+    /// `<home>/resource-claims/provisional/<configuration>`, with its own key. Git-ref
+    /// (HS2-1SXBK9) and external plugins (HS2-NYXQ3Y) share it.
+    pub fn provisional(home: &Path, configuration: &str) -> Self {
+        let root = home
+            .join(LOCAL_ROOT_DIR)
+            .join("provisional")
+            .join(configuration);
+        let keys = Arc::new(FileKeyProvider::new(root.join("key")));
+        Self::new(root, Arc::new(SystemClock), keys)
+    }
+
     /// A backend with an injected clock and key source.
     pub fn new(root: PathBuf, clock: Arc<dyn Clock>, keys: Arc<dyn KeyProvider>) -> Self {
         Self {

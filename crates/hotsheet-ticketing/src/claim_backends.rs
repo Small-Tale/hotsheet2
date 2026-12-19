@@ -132,9 +132,11 @@ impl BackendKind {
         }
     }
 
-    /// Whether this kind can ever be unreachable.
-    pub fn is_remote(self) -> bool {
-        matches!(self, Self::GitRef)
+    /// Whether a configuration of this kind may take the `provisional` offline policy
+    /// (`docs/36` §36.7): Git-ref (HS2-1SXBK9) and external plugins (HS2-NYXQ3Y). The
+    /// local backend is never offline; Upstash Redis fails closed.
+    pub fn takes_provisional(self) -> bool {
+        matches!(self, Self::GitRef | Self::External)
     }
 }
 
@@ -199,9 +201,9 @@ impl BackendConfiguration {
         if let Some(account) = &self.credential {
             validate_credential(account)?;
         }
-        if !self.kind.is_remote() && self.offline == OfflinePolicy::Provisional {
+        if !self.kind.takes_provisional() && self.offline == OfflinePolicy::Provisional {
             return Err(RegistryError::Invalid(
-                if matches!(self.kind, BackendKind::External | BackendKind::UpstashRedis) {
+                if self.kind == BackendKind::UpstashRedis {
                     format!(
                         "a {} backend fails closed while it is unreachable; a provisional policy is not supported for it",
                         self.kind.as_str()

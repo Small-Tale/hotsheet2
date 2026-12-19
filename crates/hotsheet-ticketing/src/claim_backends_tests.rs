@@ -172,6 +172,21 @@ fn hs2_jjwesd_settings_refuse_secrets_and_unknown_keys() {
     let mut provisional_local = BackendConfiguration::new("box", BackendKind::Local).unwrap();
     provisional_local.offline = OfflinePolicy::Provisional;
     assert_eq!(provisional_local.validate().unwrap_err().code(), "invalid");
+    // HS2-NYXQ3Y: an external plugin may take provisional claims; Upstash fails closed.
+    let mut provisional_plugin = BackendConfiguration::new("vault", BackendKind::External).unwrap();
+    provisional_plugin
+        .settings
+        .insert("plugin".into(), "vault".into());
+    provisional_plugin.offline = OfflinePolicy::Provisional;
+    provisional_plugin.validate().unwrap();
+    let mut provisional_upstash =
+        BackendConfiguration::new("cache", BackendKind::UpstashRedis).unwrap();
+    provisional_upstash
+        .settings
+        .insert("url".into(), "https://example-db.upstash.io".into());
+    provisional_upstash.offline = OfflinePolicy::Provisional;
+    let refused = provisional_upstash.validate().unwrap_err().to_string();
+    assert!(refused.contains("fails closed"), "{refused}");
 
     assert!(BackendConfiguration::new("Bad Id", BackendKind::Local).is_err());
     assert!(validate_source("store:01ARZ3NDEKTSV4RRFFQ69G5FAV").is_ok());

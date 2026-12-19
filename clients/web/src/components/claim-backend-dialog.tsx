@@ -13,6 +13,7 @@ import {
   CLAIM_BACKEND_KINDS,
   CLAIM_BACKEND_SETTING_FIELDS,
   claimBackendChoices,
+  claimBackendTakesProvisional,
 } from '../claim-backends-model';
 import type { ClaimBackendList } from '../claim-backends-response-schema';
 import type { ClaimBackendDialogState } from '../features/claim-backend-settings';
@@ -142,7 +143,7 @@ export function ClaimBackendDialog({ state, list, compact = false }: ClaimBacken
                   { value: 'keyed', label: 'Keep a Key on This Machine' },
                 ]}
               />
-              {draft.kind === 'git-ref' && (
+              {claimBackendTakesProvisional(draft.kind) && (
                 <Select
                   name="claim-backend-offline"
                   label="When Unreachable"

@@ -21,8 +21,8 @@ use hotsheet_resource_claims::external::{
     self, ExternalBackend, LiveRunner, PluginManifest, SharedSecrets, approve, load_all,
 };
 use hotsheet_resource_claims::{
-    AcquireRequest, ClaimBackend, ClaimError, Namespace, OfflinePolicy, ResourceRef, WaitCancel,
-    WaitMechanism, WaitOutcome, resolve,
+    AcquireRequest, ClaimBackend, ClaimError, Guarantee, Namespace, OfflinePolicy, ResourceRef,
+    WaitCancel, WaitMechanism, WaitOutcome, resolve,
 };
 use hotsheet_ticketing::FileLock;
 use hotsheet_ticketing::claim_backends::{BackendConfiguration, BackendKind};
@@ -93,6 +93,11 @@ fn fake_plugin_main() {
 
     let mode = std::fs::read_to_string(state_dir.join("mode")).unwrap_or_default();
     match mode.trim() {
+        // HS2-NYXQ3Y: the plugin runs and answers that its own store cannot be reached.
+        "offline" => {
+            println!("\n{}", err("backend_unreachable", "synthetic store down"));
+            return;
+        }
         "crash" => std::process::exit(3),
         "garbage" => {
             println!("\nthis is not a result");
@@ -422,6 +427,19 @@ impl Plugin {
     fn approved_backend(&self, id: &str) -> Arc<dyn ClaimBackend> {
         approve(&self.home, id, &self.plugin_dir).unwrap();
         self.backend(id).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// HS2-NYXQ3Y: an approved backend whose configuration takes provisional claims.
+    fn provisional_backend(&self, id: &str) -> Arc<dyn ClaimBackend> {
+        approve(&self.home, id, &self.plugin_dir).unwrap();
+        let mut configuration = self.configuration(id);
+        configuration.offline = OfflinePolicy::Provisional;
+        external::backend_with(
+            &self.home,
+            &configuration,
+            SharedSecrets(Arc::new(MemorySecrets::default())),
+        )
+        .unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// The backend over an empty synthetic credential store (the native one is denied).
@@ -1418,4 +1436,226 @@ fn hs2_vpzgjk_a_store_bound_to_an_external_plugin_claims_through_it() {
     for op in ["acquire", "renew", "release"] {
         assert!(ops_run.iter().any(|o| o == op), "{op}: {ops_run:?}");
     }
+}
+
+// ---- HS2-NYXQ3Y: provisional offline claims --------------------------------------------
+
+fn provisional_dir(plugin: &Plugin) -> PathBuf {
+    plugin
+        .home
+        .join("resource-claims")
+        .join("provisional")
+        .join("fake")
+}
+
+/// While the plugin answers `backend_unreachable`, a provisional configuration grants,
+/// reads, refuses and renews advisory claims locally; once it answers again, the first
+/// renew promotes the claim to the plugin under the same claim id and token.
+#[test]
+fn hs2_nyxq3y_an_offline_plugin_grants_advisory_claims_that_promote_on_reconnect() {
+    let plugin = install_with("fake", "none", 20, false);
+    let backend = plugin.provisional_backend("fake");
+    let vm = target("vms/nyx-promote");
+    plugin.mode("offline");
+    let grant = backend.acquire(&vm, &lease(60)).unwrap();
+    assert_eq!(grant.claim.guarantee, Guarantee::AdvisoryOnly);
+    assert!(provisional_dir(&plugin).is_dir());
+    let seen = backend.get(&vm).unwrap().unwrap();
+    assert_eq!(seen.claim_id, grant.claim.claim_id);
+    assert_eq!(seen.guarantee, Guarantee::AdvisoryOnly);
+    let ClaimError::HeldBy { holder } = backend.acquire(&vm, &lease(60)).unwrap_err() else {
+        panic!("a second offline acquire is refused by the advisory holder");
+    };
+    assert_eq!(holder.claim_id, grant.claim.claim_id);
+    assert_eq!(holder.guarantee, Guarantee::AdvisoryOnly);
+    let renewed = backend
+        .renew(grant.renewal_token.expose(), Duration::from_secs(120))
+        .unwrap();
+    assert_eq!(renewed.guarantee, Guarantee::AdvisoryOnly);
+    assert!(renewed.expires_at_ms > grant.claim.expires_at_ms);
+
+    plugin.mode("");
+    assert_eq!(
+        backend.get(&vm).unwrap(),
+        None,
+        "the plugin has no claim yet"
+    );
+    let promoted = backend
+        .renew(grant.renewal_token.expose(), Duration::from_secs(60))
+        .unwrap();
+    assert_eq!(promoted.claim_id, grant.claim.claim_id);
+    assert_eq!(promoted.guarantee, Guarantee::ExclusiveWithFencing);
+    assert!(promoted.fencing_token > 0);
+    let held = backend.get(&vm).unwrap().unwrap();
+    assert_eq!(held.claim_id, grant.claim.claim_id);
+    assert_eq!(held.guarantee, Guarantee::ExclusiveWithFencing);
+    // The same token now renews and releases through the plugin.
+    backend
+        .renew(grant.renewal_token.expose(), Duration::from_secs(60))
+        .unwrap();
+    let ended = backend.release(grant.renewal_token.expose()).unwrap();
+    assert_eq!(ended.guarantee, Guarantee::ExclusiveWithFencing);
+    assert_eq!(backend.get(&vm).unwrap(), None);
+    // The promotion asked the plugin for the provisional claim id, with the token's digest only.
+    let promotion = plugin
+        .runs()
+        .iter()
+        .filter_map(|run| serde_json::from_str::<Value>(run["stdin"].as_str()?).ok())
+        .find(|stdin| {
+            stdin["op"] == "acquire" && stdin["request"]["claim_id"] == json!(grant.claim.claim_id)
+        })
+        .expect("a promotion acquire");
+    assert!(!promotion.to_string().contains(grant.renewal_token.expose()));
+}
+
+/// A provisional claim that another holder beat on reconnect is refused with that holder,
+/// and the advisory grant is gone, so it cannot come back.
+#[test]
+fn hs2_nyxq3y_a_provisional_claim_beaten_on_reconnect_reports_the_holder() {
+    let plugin = install_with("fake", "none", 20, false);
+    let backend = plugin.provisional_backend("fake");
+    let vm = target("vms/nyx-conflict");
+    plugin.mode("offline");
+    let provisional = backend.acquire(&vm, &lease(60)).unwrap();
+    plugin.mode("");
+    // Another session's acquire reaches the plugin first.
+    let winner = plugin
+        .approved_backend("fake")
+        .acquire(&vm, &lease(60))
+        .unwrap();
+    let ClaimError::HeldBy { holder } = backend
+        .renew(provisional.renewal_token.expose(), Duration::from_secs(60))
+        .unwrap_err()
+    else {
+        panic!("the reconnect conflict names the winner");
+    };
+    assert_eq!(holder.claim_id, winner.claim.claim_id);
+    assert_eq!(holder.guarantee, Guarantee::ExclusiveWithFencing);
+    assert_eq!(
+        backend
+            .renew(provisional.renewal_token.expose(), Duration::from_secs(60))
+            .unwrap_err()
+            .code(),
+        "not_holder"
+    );
+    plugin.mode("offline");
+    assert_eq!(
+        backend.get(&vm).unwrap(),
+        None,
+        "the advisory grant was dropped"
+    );
+    plugin.mode("");
+    assert_eq!(
+        backend.get(&vm).unwrap().unwrap().claim_id,
+        winner.claim.claim_id
+    );
+}
+
+/// A release while the plugin cannot be reached, or one it no longer knows, ends the
+/// advisory claim locally; a token neither side knows stays refused.
+#[test]
+fn hs2_nyxq3y_an_advisory_claim_releases_offline_and_after_reconnect() {
+    let plugin = install_with("fake", "none", 20, false);
+    let backend = plugin.provisional_backend("fake");
+    plugin.mode("offline");
+    let offline = target("vms/nyx-release-offline");
+    let grant = backend.acquire(&offline, &lease(60)).unwrap();
+    let ended = backend.release(grant.renewal_token.expose()).unwrap();
+    assert_eq!(ended.guarantee, Guarantee::AdvisoryOnly);
+    assert_eq!(backend.get(&offline).unwrap(), None);
+    assert_eq!(
+        backend
+            .release(grant.renewal_token.expose())
+            .unwrap_err()
+            .code(),
+        "backend_unreachable",
+        "an unknown token keeps the plugin's own failure"
+    );
+
+    let later = target("vms/nyx-release-later");
+    let grant = backend.acquire(&later, &lease(60)).unwrap();
+    plugin.mode("");
+    let ended = backend.release(grant.renewal_token.expose()).unwrap();
+    assert_eq!(ended.claim_id, grant.claim.claim_id);
+    assert_eq!(ended.guarantee, Guarantee::AdvisoryOnly);
+    plugin.mode("offline");
+    assert_eq!(backend.get(&later).unwrap(), None);
+    plugin.mode("");
+    assert_eq!(
+        backend
+            .release(grant.renewal_token.expose())
+            .unwrap_err()
+            .code(),
+        "token_invalid"
+    );
+}
+
+/// A run with no answer may have granted (HS2-Q9HWQC), so even a provisional configuration
+/// fails closed there and takes no local grant; a fail-closed configuration never does.
+#[test]
+fn hs2_nyxq3y_only_an_answered_outage_takes_a_provisional_claim() {
+    let plugin = install_with("fake", "none", 20, false);
+    let provisional = plugin.provisional_backend("fake");
+    let vm = target("vms/nyx-unanswered");
+    plugin.mode("crash");
+    assert_eq!(
+        provisional.acquire(&vm, &lease(60)).unwrap_err().code(),
+        "backend_unreachable"
+    );
+    plugin.mode("offline");
+    assert_eq!(
+        provisional.get(&vm).unwrap(),
+        None,
+        "no local grant was taken"
+    );
+
+    let closed = plugin.approved_backend("fake");
+    assert_eq!(
+        closed.acquire(&vm, &lease(60)).unwrap_err().code(),
+        "backend_unreachable"
+    );
+    assert_eq!(closed.get(&vm).unwrap_err().code(), "backend_unreachable");
+}
+
+/// Through the ticket-claim layer, an offline plugin's claim is provisional and never safe
+/// for automatic handoff, then confirmed exclusive by the first renew after reconnect.
+#[test]
+fn hs2_nyxq3y_a_ticket_claim_through_an_offline_plugin_is_provisional_until_renewed() {
+    use hotsheet_resource_claims::ticket_claims::{BoundSource, HolderKeying, TicketClaims};
+
+    let plugin = install_with("fake", "none", 20, false);
+    let source = BoundSource {
+        configuration: "fake".into(),
+        binding_scope: "machine",
+        offline: OfflinePolicy::Provisional,
+        keying: HolderKeying::Plain,
+        backend: plugin.provisional_backend("fake"),
+    };
+    let claims = TicketClaims::with_resolver(
+        &plugin.home,
+        Arc::new(move |_: &str| Ok(Some(source.clone()))),
+    );
+    let (connection, native) = ("github-synthetic", "42");
+    plugin.mode("offline");
+    let status = claims
+        .claim(
+            connection,
+            native,
+            "worker-a",
+            Some("Session A"),
+            Duration::from_secs(60),
+        )
+        .unwrap();
+    assert!(status.provisional);
+    assert!(!status.automatic_handoff_safe);
+    plugin.mode("");
+    let confirmed = claims
+        .renew(connection, native, "worker-a", Duration::from_secs(60))
+        .unwrap();
+    assert!(!confirmed.provisional);
+    assert!(confirmed.automatic_handoff_safe);
+    assert_eq!(
+        confirmed.holder.unwrap().guarantee,
+        Guarantee::ExclusiveWithFencing
+    );
 }

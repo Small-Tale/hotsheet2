@@ -462,6 +462,67 @@ fn hs2_322zsz_a_namespace_bound_to_an_external_plugin_acquires_through_it() {
     assert!(renew.stdout.contains("unsupported"), "{}", renew.stdout);
 }
 
+/// HS2-NYXQ3Y: the headless path configures a provisional external backend, and a plugin
+/// that answers `backend_unreachable` gets an advisory local claim, never an exclusive one.
+#[cfg(unix)]
+#[test]
+fn hs2_nyxq3y_a_provisional_external_backend_takes_advisory_claims_while_its_store_is_down() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = env();
+    let dir = e.home.join("claim-backends").join("downplug");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("manifest.toml"),
+        "id = \"downplug\"\ndisplay_name = \"Down fixture\"\ncommand = [\"run.sh\"]\ntimeout_seconds = 10\n\n[capabilities]\nguarantee = \"exclusive_with_fencing\"\n",
+    )
+    .unwrap();
+    let script = dir.join("run.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\ncat >/dev/null\necho '{\"ok\":false,\"error\":{\"code\":\"backend_unreachable\",\"message\":\"synthetic store down\"}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let add = [
+        "backend",
+        "add",
+        "down",
+        "--kind",
+        "external",
+        "--setting",
+        "plugin=downplug",
+        "--offline",
+        "provisional",
+    ];
+    assert_eq!(ok(&e.home, &add)["change"], "created");
+    assert_eq!(ok(&e.home, &add)["change"], "unchanged", "idempotent");
+    ok(&e.home, &["namespace", "bind", "vms", "--backend", "down"]);
+    let acquired = ok(&e.home, &["acquire", "vms/one", "--duration", "60s"]);
+    assert_eq!(acquired["acquired"], true, "{acquired}");
+    assert_eq!(acquired["guarantee"], "advisory_only", "{acquired}");
+    let shown = ok(&e.home, &["show", "vms/one"]);
+    assert_eq!(shown["offline"], "provisional", "{shown}");
+    assert_eq!(shown["claim"]["guarantee"], "advisory_only", "{shown}");
+
+    // Fail closed (the default) refuses instead.
+    let mut closed = add.to_vec();
+    closed[2] = "closed";
+    closed.truncate(closed.len() - 2);
+    ok(&e.home, &closed);
+    ok(
+        &e.home,
+        &["namespace", "bind", "shut", "--backend", "closed"],
+    );
+    let refused = run(&e.home, &["acquire", "shut/one", "--duration", "60s"]);
+    assert!(!refused.ok);
+    assert!(
+        format!("{}{}", refused.stdout, refused.stderr).contains("backend_unreachable"),
+        "{}{}",
+        refused.stdout,
+        refused.stderr
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn hs2_322zsz_plugin_settings_are_checked_and_ticket_claims_refuse_an_external_backend() {

@@ -18,8 +18,9 @@ use crate::backend::ClaimBackend;
 use crate::cancel::WaitCancel;
 use crate::codec::{KeyProvider, MetadataCodecs};
 use crate::compensate::Withdrawal;
-use crate::config::CredentialKeyProvider;
+use crate::config::{CredentialKeyProvider, OfflinePolicy};
 use crate::error::ClaimError;
+use crate::local::LocalBackend;
 use crate::model::{
     AcquireRequest, Capabilities, Claim, Grant, Guarantee, Namespace, ResourceRef, WaitOutcome,
     lease_ms, rfc3339, validate_metadata, wait_ms,
@@ -240,14 +241,17 @@ pub fn backend_with(
         )?)),
         None => None,
     };
-    Ok(Arc::new(ExternalBackend::new(
-        home,
-        manifest,
-        &configuration.id,
-        settings,
-        keys,
-        Arc::new(LiveRunner),
-    )))
+    Ok(Arc::new(
+        ExternalBackend::new(
+            home,
+            manifest,
+            &configuration.id,
+            settings,
+            keys,
+            Arc::new(LiveRunner),
+        )
+        .with_offline(configuration.offline),
+    ))
 }
 
 pub struct ExternalBackend {
@@ -258,6 +262,9 @@ pub struct ExternalBackend {
     settings: Value,
     keys: Option<Arc<dyn KeyProvider>>,
     runner: Arc<dyn CommandRunner>,
+    /// HS2-NYXQ3Y: the advisory fallback of a `provisional` configuration; `None` fails
+    /// closed (the default).
+    fallback: Option<LocalBackend>,
 }
 
 impl std::fmt::Debug for ExternalBackend {
@@ -265,6 +272,7 @@ impl std::fmt::Debug for ExternalBackend {
         f.debug_struct("ExternalBackend")
             .field("plugin", &self.manifest.id)
             .field("configuration", &self.configuration)
+            .field("provisional", &self.fallback.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -290,7 +298,19 @@ impl ExternalBackend {
             settings,
             keys,
             runner,
+            fallback: None,
         }
+    }
+
+    /// HS2-NYXQ3Y (`docs/36` §36.7): with [`OfflinePolicy::Provisional`], an operation the
+    /// plugin answers `backend_unreachable` is served from a local advisory fallback under
+    /// `<HOTSHEET_HOME>/resource-claims/provisional/<configuration>`, and a claim taken
+    /// there is promoted to the plugin on the first renew the plugin answers again.
+    #[must_use]
+    pub fn with_offline(mut self, offline: OfflinePolicy) -> Self {
+        self.fallback = (offline == OfflinePolicy::Provisional)
+            .then(|| LocalBackend::provisional(&self.home, &self.configuration));
+        self
     }
 
     pub fn manifest(&self) -> &PluginManifest {
@@ -546,6 +566,113 @@ impl ExternalBackend {
         self.manifest.timeout
     }
 
+    fn advisory(mut claim: Claim) -> Claim {
+        claim.guarantee = Guarantee::AdvisoryOnly;
+        claim
+    }
+
+    /// The fallback's answer, with every claim in it advisory: a provisional grant and a
+    /// provisional holder are never reported as exclusive.
+    fn advisory_result<T>(
+        result: Result<T, ClaimError>,
+        map: impl FnOnce(T) -> T,
+    ) -> Result<T, ClaimError> {
+        result.map(map).map_err(|error| match error {
+            ClaimError::HeldBy { holder } => ClaimError::HeldBy {
+                holder: Box::new(Self::advisory(*holder)),
+            },
+            error => error,
+        })
+    }
+
+    /// The fallback's answer for a token it may not know. A token it does not know is a
+    /// claim the plugin granted, so the plugin's own failure stands.
+    fn fallback_or(
+        result: Result<Claim, ClaimError>,
+        plugin_error: ClaimError,
+    ) -> Result<Claim, ClaimError> {
+        match result {
+            Ok(claim) => Ok(Self::advisory(claim)),
+            Err(ClaimError::TokenInvalid) => Err(plugin_error),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Accept a grant the plugin reported for `claim_id`, or release it (HS2-Q9HWQC): a
+    /// grant Hot Sheet refuses must never hold the resource.
+    fn accept_grant(
+        &self,
+        target: &ResourceRef,
+        claim_id: &str,
+        renewal_token: &str,
+        result: &Value,
+    ) -> Result<Claim, ClaimError> {
+        let reported = result
+            .get("claim")
+            .and_then(|claim| claim.get("claim_id"))
+            .and_then(Value::as_str)
+            .filter(|id| *id != claim_id && !id.is_empty() && id.len() <= MAX_CLAIM_ID_LEN)
+            .map(str::to_owned);
+        let ids: Vec<&str> = std::iter::once(claim_id)
+            .chain(reported.as_deref())
+            .collect();
+        let claim = match self.claim_result(target, result) {
+            Ok(claim) => claim,
+            Err(error) => return Err(self.withdraw(target, &ids, renewal_token).report(error)),
+        };
+        if claim.claim_id != claim_id {
+            let error = ClaimError::Invalid(format!(
+                "plugin '{}' granted a claim other than the one requested",
+                self.manifest.id
+            ));
+            return Err(self.withdraw(target, &ids, renewal_token).report(error));
+        }
+        Ok(claim)
+    }
+
+    /// HS2-NYXQ3Y: the plugin answers again and does not hold this token's claim. When the
+    /// fallback holds it, the fallback first verifies the token and its liveness and
+    /// durably drops the advisory grant, so a lost answer can never bring it back; then
+    /// the plugin is asked to grant the same claim id with the same token digest. Another
+    /// holder answers `held_by`, which the ticket-claim layer records as a conflict
+    /// (HS2-1SXBK9). An unconfirmed promotion is reported for a renew retry: the caller
+    /// still holds the token, so a grant that did land is not orphaned.
+    fn promote(
+        &self,
+        fallback: &LocalBackend,
+        target: &ResourceRef,
+        renewal_token: &str,
+        lease: u64,
+        plugin_error: ClaimError,
+    ) -> Result<Claim, ClaimError> {
+        let local = match fallback.release(renewal_token) {
+            Ok(claim) => claim,
+            Err(ClaimError::TokenInvalid) => return Err(plugin_error),
+            Err(error) => return Err(error),
+        };
+        let answered = self.call_answered(
+            "acquire",
+            Some(target),
+            json!({
+                "target": target.to_string(),
+                "claim_id": local.claim_id,
+                "token_digest": sha256_hex(renewal_token),
+                "duration_ms": lease,
+                "metadata": local.metadata,
+            }),
+            self.timeout(),
+            None,
+        );
+        match answered {
+            Ok(Ok(result)) => self.accept_grant(target, &local.claim_id, renewal_token, &result),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(ClaimError::BackendUnreachable(format!(
+                "plugin '{}' did not confirm the promotion of the provisional claim; renew again to check it, or acquire a new claim if the plugin holds none",
+                self.manifest.id
+            ))),
+        }
+    }
+
     /// HS2-Q9HWQC: release each claim id this acquire may have been granted, with the
     /// digest of the token it minted, and say what was found. A plugin stores that digest
     /// with the grant, so the release can only end this acquire's own claim.
@@ -633,6 +760,16 @@ impl ClaimBackend for ExternalBackend {
         );
         let result = match answered {
             Ok(Ok(result)) => result,
+            // HS2-NYXQ3Y: the plugin answered that its store cannot be reached, so it took
+            // nothing and a provisional configuration grants an advisory claim locally. A
+            // run with no answer below may have granted, so it never falls back.
+            Ok(Err(ClaimError::BackendUnreachable(_))) if self.fallback.is_some() => {
+                let fallback = self.fallback.as_ref().expect("checked above");
+                return Self::advisory_result(fallback.acquire(target, request), |mut grant| {
+                    grant.claim = Self::advisory(grant.claim);
+                    grant
+                });
+            }
             // The plugin answered a failure (`held_by`, `capacity`, ...): it took nothing.
             Ok(Err(error)) => return Err(error),
             // HS2-Q9HWQC: no answer was read, so the plugin may have granted. Release the
@@ -645,26 +782,7 @@ impl ClaimBackend for ExternalBackend {
         };
         // HS2-Q9HWQC: the plugin granted, but a grant Hot Sheet refuses is released, so a
         // claim nobody receives a token for never holds the resource.
-        let reported = result
-            .get("claim")
-            .and_then(|claim| claim.get("claim_id"))
-            .and_then(Value::as_str)
-            .filter(|id| *id != claim_id && !id.is_empty() && id.len() <= MAX_CLAIM_ID_LEN)
-            .map(str::to_owned);
-        let ids: Vec<&str> = std::iter::once(claim_id.as_str())
-            .chain(reported.as_deref())
-            .collect();
-        let claim = match self.claim_result(target, &result) {
-            Ok(claim) => claim,
-            Err(error) => return Err(self.withdraw(target, &ids, &renewal_token).report(error)),
-        };
-        if claim.claim_id != claim_id {
-            let error = ClaimError::Invalid(format!(
-                "plugin '{}' granted a claim other than the one requested",
-                self.manifest.id
-            ));
-            return Err(self.withdraw(target, &ids, &renewal_token).report(error));
-        }
+        let claim = self.accept_grant(target, &claim_id, &renewal_token, &result)?;
         Ok(Grant {
             claim,
             renewal_token: renewal_token.into(),
@@ -705,9 +823,9 @@ impl ClaimBackend for ExternalBackend {
     fn renew(&self, renewal_token: &str, duration: Duration) -> Result<Claim, ClaimError> {
         let lease = lease_ms(duration)?;
         let parsed = parse_renewal_token(renewal_token)?;
-        let result = self.call_for(
-            &parsed.target,
+        let answered = self.call_answered(
             "renew",
+            Some(&parsed.target),
             json!({
                 "target": parsed.target.to_string(),
                 "claim_id": parsed.claim_id,
@@ -715,32 +833,78 @@ impl ClaimBackend for ExternalBackend {
                 "duration_ms": lease,
             }),
             self.timeout(),
-        )?;
-        self.claim_result(&parsed.target, &result)
+            None,
+        );
+        let Some(fallback) = &self.fallback else {
+            return self.claim_result(&parsed.target, &answered??);
+        };
+        match answered {
+            Ok(Ok(result)) => self.claim_result(&parsed.target, &result),
+            // HS2-NYXQ3Y: reachable, and the plugin does not hold this claim: promote the
+            // fallback's advisory claim, if it holds one.
+            Ok(Err(error @ (ClaimError::TokenInvalid | ClaimError::NotHolder))) => {
+                self.promote(fallback, &parsed.target, renewal_token, lease, error)
+            }
+            // Unreachable (answered, or a renew run with no answer, which only extends a
+            // lease): an advisory claim renews locally.
+            Ok(Err(error @ ClaimError::BackendUnreachable(_)))
+            | Err(error @ ClaimError::BackendUnreachable(_)) => {
+                Self::fallback_or(fallback.renew(renewal_token, duration), error)
+            }
+            Ok(Err(error)) | Err(error) => Err(error),
+        }
     }
 
     fn release(&self, renewal_token: &str) -> Result<Claim, ClaimError> {
         let parsed = parse_renewal_token(renewal_token)?;
-        let result = self.call_for(
-            &parsed.target,
+        let answered = self.call_answered(
             "release",
+            Some(&parsed.target),
             json!({
                 "target": parsed.target.to_string(),
                 "claim_id": parsed.claim_id,
                 "token_digest": sha256_hex(renewal_token),
             }),
             self.timeout(),
-        )?;
-        self.claim_result(&parsed.target, &result)
+            None,
+        );
+        let Some(fallback) = &self.fallback else {
+            return self.claim_result(&parsed.target, &answered??);
+        };
+        match answered {
+            Ok(Ok(result)) => self.claim_result(&parsed.target, &result),
+            // HS2-NYXQ3Y: the plugin does not hold this claim, or cannot be reached: an
+            // advisory claim the fallback holds is released there.
+            Ok(Err(
+                error @ (ClaimError::TokenInvalid
+                | ClaimError::NotHolder
+                | ClaimError::BackendUnreachable(_)),
+            ))
+            | Err(error @ ClaimError::BackendUnreachable(_)) => {
+                Self::fallback_or(fallback.release(renewal_token), error)
+            }
+            Ok(Err(error)) | Err(error) => Err(error),
+        }
     }
 
     fn get(&self, target: &ResourceRef) -> Result<Option<Claim>, ClaimError> {
-        let result = self.call_for(
-            target,
+        let answered = self.call_answered(
             "get",
+            Some(target),
             json!({ "target": target.to_string() }),
             self.timeout(),
-        )?;
+            None,
+        );
+        let result = match (answered, &self.fallback) {
+            (Ok(Ok(result)), _) => result,
+            // HS2-NYXQ3Y: while the plugin cannot be reached, a provisional configuration
+            // reads its advisory fallback.
+            (
+                Ok(Err(ClaimError::BackendUnreachable(_))) | Err(ClaimError::BackendUnreachable(_)),
+                Some(fallback),
+            ) => return Ok(fallback.get(target)?.map(Self::advisory)),
+            (Ok(Err(error)) | Err(error), _) => return Err(error),
+        };
         match result.get("claim") {
             None | Some(Value::Null) => Ok(None),
             Some(_) => self.claim_result(target, &result).map(Some),

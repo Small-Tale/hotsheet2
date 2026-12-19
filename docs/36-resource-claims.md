@@ -244,8 +244,11 @@ or a timer.
 What happens when a remote backend is unreachable is a per-configuration choice: fail
 closed (the default, `backend_unreachable`) or provisional advisory local claims that
 are reconciled and conflict-flagged on reconnect. A provisional claim is never reported
-as exclusive. The local machine backend has no remote and is never offline, so a local
-configuration refuses `provisional`. The choice is recorded in the configuration
+as exclusive. Git-ref (§36.14) and external plugins (§36.16, HS2-NYXQ3Y) offer
+`provisional`; their advisory claims live under
+`<HOTSHEET_HOME>/resource-claims/provisional/<configuration>`. The local machine backend has no
+remote and is never offline, so a local configuration refuses `provisional`; Upstash Redis
+fails closed (HS2-5PF3VF). The choice is recorded in the configuration
 (§36.13, HS2-JJWESD) and read through `hotsheet_resource_claims::offline_policy(home,
 project, namespace)`, or the `offline` field of `resolve`. The orchestration
 scheduler acts on either choice, per namespace, as the machine's capacity read
@@ -476,7 +479,7 @@ A **configuration** names one claim backend. Namespaces and ticket data sources 
 | `kind`       | `local` (§36.6), `git_ref` (§36.14), `external` (§36.16), or `upstash_redis` (§36.17)                                                                                                                                                   |
 | `settings`   | Non-secret settings: none for `local`; `remote` (default `origin`) and `repository` for `git_ref`; `plugin` and manifest-declared non-secret settings for `external`; `url` and optional `prefix` (default `hs2rc`) for `upstash_redis` |
 | `credential` | Optional OS credential-store account for the configuration's 32-byte metadata key (`resource-claims.<id>`)                                                                                                                              |
-| `offline`    | `fail_closed` (default); `provisional` is available for `git_ref` (§36.7)                                                                                                                                                               |
+| `offline`    | `fail_closed` (default); `provisional` is available for `git_ref` and `external` (§36.7)                                                                                                                                                |
 
 A setting outside the allow-list is refused, so a token typed as a setting never reaches
 a file. Output never contains key material except `backend key --export`, which prints
@@ -975,8 +978,19 @@ before the failure is reported (HS2-Q9HWQC, §36.5).
   `upstash`, `upstash-redis`, `upstash_redis`, and `external`. A plugin using any of
   these IDs fails to load. `resource plugin list` lists failed directories in
   `load_errors` alongside the plugins that loaded.
-- **Fail closed.** An unreachable plugin refuses the claim; a `provisional` offline policy is not
-  offered for external backends. Provider connections (HS2-3SJ8JX, §36.18) and Git ticket
+- **Offline (HS2-NYXQ3Y).** By default an unreachable plugin refuses the claim
+  (`fail_closed`). With `--offline provisional`, a plugin that **answers** `backend_unreachable`
+  (it took nothing) gets an advisory local grant, reported `advisory_only`, and `get`, `renew` and
+  `release` of that claim are served locally while the plugin keeps answering so. A run with no
+  answer (a crash, a timeout, no result line) may have granted, so it keeps the HS2-Q9HWQC
+  withdrawal and fails closed even then; a plugin whose own store is down should answer
+  `backend_unreachable` within its timeout. On the first `renew` the plugin answers again
+  (`token_invalid` or `not_holder` for that claim), Hot Sheet drops the local grant and asks the
+  plugin to `acquire` the same claim id with the same token digest, so the same renewal token
+  carries on as an exclusive claim; another holder answers `held_by`, which a ticket claim
+  records as its conflict. An unconfirmed promotion asks the caller to renew again. A
+  `release` the plugin does not know ends the local claim. `list`, `namespaces` and
+  `verify_fencing` stay fail closed. Provider connections (HS2-3SJ8JX, §36.18) and Git ticket
   stores (HS2-VPZGJK, §36.19) claim tickets through an external backend.
 
 `hotsheet-cli resource backend add <id> --kind external --setting plugin=<id> [--setting
@@ -1005,7 +1019,7 @@ standard input); `resource backend test <id>` reads the namespace set, a real re
 also proves the token. The URL must be `https://` (plain `http://` only to a loopback address, for
 development), without credentials, query or fragment: the token travels in an `Authorization`
 header and nowhere else. A secret never goes in a setting, and `provisional` offline is not offered
-(fail closed; HS2-NYXQ3Y).
+(fail closed; HS2-5PF3VF).
 
 **Atomic steps on the Redis clock.** Acquire, renew and release are Lua scripts
 (`upstash::scripts`), so each is one atomic step and expiry uses `TIME` on the Redis server, never

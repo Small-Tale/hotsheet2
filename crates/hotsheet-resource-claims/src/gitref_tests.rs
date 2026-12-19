@@ -9,6 +9,7 @@ use hotsheet_ticketing::claim_backends::{BackendConfiguration, BackendKind, Scop
 
 use super::*;
 use crate::ClaimService;
+use crate::codec::FileKeyProvider;
 
 struct Fixture {
     dir: tempfile::TempDir,

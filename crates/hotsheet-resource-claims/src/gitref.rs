@@ -19,11 +19,11 @@ use hotsheet_ticketing::gitref_cas::{
 
 use crate::backend::ClaimBackend;
 use crate::clock::{Clock, SystemClock};
-use crate::codec::{FileKeyProvider, KeyProvider, MetadataCodecs};
+use crate::codec::{KeyProvider, MetadataCodecs};
 use crate::compensate::Withdrawal;
 use crate::config::OfflinePolicy;
 use crate::error::ClaimError;
-use crate::local::{LOCAL_ROOT_DIR, LocalBackend};
+use crate::local::LocalBackend;
 use crate::model::{
     AcquireRequest, Capabilities, Claim, Grant, Guarantee, MAX_LEASE, MAX_METADATA_BYTES,
     MAX_METADATA_ENTRIES, Namespace, ResourceRef, WaitMechanism, WaitOutcome, lease_ms, rfc3339,
@@ -64,17 +64,12 @@ impl GitRefBackend {
         offline: OfflinePolicy,
         keys: Option<Arc<dyn KeyProvider>>,
     ) -> Self {
-        let root = home
-            .join(LOCAL_ROOT_DIR)
-            .join("provisional")
-            .join(configuration);
-        let fallback_keys = Arc::new(FileKeyProvider::new(root.join("key")));
         Self {
             cas: GitRefCas::new(repository, remote),
             configuration: configuration.to_owned(),
             offline,
             keys,
-            fallback: LocalBackend::new(root, Arc::new(SystemClock), fallback_keys),
+            fallback: LocalBackend::provisional(home, configuration),
             clock: Arc::new(SystemClock),
         }
     }

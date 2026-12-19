@@ -6,11 +6,13 @@ import type * as z from 'zod/v3';
 
 import {
   boundClaimSources,
+  CLAIM_BACKEND_KINDS,
   claimBackendChoices,
   claimBackendDraftFromForm,
   claimBackendDraftProblem,
   claimBackendScope,
   claimBackendSummary,
+  claimBackendTakesProvisional,
   claimBackendTestSummary,
   claimBackendWriteFromDraft,
   claimSourceTarget,
@@ -165,6 +167,39 @@ describe('HS2-VXGJTD claim backend model', () => {
     expect(claimBackendWriteFromDraft(local)).toEqual({ kind: 'local', settings: {}, credential: true });
     // An unknown kind is ignored rather than trusted.
     expect(claimBackendDraftFromForm(form({ 'claim-backend-kind': 'mystery' }), local).kind).toBe('local');
+  });
+
+  it('offers and writes the provisional offline policy only for Git Ref and External Plugin (HS2-NYXQ3Y)', () => {
+    expect(CLAIM_BACKEND_KINDS.map((kind) => [kind.value, claimBackendTakesProvisional(kind.value)])).toEqual([
+      ['local', false],
+      ['git-ref', true],
+      ['upstash-redis', false],
+      ['external', true],
+    ]);
+    const external = claimBackendDraftFromForm(
+      form({
+        'claim-backend-id': 'vault',
+        'claim-backend-kind': 'external',
+        'claim-backend-setting-plugin': 'vault',
+        'claim-backend-offline': 'provisional',
+      }),
+      emptyClaimBackendDraft(),
+    );
+    expect(claimBackendWriteFromDraft(external)).toEqual({
+      kind: 'external',
+      settings: { plugin: 'vault' },
+      credential: false,
+      offline: 'provisional',
+    });
+    // Back to Refuse Claims, then to Upstash Redis: neither writes an offline policy.
+    const refused = claimBackendDraftFromForm(form({ 'claim-backend-offline': 'fail-closed' }), external);
+    expect(claimBackendWriteFromDraft(refused)).not.toHaveProperty('offline');
+    const upstash = claimBackendDraftFromForm(
+      form({ 'claim-backend-kind': 'upstash-redis', 'claim-backend-offline': 'provisional' }),
+      refused,
+    );
+    expect(upstash.provisional).toBe(true);
+    expect(claimBackendWriteFromDraft(upstash)).not.toHaveProperty('offline');
   });
 
   it('names what blocks each dialog', () => {

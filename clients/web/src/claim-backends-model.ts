@@ -40,6 +40,14 @@ export const CLAIM_BACKEND_SETTING_FIELDS: Record<
   external: [{ key: 'plugin', label: 'Plugin', required: true }],
 };
 
+/**
+ * Whether a kind offers When Unreachable (`docs/36` §36.7): Git Ref (HS2-1SXBK9) and External Plugin
+ * (HS2-NYXQ3Y) can take provisional claims; Local is never offline and Upstash Redis fails closed.
+ */
+export function claimBackendTakesProvisional(kind: ClaimBackendDraftKind): boolean {
+  return kind === 'git-ref' || kind === 'external';
+}
+
 const KIND_LABELS: Record<ClaimBackendKind, string> = {
   local: 'Local',
   git_ref: 'Git Ref',
@@ -211,7 +219,7 @@ export function claimBackendWriteFromDraft(draft: ClaimBackendDraft): ClaimBacke
     kind: draft.kind,
     settings,
     credential: draft.credential,
-    ...(draft.kind === 'git-ref' && draft.provisional ? { offline: 'provisional' } : {}),
+    ...(claimBackendTakesProvisional(draft.kind) && draft.provisional ? { offline: 'provisional' } : {}),
   };
 }
 
