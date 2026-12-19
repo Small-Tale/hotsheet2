@@ -408,7 +408,7 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
       if (component === 'settings-navigation') {
         // HS2-H4BKQS: the regular project demo includes the independent Milestones category (HS2-VNQ4AS),
         // followed by Automation (HS2-Q60S9A). Ticket guidance follows Project guidance (HS2-6HNKGA).
-        // Claim backends follows Development workflow (HS2-VXGJTD, HS2-ZNNV92).
+        // Claim backends follows Development workflow (HS2-VXGJTD, HS2-ZNNV92); Remote changes ends it (HS2-9DHKTF).
         await expect(rows).toHaveText([
           'General',
           'Ticket sources',
@@ -424,6 +424,7 @@ test('preserves navigation geometry through Kerf List layouts (HS2-ZMN977)', asy
           'Permissions',
           'Development workflow',
           'Claim backends',
+          'Remote changes',
         ]);
       } else {
         await expect(rows).toHaveCount(3);

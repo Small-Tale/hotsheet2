@@ -18,6 +18,7 @@ use axum::http::StatusCode;
 use hotsheet_notify::remote_change::model::RepoIdentity;
 use hotsheet_notify::remote_change::workflow::{Workflow, WorkflowError};
 use hotsheet_sync::secret::SecretString;
+use hotsheet_ticketing::{ProviderIdentity, ProviderKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -138,7 +139,11 @@ fn sources_available(checkout: &hotsheet_ticketing::checkouts::Checkout) -> Vec<
         "label": checkout.alias,
         "repository": origin_repository(std::path::Path::new(&checkout.root)),
     })];
-    for source in checkout.sources.iter().filter(|s| s.provider == "git") {
+    for source in checkout
+        .sources
+        .iter()
+        .filter(|s| s.is_provider(ProviderKind::Git))
+    {
         let Some(instance) = checkout.store_instance_ids.get(&source.connection_id) else {
             continue;
         };
