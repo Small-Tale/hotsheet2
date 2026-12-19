@@ -883,6 +883,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/runtime_provider.rs # first-party runtime adapter for existing connection records and host-resolved credentials (HS2-5P32MR)
       src/http_failure.rs     # shared GitHub/GitLab/Jira HTTP status, rate-limit and temporary-unavailability classification (HS2-2YAM7F) and the one provider error-message extractor
       src/common.rs           # shared GitHub/GitLab/Jira page bounds, per-provider priority vocabularies, transfer-marker helpers, response decoding and the Jira Basic credential via the base64 crate (HS2-NFVA5R)
+      src/github_pulls.rs    # HS2-SHA5NM pull request REST client over GitHubTransport (create, find open by head, get, reviews, head-guarded merge, close) and the review decision; never sends a bypass parameter
       src/github_rate_limit.rs # machine-wide atomic GitHub host/token cooldown ledger shared by providers, account reads, CI watching and later CLI processes; stores only a version/deadline behind a one-way identity hash (HS2-4EHXXD)
       src/github_credential.rs #   shared account token resolution and HS2-6H8ZY6 owner-bound selected-source read context; read_tests.rs guards selected-source reads
       src/live_credentials.rs #   live test tiers' token reads as vault_read / static resolver references (HS2-77WFZ4)
@@ -1012,6 +1013,7 @@ hot-sheet2/                  # this repo = CODE only; tickets are a SEPARATE sto
       src/checkout_page.rs   #   shared batched k-way checkout page merge, cursor codec (v2 for ID and v3 for timestamp sorts, HS2-6G4M4D), filter fingerprint, counts envelope (server + serverless MCP, HS2-JVF20F)
       src/note_doctor_checkout.rs # checkout-wide note-doctor sweep: each linked Markdown/Git store swept, findings labelled by connection and qualified id, other providers listed as unsupported (CLI + server + serverless MCP, HS2-ZD72B0)
       src/orchestration/transport_paths.rs # Shared orchestration routing, machine-local path and cached cleanup classifiers (HS2-G131DP). CLI runtime, MCP and server TLS keep their own adapters.
+      src/pr_signals.rs      #   HS2-SHA5NM metadata-only pull request wake signals a server records under <HOTSHEET_HOME>/coordination-pr-signals/ for the integrator's `next` wait
       src/watch_proofs.rs    #   HS2-SFQ7C0 metadata-only webhook watch proofs a server publishes to <HOTSHEET_HOME>/coordination-watch/<pid>.json and the coordinator's live-server filter
       src/claim_backends.rs  #   claim backend configurations and namespace/data-source bindings in machine (<HOTSHEET_HOME>/resource-claims/configurations.json) and project (.hotsheet2/resource-claims.json) scopes; git_store_sources (store:<instanceId>) (HS2-JJWESD, docs/36 §36.13)
       src/gitref_cas.rs      #   Git-ref compare-and-swap markers (refs/hotsheet/claims/<ulid>, refs/hotsheet/resource-claims/<ns>/<res>): acquire/renew/release with force-with-lease, fencing (HS2-WJF0D8, docs/36 §36.14)
@@ -1858,8 +1860,8 @@ invalid declarations, undeclared changes, ancestry refusals and Git failures (HS
 ordered, revisioned tentative worker intent, bounded event replay, manual-assignment reconciliation and
 verified dispatch under the schema-seven fence (HS2-XCMAVT); `next_plan_tests.rs`
 and real CLI, HTTP and MCP tests pin its transitions.
-`strategy.rs` owns the typed integration strategy registry (`serial`, `batch` and
-`ci-staged` implemented), its `StrategyRules`, the per-strategy circuit-breaker
+`strategy.rs` owns the typed integration strategy registry (`serial`, `batch`,
+`ci-staged` and `pr-review` implemented), its `StrategyRules`, the per-strategy circuit-breaker
 thresholds, the ci-staged `staging_branch`, and the
 committed `integration_strategies` project policy with one validated read/write
 shared by `coordination strategies`/`strategy-*` and `GET`/`PUT
@@ -1968,6 +1970,17 @@ member's `completion_operation` (ledger version 3) completes only when its recei
 the same operation, ticket and a shipping commit, and the batch is green (unstaged) or
 promoted (staged); `check_staging_tip` refuses a stale integration tip. It is pure;
 `batch_replay_tests.rs` pins it.
+`pull_request.rs` owns pr-review integration (HS2-SHA5NM): the versioned
+`pull_requests.json` ledger keyed by assignment, `pull_request_preflight`/`_opened`
+(handoff to integrating, idempotent), `pull_request_observed` (revision-guarded
+code-host reads; merged enters CI), `pull_request_review_return` (writes the
+`## Review return` note and calls `review_return`, which allows integrating only under
+pr-review) and the snapshot's `pull_requests` status with webhook `signaled` entries.
+`pull_request_tests.rs` pins it. The CLI side is `dispatch/coordination_pr.rs`
+(`coordination pr-open|pr-sync|pr-merge|pr-list`, Git push of `review/<SLUG>`,
+credentials from `job_github.rs`) and `tests/coordination_pr_review.rs` drives it
+against a loopback GitHub fixture; `hotsheet-extsync/src/github_pulls.rs` is the REST
+client and review decision.
 `batch_staged.rs` owns ci-staged integration (HS2-GT57BQ): the staged manifest record,
 stacking on the pending tip, `batch_staged`/`batch_promote`/`batch_restage`, the staged
 CI result (implied green, invalidation above a red batch), held suspects and the

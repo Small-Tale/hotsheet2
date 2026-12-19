@@ -220,13 +220,23 @@ export function changeDevelopmentStrategyField(
   if (field === 'bestEffortBudget') return { ...draft, bestEffortBudget: String(value) };
   if (field === 'allowReason') return { ...draft, allowReason: String(value) };
   if (!(field in draft.custom)) return draft;
-  // A release train needs ci-staged integration, so leaving it clears the train (HS2-15VJSS).
-  if (field === 'integration' && value !== 'ci-staged')
+  if (field === 'integration') {
+    const integration = value as CustomDevelopmentStrategy['integration'];
     return {
       ...draft,
-      custom: { ...draft.custom, integration: value as CustomDevelopmentStrategy['integration'], staging_branch: '' },
-      train: { ...draft.train, enabled: false, scheduled: false, edited: true },
+      custom: {
+        ...draft.custom,
+        integration,
+        // HS2-SHA5NM: the server accepts one red-CI recovery per mode, so the choice follows it.
+        red_ci_recovery: RED_CI_RECOVERY[integration],
+        ...(integration === 'ci-staged' ? {} : { staging_branch: '' }),
+      },
+      // A release train needs ci-staged integration, so leaving it clears the train (HS2-15VJSS).
+      ...(integration === 'ci-staged'
+        ? {}
+        : { train: { ...draft.train, enabled: false, scheduled: false, edited: true } }),
     };
+  }
   return { ...draft, custom: { ...draft.custom, [field]: value } };
 }
 
@@ -304,6 +314,19 @@ export const INTEGRATION_LABELS: Record<IntegrationStrategy, string> = {
   serial: 'Serial',
   batch: 'Batch',
   'ci-staged': 'CI Staged',
+  'pr-review': 'PR Review',
+};
+
+/**
+ * The red-CI recovery each integration mode requires of a custom strategy, as the server validates it:
+ * serial and pr-review attribute and retry; batch and ci-staged fall back to serial through their
+ * circuit breaker (HS2-SHA5NM).
+ */
+export const RED_CI_RECOVERY: Record<IntegrationStrategy, CustomDevelopmentStrategy['red_ci_recovery']> = {
+  serial: 'attribute-and-retry',
+  batch: 'fallback-to-serial',
+  'ci-staged': 'fallback-to-serial',
+  'pr-review': 'attribute-and-retry',
 };
 
 /** The integration mode the draft's selection runs: a preset's fixed mode or the custom profile's (HS2-N0KNHK). */

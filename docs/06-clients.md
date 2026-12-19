@@ -2160,12 +2160,13 @@ commands`, and the server's command saves). Switching between Archive and Delete
   so saving again saves directly (HS2-N0KNHK).
   Below the Saved policy, an **Integration policy** section edits the same policy as
   `coordination strategy-allow`, `strategy-disallow` and `strategy-default` (HS2-NJZ495,
-  HS2-SVD5WA). Serial, Batch and CI Staged are fixed rows showing **Project default**,
+  HS2-SVD5WA). Serial, Batch, CI Staged and PR Review (HS2-SHA5NM) are fixed rows showing **Project default**,
   **Allowed** (with its reason, staging branch and circuit breaker in the description),
   **Always allowed** (Serial when it is not the default), **Not allowed** or **Not
   implemented**. Each row's "…" menu holds only the commands that apply: **Allow…** opens a
   dialog with a required reason, an optional staging branch (CI Staged only) and optional
-  red-batch and red-minute circuit-breaker limits; **Make Default** changes only the default
+  red-batch and red-minute circuit-breaker limits (not for PR Review, which has no circuit
+  breaker); **Make Default** changes only the default
   and needs the mode to be allowed; **Withdraw…** asks first and is never offered for the
   default. Every write sends the read revision, so a change saved elsewhere is refused, said
   in place and re-read; a successful change toasts. Withdrawing records no reason, because the

@@ -2894,7 +2894,7 @@ export async function startHotSheetWebClient(
   }
   function openIntegrationAllow(mode: string) {
     const current = project();
-    if (!current || (mode !== 'batch' && mode !== 'ci-staged')) return;
+    if (!current || (mode !== 'batch' && mode !== 'ci-staged' && mode !== 'pr-review')) return;
     integrationMessages.value = { ...integrationMessages.value, [current.id]: '' };
     integrationAllowDrafts.value = { ...integrationAllowDrafts.value, [current.id]: integrationAllowDraft(mode) };
   }
@@ -2929,7 +2929,7 @@ export async function startHotSheetWebClient(
     );
   }
   async function makeIntegrationDefault(mode: string) {
-    if (mode !== 'serial' && mode !== 'batch' && mode !== 'ci-staged') return;
+    if (mode !== 'serial' && mode !== 'batch' && mode !== 'ci-staged' && mode !== 'pr-review') return;
     await writeIntegrationPolicy(
       (policy) => withIntegrationDefault(policy, mode),
       `${INTEGRATION_LABELS[mode]} is now the project's default integration.`,
@@ -2937,7 +2937,7 @@ export async function startHotSheetWebClient(
   }
   async function withdrawIntegration(mode: string) {
     const current = project();
-    if (!current || (mode !== 'batch' && mode !== 'ci-staged')) return;
+    if (!current || (mode !== 'batch' && mode !== 'ci-staged' && mode !== 'pr-review')) return;
     const label = INTEGRATION_LABELS[mode];
     const confirmed = await confirmation.request({
       title: `Withdraw ${label} integration?`,

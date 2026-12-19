@@ -3930,17 +3930,21 @@ The integrator runs under one named integration strategy per session generation.
 `serial` is the default and the behavior described throughout this section: one
 handoff at a time, its own exact-tree affected local gate, a push, and covering CI.
 The typed registry (`crates/hotsheet-coordination/src/coordination/strategy.rs`) also names
-`batch` (implemented, HS2-9G0M3V; see "Batch integration" below) and `ci-staged`
-(implemented, HS2-GT57BQ; see "CI-staged integration" below). Each strategy carries
+`batch` (implemented, HS2-9G0M3V; see "Batch integration" below), `ci-staged`
+(implemented, HS2-GT57BQ; see "CI-staged integration" below) and `pr-review`
+(implemented, HS2-SHA5NM; see "PR-review integration" below). Each strategy carries
 `StrategyRules`, which the runtime consults instead of matching on names:
 
 - `exclusive_integration` gates the one-integrating-or-verifying fence in `mark` and
-  `resume-integration`. Every strategy keeps it.
+  `resume-integration`. Every strategy except `pr-review` keeps it; several pull
+  requests may await review at once, and the code host serializes their merges.
 - `batch_integration` (batch and ci-staged) permits `batch-open`, which moves several
   handoffs into integration together as one integration unit.
 - `staged_integration` (ci-staged only) pushes batches to an integration branch,
   lets them stack while CI runs, and moves `main` only by fast-forward to an exact
   green staged SHA.
+- `review_integration` (pr-review only) sends each code handoff to `main` through its
+  own reviewed pull request, merged by the code host after approval and CI.
 
 A strategy ticket adds its rule together with the code that reads it.
 
@@ -4325,6 +4329,64 @@ cadence job (HS2-WKEN4X, [34](34-development-strategies.md)).
 `scripts/ci-gate.mjs status --branch <name> [--covers <sha>]` finds the covering run on
 either branch. A project that names another staging branch adds it to its CI push
 trigger.
+
+#### PR-review integration (HS2-SHA5NM)
+
+Under `pr-review` the integrator never pushes `main`. Each reviewed code handoff gets
+its own GitHub pull request, and GitHub merges it after approval and the required
+checks. A project allows the strategy with `coordination strategy-allow --strategy
+pr-review --reason <why>`; it has no circuit breaker and no staging branch. The
+deviation from `push-per-ticket` is recorded beside the push policy like the other
+strategies. `scripts/push.sh` (through `scripts/main-integration-window.mjs`) refuses
+a live pr-review integrator in every mode and names `pr-open` and `pr-merge`.
+
+| Step  | Command                                                                               | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Open  | `pr-open --id <id> --session <s> --assignment <id> [--base main] [--remote origin]`   | Requires a pr-review integrator and a code handoff. Pushes the worker's exact handoff commit to `review/<SLUG>` (a lease-checked force push replaces only an older review head), opens the pull request (title `<SLUG> <ticket title>`, body with the qualified ticket, declared scope and the handoff commit) or reuses the open one on that branch, records it and moves the assignment from handoff to integrating in one transaction. Replaying returns the stored record. |
+| Sync  | `pr-sync --id <id> --session <s> [--assignment <id>]`                                 | Re-reads each integrating pull request and its reviews. A change request on the current head, or a pull request closed unmerged, writes (or reuses) a regular `## Review return` note naming the assignment, handoff commit and pull request URL and review-returns the handoff (`review_return` transition, legal from integrating only under pr-review). Merged moves the assignment to `ci` and prints `shipping_commit`. Approved only records `approved`.                 |
+| Merge | `pr-merge --id <id> --session <s> --assignment <id> [--method merge\|squash\|rebase]` | Re-reads first. Merges only an approved pull request whose head is still the reviewed commit and whose GitHub `mergeable_state` is `clean`, which encodes branch protection's required reviews and checks; otherwise it refuses with the reason. The merge request carries only the head SHA guard and the method (default `merge`, which keeps the reviewed commit unchanged); no administrator or bypass parameter exists. Then behaves like a merged sync.                  |
+| List  | `pr-list`                                                                             | Prints the ledger.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+
+**Review decision.** Each reviewer's latest approving, change-requesting or dismissing
+review counts; comments never override one. Any outstanding change request on the
+current head returns the handoff. A change request on an older head (after a
+correction was pushed) awaits re-review: it is neither a return nor an approval, and
+GitHub's own protection still holds the merge.
+
+**Corrections.** A returned handoff is preserved exactly as under serial review
+returns. The dispatcher (or legacy integrator) assigns its correction as usual; the
+correction's `pr-open` pushes to the same `review/<SLUG>` branch and so updates the
+same pull request, with its own ledger record. `pr-open` refuses while another
+assignment's pull request on that branch is still integrating.
+
+**Ledger.** `pull_requests.json` beside the pool, under the pool lock: `{version: 1,
+pull_requests: {<assignment>: {assignment, ticket, slug, repository, branch, base,
+number, url, head_sha, state, merge_commit, provider_updated_at, opened_at,
+last_synced_at, last_signal, review_return_note}}}`, with `state` one of `open`,
+`changes_requested`, `approved`, `merged` or `closed`. Unknown fields and other
+versions are refused. Each code-host read applies with a revision guard: a read whose
+`updated_at` is older than the stored one is ignored. The pool schema stays eight.
+`status` and `next` report `pull_requests: {open: {<state>: <count>}, signaled:
+[<assignment>]}` once a ledger exists, and those facts are part of the cursor.
+
+**Credentials and host.** The commands resolve the token like the CI watch:
+`GH_TOKEN`, `GITHUB_TOKEN`, then `gh auth token`, in memory only, sent only over HTTPS
+or to a loopback `HOTSHEET_GITHUB_API_URL`. The repository comes from the configured
+`remote.<name>.url` (before any `insteadOf` rewrite); only github.com, or the host of a
+configured GitHub Enterprise API root, is supported. Any other host is refused as an
+unsupported code host. Provider-neutral GitLab merge requests are not implemented.
+
+**Wake without polling.** A GitHub source linked to a checkout whose `origin` is that
+GitHub.com repository selects `pull_request`, `pull_request_review` and
+`check_suite` webhook events as well. A verified delivery (signature, repository and
+delivery-id dedup as for issues) records a metadata-only signal at `<machine
+home>/coordination-pr-signals/<owner>__<name>__<number>.json` (repository, number,
+event, delivery id, receipt time) and emits a `pull_request_changed` change event
+whose id is `<owner>/<name>#<number>`. A `check_suite` delivery counts only once
+`completed`. The integrator's `next` wait watches that directory; a pull request
+whose latest signal is newer than the delivery it last synced appears in
+`pull_requests.signaled`, changing the cursor so the integrator wakes and runs
+`pr-sync`. Without a reachable webhook, a person tells the integrator to sync.
 
 #### Three-role guidance and setup (HS2-7E5R4A)
 

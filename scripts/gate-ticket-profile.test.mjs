@@ -385,6 +385,41 @@ test('HS2-ARJNJV refuses unsupported custom capabilities and invalid constraints
   );
 });
 
+test('HS2-SHA5NM pr-review custom strategy gates per ticket once the project allows it', ROOT_TEST_OPTIONS, () => {
+  const review = { ...strictCustom, integration: 'pr-review', minimum_tier: 'T1', local_gate: 'targeted' };
+  const settings = (allowed) => ({
+    development_strategy: { version: 2, default: 'ticket-assured', default_custom: 'review', custom: { review } },
+    integration_strategies: { allowed },
+  });
+  const allowed = settings([{ strategy: 'pr-review', reason: 'reviewed merges' }]);
+  const chosen = developmentStrategyFromSettings(allowed);
+  assert.equal(chosen.preset, 'review');
+  assert.equal(chosen.integration, 'pr-review');
+  const profile = withDevelopmentStrategy(profileFromTags(ticket('HS2-A', ['tier:T0'])), allowed, undefined);
+  assert.equal(profile.tier, 'T1');
+  assert.equal(profile.bestEffort, undefined);
+  assert.throws(() => developmentStrategyFromSettings(settings([])), /allowed pr-review integration strategy/);
+  assert.throws(
+    () =>
+      developmentStrategyFromSettings(
+        settings([{ strategy: 'ci-staged', staging_branch: 'integration', reason: 'green main' }]),
+      ),
+    /allowed pr-review/,
+  );
+  const withReview = (custom) => ({
+    ...allowed,
+    development_strategy: { ...allowed.development_strategy, custom: { review: custom } },
+  });
+  assert.throws(
+    () => developmentStrategyFromSettings(withReview({ ...review, red_ci_recovery: 'fallback-to-serial' })),
+    /circuit breaker/,
+  );
+  assert.throws(
+    () => developmentStrategyFromSettings(withReview({ ...review, staging_branch: 'integration' })),
+    /Only ci-staged/,
+  );
+});
+
 test('HS2-VQ5ND5 explicit ticket outranks commit and claim; commit outranks claim', ROOT_TEST_OPTIONS, () => {
   const tickets = [ticket('HS2-A', [], 'worker'), ticket('HS2-B'), ticket('HS2-C')];
   assert.equal(

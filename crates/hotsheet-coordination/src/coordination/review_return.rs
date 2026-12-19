@@ -31,6 +31,9 @@ impl Coordinator {
         store.with_ticket_transaction(|| {
             self.change_transaction::<_, CoordinationError>(|state| {
                 Self::integrator(state, integrator, generation, now.unix_timestamp())?;
+                // HS2-SHA5NM: under pr-review an integrating handoff whose pull request
+                // requested changes or was closed returns from integration.
+                let pull_request_return = self.pull_request_returnable(state, id);
                 let a = state
                     .assignments
                     .get_mut(id)
@@ -61,7 +64,8 @@ impl Coordinator {
                     }
                     _ => {
                         ensure_coordination!(
-                            a.phase == Phase::Handoff,
+                            a.phase == Phase::Handoff
+                                || (pull_request_return && a.phase == Phase::Integrating),
                             CoordinationError::Conflict("only a handoff can be returned for review".into())
                         );
                         a.commit.as_deref().ok_or_else(|| CoordinationError::Corrupt("handoff has no commit".into()))?

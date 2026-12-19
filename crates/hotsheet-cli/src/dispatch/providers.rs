@@ -436,6 +436,9 @@ pub(crate) fn cmd_github_webhook_setup(
         "For site handoffs, also select push when this source matches the home checkout's GitHub.com code origin."
     );
     println!(
+        "For pr-review integration (HS2-SHA5NM), also select pull_request, pull_request_review and check_suite on that code origin, so a waiting integrator wakes to run `coordination pr-sync`."
+    );
+    println!(
         "4. Send a synthetic test delivery, then inspect GET /providers/{}/webhook with the local server bearer; active becomes true only after a signed delivery is verified and re-read.",
         connection.id
     );

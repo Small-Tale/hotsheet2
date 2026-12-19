@@ -15,7 +15,11 @@ import { Ban, Ellipsis, ShieldCheck, Star } from 'lucide';
 import type { IntegrationStrategy, IntegrationStrategyReport } from '../api';
 import { COMMANDS_AND_AI_ACTIONS, INTEGRATION_ALLOW_DIALOG } from '../interaction-attrs/commands-and-ai';
 import { INTEGRATION_LABELS } from './development-strategy-settings-interactions';
-import { type IntegrationAllowDraft, integrationModeStatus } from './integration-policy-interactions';
+import {
+  type IntegrationAllowDraft,
+  integrationHasCircuitBreaker,
+  integrationModeStatus,
+} from './integration-policy-interactions';
 import { SettingsItemList } from './settings-item-list';
 
 export interface IntegrationPolicySettingsProps {
@@ -29,7 +33,7 @@ export interface IntegrationPolicySettingsProps {
   allow?: IntegrationAllowDraft;
 }
 
-const MODES: readonly IntegrationStrategy[] = ['serial', 'batch', 'ci-staged'];
+const MODES: readonly IntegrationStrategy[] = ['serial', 'batch', 'ci-staged', 'pr-review'];
 
 function allowanceDetail(entry: {
   staging_branch?: string;
@@ -48,7 +52,7 @@ function allowanceDetail(entry: {
  * default integration mode and the modes it allows, edited through `PUT /checkouts/{id}/integration-strategies`
  * with the same validation as `coordination strategy-allow`, `strategy-disallow` and `strategy-default`.
  *
- * Each of the three fixed modes is a static Kerf ListItem; its commands (Allow…, Make Default, Withdraw…)
+ * Each of the four fixed modes is a static Kerf ListItem; its commands (Allow…, Make Default, Withdraw…)
  * sit in one trailing "…" PopupMenu, as Settings › Automation's rows do and the ListItem contract allows on
  * a row without an action. One compact trigger keeps the mode's name and description readable at phone width.
  */
@@ -215,22 +219,24 @@ function IntegrationAllowDialog({
             hint="Leave blank for the default staging branch."
           />
         )}
-        <Grid minColumnWidth={rem(12)} gap="m">
-          <TextField
-            name="integration-allow-max_red_batches"
-            label="Stop After Red Batches (Optional)"
-            type="number"
-            min={1}
-            value={draft.max_red_batches}
-          />
-          <TextField
-            name="integration-allow-max_red_minutes"
-            label="Stop After Red Minutes (Optional)"
-            type="number"
-            min={1}
-            value={draft.max_red_minutes}
-          />
-        </Grid>
+        {integrationHasCircuitBreaker(draft.strategy) && (
+          <Grid minColumnWidth={rem(12)} gap="m">
+            <TextField
+              name="integration-allow-max_red_batches"
+              label="Stop After Red Batches (Optional)"
+              type="number"
+              min={1}
+              value={draft.max_red_batches}
+            />
+            <TextField
+              name="integration-allow-max_red_minutes"
+              label="Stop After Red Minutes (Optional)"
+              type="number"
+              min={1}
+              value={draft.max_red_minutes}
+            />
+          </Grid>
+        )}
         {message ? (
           <Text tone="danger" role="alert">
             {message}

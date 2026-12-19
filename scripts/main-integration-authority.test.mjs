@@ -179,3 +179,24 @@ test('HS2-GT57BQ a ci-staged integrator stages, promotes only a green staged SHA
     /needs a live ci-staged integrator/,
   );
 });
+
+test('HS2-SHA5NM a live pr-review integrator never pushes main through push.sh', ROOT_TEST_OPTIONS, () => {
+  const pool = { ...state(), version: 9 };
+  pool.integrator = { id: 'i', generation: 'g', expires_at: now + 1, strategy: 'pr-review' };
+  pool.assignments = { 'op-1': { id: 'op-1', phase: 'integrating', handoff: { kind: 'code', commit: 'b'.repeat(40) } } };
+  const owner = { ...value, identity: { id: 'i', session: 'g' }, assignment: 'op-1', gateArgs: ['--ticket', 'HS2-X'] };
+  const auth = (request) => authorizeMainState(pool, request, project, source, now);
+  for (const request of [owner, { ...owner, mode: 'promote', head: 'c'.repeat(40) }, { ...owner, mode: 'staged' }])
+    assert.throws(() => auth(request), /pr-review integrator reaches main only by merging an approved pull request/);
+  // A wrong session is still the ownership error, not the strategy refusal.
+  assert.throws(() => auth({ ...owner, identity: { id: 'i', session: 'old' } }), /Live integrator owns main/);
+  // The same request ships under a serial or batch integrator, unchanged.
+  for (const strategy of [undefined, 'serial', 'batch']) {
+    pool.integrator.strategy = strategy;
+    assert.equal(auth(owner), 'integrator');
+  }
+  // Once the pr-review integrator is gone, an explicit standalone push follows the ordinary rules.
+  pool.integrator = { id: 'i', generation: 'g', expires_at: now - 1, strategy: 'pr-review' };
+  pool.assignments = {};
+  assert.equal(auth({ ...value, standalone: true }), 'standalone');
+});

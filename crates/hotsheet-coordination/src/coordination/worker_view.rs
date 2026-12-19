@@ -880,6 +880,7 @@ mod tests {
             unmatched_tickets: Vec::new(),
             batches: None,
             speculation: None,
+            pull_requests: None,
         }
     }
 

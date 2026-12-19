@@ -93,7 +93,7 @@ function validateCustomDevelopmentStrategy(name, custom, settings) {
     Object.keys(custom).some((key) => !customKeys.has(key))
   )
     throw new Error(`Invalid custom development strategy ${name}`);
-  if (!['serial', 'batch', 'ci-staged'].includes(custom.integration))
+  if (!['serial', 'batch', 'ci-staged', 'pr-review'].includes(custom.integration))
     throw new Error(`Invalid custom integration for ${name}`);
   if (!['full-local', 'targeted', 'risk-selected'].includes(custom.local_gate))
     throw new Error(`Invalid custom local gate for ${name}`);
@@ -121,7 +121,9 @@ function validateCustomDevelopmentStrategy(name, custom, settings) {
     throw new Error(`Invalid custom green-main goal for ${name}`);
   if (!['attribute-and-retry', 'fallback-to-serial'].includes(custom.red_ci_recovery))
     throw new Error(`Invalid red-CI recovery for ${name}`);
-  if (custom.red_ci_recovery !== (custom.integration === 'serial' ? 'attribute-and-retry' : 'fallback-to-serial'))
+  // HS2-SHA5NM: pr-review has no circuit breaker; like serial it attributes and retries.
+  const perTicket = custom.integration === 'serial' || custom.integration === 'pr-review';
+  if (custom.red_ci_recovery !== (perTicket ? 'attribute-and-retry' : 'fallback-to-serial'))
     throw new Error(`Custom strategy ${name} red-CI recovery must match the integration circuit breaker`);
   if (
     custom.release_train !== undefined &&
@@ -139,11 +141,12 @@ function validateCustomDevelopmentStrategy(name, custom, settings) {
   } else if (custom.staging_branch !== undefined) {
     throw new Error(`Only ci-staged custom strategy ${name} may name a staging branch`);
   }
-  if (
-    custom.integration === 'batch' &&
-    !settings.integration_strategies?.allowed?.some((item) => item.strategy === 'batch')
-  )
-    throw new Error(`Custom strategy ${name} requires an allowed batch integration strategy`);
+  for (const strategy of ['batch', 'pr-review'])
+    if (
+      custom.integration === strategy &&
+      !settings.integration_strategies?.allowed?.some((item) => item.strategy === strategy)
+    )
+      throw new Error(`Custom strategy ${name} requires an allowed ${strategy} integration strategy`);
 }
 
 export function developmentStrategyFromSettings(settings, { session, ticket } = {}) {

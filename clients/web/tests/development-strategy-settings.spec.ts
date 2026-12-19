@@ -526,7 +526,7 @@ test('HS2-NJZ495 allows, defaults and withdraws integration modes from Developme
     const section = page.locator('[data-integration-policy]'),
       row = (mode: string) => section.locator(`[data-integration-mode="${mode}"]`),
       toast = (text: string) => page.locator('[data-app-toast]').filter({ hasText: text }),
-      labels = { serial: 'Serial', batch: 'Batch', 'ci-staged': 'CI Staged' } as const,
+      labels = { serial: 'Serial', batch: 'Batch', 'ci-staged': 'CI Staged', 'pr-review': 'PR Review' } as const,
       // Each mode's commands live in its row's "…" menu.
       act = async (mode: keyof typeof labels, item: string) => {
         await row(mode)
@@ -590,6 +590,24 @@ test('HS2-NJZ495 allows, defaults and withdraws integration modes from Developme
     await expect(toast('CI Staged integration withdrawn.')).toBeVisible();
     await expect(row('ci-staged')).toContainText('Not allowed');
     await expect.poll(async () => (await policy()).allowed.map((entry) => entry.strategy)).toEqual(['batch']);
+
+    // HS2-SHA5NM: PR Review is allowed with a reason alone; it has no staging branch or circuit breaker.
+    await expect(row('pr-review')).toContainText('Not allowed');
+    await act('pr-review', 'Allow…');
+    await expect(allow.getByText('Allow PR Review Integration').first()).toBeVisible();
+    await expect(allow.getByLabel('Staging Branch (Optional)')).toHaveCount(0);
+    await expect(allow.getByLabel('Stop After Red Batches (Optional)')).toHaveCount(0);
+    await allow.getByLabel('Reason').fill('Synthetic review requirement');
+    await allow.getByLabel('Reason').press('Tab');
+    await allow.getByRole('button', { name: 'Allow PR Review' }).click();
+    await expect(toast('PR Review integration allowed.')).toBeVisible();
+    await expect(row('pr-review')).toContainText('Reason: Synthetic review requirement.');
+    await expect
+      .poll(async () => (await policy()).allowed)
+      .toEqual([
+        { strategy: 'batch', reason: 'Synthetic throughput' },
+        { strategy: 'pr-review', reason: 'Synthetic review requirement' },
+      ]);
 
     // A concurrent change elsewhere is refused by revision, shown in place, and re-read.
     await server.request(integrationPath, 'PUT', { default: 'serial', allowed: [{ strategy: 'batch', reason: 'r' }] });

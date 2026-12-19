@@ -3,7 +3,7 @@ name: hotsheet-integrator
 description: Keep a local main-branch integrator reviewing, shipping and completing dispatcher or legacy worker handoffs.
 ---
 
-<!-- hotsheet-skill-version: 34 -->
+<!-- hotsheet-skill-version: 35 -->
 
 Stay in the shipping `main` checkout. In three-role mode, `$hotsheet-dispatcher`
 owns queue review, safe-base selection and exact worker reservations; this session
@@ -59,6 +59,10 @@ that refusal to the user instead of silently falling back.
   Follow "Batch integration" with the replacements in "CI-staged integration" below.
   First check that `coordination capabilities` reports `integration_batches: 2` or
   later.
+- `pr-review` (implemented, HS2-SHA5NM): one GitHub pull request per ticket, merged
+  by GitHub after approval and CI. Follow "PR-review integration" below instead of
+  the per-handoff push. First check that `coordination strategies` lists `pr-review`
+  as implemented.
 
 Only the maintainer allows a non-default strategy, with `coordination
 strategy-allow --strategy <name> --reason <why>`, because it deviates from shared
@@ -193,6 +197,45 @@ steps 3 to 6; `main` moves only by fast-forward to an exact SHA whose CI run pas
    may still promote or re-stage existing staged batches. `batch-status` (and
    `status`) report `staging`: the tip, batches in CI, awaiting promotion or red,
    their waiting tickets and the held suspects.
+
+## PR-review integration (HS2-SHA5NM)
+
+Follow this section only when this session registered with `--strategy pr-review`.
+Review each handoff as in "Integrate one handoff at a time" (scope, commit, worker
+evidence), but never cherry-pick it onto `main` and never run `scripts/push.sh` for
+it: `push.sh` refuses a pr-review integrator. Several pull requests may wait for
+review at once.
+
+1. **Open.** `coordination pr-open --id <id> --session <session> --assignment <id>`
+   pushes the worker's exact handoff commit to `review/<SLUG>`, opens its GitHub pull
+   request (title `<SLUG> <ticket title>`, a body with the ticket, scope and gate
+   evidence) and moves the assignment to `integrating`. Re-running it returns the
+   same pull request. Release your ticket claim while the pull request waits.
+2. **Wait.** Stay in `coordination next`. A verified `pull_request`,
+   `pull_request_review` or completed `check_suite` webhook delivery wakes it, and
+   `status` lists the pull request under `pull_requests.signaled`. Without a webhook,
+   a person tells you a review landed. Never poll GitHub on a timer.
+3. **Sync.** `coordination pr-sync --id <id> --session <session>` re-reads every
+   integrating pull request and its reviews from GitHub. Requested changes on the
+   current head, or a pull request closed without merging, review-return the handoff
+   with a regular `## Review return` note naming the assignment and pull request.
+   Assign its correction as in "Return a reviewed handoff for corrections"; the
+   correction's `pr-open` pushes to the same review branch and updates the same pull
+   request. An approval only records `approved`.
+4. **Merge.** `coordination pr-merge --id <id> --session <session> --assignment
+   <id>` merges only an approved pull request whose GitHub mergeable state is
+   `clean`, which means branch protection's required reviews and checks passed.
+   Otherwise it refuses with the reason; wait and run it again. Never merge on
+   GitHub with administrator rights and never bypass branch protection. The default
+   `--method merge` keeps the reviewed commit unchanged on `main`.
+5. **Record and CI.** A merge moves the assignment to `ci` and prints
+   `shipping_commit`, the merge commit on `main`. Record the integration with
+   `scripts/integration-record.mjs --source <handoff sha> --shipping <merge sha>`,
+   record `CI gate commit: <merge sha>` in the ticket, and wait for the covering
+   `main` CI run as for a serial push.
+6. **Complete.** On green covering CI, reclaim the ticket, complete it with the
+   pull request URL and merge commit, and mark the mailbox `done`. On red CI, follow
+   the red-CI steps of "Integrate one handoff at a time".
 
 ## Continuous local session
 

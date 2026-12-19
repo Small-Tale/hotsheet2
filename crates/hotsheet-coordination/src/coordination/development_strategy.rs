@@ -203,7 +203,7 @@ impl CustomDevelopmentStrategy {
         if !matches!(
             (self.integration, self.red_ci_recovery),
             (
-                IntegrationStrategy::Serial,
+                IntegrationStrategy::Serial | IntegrationStrategy::PrReview,
                 RedCiRecovery::AttributeAndRetry
             ) | (
                 IntegrationStrategy::Batch | IntegrationStrategy::CiStaged,
@@ -211,7 +211,7 @@ impl CustomDevelopmentStrategy {
             )
         ) {
             return Err(StrategyPolicyError::Invalid(
-                "custom red-CI recovery must match the integration strategy: serial attributes and retries; batch and ci-staged fall back to serial through their circuit breaker".into(),
+                "custom red-CI recovery must match the integration strategy: serial and pr-review attribute and retry; batch and ci-staged fall back to serial through their circuit breaker".into(),
             ));
         }
         integration_policy.resolve(Some(self.integration))?;

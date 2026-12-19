@@ -39808,3 +39808,209 @@ async fn hs2_b7jy3e_filtered_checkout_cursors_interchange_with_serverless_mcp() 
         );
     }
 }
+
+/// HS2-SHA5NM: a GitHub transport that answers every read with an empty list, for
+/// webhook tests whose deliveries need no authoritative issue read.
+struct EmptyGitHub;
+
+impl GitHubTransport for EmptyGitHub {
+    fn request(
+        &self,
+        _: &str,
+        _: &str,
+        _: &[(&str, String)],
+        _: Option<&serde_json::Value>,
+    ) -> Result<HttpResponse, String> {
+        Ok(github_response(200, serde_json::json!([])))
+    }
+}
+
+#[tokio::test]
+async fn hs2_sha5nm_signed_pull_request_deliveries_wake_the_linked_code_origin() {
+    const KEY_NAME: &str = "hs2-sha5nm-synthetic-hook";
+    const ENV_NAME: &str = "HOTSHEET_API_KEY_HS2_SHA5NM_SYNTHETIC_HOOK";
+    const HOOK_SECRET: &str = "synthetic-pull-request-hook-secret";
+    // A unique test-only environment fallback avoids native keychain I/O.
+    unsafe { std::env::set_var(ENV_NAME, HOOK_SECRET) };
+    let (store, st) = state();
+    let machine_home = store.path().join(".git").join("hotsheet-test-home");
+    let checkout_root = tempfile::tempdir().unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/synthetic/issues.git",
+        ],
+    ] {
+        assert!(
+            hotsheet_ticketing::git::command()
+                .arg("-C")
+                .arg(checkout_root.path())
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let registry = tempfile::tempdir().unwrap();
+    let provider = GitHubProvider::new(
+        GitHubConfig::new("github-pr-test", "synthetic/issues", "synthetic-token"),
+        Arc::new(EmptyGitHub),
+    );
+    let st = st
+        .with_checkout_registry(registry.path().join("checkouts.json"))
+        .with_ticket_provider(Arc::new(provider));
+    let router = app(st);
+    register_test_provider_records(&router, &[("github-pr-test", "synthetic/issues")]).await;
+    let checkout = router.clone().oneshot(authed(
+        "POST", "/checkouts", Some(&serde_json::json!({
+            "root": checkout_root.path(),
+            "alias": "synthetic-pull-request-project",
+            "sources": [{"connection_id":"github-pr-test","provider":"github","locator":"synthetic/issues"}],
+            "default_source":"github-pr-test"
+        }).to_string()),
+    )).await.unwrap();
+    assert_eq!(checkout.status(), StatusCode::CREATED);
+    let checkout_id = body_json(checkout).await["id"].as_str().unwrap().to_owned();
+    let setup = router
+        .clone()
+        .oneshot(authed(
+            "PUT",
+            "/providers/github-pr-test/webhook",
+            Some(&serde_json::json!({"secret_ref": KEY_NAME}).to_string()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(setup.status(), StatusCode::OK);
+    // The exact code origin selects the pull request events for setup.
+    assert_eq!(
+        body_json(setup).await["events"],
+        serde_json::json!([
+            "issues",
+            "issue_comment",
+            "push",
+            "pull_request",
+            "pull_request_review",
+            "check_suite"
+        ])
+    );
+    let cursor = body_json(
+        router
+            .clone()
+            .oneshot(authed("GET", "/ws/poll?timeout_ms=0", None))
+            .await
+            .unwrap(),
+    )
+    .await["cursor"]
+        .as_u64()
+        .unwrap();
+    let deliver = |event: &str, delivery: &str, payload: &serde_json::Value, signed: bool| {
+        let payload = payload.to_string();
+        let signature = if signed {
+            hs2_sgq183_signature(HOOK_SECRET.as_bytes(), payload.as_bytes())
+        } else {
+            "sha256=invalid".into()
+        };
+        let request = Request::builder()
+            .method("POST")
+            .uri("/webhooks/github/github-pr-test")
+            .header("x-hub-signature-256", signature)
+            .header("x-github-event", event)
+            .header("x-github-delivery", delivery)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(payload))
+            .unwrap();
+        let router = router.clone();
+        async move {
+            let response = router.oneshot(request).await.unwrap();
+            let status = response.status();
+            (status, body_json(response).await)
+        }
+    };
+    let review = serde_json::json!({
+        "action": "submitted",
+        "repository": {"full_name": "synthetic/issues"},
+        "pull_request": {"number": 7, "title": "synthetic title is never stored"},
+        "review": {"state": "changes_requested", "body": "synthetic review is never stored"}
+    });
+    let (status, _) = deliver("pull_request_review", "pr-unsigned", &review, false).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(hotsheet_ticketing::pr_signals::read(&machine_home, "synthetic/issues", 7).is_none());
+    let (status, receipt) = deliver("pull_request_review", "pr-delivery-1", &review, true).await;
+    assert_eq!(status, StatusCode::OK, "{receipt}");
+    assert_eq!(receipt["accepted"], true, "{receipt}");
+    let (status, duplicate) = deliver("pull_request_review", "pr-delivery-1", &review, true).await;
+    assert_eq!(status, StatusCode::OK, "{duplicate}");
+    assert_eq!(duplicate["duplicate"], true, "{duplicate}");
+    // The signal names only the repository, number, event and delivery.
+    let signal =
+        hotsheet_ticketing::pr_signals::read(&machine_home, "synthetic/issues", 7).unwrap();
+    assert_eq!(signal.event, "pull_request_review");
+    assert_eq!(signal.delivery, "pr-delivery-1");
+    let stored = std::fs::read_to_string(
+        hotsheet_ticketing::pr_signals::signal_path(&machine_home, "synthetic/issues", 7).unwrap(),
+    )
+    .unwrap();
+    assert!(!stored.contains("synthetic title") && !stored.contains("synthetic review"));
+    let events = body_json(
+        router
+            .clone()
+            .oneshot(authed(
+                "GET",
+                &format!("/ws/poll?since={cursor}&timeout_ms=0"),
+                None,
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let changed: Vec<&serde_json::Value> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["kind"] == "pull_request_changed")
+        .collect();
+    assert_eq!(changed.len(), 1, "{events}");
+    assert_eq!(changed[0]["id"], "synthetic/issues#7");
+    assert_eq!(changed[0]["store"], checkout_id.as_str());
+    // A completed check suite wakes each of its pull requests; one still running does not.
+    let suite = |action: &str| {
+        serde_json::json!({
+            "action": action,
+            "repository": {"full_name": "synthetic/issues"},
+            "check_suite": {"pull_requests": [{"number": 7}, {"number": 8}]}
+        })
+    };
+    let (status, running) =
+        deliver("check_suite", "suite-running", &suite("requested"), true).await;
+    assert_eq!(status, StatusCode::OK, "{running}");
+    assert_eq!(running["accepted"], false, "{running}");
+    let (status, completed) =
+        deliver("check_suite", "suite-completed", &suite("completed"), true).await;
+    assert_eq!(status, StatusCode::OK, "{completed}");
+    assert_eq!(completed["accepted"], true, "{completed}");
+    for number in [7, 8] {
+        assert_eq!(
+            hotsheet_ticketing::pr_signals::read(&machine_home, "synthetic/issues", number)
+                .unwrap()
+                .delivery,
+            "suite-completed"
+        );
+    }
+    // Another repository's pull request is refused.
+    let mut foreign = review.clone();
+    foreign["repository"]["full_name"] = serde_json::json!("synthetic/unrelated");
+    let (status, _) = deliver("pull_request", "pr-foreign", &foreign, true).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A malformed pull request payload is a bad request.
+    let (status, _) = deliver(
+        "pull_request",
+        "pr-malformed",
+        &serde_json::json!({"repository": {"full_name": "synthetic/issues"}, "pull_request": {"number": 0}}),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

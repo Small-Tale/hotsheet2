@@ -193,6 +193,7 @@ function CustomStrategyDialog({
               { value: 'serial', label: 'Serial' },
               { value: 'batch', label: 'Batch' },
               { value: 'ci-staged', label: 'CI Staged' },
+              { value: 'pr-review', label: 'PR Review' },
             ]}
           />
           <Select
@@ -271,8 +272,8 @@ function CustomStrategyDialog({
         </Grid>
         {custom.integration === 'ci-staged' && <ReleaseTrainFields train={draft.train} />}
         <Text tone="quiet" size="compact">
-          T2 and full-local checks cannot have a time budget. Batch and CI staged require prior permission; the server
-          refuses unsupported branch, CI, and recovery combinations.
+          T2 and full-local checks cannot have a time budget. Batch, CI staged and PR review require prior permission;
+          the server refuses unsupported branch, CI, and recovery combinations.
         </Text>
         {allowance && <AllowanceFields allowance={allowance} reason={draft.allowReason} />}
         {message ? (

@@ -79,6 +79,9 @@ pub enum IntegrationStrategy {
     Batch,
     /// Batches staged on an integration branch; main fast-forwards to green (HS2-GT57BQ).
     CiStaged,
+    /// One pull request per ticket, merged through the code host after approval and CI
+    /// (HS2-SHA5NM).
+    PrReview,
 }
 
 /// Metadata reported by `coordination capabilities` and `coordination strategies`.
@@ -105,10 +108,13 @@ pub struct StrategyRules {
     /// Batches are pushed to an integration branch, may stack while CI runs, and `main`
     /// only fast-forwards to an exact green staged SHA (HS2-GT57BQ).
     pub staged_integration: bool,
+    /// Each code handoff reaches `main` through its own reviewed pull request, merged by the
+    /// code host after approval and CI; the integrator never pushes `main` (HS2-SHA5NM).
+    pub review_integration: bool,
 }
 
 impl IntegrationStrategy {
-    pub const ALL: [Self; 3] = [Self::Serial, Self::Batch, Self::CiStaged];
+    pub const ALL: [Self; 4] = [Self::Serial, Self::Batch, Self::CiStaged, Self::PrReview];
 
     pub const fn descriptor(self) -> StrategyDescriptor {
         match self {
@@ -130,6 +136,12 @@ impl IntegrationStrategy {
                 ticket: "HS2-GT57BQ",
                 summary: "Stage batches on an integration branch and fast-forward main only to a green SHA.",
             },
+            Self::PrReview => StrategyDescriptor {
+                name: "pr-review",
+                implemented: true,
+                ticket: "HS2-SHA5NM",
+                summary: "Open one pull request per ticket and merge it through the code host after approval and CI.",
+            },
         }
     }
 
@@ -139,17 +151,28 @@ impl IntegrationStrategy {
                 exclusive_integration: true,
                 batch_integration: false,
                 staged_integration: false,
+                review_integration: false,
             },
             Self::Batch => StrategyRules {
                 exclusive_integration: true,
                 batch_integration: true,
                 staged_integration: false,
+                review_integration: false,
             },
             // HS2-GT57BQ: ci-staged reuses every batch rule and stages before main.
             Self::CiStaged => StrategyRules {
                 exclusive_integration: true,
                 batch_integration: true,
                 staged_integration: true,
+                review_integration: false,
+            },
+            // HS2-SHA5NM: several pull requests may await review at once, so pr-review
+            // integration is not exclusive; the code host serializes merges into main.
+            Self::PrReview => StrategyRules {
+                exclusive_integration: false,
+                batch_integration: false,
+                staged_integration: false,
+                review_integration: true,
             },
         }
     }
@@ -182,10 +205,11 @@ impl std::fmt::Display for IntegrationStrategy {
 }
 
 /// Every registered strategy's descriptor, in registry order.
-pub const REGISTRY: [StrategyDescriptor; 3] = [
+pub const REGISTRY: [StrategyDescriptor; 4] = [
     IntegrationStrategy::Serial.descriptor(),
     IntegrationStrategy::Batch.descriptor(),
     IntegrationStrategy::CiStaged.descriptor(),
+    IntegrationStrategy::PrReview.descriptor(),
 ];
 
 /// A non-default strategy the project explicitly allows, with the recorded reason.
@@ -287,7 +311,7 @@ pub struct StrategyPolicy {
 #[derive(Clone, Debug, Serialize)]
 pub struct StrategyReport {
     pub policy: StrategyPolicy,
-    pub registry: [StrategyDescriptor; 3],
+    pub registry: [StrategyDescriptor; 4],
     /// HS2-NK2F6K: the policy's content revision, for a conditional replacement
     /// (`If-Match`), so a read-modify-write cannot overwrite another client's edit.
     pub revision: String,
@@ -628,12 +652,23 @@ mod tests {
                 serde_json::to_value(strategy).unwrap(),
                 serde_json::json!(strategy.name())
             );
-            assert!(strategy.rules().exclusive_integration);
+            // HS2-SHA5NM: only pr-review lets several integrations await review at once.
+            assert_eq!(
+                strategy.rules().exclusive_integration,
+                strategy != IntegrationStrategy::PrReview
+            );
+            assert_eq!(
+                strategy.rules().review_integration,
+                strategy == IntegrationStrategy::PrReview
+            );
             // HS2-9G0M3V/HS2-GT57BQ: batch and ci-staged open multi-handoff units; only
             // ci-staged stages them before main.
             assert_eq!(
                 strategy.rules().batch_integration,
-                strategy != IntegrationStrategy::Serial
+                matches!(
+                    strategy,
+                    IntegrationStrategy::Batch | IntegrationStrategy::CiStaged
+                )
             );
             assert_eq!(
                 strategy.rules().staged_integration,
@@ -646,7 +681,7 @@ mod tests {
                 .filter(|d| d.implemented)
                 .map(|d| d.name)
                 .collect::<Vec<_>>(),
-            ["serial", "batch", "ci-staged"]
+            ["serial", "batch", "ci-staged", "pr-review"]
         );
         assert!(IntegrationStrategy::parse("merge-queue").is_err());
     }

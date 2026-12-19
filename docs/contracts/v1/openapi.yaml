@@ -38007,6 +38007,7 @@ components:
         - serial
         - batch
         - ci-staged
+        - pr-review
     IntegrationStrategyPolicy:
       type: object
       properties:

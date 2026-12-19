@@ -8,6 +8,7 @@ const registry: IntegrationStrategyReport['registry'] = [
   { name: 'serial', implemented: true, ticket: 'HS2-NEY1QH', summary: 'One handoff at a time.' },
   { name: 'batch', implemented: true, ticket: 'HS2-9G0M3V', summary: 'Several handoffs per push.' },
   { name: 'ci-staged', implemented: true, ticket: 'HS2-GT57BQ', summary: 'Staged batches, green SHA to main.' },
+  { name: 'pr-review', implemented: true, ticket: 'HS2-SHA5NM', summary: 'One reviewed pull request per ticket.' },
 ];
 
 const rowOf = (markup: string, mode: string) => {
@@ -98,5 +99,34 @@ describe('IntegrationPolicySettings (HS2-NJZ495, HS2-SVD5WA)', () => {
     expect(dialog.split('Refused.').length - 1).toBe(1);
     const batchDialog = String(IntegrationPolicySettings({ report, allow: integrationAllowDraft('batch') }));
     expect(batchDialog).not.toContain('integration-allow-staging_branch');
+    expect(batchDialog).toContain('integration-allow-max_red_batches');
+  });
+
+  it('HS2-SHA5NM lists PR Review after CI Staged and allows it with a reason alone', () => {
+    const report: IntegrationStrategyReport = { policy: { default: 'serial', allowed: [] }, registry };
+    const markup = String(IntegrationPolicySettings({ report }));
+    const order = ['serial', 'batch', 'ci-staged', 'pr-review'].map((mode) =>
+      markup.indexOf(`data-integration-mode="${mode}"`),
+    );
+    expect(order.every((at, index) => at > (order[index - 1] ?? -1))).toBe(true);
+    const review = rowOf(markup, 'pr-review');
+    expect(review).toContain('PR Review');
+    expect(review).toContain('One reviewed pull request per ticket.');
+    expect(review).toContain('Not allowed');
+    expect(review).toContain('allow-integration-mode');
+    const dialog = String(IntegrationPolicySettings({ report, allow: integrationAllowDraft('pr-review') }));
+    expect(dialog).toContain('Allow PR Review Integration');
+    expect(dialog).toContain('name="integration-allow-reason"');
+    expect(dialog).not.toContain('integration-allow-staging_branch');
+    expect(dialog).not.toContain('integration-allow-max_red_batches');
+    expect(dialog).not.toContain('integration-allow-max_red_minutes');
+    const asDefault = String(
+      IntegrationPolicySettings({
+        report: { ...report, policy: { default: 'pr-review', allowed: [{ strategy: 'pr-review', reason: 'Review' }] } },
+      }),
+    );
+    expect(rowOf(asDefault, 'pr-review')).toContain('Project default');
+    expect(rowOf(asDefault, 'pr-review')).toContain('Reason: Review.');
+    expect(rowOf(asDefault, 'pr-review')).not.toContain('withdraw-integration-mode');
   });
 });

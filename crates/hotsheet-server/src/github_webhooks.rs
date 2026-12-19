@@ -23,6 +23,11 @@ use time::format_description::well_known::Rfc3339;
 
 pub(crate) const MAX_WEBHOOK_BYTES: usize = 256 * 1024;
 pub(crate) const HANDOFF_PUSH_KIND: &str = "site_handoff_push";
+/// HS2-SHA5NM: a verified pull request, review or check suite delivery for a linked code
+/// origin. The event carries only `<owner>/<name>#<number>`; the integrator re-reads.
+pub(crate) const PULL_REQUEST_KIND: &str = "pull_request_changed";
+/// The pull request events a code-origin webhook selects (HS2-SHA5NM).
+const PULL_REQUEST_EVENTS: [&str; 3] = ["pull_request", "pull_request_review", "check_suite"];
 const MAX_DELIVERIES: usize = 1024;
 const DELIVERY_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -380,7 +385,14 @@ fn setup_from_connection(
                     &connection.locator,
                 )
             }) {
-            &["issues", "issue_comment", "push"]
+            &[
+                "issues",
+                "issue_comment",
+                "push",
+                "pull_request",
+                "pull_request_review",
+                "check_suite",
+            ]
         } else {
             &["issues", "issue_comment"]
         },
@@ -572,7 +584,15 @@ pub(crate) async fn receive(
 
 enum Delivery {
     Issue(hotsheet_extsync::github::GitHubWebhook),
-    Push { repository: String, branch: String },
+    Push {
+        repository: String,
+        branch: String,
+    },
+    /// HS2-SHA5NM: the identities of the pull requests a delivery changed.
+    PullRequests {
+        repository: String,
+        numbers: Vec<u64>,
+    },
 }
 
 impl Delivery {
@@ -581,13 +601,71 @@ impl Delivery {
             Self::Issue(issue) => issue.repository == repository,
             Self::Push {
                 repository: name, ..
+            }
+            | Self::PullRequests {
+                repository: name, ..
             } => name.eq_ignore_ascii_case(repository),
         }
     }
 }
 
+/// HS2-SHA5NM: the repository and pull request numbers of a `pull_request`,
+/// `pull_request_review` or completed `check_suite` delivery. Nothing else is read.
+fn parse_pull_requests(event: &str, body: &[u8]) -> Option<Option<Delivery>> {
+    #[derive(Deserialize)]
+    struct Repository {
+        full_name: String,
+    }
+    #[derive(Deserialize)]
+    struct Number {
+        number: u64,
+    }
+    #[derive(Deserialize)]
+    struct Suite {
+        #[serde(default)]
+        pull_requests: Vec<Number>,
+    }
+    #[derive(Deserialize)]
+    struct Payload {
+        #[serde(default)]
+        action: String,
+        repository: Repository,
+        #[serde(default)]
+        pull_request: Option<Number>,
+        #[serde(default)]
+        check_suite: Option<Suite>,
+    }
+    let payload: Payload = serde_json::from_slice(body).ok()?;
+    let numbers: Vec<u64> = match event {
+        "pull_request" | "pull_request_review" => payload
+            .pull_request
+            .into_iter()
+            .map(|pr| pr.number)
+            .collect(),
+        // Only a finished suite can change whether a pull request may merge.
+        "check_suite" if payload.action == "completed" => payload
+            .check_suite?
+            .pull_requests
+            .into_iter()
+            .map(|pr| pr.number)
+            .collect(),
+        "check_suite" => return Some(None),
+        _ => return None,
+    };
+    if numbers.contains(&0) {
+        return None;
+    }
+    Some((!numbers.is_empty()).then_some(Delivery::PullRequests {
+        repository: payload.repository.full_name,
+        numbers,
+    }))
+}
+
 fn parse_delivery(event: &str, body: &[u8]) -> Result<Option<Delivery>, ApiError> {
     let invalid = || ApiError::new(StatusCode::BAD_REQUEST, "invalid GitHub webhook body");
+    if PULL_REQUEST_EVENTS.contains(&event) {
+        return parse_pull_requests(event, body).ok_or_else(invalid);
+    }
     if event != "push" {
         return hotsheet_extsync::github::parse_webhook(event, body)
             .map(|issue| issue.map(Delivery::Issue))
@@ -616,6 +694,64 @@ fn parse_delivery(event: &str, body: &[u8]) -> Result<Option<Delivery>, ApiError
         repository: push.repository.full_name,
         branch: branch.to_owned(),
     }))
+}
+
+/// HS2-SHA5NM: wake the integrators of every linked checkout whose code origin is this
+/// repository: record a metadata-only signal per pull request under the machine home,
+/// which a headless `coordination next` wait watches, and emit a `pull_request_changed`
+/// event for connected clients. Returns whether any checkout matched.
+fn pull_request_wake(
+    state: &AppState,
+    connection: &ProviderConnection,
+    checkouts: &[hotsheet_ticketing::checkouts::Checkout],
+    repository: &str,
+    numbers: &[u64],
+    event: &str,
+    delivery: &str,
+) -> bool {
+    if !github_code_source(connection) {
+        return false;
+    }
+    let matched: Vec<_> = checkouts
+        .iter()
+        .filter(|checkout| {
+            hotsheet_orchestration::checkout_github_origin_matches(checkout, &connection.locator)
+        })
+        .collect();
+    if matched.is_empty() {
+        return false;
+    }
+    let received_at = OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .unwrap_or_default();
+    for number in numbers {
+        if let Err(error) = hotsheet_ticketing::pr_signals::record(
+            state.machine_home(),
+            repository,
+            *number,
+            event,
+            delivery,
+            &received_at,
+        ) {
+            tracing::warn!(%error, "could not record a pull request signal for coordination");
+        }
+        for checkout in &matched {
+            state.emit(ChangeEvent {
+                cursor: None,
+                store: checkout.id.clone(),
+                kind: PULL_REQUEST_KIND.into(),
+                id: format!("{repository}#{number}"),
+                slug: String::new(),
+                message: None,
+                activity: None,
+                assignment: None,
+                turn: None,
+                live: None,
+                milestone: None,
+            });
+        }
+    }
+    true
 }
 
 fn receive_sync(
@@ -697,6 +833,27 @@ fn receive_sync(
     let mut reservation = DeliveryReservation::new(&state.webhook_deliveries, delivery_key.clone());
     let invalidation = match delivered {
         Delivery::Issue(invalidation) => invalidation,
+        Delivery::PullRequests {
+            repository,
+            numbers,
+        } => {
+            let accepted = pull_request_wake(
+                state,
+                &connection,
+                &checkouts,
+                &repository,
+                &numbers,
+                event,
+                delivery,
+            );
+            read.check().map_err(connection_credential_error)?;
+            reservation.commit();
+            return Ok(Json(WebhookReceipt {
+                accepted,
+                duplicate: false,
+                cursor: state.event_cursor(),
+            }));
+        }
         Delivery::Push { branch, .. } => {
             let mut wakes = Vec::new();
             if github_code_source(&connection) {

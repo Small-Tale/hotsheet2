@@ -115,6 +115,33 @@ describe('strategy response schemas (HS2-NXF9H7)', () => {
     ).toThrow(ServerResponseShapeError);
   });
 
+  it('HS2-SHA5NM accepts a pr-review custom strategy and effective integration', () => {
+    const review = {
+      integration: 'pr-review',
+      local_gate: 'targeted',
+      minimum_tier: 'T1',
+      browser: false,
+      platform: false,
+      perf: false,
+      test_plan_timing: 'before-handoff',
+      ci_gate: 'CI',
+      red_ci_recovery: 'attribute-and-retry',
+    };
+    const parsed = parseDevelopmentStrategyReport({
+      ...developmentReport,
+      policy: { ...developmentReport.policy, version: 2, default_custom: 'reviewed', custom: { reviewed: review } },
+      effective: { ...developmentReport.effective, preset: 'reviewed', integration: 'pr-review', custom: review },
+    });
+    expect(parsed.policy.custom.reviewed?.integration).toBe('pr-review');
+    expect(parsed.effective.integration).toBe('pr-review');
+    expect(
+      parseIntegrationStrategyReport({
+        ...integrationReport,
+        policy: { default: 'pr-review', allowed: [{ strategy: 'pr-review', reason: 'Synthetic review' }] },
+      }).policy.default,
+    ).toBe('pr-review');
+  });
+
   it('rejects invalid integration revisions and allowed strategies', () => {
     expect(() => parseIntegrationStrategyReport({ ...integrationReport, revision: null })).toThrow(
       ServerResponseShapeError,

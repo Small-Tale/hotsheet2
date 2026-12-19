@@ -12,7 +12,7 @@ use hotsheet_jobs::{
     ApiMethod, ApiRequest, ApiResponse, ApiUnavailable, Clock, GithubApi, SystemClock,
 };
 
-const DEFAULT_API: &str = "https://api.github.com";
+pub(super) const DEFAULT_API: &str = "https://api.github.com";
 /// Overrides the API root, for GitHub Enterprise Server (`https://<host>/api/v3`).
 const API_URL_ENV: &str = "HOTSHEET_GITHUB_API_URL";
 /// A provider's requested delay is honored up to this long.
@@ -63,6 +63,14 @@ impl UreqGithubApi {
             }
         }
         self.token.clone()
+    }
+
+    /// HS2-SHA5NM: the API root and token the pull request commands use, resolved
+    /// exactly like the CI watch's (environment, then `gh`, HTTPS or loopback only).
+    /// `None` when either is unavailable. The token stays in memory.
+    pub(super) fn credentials(&mut self) -> Option<(String, hotsheet_sync::secret::SecretString)> {
+        let base = self.base.clone()?;
+        Some((base, self.token()?))
     }
 
     /// Ask the signed-in `gh` CLI. One launch per token, recorded in the process journal

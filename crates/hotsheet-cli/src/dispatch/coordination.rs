@@ -25,6 +25,8 @@ mod advisory;
 mod batch;
 #[path = "coordination_claims.rs"]
 mod claims;
+#[path = "coordination_pr.rs"]
+mod pr;
 #[path = "coordination_readiness.rs"]
 mod readiness;
 #[path = "coordination_speculation.rs"]
@@ -576,6 +578,42 @@ enum CoordinationCmd {
         #[arg(long)]
         reason: Option<String>,
     },
+    /// PR review (HS2-SHA5NM): push a code handoff's exact commit to `review/<SLUG>`, open
+    /// its GitHub pull request and enter integration. Needs a pr-review integrator; re-running
+    /// returns the pull request already opened for the assignment.
+    PrOpen {
+        #[command(flatten)]
+        integrator: Identity,
+        #[arg(long)]
+        assignment: String,
+        /// The branch the pull request merges into.
+        #[arg(long, default_value = "main")]
+        base: String,
+        /// The GitHub remote the review branch is pushed to.
+        #[arg(long, default_value = "origin")]
+        remote: String,
+    },
+    /// PR review: re-read each integrating pull request (or one) and its reviews from GitHub.
+    /// Requested changes or a closed pull request review-return the handoff; a merged one
+    /// enters CI and prints its shipping commit.
+    PrSync {
+        #[command(flatten)]
+        integrator: Identity,
+        #[arg(long)]
+        assignment: Option<String>,
+    },
+    /// PR review: merge an approved pull request whose GitHub mergeable state is clean
+    /// (required reviews and checks satisfied); never bypasses branch protection.
+    PrMerge {
+        #[command(flatten)]
+        integrator: Identity,
+        #[arg(long)]
+        assignment: String,
+        #[arg(long, value_enum, default_value_t)]
+        method: pr::PrMergeMethod,
+    },
+    /// PR review: print the pull request ledger.
+    PrList,
     /// Show or change the project's provisional readiness policy (HS2-2SJPCH), without
     /// opening the pool. Off by default: a dependency then satisfies only once closed.
     SpeculationPolicy {
@@ -1078,6 +1116,14 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         | CoordinationCmd::TrainStatus
         | CoordinationCmd::TrainDepart { .. } => {
             let report = batch::run(&coordinator, ctx, &args.project, args.command, now)?;
+            println!("{}", serde_json::to_string_pretty(&report)?);
+            return Ok(());
+        }
+        CoordinationCmd::PrOpen { .. }
+        | CoordinationCmd::PrSync { .. }
+        | CoordinationCmd::PrMerge { .. }
+        | CoordinationCmd::PrList => {
+            let report = pr::run(&coordinator, ctx, &args.project, args.command, now)?;
             println!("{}", serde_json::to_string_pretty(&report)?);
             return Ok(());
         }

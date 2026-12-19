@@ -146,6 +146,11 @@ impl Coordinator {
         let watch_proofs = hotsheet_ticketing::watch_proofs::proof_dir(&registry_home);
         std::fs::create_dir_all(&watch_proofs)?;
         watched.push((watch_proofs.as_path(), RecursiveMode::NonRecursive));
+        // HS2-SHA5NM: a server records each verified pull request delivery here, so the
+        // integrator wakes to re-read that pull request without polling the code host.
+        let pr_signals = hotsheet_ticketing::pr_signals::signal_dir(&registry_home);
+        std::fs::create_dir_all(&pr_signals)?;
+        watched.push((pr_signals.as_path(), RecursiveMode::NonRecursive));
         // Subscribe before reading/registering: a producer may arrive at any startup
         // point, and durable state closes the watch/reconnect race. Every path is
         // registered before the platform watcher starts once (HS2-N1QDZW). HS2-F6F42W:
@@ -285,9 +290,12 @@ impl Coordinator {
                         ) =>
                 {
                     // HS2-RCKZSE: a commanded train departure writes only the batch ledger.
+                    // HS2-SHA5NM: so does a pull request read that moves no assignment.
                     ledger_changed = event.paths.iter().any(|p| {
-                        p.file_name()
-                            .is_some_and(|n| n == super::batch::LEDGER_FILE)
+                        p.file_name().is_some_and(|n| {
+                            n == super::batch::LEDGER_FILE
+                                || n == super::pull_request::PR_LEDGER_FILE
+                        })
                     });
                     relevant_event = event.need_rescan()
                         || ledger_changed
@@ -296,6 +304,7 @@ impl Coordinator {
                                 || p == &registry_file
                                 || p == &providers_file
                                 || p.starts_with(&watch_proofs)
+                                || p.starts_with(&pr_signals)
                                 || p.file_name().is_some_and(|n| n == "state.json")
                         });
                     ticket_changed = event.need_rescan()
@@ -304,6 +313,7 @@ impl Coordinator {
                                 || p == &registry_file
                                 || p == &providers_file
                                 || p.starts_with(&watch_proofs)
+                                || p.starts_with(&pr_signals)
                         });
                 }
                 Ok(Ok(_)) => {}

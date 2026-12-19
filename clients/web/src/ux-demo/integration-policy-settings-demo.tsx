@@ -21,6 +21,12 @@ const REGISTRY: IntegrationStrategyReport['registry'] = [
     ticket: 'HS2-GT57BQ',
     summary: 'Staged batches; main moves only to a green SHA.',
   },
+  {
+    name: 'pr-review',
+    implemented: true,
+    ticket: 'HS2-SHA5NM',
+    summary: 'One pull request per ticket, merged by the code host after approval and CI.',
+  },
 ];
 
 /** Synthetic policies; never reads a running checkout (HS2-NJZ495). */
@@ -39,6 +45,15 @@ const STAGED_DEFAULT: IntegrationStrategyReport = {
   registry: REGISTRY,
 };
 
+/** HS2-SHA5NM: a project whose integrator merges each ticket's approved pull request. */
+const PR_REVIEW_DEFAULT: IntegrationStrategyReport = {
+  policy: {
+    default: 'pr-review',
+    allowed: [{ strategy: 'pr-review', reason: 'Synthetic review requirement' }],
+  },
+  registry: REGISTRY,
+};
+
 export const integrationAllowDemo = signal<IntegrationAllowDraft | undefined>(undefined);
 
 export function IntegrationPolicySettingsDemo() {
@@ -49,6 +64,9 @@ export function IntegrationPolicySettingsDemo() {
       </CatalogExample>
       <CatalogExample label="CI Staged Default" viewport={{ width: 'full' }}>
         <IntegrationPolicySettings report={STAGED_DEFAULT} />
+      </CatalogExample>
+      <CatalogExample label="PR Review Default" viewport={{ width: 'full' }}>
+        <IntegrationPolicySettings report={PR_REVIEW_DEFAULT} />
       </CatalogExample>
     </CatalogExampleStack>
   );
@@ -63,7 +81,8 @@ function wireIntegrationPolicyDemo(root: HTMLElement): () => void {
   lifetime.add(
     delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.allowIntegrationMode.selector, (_event, target) => {
       const mode = target.closest<HTMLElement>('[data-integration-mode-action]')?.dataset.integrationModeAction;
-      if (mode === 'batch' || mode === 'ci-staged') integrationAllowDemo.value = integrationAllowDraft(mode);
+      if (mode === 'batch' || mode === 'ci-staged' || mode === 'pr-review')
+        integrationAllowDemo.value = integrationAllowDraft(mode);
     }),
   );
   lifetime.add(

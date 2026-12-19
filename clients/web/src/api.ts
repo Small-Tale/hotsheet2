@@ -198,7 +198,7 @@ import { parseWorkerGitStatus } from './worker-location';
 import { parseWorkerTrainDeparture, parseWorkerView } from './worker-view-model';
 
 export type DevelopmentPreset = 'ticket-assured' | 'steady-main' | 'risk-guided' | 'ci-first';
-export type IntegrationStrategy = 'serial' | 'batch' | 'ci-staged';
+export type IntegrationStrategy = 'serial' | 'batch' | 'ci-staged' | 'pr-review';
 export type LocalGate = 'full-local' | 'targeted' | 'risk-selected' | 'best-effort';
 /** A custom strategy cannot select CI First's best-effort gate (HS2-ZGS7JP). */
 export type CustomLocalGate = Exclude<LocalGate, 'best-effort'>;

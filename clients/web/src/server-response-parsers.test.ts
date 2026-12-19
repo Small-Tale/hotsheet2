@@ -86,6 +86,22 @@ describe('HS2-N0KNHK integration policy response boundary', () => {
       allowed,
     });
   });
+  it('HS2-SHA5NM accepts pr-review as a registered, allowed and default mode', () => {
+    const reviewRegistry = [
+      ...registry,
+      { name: 'pr-review', implemented: true, ticket: 'HS2-SHA5NM', summary: 'One pull request per ticket.' },
+    ];
+    const allowed = [{ strategy: 'pr-review', reason: 'Synthetic review requirement' }];
+    const parsed = parseIntegrationStrategyReport({
+      policy: { default: 'pr-review', allowed },
+      registry: reviewRegistry,
+    });
+    expect(parsed.policy).toEqual({ default: 'pr-review', allowed });
+    expect(parsed.registry.map((item) => item.name)).toEqual(['serial', 'ci-staged', 'pr-review']);
+    expect(() =>
+      parseIntegrationStrategyReport({ policy: { default: 'pr-reviews', allowed: [] }, registry: reviewRegistry }),
+    ).toThrow();
+  });
   it('refuses an unknown default, a listed serial entry, a missing reason, or a malformed registry', () => {
     for (const body of [
       { policy: { default: 'fast', allowed: [] }, registry },

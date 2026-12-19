@@ -1580,7 +1580,9 @@ reachable HTTPS origin plus the returned `/webhooks/github/<CONNECTION_ID>` path
 content type `application/json`, secret to the value stored above, and select
 `issues` and `issue_comment` events. Also select pushes if that linked GitHub.com
 source is the exact code origin of the home checkout that receives site handoffs
-(HS2-9G7BPD). Configure an HTTPS ingress that forwards that
+(HS2-9G7BPD), and `pull_request`, `pull_request_review` and `check_suite` for
+pr-review integration (HS2-SHA5NM), which wake a waiting integrator through a
+metadata-only signal and a `pull_request_changed` event. Configure an HTTPS ingress that forwards that
 path to this server; the normal local loopback address cannot be reached by GitHub.
 The ingress must preserve the raw body and `X-Hub-Signature-256`, `X-GitHub-Event`,
 and `X-GitHub-Delivery` headers. GitHub Enterprise uses its own reachable webhook

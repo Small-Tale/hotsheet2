@@ -34,17 +34,24 @@ function optionalCount(value: string, label: string): number | undefined {
   return parsed;
 }
 
+/** Whether a mode falls back to serial through a circuit breaker; pr-review has none (HS2-SHA5NM). */
+export function integrationHasCircuitBreaker(strategy: AllowableIntegration): boolean {
+  return strategy !== 'pr-review';
+}
+
 /**
  * The policy with the dialog's mode allowed, as `coordination strategy-allow` would write it: a required
- * reason, CI Staged's optional staging branch, and optional circuit-breaker limits. The server validates the rest.
+ * reason, CI Staged's optional staging branch, and optional circuit-breaker limits for a mode that has one.
+ * The server validates the rest.
  */
 export function allowIntegrationWith(
   policy: IntegrationStrategyPolicy,
   draft: IntegrationAllowDraft,
 ): IntegrationStrategyPolicy {
   if (integrationAllowed(policy, draft.strategy)) throw new Error('This mode is already allowed.');
-  const maxRedBatches = optionalCount(draft.max_red_batches, 'Maximum red batches'),
-    maxRedMinutes = optionalCount(draft.max_red_minutes, 'Maximum red minutes'),
+  const breaker = integrationHasCircuitBreaker(draft.strategy),
+    maxRedBatches = breaker ? optionalCount(draft.max_red_batches, 'Maximum red batches') : undefined,
+    maxRedMinutes = breaker ? optionalCount(draft.max_red_minutes, 'Maximum red minutes') : undefined,
     branch = draft.staging_branch.trim();
   const entry: AllowedIntegrationStrategy = {
     strategy: draft.strategy,

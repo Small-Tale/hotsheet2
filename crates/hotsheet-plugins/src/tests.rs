@@ -481,7 +481,7 @@ fn hs2_5egbth_workers_record_working_and_initial_testing_even_for_t0_work() {
         ))
     );
     assert!(worker.contains("<!-- hotsheet-skill-version: 55 -->")); // HS2-2SJPCH, HS2-7YSKXE, HS2-K3W691, HS2-5P112Z
-    assert!(integrator.contains("<!-- hotsheet-skill-version: 34 -->")); // HS2-2SJPCH, HS2-K3W691, HS2-5P112Z / HS2-FRTJ8K, HS2-RCKZSE
+    assert!(integrator.contains("<!-- hotsheet-skill-version: 35 -->")); // HS2-2SJPCH, HS2-K3W691, HS2-5P112Z / HS2-FRTJ8K, HS2-RCKZSE, HS2-SHA5NM
     // HS2-RCKZSE: under a release train a green tip waits for a departure, and the tip
     // gets one full local gate before promotion.
     for phrase in [
@@ -568,13 +568,14 @@ fn hs2_ney1qh_role_skills_select_and_read_the_integration_strategy() {
     }
     for phrase in [
         "`integration_strategy`",
-        "Under `serial`, `batch` (HS2-9G0M3V) and `ci-staged` (HS2-GT57BQ), apply every rule below unchanged",
+        "Under `serial`, `batch` (HS2-9G0M3V), `ci-staged` (HS2-GT57BQ) and `pr-review` (HS2-SHA5NM), apply every rule below unchanged",
+        "a returned pull request's correction is an ordinary correction assignment",
         "never on the staging branch",
         "Never assign more freely",
     ] {
         assert!(dispatcher.contains(phrase), "dispatcher missing {phrase}");
     }
-    assert!(dispatcher.contains("<!-- hotsheet-skill-version: 11 -->")); // HS2-2SJPCH, HS2-5P112Z
+    assert!(dispatcher.contains("<!-- hotsheet-skill-version: 12 -->")); // HS2-2SJPCH, HS2-5P112Z, HS2-SHA5NM
     assert!(dispatcher.contains("development-strategy-resolve"));
     assert!(dispatcher.contains("A policy change does not rewrite an accepted assignment"));
 }
@@ -765,6 +766,43 @@ fn hs2_gt57bq_integrator_skill_documents_staging_promotion_and_the_red_path() {
         "`mark --phase done` refuses a staged member until its batch is promoted",
         "a held suspect is refused until it is review-returned",
         "the only time a plain `main` push is allowed",
+    ] {
+        at(phrase);
+    }
+}
+
+#[test]
+fn hs2_sha5nm_integrator_skill_documents_pr_review() {
+    let flatten = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let integrator = flatten(include_str!(
+        "../../../.claude/skills/hotsheet-integrator/SKILL.md"
+    ));
+    let at = |phrase: &str| {
+        integrator
+            .find(phrase)
+            .unwrap_or_else(|| panic!("integrator missing {phrase}"))
+    };
+    // The pull request steps appear in order, each naming the command that performs it.
+    let steps = [
+        "## PR-review integration (HS2-SHA5NM)",
+        "`coordination pr-open --id <id> --session <session> --assignment <id>`",
+        "Stay in `coordination next`.",
+        "`coordination pr-sync --id <id> --session <session>`",
+        "`## Review return` note",
+        "`coordination pr-merge --id <id> --session <session> --assignment <id>`",
+        "mergeable state is `clean`",
+        "`scripts/integration-record.mjs --source <handoff sha> --shipping <merge sha>`",
+        "covering `main` CI run",
+        "## Continuous local session",
+    ];
+    for pair in steps.windows(2) {
+        assert!(at(pair[0]) < at(pair[1]), "{} before {}", pair[0], pair[1]);
+    }
+    for phrase in [
+        "`pr-review` (implemented, HS2-SHA5NM)",
+        "`push.sh` refuses a pr-review integrator",
+        "never bypass branch protection",
+        "Never poll GitHub on a timer.",
     ] {
         at(phrase);
     }

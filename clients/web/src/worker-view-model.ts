@@ -421,7 +421,12 @@ export function workerRequestStatus(worker: WorkerRow): string | null {
 
 /** HS2-NEY1QH: display name for a registered integration strategy, e.g. `Serial integration`. */
 export function integrationStrategyLabel(strategy: string): string {
-  const name = strategy === 'ci-staged' ? 'CI-staged' : strategy.charAt(0).toUpperCase() + strategy.slice(1);
+  const name =
+    strategy === 'ci-staged'
+      ? 'CI-staged'
+      : strategy === 'pr-review'
+        ? 'PR review'
+        : strategy.charAt(0).toUpperCase() + strategy.slice(1);
   return `${name} integration`;
 }
 

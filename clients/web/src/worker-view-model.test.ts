@@ -143,6 +143,8 @@ describe('HS2-E9SR7R worker view projection', () => {
     ).toThrow('invalid worker view');
     expect(integrationStrategyLabel('serial')).toBe('Serial integration');
     expect(integrationStrategyLabel('ci-staged')).toBe('CI-staged integration');
+    // HS2-SHA5NM
+    expect(integrationStrategyLabel('pr-review')).toBe('PR review integration');
   });
 
   it('HS2-6WFCZR parses sparse preferences and matching and tolerates servers without them', () => {

@@ -63,6 +63,7 @@ export const CHANGE_EVENT_KINDS = [
   'permission_rules_changed',
   'process_claim_changed',
   'provider_usage',
+  'pull_request_changed',
   'released',
   'renewed',
   'repository_changed',

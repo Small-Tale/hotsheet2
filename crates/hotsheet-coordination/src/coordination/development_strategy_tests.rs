@@ -216,7 +216,7 @@ fn hs2_kt24w3_strategy_choices_and_settings_keep_typed_diagnostics() {
     assert!(matches!(unknown, StrategyPolicyError::Invalid(_)));
     assert_eq!(
         unknown.to_string(),
-        "unknown integration strategy merge-queue; known strategies: serial, batch, ci-staged"
+        "unknown integration strategy merge-queue; known strategies: serial, batch, ci-staged, pr-review"
     );
     assert!(matches!(
         development.resolve_named(&integration, None, Some("unknown")),

@@ -1960,7 +1960,17 @@ async fn signed_handoff_push(fleet: &Fleet, branch: &str, commit: &str, native_i
     let setup_path = format!("/providers/{WEBHOOK_CONNECTION}/webhook");
     let (status, setup) = api(fleet.router.clone(), "GET", &setup_path, Value::Null, true).await;
     assert_eq!(status, StatusCode::OK, "{setup}");
-    assert_eq!(setup["events"], json!(["issues", "issue_comment", "push"]));
+    assert_eq!(
+        setup["events"],
+        json!([
+            "issues",
+            "issue_comment",
+            "push",
+            "pull_request",
+            "pull_request_review",
+            "check_suite"
+        ])
+    );
     assert_eq!(setup["active"], false, "{setup}");
     server.abort();
     let _ = server.await;

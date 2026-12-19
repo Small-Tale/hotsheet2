@@ -17,13 +17,16 @@ impl Coordinator {
     ) -> Result<Snapshot, CoordinationError> {
         // HS2-26JAEN: the pool, its batch ledger and its speculation ledger are read in
         // one lock session, so a reservation is never seen without its record.
-        let (state, ledger, speculation_ledger) = self.change_batches(|state, ledger| {
-            Ok((
-                state.clone(),
-                ledger.clone(),
-                self.speculation_ledger_locked()?,
-            ))
-        })?;
+        let (state, ledger, speculation_ledger, pr_ledger) =
+            self.change_batches(|state, ledger| {
+                Ok((
+                    state.clone(),
+                    ledger.clone(),
+                    self.speculation_ledger_locked()?,
+                    // HS2-SHA5NM: the pull request ledger shares the lock session too.
+                    self.pull_requests_locked()?,
+                ))
+            })?;
         let settings = StrategyPolicy::settings_for_checkout(&self.project, &self.registry_home)?;
         let (policy, integration) =
             super::development_strategy::DevelopmentPolicy::read_pair(&settings)?;
@@ -331,6 +334,14 @@ impl Coordinator {
         if let Some(speculation) = &speculation {
             digest.update(serde_json::to_vec(speculation)?);
         }
+        // HS2-SHA5NM: a pull request state or webhook signal wakes the integrator; a pool
+        // that never opened a pull request keeps its cursor and serialized snapshot.
+        let pull_requests = pr_ledger
+            .as_ref()
+            .map(|ledger| self.pull_request_status(&state, ledger));
+        if let Some(pull_requests) = &pull_requests {
+            digest.update(serde_json::to_vec(pull_requests)?);
+        }
         let cursor = format!("{:x}", digest.finalize());
         let integration_strategy = state
             .integrator
@@ -358,6 +369,7 @@ impl Coordinator {
             unmatched_tickets,
             batches,
             speculation,
+            pull_requests,
         })
     }
 

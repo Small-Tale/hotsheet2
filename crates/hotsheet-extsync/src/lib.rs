@@ -10,6 +10,8 @@ pub mod github_attachments;
 pub mod github_credential;
 pub mod github_device;
 mod github_pagination;
+/// HS2-SHA5NM: pull requests for PR-review integration.
+pub mod github_pulls;
 pub mod github_rate_limit;
 pub mod github_webhook_setup;
 pub mod gitlab;

@@ -450,6 +450,10 @@ pub struct Snapshot {
     /// every pool that never reserved provisional work.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speculation: Option<super::speculation::SpeculationStatus>,
+    /// Pull requests still integrating under pr-review, and those with an unsynced
+    /// webhook signal (HS2-SHA5NM). Absent for every pool that never opened one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_requests: Option<super::pull_request::PullRequestStatus>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

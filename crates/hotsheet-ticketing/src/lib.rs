@@ -68,6 +68,8 @@ pub mod phase_report;
 pub mod phase_timing;
 pub mod plugin_digest;
 pub mod ports;
+/// HS2-SHA5NM: pull request wake signals a server publishes for the coordinator.
+pub mod pr_signals;
 pub mod pricing;
 pub mod project_gitignore;
 pub mod project_time_zone;

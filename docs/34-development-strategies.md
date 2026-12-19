@@ -492,7 +492,7 @@ The headless update rejects unsupported versions, unknown names, invalid green-m
 
 Version 2 adds a validated `custom` map and an optional `default_custom` selector. A custom name is lower-case kebab-case and cannot collide with a built-in name. A custom strategy cannot select the `best-effort` local gate, which belongs to CI First alone. CLI `development-custom-set --name <name> --file <json> [--select-default]` validates and stores one definition; `development-custom-select --name <name>` selects an existing definition. `development-strategy-set --preset <built-in>` clears `default_custom` for a safe rollback, retaining the custom definitions. Session and ticket overrides use the same names. `development-strategies` and the authenticated REST report include the effective name, source, and resolved custom fields. Version 1 projects keep their existing integration default and risk-tier local checks until explicitly changed.
 
-The only connected CI gate supported by this checkout is `CI`; an unrecognized check name fails validation. A custom policy requires the project's checked-in `.github/workflows/ci.yml` named `CI` and a configured `origin` remote. Every writer (the named `development-custom-set` and `development-custom-select` commands, the REST replacement and the generic shared `settings set development_strategy`) applies one rule against the stored policy: adding or changing any custom definition, active or not, or selecting a custom project default other than the stored one, requires both. Removing customs, returning to a built-in, and re-saving unchanged pre-existing definitions do not, so a rollback or repair works after the checkout loses its workflow or remote (HS2-WK6MY7). Read-only ticket and session resolution still resolves a stored custom; integrator registration checks the capabilities when it selects one. `ci-staged` requires an allowed strategy and its exact configured staging branch; that scratch branch need not exist before the integrator creates it. `batch` likewise requires an allowed strategy. Red CI still needs attribution before completion. Serial policies require `attribute-and-retry`; batch and ci-staged require `fallback-to-serial`, matching their existing circuit breaker. Unsupported combinations are refused. Cadence automation for that recovery is HS2-0BJ1A3. `test_plan_timing` declares whether the plan is required before work or before handoff; HS2-F9062F owns installing that instruction into agent workflows. The green-main goal is a target, never permission to promote a red SHA. Custom checks can raise a ticket's minimum tier, select browser/platform/performance coverage, and cap T0/T1 planning time; T2 and full-local checks cannot have a time budget. Required affected checks always run. An AI agent can add a registered affected check with `scripts/check.sh --propose-stage '<cwd>::<command>'`; the gate rejects unknown or unaffected commands and includes the proposal in the exact receipt. A proposal cannot remove mandatory checks.
+The only connected CI gate supported by this checkout is `CI`; an unrecognized check name fails validation. A custom policy requires the project's checked-in `.github/workflows/ci.yml` named `CI` and a configured `origin` remote. Every writer (the named `development-custom-set` and `development-custom-select` commands, the REST replacement and the generic shared `settings set development_strategy`) applies one rule against the stored policy: adding or changing any custom definition, active or not, or selecting a custom project default other than the stored one, requires both. Removing customs, returning to a built-in, and re-saving unchanged pre-existing definitions do not, so a rollback or repair works after the checkout loses its workflow or remote (HS2-WK6MY7). Read-only ticket and session resolution still resolves a stored custom; integrator registration checks the capabilities when it selects one. `ci-staged` requires an allowed strategy and its exact configured staging branch; that scratch branch need not exist before the integrator creates it. `batch` likewise requires an allowed strategy. Red CI still needs attribution before completion. Serial and pr-review (HS2-SHA5NM) policies require `attribute-and-retry`; batch and ci-staged require `fallback-to-serial`, matching their existing circuit breaker. Unsupported combinations are refused. Cadence automation for that recovery is HS2-0BJ1A3. `test_plan_timing` declares whether the plan is required before work or before handoff; HS2-F9062F owns installing that instruction into agent workflows. The green-main goal is a target, never permission to promote a red SHA. Custom checks can raise a ticket's minimum tier, select browser/platform/performance coverage, and cap T0/T1 planning time; T2 and full-local checks cannot have a time budget. Required affected checks always run. An AI agent can add a registered affected check with `scripts/check.sh --propose-stage '<cwd>::<command>'`; the gate rejects unknown or unaffected commands and includes the proposal in the exact receipt. A proposal cannot remove mandatory checks.
 
 Strict serial example:
 
@@ -541,3 +541,26 @@ Fast reviewed batch example (requires `batch` in `integration_strategies.allowed
   }
 }
 ```
+
+## PR-review integration (HS2-SHA5NM)
+
+`pr-review` is an integration strategy for projects whose `main` is protected by
+required reviews: every ticket reaches `main` through its own GitHub pull request,
+merged by GitHub after approval and CI. The integrator still reviews each handoff,
+but it never pushes `main`; `scripts/push.sh` refuses a live pr-review integrator and
+names `coordination pr-open` and `coordination pr-merge`. Allow it with `coordination
+strategy-allow --strategy pr-review --reason <why>` and record the deviation beside the
+push policy. A named custom strategy may select it with `ci_gate: "CI"` and
+`red_ci_recovery: "attribute-and-retry"`; it takes no staging branch, circuit breaker
+or release train. Local gates stay as the effective strategy selects: the worker's
+handoff gate is the pull request's gate evidence, and the covering `main` CI run of the
+merge commit is the completion gate as for a serial push.
+
+The flow is `pr-open` (push `review/<SLUG>`, open the pull request, enter integration),
+a webhook-driven `pr-sync` (requested changes or a closed pull request review-return the
+handoff for an ordinary correction; a merge enters CI), and `pr-merge` (only approved
+and GitHub `mergeable_state` `clean`, never bypassing protection, default method
+`merge`). The integrator then records the integration of the printed merge commit with
+`scripts/integration-record.mjs` and completes after green covering CI. Details,
+the ledger and the wake path are in
+[05-ai-tool-plugins.md](05-ai-tool-plugins.md) §5.9.1 "PR-review integration".

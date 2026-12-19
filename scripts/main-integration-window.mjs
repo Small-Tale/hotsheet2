@@ -348,6 +348,12 @@ export function authorizeMainState(state, value, projectId, sourceId, now, ledge
       state.integrator.generation !== value.identity.session
     )
       throw new Error('Live integrator owns main; supply its exact id and session');
+    // HS2-SHA5NM: a pr-review integrator merges each ticket's approved pull request through the
+    // code host; push.sh never moves main for it, in any mode.
+    if (state.integrator.strategy === 'pr-review')
+      throw new Error(
+        'A pr-review integrator reaches main only by merging an approved pull request: use `hotsheet-cli coordination pr-open` and `coordination pr-merge`, not push.sh',
+      );
     // HS2-9G0M3V: the smoke gate replaces the affected gate only for a project-allowed batch
     // (HS2-GT57BQ: or ci-staged) integrator.
     const batchStrategy = ['batch', 'ci-staged'].includes(state.integrator.strategy);

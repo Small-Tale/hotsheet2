@@ -40,6 +40,7 @@ const ALLOWANCE_INTEGRATION: IntegrationStrategyReport = {
     { name: 'serial', implemented: true, ticket: 'HS2-NEY1QH', summary: 'One handoff at a time.' },
     { name: 'batch', implemented: true, ticket: 'HS2-9G0M3V', summary: 'Several handoffs per push.' },
     { name: 'ci-staged', implemented: true, ticket: 'HS2-GT57BQ', summary: 'Staged batches, green SHA to main.' },
+    { name: 'pr-review', implemented: true, ticket: 'HS2-SHA5NM', summary: 'One reviewed pull request per ticket.' },
   ],
 };
 
@@ -85,6 +86,44 @@ const CUSTOM_REPORT: DevelopmentStrategyReport = {
     },
   },
 };
+
+/** HS2-SHA5NM: a custom strategy that merges each ticket through its own reviewed pull request. */
+const PR_REVIEW_REPORT: DevelopmentStrategyReport = {
+  ...DEMO_DEVELOPMENT_REPORT,
+  policy: {
+    ...DEMO_DEVELOPMENT_REPORT.policy,
+    default_custom: 'reviewed-prs',
+    custom: {
+      'reviewed-prs': {
+        integration: 'pr-review',
+        local_gate: 'targeted',
+        minimum_tier: 'T1',
+        test_plan_timing: 'before-handoff',
+        ci_gate: 'CI',
+        red_ci_recovery: 'attribute-and-retry',
+        browser: false,
+        platform: false,
+        perf: false,
+      },
+    },
+  },
+};
+const PR_REVIEW_INTEGRATION: IntegrationStrategyReport = {
+  ...ALLOWANCE_INTEGRATION,
+  policy: { default: 'serial', allowed: [{ strategy: 'pr-review', reason: 'Synthetic review requirement' }] },
+};
+
+function PrReviewExample() {
+  return (
+    <CatalogExample label="PR Review Custom Strategy" viewport={{ width: 'full' }}>
+      <DevelopmentStrategySettings
+        report={PR_REVIEW_REPORT}
+        integration={PR_REVIEW_INTEGRATION}
+        draft={draftFromDevelopmentReport(PR_REVIEW_REPORT)}
+      />
+    </CatalogExample>
+  );
+}
 
 export const customDialogOpen = signal(false);
 
@@ -192,6 +231,7 @@ export function DevelopmentStrategySettingsDemo() {
       <CustomExample />
       <ReleaseTrainExample />
       <AllowanceExample />
+      <PrReviewExample />
     </CatalogExampleStack>
   );
 }

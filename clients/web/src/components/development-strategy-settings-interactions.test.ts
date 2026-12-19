@@ -6,9 +6,11 @@ import {
   allowIntegration,
   changeDevelopmentStrategyField,
   draftFromDevelopmentReport,
+  INTEGRATION_LABELS,
   integrationAllowed,
   NEW_CUSTOM,
   policyFromDevelopmentDraft,
+  RED_CI_RECOVERY,
   releaseTrainDraft,
   releaseTrainFromDraft,
   requiredIntegration,
@@ -301,6 +303,48 @@ describe('HS2-N0KNHK integration allowance for a strategy selection', () => {
       'batch',
     );
     expect(requiredIntegration(custom)).toBe('batch');
+  });
+
+  it('HS2-SHA5NM runs a custom pr-review profile, labels it PR Review and pairs it with attribute-and-retry', () => {
+    let draft = selectDevelopmentStrategy(draftFromDevelopmentReport(report), NEW_CUSTOM, report.policy);
+    draft = changeDevelopmentStrategyField(draft, 'integration', 'ci-staged');
+    draft = changeDevelopmentStrategyField(draft, 'staging_branch', 'integration');
+    expect(draft.custom.red_ci_recovery).toBe('fallback-to-serial');
+    draft = changeDevelopmentStrategyField(draft, 'integration', 'pr-review');
+    expect(draft.custom).toMatchObject({
+      integration: 'pr-review',
+      red_ci_recovery: 'attribute-and-retry',
+      staging_branch: '',
+    });
+    expect(requiredIntegration(draft)).toBe('pr-review');
+    expect(INTEGRATION_LABELS['pr-review']).toBe('PR Review');
+    expect(RED_CI_RECOVERY).toEqual({
+      serial: 'attribute-and-retry',
+      batch: 'fallback-to-serial',
+      'ci-staged': 'fallback-to-serial',
+      'pr-review': 'attribute-and-retry',
+    });
+    const saved = policyFromDevelopmentDraft(report.policy, changeDevelopmentStrategyField(draft, 'name', 'reviewed'));
+    expect(saved.custom.reviewed).toMatchObject({ integration: 'pr-review', red_ci_recovery: 'attribute-and-retry' });
+    expect(saved.custom.reviewed?.staging_branch).toBeUndefined();
+    // Reloading the saved profile and switching back to batch restores batch's own pairing.
+    const reloaded = draftFromDevelopmentReport({ ...report, policy: saved });
+    expect(reloaded.custom.integration).toBe('pr-review');
+    expect(changeDevelopmentStrategyField(reloaded, 'integration', 'batch').custom.red_ci_recovery).toBe(
+      'fallback-to-serial',
+    );
+    // An explicit recovery choice after the mode still applies.
+    expect(changeDevelopmentStrategyField(draft, 'red_ci_recovery', 'fallback-to-serial').custom.red_ci_recovery).toBe(
+      'fallback-to-serial',
+    );
+  });
+
+  it('HS2-SHA5NM allows pr-review only when listed, and adds its allowance', () => {
+    const serial = { default: 'serial' as const, allowed: [] };
+    expect(integrationAllowed(serial, 'pr-review')).toBe(false);
+    const reviewed = allowIntegration(serial, 'pr-review', ' Review required ');
+    expect(reviewed).toEqual({ default: 'serial', allowed: [{ strategy: 'pr-review', reason: 'Review required' }] });
+    expect(integrationAllowed(reviewed, 'pr-review')).toBe(true);
   });
 
   it('treats serial as always allowed and other modes as allowed only when listed', () => {

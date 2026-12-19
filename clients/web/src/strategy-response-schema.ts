@@ -2,7 +2,7 @@ import * as z from 'zod/v3';
 
 const looseObject = <Shape extends z.ZodRawShape>(shape: Shape) => z.object(shape).passthrough();
 
-const integration = z.enum(['serial', 'batch', 'ci-staged']);
+const integration = z.enum(['serial', 'batch', 'ci-staged', 'pr-review']);
 const preset = z.enum(['ticket-assured', 'steady-main', 'risk-guided', 'ci-first']);
 const customLocalGate = z.enum(['full-local', 'targeted', 'risk-selected']);
 const localGate = z.enum([...customLocalGate.options, 'best-effort']);
@@ -15,7 +15,7 @@ const circuitBreaker = looseObject({
 });
 
 const allowedIntegration = looseObject({
-  strategy: z.enum(['batch', 'ci-staged']),
+  strategy: z.enum(['batch', 'ci-staged', 'pr-review']),
   reason: z.string(),
   circuit_breaker: circuitBreaker.optional(),
   staging_branch: z.string().optional(),

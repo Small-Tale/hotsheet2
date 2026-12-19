@@ -5,6 +5,7 @@ import {
   allowIntegrationWith,
   changeIntegrationAllowField,
   integrationAllowDraft,
+  integrationHasCircuitBreaker,
   integrationModeStatus,
   withIntegrationDefault,
   withoutIntegration,
@@ -39,6 +40,31 @@ describe('integration policy edits (HS2-NJZ495)', () => {
     expect(allowIntegrationWith(serialOnly, { ...batch, staging_branch: 'ignored' }).allowed).toEqual([
       { strategy: 'batch', reason: 'Throughput' },
     ]);
+  });
+
+  it('HS2-SHA5NM allows pr-review with its reason only: it has no staging branch or circuit breaker', () => {
+    let draft = integrationAllowDraft('pr-review');
+    for (const [field, value] of [
+      ['reason', ' Synthetic review requirement '],
+      ['staging_branch', 'integration'],
+      ['max_red_batches', '0'],
+      ['max_red_minutes', 'x'],
+    ] as const)
+      draft = changeIntegrationAllowField(draft, field, value);
+    expect(integrationHasCircuitBreaker('pr-review')).toBe(false);
+    expect(integrationHasCircuitBreaker('batch')).toBe(true);
+    expect(integrationHasCircuitBreaker('ci-staged')).toBe(true);
+    const allowed = allowIntegrationWith(serialOnly, draft);
+    expect(allowed).toEqual({
+      default: 'serial',
+      allowed: [{ strategy: 'pr-review', reason: 'Synthetic review requirement' }],
+    });
+    expect(integrationModeStatus(allowed, 'pr-review')).toEqual({ kind: 'allowed', entry: allowed.allowed[0] });
+    const reviewDefault = withIntegrationDefault(allowed, 'pr-review');
+    expect(integrationModeStatus(reviewDefault, 'pr-review').kind).toBe('default');
+    expect(() => withoutIntegration(reviewDefault, 'pr-review')).toThrow('Make another mode');
+    expect(withoutIntegration(allowed, 'pr-review')).toEqual(serialOnly);
+    expect(() => withIntegrationDefault(serialOnly, 'pr-review')).toThrow('Allow this mode');
   });
 
   it('refuses a missing reason, a bad limit and an already allowed mode', () => {

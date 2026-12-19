@@ -249,6 +249,51 @@ describe('HS2-N0KNHK integration allowance notice', () => {
     }
   });
 
+  it('HS2-SHA5NM offers PR Review in the Integration select and names it in the allowance and summary', () => {
+    const custom = changeDevelopmentStrategyField(
+      selectDevelopmentStrategy(draftFromDevelopmentReport(ticketAssured), NEW_CUSTOM, ticketAssured.policy),
+      'integration',
+      'pr-review',
+    );
+    const markup = String(
+      DevelopmentStrategySettings({ report: ticketAssured, integration: serialOnly, draft: custom }),
+    );
+    expect(markup).toContain('PR Review Integration Not Allowed Yet');
+    expect(markup).toContain('Reason for Allowing PR Review');
+    const dialog = String(
+      DevelopmentStrategySettings({
+        report: ticketAssured,
+        integration: serialOnly,
+        draft: custom,
+        customDialog: true,
+      }),
+    );
+    expect(dialog).toMatch(/data-value="pr-review"[^>]*aria-selected="true">.*?option-label">PR Review</);
+    expect(dialog).not.toContain('name="development-staging_branch"');
+    const saved = {
+      ...ticketAssured,
+      policy: {
+        ...ticketAssured.policy,
+        default_custom: 'reviewed',
+        custom: {
+          reviewed: {
+            integration: 'pr-review' as const,
+            local_gate: 'targeted' as const,
+            minimum_tier: 'T1' as const,
+            test_plan_timing: 'before-handoff' as const,
+            ci_gate: 'CI',
+            red_ci_recovery: 'attribute-and-retry' as const,
+            browser: false,
+            platform: false,
+            perf: false,
+          },
+        },
+      },
+    };
+    const page = String(DevelopmentStrategySettings({ report: saved, draft: draftFromDevelopmentReport(saved) }));
+    expect(page).toContain('PR Review integration · Targeted Affected · minimum T1');
+  });
+
   it('names Batch for a custom batch profile', () => {
     const custom = changeDevelopmentStrategyField(
       selectDevelopmentStrategy(draftFromDevelopmentReport(ticketAssured), NEW_CUSTOM, ticketAssured.policy),
