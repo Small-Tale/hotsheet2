@@ -457,3 +457,46 @@ fn hs2_sha5nm_review_branches_are_plain_branch_names() {
     assert!(review_branch("..").is_err());
     assert!(review_branch("a b").is_err());
 }
+
+#[test]
+fn hs2_8wz6zs_mark_cannot_move_an_open_pull_request_out_of_integration() {
+    let (_root, c) = fixture();
+    let t = handoff(&c, IntegrationStrategy::PrReview);
+    c.pull_request_opened("i", "generation-1", NOW, record(&c, &t, "original", SHA))
+        .unwrap();
+    for state in [PullRequestState::Open, PullRequestState::Approved] {
+        if state == PullRequestState::Approved {
+            c.pull_request_observed(
+                "i",
+                "generation-1",
+                NOW,
+                "original",
+                observed(state, SHA, "2026-12-20T00:05:00Z"),
+            )
+            .unwrap();
+        }
+        let error = c
+            .mark("i", "generation-1", NOW, "original", Phase::Ci)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains(&format!("has a {state} pull request")) && error.contains("pr-merge"),
+            "{error}"
+        );
+        assert_eq!(
+            c.state().unwrap().assignments["original"].phase,
+            Phase::Integrating
+        );
+    }
+    // Once the code host reports the merge, the ordinary CI completion applies.
+    c.pull_request_observed(
+        "i",
+        "generation-1",
+        NOW,
+        "original",
+        observed(PullRequestState::Merged, SHA, "2026-12-20T00:06:00Z"),
+    )
+    .unwrap();
+    c.mark("i", "generation-1", NOW, "original", Phase::Done)
+        .unwrap();
+}

@@ -1194,6 +1194,22 @@ impl Coordinator {
                     "review-returned handoff is preserved; integrate its correction assignment instead".into()
                 )
             );
+            // HS2-8WZ6ZS: a pr-review pull request leaves integration only through
+            // pr-sync or pr-merge, which re-read the code host; a hand mark would skip the
+            // approval and branch-protection check.
+            if a.phase == Phase::Integrating && phase != Phase::Integrating {
+                let open_pull_request = self
+                    .pull_requests_locked()?
+                    .and_then(|prs| prs.pull_requests.get(id).map(|record| record.state))
+                    .filter(|state| *state != pull_request::PullRequestState::Merged);
+                ensure_coordination!(
+                    open_pull_request.is_none(),
+                    CoordinationError::Conflict(format!(
+                        "assignment {id} has a {} pull request; it leaves integration only through pr-sync or pr-merge",
+                        open_pull_request.map(|state| state.to_string()).unwrap_or_default()
+                    ))
+                );
+            }
             // HS2-9G0M3V: a batch member moves with its batch and completes only once the
             // batch is green, or red with a follow-up for every failure.
             Self::batch_mark_rule(ledger, id, a.phase, phase)?;
