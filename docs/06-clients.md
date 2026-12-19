@@ -537,7 +537,9 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   unknown rather than showing zero workers. Keep idle live workers visible and give a
   genuine zero-worker state. The default retains no recent-only columns after a session
   stops. A disconnected worker stays while it has an unresolved assignment, claim,
-  plan, code handoff or integration gate. The server checks original and recorded
+  plan, code handoff or integration gate. A former worker that left the pool reads
+  as disconnected; it is an **Unresolved claim holder** only while it still holds a
+  live ticket claim (HS2-ESFNC1). The server checks original and recorded
   rewritten commits against the locally observed remote default branch. A closed
   or parked handoff remains visible while that evidence is pending.
   The historical worker view, Git refs and coordination records are preserved.

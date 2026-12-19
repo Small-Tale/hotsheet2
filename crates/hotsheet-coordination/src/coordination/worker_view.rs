@@ -433,12 +433,14 @@ impl WorkerView {
                 connection_available: None,
                 observed_alive: None,
                 process_busy: None,
-                availability: if held.iter().any(|ticket| ticket.awaiting_shipping)
-                    && held.iter().all(|ticket| ticket.claim_expires_at.is_none())
-                {
-                    Availability::Disconnected
-                } else {
+                // HS2-ESFNC1: a holder the pool no longer registers (such as a worker that
+                // left after its handoff) is disconnected; only a live claim it still
+                // holds makes it an unresolved claim holder. Only live-claim rows carry
+                // `claim_expires_at`.
+                availability: if held.iter().any(|ticket| ticket.claim_expires_at.is_some()) {
                     Availability::UnresolvedClaimHolder
+                } else {
+                    Availability::Disconnected
                 },
                 lease_expires_at: None,
                 tickets: Vec::new(),
@@ -2095,10 +2097,8 @@ mod tests {
         let ids: Vec<_> = reopened.workers.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(ids, ["integrator", "active", "live", "stale", "ghost"]);
         assert_eq!(reopened.past_workers, 1);
-        assert_eq!(
-            reopened.workers[4].availability,
-            Availability::UnresolvedClaimHolder
-        );
+        // HS2-ESFNC1: the unregistered holder holds no live claim, so it is disconnected.
+        assert_eq!(reopened.workers[4].availability, Availability::Disconnected);
 
         // A renewed lease or an observed live connection is never past.
         snapshot.finished_assignments = vec!["operation-F".into(), "operation-H".into()];
@@ -2190,5 +2190,86 @@ mod tests {
             "the wake read the new ticket"
         );
         assert_eq!(stream.starts(), 1, "the stream stayed registered and held");
+    }
+
+    /// HS2-ESFNC1: a worker that left the pool after handing off is disconnected while
+    /// its handoffs wait on CI. Only a live claim makes an unregistered holder an
+    /// unresolved claim holder.
+    #[test]
+    fn departed_worker_without_a_live_claim_is_disconnected() {
+        let mut snapshot = snapshot();
+        snapshot.state.integrator = Some(session(
+            "integrator",
+            "gen-i",
+            1_000,
+            ReturnRoute::HumanRelay,
+        ));
+        for (worker, id, phase) in [
+            ("left", "A", Phase::Ci),
+            ("left", "B", Phase::Handoff),
+            ("interrupted", "C", Phase::Offered),
+            ("claiming", "D", Phase::Ci),
+        ] {
+            let mut record = assignment(worker, "gen-1", id, phase);
+            record.commit = Some("a".repeat(40));
+            snapshot.state.assignments.insert(record.id.clone(), record);
+        }
+        snapshot.live_claims.push(LiveClaim {
+            ticket: ticket("E"),
+            worker: "claiming".into(),
+            expires_at: 300,
+            started_phase: None,
+            eta_at: None,
+        });
+        snapshot.live_claims.push(LiveClaim {
+            ticket: ticket("F"),
+            worker: "claim-only".into(),
+            expires_at: 300,
+            started_phase: None,
+            eta_at: None,
+        });
+        let view = WorkerView::from_snapshot(&snapshot, 250, &BTreeMap::new(), false);
+        let availability = |id: &str| {
+            view.workers
+                .iter()
+                .find(|row| row.id == id)
+                .unwrap_or_else(|| panic!("{id} has a row"))
+                .availability
+        };
+        assert_eq!(availability("left"), Availability::Disconnected);
+        assert_eq!(
+            view.workers
+                .iter()
+                .find(|row| row.id == "left")
+                .unwrap()
+                .tickets
+                .len(),
+            2,
+            "the departed worker keeps both retained records"
+        );
+        assert_eq!(availability("interrupted"), Availability::Disconnected);
+        assert_eq!(
+            availability("claiming"),
+            Availability::UnresolvedClaimHolder
+        );
+        assert_eq!(
+            availability("claim-only"),
+            Availability::UnresolvedClaimHolder
+        );
+
+        // Once the live claim lapses out of the snapshot, the holder is disconnected too.
+        snapshot
+            .live_claims
+            .retain(|claim| claim.worker != "claiming");
+        let lapsed = WorkerView::from_snapshot(&snapshot, 400, &BTreeMap::new(), false);
+        assert_eq!(
+            lapsed
+                .workers
+                .iter()
+                .find(|row| row.id == "claiming")
+                .unwrap()
+                .availability,
+            Availability::Disconnected
+        );
     }
 }
