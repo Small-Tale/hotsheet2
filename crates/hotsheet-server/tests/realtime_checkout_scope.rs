@@ -697,3 +697,160 @@ async fn hs2_44ymz1_scoped_ticket_events_name_the_legacy_ring_cursor_live_and_on
     assert_eq!(replayed["data"]["epoch"], ring_epoch.as_str());
     assert_eq!(replayed["data"]["cursor"], legacy_created["cursor"]);
 }
+
+/// The change cursor an authenticated read was served at (`X-Hotsheet-Change-Cursor`).
+async fn read_stamp(router: &axum::Router, path: &str) -> u64 {
+    let mut request = Request::builder().method("GET").uri(path);
+    Principal::Native.apply(request.headers_mut().unwrap());
+    let response = router
+        .clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    response.headers()["x-hotsheet-change-cursor"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hs2_x5arxn_a_scoped_welcome_names_its_ring_position_and_replays_a_read_gap() {
+    let fixture = fixture().await;
+    let router = &fixture.router;
+    let scope = scope_query(&fixture.a, "tab-gap");
+    // A ticket read, then a write in this checkout's store and another store, before the channel
+    // handshakes: the read cannot hold them and the channel will not deliver them.
+    let stamp = read_stamp(router, &format!("/checkouts/{}/tickets", fixture.a)).await;
+    let gap_slug = create(&fixture, &fixture.a, "Synthetic write in the read gap").await;
+    create(&fixture, &fixture.b, "Synthetic write in another store").await;
+    let ring_now = read_stamp(router, "/tickets").await;
+    assert!(ring_now > stamp);
+
+    let mut socket = open(
+        &fixture,
+        &format!("secret={SECRET}&{scope}"),
+        &Principal::Native,
+    )
+    .await
+    .unwrap();
+    let welcome = hello(&mut socket, None).await;
+    let ring = welcome["change_ring"].clone();
+    let ring_epoch = ring["epoch"]
+        .as_str()
+        .expect("the scoped welcome names the ring")
+        .to_owned();
+    let watermark = ring["cursor"].as_u64().unwrap();
+    assert!(watermark >= ring_now, "{welcome}");
+
+    // The gap replays from the scoped channel: this checkout's write only, exactly once.
+    let replay = |epoch: &str, after: u64, scoped: bool| {
+        let scope = if scoped {
+            format!("&{scope}")
+        } else {
+            String::new()
+        };
+        format!(
+            "/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&ring_epoch={epoch}&ring_after={after}{scope}"
+        )
+    };
+    let native = Principal::Native;
+    let (status, gap) = call(
+        router,
+        "GET",
+        &replay(&ring_epoch, stamp, true),
+        None,
+        &native,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{gap}");
+    assert_eq!(gap["reset"], false, "{gap}");
+    let events = gap["events"].as_array().unwrap();
+    assert!(
+        events
+            .iter()
+            .all(|event| event["data"]["store"] != fixture.store_b_id.as_str()),
+        "{gap}"
+    );
+    let created: Vec<_> = events
+        .iter()
+        .filter(|event| event["data"]["kind"] == "created")
+        .collect();
+    assert_eq!(created.len(), 1, "{gap}");
+    assert_eq!(created[0]["data"]["slug"], gap_slug.as_str());
+    assert_eq!(created[0]["data"]["store"], fixture.store_a.as_str());
+    assert_eq!(created[0]["data"]["epoch"], ring_epoch.as_str());
+    let gap_cursor = created[0]["data"]["cursor"].as_u64().unwrap();
+    assert!(gap_cursor > stamp && gap_cursor <= watermark);
+    assert!(gap["change_ring"]["cursor"].as_u64() >= Some(watermark));
+    // A read stamped at the watermark has no created ticket to replay.
+    let (_, none) = call(
+        router,
+        "GET",
+        &replay(&ring_epoch, watermark, true),
+        None,
+        &native,
+    )
+    .await;
+    assert!(
+        none["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|event| event["data"]["kind"] != "created"),
+        "{none}"
+    );
+
+    // A write after the welcome arrives on the channel, above the watermark.
+    let live_slug = create(&fixture, &fixture.a, "Synthetic write after the welcome").await;
+    let live = created_until(&mut socket, "SYA-", 1).await;
+    let live = live.last().unwrap();
+    assert_eq!(live["data"]["slug"], live_slug.as_str());
+    assert!(live["data"]["cursor"].as_u64().unwrap() > watermark);
+
+    // Another server run's position resets; an unscoped or mixed request is refused.
+    let other_run = replay("01ARZ3NDEKTSV4RRFFQ69G5FAV", stamp, true);
+    let (status, other) = call(router, "GET", &other_run, None, &native).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(other["reset"], true, "{other}");
+    assert_eq!(other["events"], json!([]));
+    let (status, unscoped) = call(
+        router,
+        "GET",
+        &replay(&ring_epoch, stamp, false),
+        None,
+        &native,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(unscoped["code"], "ring_replay_needs_checkout_scope");
+    let mixed = format!(
+        "{}&epoch={}&after=0",
+        replay(&ring_epoch, stamp, true),
+        welcome["epoch"].as_str().unwrap()
+    );
+    let (status, _) = call(router, "GET", &mixed, None, &native).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let half = format!("/rt/tickets/poll?protocol=1&topic=store:*&wait_ms=0&ring_after=1&{scope}");
+    let (status, _) = call(router, "GET", &half, None, &native).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The scoped long poll's handshake names the ring too; unscoped connections never do.
+    let now = read_stamp(router, "/tickets").await;
+    let scoped_poll = format!("/rt/tickets/poll?protocol=1&topic=store:*&{scope}");
+    let (_, handshake) = call(router, "GET", &scoped_poll, None, &native).await;
+    assert_eq!(handshake["change_ring"]["epoch"], ring_epoch.as_str());
+    assert!(
+        handshake["change_ring"]["cursor"].as_u64() >= Some(now),
+        "{handshake}"
+    );
+    let plain_poll = "/rt/tickets/poll?protocol=1&topic=store:*";
+    let (_, plain) = call(router, "GET", plain_poll, None, &native).await;
+    assert!(plain.get("change_ring").is_none(), "{plain}");
+    let mut unscoped = open(&fixture, &format!("secret={SECRET}"), &native)
+        .await
+        .unwrap();
+    let welcome = hello(&mut unscoped, None).await;
+    assert!(welcome.get("change_ring").is_none(), "{welcome}");
+}

@@ -274,6 +274,9 @@ struct HubState {
     version: u64,
     /// Bumped on every publish.
     generation: u64,
+    /// The highest change-ring cursor among the mirrored store events this hub's resend ring has
+    /// evicted (0 before any): a ring replay from below it would miss events (HS2-X5ARXN).
+    evicted_ring: u64,
 }
 
 impl Default for ChannelHub {
@@ -318,8 +321,11 @@ impl ChannelHub {
     pub(crate) fn publish_must(&self, topic: &str, data: serde_json::Value) -> u64 {
         let (seq, generation) = self.state.with_lock(|state| {
             state.seq += 1;
-            if state.ring.len() == RESEND_RING {
-                state.ring.pop_front();
+            if state.ring.len() == RESEND_RING
+                && let Some(evicted) = state.ring.pop_front()
+                && let Some(cursor) = mirrored_ring_cursor(&evicted)
+            {
+                state.evicted_ring = state.evicted_ring.max(cursor);
             }
             state.ring.push_back(MustEvent {
                 seq: state.seq,
@@ -419,6 +425,53 @@ impl ChannelHub {
     }
 }
 
+impl ChannelHub {
+    /// HS2-X5ARXN: the mirrored store events for `topics` whose change-ring cursor is above
+    /// `after`, in channel order, for a ring position a client learned from a `welcome` or poll
+    /// reply. `ring_epoch` is the change ring's current epoch. A request naming another server run,
+    /// or a span whose events this hub already evicted, gets a `reset`. Latest values are not part
+    /// of a replay.
+    pub(crate) fn ring_replay(
+        &self,
+        ring_epoch: &str,
+        requested_epoch: &str,
+        after: u64,
+        topics: &Topics,
+    ) -> Delta {
+        self.state.with_lock(|state| {
+            let reset = requested_epoch != ring_epoch || state.evicted_ring > after;
+            let events = if reset {
+                Vec::new()
+            } else {
+                state
+                    .ring
+                    .iter()
+                    .filter(|event| {
+                        topics.matches(&event.topic)
+                            && mirrored_ring_cursor(event).is_some_and(|cursor| cursor > after)
+                    })
+                    .cloned()
+                    .collect()
+            };
+            Delta {
+                seq: state.seq,
+                reset,
+                events,
+                latest: Vec::new(),
+            }
+        })
+    }
+}
+
+/// The change-ring cursor a mirrored store event carries (§40.9), or `None` for another
+/// must-deliver message, such as an orchestration run event, whose `cursor` means something else.
+fn mirrored_ring_cursor(event: &MustEvent) -> Option<u64> {
+    if !event.topic.starts_with(mirror::STORE_TOPIC_PREFIX) || event.data.get("epoch").is_none() {
+        return None;
+    }
+    event.data.get("cursor").and_then(serde_json::Value::as_u64)
+}
+
 /// Messages a client sends on a channel WebSocket.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -456,6 +509,9 @@ pub(crate) enum ServerMessage<'a> {
         /// The checkout a `scope=checkout` connection serves (HS2-BR4TFX).
         #[serde(skip_serializing_if = "Option::is_none")]
         checkout_scope: Option<&'a str>,
+        /// The change-ring position this checkout-scoped welcome was served at (HS2-X5ARXN).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        change_ring: Option<&'a crate::events::ChangeRingPosition>,
     },
     /// The client's cursor cannot be resumed; it re-reads its state and continues from `seq`.
     Reset {

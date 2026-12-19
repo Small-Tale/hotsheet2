@@ -418,3 +418,58 @@ fn hs2_5z8hy5_every_permission_event_reaches_the_private_machine_topic() {
     );
     assert!(replay(&topics(&["*"])).events.is_empty());
 }
+
+/// A mirrored store event at change-ring `cursor`, as `mirror::publish_from_ring` records it.
+fn ring_event(cursor: u64) -> serde_json::Value {
+    json!({"kind": "created", "store": "s", "id": "i", "slug": "S-1", "cursor": cursor, "epoch": "ring"})
+}
+
+#[test]
+fn hs2_x5arxn_a_ring_replay_returns_the_mirrored_span_and_resets_what_it_cannot_serve() {
+    let hub = ChannelHub::default();
+    let store = topics(&["store:*"]);
+    for cursor in [3, 5, 8] {
+        hub.publish_must("store:s", ring_event(cursor));
+    }
+    // A run event's own `cursor` is not a ring position, and a store event without the ring's
+    // epoch was not recorded by the ring.
+    hub.publish_must(
+        "\u{1}run:x",
+        json!({"cursor": 9, "event": {}, "epoch": "ring"}),
+    );
+    hub.publish_must("store:s", json!({"kind": "created", "cursor": 10}));
+    let cursors = |delta: &Delta| {
+        delta
+            .events
+            .iter()
+            .map(|event| event.data["cursor"].as_u64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let span = hub.ring_replay("ring", "ring", 4, &store);
+    assert!(!span.reset);
+    assert_eq!(cursors(&span), [5, 8], "only the span after the read");
+    assert_eq!(span.seq, 5);
+    assert!(span.latest.is_empty());
+    assert!(hub.ring_replay("ring", "ring", 8, &store).events.is_empty());
+    assert!(
+        hub.ring_replay("ring", "ring", 0, &topics(&["other:*"]))
+            .events
+            .is_empty()
+    );
+    // Another server run's position cannot be replayed.
+    let other = hub.ring_replay("ring", "earlier-run", 4, &store);
+    assert!(other.reset && other.events.is_empty());
+
+    // Once the resend ring evicts a mirrored event, a span from below it resets; a span the ring
+    // still holds whole is served.
+    let hub = ChannelHub::default();
+    for cursor in 1..=(RESEND_RING as u64 + 2) {
+        hub.publish_must("store:s", ring_event(cursor));
+    }
+    assert!(hub.ring_replay("ring", "ring", 0, &store).reset);
+    assert!(hub.ring_replay("ring", "ring", 1, &store).reset);
+    let served = hub.ring_replay("ring", "ring", 2, &store);
+    assert!(!served.reset);
+    assert_eq!(served.events.len(), RESEND_RING);
+    assert_eq!(cursors(&served).first(), Some(&3));
+}

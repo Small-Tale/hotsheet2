@@ -211,6 +211,15 @@ pub(crate) fn next_index_repair_delay(current: Duration, still_pending: bool) ->
     }
 }
 
+/// A position in the change ring: the server run (`epoch`) and the last recorded event's cursor.
+/// A checkout-scoped tickets channel names the position its `welcome` and poll replies were served
+/// at, so a ticket read stamped below it can be reconciled from the channel (HS2-X5ARXN).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct ChangeRingPosition {
+    pub(crate) epoch: String,
+    pub(crate) cursor: u64,
+}
+
 /// Response header carrying the change cursor a request was served at (HS2-SQKJYG).
 pub(crate) const CHANGE_CURSOR_HEADER: &str = "x-hotsheet-change-cursor";
 
@@ -248,6 +257,27 @@ impl AppState {
     /// The current long-poll cursor (the last emitted event's seq; 0 if none).
     pub(crate) fn event_cursor(&self) -> u64 {
         self.event_log.with_lock(|l| l.seq)
+    }
+
+    /// Run `read` while no change can be recorded, and name the change ring's position at that
+    /// moment (HS2-X5ARXN). The ring mirrors each event onto its real-time channel inside this same
+    /// lock, so a channel read made by `read` holds every recorded event up to the position and none
+    /// after it. Lock order: the change ring, then a channel hub, as `EventLog::push` takes them.
+    pub(crate) fn at_change_ring<R>(&self, read: impl FnOnce() -> R) -> (ChangeRingPosition, R) {
+        self.event_log.with_lock(|log| {
+            (
+                ChangeRingPosition {
+                    epoch: self.change_epoch.to_string(),
+                    cursor: log.seq,
+                },
+                read(),
+            )
+        })
+    }
+
+    /// The change ring's epoch, which `/ws/poll`, `/ws/sync` and mirrored channel events name.
+    pub(crate) fn change_ring_epoch(&self) -> String {
+        self.change_epoch.to_string()
     }
 
     /// Re-index every queued ticket of `entry` from its current file.

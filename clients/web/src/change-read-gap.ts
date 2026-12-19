@@ -96,6 +96,8 @@ export function createHandshakeGapReconciler(options: HandshakeGapOptions) {
         const replayed = await options.replay(since);
         page = {
           cursor: upper,
+          // The server run the replay names keys its events in the shared ring ledger (HS2-X5ARXN).
+          ...(replayed.epoch === undefined ? {} : { epoch: replayed.epoch }),
           overflow: replayed.overflow,
           events: replayed.events.filter(
             (event) => event.cursor !== undefined && event.cursor > since && event.cursor <= upper,
@@ -122,6 +124,21 @@ export function createHandshakeGapReconciler(options: HandshakeGapOptions) {
       if (covered !== undefined) return;
       covered = cursor;
       check();
+    },
+    /**
+     * The stream's first handshake named no position this check can trust (HS2-X5ARXN: a tickets
+     * channel that was already open before the project followed it). Reconcile once as an overflow;
+     * later reads are not checked, as after any first handshake.
+     */
+    handshakeUnknown: (): void => {
+      if (covered !== undefined || stopped) return;
+      covered = 0;
+      chain = chain.then(async () => {
+        if (isStopped()) return;
+        await options.reconcile({ cursor: 0, events: [], overflow: true }).catch((reason: unknown) => {
+          options.onError?.(reason);
+        });
+      });
     },
     stop: (): void => {
       stopped = true;

@@ -1,6 +1,6 @@
 # 40 — Real-time channels
 
-Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX), and each open project takes its ticket change kinds from that checkout-scoped subscription as well as the legacy change stream, applying each change once (§40.16, HS2-44YMZ1). The host latest-value kinds and terminal renames reach each open project the same way, from its `host` channel and Terminal control's `terminal` channel (§40.17, HS2-C47C43). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each project's checkout-scoped `tickets` channel can also own the stream lifecycle the legacy stream drives (resync re-reads, health, session recheck and reopen, wake, the reconnect signal and the served client build); the legacy stream keeps that role while it runs (§40.18, HS2-00JF6R). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
+Status: protocol and framework shipped (HS2-78H260). The server mirrors every change event onto its channel (§40.9, HS2-MA5VQA stage 1), and the open Orchestration view follows its timeline (§40.12) and its selected run's events (§40.13) on the `tickets` channel. A native client can bind a `tickets` subscription to one checkout and hold its presence lease (§40.15, HS2-BR4TFX), and each open project takes its ticket change kinds from that checkout-scoped subscription as well as the legacy change stream, applying each change once (§40.16, HS2-44YMZ1). The host latest-value kinds and terminal renames reach each open project the same way, from its `host` channel and Terminal control's `terminal` channel (§40.17, HS2-C47C43). The browser takes turn events, activity and every permission event from the `host` channel (§40.8, HS2-5Z8HY5). Each project's checkout-scoped `tickets` channel can also own the stream lifecycle the legacy stream drives (resync re-reads, health, session recheck and reopen, wake, the reconnect signal and the served client build); the legacy stream keeps that role while it runs (§40.18, HS2-00JF6R). That includes handshake-gap replay: a scoped `welcome` names the change-ring position it was served at, and the channel replays a ticket read's gap itself (§40.19, HS2-X5ARXN). Each channel's consumers are moved onto it by its own ticket, which also removes the old endpoints:
 
 | Channel    | Carries                                    | Ticket     |
 | ---------- | ------------------------------------------ | ---------- |
@@ -56,7 +56,8 @@ A topic is a name, or a `prefix*` pattern that covers every topic starting with 
 topic is 1 to 256 characters with no control characters. A client follows at most 256 topics.
 
 The server answers `hello` with
-`{"type":"welcome","protocol":1,"epoch":…,"seq":…,"heartbeat_ms":…}`, then sends:
+`{"type":"welcome","protocol":1,"epoch":…,"seq":…,"heartbeat_ms":…}` (a checkout-scoped `tickets`
+welcome also names `checkout_scope` and `change_ring`, §40.15 and §40.19), then sends:
 
 - `{"type":"event","seq":…,"topic":…,"data":…}`: a **must-deliver** message.
 - `{"type":"latest","topic":…,"version":…,"data":…}`: a **latest-value** message.
@@ -97,7 +98,9 @@ current latest values. With a cursor it returns at once if anything is unseen, a
 waits for the next publish or the end of `wait_ms`. A stopping server ends the wait with an empty
 reply.
 
-The reply is `{"protocol","epoch","seq","reset","events","latest"}`. Another protocol version is
+The reply is `{"protocol","epoch","seq","reset","events","latest"}`. A checkout-scoped `tickets` reply
+also names `checkout_scope` and `change_ring`. On that scope, `ring_epoch` and `ring_after` (both, and no
+channel cursor) ask for a zero-wait change-ring replay instead (§40.19, HS2-X5ARXN). Another protocol version is
 answered with 409 and the code `realtime_protocol_mismatch`.
 
 ## 40.6 Liveness and reconnects
@@ -640,11 +643,12 @@ channel keeps its unscoped behavior.
   idle socket and later polls never do. `POST /checkouts/{checkout}/close?client=…` ends the lease
   at once, and a late teardown of an older socket or poll cannot reduce a reopened lease (HS2-ZRC3VS).
 - **Legacy watermark.** The mirrored payload keeps the change ring's `cursor` and `epoch`, distinct
-  from the channel's epoch and sequence, and the `welcome` carries no legacy read watermark. The
-  browser pairs the two transports by that ring position (§40.16). The tickets channel can carry the
-  source-qualified reconnect signal (HS2-WY8QZX) and the rest of the stream lifecycle (§40.18,
-  HS2-00JF6R). The browser's handshake-gap recovery (HS2-X5ARXN) and the SharedWorker and bridge-mux
-  sharing (HS2-BR87BQ) stay on `/ws/sync` until those follow-ups move them, before HS2-AD0BXV retires
+  from the channel's epoch and sequence. The browser pairs the two transports by that ring position
+  (§40.16). The `welcome` and every poll reply also name the ring position they were served at
+  (`change_ring`), which bounds the handshake gap of a ticket read (§40.19, HS2-X5ARXN). The tickets
+  channel can carry the source-qualified reconnect signal (HS2-WY8QZX), the rest of the stream lifecycle
+  (§40.18, HS2-00JF6R) and handshake-gap replay (§40.19). The SharedWorker and bridge-mux sharing
+  (HS2-BR87BQ) stays on `/ws/sync` until that follow-up moves it, before HS2-AD0BXV retires
   it.
 - **Code and tests.** `crates/hotsheet-server/src/realtime/checkout_scope.rs`; the route wiring is in
   `realtime/routes.rs`. Real TCP: `crates/hotsheet-server/tests/realtime_checkout_scope.rs`. Presence
@@ -681,8 +685,8 @@ applies it; the other copy is dropped.
   share. It adds no timer or poll, and a quiet socket exchanges only heartbeats.
 - **Not yet moved.** The host latest-value kinds and `terminal_renamed` moved with HS2-C47C43
   (§40.17), and the stream lifecycle signals can come from the tickets channel (§40.18,
-  HS2-00JF6R). Handshake-gap replay (HS2-X5ARXN) and the SharedWorker and bridge-mux sharing
-  (HS2-BR87BQ) still need the legacy stream; HS2-AD0BXV then removes `/ws/sync`, `/ws/poll` and the legacy client.
+  HS2-00JF6R), and so can handshake-gap replay (§40.19, HS2-X5ARXN). The SharedWorker and
+  bridge-mux sharing (HS2-BR87BQ) still need the legacy stream; HS2-AD0BXV then removes `/ws/sync`, `/ws/poll` and the legacy client.
 - **Tests.** Real TCP: `crates/hotsheet-server/tests/realtime_checkout_scope.rs #
 hs2_44ymz1_scoped_ticket_events_name_the_legacy_ring_cursor_live_and_on_replay`. Client:
   `clients/web/src/tickets-channel-changes.test.ts`, `realtime-channel.test.ts # HS2-44YMZ1`,
@@ -769,10 +773,9 @@ same two reports, so the lifecycle survives the legacy stream's removal.
 - **Client build (HS2-KPJWBK).** The web host's bridge adds `client_build` to each channel socket's
   first `welcome`. The page notes it the way it notes the change mux's announcement. The channel long
   poll carries none; a page on the long poll learns the build from its next socket.
-- **Not moved here.** Handshake-gap replay (HS2-SQKJYG) still replays over `/ws/poll` and needs the
-  scoped channel to name the ring cursor its `welcome` was served at. Cross-tab sharing of the
-  channel sockets (SharedWorker HS2-SH9179, bridge mux HS2-6W1NNF) is also still to do. The
-  follow-ups HS2-X5ARXN (handshake gap) and HS2-BR87BQ (cross-tab sharing) block HS2-AD0BXV.
+- **Not moved here.** Handshake-gap replay (HS2-SQKJYG) moved with HS2-X5ARXN (§40.19). Cross-tab
+  sharing of the channel sockets (SharedWorker HS2-SH9179, bridge mux HS2-6W1NNF) is still to do; the
+  follow-up HS2-BR87BQ blocks HS2-AD0BXV.
 - **Idle cost.** No timer, poll or frame is added. The reports come from the channel's own status
   and failures.
 - **Tests.** Client: `project-channel-lifecycle.test.ts`, `realtime-channel.test.ts # HS2-00JF6R`,
@@ -781,3 +784,48 @@ HS2-00JF6R` and `terminal-ws-bridge.test.ts # HS2-00JF6R`. Browser, against the 
   `clients/web/tests/stream-lifecycle-channel.spec.ts`. With the legacy stream off, the page makes
   no `/ws/sync` or `/ws/poll` request, follows another writer's changes, and resyncs after a dropped
   channel socket.
+
+## 40.19 Handshake-gap replay on the tickets channel (HS2-X5ARXN)
+
+A project reads its tickets over HTTP while its stream handshakes separately, in either order. Each
+ticket read is stamped with the change cursor it was served at (`X-Hotsheet-Change-Cursor`,
+HS2-SQKJYG). A change between that stamp and the stream's first handshake is in neither: the read
+missed it and the stream starts after it. The checkout-scoped tickets channel now names where it
+starts, and replays the span itself.
+
+- **Watermark.** A scoped `welcome`, and every scoped poll reply, carry
+  `change_ring: {"epoch": …, "cursor": …}`: the change ring's run and last recorded cursor. The server
+  reads it under the change ring's lock together with the channel's sequence. Mirroring publishes
+  inside that lock (§40.9), so every change up to the cursor sits at or below the reply's `seq`, and
+  the channel delivers every later one. An unscoped connection names none.
+- **Covered topics.** The watermark holds for the topics that handshake followed: the `hello`'s, or
+  the poll's. A subscription added later is sent only what is published after it. So the client
+  (`RealtimeChannel.changeRing(topic)`) trusts the watermark only for a topic its handshake covered.
+- **Replay.** `GET /rt/tickets/poll` with the checkout scope, `ring_epoch` and `ring_after` (both, and
+  no channel `epoch`/`after`) answers at once with the checkout's mirrored `store:` events whose ring
+  cursor is above `ring_after`, filtered like any scoped delivery, plus a fresh `change_ring`.
+  - It answers `reset` when the span cannot be served: another server run, or a span whose events the
+    channel's resend ring has already evicted. The hub keeps the highest evicted ring cursor for this.
+  - Any other combination of the two parameters, or an unscoped request, is refused with 400
+    (`ring_replay_needs_checkout_scope` for an unscoped one).
+- **Client** (`features/project-change-streams.ts`, `change-read-gap.ts`). The stream that owns the
+  lifecycle (§40.18) owns the check:
+  - Without the legacy stream, the channel's first scoped resync hands its watermark to the
+    HS2-SQKJYG reconciler. A read stamped below it replays the span over the channel
+    (`Api.ticketsRingReplay`). A ticket change in that span schedules the ordinary ticket refresh,
+    once.
+  - A missing watermark (an older server, or a channel that handshook before the project followed it)
+    and a `reset` reconcile once, as an overflow.
+  - While the legacy stream runs, it keeps its `/ws/poll` replay until HS2-AD0BXV removes it.
+  - In both modes the replayed span passes through the shared ring ledger (§40.16), so a change the
+    other transport already applied is not reconciled again.
+- **Idle cost.** An idle start, where the read was stamped at the watermark, makes no request. A
+  replay is one zero-wait request per gap. No timer, poll or socket frame is added.
+- **Tests.** Server: `realtime/tests.rs #
+hs2_x5arxn_a_ring_replay_returns_the_mirrored_span_and_resets_what_it_cannot_serve` and real TCP
+  `tests/realtime_checkout_scope.rs # hs2_x5arxn_a_scoped_welcome_names_its_ring_position_and_replays_a_read_gap`.
+  Client: `change-read-gap.test.ts`, `realtime-channel.test.ts`, `tickets-channel-changes.test.ts` and
+  `features/runtime-split-controllers.test.ts`, each `# HS2-X5ARXN`. Browser, against the real server:
+  `clients/web/tests/handshake-gap-channel.spec.ts`. A write between the ticket read and the channel
+  `welcome` appears once, after one collection read, with the legacy stream off (no `/ws/` request)
+  and on.

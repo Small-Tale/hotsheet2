@@ -3505,6 +3505,9 @@ messages`); the badge itself is hidden from assistive technology (HS2-59CXAC). A
   no second ticket read, so paged and continuation state stays as loaded. The check runs on
   the main thread off the `initial` resync, so worker and main-thread streams share it; a
   server without the header keeps the earlier behavior.
+  Without the legacy stream, the checkout-scoped tickets channel's `welcome` names the change-ring
+  position it was served at, and the span replays over `/rt/tickets/poll` instead of `/ws/poll`
+  (HS2-X5ARXN, docs/40 §40.19).
   **Multiplexed long-poll (HS2-6W1NNF).** A local bridge that serves
   `POST /__hotsheet/change-mux/poll` advertises it as `changeMuxPath` in its project-open
   response. Every project with that path then sends its `/ws/poll` requests through one

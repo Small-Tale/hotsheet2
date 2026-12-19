@@ -922,3 +922,62 @@ describe('stream lifecycle hooks (HS2-00JF6R)', () => {
     expect(parseServerMessage(JSON.stringify({ ...welcome(), client_build: 7 }))).toEqual(welcome());
   });
 });
+
+describe('change-ring watermark (HS2-X5ARXN)', () => {
+  const ring = { epoch: 'R1', cursor: 7 };
+
+  it('parses a named ring position and ignores an absent or malformed one', () => {
+    expect(parseServerMessage(JSON.stringify({ ...welcome(), change_ring: ring }))).toEqual({
+      ...welcome(),
+      change_ring: ring,
+    });
+    for (const malformed of [{ epoch: 'R1' }, { epoch: '', cursor: 1 }, { epoch: 'R1', cursor: -1 }, 'R1:7'])
+      expect(parseServerMessage(JSON.stringify({ ...welcome(), change_ring: malformed }))).toEqual(welcome());
+    const reply = { protocol: 1, epoch: 'E', seq: 0, reset: false, events: [], latest: [] };
+    expect(parsePollReply({ ...reply, change_ring: ring })).toEqual({ ...reply, change_ring: ring });
+    expect(parsePollReply({ ...reply, change_ring: { cursor: 1 } })).toEqual(reply);
+  });
+
+  it('names the watermark only for topics the handshake covered, on the socket and the long poll', async () => {
+    const { channel, socketAt, pollAt, releaseDelay } = harness({ channel: 'tickets' });
+    channel.subscribe('store:*', {});
+    expect(channel.changeRing('store:*')).toBeUndefined();
+    socketAt(0).open();
+    // A topic subscribed after hello is not covered by the welcome's position.
+    channel.subscribe('orchestration_timeline', {});
+    socketAt(0).receive({ ...welcome(3), checkout_scope: 'checkout-a', change_ring: ring });
+    expect(channel.changeRing('store:*')).toEqual(ring);
+    expect(channel.changeRing('store:S1')).toEqual(ring);
+    expect(channel.changeRing('orchestration_timeline')).toBeUndefined();
+
+    // An unscoped welcome names none, and a long-poll reply names its own for the topics it asked.
+    socketAt(0).drop();
+    await tick();
+    await releaseDelay();
+    socketAt(1).open();
+    socketAt(1).receive(welcome(3));
+    expect(channel.changeRing('store:*')).toBeUndefined();
+    for (const index of [1, 2, 3]) {
+      socketAt(index).drop();
+      await tick();
+      await releaseDelay();
+    }
+    pollAt(0).resolve({
+      protocol: 1,
+      epoch: 'E1',
+      seq: 3,
+      reset: false,
+      events: [],
+      latest: [],
+      checkout_scope: 'checkout-a',
+      change_ring: { epoch: 'R1', cursor: 9 },
+    });
+    await tick();
+    expect(channel.status).toBe('polling');
+    expect(channel.changeRing('store:*')).toEqual({ epoch: 'R1', cursor: 9 });
+    expect(channel.changeRing('orchestration_timeline')).toEqual({ epoch: 'R1', cursor: 9 });
+    // Closing forgets it.
+    channel.close();
+    expect(channel.changeRing('store:*')).toBeUndefined();
+  });
+});

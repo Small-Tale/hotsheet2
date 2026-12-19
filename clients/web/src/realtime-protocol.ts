@@ -65,6 +65,16 @@ export interface RealtimeLatestEvent {
   data: unknown;
 }
 
+/**
+ * A position in the server's change ring: its run (`epoch`) and the last recorded event's cursor. A
+ * checkout-scoped tickets connection's `welcome` and poll replies name the position they were served
+ * at (HS2-X5ARXN, docs/40 §40.19).
+ */
+export interface RealtimeChangeRing {
+  epoch: string;
+  cursor: number;
+}
+
 export type RealtimeServerMessage =
   | {
       type: 'welcome';
@@ -77,6 +87,8 @@ export type RealtimeServerMessage =
       checkout_scope?: string;
       /** The client build the web host serves, added by its bridge (HS2-KPJWBK, HS2-00JF6R). */
       client_build?: string;
+      /** The change-ring position a checkout-scoped welcome was served at (HS2-X5ARXN). */
+      change_ring?: RealtimeChangeRing;
     }
   | { type: 'reset'; epoch: string; seq: number }
   | ({ type: 'event' } & RealtimeMustEvent)
@@ -96,6 +108,8 @@ export interface RealtimePollReply {
   available_topics?: string[];
   /** The checkout a `scope=checkout` tickets connection serves (HS2-BR4TFX, HS2-44YMZ1). */
   checkout_scope?: string;
+  /** The change-ring position a checkout-scoped reply was served at (HS2-X5ARXN). */
+  change_ring?: RealtimeChangeRing;
 }
 
 /** Whether a subscription (`name`, or `prefix*`) covers `topic`, as the server's `Topics::matches`. */
@@ -122,6 +136,13 @@ function mustEvent(value: unknown): RealtimeMustEvent | undefined {
   return record(value) && count(value.seq) && text(value.topic) && 'data' in value
     ? { seq: value.seq, topic: value.topic, data: value.data }
     : undefined;
+}
+
+/** A named change-ring position; an absent or malformed one (an older server) is simply not there. */
+function changeRing(value: unknown): { change_ring: RealtimeChangeRing } | Record<string, never> {
+  return record(value) && text(value.epoch) && value.epoch !== '' && count(value.cursor)
+    ? { change_ring: { epoch: value.epoch, cursor: value.cursor } }
+    : {};
 }
 
 function latestEvent(value: unknown): RealtimeLatestEvent | undefined {
@@ -157,6 +178,7 @@ export function parseServerMessage(raw: string): RealtimeServerMessage | undefin
             ...(value.checkout_scope === undefined ? {} : { checkout_scope: value.checkout_scope }),
             // An absent or malformed build (an older or direct host) is not a protocol error.
             ...(text(value.client_build) ? { client_build: value.client_build } : {}),
+            ...changeRing(value.change_ring),
           }
         : undefined;
     case 'reset':
@@ -206,6 +228,7 @@ export function parsePollReply(value: unknown): RealtimePollReply | undefined {
     latest: latest as RealtimeLatestEvent[],
     ...(value.available_topics === undefined ? {} : { available_topics: value.available_topics }),
     ...(value.checkout_scope === undefined ? {} : { checkout_scope: value.checkout_scope }),
+    ...changeRing(value.change_ring),
   };
 }
 

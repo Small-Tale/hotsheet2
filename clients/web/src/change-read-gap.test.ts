@@ -123,6 +123,40 @@ describe('handshake gap continuity (HS2-SQKJYG)', () => {
     expect(pages).toEqual([]);
   });
 
+  it('HS2-X5ARXN an unknown first handshake reconciles once as an overflow and checks no later read', async () => {
+    const { gap, replays, pages } = reconciler([event(4)]);
+    gap.read(3);
+    gap.handshakeUnknown();
+    gap.handshakeUnknown();
+    gap.handshake(9);
+    gap.read(1);
+    await gap.settled();
+    expect(replays).toEqual([]);
+    expect(pages).toEqual([{ cursor: 0, events: [], overflow: true }]);
+
+    // After a known handshake it changes nothing, and a stopped stream never reconciles.
+    const known = reconciler([]);
+    known.gap.handshake(5);
+    known.gap.handshakeUnknown();
+    await known.gap.settled();
+    expect(known.pages).toEqual([]);
+    const stopped = reconciler([]);
+    stopped.gap.stop();
+    stopped.gap.handshakeUnknown();
+    await stopped.gap.settled();
+    expect(stopped.pages).toEqual([]);
+    // A reconcile that fails is reported, never thrown.
+    const errors: unknown[] = [];
+    const failing = createHandshakeGapReconciler({
+      replay: () => Promise.reject(new Error('unused')),
+      reconcile: () => Promise.reject(new Error('reconcile failed')),
+      onError: (reason) => errors.push(reason),
+    });
+    failing.handshakeUnknown();
+    await failing.settled();
+    expect(errors).toHaveLength(1);
+  });
+
   it('read stamps: kept lowest before a follower, routed to it while followed, kept again after', () => {
     const cursors = new TicketReadCursors(),
       seen = vi.fn();

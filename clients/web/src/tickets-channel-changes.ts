@@ -13,6 +13,7 @@ import type { ChangeEvent, PollResponse } from './api';
 import { isHostLatestKind } from './host-channel-changes';
 import { isRecord } from './json-value';
 import type { RealtimeChannel } from './realtime-channel';
+import type { RealtimeChangeRing, RealtimePollReply } from './realtime-protocol';
 
 /** Every store's must-deliver change events; a scoped connection narrows it to the checkout's. */
 export const TICKETS_STORE_EVENTS_TOPIC = 'store:*';
@@ -109,6 +110,22 @@ export function parseTicketsChannelEvent(data: unknown): (ChangeEvent & { cursor
   )
     return undefined;
   return data as unknown as ChangeEvent & { cursor: number; epoch: string };
+}
+
+/**
+ * HS2-X5ARXN (docs/40 §40.19): a scoped tickets channel's ring replay as the change page the
+ * handshake-gap check reconciles. `ring` is the watermark the replay was asked below. A reply that
+ * could not replay the span (`reset`), or one the bridge did not scope, is an overflow, so the
+ * project reads its tickets again rather than risk a lost change.
+ */
+export function ringReplayPage(reply: RealtimePollReply, ring: RealtimeChangeRing): PollResponse {
+  if (reply.reset || reply.checkout_scope === undefined)
+    return { cursor: ring.cursor, epoch: ring.epoch, events: [], overflow: true };
+  const events = reply.events.flatMap(({ data }) => {
+    const event = parseTicketsChannelEvent(data);
+    return event?.epoch === ring.epoch ? [event] : [];
+  });
+  return { cursor: ring.cursor, epoch: ring.epoch, events, overflow: false };
 }
 
 export interface TicketsChannelChangesOptions {

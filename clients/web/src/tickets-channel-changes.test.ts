@@ -8,6 +8,7 @@ import {
   isTicketsChannelKind,
   legacyChannelFilter,
   parseTicketsChannelEvent,
+  ringReplayPage,
   TICKETS_STORE_EVENTS_TOPIC,
 } from './tickets-channel-changes';
 
@@ -186,5 +187,40 @@ describe('tickets channel change kinds (HS2-44YMZ1)', () => {
     socket().event(1, change(10));
     expect(delivered).toEqual([]);
     expect(follower.active()).toBe(false);
+  });
+});
+
+describe('ring replay pages (HS2-X5ARXN)', () => {
+  const ring = { epoch: 'R1', cursor: 12 };
+  const reply = (events: unknown[], extra: Record<string, unknown> = {}) => ({
+    protocol: 1,
+    epoch: 'C1',
+    seq: 4,
+    reset: false,
+    events: events.map((data, index) => ({ seq: index + 1, topic: 'store:S1', data })),
+    latest: [],
+    checkout_scope: 'checkout-a',
+    ...extra,
+  });
+
+  it('keeps the tickets-kind events of the watermark run, bounded by the watermark', () => {
+    const page = ringReplayPage(
+      reply([change(10), change(11, 'live_state'), change(11, 'updated', 'R0'), { kind: 'created' }, change(12)]),
+      ring,
+    );
+    expect(page).toEqual({ cursor: 12, epoch: 'R1', overflow: false, events: [change(10), change(12)] });
+  });
+
+  it('is an overflow when the span cannot be replayed or the reply is not scoped', () => {
+    const overflow = { cursor: 12, epoch: 'R1', events: [], overflow: true };
+    expect(ringReplayPage(reply([change(10)], { reset: true }), ring)).toEqual(overflow);
+    expect(ringReplayPage(reply([change(10)], { checkout_scope: undefined }), ring)).toEqual(overflow);
+  });
+
+  it('feeds the shared ledger, so a change another transport applied is not reconciled again', () => {
+    const ledger = createChangeCursorLedger();
+    expect(ledger.claim('R1', 10)).toBe(true);
+    const page = legacyChannelFilter(ledger)(ringReplayPage(reply([change(10), change(11)]), ring));
+    expect(page.events).toEqual([change(11)]);
   });
 });

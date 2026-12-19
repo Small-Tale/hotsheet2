@@ -2726,6 +2726,7 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
       health: (boolean | undefined)[] = [],
       retryIncompatible = vi.fn(),
       wakeChannels = vi.fn(),
+      refreshTickets = vi.fn(async () => undefined),
       controller = createProjectChangeStreamsController({
         projects,
         project: () => projects.value[0],
@@ -2733,7 +2734,7 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
         statsProjectId: signal(undefined),
         localTicketMutationBarrier: createRefreshBarrier(),
         localTicketChangeAcknowledgements: new LocalTicketChangeAcknowledgements(),
-        projectTabRefresh: { request: noop },
+        projectTabRefresh: { request: refreshTickets },
         turnStreamEvents: () => [],
         conversationPersistence: { flush: vi.fn() } as never,
         updateConversation: vi.fn(),
@@ -2808,6 +2809,7 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
       health,
       retryIncompatible,
       wakeChannels,
+      refreshTickets,
     };
   }
 
@@ -2895,6 +2897,125 @@ describe('stream lifecycle from the tickets channel (HS2-00JF6R)', () => {
     expect(t.refreshPermissions).toHaveBeenCalledTimes(1);
     defined(streams.onError.get('/api/a'))(new Error(PROJECT_SESSION_LOST_MESSAGE));
     expect(t.projectSessionLost).toHaveBeenCalledTimes(1);
+    t.controller.dispose();
+  });
+
+  // HS2-X5ARXN: the handshake-gap check of HS2-SQKJYG, from the tickets channel's ring watermark.
+  const gapChange = (cursor: number, kind = 'created') => ({
+    kind,
+    store: 's',
+    id: `G${cursor}`,
+    slug: `SYN-${cursor}`,
+    cursor,
+    epoch: 'R1',
+  });
+  function stubPolls(reply: (url: string) => unknown) {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        urls.push(input);
+        return new Response(JSON.stringify(reply(input)), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    return urls;
+  }
+  const ringReply = (events: unknown[]) => ({
+    protocol: 1,
+    epoch: 'C1',
+    seq: 3,
+    reset: false,
+    events: events.map((data, index) => ({ seq: index + 1, topic: 'store:s', data })),
+    latest: [],
+    checkout_scope: 'a',
+    change_ring: { epoch: 'R1', cursor: 6 },
+  });
+
+  it('HS2-X5ARXN replays a read gap from the channel without the legacy stream, once, never idle', async () => {
+    const urls = stubPolls(() => ringReply([gapChange(4)]));
+    ticketReadCursors.note('/api/a', 3);
+    const t = owner({ legacy: false });
+    t.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 5 } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(urls).toHaveLength(1);
+    const replay = new URL(defined(urls[0]), 'http://localhost');
+    expect(replay.pathname).toBe('/api/a/rt/tickets/poll');
+    expect(Object.fromEntries(replay.searchParams)).toMatchObject({
+      protocol: '1',
+      topic: 'store:*',
+      ring_epoch: 'R1',
+      ring_after: '3',
+      wait_ms: '0',
+    });
+    expect(t.refreshTickets).toHaveBeenCalledTimes(1);
+    // Reads at or after the watermark, idle time and a reconnect (which resumes the channel cursor)
+    // replay nothing more.
+    ticketReadCursors.note('/api/a', 5);
+    t.socket(0).drop();
+    await t.settle();
+    await t.retry();
+    t.socket(1).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 9 } });
+    ticketReadCursors.note('/api/a', 7);
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(urls).toHaveLength(1);
+    expect(t.refreshTickets).toHaveBeenCalledTimes(1);
+    t.controller.dispose();
+  });
+
+  it('HS2-X5ARXN an idle start costs nothing, a gap without a ticket change reads nothing', async () => {
+    const urls = stubPolls(() => ringReply([gapChange(6, 'jobs_changed')]));
+    ticketReadCursors.note('/api/a', 5);
+    const idle = owner({ legacy: false });
+    idle.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 5 } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(urls).toEqual([]);
+    expect(idle.refreshTickets).not.toHaveBeenCalled();
+    idle.controller.dispose();
+    ticketReadCursors.note('/api/a', 5);
+    const quiet = owner({ legacy: false });
+    quiet.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 6 } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(urls).toHaveLength(1);
+    expect(quiet.refreshTickets).not.toHaveBeenCalled();
+    quiet.controller.dispose();
+  });
+
+  it('HS2-X5ARXN reconciles once when the channel names no ring watermark or cannot replay the span', async () => {
+    const urls = stubPolls(() => ({ ...ringReply([]), reset: true }));
+    ticketReadCursors.note('/api/a', 3);
+    const unnamed = owner({ legacy: false });
+    unnamed.socket(0).open({ checkout_scope: 'a' });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(urls).toEqual([]);
+    expect(unnamed.refreshTickets).toHaveBeenCalledTimes(1);
+    unnamed.controller.dispose();
+    ticketReadCursors.note('/api/a', 3);
+    const evicted = owner({ legacy: false });
+    evicted.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 5 } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(urls).toHaveLength(1);
+    expect(evicted.refreshTickets).toHaveBeenCalledTimes(1);
+    evicted.controller.dispose();
+  });
+
+  it('HS2-X5ARXN keeps the legacy replay while the legacy stream runs, without reconciling a change twice', async () => {
+    const urls = stubPolls(() => ({ cursor: 5, epoch: 'R1', events: [gapChange(4)], overflow: false }));
+    ticketReadCursors.note('/api/a', 3);
+    const t = owner({ legacy: true });
+    t.socket(0).open({ checkout_scope: 'a', change_ring: { epoch: 'R1', cursor: 3 } });
+    // The channel delivered the change first; the legacy gap replay then finds nothing new.
+    t.socket(0).onmessage?.({
+      data: JSON.stringify({ type: 'event', seq: 1, topic: 'store:s', data: gapChange(4) }),
+    } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(t.refreshTickets).toHaveBeenCalledTimes(1);
+    await defined(streams.onResync.get('/api/a'))('initial', 5);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(urls.map((url) => url.replace(/&client=.*/u, ''))).toEqual(['/api/a/ws/poll?timeout_ms=0&since=3']);
+    expect(t.refreshTickets).toHaveBeenCalledTimes(1);
     t.controller.dispose();
   });
 });

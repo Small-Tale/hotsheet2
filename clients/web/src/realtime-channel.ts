@@ -13,6 +13,7 @@ import {
   parsePollReply,
   parseServerMessage,
   REALTIME_PROTOCOL,
+  type RealtimeChangeRing,
   type RealtimeChannelName,
   RealtimeCursor,
   type RealtimeLatestEvent,
@@ -92,6 +93,8 @@ export class RealtimeChannel {
   private nap: AbortController | undefined;
   private availableTopics: ReadonlySet<string> | undefined;
   private scopedCheckout: string | undefined;
+  /** HS2-X5ARXN: the latest handshake's change-ring position and the topics that handshake covered. */
+  private ring: { position: RealtimeChangeRing; topics: readonly string[] } | undefined;
   private currentStatus: RealtimeStatus = 'idle';
   private socket: RealtimeSocket | undefined;
   private run: AbortController | undefined;
@@ -155,6 +158,17 @@ export class RealtimeChannel {
    */
   get checkoutScope(): string | undefined {
     return this.scopedCheckout;
+  }
+
+  /**
+   * The change-ring position the latest `welcome` or poll reply was served at (HS2-X5ARXN), when that
+   * handshake already covered `topic`. Every change recorded up to it was published at or below the
+   * handshake's sequence, so the channel delivers every later change for the topic. A topic subscribed
+   * after the handshake gets undefined: the server sends a subscription only what is published after it.
+   */
+  changeRing(topic: string): RealtimeChangeRing | undefined {
+    const ring = this.ring;
+    return ring?.topics.some((pattern) => topicMatches(pattern, topic)) ? ring.position : undefined;
   }
 
   onAvailableTopics(listener: () => void): () => void {
@@ -255,6 +269,7 @@ export class RealtimeChannel {
     this.pollWake?.abort();
     this.pollWake = undefined;
     this.dropSocket();
+    this.ring = undefined;
     this.setAvailableTopics(status === 'incompatible' ? [] : undefined);
     this.setStatus(status);
   }
@@ -395,6 +410,7 @@ export class RealtimeChannel {
             this.armLiveness(socket);
             this.cursor.welcome(message.epoch, message.seq);
             this.scopedCheckout = message.checkout_scope;
+            this.ring = message.change_ring && { position: message.change_ring, topics: helloTopics };
             if (message.client_build !== undefined) this.options.onClientBuild?.(message.client_build);
             this.setAvailableTopics(message.available_topics ?? []);
             this.setStatus('open');
@@ -457,7 +473,8 @@ export class RealtimeChannel {
       signal.addEventListener('abort', abortWake, { once: true });
       try {
         const wait = recovering && !answered ? 0 : (this.options.pollWaitMs ?? DEFAULT_POLL_WAIT_MS);
-        const query = this.cursor.pollQuery(this.topics, wait);
+        const topics = this.topics;
+        const query = this.cursor.pollQuery(topics, wait);
         const payload = await this.options.poll(this.options.channel, query, wake.signal);
         if (isAborted(wake.signal)) continue;
         const reply = parsePollReply(payload);
@@ -469,6 +486,7 @@ export class RealtimeChannel {
         this.incompatible = undefined;
         answered = true;
         this.scopedCheckout = reply.checkout_scope;
+        this.ring = reply.change_ring && { position: reply.change_ring, topics };
         this.setAvailableTopics(reply.available_topics ?? []);
         this.setStatus('polling');
         if (reply.reset) this.reset(reply.epoch, reply.seq);

@@ -40,7 +40,7 @@ import type {
 import { prioritiesToWire } from './priority-wire';
 import { parseProviderUsageSnapshot } from './provider-allowances';
 import { RealtimeIncompatibleError } from './realtime-channel';
-import { parseRealtimePollReply, type RealtimeChannelName } from './realtime-protocol';
+import { parseRealtimePollReply, REALTIME_PROTOCOL, type RealtimeChannelName } from './realtime-protocol';
 import type { RemoteChangeBindingKey, RemoteChangeBindingWrite } from './remote-change-response-schema';
 import { observeRequest } from './request-observer';
 import { beginServerRequest, describeServerRequest, endServerRequest } from './server-busy';
@@ -4670,6 +4670,19 @@ export class Api {
         throw new RealtimeIncompatibleError(error.message);
       throw error;
     }
+  };
+  /**
+   * HS2-X5ARXN (docs/40 §40.19): the project's checkout-scoped tickets channel replays the change
+   * events recorded after change-ring position `after` of server run `epoch`, at once. A `reset`
+   * reply means the span cannot be replayed (another run, or evicted from the channel's ring).
+   */
+  ticketsRingReplay = (epoch: string, after: number, signal?: AbortSignal) => {
+    // Every store's change events (`TICKETS_STORE_EVENTS_TOPIC`); the checkout scope narrows them.
+    const query = new URLSearchParams({ protocol: String(REALTIME_PROTOCOL), topic: 'store:*' });
+    query.set('ring_epoch', epoch);
+    query.set('ring_after', String(after));
+    query.set('wait_ms', '0');
+    return this.realtimePoll('tickets', query, signal ?? new AbortController().signal);
   };
   pollEvents = (since?: number, signal?: AbortSignal, timeoutMs = CHANGE_POLL_DEFAULT_TIMEOUT_MS) =>
     this.parsed(parsePollResponse, changePollPath(CHANGE_STREAM_CLIENT_ID, since, timeoutMs), { signal }, false);

@@ -52,7 +52,7 @@ import { followProjectChannelLifecycle } from '../project-channel-lifecycle';
 import { isProjectSessionLost } from '../project-session-recovery';
 import { RealtimeChannel } from '../realtime-channel';
 import type { RealtimeChannels } from '../realtime-channels';
-import { HOST_NOTIFICATIONS_TOPIC } from '../realtime-protocol';
+import { HOST_NOTIFICATIONS_TOPIC, type RealtimeChangeRing } from '../realtime-protocol';
 import type { createRefreshBarrier } from '../refresh-barrier';
 import type { RemoteHostHealth, RemoteProviderUsage } from '../remote-host-health';
 import type { RemoteLiveStates } from '../remote-live-states';
@@ -66,6 +66,8 @@ import {
   createChangeCursorLedger,
   followTicketsChannel,
   legacyChannelFilter,
+  ringReplayPage,
+  TICKETS_STORE_EVENTS_TOPIC,
 } from '../tickets-channel-changes';
 import type { createDriveConversationsController } from './drive-conversations';
 import type { createPermissionsController } from './permissions';
@@ -675,11 +677,28 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           if (shellMode.peek() === 'stats' && (!statsProjectId.peek() || statsProjectId.peek() === current.id))
             await loadAnalytics?.(current);
         });
+        // HS2-44YMZ1, HS2-C47C43: the checkout-scoped tickets channel, the host channel, Terminal
+        // control's terminal channel and the legacy stream share one ledger of change-ring positions,
+        // so each change applies once, from whichever transport delivers it first.
+        const changeLedger = createChangeCursorLedger();
+        changeLedgers.set(current.id, changeLedger);
         // A ticket read stamped before the first handshake may miss changes the stream never
-        // delivers: replay only that gap, and reconcile only for a ticket change (HS2-SQKJYG).
+        // delivers: replay only that gap, and reconcile only for a ticket change (HS2-SQKJYG). The
+        // stream that owns the lifecycle owns the check: the legacy stream replays over `/ws/poll`;
+        // without it, the scoped tickets channel names its ring watermark and replays the span itself
+        // (HS2-X5ARXN). A replayed change another transport already applied is not reconciled again.
+        let channelRing: RealtimeChangeRing | undefined;
         const handshakeGap = createHandshakeGapReconciler({
-          replay: (since) => new Api(current.apiPath).pollEvents(since, undefined, 0),
+          replay: async (since) => {
+            const api = new Api(current.apiPath);
+            if (useLegacy) return api.pollEvents(since, undefined, 0);
+            // Only a named watermark starts a replay; a failed one reconciles as an overflow.
+            const ring = channelRing;
+            if (!ring) throw new Error('The tickets channel named no change-ring position.');
+            return ringReplayPage(await api.ticketsRingReplay(ring.epoch, since), ring);
+          },
           reconcile: async (page) => {
+            page = legacyChannelFilter(changeLedger)(page);
             if (!page.overflow && !shouldRefresh(page)) return;
             await localTicketMutationBarrier.wait();
             await refresh();
@@ -771,11 +790,6 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
               void refreshConversations();
             },
           );
-        // HS2-44YMZ1, HS2-C47C43: the checkout-scoped tickets channel, the host channel, Terminal
-        // control's terminal channel and the legacy stream share one ledger of change-ring positions,
-        // so each change applies once, from whichever transport delivers it first.
-        const changeLedger = createChangeCursorLedger();
-        changeLedgers.set(current.id, changeLedger);
         // Event-driven state reconciles when the stream (re)establishes continuity rather than on a
         // polling timer (HS2-NKCXW4): permissions on every resync, drive connections only after an
         // outage or overflow (opening the project already loaded them). The legacy stream reports
@@ -982,6 +996,12 @@ export function createProjectChangeStreamsController(dependencies: ProjectChange
           ticketsChannel &&
           followProjectChannelLifecycle(ticketsChannel, {
             resync: (reason) => {
+              // HS2-X5ARXN: the first scoped handshake's ring watermark bounds the reads before it.
+              if (reason === 'initial') {
+                channelRing = ticketsChannel.changeRing(TICKETS_STORE_EVENTS_TOPIC);
+                if (channelRing) handshakeGap.handshake(channelRing.cursor);
+                else handshakeGap.handshakeUnknown();
+              }
               void contained(resyncProject)(reason);
             },
             failed: streamFailed,

@@ -403,7 +403,18 @@ impl<'a> Connection<'a> {
         wake.mark_unchanged();
         let mut scoped_latest_wake = self.hub.subscribe_scoped_latest_wake();
         scoped_latest_wake.mark_unchanged();
-        let delta = self.visible_delta(resume).await?;
+        // HS2-X5ARXN: a checkout-scoped welcome names the change-ring position it was served at,
+        // read together with the channel's sequence, so a ticket read stamped below it can be
+        // reconciled from this channel.
+        let (change_ring, delta) = if self.checkout_scope.is_some() {
+            let (ring, delta) = self
+                .state
+                .at_change_ring(|| self.hub.delta(resume, &self.hub_topics, &self.seen));
+            (Some(ring), delta)
+        } else {
+            (None, self.hub.delta(resume, &self.hub_topics, &self.seen))
+        };
+        let delta = self.filter_delta(delta).await?;
         let scoped_checkout = self
             .checkout_scope
             .as_ref()
@@ -420,6 +431,7 @@ impl<'a> Connection<'a> {
                 self.workers_scope.as_ref(),
             ),
             checkout_scope: scoped_checkout.as_deref(),
+            change_ring: change_ring.as_ref(),
         })
         .await?;
         self.deliver(delta).await?;
@@ -528,6 +540,11 @@ impl<'a> Connection<'a> {
 
     async fn visible_delta(&mut self, cursor: Option<Cursor>) -> Result<Delta, End> {
         let delta = self.hub.delta(cursor, &self.hub_topics, &self.seen);
+        self.filter_delta(delta).await
+    }
+
+    /// Narrow a hub delta to what this connection may receive.
+    async fn filter_delta(&mut self, delta: Delta) -> Result<Delta, End> {
         let delta = scope_ordered_events(self.state, self.capacity_scope.as_deref(), delta).await;
         // HS2-BR4TFX: recheck the caller and the checkout's membership before any store event
         // is delivered or replayed.
@@ -857,6 +874,9 @@ struct PollReply {
     /// The checkout a `scope=checkout` poll serves (HS2-BR4TFX).
     #[serde(skip_serializing_if = "Option::is_none")]
     checkout_scope: Option<String>,
+    /// The change-ring position a scoped reply was served at (HS2-X5ARXN).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    change_ring: Option<crate::events::ChangeRingPosition>,
 }
 
 impl PollReply {
@@ -878,6 +898,7 @@ impl PollReply {
             latest: delta.latest,
             available_topics: available_topics(scope, target_lines, workers),
             checkout_scope: None,
+            change_ring: None,
         }
     }
 }
@@ -891,6 +912,15 @@ struct PollRequest {
     topics: Topics,
     seen: HashMap<String, u64>,
     wait: Duration,
+    /// HS2-X5ARXN: `ring_epoch` and `ring_after` (both or neither, without a channel cursor) ask a
+    /// checkout-scoped tickets poll for the mirrored events after a change-ring position.
+    ring_replay: Option<RingReplay>,
+}
+
+/// A change-ring span a client asks the scoped tickets channel to replay (HS2-X5ARXN).
+struct RingReplay {
+    epoch: String,
+    after: u64,
 }
 
 impl PollRequest {
@@ -936,12 +966,24 @@ impl PollRequest {
                 .unwrap_or(POLL_DEFAULT_MS)
                 .min(POLL_MAX_MS),
         );
+        let ring_replay = match (value("ring_epoch"), number("ring_after")?) {
+            (Some(epoch), Some(after)) => Some(RingReplay {
+                epoch: epoch.to_owned(),
+                after,
+            }),
+            (None, None) => None,
+            _ => return Err("ring_epoch and ring_after go together".into()),
+        };
+        if ring_replay.is_some() && cursor.is_some() {
+            return Err("a ring replay takes no channel cursor".into());
+        }
         Ok(Self {
             protocol,
             cursor,
             topics,
             seen,
             wait,
+            ring_replay,
         })
     }
 }
@@ -1028,6 +1070,17 @@ pub(crate) async fn channel_poll(
         Ok(scope) => scope,
         Err(response) => return *response,
     };
+    // HS2-X5ARXN: only a checkout-scoped connection pairs channel events with the change ring.
+    if request.ring_replay.is_some() && checkout_scope.is_none() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "a ring replay needs the checkout scope",
+                "code": "ring_replay_needs_checkout_scope",
+            })),
+        )
+            .into_response();
+    }
     let capacity_scope = systems_capacity::scope(&state, channel, &params).await;
     let machine = local && certificate.is_none();
     let target_lines_scope = tickets_checkout_scope(&state, channel, &params, machine).await;
@@ -1107,7 +1160,28 @@ pub(crate) async fn channel_poll(
     // HS2-BR4TFX: a scoped poll keeps waiting past publishes it withholds (another store's events).
     let scoped = checkout_scope.as_ref();
     let mut cursor = request.cursor;
-    let delta = scope_poll_delta(&state, scope, hub.delta(cursor, &topics, &seen)).await;
+    // HS2-X5ARXN: a scoped reply names the change-ring position it was served at, read together
+    // with the channel's sequence; a ring replay answers at once with the span it asked for.
+    let read = |cursor: Option<Cursor>| {
+        if let Some(replay) = &request.ring_replay {
+            let (ring, delta) = state.at_change_ring(|| {
+                hub.ring_replay(
+                    &state.change_ring_epoch(),
+                    &replay.epoch,
+                    replay.after,
+                    &topics,
+                )
+            });
+            (Some(ring), delta)
+        } else if scoped.is_some() {
+            let (ring, delta) = state.at_change_ring(|| hub.delta(cursor, &topics, &seen));
+            (Some(ring), delta)
+        } else {
+            (None, hub.delta(cursor, &topics, &seen))
+        }
+    };
+    let (mut change_ring, delta) = read(cursor);
+    let delta = scope_poll_delta(&state, scope, delta).await;
     let Ok(mut delta) = scope_checkout_delta(&state, scoped, remote, false, delta).await else {
         return stale();
     };
@@ -1128,7 +1202,9 @@ pub(crate) async fn channel_poll(
                 _ = scoped_latest_wake.changed(), if wants_scoped_latest => false,
                 () = state.stopping() => true,
             };
-            let next = scope_poll_delta(&state, scope, hub.delta(cursor, &topics, &seen)).await;
+            let (ring, next) = read(cursor);
+            change_ring = ring;
+            let next = scope_poll_delta(&state, scope, next).await;
             let Ok(mut next) = scope_checkout_delta(&state, scoped, remote, false, next).await
             else {
                 return stale();
@@ -1151,6 +1227,7 @@ pub(crate) async fn channel_poll(
     }
     let mut reply = PollReply::new(hub, delta, scope, target_lines, workers);
     reply.checkout_scope = scoped.map(|scope| scope.checkout.clone());
+    reply.change_ring = change_ring;
     Json(reply).into_response()
 }
 
