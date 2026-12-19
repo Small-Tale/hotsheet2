@@ -1241,6 +1241,77 @@ async function verifyReceipt(repo, options, signal) {
   }
 }
 
+/**
+ * HS2-RCKZSE: whether the committed development strategy declares any release train. Only then
+ * does a promotion ask the CLI for the effective train, so projects without one never load it.
+ */
+export function declaresReleaseTrain(repo) {
+  const settingsPath = join(repo, '.hotsheet2/settings.json');
+  if (!existsSync(settingsPath)) return false;
+  const custom = JSON.parse(readFileSync(settingsPath, 'utf8')).development_strategy?.custom ?? {};
+  return Object.values(custom).some((strategy) => strategy?.release_train != null);
+}
+
+/** The effective release train's status from `coordination train-status`, or null without one. */
+export async function readTrainStatus(repo, options, signal) {
+  const out = await ticketCli(
+    repo,
+    ['-C', options.sourceStore, 'coordination', '--project', repo, 'train-status'],
+    signal,
+    true,
+  );
+  return JSON.parse(out).release_train ?? null;
+}
+
+/**
+ * HS2-RCKZSE: why a release train refuses this promotion, or null when it may go ahead. Main
+ * moves only while a departure is open, and only from the checked-out train tip whose exact tree
+ * passed the full local gate.
+ */
+export function trainRefusal(status, promote, head) {
+  if (!status) return null;
+  if (!status.open_departure) {
+    const when = status.next_departure_at
+      ? `at its next scheduled departure (${new Date(status.next_departure_at * 1000).toISOString()})`
+      : 'only on command';
+    return `Release train (HS2-RCKZSE): no departure is open, so main stays where it is. The train leaves ${when}, or now with \`hotsheet-cli coordination train-depart\`.`;
+  }
+  if (head !== promote)
+    return `Release train (HS2-RCKZSE): check out the train tip ${promote} and run scripts/check.sh --full on it before promoting.`;
+  return null;
+}
+
+async function verifyFullReceipt(repo, signal) {
+  try {
+    await child(repo, 'bash', ['scripts/check.sh', '--verify-receipt', '--full'], { signal });
+  } catch (error) {
+    if (error?.exitSignal || signal?.aborted) throw error;
+    throw new Error(
+      'Release train (HS2-RCKZSE): no full-gate receipt for the train tip. Run scripts/check.sh --full on the checked-out tip, then promote again.',
+      { cause: error },
+    );
+  }
+}
+
+/**
+ * HS2-RCKZSE: the release train fence for `--promote`. Without a declared train it does nothing,
+ * so plain ci-staged promotion is unchanged.
+ */
+export async function releaseTrainGate(repo, options, overrides = {}) {
+  const {
+    declared = declaresReleaseTrain,
+    read = readTrainStatus,
+    verify = verifyFullReceipt,
+    head = () => git(repo, ['rev-parse', 'HEAD']),
+  } = overrides;
+  if (options.mode !== 'promote' || !declared(repo)) return null;
+  const status = await read(repo, options);
+  const refusal = trainRefusal(status, options.promote, status ? head() : null);
+  if (refusal) throw new Error(refusal);
+  if (status) await verify(repo);
+  return status;
+}
+
 export async function pushMain(repo, args) {
   const options = parseMainPushArgs(args);
   const batchJournal = options.batchJournal && await import('./batch-publication-journal.mjs');
@@ -1261,6 +1332,9 @@ export async function pushMain(repo, args) {
   const receiptOnly = requiresPrecomputedReceipt(options);
   // Fail at once, before reserving main, when the gate has not passed on this tree.
   if (receiptOnly) await verifyReceipt(repo, options);
+  const train = await releaseTrainGate(repo, options);
+  if (train)
+    console.error(`Release train (HS2-RCKZSE): departure ${train.open_departure.id} promotes ${options.promote}.`);
   let window = await acquire(repo, options);
   const token = window.value.token;
   const control = new AbortController();

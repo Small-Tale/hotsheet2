@@ -4,7 +4,7 @@ description: Keep a local main-branch integrator reviewing, shipping and complet
 allowed-tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-<!-- hotsheet-skill-version: 33 -->
+<!-- hotsheet-skill-version: 34 -->
 
 Stay in the shipping `main` checkout. In three-role mode, `$hotsheet-dispatcher`
 owns queue review, safe-base selection and exact worker reservations; this session
@@ -164,6 +164,15 @@ steps 3 to 6; `main` moves only by fast-forward to an exact SHA whose CI run pas
    ticket and mark each mailbox `done`; `mark --phase done` refuses a staged member
    until its batch is promoted. Run the promote push as a background command and wait
    for its completion notice, never under a foreground tool timeout (HS2-K3W691).
+   **Release train (HS2-RCKZSE).** When `coordination train-status` reports a
+   `release_train`, a green tip waits for a departure instead. Your `next` wait wakes
+   at each scheduled departure and when someone runs `coordination train-depart`.
+   With a departure open and a `ready_commit`, check out that exact tip in a clean
+   checkout, run `scripts/check.sh --full` on it, then promote as above. The push
+   refuses without an open departure or without that tip's full-gate receipt.
+   A `blocked` departure (`red_tip`, `tip_in_ci`) stays open: fix or wait, then
+   promote. Batches stacked above the tip wait for the next train. Name the
+   result's `train` id in every completion note it carries.
 7. **Main moved.** If `main` moved and no longer fast-forwards to the green SHA,
    promotion is refused and `main` is untouched. Never merge or rewrite `main`. Run
    `coordination batch-restage --batch <id> --reason "main moved"` and stage the

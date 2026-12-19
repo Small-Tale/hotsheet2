@@ -481,7 +481,16 @@ fn hs2_5egbth_workers_record_working_and_initial_testing_even_for_t0_work() {
         ))
     );
     assert!(worker.contains("<!-- hotsheet-skill-version: 55 -->")); // HS2-2SJPCH, HS2-7YSKXE, HS2-K3W691, HS2-5P112Z
-    assert!(integrator.contains("<!-- hotsheet-skill-version: 33 -->")); // HS2-2SJPCH, HS2-K3W691, HS2-5P112Z / HS2-FRTJ8K
+    assert!(integrator.contains("<!-- hotsheet-skill-version: 34 -->")); // HS2-2SJPCH, HS2-K3W691, HS2-5P112Z / HS2-FRTJ8K, HS2-RCKZSE
+    // HS2-RCKZSE: under a release train a green tip waits for a departure, and the tip
+    // gets one full local gate before promotion.
+    for phrase in [
+        "coordination train-status",
+        "coordination train-depart",
+        "scripts/check.sh --full",
+    ] {
+        assert!(flatten(integrator).contains(phrase), "{phrase}");
+    }
     // HS2-K3W691: long gates and pushes run in the background, never under a foreground
     // tool timeout that stops them mid-run: once per integrator push step, once for the worker.
     assert_eq!(

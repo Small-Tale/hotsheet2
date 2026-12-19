@@ -27,14 +27,21 @@ impl Coordinator {
         let settings = StrategyPolicy::settings_for_checkout(&self.project, &self.registry_home)?;
         let (policy, integration) =
             super::development_strategy::DevelopmentPolicy::read_pair(&settings)?;
-        let goal = policy
-            .resolve(&integration, None, None)?
-            .green_main_goal_minutes;
+        let selection = policy.resolve(&integration, None, None)?;
+        let goal = selection.green_main_goal_minutes;
+        let train = selection.custom.and_then(|custom| custom.release_train);
         // Serial-only pools still omit batch facts; configured Steady Main reports
-        // its goal even before the first staged batch opens (HS2-0BJ1A3).
+        // its goal even before the first staged batch opens (HS2-0BJ1A3), and a
+        // release train its next departure (HS2-RCKZSE).
         let mut batches = (goal.is_some()
+            || train.is_some()
             || self.directory.join(super::batch::LEDGER_FILE).exists())
         .then(|| Self::batch_status(&state, &ledger));
+        if let (Some(batches), Some(train)) = (&mut batches, &train) {
+            // A departure changes the cursor once, at its instant, so a waiting
+            // integrator wakes for it; nothing here counts elapsed time.
+            batches.train = Some(super::release_train::train_status(&ledger, train, now));
+        }
         if let (Some(batches), Some(goal)) = (&mut batches, goal) {
             let mut cadence = super::batch_staged::cadence_status(&ledger, goal, now);
             // A WorkerView cursor represents events, not elapsed wall time. The

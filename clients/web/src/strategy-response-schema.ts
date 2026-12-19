@@ -54,11 +54,14 @@ const customDevelopmentStrategy = looseObject({
   staging_branch: z.string().optional(),
   green_main_goal_minutes: goal.optional(),
   red_ci_recovery: z.enum(['attribute-and-retry', 'fallback-to-serial']),
+  // HS2-RCKZSE: kept as the server wrote it; HS2-15VJSS adds its editor.
+  release_train: looseObject({}).optional(),
 });
 
 export const developmentStrategyReportSchema = looseObject({
   policy: looseObject({
-    version: z.number().refine((value) => value === 1 || value === 2),
+    // HS2-RCKZSE: version 3 holds a custom strategy's release train.
+    version: z.number().refine((value) => value === 1 || value === 2 || value === 3),
     default: preset,
     green_main_goal_minutes: goal,
     best_effort_budget_minutes: budget.optional(),

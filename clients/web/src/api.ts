@@ -215,6 +215,8 @@ export interface CustomDevelopmentStrategy {
   staging_branch?: string;
   green_main_goal_minutes?: number;
   red_ci_recovery: 'attribute-and-retry' | 'fallback-to-serial';
+  /** A ci-staged release train, preserved as the server reports it (HS2-RCKZSE). */
+  release_train?: Record<string, unknown>;
 }
 export interface DevelopmentStrategyPolicy {
   version: number;

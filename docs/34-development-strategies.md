@@ -9,7 +9,7 @@ HS2-BF79YX defines one versioned project policy in `.hotsheet2/settings.json`, u
 | Risk Guided (`risk-guided`)       | Select checks by ticket risk while staging | `ci-staged`                       | Existing T0/T1/T2 risk and explicit testing tags                                            | Promote only an exact green staged SHA                               |
 | CI First (`ci-first`)             | Keep local load low; CI batches pushes     | `serial`                          | Best effort: affected checks within a strict budget (10 minutes by default), every tier     | Push to main without a full-gate receipt; CI is the gate             |
 
-The green-main goal is an operational target, not a timer that promotes red or untested code. Every preset except CI First requires an exact green SHA before main promotion, and every preset requires attribution of red CI before ticket completion. A preset cannot disable a required risk-tier, browser, platform, or native check. HS2-GT57BQ defines the staged batch and promotion mechanics; HS2-SVD5WA governs required local verification and recovery. Release Window is separate work in HS2-RCKZSE.
+The green-main goal is an operational target, not a timer that promotes red or untested code. Every preset except CI First requires an exact green SHA before main promotion, and every preset requires attribution of red CI before ticket completion. A preset cannot disable a required risk-tier, browser, platform, or native check. HS2-GT57BQ defines the staged batch and promotion mechanics; HS2-SVD5WA governs required local verification and recovery. A release train (HS2-RCKZSE, [below](#release-train-hs2-rckzse)) defers promotion to scheduled or commanded departures.
 
 ## CI outage fallback (HS2-8C276F)
 
@@ -107,6 +107,52 @@ check falls inside the cooldown and main stays idle, the next scheduled check
 can dispatch the run. The covering check reads the newest green run. The
 `integration` branch and pull requests get one group per commit, so every
 staged SHA still has its own run.
+
+## Release train (HS2-RCKZSE)
+
+A release train is ci-staged integration in which `main` moves only when a train departs, at a scheduled time or on an explicit command, never after every green run. Use it for release preparation and freezes, for projects where others build from `main` and want few, deliberate changes, or for a nightly agent run with a morning review.
+
+**Policy.** A custom development strategy with `integration: ci-staged` adds `release_train`:
+
+```json
+"release_train": { "schedule": { "time_zone": "America/New_York", "local_time": "17:00", "recurrence": { "kind": "weekly", "start_date": "2027-01-04", "every": 1, "weekdays": [1, 2, 3, 4, 5] } } }
+```
+
+The schedule uses the recurrence and time-zone engine shared with command schedules and orchestration triggers. Without a `schedule` (`"release_train": {}`), only a command sends the train. A train needs ci-staged integration. Holding one raises the policy to `version: 3`; `development-custom-set` writes the lowest version that holds the policy. Older executables refuse version 3, so they never promote around a train. Add the strategy with `hotsheet-cli coordination --project <checkout> development-custom-set --name <name> --file <json> --select-default`.
+
+**Departures.**
+
+- A **scheduled** departure is the latest schedule occurrence after the last promotion; before the first promotion, the first staged batch's open time stands in for it. It is computed from the schedule and the batch ledger, so a restart recomputes it, and occurrences missed while nothing promoted collapse into one departure (`coalesced`).
+- A **commanded** departure (`hotsheet-cli coordination --project <checkout> train-depart [--requested-by <who>] [--reason <text>]`, "ship it") is recorded in the batch ledger, which then becomes `version: 4`. Repeating the command while it is open records nothing new.
+- A departure stays **open** until a green staged tip is promoted. Its id (`schedule-<occurrence>` or `command-<time>`) is the shared train id that every batch promoted on it records (`staging.train`).
+
+**Promotion.** At a departure the integrator:
+
+1. checks out the newest green staged tip (`ready_commit`);
+2. runs `scripts/check.sh --full` on it (one full local gate on the train tip);
+3. confirms the exact SHA's CI is green, which the ledger's green state already requires;
+4. promotes with `integration-batch.mjs promote`, which fast-forwards `main`;
+5. completes every ticket on the train, naming the train id.
+
+`scripts/push.sh --promote` refuses when no departure is open, when the checked-out HEAD is not the promoted tip, or when the tip has no `--full` receipt. Projects whose committed policy declares no train never ask for this check, so plain ci-staged promotion is unchanged.
+
+**A red tip at train time.** `main` stays where it is: the status reports `blocked: red_tip`, or `tip_in_ci` or `no_staged_work`. The departure stays open, and the train leaves once a green tip exists: late rather than skipped. A **partial train** leaves with the newest green tip and its green ancestors. Batches stacked above it, still in CI or red, wait for the next departure.
+
+**Status.** `coordination train-status` prints `release_train`, or `null` without a train:
+
+- `scheduled`;
+- `open_departure`: `id`, `source`, `at` and `coalesced`;
+- `next_departure_at`;
+- `ready_batch` and `ready_commit`;
+- `pending_tickets`;
+- `blocked`;
+- `last_train`.
+
+`batch-status` adds the same object as `train`. `status`, `next` and the Workers view (`GET /checkouts/{id}/workers`, MCP `hotsheet_workers`) report it under `batches.train` and `train`.
+
+**Waking.** An integrator's `coordination next` wait takes the next scheduled departure as a one-shot deadline, like a claim expiry, and a commanded departure wakes it through the batch ledger write. Nothing polls on an interval. The departure changes the snapshot cursor once, at its instant.
+
+The REST depart route, the Workers card train line with **Depart Now**, and schedule editing in Development Strategy settings are HS2-15VJSS.
 
 ## Main push timing (HS2-353K21)
 

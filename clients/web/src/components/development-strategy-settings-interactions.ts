@@ -135,7 +135,7 @@ export function policyFromDevelopmentDraft(
   if (isBuiltIn(draft.selection)) {
     policy.default = draft.selection;
     delete policy.default_custom;
-    return policy;
+    return withPolicyVersion(policy);
   }
   const name = (draft.selection === NEW_CUSTOM ? draft.name : draft.selection).trim();
   if (!/^[a-z](?:[a-z0-9]|-(?!-))*$/.test(name) || name.endsWith('-') || name.length > 40)
@@ -157,9 +157,19 @@ export function policyFromDevelopmentDraft(
   const customGoal = optionalMinutes(draft.custom.green_main_goal_minutes, 'Custom green main goal', 10_080);
   if (customGoal !== undefined) profile.green_main_goal_minutes = customGoal;
   if (draft.custom.staging_branch.trim()) profile.staging_branch = draft.custom.staging_branch.trim();
+  // HS2-RCKZSE: this editor has no train controls yet (HS2-15VJSS), so an edit keeps the
+  // strategy's existing release train while it stays ci-staged.
+  const train = existing.custom[name]?.release_train;
+  if (train && profile.integration === 'ci-staged') profile.release_train = train;
   policy.custom[name] = profile;
   policy.default_custom = name;
-  return policy;
+  return withPolicyVersion(policy);
+}
+
+/** The lowest version that holds the policy: 3 once a custom strategy has a release train (HS2-RCKZSE). */
+function withPolicyVersion(policy: DevelopmentStrategyPolicy): DevelopmentStrategyPolicy {
+  const train = Object.values(policy.custom).some((profile) => profile?.release_train);
+  return { ...policy, version: train ? 3 : 2 };
 }
 
 /** The integration mode each built-in preset runs (docs/34-development-strategies.md). */

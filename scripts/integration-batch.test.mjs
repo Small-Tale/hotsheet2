@@ -463,7 +463,7 @@ function stagedBatch(state = 'ci', extra = {}) {
   return value;
 }
 
-function stagedFake(initial = 'ci', { runs = [], attribution, pushFails = false } = {}) {
+function stagedFake(initial = 'ci', { runs = [], attribution, pushFails = false, train } = {}) {
   const ledger = { version: 2, batches: { 'batch-1': stagedBatch(initial) } };
   const base = fake({ ledger, runs, attribution });
   const calls = base.calls;
@@ -483,6 +483,7 @@ function stagedFake(initial = 'ci', { runs = [], attribution, pushFails = false 
       const current = ledger.batches['batch-1'];
       current.state = 'promoted';
       current.main_commit = args[args.indexOf('--main-commit') + 1];
+      if (train) current.staging.train = train;
       return { status: 0, stdout: JSON.stringify(current), stderr: '' };
     }
     return base.run(binary, args, extra);
@@ -574,6 +575,14 @@ test('HS2-GT57BQ promote fast-forwards main through push.sh, records the promoti
   const before = calls.filter((call) => call.binary === 'bash').length;
   promote(options, { run, recordIntegrationFn: () => {} });
   assert.equal(calls.filter((call) => call.binary === 'bash').length, before);
+});
+
+test('HS2-RCKZSE a promotion on a release train reports the departure every ticket rode', ROOT_TEST_OPTIONS, () => {
+  const { run } = stagedFake('green', { train: 'command-1800000080' });
+  const result = promote(options, { run, recordIntegrationFn: () => {} });
+  assert.equal(result.train, 'command-1800000080');
+  const plain = promote(options, { run: stagedFake('green').run, recordIntegrationFn: () => {} });
+  assert.equal(Object.hasOwn(plain, 'train'), false, 'ci-staged without a train reports no train');
 });
 
 test('HS2-GT57BQ promotion is refused for unpromotable batches and when main moved', ROOT_TEST_OPTIONS, () => {

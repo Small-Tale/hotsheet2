@@ -505,7 +505,8 @@ fn hs2_9g0m3v_smoke_failure_abort_and_serial_sessions_never_batch() {
     );
     let capabilities = json(&f, &["capabilities"]);
     // HS2-GT57BQ: ledger version two adds staged batches.
-    assert_eq!(capabilities["integration_batches"], 3);
+    // HS2-RCKZSE: version four adds release train departures.
+    assert_eq!(capabilities["integration_batches"], 4);
     let strategies = json(&f, &["strategies"]);
     let batch = strategies["registry"]
         .as_array()
@@ -1093,4 +1094,77 @@ fn hs2_0h90r3_a_dependent_stacks_on_its_prerequisites_handed_off_commit() {
     assert_eq!(stacked["worker"], "worker-1");
     assert!(status["state"]["assignments"].get("op-dep-main").is_none());
     assert!(status["state"]["assignments"].get("op-both").is_none());
+}
+
+/// HS2-RCKZSE: a command-only release train headlessly. The custom strategy is written at
+/// version three, the status reports the pending train, a departure is recorded once in a
+/// version-four ledger, and a project without a train reports none.
+#[test]
+fn hs2_rckzse_headless_train_status_and_depart() {
+    let f = staged_fixture();
+    assert_eq!(
+        json(&f, &["train-status"])["release_train"],
+        serde_json::Value::Null
+    );
+    refused(&f, &["train-depart"], "no release train");
+    fs::create_dir_all(f.project.join(".github/workflows")).unwrap();
+    fs::write(
+        f.project.join(".github/workflows/ci.yml"),
+        "name: CI\non: push\n",
+    )
+    .unwrap();
+    let definition = f.root.path().join("nightly.json");
+    fs::write(
+        &definition,
+        serde_json::json!({
+            "integration": "ci-staged",
+            "local_gate": "targeted",
+            "minimum_tier": "T1",
+            "test_plan_timing": "before-work",
+            "ci_gate": "CI",
+            "staging_branch": "integration",
+            "red_ci_recovery": "fallback-to-serial",
+            "release_train": {}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let report = json(
+        &f,
+        &[
+            "development-custom-set",
+            "--name",
+            "nightly",
+            "--file",
+            definition.to_str().unwrap(),
+            "--select-default",
+        ],
+    );
+    assert_eq!(report["policy"]["version"], 3);
+    assert_eq!(report["effective"]["preset"], "nightly");
+
+    let status = json(&f, &["train-status"])["release_train"].clone();
+    assert_eq!(status["scheduled"], false);
+    assert_eq!(status["open_departure"], serde_json::Value::Null);
+    assert_eq!(status["pending_tickets"], serde_json::json!([]));
+    assert_eq!(json(&f, &["batch-status"])["train"]["scheduled"], false);
+
+    let departure = json(
+        &f,
+        &[
+            "train-depart",
+            "--requested-by",
+            "maintainer",
+            "--reason",
+            "ship it",
+        ],
+    );
+    assert_eq!(departure["source"], "command");
+    assert_eq!(json(&f, &["train-depart"])["id"], departure["id"]);
+    let status = json(&f, &["train-status"])["release_train"].clone();
+    assert_eq!(status["open_departure"]["id"], departure["id"]);
+    assert_eq!(status["blocked"], "no_staged_work");
+    let ledger = json(&f, &["batch-status"]);
+    assert_eq!(ledger["version"], 4);
+    assert_eq!(ledger["train_departures"][0]["reason"], "ship it");
 }

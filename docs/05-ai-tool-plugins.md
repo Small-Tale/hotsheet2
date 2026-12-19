@@ -4167,7 +4167,7 @@ The pool schema stays at eight:
 
 Every batch transition is idempotent by batch id, so replaying a command repairs a
 write interrupted between the two files. `coordination capabilities` reports
-`integration_batches` (the newest ledger version, `3` since HS2-Q0SN8S), and the
+`integration_batches` (the newest ledger version, `4` since HS2-RCKZSE release train departures; `3` added HS2-Q0SN8S completion intents), and the
 integrator uses only an executable that reports it. `coordination batch-status` prints the ledger. `status` and `next` report
 `batches` (effective strategy, breaker, and batches whose tickets are not all done)
 once a ledger exists, and the ledger takes part in the snapshot cursor.
@@ -4198,6 +4198,13 @@ policy in `AGENTS.md`. The integrator registers with `--strategy ci-staged`.
 | Promote      | `node scripts/integration-batch.mjs promote ...`                                                                       | Runs `scripts/push.sh --promote <sha>`: no local gate, no force, and a fast-forward of remote `main` to exactly the green SHA. Then `batch-promote --batch <id> --main-commit <sha>`, which requires the remote-tracking `main` to equal the green staged SHA and promotes its green ancestors with it. Only then does it write each ticket's integration record against `main`.                                  |
 | Re-stage     | `batch-restage --batch <id> --reason <text> [--hold <assignment>...]`                                                  | Withdraws a staged batch: red with a follow-up for every failure, or in CI, or green but stale. Every member returns to `handoff` and stacked batches are invalidated. A red batch may hold suspects; `batch-plan` defers them and `batch-open` refuses them until they are review-returned or released.                                                                                                          |
 | Release hold | `batch-release-hold --batch <id> --assignment <id> --reason <text>`                                                    | HS2-2N6CZ2: releases one held suspect of a re-staged batch once the integrator concludes the attribution named the wrong member. The release is recorded in the ledger with its reason, integrator and time, while the original hold stays listed. Repeating it is idempotent, and a different reason for a released hold is refused. `batch-plan` and `batch-open` then take the member without a review return. |
+
+**Release train (HS2-RCKZSE).** When the project's strategy has a `release_train`, a
+green staged tip waits for a departure: a scheduled occurrence or `coordination
+train-depart`. Then the integrator runs `scripts/check.sh --full` on the checked-out tip
+and promotes as above. `push.sh --promote` refuses without an open departure or that
+receipt, and `batch-promote` records the departure's train id on every promoted batch.
+See [34 › Release train](34-development-strategies.md#release-train-hs2-rckzse).
 
 **Completion rule.** A staged member's `mark --phase done` is refused until its batch
 is `promoted`. A red staged batch never reached `main`, so its members are re-staged

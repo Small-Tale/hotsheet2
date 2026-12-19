@@ -28,6 +28,50 @@ const report: DevelopmentStrategyReport = {
   presets: ['ticket-assured', 'steady-main', 'risk-guided', 'ci-first'],
 };
 
+describe('HS2-RCKZSE release train survives the strategy editor', () => {
+  const train = { schedule: { time_zone: 'UTC', local_time: '17:00', recurrence: { kind: 'daily' } } };
+  const nightly = {
+    integration: 'ci-staged' as const,
+    local_gate: 'targeted' as const,
+    minimum_tier: 'T1' as const,
+    browser: false,
+    platform: false,
+    perf: false,
+    test_plan_timing: 'before-work' as const,
+    ci_gate: 'CI',
+    staging_branch: 'integration',
+    red_ci_recovery: 'fallback-to-serial' as const,
+    release_train: train,
+  };
+  const withTrain: DevelopmentStrategyReport = {
+    ...report,
+    policy: { ...report.policy, version: 3, default_custom: 'nightly', custom: { nightly } },
+  };
+
+  it('keeps the train and version 3 through an unrelated edit, and after choosing a built-in', () => {
+    const edited = policyFromDevelopmentDraft(
+      withTrain.policy,
+      changeDevelopmentStrategyField(draftFromDevelopmentReport(withTrain), 'browser', true),
+    );
+    expect(edited.version).toBe(3);
+    expect(edited.custom.nightly).toMatchObject({ browser: true, release_train: train });
+    const builtIn = policyFromDevelopmentDraft(
+      withTrain.policy,
+      selectDevelopmentStrategy(draftFromDevelopmentReport(withTrain), 'steady-main', withTrain.policy),
+    );
+    expect(builtIn.version).toBe(3);
+    expect(builtIn.custom.nightly?.release_train).toEqual(train);
+  });
+
+  it('drops the train and returns to version 2 when the strategy leaves ci-staged', () => {
+    let draft = changeDevelopmentStrategyField(draftFromDevelopmentReport(withTrain), 'integration', 'serial');
+    draft = changeDevelopmentStrategyField(draft, 'red_ci_recovery', 'attribute-and-retry');
+    const saved = policyFromDevelopmentDraft(withTrain.policy, draft);
+    expect(saved.custom.nightly?.release_train).toBeUndefined();
+    expect(saved.version).toBe(2);
+  });
+});
+
 describe('HS2-NBDXPW development strategy draft', () => {
   it('selects a built-in without deleting saved named policies', () => {
     const draft = selectDevelopmentStrategy(draftFromDevelopmentReport(report), 'steady-main', report.policy);

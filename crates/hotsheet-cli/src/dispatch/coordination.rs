@@ -352,7 +352,8 @@ enum CoordinationCmd {
         #[arg(long, conflicts_with_all = ["ci_first_max_red_batches", "ci_first_max_red_minutes"])]
         clear_ci_first_circuit_breaker: bool,
     },
-    /// Add or replace a named version-2 custom policy from a declarative JSON file.
+    /// Add or replace a named custom policy from a declarative JSON file (version 2, or 3 with
+    /// a release train).
     DevelopmentCustomSet {
         #[arg(long)]
         name: String,
@@ -563,6 +564,18 @@ enum CoordinationCmd {
     },
     /// Print the batch ledger: every batch and the circuit breaker.
     BatchStatus,
+    /// Release train (HS2-RCKZSE): the open departure, next scheduled departure, green tip
+    /// and pending tickets; `{"release_train": null}` when the strategy has no train.
+    TrainStatus,
+    /// Release train: send the train now ("ship it"). The integrator still promotes only an
+    /// exact green staged tip; repeating the command while a departure is open does nothing.
+    TrainDepart {
+        /// Who asked, for the record (one line).
+        #[arg(long)]
+        requested_by: Option<String>,
+        #[arg(long)]
+        reason: Option<String>,
+    },
     /// Show or change the project's provisional readiness policy (HS2-2SJPCH), without
     /// opening the pool. Off by default: a dependency then satisfies only once closed.
     SpeculationPolicy {
@@ -1061,7 +1074,9 @@ pub(super) fn run(cmd: Cmd, ctx: &Ctx) -> Result<()> {
         | CoordinationCmd::BatchPromote { .. }
         | CoordinationCmd::BatchRestage { .. }
         | CoordinationCmd::BatchReleaseHold { .. }
-        | CoordinationCmd::BatchStatus => {
+        | CoordinationCmd::BatchStatus
+        | CoordinationCmd::TrainStatus
+        | CoordinationCmd::TrainDepart { .. } => {
             let report = batch::run(&coordinator, ctx, &args.project, args.command, now)?;
             println!("{}", serde_json::to_string_pretty(&report)?);
             return Ok(());
@@ -1774,8 +1789,9 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
                 let custom: CustomDevelopmentStrategy =
                     serde_json::from_slice(&std::fs::read(file)?)?;
                 DevelopmentPolicy::update_checked(&settings, project, |policy| {
-                    policy.version = 2;
                     policy.custom.insert(name.clone(), custom);
+                    // HS2-RCKZSE: the lowest version that holds the customs (3 with a train).
+                    policy.version = policy.custom_version();
                     if *select_default {
                         policy.default_custom = Some(name.clone());
                     }
@@ -1784,7 +1800,7 @@ fn strategy_policy(project: &std::path::Path, command: &CoordinationCmd) -> Resu
             }
             CoordinationCmd::DevelopmentCustomSelect { name } => {
                 DevelopmentPolicy::update_checked(&settings, project, |policy| {
-                    policy.version = 2;
+                    policy.version = policy.custom_version();
                     policy.default_custom = Some(name.clone());
                     Ok(())
                 })?

@@ -23,14 +23,17 @@ import { reconcilePublished } from './integration-batch.mjs';
 import { integrationRecordPath } from './integration-record.mjs';
 import {
   acceptedHooksPath,
+  declaresReleaseTrain,
   gateDiagnostics,
   heartbeatTolerates,
   inspectCompletionEpochCandidate,
   inspectCompletionPublication,
   prepareCompletionEpochCandidate,
   readWindow,
+  releaseTrainGate,
   selectedSourceStore,
   TransientGitError,
+  trainRefusal,
   verifyMainPush,
   verifySerialCompletionPublication,
 } from './main-integration-window.mjs';
@@ -3229,4 +3232,64 @@ test('HS2-A516X3 a failed fixture command names its exit status, signal and outp
     },
   );
   assert.throws(() => run('sh', ['-c', 'kill -TERM $$'], source), /failed: exit status none, signal SIGTERM\n/);
+});
+
+test('HS2-RCKZSE a release train promotes only with an open departure from the tested tip', async () => {
+  const tip = 'a'.repeat(40);
+  const other = 'b'.repeat(40);
+  const waiting = { open_departure: null, next_departure_at: 1_800_003_600 };
+  assert.equal(trainRefusal(null, tip, other), null, 'no train: plain ci-staged promotion');
+  assert.match(trainRefusal(waiting, tip, tip), /no departure is open.*2027-01-15T09:00:00\.000Z.*train-depart/s);
+  assert.match(trainRefusal({ open_departure: null }, tip, tip), /only on command/);
+  const open = { open_departure: { id: 'command-1', source: 'command', at: 1 } };
+  assert.match(trainRefusal(open, tip, other), /check out the train tip a{40} and run scripts\/check\.sh --full/);
+  assert.equal(trainRefusal(open, tip, tip), null);
+
+  const calls = [];
+  const deps = (status) => ({
+    declared: () => true,
+    read: async () => (calls.push('read'), status),
+    verify: async () => calls.push('verify'),
+    head: () => tip,
+  });
+  const promote = { mode: 'promote', promote: tip };
+  assert.deepEqual(await releaseTrainGate('/repo', promote, deps(open)), open);
+  assert.deepEqual(calls, ['read', 'verify'], 'the full-gate receipt is verified after the departure check');
+  calls.length = 0;
+  await assert.rejects(releaseTrainGate('/repo', promote, deps(waiting)), /no departure is open/);
+  assert.deepEqual(calls, ['read'], 'a refused train never reaches the receipt or the push');
+  calls.length = 0;
+  assert.equal(await releaseTrainGate('/repo', promote, deps(null)), null);
+  assert.deepEqual(calls, ['read']);
+  calls.length = 0;
+  // Ordinary pushes and projects without a declared train never ask the CLI.
+  assert.equal(await releaseTrainGate('/repo', { mode: 'main' }, deps(open)), null);
+  assert.equal(await releaseTrainGate('/repo', promote, { ...deps(open), declared: () => false }), null);
+  assert.deepEqual(calls, []);
+  await assert.rejects(
+    releaseTrainGate('/repo', promote, {
+      ...deps(open),
+      verify: async () => {
+        throw new Error('Release train (HS2-RCKZSE): no full-gate receipt for the train tip.');
+      },
+    }),
+    /no full-gate receipt/,
+  );
+});
+
+test('HS2-RCKZSE only a committed custom strategy with release_train declares a train', () => {
+  const root = mkdtempSync(resolve(tmpdir(), 'hs2-rckzse-'));
+  try {
+    assert.equal(declaresReleaseTrain(root), false);
+    const write = (policy) =>
+      put(resolve(root, '.hotsheet2/settings.json'), JSON.stringify({ development_strategy: policy }));
+    write({ version: 2, default: 'steady-main' });
+    assert.equal(declaresReleaseTrain(root), false);
+    write({ version: 2, custom: { fast: { integration: 'ci-staged' } } });
+    assert.equal(declaresReleaseTrain(root), false);
+    write({ version: 3, custom: { nightly: { integration: 'ci-staged', release_train: {} } } });
+    assert.equal(declaresReleaseTrain(root), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

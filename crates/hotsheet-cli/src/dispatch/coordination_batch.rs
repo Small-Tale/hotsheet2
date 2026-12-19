@@ -12,6 +12,7 @@ use hotsheet_cli::coordination::batch::{
 use hotsheet_cli::coordination::batch_staged::StagingOpen;
 use hotsheet_cli::coordination::batch_staged::cadence_status;
 use hotsheet_cli::coordination::development_strategy::DevelopmentPolicy;
+use hotsheet_cli::coordination::release_train::train_status;
 use hotsheet_cli::coordination::{
     Assignment, Coordinator, HandoffEvidence, Phase, StrategyPolicy, TransitionKind,
 };
@@ -240,12 +241,19 @@ pub(super) fn run(
                 main == main_commit,
                 "promotion records the remote-tracking {remote}/main ({main}); fast-forward main with scripts/push.sh --promote first"
             );
-            serde_json::to_value(coordinator.batch_promote(
+            // HS2-RCKZSE: under a release train the promotion records its departure. A
+            // replay of an already promoted batch needs none: its record is idempotent.
+            let train = match coordinator.train_status(now)? {
+                Some(status) => status.open_departure.map(|open| open.id),
+                None => None,
+            };
+            serde_json::to_value(coordinator.batch_promote_on_train(
                 &integrator.id,
                 &integrator.session,
                 now,
                 &batch,
                 &main_commit,
+                train.as_deref(),
             )?)?
         }
         CoordinationCmd::BatchRestage {
@@ -278,6 +286,17 @@ pub(super) fn run(
             let ledger = coordinator.batch_ledger()?.unwrap_or_default();
             ledger_report(&coordinator.state()?, &ledger, project, now)?
         }
+        CoordinationCmd::TrainStatus => {
+            serde_json::json!({ "release_train": coordinator.train_status(now)? })
+        }
+        CoordinationCmd::TrainDepart {
+            requested_by,
+            reason,
+        } => serde_json::to_value(coordinator.train_depart(
+            now,
+            requested_by.as_deref(),
+            reason.as_deref(),
+        )?)?,
         _ => unreachable!("only batch commands are routed here"),
     })
 }
@@ -298,11 +317,12 @@ fn ledger_report(
     let settings =
         StrategyPolicy::settings_for_checkout(project, &hotsheet_plugins::hotsheet_home())?;
     let (policy, integration) = DevelopmentPolicy::read_pair(&settings)?;
-    if let Some(goal) = policy
-        .resolve(&integration, None, None)?
-        .green_main_goal_minutes
-    {
+    let selection = policy.resolve(&integration, None, None)?;
+    if let Some(goal) = selection.green_main_goal_minutes {
         report["cadence"] = serde_json::to_value(cadence_status(ledger, goal, now))?;
+    }
+    if let Some(train) = selection.custom.and_then(|custom| custom.release_train) {
+        report["train"] = serde_json::to_value(train_status(ledger, &train, now))?;
     }
     Ok(report)
 }

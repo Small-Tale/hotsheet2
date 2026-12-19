@@ -348,7 +348,9 @@ export function promote(options, { run = command, recordIntegrationFn = recordIn
     (item) => item.staging && item.state === 'promoted' && item.main_commit === sha,
   );
   const tickets = recordBatchMappings(options, project, promoted, recordIntegrationFn);
-  return { batch: batch.id, status: 'promoted', main_commit: sha, completable: true, tickets };
+  // HS2-RCKZSE: a release train names one departure for every ticket it carried.
+  const train = promoted.map((item) => item.staging.train).find(Boolean);
+  return { batch: batch.id, status: 'promoted', main_commit: sha, completable: true, tickets, ...(train ? { train } : {}) };
 }
 
 function recordBatchMappings(options, project, batches, recordIntegrationFn, expectedRemoteTip) {

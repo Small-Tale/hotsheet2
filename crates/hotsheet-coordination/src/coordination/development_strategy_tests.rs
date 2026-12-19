@@ -298,6 +298,7 @@ fn custom(
         } else {
             RedCiRecovery::FallbackToSerial
         },
+        release_train: None,
     }
 }
 
@@ -537,7 +538,7 @@ fn hs2_bf79yx_every_preset_round_trips_in_shared_settings() {
     integration.write(&settings).unwrap();
     for preset in DevelopmentPreset::ALL {
         let policy = DevelopmentPolicy {
-            version: DEVELOPMENT_POLICY_VERSION,
+            version: DEVELOPMENT_POLICY_VERSION_CUSTOM,
             default: preset,
             green_main_goal_minutes: 420,
             best_effort_budget_minutes: None,
@@ -660,9 +661,10 @@ fn hs2_bf79yx_rejects_invalid_policy_and_unauthorized_staging() {
             .unwrap()
             .is_none()
     );
-    policy.version = 3;
+    // HS2-RCKZSE: three holds release trains; four is unknown.
+    policy.version = 4;
     assert!(policy.validate().is_err());
-    policy.version = DEVELOPMENT_POLICY_VERSION;
+    policy.version = DEVELOPMENT_POLICY_VERSION_CUSTOM;
     policy.green_main_goal_minutes = 0;
     assert!(policy.validate().is_err());
     policy.green_main_goal_minutes = 10_081;

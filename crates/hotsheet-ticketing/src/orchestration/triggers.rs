@@ -946,14 +946,32 @@ pub fn schedule_due(
     after_ms: u64,
     now_ms: u64,
 ) -> Option<(String, u32)> {
+    schedule_due_at(schedule, after_ms, now_ms).map(|due| (due.key, due.coalesced))
+}
+
+/// The latest occurrence due in `(after_ms, now_ms]`: its key, its instant and how many
+/// earlier due occurrences it covers (HS2-RCKZSE release train departures).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueOccurrence {
+    pub key: String,
+    pub instant_ms: u64,
+    pub coalesced: u32,
+}
+
+pub fn schedule_due_at(
+    schedule: &TriggerSchedule,
+    after_ms: u64,
+    now_ms: u64,
+) -> Option<DueOccurrence> {
     let due = zoned(schedule)
         .between(instant(after_ms)?, instant(now_ms)?, 1024)
         .ok()?;
-    let latest = due.last()?.key.clone();
-    Some((
-        latest,
-        u32::try_from(due.len().saturating_sub(1)).unwrap_or(u32::MAX),
-    ))
+    let latest = due.last()?;
+    Some(DueOccurrence {
+        key: latest.key.clone(),
+        instant_ms: u64::try_from(latest.instant.as_millisecond()).ok()?,
+        coalesced: u32::try_from(due.len().saturating_sub(1)).unwrap_or(u32::MAX),
+    })
 }
 
 fn zoned(schedule: &TriggerSchedule) -> crate::command_schedules::zoned::Zoned<'_> {

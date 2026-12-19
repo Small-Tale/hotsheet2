@@ -45,6 +45,9 @@ mod next_plan_tests;
 pub mod preferences;
 #[cfg(test)]
 mod preferences_tests;
+pub mod release_train;
+#[cfg(test)]
+mod release_train_tests;
 mod retire;
 #[cfg(test)]
 mod retire_tests;

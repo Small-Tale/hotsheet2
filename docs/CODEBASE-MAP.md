@@ -1977,6 +1977,14 @@ event-driven Workers stream and watch policy-file changes; the headless `batch-s
 uses the same projection. `clients/web/src/components/worker-columns.tsx` displays
 the source-scoped goal without network polling. Promotion still goes through the
 exact-SHA and fast-forward guard in `integration-batch.mjs`.
+HS2-RCKZSE adds `release_train.rs`: the `release_train` custom-strategy policy (version
+3), scheduled departures derived from the shared `zoned` engine (`schedule_due_at` in
+`hotsheet-ticketing` orchestration triggers), commanded departures in ledger `version: 4`,
+`train_status`, and the integrator's departure deadline in `wait.rs`. The CLI adds
+`coordination train-status` and `train-depart`; `scripts/main-integration-window.mjs`
+`releaseTrainGate` fences `--promote`. Tests: `release_train_tests.rs`, the `hs2_rckzse`
+case of `tests/coordination_batch.rs`, and the `HS2-RCKZSE` cases in
+`scripts/main-integration-window.test.mjs` and `scripts/integration-batch.test.mjs`.
 HS2-S76HW1 projects batch state into `WorkerView.batches` (`worker_view.rs`);
 `clients/web/src/worker-batches.ts` parses it leniently and derives the breaker and
 per-batch `StateBanner`s that `worker-columns.tsx` shows in the Workers status region.

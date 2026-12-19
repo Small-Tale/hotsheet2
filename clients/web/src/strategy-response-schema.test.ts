@@ -82,6 +82,39 @@ describe('strategy response schemas (HS2-NXF9H7)', () => {
     ).toEqual({ ...developmentReport, policy, effective: { ...effective, custom: customStrategy } });
   });
 
+  it('HS2-RCKZSE accepts a version 3 policy and keeps a custom release train', () => {
+    const train = { schedule: { time_zone: 'UTC', local_time: '17:00', recurrence: { kind: 'daily' } } };
+    const parsed = parseDevelopmentStrategyReport({
+      ...developmentReport,
+      policy: {
+        version: 3,
+        default: 'ticket-assured',
+        green_main_goal_minutes: 60,
+        default_custom: 'nightly',
+        custom: {
+          nightly: {
+            integration: 'ci-staged',
+            local_gate: 'targeted',
+            minimum_tier: 'T1',
+            browser: false,
+            platform: false,
+            perf: false,
+            test_plan_timing: 'before-work',
+            ci_gate: 'CI',
+            staging_branch: 'integration',
+            red_ci_recovery: 'fallback-to-serial',
+            release_train: train,
+          },
+        },
+      },
+    });
+    expect(parsed.policy.version).toBe(3);
+    expect(parsed.policy.custom.nightly?.release_train).toEqual(train);
+    expect(() =>
+      parseDevelopmentStrategyReport({ ...developmentReport, policy: { ...developmentReport.policy, version: 4 } }),
+    ).toThrow(ServerResponseShapeError);
+  });
+
   it('rejects invalid integration revisions and allowed strategies', () => {
     expect(() => parseIntegrationStrategyReport({ ...integrationReport, revision: null })).toThrow(
       ServerResponseShapeError,

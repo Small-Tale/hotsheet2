@@ -16,7 +16,13 @@ use super::strategy::{
 };
 
 pub const DEVELOPMENT_POLICY_SETTING: &str = "development_strategy";
-pub const DEVELOPMENT_POLICY_VERSION: u32 = 2;
+pub const DEVELOPMENT_POLICY_VERSION: u32 = 3;
+/// The version that holds custom strategies without a release train (HS2-ARJNJV).
+pub const DEVELOPMENT_POLICY_VERSION_CUSTOM: u32 = 2;
+/// The version that holds a custom strategy's release train (HS2-RCKZSE). A policy is
+/// written at the lowest version that holds its contents, so older readers keep working
+/// until a project adopts a train.
+pub const DEVELOPMENT_POLICY_VERSION_TRAIN: u32 = 3;
 pub const DEFAULT_GREEN_MAIN_GOAL_MINUTES: u32 = 360;
 /// CI First's best-effort local budget when the policy names none (HS2-ZGS7JP).
 pub const DEFAULT_BEST_EFFORT_BUDGET_MINUTES: u32 = 10;
@@ -125,6 +131,9 @@ pub struct CustomDevelopmentStrategy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub green_main_goal_minutes: Option<u32>,
     pub red_ci_recovery: RedCiRecovery,
+    /// ci-staged only: promote main only when a release train departs (HS2-RCKZSE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_train: Option<super::release_train::ReleaseTrain>,
 }
 
 impl CustomDevelopmentStrategy {
@@ -182,6 +191,14 @@ impl CustomDevelopmentStrategy {
             return Err(StrategyPolicyError::Invalid(
                 "only ci-staged custom strategies have a staging branch".into(),
             ));
+        }
+        if let Some(train) = &self.release_train {
+            if self.integration != IntegrationStrategy::CiStaged {
+                return Err(StrategyPolicyError::Invalid(
+                    "a release train needs ci-staged integration".into(),
+                ));
+            }
+            train.validate()?;
         }
         if !matches!(
             (self.integration, self.red_ci_recovery),
@@ -287,10 +304,15 @@ pub struct DevelopmentReport {
 
 impl DevelopmentPolicy {
     pub fn validate(&self) -> PolicyResult<()> {
-        if self.version != 1 && self.version != DEVELOPMENT_POLICY_VERSION {
+        if !(1..=DEVELOPMENT_POLICY_VERSION).contains(&self.version) {
             return Err(StrategyPolicyError::Unsupported(format!(
-                "development strategy version {} is unsupported; expected 1 or {}",
+                "development strategy version {} is unsupported; expected 1 to {}",
                 self.version, DEVELOPMENT_POLICY_VERSION
+            )));
+        }
+        if self.version < DEVELOPMENT_POLICY_VERSION_TRAIN && self.holds_release_train() {
+            return Err(StrategyPolicyError::Invalid(format!(
+                "a release train needs development strategy version {DEVELOPMENT_POLICY_VERSION_TRAIN}"
             )));
         }
         if !(1..=10_080).contains(&self.green_main_goal_minutes) {
@@ -345,6 +367,23 @@ impl DevelopmentPolicy {
             )));
         }
         Ok(())
+    }
+
+    /// Whether any custom strategy has a release train (HS2-RCKZSE).
+    pub fn holds_release_train(&self) -> bool {
+        self.custom
+            .values()
+            .any(|custom| custom.release_train.is_some())
+    }
+
+    /// The lowest version that holds this policy's custom strategies: 2, or 3 with a
+    /// release train. Built-in-only policies keep their version.
+    pub fn custom_version(&self) -> u32 {
+        if self.holds_release_train() {
+            DEVELOPMENT_POLICY_VERSION_TRAIN
+        } else {
+            DEVELOPMENT_POLICY_VERSION_CUSTOM
+        }
     }
 
     /// A ticket instruction takes precedence over a session instruction and the

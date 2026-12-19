@@ -267,14 +267,15 @@ pub use tool_capacity::{
     known_spend_cents, select, state_at, status_for,
 };
 pub use triggers::{
-    ActiveRun, BranchWatch, Delivery, DeliveryDecision, DeliveryKind, DeliveryOutcome, EventField,
-    MAX_DELIVERY_KEY, MAX_HANDLED_KEYS, MAX_TRIGGER_HISTORY, MAX_TRIGGER_INPUTS, MAX_TRIGGER_LINE,
-    MAX_TRIGGERS, Overlap, PendingOn, TRIGGER_ACTOR_PREFIX, TRIGGER_DIR, TRIGGER_OPERATION_PREFIX,
-    Trigger, TriggerAction, TriggerCursor, TriggerError, TriggerHistoryEntry, TriggerOp,
-    TriggerPlacement, TriggerProblem, TriggerReview, TriggerSchedule, TriggerSource, TriggerSpec,
-    TriggerState, TriggerStore, TriggerTemplate, TriggerWarning, WouldRun, decide_delivery,
-    delivery_operation_id, event_value, keys as trigger_keys, schedule_due, schedule_next_ms,
-    spec_digest, transition as trigger_transition, validate_spec as validate_trigger,
+    ActiveRun, BranchWatch, Delivery, DeliveryDecision, DeliveryKind, DeliveryOutcome,
+    DueOccurrence, EventField, MAX_DELIVERY_KEY, MAX_HANDLED_KEYS, MAX_TRIGGER_HISTORY,
+    MAX_TRIGGER_INPUTS, MAX_TRIGGER_LINE, MAX_TRIGGERS, Overlap, PendingOn, TRIGGER_ACTOR_PREFIX,
+    TRIGGER_DIR, TRIGGER_OPERATION_PREFIX, Trigger, TriggerAction, TriggerCursor, TriggerError,
+    TriggerHistoryEntry, TriggerOp, TriggerPlacement, TriggerProblem, TriggerReview,
+    TriggerSchedule, TriggerSource, TriggerSpec, TriggerState, TriggerStore, TriggerTemplate,
+    TriggerWarning, WouldRun, decide_delivery, delivery_operation_id, event_value,
+    keys as trigger_keys, schedule_due, schedule_due_at, schedule_next_ms, spec_digest,
+    transition as trigger_transition, validate_spec as validate_trigger,
 };
 pub use validation::{
     DEFAULT_STEP_TIMEOUT_SECONDS, ExecutionEnd, ExecutionOutcome, ExpectedEvidence,

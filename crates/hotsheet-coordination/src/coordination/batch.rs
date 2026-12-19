@@ -31,9 +31,13 @@ use super::*;
 /// The ledger file in the coordination directory.
 pub const LEDGER_FILE: &str = "batches.json";
 /// The newest ledger version this executable reads and writes. Version two adds staged
-/// batches (HS2-GT57BQ) and version three members' completion intents (HS2-Q0SN8S); a
-/// ledger is written at the lowest version that holds its contents.
-pub const LEDGER_VERSION: u32 = LEDGER_VERSION_COMPLETION;
+/// batches (HS2-GT57BQ), version three members' completion intents (HS2-Q0SN8S) and version
+/// four release train departures (HS2-RCKZSE); a ledger is written at the lowest version that
+/// holds its contents.
+pub const LEDGER_VERSION: u32 = LEDGER_VERSION_TRAIN;
+/// The version of a ledger that records a release train departure or a promotion's train
+/// (HS2-RCKZSE).
+pub const LEDGER_VERSION_TRAIN: u32 = 4;
 /// The version of a ledger that holds a member's completion intent (HS2-Q0SN8S).
 pub const LEDGER_VERSION_COMPLETION: u32 = 3;
 /// The version of a ledger that holds a staged batch but no completion intent (HS2-GT57BQ).
@@ -52,6 +56,9 @@ pub struct BatchLedger {
     pub batches: BTreeMap<String, BatchManifest>,
     #[serde(default)]
     pub breaker: BreakerState,
+    /// Commanded release train departures (HS2-RCKZSE), oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub train_departures: Vec<super::release_train::TrainDeparture>,
 }
 
 impl Default for BatchLedger {
@@ -60,6 +67,7 @@ impl Default for BatchLedger {
             version: LEDGER_VERSION_UNSTAGED,
             batches: BTreeMap::new(),
             breaker: BreakerState::default(),
+            train_departures: Vec::new(),
         }
     }
 }
@@ -174,6 +182,9 @@ pub struct StagedBatch {
     /// `held` keeps the original holds, so a repeated re-stage stays idempotent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub released: Vec<HoldRelease>,
+    /// The release train this batch departed on (HS2-RCKZSE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub train: Option<String>,
 }
 
 impl StagedBatch {
@@ -267,6 +278,15 @@ pub struct BreakerRecovery {
 
 impl BatchLedger {
     /// Whether any member records a managed completion operation (HS2-Q0SN8S).
+    /// Whether the ledger holds release train facts, which need version four (HS2-RCKZSE).
+    pub fn holds_train(&self) -> bool {
+        !self.train_departures.is_empty()
+            || self
+                .batches
+                .values()
+                .any(|batch| batch.staging.as_ref().is_some_and(|s| s.train.is_some()))
+    }
+
     pub fn holds_completion_intent(&self) -> bool {
         self.batches
             .values()
@@ -615,6 +635,9 @@ pub struct BatchStatus {
     pub staging: Option<super::batch_staged::StagingStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cadence: Option<super::batch_staged::CadenceStatus>,
+    /// The release train, when the effective strategy has one (HS2-RCKZSE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub train: Option<super::release_train::TrainStatus>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
@@ -634,6 +657,8 @@ enum BatchLedgerFormatError {
     UnexpectedStaging(u32),
     #[error("batch ledger version {0} cannot hold completion intents")]
     UnexpectedCompletionIntent(u32),
+    #[error("batch ledger version {0} cannot hold release train departures")]
+    UnexpectedTrain(u32),
 }
 
 impl From<BatchLedgerFormatError> for CoordinationError {
@@ -643,7 +668,8 @@ impl From<BatchLedgerFormatError> for CoordinationError {
             BatchLedgerFormatError::UnsupportedVersion(_) => Self::UnsupportedVersion(message),
             BatchLedgerFormatError::Decode(_)
             | BatchLedgerFormatError::UnexpectedStaging(_)
-            | BatchLedgerFormatError::UnexpectedCompletionIntent(_) => Self::Corrupt(message),
+            | BatchLedgerFormatError::UnexpectedCompletionIntent(_)
+            | BatchLedgerFormatError::UnexpectedTrain(_) => Self::Corrupt(message),
         }
     }
 }
@@ -682,6 +708,11 @@ impl Coordinator {
                 BatchLedgerFormatError::UnexpectedCompletionIntent(ledger.version),
             ));
         }
+        if ledger.version < LEDGER_VERSION_TRAIN && ledger.holds_train() {
+            return Err(map_format(BatchLedgerFormatError::UnexpectedTrain(
+                ledger.version,
+            )));
+        }
         Ok(ledger)
     }
 
@@ -713,6 +744,10 @@ impl Coordinator {
             // A completion intent needs a reader that keeps it (HS2-Q0SN8S).
             if ledger.holds_completion_intent() {
                 ledger.version = ledger.version.max(LEDGER_VERSION_COMPLETION);
+            }
+            // A release train departure needs a reader that keeps it (HS2-RCKZSE).
+            if ledger.holds_train() {
+                ledger.version = ledger.version.max(LEDGER_VERSION_TRAIN);
             }
             if ledger != before {
                 self.persist_pool_json(&ledger, &path)?;
@@ -746,6 +781,7 @@ impl Coordinator {
             breaker: ledger.breaker_report(),
             staging: super::batch_staged::staging_status(state, ledger),
             cadence: None,
+            train: None,
             active: ledger
                 .batches
                 .values()

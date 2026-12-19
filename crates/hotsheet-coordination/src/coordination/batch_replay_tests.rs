@@ -69,6 +69,7 @@ fn staged(id: &str, state: BatchState, parent: Option<&str>, commit: &str) -> Ba
             restage_reason: None,
             held: Vec::new(),
             released: Vec::new(),
+            train: None,
         }),
         ..batch(id, state, vec![member(id, &format!("native-{id}"), None)])
     }
@@ -82,6 +83,7 @@ fn ledger(batches: Vec<BatchManifest>) -> BatchLedger {
             .map(|b| (b.id.clone(), b))
             .collect::<BTreeMap<_, _>>(),
         breaker: Default::default(),
+        train_departures: Vec::new(),
     }
 }
 
@@ -237,7 +239,8 @@ fn hs2_q0sn8s_ledger_versions_follow_their_contents() {
             LEDGER_VERSION_STAGED,
             LEDGER_VERSION_COMPLETION
         ),
-        (3, 2, 3)
+        // HS2-RCKZSE: four holds release train departures.
+        (4, 2, 3)
     );
     let (_root, coordinator) = fixture();
     let path = coordinator.directory.join(LEDGER_FILE);

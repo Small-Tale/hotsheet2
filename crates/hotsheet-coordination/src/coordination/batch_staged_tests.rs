@@ -990,7 +990,7 @@ fn hs2_gt57bq_ledger_version_one_cannot_hold_staged_batches() {
     let mut ledger: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     // Version three (HS2-Q0SN8S) is a superset that still holds staged batches; four is unknown.
-    for (version, message) in [(1, "cannot hold staged batches"), (4, "not supported")] {
+    for (version, message) in [(1, "cannot hold staged batches"), (5, "not supported")] {
         ledger["version"] = version.into();
         std::fs::write(&path, serde_json::to_vec(&ledger).unwrap()).unwrap();
         assert!(error(c.batch_ledger()).contains(message), "{version}");

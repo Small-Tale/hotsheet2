@@ -395,6 +395,7 @@ impl Coordinator {
             restage_reason: None,
             held: Vec::new(),
             released: Vec::new(),
+            train: None,
         })
     }
 
@@ -627,6 +628,21 @@ impl Coordinator {
         batch_id: &str,
         main_commit: &str,
     ) -> Result<BatchManifest, CoordinationError> {
+        self.batch_promote_on_train(integrator, generation, now, batch_id, main_commit, None)
+    }
+
+    /// [`Self::batch_promote`] for a release train (HS2-RCKZSE): every batch promoted with
+    /// this one records the departure's shared train id. Repeating it with the same SHA is
+    /// idempotent whatever train it names.
+    pub fn batch_promote_on_train(
+        &self,
+        integrator: &str,
+        generation: &str,
+        now: i64,
+        batch_id: &str,
+        main_commit: &str,
+        train: Option<&str>,
+    ) -> Result<BatchManifest, CoordinationError> {
         if !valid_full_sha(main_commit) {
             return Err(CoordinationError::Conflict(
                 "promotion records the full main SHA".into(),
@@ -681,7 +697,9 @@ impl Coordinator {
                 if b.state == BatchState::Green {
                     b.state = BatchState::Promoted;
                     b.main_commit = Some(main_commit.to_owned());
-                    staging_mut(b).promoted_at = Some(now);
+                    let staging = staging_mut(b);
+                    staging.promoted_at = Some(now);
+                    staging.train = train.map(str::to_owned);
                 }
             }
             Ok(ledger.batches[batch_id].clone())

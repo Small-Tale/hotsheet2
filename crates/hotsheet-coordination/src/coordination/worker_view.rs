@@ -123,6 +123,9 @@ pub struct WorkerView {
     /// Durable Steady Main goal and staged transition facts (HS2-0BJ1A3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cadence: Option<super::batch_staged::CadenceStatus>,
+    /// The release train: open departure, next departure and pending contents (HS2-RCKZSE).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub train: Option<super::release_train::TrainStatus>,
     /// Ready tickets no live idle worker's strict preferences admit (HS2-6WFCZR).
     #[serde(default)]
     pub unmatched_tickets: Vec<String>,
@@ -581,6 +584,10 @@ impl WorkerView {
                 .batches
                 .as_ref()
                 .and_then(|batches| batches.cadence.clone()),
+            train: snapshot
+                .batches
+                .as_ref()
+                .and_then(|batches| batches.train.clone()),
             unmatched_tickets: snapshot.unmatched_tickets.clone(),
             speculation: snapshot.speculation.clone(),
             batches: WorkerBatches::from_status(snapshot.batches.as_ref()),

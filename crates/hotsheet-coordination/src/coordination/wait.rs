@@ -247,11 +247,18 @@ impl Coordinator {
                 .map(|s| s.expires_at)
                 .min();
             let claim_expiry = claim_deadline(request.role, &snapshot, snapshot_checked_at);
-            let deadline = [registered.then_some(renew_at), peer_expiry, claim_expiry]
-                .into_iter()
-                .flatten()
-                .min();
+            let departure = train_deadline(request.role, &snapshot, snapshot_checked_at);
+            let deadline = [
+                registered.then_some(renew_at),
+                peer_expiry,
+                claim_expiry,
+                departure,
+            ]
+            .into_iter()
+            .flatten()
+            .min();
             let mut ticket_changed = false;
+            let mut ledger_changed = false;
             let mut relevant_event = false;
             // HS2-F6F42W: until the stream is live nothing reports a change, so read again
             // at the re-check interval (local files only).
@@ -277,7 +284,13 @@ impl Coordinator {
                             EventKind::Create(_) | EventKind::Modify(_) | EventKind::Remove(_)
                         ) =>
                 {
+                    // HS2-RCKZSE: a commanded train departure writes only the batch ledger.
+                    ledger_changed = event.paths.iter().any(|p| {
+                        p.file_name()
+                            .is_some_and(|n| n == super::batch::LEDGER_FILE)
+                    });
                     relevant_event = event.need_rescan()
+                        || ledger_changed
                         || event.paths.iter().any(|p| {
                             p.starts_with(&tickets)
                                 || p == &registry_file
@@ -324,7 +337,12 @@ impl Coordinator {
                 renew_at = current + request.lease_seconds / 2;
             }
             let claim_expired = claim_expiry.is_some_and(|at| current >= at);
-            if !relevant_event && !claim_expired && peer_expiry.is_none_or(|at| current < at) {
+            let departed = departure.is_some_and(|at| current >= at);
+            if !relevant_event
+                && !claim_expired
+                && !departed
+                && peer_expiry.is_none_or(|at| current < at)
+            {
                 continue;
             }
             let mut state = self.state()?;
@@ -364,7 +382,8 @@ impl Coordinator {
             // cause a timer-driven queue scan in this or another waiting process.
             let next_cursor = Self::state_cursor(&state, current)?;
             if next_cursor != state_cursor
-                || (request.role != Role::Worker && (ticket_changed || claim_expired))
+                || (request.role != Role::Worker
+                    && (ticket_changed || claim_expired || ledger_changed || departed))
             {
                 snapshot = self.snapshot(current)?;
                 snapshot_checked_at = current;
@@ -395,6 +414,21 @@ pub(super) fn claim_deadline(role: Role, snapshot: &Snapshot, checked_at: i64) -
         .map(|t| t.expires_at)
         .filter(|at| *at > checked_at)
         .min()
+}
+
+/// HS2-RCKZSE: the integrator wakes once at the next release train departure, a one-shot
+/// deadline like a claim expiry, so a scheduled train leaves without any polling.
+pub(super) fn train_deadline(role: Role, snapshot: &Snapshot, checked_at: i64) -> Option<i64> {
+    if role != Role::Integrator {
+        return None;
+    }
+    snapshot
+        .batches
+        .as_ref()?
+        .train
+        .as_ref()?
+        .next_departure_at
+        .filter(|at| *at > checked_at)
 }
 
 /// The authority's refusal of this exact worker session's pending request (HS2-6WFCZR).
