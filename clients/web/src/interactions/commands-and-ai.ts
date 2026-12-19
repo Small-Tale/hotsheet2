@@ -32,6 +32,7 @@ import { type ManualModelDialogState } from '../components/manual-model-dialog';
 import { wireOrchestrationSettings } from '../components/orchestration-settings-interactions';
 import { wireOrchestrationTemplateEditor } from '../components/orchestration-template-editor-interactions';
 import { type ExternalProviderKind, type GithubAuthState } from '../components/provider-setup-form';
+import { scheduleWeekdaysValue } from '../components/schedule-weekdays-value';
 import { wireSettingScopeControls } from '../components/setting-scope-control-interactions';
 import { type SettingsCategory } from '../components/settings-navigation';
 import { TERMINAL_LIMIT_FIELDS } from '../components/terminal-memory-settings';
@@ -243,7 +244,7 @@ export interface CommandAndAiInteractionsDependencies {
   /** The declared project a new template's first step runs in. */
   readonly orchestrationTemplateFirstProject?: (projectId: string) => string | undefined;
   readonly selectProjectTab: (next: string) => void;
-  readonly updateDevelopmentStrategyField?: (field: string, value: string | boolean) => void;
+  readonly updateDevelopmentStrategyField?: (field: string, value: string | boolean | string[]) => void;
   readonly saveDevelopmentStrategy?: () => Promise<void>;
   readonly openDevelopmentCustom?: () => void;
   readonly cancelDevelopmentCustom?: () => void;
@@ -1302,7 +1303,11 @@ export function wireCommandAndAiInteractions(dependencies: CommandAndAiInteracti
       (_event, target) => {
         const control = target as HTMLInputElement;
         const field = control.name.slice('development-'.length);
-        updateDevelopmentStrategyField?.(field, control.type === 'checkbox' ? control.checked : control.value);
+        // HS2-15VJSS: a release train's Weekly days report the group's whole checked set.
+        updateDevelopmentStrategyField?.(
+          field,
+          scheduleWeekdaysValue(target) ?? (control.type === 'checkbox' ? control.checked : control.value),
+        );
       },
     ),
   );

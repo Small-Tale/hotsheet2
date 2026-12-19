@@ -432,6 +432,51 @@ pub(crate) async fn put_development_strategy(
     })?))
 }
 
+/// The body of a commanded release-train departure (HS2-15VJSS). `connection_id` names the
+/// linked Git source whose worker pool holds the batch ledger, as a Workers read names it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TrainDepartBody {
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    connection_id: Option<String>,
+}
+
+/// HS2-15VJSS: send the checkout's release train now ("ship it"), the REST form of
+/// `coordination train-depart`. A departure that is already open is returned unchanged, so a
+/// repeat records nothing. A strategy without a train answers 409. The request names no
+/// requester: the route has no client identity to record.
+pub(crate) async fn post_train_depart(
+    State(state): State<AppState>,
+    RoutePath(reference): RoutePath<String>,
+    Json(body): Json<TrainDepartBody>,
+) -> Result<Json<hotsheet_coordination::release_train::OpenDeparture>, ApiError> {
+    hotsheet_coordination::release_train::check_departure_text(None, body.reason.as_deref())
+        .map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))?;
+    let (checkout_id, departure) = {
+        let state = state.clone();
+        blocking(move || {
+            let resolved = resolve_source(&state, &reference, body.connection_id)?;
+            let coordinator = Coordinator::open_with_registry_home(
+                Path::new(&resolved.project),
+                &resolved.source,
+                resolved.registry_home,
+            )
+            .map_err(worker_error)?;
+            let now = time::OffsetDateTime::now_utc().unix_timestamp();
+            let departure = coordinator
+                .train_depart(now, None, body.reason.as_deref())
+                .map_err(worker_error)?;
+            Ok((resolved.checkout.id, departure))
+        })
+        .await?
+    };
+    // The departure changes the Workers view's train; a waiting long poll reads again.
+    note_strategy_change(&state, &checkout_id);
+    Ok(Json(departure))
+}
+
 /// HS2-A8HP69: the change-event kind a strategy write publishes. `id` is the checkout.
 pub(crate) const STRATEGY_CHANGE_KIND: &str = "development_strategy_changed";
 

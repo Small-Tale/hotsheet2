@@ -22,8 +22,10 @@ import {
   integrationAllowed,
   NEW_CUSTOM,
   requiredIntegration,
+  TRAIN_SCHEDULE_FIELD,
 } from './development-strategy-settings-interactions';
 import { IntegrationPolicySettings, type IntegrationPolicySettingsProps } from './integration-policy-settings';
+import { ScheduleRecurrenceFields } from './schedule-recurrence-fields';
 
 export interface DevelopmentStrategySettingsProps {
   report?: DevelopmentStrategyReport;
@@ -62,8 +64,42 @@ const LOCAL_GATE_LABELS = {
 };
 
 /** The selected custom strategy in one line on the page; the dialog edits it (HS2-XKRY3K). */
-function customSummary(custom: DevelopmentStrategyDraft['custom']): string {
-  return `${INTEGRATION_LABELS[custom.integration]} integration · ${LOCAL_GATE_LABELS[custom.local_gate]} · minimum ${custom.minimum_tier}`;
+function customSummary(draft: DevelopmentStrategyDraft): string {
+  const { custom, train } = draft;
+  // HS2-15VJSS: a ci-staged strategy names its release train.
+  const trainText =
+    custom.integration === 'ci-staged' && train.enabled
+      ? ` · ${train.scheduled ? 'scheduled release train' : 'release train on command'}`
+      : '';
+  return `${INTEGRATION_LABELS[custom.integration]} integration · ${LOCAL_GATE_LABELS[custom.local_gate]} · minimum ${custom.minimum_tier}${trainText}`;
+}
+
+/**
+ * HS2-15VJSS: a ci-staged strategy's release train. Main moves only when the train departs: on a schedule, through
+ * the shared recurrence fields the command-schedule dialog uses, or on command from the Workers view.
+ */
+function ReleaseTrainFields({ train }: { train: DevelopmentStrategyDraft['train'] }) {
+  return (
+    <List gap="m" rootAttributes={{ 'data-development-release-train': train.enabled ? 'on' : 'off' }}>
+      <Checkbox
+        name="development-releaseTrain"
+        label="Release Train"
+        checked={train.enabled}
+        hint="Main moves only when a train departs, never after every green staged run."
+      />
+      {train.enabled && (
+        <Checkbox
+          name="development-trainScheduled"
+          label="Scheduled Departures"
+          checked={train.scheduled}
+          hint="Off, the train departs only when someone chooses Depart Now in Workers."
+        />
+      )}
+      {train.enabled && train.scheduled && (
+        <ScheduleRecurrenceFields draft={train.schedule} namePrefix={`development-${TRAIN_SCHEDULE_FIELD}`} />
+      )}
+    </List>
+  );
 }
 
 interface Allowance {
@@ -233,6 +269,7 @@ function CustomStrategyDialog({
           <Checkbox name="development-platform" label="Require Platform Checks" checked={custom.platform} />
           <Checkbox name="development-perf" label="Require Performance Checks" checked={custom.perf} />
         </Grid>
+        {custom.integration === 'ci-staged' && <ReleaseTrainFields train={draft.train} />}
         <Text tone="quiet" size="compact">
           T2 and full-local checks cannot have a time budget. Batch and CI staged require prior permission; the server
           refuses unsupported branch, CI, and recovery combinations.
@@ -323,7 +360,7 @@ export function DevelopmentStrategySettings({
             {editingCustom && custom && !customDialog && selection !== NEW_CUSTOM && (
               <Row gap="xs" vAlign="middle" wrap rootAttributes={{ 'data-development-custom-summary': 'true' }}>
                 <Text tone="quiet" size="compact">
-                  {customSummary(custom)}
+                  {customSummary(draft)}
                 </Text>
                 <Spacer flex />
                 <Button type="button" emphasis="secondary" action={COMMANDS_AND_AI_ACTIONS.openDevelopmentCustom.value}>

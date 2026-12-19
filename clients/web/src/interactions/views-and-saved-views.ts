@@ -51,6 +51,8 @@ export interface ViewAndSavedViewInteractionsDependencies {
     readonly refresh: () => void;
     readonly close: () => void;
   };
+  /** HS2-15VJSS: a Release Train block's Depart Now, for the worker pool its block names. */
+  readonly departReleaseTrain?: (source: string) => void;
 }
 
 /** Register this group only when the application wiring owner invokes it. */
@@ -79,6 +81,7 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
     refreshProviderQueue,
     togglePastWorkers,
     workerGitStatus,
+    departReleaseTrain,
   } = dependencies;
   lifetime.add(wireOrchestrationTimeline(document.body, orchestrationView));
   lifetime.add(
@@ -94,6 +97,12 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
   lifetime.add(
     delegate(document.body, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.togglePastWorkers.selector, () => {
       togglePastWorkers?.();
+    }),
+  );
+  lifetime.add(
+    delegate(document.body, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.departReleaseTrain.selector, (_event, target) => {
+      const source = target.closest('[data-train-source]')?.getAttribute('data-train-source');
+      if (source) departReleaseTrain?.(source);
     }),
   );
   // HS2-F27PB6: the dialog is removed with its state, so focus returns to the opening control here.
@@ -137,6 +146,8 @@ export function wireViewAndSavedViewInteractions(dependencies: ViewAndSavedViewI
         (event.target as Element).closest(VIEWS_AND_SAVED_VIEWS_ACTIONS.togglePastWorkers.selector) ||
         // Opening a worker's Git status keeps the selection too (HS2-F27PB6).
         (event.target as Element).closest(VIEWS_AND_SAVED_VIEWS_ACTIONS.openWorkerGitStatus.selector) ||
+        // Departing the release train keeps it as well (HS2-15VJSS).
+        (event.target as Element).closest(VIEWS_AND_SAVED_VIEWS_ACTIONS.departReleaseTrain.selector) ||
         // Collapsing or expanding a group, or opening its menu, keeps the selection, so an expanded
         // group shows the members a column's Select All took while it was collapsed (HS2-3SJ5G8).
         // A click anywhere in a group's frame selects its members instead (HS2-3GHMPB).

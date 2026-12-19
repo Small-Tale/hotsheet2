@@ -9,6 +9,8 @@ import {
   integrationAllowed,
   NEW_CUSTOM,
   policyFromDevelopmentDraft,
+  releaseTrainDraft,
+  releaseTrainFromDraft,
   requiredIntegration,
   selectDevelopmentStrategy,
 } from './development-strategy-settings-interactions';
@@ -69,6 +71,134 @@ describe('HS2-RCKZSE release train survives the strategy editor', () => {
     const saved = policyFromDevelopmentDraft(withTrain.policy, draft);
     expect(saved.custom.nightly?.release_train).toBeUndefined();
     expect(saved.version).toBe(2);
+  });
+});
+
+describe('HS2-15VJSS release train editor', () => {
+  const nightly = {
+    integration: 'ci-staged' as const,
+    local_gate: 'targeted' as const,
+    minimum_tier: 'T1' as const,
+    browser: false,
+    platform: false,
+    perf: false,
+    test_plan_timing: 'before-work' as const,
+    ci_gate: 'CI',
+    staging_branch: 'integration',
+    red_ci_recovery: 'fallback-to-serial' as const,
+  };
+  const staged: DevelopmentStrategyReport = {
+    ...report,
+    policy: { ...report.policy, default_custom: 'nightly', custom: { nightly } },
+  };
+  const weekly = {
+    time_zone: 'America/New_York',
+    local_time: '17:00',
+    recurrence: { kind: 'weekly' as const, start_date: '2027-01-04', every: 1, weekdays: [1, 2, 3, 4, 5] },
+  };
+  const edit = (
+    draft: ReturnType<typeof draftFromDevelopmentReport>,
+    ...changes: Array<[string, string | boolean | string[]]>
+  ) => changes.reduce((next, [field, value]) => changeDevelopmentStrategyField(next, field, value), draft);
+
+  it('reads no train, a command-only train and a scheduled train into the draft', () => {
+    expect(draftFromDevelopmentReport(staged).train).toMatchObject({ enabled: false, scheduled: false, edited: false });
+    expect(releaseTrainDraft({})).toMatchObject({ enabled: true, scheduled: false, saved: {} });
+    const scheduled = releaseTrainDraft({ schedule: weekly });
+    expect(scheduled).toMatchObject({ enabled: true, scheduled: true, edited: false });
+    expect(scheduled.schedule).toMatchObject({
+      scheduleType: 'repeating',
+      repeats: 'weekly',
+      weekdays: [1, 2, 3, 4, 5],
+      time: '17:00',
+      timeZone: 'America/New_York',
+      startDate: '2027-01-04',
+    });
+    // The custom draft never carries the policy object itself.
+    expect(
+      'release_train' in
+        draftFromDevelopmentReport({
+          ...staged,
+          policy: { ...staged.policy, custom: { nightly: { ...nightly, release_train: {} } } },
+        }).custom,
+    ).toBe(false);
+  });
+
+  it('writes a command-only train at version 3, and unchecking returns to version 2', () => {
+    const on = policyFromDevelopmentDraft(
+      staged.policy,
+      edit(draftFromDevelopmentReport(staged), ['releaseTrain', true]),
+    );
+    expect(on.version).toBe(3);
+    expect(on.custom.nightly?.release_train).toEqual({});
+    const reread: DevelopmentStrategyReport = { ...staged, policy: on };
+    const off = policyFromDevelopmentDraft(on, edit(draftFromDevelopmentReport(reread), ['releaseTrain', false]));
+    expect(off.custom.nightly?.release_train).toBeUndefined();
+    expect(off.version).toBe(2);
+  });
+
+  it('round-trips a scheduled train through the shared recurrence fields', () => {
+    const draft = edit(
+      draftFromDevelopmentReport(staged),
+      ['releaseTrain', true],
+      ['trainScheduled', true],
+      ['train-schedule-timeZone', 'Europe/Berlin'],
+      ['train-schedule-time', '18:30'],
+      ['train-schedule-weekdays', ['1', '3', '5']],
+      ['train-schedule-startDate', '2027-02-01'],
+    );
+    const saved = policyFromDevelopmentDraft(staged.policy, draft);
+    expect(saved.version).toBe(3);
+    expect(saved.custom.nightly?.release_train).toEqual({
+      schedule: {
+        time_zone: 'Europe/Berlin',
+        local_time: '18:30',
+        recurrence: { kind: 'weekly', start_date: '2027-02-01', every: 1, weekdays: [1, 3, 5] },
+      },
+    });
+    // Read back, then saved without a train edit, the schedule is written exactly as it was read.
+    const reread = draftFromDevelopmentReport({ ...staged, policy: saved });
+    expect(reread.train).toMatchObject({ enabled: true, scheduled: true, edited: false });
+    expect(policyFromDevelopmentDraft(saved, edit(reread, ['browser', true])).custom.nightly?.release_train).toEqual(
+      saved.custom.nightly?.release_train,
+    );
+    // Turning the schedule off leaves a command-only train.
+    expect(
+      policyFromDevelopmentDraft(saved, edit(reread, ['trainScheduled', false])).custom.nightly?.release_train,
+    ).toEqual({});
+  });
+
+  it('clears the train when integration leaves ci-staged, and keeps it off on return', () => {
+    const withTrain = edit(draftFromDevelopmentReport(staged), ['releaseTrain', true], ['trainScheduled', true]);
+    const serial = edit(withTrain, ['integration', 'serial']);
+    expect(serial.train).toMatchObject({ enabled: false, scheduled: false });
+    const back = edit(serial, ['integration', 'ci-staged'], ['staging_branch', 'integration']);
+    const saved = policyFromDevelopmentDraft(staged.policy, back);
+    expect(saved.custom.nightly?.release_train).toBeUndefined();
+    expect(saved.version).toBe(2);
+  });
+
+  it('names the field to fix for a bad time, a missing zone or no weekday', () => {
+    const scheduled = edit(draftFromDevelopmentReport(staged), ['releaseTrain', true], ['trainScheduled', true]);
+    expect(() => policyFromDevelopmentDraft(staged.policy, edit(scheduled, ['train-schedule-time', '5pm']))).toThrow(
+      'Departure time must be 24-hour HH:mm, such as 17:00.',
+    );
+    expect(() => policyFromDevelopmentDraft(staged.policy, edit(scheduled, ['train-schedule-time', '24:00']))).toThrow(
+      'HH:mm',
+    );
+    expect(() => policyFromDevelopmentDraft(staged.policy, edit(scheduled, ['train-schedule-timeZone', ' ']))).toThrow(
+      'Choose a time zone for scheduled departures.',
+    );
+    expect(() => policyFromDevelopmentDraft(staged.policy, edit(scheduled, ['train-schedule-weekdays', []]))).toThrow(
+      'Choose at least one weekday for scheduled departures.',
+    );
+    // A command-only train needs no schedule fields.
+    expect(releaseTrainFromDraft({ ...scheduled.train, scheduled: false })).toEqual({});
+  });
+
+  it('ignores a list value for an ordinary field', () => {
+    const draft = draftFromDevelopmentReport(staged);
+    expect(changeDevelopmentStrategyField(draft, 'name', ['x'])).toBe(draft);
   });
 });
 

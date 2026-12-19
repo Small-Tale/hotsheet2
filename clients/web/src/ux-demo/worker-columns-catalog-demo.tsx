@@ -34,6 +34,26 @@ export function WorkerColumnsCatalogDemo() {
       >
         <DemoWorkerColumns past />
       </CatalogExample>
+      {/* HS2-15VJSS: a scheduled train waiting with a green tip; a command-only train whose Depart Now opens a
+          departure; an open departure blocked by a red staged tip. */}
+      <CatalogExample
+        label="Release Train Scheduled"
+        viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns train="scheduled" />
+      </CatalogExample>
+      <CatalogExample
+        label="Release Train on Command"
+        viewport={{ width: 'compact', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns layout="paged" train="command" />
+      </CatalogExample>
+      <CatalogExample
+        label="Release Train Blocked"
+        viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}
+      >
+        <DemoWorkerColumns train="red" />
+      </CatalogExample>
       <CatalogExample
         label="System Columns Without Workers"
         viewport={{ width: 'full', height: 'app', frame: 'solid', overflow: 'hidden' }}

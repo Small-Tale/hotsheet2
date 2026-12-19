@@ -6,6 +6,14 @@ import type {
   IntegrationStrategy,
   IntegrationStrategyPolicy,
 } from '../api';
+import {
+  newScheduleDraft,
+  scheduleDraftFromView,
+  type ScheduleFormDraft,
+  scheduleInputFromDraft,
+  withScheduleField,
+} from '../command-schedule-form';
+import type { Recurrence } from '../command-schedules';
 
 export const NEW_CUSTOM = '__new_custom__';
 
@@ -19,6 +27,23 @@ export const BUILT_IN_PRESETS: readonly DevelopmentPreset[] = [
 
 function isBuiltIn(name: string): name is DevelopmentPreset {
   return (BUILT_IN_PRESETS as readonly string[]).includes(name);
+}
+
+/** The schedule fields' name prefix after `development-` (HS2-15VJSS). */
+export const TRAIN_SCHEDULE_FIELD = 'train-schedule-';
+
+/**
+ * HS2-15VJSS: a ci-staged custom strategy's release train (HS2-RCKZSE) as the custom strategy dialog edits it. The
+ * schedule is the command-schedule form's draft, so the dialog reuses the shared recurrence fields.
+ */
+export interface ReleaseTrainDraft {
+  enabled: boolean;
+  /** Scheduled departures; off, only a command sends the train. */
+  scheduled: boolean;
+  schedule: ScheduleFormDraft;
+  /** The train as the server reported it, written back unchanged until a train field is edited. */
+  saved?: NonNullable<CustomDevelopmentStrategy['release_train']>;
+  edited: boolean;
 }
 
 export interface DevelopmentStrategyDraft {
@@ -43,6 +68,7 @@ export interface DevelopmentStrategyDraft {
     green_main_goal_minutes: string;
     red_ci_recovery: CustomDevelopmentStrategy['red_ci_recovery'];
   };
+  train: ReleaseTrainDraft;
 }
 
 const DEFAULT_CUSTOM: CustomDevelopmentStrategy = {
@@ -58,12 +84,88 @@ const DEFAULT_CUSTOM: CustomDevelopmentStrategy = {
 };
 
 function customDraft(profile: CustomDevelopmentStrategy = DEFAULT_CUSTOM): DevelopmentStrategyDraft['custom'] {
+  const fields = { ...profile };
+  delete fields.release_train;
   return {
-    ...profile,
+    ...fields,
     budget_minutes: profile.budget_minutes?.toString() ?? '',
     staging_branch: profile.staging_branch ?? '',
     green_main_goal_minutes: profile.green_main_goal_minutes?.toString() ?? '',
   };
+}
+
+/** A new release train's schedule: weekdays at 17:00 in the viewer's zone, as the docs' example. */
+export function defaultTrainSchedule(now: Date = new Date()): ScheduleFormDraft {
+  return {
+    ...newScheduleDraft(now),
+    scheduleType: 'repeating',
+    repeats: 'weekly',
+    weekdays: [1, 2, 3, 4, 5],
+    time: '17:00',
+    openedStart: '',
+  };
+}
+
+interface TrainSchedule {
+  time_zone: string;
+  local_time: string;
+  recurrence: Recurrence;
+}
+
+function trainSchedule(value: unknown): TrainSchedule | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const item = value as Partial<TrainSchedule>;
+  return typeof item.time_zone === 'string' &&
+    typeof item.local_time === 'string' &&
+    item.recurrence &&
+    typeof item.recurrence === 'object' &&
+    typeof item.recurrence.kind === 'string'
+    ? (item as TrainSchedule)
+    : undefined;
+}
+
+/** The release train draft of a strategy as the server reported it (HS2-15VJSS). */
+export function releaseTrainDraft(train?: CustomDevelopmentStrategy['release_train']): ReleaseTrainDraft {
+  const schedule = trainSchedule(train?.schedule);
+  return {
+    enabled: Boolean(train),
+    scheduled: Boolean(schedule),
+    schedule: schedule
+      ? scheduleDraftFromView({
+          schedule: {
+            command_id: '',
+            time_zone: schedule.time_zone,
+            local_time: schedule.local_time,
+            paused: false,
+            recurrence: schedule.recurrence,
+          },
+          next_runs: [],
+          history: [],
+        })
+      : defaultTrainSchedule(),
+    ...(train ? { saved: train } : {}),
+    edited: false,
+  };
+}
+
+const LOCAL_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * The policy's `release_train` from the draft (HS2-15VJSS): `{}` for a command-only train, else its schedule. The
+ * server validates the zone and recurrence too; these checks name the field a person must fix.
+ */
+export function releaseTrainFromDraft(
+  train: ReleaseTrainDraft,
+): NonNullable<CustomDevelopmentStrategy['release_train']> {
+  if (!train.edited && train.saved) return train.saved;
+  if (!train.scheduled) return {};
+  const draft = train.schedule;
+  if (!draft.timeZone.trim()) throw new Error('Choose a time zone for scheduled departures.');
+  if (!LOCAL_TIME.test(draft.time.trim())) throw new Error('Departure time must be 24-hour HH:mm, such as 17:00.');
+  if (draft.scheduleType === 'repeating' && draft.repeats === 'weekly' && draft.weekdays.length === 0)
+    throw new Error('Choose at least one weekday for scheduled departures.');
+  const input = scheduleInputFromDraft({ ...draft, time: draft.time.trim() });
+  return { schedule: { time_zone: input.time_zone, local_time: input.local_time, recurrence: input.recurrence } };
 }
 
 export function draftFromDevelopmentReport(report: DevelopmentStrategyReport): DevelopmentStrategyDraft {
@@ -75,6 +177,7 @@ export function draftFromDevelopmentReport(report: DevelopmentStrategyReport): D
     bestEffortBudget: report.policy.best_effort_budget_minutes?.toString() ?? '',
     allowReason: '',
     custom: customDraft(report.policy.custom[selection]),
+    train: releaseTrainDraft(report.policy.custom[selection]?.release_train),
   };
 }
 
@@ -88,24 +191,41 @@ export function selectDevelopmentStrategy(
     selection,
     name: selection === NEW_CUSTOM ? '' : policy.custom[selection] ? selection : draft.name,
     custom: customDraft(policy.custom[selection]),
+    train: releaseTrainDraft(policy.custom[selection]?.release_train),
   };
 }
 
 export function changeDevelopmentStrategyField(
   draft: DevelopmentStrategyDraft,
   field: string,
-  value: string | boolean,
+  value: string | boolean | string[],
 ): DevelopmentStrategyDraft {
+  // HS2-15VJSS: the release train's two checkboxes and its shared recurrence fields.
+  if (field === 'releaseTrain') return { ...draft, train: { ...draft.train, enabled: value === true, edited: true } };
+  if (field === 'trainScheduled')
+    return { ...draft, train: { ...draft.train, scheduled: value === true, edited: true } };
+  if (field.startsWith(TRAIN_SCHEDULE_FIELD))
+    return {
+      ...draft,
+      train: {
+        ...draft.train,
+        schedule: withScheduleField(draft.train.schedule, field.slice(TRAIN_SCHEDULE_FIELD.length), value),
+        edited: true,
+      },
+    };
+  if (Array.isArray(value)) return draft;
   if (field === 'selection') return { ...draft, selection: String(value) };
   if (field === 'name') return { ...draft, name: String(value) };
   if (field === 'greenGoal') return { ...draft, greenGoal: String(value) };
   if (field === 'bestEffortBudget') return { ...draft, bestEffortBudget: String(value) };
   if (field === 'allowReason') return { ...draft, allowReason: String(value) };
   if (!(field in draft.custom)) return draft;
+  // A release train needs ci-staged integration, so leaving it clears the train (HS2-15VJSS).
   if (field === 'integration' && value !== 'ci-staged')
     return {
       ...draft,
       custom: { ...draft.custom, integration: value as CustomDevelopmentStrategy['integration'], staging_branch: '' },
+      train: { ...draft.train, enabled: false, scheduled: false, edited: true },
     };
   return { ...draft, custom: { ...draft.custom, [field]: value } };
 }
@@ -157,10 +277,9 @@ export function policyFromDevelopmentDraft(
   const customGoal = optionalMinutes(draft.custom.green_main_goal_minutes, 'Custom green main goal', 10_080);
   if (customGoal !== undefined) profile.green_main_goal_minutes = customGoal;
   if (draft.custom.staging_branch.trim()) profile.staging_branch = draft.custom.staging_branch.trim();
-  // HS2-RCKZSE: this editor has no train controls yet (HS2-15VJSS), so an edit keeps the
-  // strategy's existing release train while it stays ci-staged.
-  const train = existing.custom[name]?.release_train;
-  if (train && profile.integration === 'ci-staged') profile.release_train = train;
+  // HS2-15VJSS: the dialog's train; an unedited train is written back exactly as it was read (HS2-RCKZSE).
+  if (profile.integration === 'ci-staged' && draft.train.enabled)
+    profile.release_train = releaseTrainFromDraft(draft.train);
   policy.custom[name] = profile;
   policy.default_custom = name;
   return withPolicyVersion(policy);

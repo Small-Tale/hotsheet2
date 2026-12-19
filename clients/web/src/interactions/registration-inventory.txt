@@ -213,6 +213,7 @@ views-and-saved-views	wireOrchestrationTimeline	document.body
 views-and-saved-views	delegate	document.body	'change'	'[data-provider-queue-source="true"]'
 views-and-saved-views	delegate	document.body	'click'	'[data-action="refresh-provider-queue"]'
 views-and-saved-views	delegate	document.body	'click'	'[data-action="toggle-past-workers"]'
+views-and-saved-views	delegate	document.body	'click'	'[data-action="depart-release-train"]'
 views-and-saved-views	delegate	document.body	'click'	'[data-action="open-worker-git-status"]'
 views-and-saved-views	delegate	document.body	'click'	'[data-action="refresh-worker-git-status"]'
 views-and-saved-views	delegate	document.body	'kui-request-close'	'[data-worker-git-status]'

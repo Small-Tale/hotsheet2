@@ -20,6 +20,7 @@ import type { SystemJobColumn } from '../system-jobs';
 import { workerBatchBanners } from '../worker-batches';
 import { workerLocationLabel } from '../worker-location';
 import { provisionalLines } from '../worker-provisional';
+import { trainLines } from '../worker-train';
 import {
   filterWorkerGroups,
   integrationStrategyLabel,
@@ -38,6 +39,7 @@ import {
   type WorkerSourceError,
   type WorkerTicketDetails,
   workerTicketOperationKey,
+  type WorkerTrain,
   type WorkerView,
 } from '../worker-view-model';
 import { JobsList } from './jobs-list';
@@ -243,6 +245,42 @@ function WorkerCard({ worker, past }: { worker: ReturnType<typeof mergeWorkerVie
   );
 }
 
+/**
+ * HS2-15VJSS: one source's release train beside its green-main goal, in the cadence block's form. Depart Now asks
+ * through the shared confirmation; it is offered only while no departure is open.
+ */
+function ReleaseTrainBlock({ source, train }: { source: string; train: WorkerTrain }) {
+  const lines = trainLines(train, Date.now() / 1000, (seconds) => new Date(seconds * 1000).toLocaleString());
+  return (
+    <div
+      class="worker-columns__train"
+      data-train-source={source}
+      data-train-open={train.open_departure ? 'true' : 'false'}
+      data-train-blocked={lines.blocked ? train.blocked : undefined}
+    >
+      <strong>Release Train</strong>
+      <span data-train-state="">{lines.state}</span>
+      {lines.tip && <span data-train-tip="">Green tip: {lines.tip}</span>}
+      <span data-train-pending="">{lines.pending}</span>
+      {lines.blocked && <span data-train-blocked-reason="">{lines.blocked}</span>}
+      {lines.last && <span data-train-last="">Last train: {lines.last}</span>}
+      {lines.canDepart && (
+        <div class="worker-columns__train-action">
+          <Button
+            size="compact"
+            emphasis="secondary"
+            ariaHasPopup="dialog"
+            action={VIEWS_AND_SAVED_VIEWS_ACTIONS.departReleaseTrain.value}
+            rootAttributes={{ 'data-train-depart': source }}
+          >
+            Depart Now…
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Production Workers workspace: source-qualified tickets retain the shared ticket-summary contract. */
 export function WorkerColumns({
   views,
@@ -273,6 +311,7 @@ export function WorkerColumns({
       coverage.sourcesUnknown ||
       coverage.connectionUnknown,
     cadenceViews = currentViews.filter((view) => view.cadence),
+    trainViews = currentViews.flatMap((view) => (view.train ? [{ source: view.source_id, train: view.train }] : [])),
     // HS2-S76HW1: a tripped circuit breaker and every unfinished batch, per source.
     batchBanners = currentViews.flatMap((view) =>
       workerBatchBanners(view.batches, (seconds) => new Date(seconds * 1000).toLocaleString()).map((banner) => ({
@@ -323,6 +362,7 @@ export function WorkerColumns({
     >
       {(coverageIncomplete ||
         cadenceViews.length > 0 ||
+        trainViews.length > 0 ||
         batchBanners.length > 0 ||
         pastToggle ||
         (hasColumns && workerStatus)) && (
@@ -376,6 +416,9 @@ export function WorkerColumns({
               </div>
             );
           })}
+          {trainViews.map(({ source, train }) => (
+            <ReleaseTrainBlock source={source} train={train} />
+          ))}
           {hasColumns && workerStatus}
           {pastToggle}
         </div>

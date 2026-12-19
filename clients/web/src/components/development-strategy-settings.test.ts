@@ -262,3 +262,58 @@ describe('HS2-N0KNHK integration allowance notice', () => {
     expect(markup).toContain('Reason for Allowing Batch');
   });
 });
+
+describe('HS2-15VJSS release train fields', () => {
+  const draft = (...changes: Array<[string, string | boolean]>) =>
+    changes.reduce(
+      (next, [field, value]) => changeDevelopmentStrategyField(next, field, value),
+      selectDevelopmentStrategy(draftFromDevelopmentReport(report), NEW_CUSTOM, report.policy),
+    );
+  const render = (value: ReturnType<typeof draft>) =>
+    String(DevelopmentStrategySettings({ report, draft: { ...value, name: 'nightly' }, customDialog: true }));
+
+  it('offers the train only for ci-staged, and its schedule only once departures are scheduled', () => {
+    expect(render(draft())).not.toContain('name="development-releaseTrain"');
+    const staged = draft(['integration', 'ci-staged']);
+    expect(render(staged)).toContain('name="development-releaseTrain"');
+    expect(render(staged)).not.toContain('name="development-trainScheduled"');
+    const command = draft(['integration', 'ci-staged'], ['releaseTrain', true]);
+    expect(render(command)).toContain('name="development-trainScheduled"');
+    expect(render(command)).not.toContain('name="development-train-schedule-time"');
+    const scheduled = draft(['integration', 'ci-staged'], ['releaseTrain', true], ['trainScheduled', true]);
+    const markup = render(scheduled);
+    // The shared recurrence fields, under the train's own names.
+    for (const field of ['scheduleType', 'repeats', 'every', 'weekdays', 'time', 'timeZone', 'startDate'])
+      expect(markup).toContain(`name="development-train-schedule-${field}"`);
+    expect(markup).toContain('data-development-release-train="on"');
+  });
+
+  it('names the train in the saved custom summary', () => {
+    const saved: DevelopmentStrategyReport = {
+      ...report,
+      policy: {
+        ...report.policy,
+        version: 3,
+        default_custom: 'nightly',
+        custom: {
+          nightly: {
+            integration: 'ci-staged',
+            local_gate: 'targeted',
+            minimum_tier: 'T1',
+            browser: false,
+            platform: false,
+            perf: false,
+            test_plan_timing: 'before-work',
+            ci_gate: 'CI',
+            staging_branch: 'integration',
+            red_ci_recovery: 'fallback-to-serial',
+            release_train: {},
+          },
+        },
+      },
+    };
+    expect(String(DevelopmentStrategySettings({ report: saved, draft: draftFromDevelopmentReport(saved) }))).toContain(
+      'CI Staged integration · Targeted Affected · minimum T1 · release train on command',
+    );
+  });
+});

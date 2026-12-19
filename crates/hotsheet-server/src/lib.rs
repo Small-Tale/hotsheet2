@@ -2246,6 +2246,11 @@ pub fn app(state: AppState) -> Router {
             "/checkouts/{reference}/development-strategy",
             get(get_development_strategy).put(put_development_strategy),
         )
+        // HS2-15VJSS: send the release train now, beside the strategy that declares it.
+        .route(
+            "/checkouts/{reference}/release-train/depart",
+            post(routes::checkout_workers::post_train_depart),
+        )
         .route(
             "/checkouts/{reference}/commands",
             get(list_checkout_commands).put(save_checkout_commands),

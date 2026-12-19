@@ -114,6 +114,8 @@ export interface WorkerView {
   coverage_gaps?: WorkerCoverageGap[];
   connection_coverage: boolean;
   cadence?: WorkerCadence;
+  /** HS2-15VJSS: the effective strategy's release train (HS2-RCKZSE); absent without one. */
+  train?: WorkerTrain;
   /** HS2-N8H97X: provisional assignments (HS2-2SJPCH); absent when the pool never reserved any. */
   speculation?: WorkerSpeculation;
   /** HS2-S76HW1: batch integration state; absent until a batch was ever opened, or when malformed. */
@@ -169,6 +171,84 @@ function cadence(value: unknown): WorkerCadence {
     ready_batch: nullableString(item.ready_batch),
     action: string(item.action),
     missed_goal_reason: nullableString(item.missed_goal_reason),
+  };
+}
+
+/** HS2-15VJSS: why an open departure cannot leave yet. */
+export type WorkerTrainBlocked = 'no_staged_work' | 'tip_in_ci' | 'red_tip';
+
+/** The departure a promotion may use now (HS2-RCKZSE). Times are Unix seconds. */
+export interface WorkerTrainDeparture {
+  id: string;
+  source: 'schedule' | 'command';
+  at: number;
+  /** Earlier scheduled occurrences this departure covers; 0 when none. */
+  coalesced: number;
+}
+
+/** HS2-15VJSS: the release train as the Workers view reports it; optional members read as null. */
+export interface WorkerTrain {
+  scheduled: boolean;
+  open_departure: WorkerTrainDeparture | null;
+  next_departure_at: number | null;
+  ready_batch: string | null;
+  ready_commit: string | null;
+  pending_tickets: string[];
+  blocked: WorkerTrainBlocked | null;
+  last_train: string | null;
+}
+
+const TRAIN_BLOCKED: readonly WorkerTrainBlocked[] = ['no_staged_work', 'tip_in_ci', 'red_tip'];
+
+function trainError(): never {
+  throw new ServerResponseShapeError('worker release train');
+}
+
+function trainInteger(value: unknown, minimum = 0): number {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum) return value;
+  return trainError();
+}
+
+function trainText(value: unknown): string {
+  if (typeof value === 'string' && value) return value;
+  return trainError();
+}
+
+/** Absent and null both read as null; any other member must have its declared type. */
+function optional<T>(value: unknown, parse: (value: unknown) => T): T | null {
+  return value === undefined || value === null ? null : parse(value);
+}
+
+/** HS2-15VJSS: one departure, as the train reports it and as Depart Now's REST route answers. */
+export function parseWorkerTrainDeparture(value: unknown): WorkerTrainDeparture {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return trainError();
+  const item = value as Record<string, unknown>;
+  if (item.source !== 'schedule' && item.source !== 'command') return trainError();
+  return {
+    id: trainText(item.id),
+    source: item.source,
+    at: trainInteger(item.at),
+    coalesced: item.coalesced === undefined ? 0 : trainInteger(item.coalesced),
+  };
+}
+
+/** HS2-15VJSS: the release train, strictly like `cadence`: a malformed train is an unavailable view. */
+export function parseWorkerTrain(value: unknown): WorkerTrain {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return trainError();
+  const item = value as Record<string, unknown>;
+  if (typeof item.scheduled !== 'boolean' || !Array.isArray(item.pending_tickets)) return trainError();
+  const blocked = optional(item.blocked, (raw) =>
+    (TRAIN_BLOCKED as readonly unknown[]).includes(raw) ? (raw as WorkerTrainBlocked) : trainError(),
+  );
+  return {
+    scheduled: item.scheduled,
+    open_departure: optional(item.open_departure, parseWorkerTrainDeparture),
+    next_departure_at: optional(item.next_departure_at, (raw) => trainInteger(raw)),
+    ready_batch: optional(item.ready_batch, trainText),
+    ready_commit: optional(item.ready_commit, trainText),
+    pending_tickets: item.pending_tickets.map(trainText),
+    blocked,
+    last_train: optional(item.last_train, trainText),
   };
 }
 
@@ -376,6 +456,7 @@ export function parseWorkerView(value: unknown): WorkerView {
             throw new ServerResponseShapeError('worker view');
           })(),
     ...(item.cadence === undefined ? {} : { cadence: cadence(item.cadence) }),
+    ...(item.train === undefined || item.train === null ? {} : { train: parseWorkerTrain(item.train) }),
     // Read leniently: a malformed speculation member never makes the Workers view unavailable.
     ...(item.speculation === undefined ? {} : { speculation: parseWorkerSpeculation(item.speculation) }),
     // Read leniently too (HS2-S76HW1): malformed batch facts only hide the batch banners.

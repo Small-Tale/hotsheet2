@@ -195,7 +195,7 @@ import type { TicketCloseReason } from './ticket-close';
 import { completionDayStarts } from './ticket-completion-trend';
 import type { ProjectedTicketRow } from './ticket-row-response-schema';
 import { parseWorkerGitStatus } from './worker-location';
-import { parseWorkerView } from './worker-view-model';
+import { parseWorkerTrainDeparture, parseWorkerView } from './worker-view-model';
 
 export type DevelopmentPreset = 'ticket-assured' | 'steady-main' | 'risk-guided' | 'ci-first';
 export type IntegrationStrategy = 'serial' | 'batch' | 'ci-staged';
@@ -2876,6 +2876,15 @@ export class Api {
       false,
     );
   };
+  /**
+   * HS2-15VJSS: send the release train now, the REST form of `coordination train-depart`. The source names the
+   * worker pool whose batch ledger records it; an open departure answers unchanged, and no train answers 409.
+   */
+  departReleaseTrain = (checkout: string, connectionId: string) =>
+    this.parsed(parseWorkerTrainDeparture, `/checkouts/${encodeURIComponent(checkout)}/release-train/depart`, {
+      method: 'POST',
+      body: JSON.stringify({ connection_id: connectionId }),
+    });
   /**
    * HS2-F27PB6: one worker's scoped, read-only Git status. The request names the worker, never a
    * path; the server reads only a checkout it validated as this project's repository or worktree.

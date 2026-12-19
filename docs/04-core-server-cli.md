@@ -2580,6 +2580,9 @@ project, session, or ticket provenance. See [34](34-development-strategies.md) f
 strict and fast examples and bounded AI-proposed additional checks.
 New integrator generations may explicitly choose `register --development-strategy`
 or `next --development-strategy`; a live generation keeps its recorded strategy.
+Authenticated `POST /checkouts/{reference}/release-train/depart` is the REST form
+of `coordination train-depart` for a ci-staged strategy's release train
+(HS2-15VJSS); it answers 409 without a train.
 
 Keep each domain operation in the shared Rust crate that owns it. The server,
 CLI, and serverless MCP shim reuse those operations and own their respective

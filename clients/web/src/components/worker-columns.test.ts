@@ -101,6 +101,57 @@ describe('HS2-E9SR7R Workers composition', () => {
     expect(markup).toContain('Green staged CI passed; verify main before promotion');
     expect(markup).toContain('data-cadence-source="one"');
   });
+  it('HS2-15VJSS shows a release train per source and offers Depart Now only without an open departure', () => {
+    const train = {
+      scheduled: false,
+      open_departure: null,
+      next_departure_at: null,
+      ready_batch: 'batch-green',
+      ready_commit: '0123456789abcdef0123456789abcdef01234567',
+      pending_tickets: ['HS2-AAAAAA', 'HS2-BBBBBB'],
+      blocked: null,
+      last_train: 'command-1799990000',
+    };
+    const render = (views: WorkerView[]) =>
+      String(
+        WorkerColumns({
+          views,
+          details: {},
+          ticketRow: row,
+          selectedQualifiedId: undefined,
+          loading: false,
+          sourceErrors: [],
+          sources: [],
+          layout: 'grid',
+        }),
+      );
+    const waiting = render([{ ...view, train }]);
+    expect(waiting).toContain('data-train-source="one"');
+    expect(waiting).toContain('Release Train');
+    expect(waiting).toContain('Departs only on command');
+    expect(waiting).toContain('Green tip: 0123456');
+    expect(waiting).toContain('Pending: HS2-AAAAAA, HS2-BBBBBB');
+    expect(waiting).toContain('Last train: command-1799990000');
+    expect(waiting).toContain('data-action="depart-release-train"');
+    expect(waiting).toContain('Depart Now…');
+    const open = render([
+      {
+        ...view,
+        train: {
+          ...train,
+          ready_commit: null,
+          open_departure: { id: 'command-1', source: 'command', at: 1_800_000_000, coalesced: 0 },
+          blocked: 'red_tip',
+        },
+      },
+    ]);
+    expect(open).toContain('data-train-open="true"');
+    expect(open).toContain('data-train-blocked="red_tip"');
+    expect(open).toContain('Red staged tip needs correction');
+    expect(open).not.toContain('depart-release-train');
+    expect(open).not.toContain('Green tip');
+    expect(render([view])).not.toContain('data-train-source');
+  });
   it('uses the shared ticket summary with qualified card identity and honest source coverage', () => {
     const markup = String(
       WorkerColumns({

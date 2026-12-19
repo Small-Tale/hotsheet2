@@ -11,7 +11,7 @@ import {
   VIEWS_AND_SAVED_VIEWS_TARGETS,
 } from '../interaction-attrs/views-and-saved-views';
 import type { WorkerGitStatus, WorkerLocation } from '../worker-location';
-import type { WorkerCoverageSource, WorkerRow, WorkerTicket, WorkerView } from '../worker-view-model';
+import type { WorkerCoverageSource, WorkerRow, WorkerTicket, WorkerTrain, WorkerView } from '../worker-view-model';
 import { demoJobsProps } from './jobs-demo';
 import { collectionTickets } from './ticket-collections-demo';
 
@@ -24,6 +24,40 @@ const demoShowPast = signal(false);
 const demoGitStatus = signal<WorkerGitStatusDialogState | undefined>(undefined);
 /** Opened from the Phone specimen: the dialog fills the screen as on a phone. */
 const demoGitStatusCompact = signal(false);
+/** HS2-15VJSS: the command-only specimen's train after Depart Now; the demo records it without asking. */
+const demoTrainDeparted = signal(false);
+
+/** HS2-15VJSS: the release train specimens, as the Workers view reports them. */
+export type DemoTrainState = 'scheduled' | 'command' | 'red';
+
+function demoTrain(state: DemoTrainState, pending: readonly string[]): WorkerTrain {
+  const now = Math.floor(Date.now() / 1000);
+  const base: WorkerTrain = {
+    scheduled: state !== 'command',
+    open_departure: null,
+    next_departure_at: state === 'command' ? null : now + 3 * 3600,
+    ready_batch: null,
+    ready_commit: null,
+    pending_tickets: [...pending],
+    blocked: null,
+    last_train: 'schedule-2026-12-18T17:00',
+  };
+  if (state === 'scheduled')
+    return { ...base, ready_batch: 'demo-batch', ready_commit: '4f2a9c1e0b7d3a5f6e8c9d0a1b2c3d4e5f6a7b8c' };
+  if (state === 'red')
+    return {
+      ...base,
+      open_departure: { id: 'schedule-2026-12-19T17:00', source: 'schedule', at: now - 1800, coalesced: 1 },
+      blocked: 'red_tip',
+    };
+  return demoTrainDeparted.value
+    ? {
+        ...base,
+        open_departure: { id: `command-${now}`, source: 'command', at: now, coalesced: 0 },
+        blocked: 'no_staged_work',
+      }
+    : base;
+}
 
 /** Synthetic locations: the project checkout, a linked worktree, a deleted worktree, and an unverified report. */
 const DEMO_LOCATIONS: Partial<Record<string, WorkerLocation>> = {
@@ -93,6 +127,11 @@ export function wireWorkerQueueDemo(root: HTMLElement): () => void {
   lifetime.add(
     delegate(root, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.togglePastWorkers.selector, () => {
       demoShowPast.value = !demoShowPast.value;
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'click', VIEWS_AND_SAVED_VIEWS_ACTIONS.departReleaseTrain.selector, () => {
+      demoTrainDeparted.value = true;
     }),
   );
   // HS2-F27PB6: the same actions as the app; the read answers at once with a synthetic report.
@@ -228,6 +267,7 @@ export function DemoWorkerColumns({
   showWorkers = true,
   batches = false,
   past = false,
+  train,
 }: {
   layout?: 'grid' | 'paged';
   coverage?: 'complete' | 'gaps';
@@ -236,6 +276,8 @@ export function DemoWorkerColumns({
   batches?: boolean;
   /** HS2-CPBSG9: two past workers behind the status strip's toggle. */
   past?: boolean;
+  /** HS2-15VJSS: the Release Train block in one of its states. */
+  train?: DemoTrainState;
 }) {
   const originals = collectionTickets.value.slice(0, 4),
     rows = originals.map(demoTicket);
@@ -264,6 +306,14 @@ export function DemoWorkerColumns({
     ...(coverage === 'gaps' ? { coverage_gaps: DEMO_COVERAGE_GAPS } : {}),
     connection_coverage: true,
     ...(past ? { past_workers: 2 } : {}),
+    ...(train
+      ? {
+          train: demoTrain(
+            train,
+            rows.slice(0, 2).map((row) => row.slug),
+          ),
+        }
+      : {}),
     ...(batches && rows[0] && rows[1]
       ? {
           batches: {
@@ -335,7 +385,7 @@ export function DemoWorkerColumns({
   return (
     <>
       {/* One dialog for every specimen: the default one renders it (HS2-F27PB6). */}
-      {layout === 'grid' && coverage === 'complete' && showWorkers && !batches && !past && (
+      {layout === 'grid' && coverage === 'complete' && showWorkers && !batches && !past && !train && (
         <WorkerGitStatusDialog state={demoGitStatus.value} compact={demoGitStatusCompact.value} />
       )}
       <WorkerColumns

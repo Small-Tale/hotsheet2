@@ -191,7 +191,8 @@ const MAP_COLLECTIONS: Readonly<Record<string, readonly [number, string]>> = {
   'components/worker-columns.tsx#WorkerCard': [1, 'bounded'],
   // HS2-F27PB6: one worker's changed files, capped at 500 by the server.
   'components/worker-git-status-dialog.tsx#WorkerGitStatusDialog': [1, 'dialog'],
-  'components/worker-columns.tsx#WorkerColumns': [7, 'bounded'],
+  // HS2-15VJSS adds the Release Train blocks, one per linked Git source.
+  'components/worker-columns.tsx#WorkerColumns': [8, 'bounded'],
   'components/worker-columns.tsx#WorkerCoverageSummary': [1, 'bounded'],
   // HS2-CATASJ: at most one MCP launch notice per installed AI tool.
   'features/hot-sheet-shell.tsx#HotSheetShell': [1, 'bounded'],

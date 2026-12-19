@@ -22,6 +22,8 @@ export const VIEWS_AND_SAVED_VIEWS_ACTIONS = {
   /** HS2-F27PB6: a worker card's location opens its scoped Git status dialog. */
   openWorkerGitStatus: action('open-worker-git-status'),
   refreshWorkerGitStatus: action('refresh-worker-git-status'),
+  /** HS2-15VJSS: the Release Train block's Depart Now; the block's `data-train-source` names the pool. */
+  departReleaseTrain: action('depart-release-train'),
 } as const;
 
 /**

@@ -7,6 +7,7 @@ import {
   integrationStrategyLabel,
   isPastWorker,
   mergeWorkerViews,
+  parseWorkerTrainDeparture,
   parseWorkerView,
   pastWorkerCount,
   pastWorkerIds,
@@ -82,6 +83,47 @@ describe('HS2-E9SR7R worker view projection', () => {
     expect(parseWorkerView({ ...view('s', []), cadence: status }).cadence).toEqual(status);
     expect(parseWorkerView(view('s', [])).cadence).toBeUndefined();
     expect(() => parseWorkerView({ ...view('s', []), cadence: { ...status, goal_minutes: -1 } })).toThrow();
+  });
+  it('HS2-15VJSS parses the optional release train strictly, reading absent members as null', () => {
+    const train = {
+      scheduled: true,
+      open_departure: { id: 'schedule-2027-01-04', source: 'schedule', at: 1_800_000_000, coalesced: 2 },
+      next_departure_at: 1_800_086_400,
+      ready_batch: 'batch-1',
+      ready_commit: 'a'.repeat(40),
+      pending_tickets: ['HS2-AAAAAA', 'HS2-BBBBBB'],
+      blocked: 'red_tip',
+      last_train: 'command-1799990000',
+    };
+    expect(parseWorkerView({ ...view('s', []), train }).train).toEqual(train);
+    expect(parseWorkerView({ ...view('s', []), train: { scheduled: false, pending_tickets: [] } }).train).toEqual({
+      scheduled: false,
+      open_departure: null,
+      next_departure_at: null,
+      ready_batch: null,
+      ready_commit: null,
+      pending_tickets: [],
+      blocked: null,
+      last_train: null,
+    });
+    expect(parseWorkerView(view('s', [])).train).toBeUndefined();
+    for (const bad of [
+      { ...train, scheduled: 'yes' },
+      { ...train, pending_tickets: 'HS2-AAAAAA' },
+      { ...train, pending_tickets: [1] },
+      { ...train, blocked: 'late' },
+      { ...train, next_departure_at: 1.5 },
+      { ...train, open_departure: { ...train.open_departure, source: 'cron' } },
+      { ...train, open_departure: { ...train.open_departure, id: '' } },
+      [],
+    ])
+      expect(() => parseWorkerView({ ...view('s', []), train: bad })).toThrow('worker release train');
+    expect(parseWorkerTrainDeparture({ id: 'command-1', source: 'command', at: 1 })).toEqual({
+      id: 'command-1',
+      source: 'command',
+      at: 1,
+      coalesced: 0,
+    });
   });
   it('rejects malformed successful responses instead of showing a false empty state', () => {
     expect(() =>

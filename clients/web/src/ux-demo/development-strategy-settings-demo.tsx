@@ -9,6 +9,7 @@ import {
   draftFromDevelopmentReport,
   selectDevelopmentStrategy,
 } from '../components/development-strategy-settings-interactions';
+import { scheduleWeekdaysValue } from '../components/schedule-weekdays-value';
 import { COMMANDS_AND_AI_ACTIONS, DEVELOPMENT_CUSTOM_DIALOG } from '../interaction-attrs/commands-and-ai';
 import type { DemoModule } from './demo-module';
 
@@ -99,15 +100,76 @@ function CustomExample() {
   );
 }
 
+/** HS2-15VJSS: a ci-staged custom strategy with a scheduled release train, edited in the real dialog. */
+const TRAIN_REPORT: DevelopmentStrategyReport = {
+  ...DEMO_DEVELOPMENT_REPORT,
+  policy: {
+    ...DEMO_DEVELOPMENT_REPORT.policy,
+    version: 3,
+    default_custom: 'nightly-train',
+    custom: {
+      'nightly-train': {
+        integration: 'ci-staged',
+        local_gate: 'targeted',
+        minimum_tier: 'T1',
+        test_plan_timing: 'before-work',
+        ci_gate: 'CI',
+        staging_branch: 'integration',
+        red_ci_recovery: 'fallback-to-serial',
+        browser: false,
+        platform: false,
+        perf: false,
+        release_train: {
+          schedule: {
+            time_zone: 'America/New_York',
+            local_time: '17:00',
+            recurrence: { kind: 'weekly', start_date: '2027-01-04', every: 1, weekdays: [1, 2, 3, 4, 5] },
+          },
+        },
+      },
+    },
+  },
+};
+
+export const trainDialogOpen = signal(false);
+/** The train specimen's draft: its checkboxes and schedule fields edit it as the app's change delegate does. */
+export const trainDraft = signal(draftFromDevelopmentReport(TRAIN_REPORT));
+
+function ReleaseTrainExample() {
+  return (
+    <CatalogExample label="Release Train Strategy" viewport={{ width: 'full' }}>
+      <div data-demo-release-train="">
+        <DevelopmentStrategySettings
+          report={TRAIN_REPORT}
+          draft={trainDraft.value}
+          customDialog={trainDialogOpen.value}
+        />
+      </div>
+    </CatalogExample>
+  );
+}
+
 /** Edit opens the real dialog; its Cancel, Save and Escape close it, as the app's settings do. */
 function wireDevelopmentStrategyDemo(root: HTMLElement): () => void {
   const lifetime = createScope();
   const close = () => {
     customDialogOpen.value = false;
+    trainDialogOpen.value = false;
   };
   lifetime.add(
-    delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.openDevelopmentCustom.selector, () => {
-      customDialogOpen.value = true;
+    delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.openDevelopmentCustom.selector, (_event, target) => {
+      if (target.closest('[data-demo-release-train]')) trainDialogOpen.value = true;
+      else customDialogOpen.value = true;
+    }),
+  );
+  lifetime.add(
+    delegate(root, 'change', '[data-demo-release-train] [name^="development-"]', (_event, target) => {
+      const control = target as HTMLInputElement;
+      trainDraft.value = changeDevelopmentStrategyField(
+        trainDraft.value,
+        control.name.slice('development-'.length),
+        scheduleWeekdaysValue(target) ?? (control.type === 'checkbox' ? control.checked : control.value),
+      );
     }),
   );
   lifetime.add(delegate(root, 'click', COMMANDS_AND_AI_ACTIONS.cancelDevelopmentCustom.selector, close));
@@ -128,6 +190,7 @@ export function DevelopmentStrategySettingsDemo() {
     <CatalogExampleStack>
       <SteadyMainExample />
       <CustomExample />
+      <ReleaseTrainExample />
       <AllowanceExample />
     </CatalogExampleStack>
   );
@@ -173,6 +236,8 @@ export const demoModule: DemoModule = {
       Demo: DevelopmentStrategySettingsDemo,
       reset: () => {
         customDialogOpen.value = false;
+        trainDialogOpen.value = false;
+        trainDraft.value = draftFromDevelopmentReport(TRAIN_REPORT);
       },
     },
   },

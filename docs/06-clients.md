@@ -603,6 +603,19 @@ Newly created repositories still open the backup and push step (HS2-7VB81E).
   The target is an escalation cue: a red or unverified staged SHA never promotes.
   Policy and batch events use the existing worker-view cursor; target time comparison
   does not issue fixed-interval requests. Older servers omit the cadence summary.
+  When the effective ci-staged strategy has a release train (docs/34, HS2-RCKZSE), a
+  **Release Train** block beside it shows the departure state (Departure open since a
+  local time, Next departure at a local time, or Departs only on command), the green
+  staged tip's short SHA, the pending ticket slugs, why an open departure waits (Red
+  staged tip needs correction, Staging CI in progress, or No staged work yet) and the
+  last train id (HS2-15VJSS). While no departure is open it offers **Depart Now…**,
+  which asks in the app's confirmation dialog, naming the tickets the train carries,
+  and then calls `POST /checkouts/{id}/release-train/depart` for that source. The
+  route records a commanded departure like `coordination train-depart`, answers an
+  already open departure unchanged, answers 409 without a train, and publishes the
+  strategy change event, so the Workers long poll shows the open departure. A
+  failure is a toast. The next scheduled departure is compared with the local clock;
+  nothing polls.
   Once a source has a batch ledger, the Workers status region shows a warning banner
   while its circuit breaker is tripped (when, why, and that integration falls back to
   one ticket at a time) and one banner per unfinished batch with its state, member
@@ -2114,7 +2127,17 @@ commands`, and the server's command saves). Switching between Archive and Delete
   project policy as the CLI (HS2-NBDXPW, docs/34). It describes the built-ins and keeps the
   page compact (HS2-XKRY3K). A named Custom strategy is created or edited in its own dialog,
   opened by choosing **New Custom…** or by **Edit Custom Strategy…** beside a one-line
-  summary of the selected custom (integration, local verification, minimum tier). The dialog
+  summary of the selected custom (integration, local verification, minimum tier, and its
+  release train when it has one). For a CI Staged custom strategy the dialog adds a
+  **Release Train** checkbox and, once checked, **Scheduled Departures** (HS2-15VJSS).
+  Scheduled departures use the same recurrence fields as a command schedule, including
+  the start time and time zone. A new schedule defaults to weekdays at 17:00 in the
+  viewer's zone. Saving writes `release_train: {}` for a command-only train or its
+  `schedule`, at policy version 3. Unchecking the train, or leaving CI Staged
+  integration, removes it and returns to version 2 when no other strategy has a train.
+  An unedited train is written back exactly as it was read. The client names a bad
+  local time, a missing time zone or an empty weekday set before saving; the server
+  validates the schedule too. The dialog
   validates through the server's mandatory gates and keeps an invalid draft visible with its
   refusal. Save runs the same strategy save, including the allowance confirmation below, and
   closes only on success. Cancel, Escape or the close button restore the draft from before

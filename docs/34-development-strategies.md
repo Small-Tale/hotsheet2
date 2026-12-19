@@ -152,7 +152,7 @@ The schedule uses the recurrence and time-zone engine shared with command schedu
 
 **Waking.** An integrator's `coordination next` wait takes the next scheduled departure as a one-shot deadline, like a claim expiry, and a commanded departure wakes it through the batch ledger write. Nothing polls on an interval. The departure changes the snapshot cursor once, at its instant.
 
-The REST depart route, the Workers card train line with **Depart Now**, and schedule editing in Development Strategy settings are HS2-15VJSS.
+**In the app (HS2-15VJSS).** `POST /checkouts/{id}/release-train/depart` (body `{ "reason"?, "connection_id"? }`) is the REST form of `train-depart`: it answers the open departure, an already open one unchanged, 409 without a train and 400 for an unusable reason, and wakes the Workers long poll. The Workers view shows a **Release Train** block per source with **Depart Now…**, which confirms first. Project Settings → Development workflow edits a CI Staged custom strategy's train: **Release Train**, then **Scheduled Departures** with the shared recurrence fields. See docs/06-clients.md.
 
 ## Main push timing (HS2-353K21)
 

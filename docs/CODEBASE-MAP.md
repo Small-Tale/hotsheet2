@@ -1990,6 +1990,13 @@ HS2-RCKZSE adds `release_train.rs`: the `release_train` custom-strategy policy (
 `releaseTrainGate` fences `--promote`. Tests: `release_train_tests.rs`, the `hs2_rckzse`
 case of `tests/coordination_batch.rs`, and the `HS2-RCKZSE` cases in
 `scripts/main-integration-window.test.mjs` and `scripts/integration-batch.test.mjs`.
+HS2-15VJSS brings the train to the app: `post_train_depart` in `routes/checkout_workers.rs`
+serves `POST /checkouts/{reference}/release-train/depart` (`tests/release_train.rs`);
+`clients/web/src/worker-view-model.ts` parses `WorkerView.train` strictly,
+`clients/web/src/worker-train.ts` words the Workers **Release Train** block and Depart
+Now's confirmation for `worker-columns.tsx`, and `development-strategy-settings.tsx` with
+`development-strategy-settings-interactions.ts` edit a CI Staged custom strategy's train
+through the shared `schedule-recurrence-fields.tsx` (`tests/release-train.spec.ts`).
 HS2-S76HW1 projects batch state into `WorkerView.batches` (`worker_view.rs`);
 `clients/web/src/worker-batches.ts` parses it leniently and derives the breaker and
 per-batch `StateBanner`s that `worker-columns.tsx` shows in the Workers status region.

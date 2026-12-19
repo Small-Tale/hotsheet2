@@ -563,6 +563,7 @@ import { createTrackedSizeObserver } from '../tracked-size-observer';
 import { createTrailingTask } from '../trailing-task';
 import { createTurnClock } from '../turn-clock';
 import { createWorkerTicketRefresh } from '../worker-ticket-refresh';
+import { departConfirmation } from '../worker-train';
 import {
   qualifiedWorkerTicket,
   togglePastWorkersFor,
@@ -635,6 +636,8 @@ export async function startHotSheetWebClient(
     workerLoading = signal(false),
     // HS2-CPBSG9: the project whose Workers view shows past workers; another project starts hidden.
     workerShowPast = signal<string | undefined>(undefined);
+  // HS2-15VJSS: one Depart Now confirmation or request at a time.
+  let trainDeparting = false;
   const developmentReports = signal<Record<string, DevelopmentStrategyReport | undefined>>({}),
     developmentDrafts = signal<Record<string, DevelopmentStrategyDraft | undefined>>({}),
     // HS2-XKRY3K: the draft from before the open custom strategy dialog, restored by its Cancel.
@@ -2828,7 +2831,7 @@ export async function startHotSheetWebClient(
     developmentRequestKey = key;
     if (key && current) void refreshDevelopmentStrategy(current);
   });
-  function updateDevelopmentStrategyField(field: string, value: string | boolean) {
+  function updateDevelopmentStrategyField(field: string, value: string | boolean | string[]) {
     const current = project();
     if (!current) return;
     const report = developmentReports.value[current.id],
@@ -9629,6 +9632,27 @@ export async function startHotSheetWebClient(
       const current = project();
       if (!current || viewMode.value !== 'workers') return;
       workerShowPast.value = togglePastWorkersFor(workerShowPast.value, current.id);
+    },
+    // HS2-15VJSS: confirm, then record a commanded departure; the Workers long poll shows it open.
+    departReleaseTrain: (source) => {
+      // The block names its view's source id; the stream keys each view by its linked connection id.
+      const current = project(),
+        [connectionId, view] = Object.entries(workerViews.value).find(([, item]) => item.source_id === source) ?? [],
+        train = view?.train;
+      if (!current || viewMode.value !== 'workers' || !connectionId || !train || train.open_departure || trainDeparting)
+        return;
+      trainDeparting = true;
+      void (async () => {
+        try {
+          if (!(await confirmation.request(departConfirmation(train)))) return;
+          await new Api(current.apiPath).departReleaseTrain(current.id, connectionId);
+          showToast('Release train departure open.');
+        } catch (error) {
+          showToast(`Could not depart the release train. ${errorText(error)}`);
+        } finally {
+          trainDeparting = false;
+        }
+      })();
     },
     selectProviderQueueSource: (connectionId) => {
       const current = project();

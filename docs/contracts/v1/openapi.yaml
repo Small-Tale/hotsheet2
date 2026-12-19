@@ -24435,6 +24435,46 @@ paths:
         '409': *rc_error_delete_remote_change_binding
         '503': *rc_error_delete_remote_change_binding
         default: *rc_error_delete_remote_change_binding
+  /checkouts/{reference}/release-train/depart:
+    parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+    post:
+      operationId: post_train_depart
+      description:
+        Send the checkout's release train now, the REST form of `coordination train-depart` (HS2-15VJSS). A departure
+        that is already open is returned unchanged. A development strategy without a release train answers 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  description: One line of at most 500 characters, recorded with the departure.
+                  type: string
+                connection_id:
+                  description:
+                    The linked Git source whose worker pool holds the batch ledger; the default source when absent.
+                  type: string
+              additionalProperties: false
+      responses:
+        '200':
+          description: The open departure.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainOpenDeparture'
+        default:
+          description: The request failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
 components:
   securitySchemes:
     HotsheetSecret:
@@ -39185,6 +39225,65 @@ components:
           $ref: '#/components/schemas/WorkerSpeculation'
         batches:
           $ref: '#/components/schemas/WorkerBatches'
+        train:
+          $ref: '#/components/schemas/TrainStatus'
+      additionalProperties: false
+    TrainOpenDeparture:
+      description: The release-train departure a promotion may use now (HS2-RCKZSE).
+      type: object
+      required:
+        - id
+        - source
+        - at
+      properties:
+        id:
+          description: The shared train id every batch promoted on this departure records.
+          type: string
+        source:
+          type: string
+          enum:
+            - schedule
+            - command
+        at:
+          description: Unix seconds of the scheduled instant or the command.
+          type: integer
+        coalesced:
+          description: Earlier scheduled occurrences this departure covers.
+          type: integer
+          minimum: 1
+      additionalProperties: false
+    TrainStatus:
+      description: The release train of the effective ci-staged strategy (HS2-RCKZSE); absent without a train.
+      type: object
+      required:
+        - scheduled
+        - pending_tickets
+      properties:
+        scheduled:
+          type: boolean
+        open_departure:
+          $ref: '#/components/schemas/TrainOpenDeparture'
+        next_departure_at:
+          description: Unix seconds of the next scheduled departure after the read.
+          type: integer
+        ready_batch:
+          type: string
+        ready_commit:
+          type: string
+        pending_tickets:
+          description: Slugs of every staged, unpromoted member.
+          type: array
+          items:
+            type: string
+        blocked:
+          description: Why an open departure cannot leave yet.
+          type: string
+          enum:
+            - no_staged_work
+            - tip_in_ci
+            - red_tip
+        last_train:
+          type: string
       additionalProperties: false
     WorkerBatches:
       description: Batch integration state for the Workers view (HS2-S76HW1); absent until a batch was ever opened.

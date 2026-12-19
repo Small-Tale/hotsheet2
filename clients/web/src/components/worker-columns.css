@@ -50,6 +50,34 @@
 .worker-columns__cadence[data-cadence-due='true'] {
   border-color: var(--wa-color-warning-border-normal);
 }
+/* HS2-15VJSS: the release train sits beside the green-main goal in the same block form. */
+.worker-columns__train {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: center;
+  gap: var(--kui-space-2xs) var(--kui-space-m);
+  margin: var(--kui-space-xs);
+  padding: var(--kui-space-xs) var(--kui-space-s);
+  border: 1px solid var(--wa-color-neutral-border-normal);
+  border-radius: var(--wa-border-radius-m);
+  background: var(--wa-color-surface-default);
+  color: var(--wa-color-text-quiet);
+  overflow-wrap: anywhere;
+}
+.worker-columns__train > * {
+  min-width: 0;
+}
+.worker-columns__train strong {
+  color: var(--wa-color-text-normal);
+}
+.worker-columns__train[data-train-blocked='red_tip'] {
+  border-color: var(--wa-color-warning-border-normal);
+}
+.worker-columns__train-action {
+  display: flex;
+  min-width: 0;
+}
 .worker-columns__column {
   display: grid;
   min-width: 0;
